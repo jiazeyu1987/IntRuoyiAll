@@ -72,7 +72,7 @@ for (const token of [
 }
 
 assert(
-  /<el-link[\s\S]*?v-if="row\.productionOrderCount === 1 && row\.productionOrderSummary"[\s\S]*?@click="handleOpenGroupWorkOrder\(row\)"/.test(
+  /<el-link[\s\S]*?v-if="row\.productionOrderCount === 1 && row\.productionOrderSummary && canOpenBusinessLink\(router, '\/mes\/pro\/work-order', 'mes:pro-work-order:query'\)"[\s\S]*?@click="handleOpenGroupWorkOrder\(row\)"/.test(
     materialPageSource
   ),
   'ERP production material list group row must render a clickable work order link when there is exactly one linked work order.'

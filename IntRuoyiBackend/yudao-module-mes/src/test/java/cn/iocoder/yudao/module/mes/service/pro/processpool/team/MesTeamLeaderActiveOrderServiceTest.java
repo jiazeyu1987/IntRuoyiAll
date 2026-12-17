@@ -705,6 +705,51 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void missingOutputFactorsAllowJoiningAndFreezeOnePerMaterialForTheWholeOrder() {
+        var order = confirmedWorkOrder(new BigDecimal("100"));
+        stubWorkOrderExists(order);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any())).thenReturn(List.of(order));
+        var route = JSON.parseObject(activeRouteSnapshotJson(2));
+        var batch = route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        batch.put("outputMaterialIds", List.of(2120064532963730869L, 2120064532963729506L));
+        batch.remove("outputMaterialQuantityFactors");
+        stubFormalRouteQaContext(1001L, 448L,
+                JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, 928609L, 6001L));
+        stubSuccessfulActiveOrderInsert();
+
+        var candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+        assertTrue(candidate.isEligible(), candidate.getIneligibleReason());
+        service.addActiveOrder(activeOrderReq());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(processSnapshotMapper).insertBatch(captor.capture());
+        var frozen = List.copyOf(captor.getValue()).get(0);
+        assertAmount("100", frozen.getErpFixedQuantitySnapshot());
+        var factors = JSON.parseObject(frozen.getProductionConfigSnapshotJson()).getJSONObject("outputMaterialQuantityFactors");
+        assertEquals(2, factors.size());
+        assertAmount("1", factors.getBigDecimal("2120064532963730869"));
+        assertAmount("1", factors.getBigDecimal("2120064532963729506"));
+    }
+
+    @Test
+    void invalidOutputFactorsBlockCandidateAndDirectJoinBeforeWrites() {
+        var order = confirmedWorkOrder();
+        stubWorkOrderExists(order);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any())).thenReturn(List.of(order));
+        String invalid = activeRouteSnapshotJson(2).replace("\"1002\":1", "\"1002\":0");
+        stubFormalRouteQaContext(1001L, 448L, invalid, publishedRegulation(9902L));
+
+        var candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+        assertFalse(candidate.isEligible());
+        assertTrue(candidate.getIneligibleReason().contains(processName(6001L) + "：输出物料系数必须大于 0"));
+        var error = assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()));
+        assertTrue(error.getMessage().contains(candidate.getIneligibleReason()));
+        verify(activeOrderMapper, never()).insert(any(MesProcessPoolActiveOrderDO.class));
+        verify(processSnapshotMapper, never()).insertBatch(any(Collection.class));
+    }
+
+    @Test
     void shouldSearchWorkOrderCandidatesByCodeWhenProductionRouteExists() {
         var processMapper = org.mockito.Mockito.mock(
                 cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper.class);

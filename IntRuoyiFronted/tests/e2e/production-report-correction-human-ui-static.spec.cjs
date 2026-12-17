@@ -33,9 +33,11 @@ test('production report correction dialog exposes business fields instead of int
     '完成数量',
     '损耗明细',
     '设备参数',
-    '变更预览',
+    '本次整改修改差异',
+    '修改前',
+    '修改后',
     '修改原因',
-    '签名密码',
+    '签名凭据',
     '确认修改'
   ]) {
     assert.match(dialog, new RegExp(expected))
@@ -54,11 +56,11 @@ test('production report correction dialog exposes business fields instead of int
   }
 })
 
-test('production leader correction uses the business endpoint and current-user password signature', () => {
+test('production leader correction uses the business endpoint and signed correction request', () => {
   assert.match(apiSource, /ProcessPoolProductionReportCorrectionReqVO/)
   assert.match(apiSource, /signaturePassword:\s*string/)
   assert.match(apiSource, /\/event-revision\/correct-production-report/)
-  assert.match(pageSource, /correctProcessPoolProductionReport\(buildCorrectionRequest\(\)\)/)
+  assert.match(pageSource, /correctProcessPoolProductionReport\(buildProductionCorrectionRequest\(\)\)/)
 
   const requestContract = apiSource.slice(
     apiSource.indexOf('export interface ProcessPoolProductionReportCorrectionReqVO'),
@@ -75,10 +77,11 @@ test('production leader correction uses the business endpoint and current-user p
 test('production report correction blocks an unchanged submission before calling the API', () => {
   assert.match(pageSource, /correctionChangePreview/)
   assert.match(pageSource, /没有可提交的变更/)
-  assert.match(pageSource, /data-production-report-correction-change-preview/)
+  assert.match(pageSource, /if \(correctionChangePreview.value.length === 0\) \{\s*throw new Error\('没有可提交的变更'\)/)
+  assert.match(correctionDialog(), /v-if="correctionEvent && requiresOwnProductionReturnCorrection\(correctionEvent\)" :data="correctionChangePreview"/)
   assert.match(
     pageSource,
-    /const canCorrectSubmission = \(row: ProcessPoolTimelineEventVO\) =>[\s\S]*!\(isProductionReportHistoryTab\.value \|\| isPqcFormHistoryTab\.value\)[\s\S]*\(isProductionLeader\.value \|\| row\.submissionReviewStatus === 'REJECTED'\)/
+    /const canCorrectSubmission = \(row: ProcessPoolTimelineEventVO\) =>[\s\S]*checkPermi\(\['mes:pro-process-pool:event-revision:update'\]\) &&\s*route.query.handoffReadOnly !== '1' &&\s*!isPqcFormHistoryTab.value &&\s*!row.released &&\s*!\(row.reportAllocations \|\| \[\]\).some\(\(allocation\) => allocation.released\)/
   )
 })
 

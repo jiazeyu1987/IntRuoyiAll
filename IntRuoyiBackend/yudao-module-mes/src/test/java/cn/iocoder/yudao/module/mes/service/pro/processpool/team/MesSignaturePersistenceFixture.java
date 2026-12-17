@@ -5,6 +5,10 @@ import cn.iocoder.yudao.module.bpm.approval.core.*;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.service.signature.*;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter;
+import cn.iocoder.yudao.module.signature.api.dto.*;
+import cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi;
+import cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner;
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
 import cn.iocoder.yudao.module.signature.service.*;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -28,6 +32,9 @@ public final class MesSignaturePersistenceFixture {
     public cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedFacts;
     public final GxpAuditEventMapper auditRows = mock(GxpAuditEventMapper.class);
     public final TransactionTemplate transactions;
+    private final GxpAuditServiceImpl audit = new GxpAuditServiceImpl();
+    private final SignatureAuthenticationApi provider = mock(SignatureAuthenticationApi.class);
+    private final ElectronicSignatureTransactionExecutor centerWriter;
 
     public MesSignaturePersistenceFixture(ElectronicSignatureRecordMapper records, AdminUserApi users,
                                           PlatformTransactionManager transactionManager) {
@@ -36,7 +43,7 @@ public final class MesSignaturePersistenceFixture {
         ReflectionTestUtils.setField(writer, "signatureRecordMapper", records);
         ReflectionTestUtils.setField(writer, "adminUserApi", users);
         ReflectionTestUtils.setField(writer, "subjectAdapters", adapters);
-        var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
+        centerWriter = new ElectronicSignatureTransactionExecutor(records, audit, List.of(provider), java.time.Clock.systemUTC());
         when(provider.identityDomain()).thenReturn("SYSTEM_USER");
         when(provider.credentialType(anyLong())).thenReturn("PASSWORD");
         var employeeProvider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
@@ -44,14 +51,7 @@ public final class MesSignaturePersistenceFixture {
         when(employeeProvider.credentialType(anyLong())).thenReturn("PASSWORD");
         ReflectionTestUtils.setField(writer, "authenticationProviders", List.of(provider, employeeProvider));
         ReflectionTestUtils.setField(query, "signatureRecordMapper", records);
-        var audit = new GxpAuditServiceImpl();
-        var auditUsers = mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
-        when(auditUsers.selectGxpAuditActor(1L, 99L)).thenAnswer(call -> {
-            var account = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO()
-                    .setId(99L).setUsername("device-99").setNickname("Device operator").setStatus(0);
-            account.setTenantId(1L);
-            return account;
-        });
+        registerAuditActor(1L, 99L, "device-99", "Device operator");
         ReflectionTestUtils.setField(audit, "adminUserMapper", auditUsers);
         var ledgerRows = mock(GxpAuditLedgerSequenceMapper.class);
         var policyRows = mock(GxpAuditPolicyOperationMapper.class);
@@ -102,10 +102,47 @@ public final class MesSignaturePersistenceFixture {
         ReflectionTestUtils.setField(writer, "gxpAuditService", audit);
     }
 
+    private final cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper auditUsers =
+            mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
+
+    public void registerAuditActor(Long tenantId, Long userId, String username, String nickname) {
+        var account = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO()
+                .setId(userId).setUsername(username).setNickname(nickname).setStatus(0);
+        account.setTenantId(tenantId);
+        when(auditUsers.selectGxpAuditActor(tenantId, userId)).thenReturn(account);
+    }
+
     private static GxpAuditEventDO copyAudit(GxpAuditEventDO original) {
         var copy = new GxpAuditEventDO();
         BeanUtils.copyProperties(original, copy);
         return copy;
+    }
+
+    public ElectronicSignatureResult signRelease(long actor, long task, long transactionId, String version,
+                                                  String key, String opinion, String manifest) {
+        var signer = new AuthenticatedSigner(TenantContextHolder.getRequiredTenantId(), "SYSTEM_USER", actor,
+                actor, "ce75d9a0-9194-4bcb-a26e-ef302b9bc956", 1L, key);
+        when(provider.lockAndRevalidate(eq(signer), any())).thenReturn(signer);
+        var content = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        content.put("reason", opinion).put("action", "APPROVE");
+        var approval = content.putObject("approvalContent").put("contentPolicyVersion", "approval-content-active-order-v2");
+        approval.putObject("finalization").set("materialManifest", ApprovalContentJson.parse(manifest));
+        var command = new ElectronicSignatureCommand("BPM", "APPROVE", "BPM_APPROVAL_TASK",
+                "EDHR_RELEASE:" + transactionId, version, null, opinion, "AC:" + key + ":CENTER", null, null);
+        var subject = new SignatureSubjectSnapshot(command.subjectType(), command.subjectId(), version,
+                ApprovalContentJson.canonical(content), null, null, null, null, String.valueOf(task), null, null);
+        var action = new SignatureActionDefinition("BPM", "APPROVE", command.subjectType(), "APPROVE", "审批确认", "approval-content-v1");
+        var image = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("state", "CAPTURED");
+        image.putObject("snapshot").put("imageStatus", "ACTIVE").put("verifiedStatus", "VALID")
+                .put("imageId", "91").put("versionNo", "1").put("fileId", "92").put("fileUrl", "/test.png")
+                .put("sha256", "a".repeat(64)).put("contentType", "image/png").put("fileSize", "100");
+        var stable = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("itemCode", "CENTER").put("previewContentHash", ApprovalContentJson.hash(approval));
+        return transactions.execute(status -> {
+            audit.acquireLedgerLock();
+            return centerWriter.executeAuthenticated(new AuthenticatedSignatureRequest(command, subject, action,
+                    stable, "Manager", image), signer);
+        });
     }
 
     public ApprovalSignatureRecordResult bpm(long actor, long task, String opinion) {

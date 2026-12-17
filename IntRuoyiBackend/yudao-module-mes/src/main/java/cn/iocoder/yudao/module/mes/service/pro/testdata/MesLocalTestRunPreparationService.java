@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.testdata.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.*;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFixedTestOrderModeGuard;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteOutputFactors;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -206,15 +207,15 @@ public class MesLocalTestRunPreparationService {
     checks.add(
         check(
             "MES_PRODUCT", "工艺路线须显式绑定本项目和所选MES产品，且产品编码、名称与批准申请精确一致", "/mes/md/item", productReady));
-    checks.add(
-        check(
-            "ROUTE",
-            "须在工艺路线显式绑定本项目和产品并发布，当前应有唯一启用且生效的正式路线",
-            "/mes/pro/route",
-            productReady
-                && definitions.countExactActiveRoute(
-                        tenant(), r.getProjectId(), r.getMesProductId())
-                    == 1));
+    String routeProblem = "须在工艺路线显式绑定本项目和产品并发布，当前应有唯一启用且生效的正式路线";
+    if (productReady) {
+      var versions = definitions.selectExactActiveRoutes(tenant(), r.getProjectId(), r.getMesProductId());
+      if (versions.size() == 1) {
+        routeProblem = MesRouteOutputFactors.snapshotProblem(versions.get(0).getRouteSnapshotJson());
+      }
+    }
+    checks.add(check("ROUTE", routeProblem == null ? "正式路线唯一且输出物料系数校验通过" : routeProblem,
+        "/mes/pro/route", routeProblem == null));
     var boms =
         productReady
             ? productBoms.selectByItemId(product.getId()).stream()

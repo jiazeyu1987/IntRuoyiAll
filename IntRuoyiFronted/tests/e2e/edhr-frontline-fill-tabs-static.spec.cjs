@@ -36,7 +36,7 @@ const route = {
   path: 'pro/feedback/edhr-batch-production-fill',
   name: 'MesProEdhrBatchProductionFill',
   component: 'BatchProductionFillPage.vue',
-  title: '一线生产'
+  title: '生产作业'
 }
 const routeIndex = router.indexOf(`path: '${route.path}'`)
 assert.ok(routeIndex >= 0, `${route.path} route must exist.`)
@@ -47,7 +47,7 @@ assert.match(routeBlock, new RegExp(`title: '${route.title}'`), `${route.path} r
 assert.match(routeBlock, /permission:\s*\['mes:pro-edhr-batch-execution:query'\]/, `${route.path} must reuse eDHR batch permission.`)
 
 assert.doesNotMatch(productionPage, /<EdhrBatchRecordTabs|active-tab="production"/, 'standalone frontline production page must not render shared internal tabs.')
-assert.match(productionPage, /<FrontlineFixedTemplatePanel\s+mode="production"\s*\/>/, 'production fill page must directly lock production mode.')
+assert.match(productionPage, /<FrontlineFixedTemplatePanel\s+v-else\s+mode="production"\s*\/>/, 'production fill page must directly lock production mode.')
 assert.doesNotMatch(
   productionPage,
   /<ContentWrap>|data-edhr-frontline-production-page-title|按活跃订单、工序和设备填写一线生产记录/,
@@ -69,7 +69,7 @@ assert.doesNotMatch(frontlinePanel, /PREVIOUS_PROCESS_INPUT_QUANTITY|previousPro
 assert.match(frontlinePanel, /const switchableProcessOptions = computed/, 'process picker must define unique process options.')
 const processPickerBlock = frontlinePanel.match(/const pickerOptions = computed(?:<[^>]+>)?\([\s\S]*?\n}\)/)
 assert.ok(processPickerBlock, 'process picker options block must exist.')
-assert.match(processPickerBlock[0], /switchableProcessOptions\.value\.map/, 'process picker must use unique process options.')
+assert.match(processPickerBlock[0], /filteredPqcProcessOptions\.value\s*: switchableProcessOptions\.value\s+return processOptions\.map/, 'process picker must use unique process options.')
 assert.doesNotMatch(processPickerBlock[0], /deviceState\.processOptions\.map/, 'multiple devices must not duplicate process choices.')
 
 const productionStart = frontlinePanel.indexOf('data-frontline-production-operator')
@@ -78,7 +78,7 @@ assert.ok(productionStart >= 0 && productionEnd > productionStart, 'production o
 const productionBlockStart = frontlinePanel.lastIndexOf('<div', productionStart)
 assert.ok(productionBlockStart >= 0, 'production operator wrapper must exist.')
 const productionTemplate = frontlinePanel.slice(productionBlockStart, productionEnd)
-for (const required of ['工序', '员工', '完成数量', '损耗数量', '不良明细', '重填', '提交']) {
+for (const required of ['工序', '员工', '生产数量', '损耗数量', '损耗原因明细', '重填', '提交']) {
   assert.match(productionTemplate, new RegExp(required), `production UI must include ${required}.`)
 }
 assert.match(productionTemplate, /frontline-production-device-panel/, 'production UI must keep the device panel after removing the old device title.')
@@ -96,7 +96,7 @@ assert.doesNotMatch(
 )
 assert.match(
   productionTemplate,
-  /v-for="parameter in activeProductionDevice\.parameters"[\s\S]*parameter\.parameterName \|\| parameter\.parameterCode/,
+  /v-for="parameter in getProductionDeviceDetailParameters\(activeProductionDevice\)"[\s\S]*parameter\.parameterName \|\| parameter\.parameterCode/,
   'production UI must render device parameters from team leader runtime configuration instead of hard-coded labels.'
 )
 assert.match(frontlinePanel, /configuredDefectReasons\s*=\s*computed[\s\S]*runtimeConfig\?\.defectReasons/, 'production defect reasons must come from team leader runtime configuration.')

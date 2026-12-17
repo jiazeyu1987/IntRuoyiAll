@@ -1,19 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 const source = readFileSync(new URL('../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', import.meta.url), 'utf8')
-const body = source.match(/const confirmPqcPieceContextSwitch = \(\) => \{([\s\S]*?)\n\}/)[1]
-function run(changed, answer) {
-  const active = { value: 'dimension' }, values = { value: ['1.25'] }
+// Drafts are scoped to task and item. Navigation within a cached workspace
+// retains them; only a real departure needs a discard decision.
+const guard = source.slice(source.indexOf('const hasPqcPieceDraftChanges ='), source.indexOf('onBeforeRouteLeave(confirmPqcPageLeave)'))
+function run({ changed, answer, cached = false }) {
+  const drafts = changed ? { '31:dimension': ['1.25'] } : {}
   let prompts = 0
-  const result = new Function('hasPqcPieceDraftChanges', 'window', 'activePqcInspectionKey', 'pqcPieceDraftValues', body)(() => changed, { confirm: () => { prompts++; return answer } }, active, values)
-  return { result, active: active.value, values: values.value, prompts }
+  const { confirmPqcPieceContextSwitch, confirmPqcPageLeave } = new Function(
+    'pqcNumericDraftValues', 'pqcTouchedTaskIds', 'isPqcMode', 'tagsViewStore', 'window',
+    stripTypeScriptTypes(guard) +
+      '\nreturn {confirmPqcPieceContextSwitch, confirmPqcPageLeave}'
+  )(drafts, new Set(), { value: true }, { getCachedViews: cached ? ['Pqc'] : [] },
+    { confirm: () => { prompts++; return answer } })
+  assert.equal(confirmPqcPieceContextSwitch(), true)
+  assert.equal(prompts, 0)
+  const result = confirmPqcPageLeave({ path: '/other' }, { path: '/pqc', name: 'Pqc' })
+  if (changed) assert.deepEqual(drafts['31:dimension'], ['1.25'])
+  return { result, prompts }
 }
-test('unchanged default values do not prompt', () => assert.deepEqual(run(false, false), { result: true, active: 'dimension', values: ['1.25'], prompts: 0 }))
-test('cancel switching retains numeric piece edits', () => assert.deepEqual(run(true, false), { result: false, active: 'dimension', values: ['1.25'], prompts: 1 }))
-test('confirmed switching closes only transient piece editor', () => assert.deepEqual(run(true, true), { result: true, active: undefined, values: [], prompts: 1 }))
-test('all piece context selectors invoke the guard', () => {
-  for (const name of ['selectPqcInspectionTab', 'selectPqcInspectionRule', 'selectPqcInspectionGroup', 'handleSelectEmployee']) {
-    assert.match(source.slice(source.indexOf(`const ${name} =`), source.indexOf(`const ${name} =`) + 280), /confirmPqcPieceContextSwitch/)
-  }
-})
+test('unchanged default values do not prompt', () => assert.deepEqual(run({ changed: false }), { result: true, prompts: 0 }))
+test('cancel leaving retains numeric edits', () => assert.deepEqual(run({ changed: true, answer: false }), { result: false, prompts: 1 }))
+test('confirmed departure prompts once', () => assert.deepEqual(run({ changed: true, answer: true }), { result: true, prompts: 1 }))
+test('cached page retains edits without a discard prompt', () => assert.deepEqual(run({ changed: true, cached: true }), { result: true, prompts: 0 }))

@@ -42,7 +42,7 @@ const pieceValuesBlock = extractBlock(
 )
 assert.match(
   pieceValuesBlock,
-  /const ensurePqcPieceValuesForTask = \([\s\S]*taskOption\.inspectionItems\.map\(mapPqcInspectionItem\)[\s\S]*\.find\(\(candidate\) => candidate\.key === itemKey\)/,
+  /const ensurePqcPieceValuesForTask = \([\s\S]*taskOption\.inspectionItems\.map\(mapPqcInspectionItem\)[\s\S]*\.find\(candidate => candidate\.key === itemKey\)/,
   '逐件结果数组必须读取目标 PQC 任务自己的冻结检验项。'
 )
 assert.doesNotMatch(pieceValuesBlock, /pqcInspectionItemMap\.value/)
@@ -92,8 +92,8 @@ assert.match(
 )
 assert.match(
   panel,
-  /const invalidCompletionMaterials = materialDetails\.filter[\s\S]*outputQuantity <= 0/,
-  '填写为零的输出物料必须在前端阻止正式报工。'
+  /if \(!detail\) throw new Error\(`请填写全部输出物料的完成数量，未产出请填 0[\s\S]*assertProductionWholeQuantity\(detail.outputQuantity, `\$\{material.materialName\}完成数量`, true\)/,
+  '输出物料不能漏填，未产出要明确填写整数 0。'
 )
 
 assert.match(

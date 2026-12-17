@@ -346,9 +346,16 @@
             <el-table-column label="检验方法 / 标准" min-width="180">
               <template #default="{ row }">
                 <el-tooltip :content="formatPqcMethodSummary(row.item) + '；' + (row.item.standardText || '未配置接收标准说明')" placement="top">
-                  <div class="frontline-pqc-method-cell" data-pqc-method-single-line>
+                  <button
+                    type="button"
+                    class="frontline-pqc-method-cell"
+                    data-pqc-method-single-line
+                    data-pqc-facts-button
+                    :disabled="!row.taskOption || isPqcNavigationUnavailable"
+                    @click="openPqcInspectionRowFacts(row)"
+                  >
                     <span>{{ formatPqcMethodSummary(row.item) }}；{{ row.item.standardText || '未配置接收标准说明' }}</span>
-                  </div>
+                  </button>
                 </el-tooltip>
               </template>
             </el-table-column>
@@ -506,7 +513,7 @@
                     >数据</el-button>
                   </template>
                   <el-button
-                    v-if="row.taskOption && row.isApplicable && !isPqcInspectionRowEditable(row) && !isPqcInspectionRowSigned(row)"
+                    v-if="row.taskOption && row.isApplicable && !isPqcInspectionRowEditable(row) && row.taskOption.taskStatus !== 'CANCELLED'"
                     link
                     type="primary"
                     data-pqc-row-result-detail
@@ -598,6 +605,13 @@
               <template #default="{ row }">
                 <template v-if="row.approval">
                   <el-tag :type="row.approval.type" data-pqc-row-review-status>{{ row.approval.label }}</el-tag>
+                  <button
+                    v-if="row.taskOption?.submittedEventId"
+                    type="button"
+                    class="frontline-pqc-review-link"
+                    data-pqc-review-history-open
+                    @click="openPqcReviewHistory(row.taskOption)"
+                  >复核历史</button>
                   <small v-if="row.approval.error" class="frontline-pqc-table-subtext" role="alert">
                     {{ row.approval.error }}
                   </small>
@@ -1811,18 +1825,18 @@
     </div>
   </section>
   <dialog
-    ref="pqcReviewHistoryDialog" class="pqc-review-history-dialog" aria-labelledby="pqc-review-history-title"
+    ref="pqcReviewHistoryDialog" @close="pqcReviewHistoryTask = undefined" class="pqc-review-history-dialog" aria-labelledby="pqc-review-history-title"
   >
     <h2 id="pqc-review-history-title">PQC复核历史与追溯</h2>
-    <template v-if="activePqcTaskOption">
-      <p>检验任务编号 {{ activePqcTaskOption.pqcTaskId }} · 第 {{ activePqcTaskOption.roundNo }} 轮 · 当前复核状态：{{ pqcReviewLabel }}</p>
-      <p v-if="activePqcTaskOption.submittedEventId">正式事件编号：{{ activePqcTaskOption.submittedEventId }}</p>
+    <template v-if="pqcReviewHistoryTask">
+      <p>检验任务编号 {{ pqcReviewHistoryTask.pqcTaskId }} · 第 {{ pqcReviewHistoryTask.roundNo }} 轮 · 当前复核状态：{{ getPqcReviewLabel(pqcReviewHistoryTask) }}</p>
+      <p v-if="pqcReviewHistoryTask.submittedEventId">正式事件编号：{{ pqcReviewHistoryTask.submittedEventId }}</p>
       <p>样本判定与记录复核分别确认。发现不合格，请人工发起NCR并上传资料，办理让步放行、作废或返工。</p>
-      <table v-if="activePqcTaskOption.reviewHistory?.length" data-pqc-review-history>
+      <table v-if="pqcReviewHistoryTask.reviewHistory?.length" data-pqc-review-history>
         <caption>当前正式事件的复核记录</caption>
         <thead><tr><th>复核编号 / 轮次</th><th>复核状态</th><th>意见</th><th>复核人</th><th>时间 / 更正版本</th></tr></thead>
         <tbody>
-          <tr v-for="review in activePqcTaskOption.reviewHistory" :key="review.reviewId">
+          <tr v-for="review in pqcReviewHistoryTask.reviewHistory" :key="review.reviewId">
             <td>{{ review.reviewId }}<span v-if="review.reviewRound != null"> / 第 {{ review.reviewRound }} 轮</span></td>
             <td>{{ formatPqcReviewStatus(review.reviewStatus) }}</td>
             <td>{{ review.reviewRemark || '未填写意见' }}</td>
@@ -1831,8 +1845,8 @@
           </tr>
         </tbody>
       </table>
-      <p v-else-if="!activePqcTaskOption.submittedEventId" data-pqc-review-history-empty>当前任务尚未正式提交，暂无复核记录。</p>
-      <p v-else-if="!Array.isArray(activePqcTaskOption.reviewHistory)" role="alert" data-pqc-review-history-missing>复核历史数据缺失，请刷新核对。</p>
+      <p v-else-if="!pqcReviewHistoryTask.submittedEventId" data-pqc-review-history-empty>当前任务尚未正式提交，暂无复核记录。</p>
+      <p v-else-if="!Array.isArray(pqcReviewHistoryTask.reviewHistory)" role="alert" data-pqc-review-history-missing>复核历史数据缺失，请刷新核对。</p>
       <p v-else data-pqc-review-history-empty>当前正式事件暂无复核记录。</p>
     </template>
     <button type="button" @click="pqcReviewHistoryDialog?.close()">关闭</button>
@@ -2578,6 +2592,11 @@ const pqcSamplingPreviewPending = ref(false)
 const pqcTouchedTaskIds = reactive(new Set<number>())
 const pqcRoundOperationDialog = ref<HTMLDialogElement>()
 const pqcReviewHistoryDialog = ref<HTMLDialogElement>()
+const pqcReviewHistoryTask = ref<PqcTaskOptionSnapshot>()
+const openPqcReviewHistory = (task: PqcTaskOptionSnapshot) => {
+  pqcReviewHistoryTask.value = task
+  pqcReviewHistoryDialog.value?.showModal()
+}
 const pqcRoundOperation = reactive({ mode: 'DRAFT' as 'DRAFT' | 'SUBMITTED' | 'CANCEL' | 'RESTORE',
   roundNo: 0, sourceTaskId: undefined as number | undefined, targetTaskId: undefined as number | undefined,
   businessDate: '', error: '' })
@@ -4511,6 +4530,10 @@ const getPqcInspectionRowQuantityKey = (row: PqcRouteInspectionRow) =>
   row.taskOption ? String(row.taskOption.pqcTaskId) + ':' + row.item.key : ''
 
 const getPqcInspectionRowQuantity = (row: PqcRouteInspectionRow) => {
+  if (isPqcInspectionRowSigned(row)) {
+    const samples = getPqcDisplayedPieceValues(row.item, row.taskOption)
+    return samples.length ? samples.length : '未取得样本'
+  }
   if (row.taskOption && pqcEmptyInspectionQuantities.has(getPqcInspectionRowQuantityKey(row))) return ''
   if (row.ruleKey === 'FIRST' && row.item.firstInspectionQuantity) return row.item.firstInspectionQuantity
   if (row.taskOption) return getPqcItemQuantity(row.item.key, row.taskOption)
@@ -4673,17 +4696,25 @@ const activePqcResultDetailEditable = computed(() => {
 
 const openPqcInspectionRowResultDetail = async (row: PqcRouteInspectionRow) => {
   if (!row.taskOption || !row.isApplicable) return
-  if (row.taskOption.taskStatus === 'PENDING') {
-    if (isPqcNavigationUnavailable.value) return
-    await activatePqcInspectionRow(row)
-    if (activePqcTaskOptionId.value !== row.taskOption.pqcTaskId || pqcSelectedTaskReadonly.value) return
+  if (isPqcInspectionRowSigned(row)) {
+    const samples = getPqcDisplayedPieceValues(row.item, row.taskOption)
+    if (!samples.length) {
+      showFrontlineError('尚未取得该检验项目的正式样本，请刷新后核对。')
+      return
+    }
+    pqcResultDetailValues.value = samples.slice()
+    activePqcResultDetail.value = row
+    return
   }
+  if (row.taskOption.taskStatus !== 'PENDING' || isPqcNavigationUnavailable.value) return
+  await activatePqcInspectionRow(row)
+  if (activePqcTaskOptionId.value !== row.taskOption.pqcTaskId || pqcSelectedTaskReadonly.value) return
   const numericDraftValues = row.item.type === 'number'
     ? getPqcNumericDraftValues(row.item.key, row.taskOption)
     : []
   const sourceValues = numericDraftValues.length ? numericDraftValues : getPqcDisplayedPieceValues(row.item, row.taskOption)
   const quantity = Number(getPqcInspectionRowQuantity(row)) || sourceValues.length
-  const editableChoice = row.taskOption.taskStatus === 'PENDING' && row.item.type === 'choice'
+  const editableChoice = row.item.type === 'choice'
   pqcResultDetailValues.value = Array.from({ length: Math.max(quantity, sourceValues.length) }, (_, index) => {
     const value = String(sourceValues[index] ?? '').trim()
     return value || (editableChoice ? '合格' : '')
@@ -4808,6 +4839,7 @@ const activatePqcInspectionRow = async (row: PqcRouteInspectionRow) => {
 const openPqcInspectionRowFacts = async (row: PqcRouteInspectionRow) => {
   if (!row.taskOption) return
   await activatePqcInspectionRow(row)
+  if (!isPqcActiveInspectionRow(row)) return
   openPqcFactsDialog(row.item.key)
 }
 
@@ -10360,6 +10392,13 @@ onUnmounted(() => {
 
 .frontline-pqc-method-cell[data-pqc-method-single-line] {
   display: block;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--el-color-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   width: 100%;
   overflow: hidden;
   white-space: nowrap;
@@ -10664,7 +10703,7 @@ onUnmounted(() => {
 <style scoped>
 .pqc-pending-result-summary { align-self: start; margin: 12px 0 0; padding: 16px 20px; border: 1px solid #b8c9be; border-radius: 10px; color: #20352b; font-size: 28px; line-height: 1.6; }
 .frontline-pqc-review-summary { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-bottom: 12px; border: 1px solid #b8c9be; border-radius: 10px; color: #20352b; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
-.frontline-pqc-review-summary button { align-self: start; padding: 5px 12px; border: 1px solid #7b9585; border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+.frontline-pqc-review-link { align-self: start; padding: 5px 12px; border: 1px solid #7b9585; border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .pqc-review-history-dialog { box-sizing: border-box; width: min(960px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow: auto; border: 1px solid #a9bcb1; border-radius: 16px; padding: 24px; color: #20352b; }
 .pqc-review-history-dialog::backdrop { background: #14251db3; }
 .pqc-review-history-dialog table { width: 100%; border-collapse: collapse; font-size: 15px; }

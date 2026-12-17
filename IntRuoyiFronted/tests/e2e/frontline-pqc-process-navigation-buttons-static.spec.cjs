@@ -33,32 +33,11 @@ const pqcHeaderEnd = source.indexOf('</header>', pqcHeaderStart)
 assert.ok(pqcHeaderStart >= 0 && pqcHeaderEnd > pqcHeaderStart, 'PQC standard page toolbar must exist.')
 const pqcHeader = source.slice(pqcHeaderStart, pqcHeaderEnd)
 
-assert.match(
-  pqcHeader,
-  /data-pqc-process-nav-card/,
-  'PQC process context must expose a stable navigation selector.'
-)
-assert.match(
-  pqcHeader,
-  /data-pqc-process-previous[\s\S]*handleNavigatePqcProcess\(-1\)[\s\S]*上一工序/,
-  'PQC toolbar must show a previous-process action wired to adjacent navigation.'
-)
-assert.match(
-  pqcHeader,
-  /data-pqc-process-next[\s\S]*handleNavigatePqcProcess\(1\)[\s\S]*下一工序/,
-  'PQC toolbar must show a next-process action wired to adjacent navigation.'
-)
-assert.match(
-  pqcHeader,
-  /:disabled="isPqcProcessPreviousDisabled"/,
-  'PQC previous process button must be disabled when no previous process exists or switching is blocked.'
-)
-assert.match(
-  pqcHeader,
-  /:disabled="isPqcProcessNextDisabled"/,
-  'PQC next process button must be disabled when no next process exists or switching is blocked.'
-)
-assert.match(pqcHeader, /data-pqc-process-current[\s\S]*openPicker\('process'\)/)
+// The list spans processes; navigation selects a task date / patrol round, then a row.
+assert.match(pqcHeader, /data-pqc-daily-record[\s\S]*:disabled="pqcTaskSwitchBlocked"[\s\S]*@change="handlePqcBusinessDateChange"/)
+assert.match(pqcHeader, /:model-value="selectedPqcPatrolRound"[\s\S]*:disabled="pqcTaskSwitchBlocked"[\s\S]*@change="selectPqcPatrolRound"/)
+assert.match(source, /:data="pqcRouteInspectionRows"[\s\S]*data-pqc-row-signature/)
+assert.match(source, /const activatePqcInspectionRow =[\s\S]*await handleSelectProcess\(process, false, row\)/)
 assert.doesNotMatch(pqcHeader, /data-pqc-fullscreen-toggle|最大化/)
 
 for (const requiredToken of [
@@ -111,4 +90,4 @@ assert.match(
   'PQC next arrow must use the selected-rule filtered process list.'
 )
 
-console.log('PASS: frontline PQC process navigation buttons static contract')
+console.log('PASS: frontline PQC date, round and row navigation static contract')

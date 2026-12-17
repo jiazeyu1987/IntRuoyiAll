@@ -100,7 +100,7 @@ assert.match(
 )
 assert.match(
   executionPage,
-  /<div\s+v-if="isTrackingReadonlyMode"\s+class="edhr-page-shell__toolbar">/,
+  /<div\s+v-if="isTrackingReadonlyMode"\s+class="edhr-page-shell__toolbar edhr-tablet-toolbar-head">/,
   '非追踪填写模式必须隐藏截图红框中的外层标题和右上角工具栏'
 )
 assert.ok(

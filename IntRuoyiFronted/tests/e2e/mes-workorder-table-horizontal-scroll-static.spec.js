@@ -6,14 +6,14 @@ const cases = [
   {
     name: '排产工单',
     path: 'src/views/mes/pro/scheduleorder/index.vue',
-    tableMarker: ':data="scheduleOrderList"',
+    tableMarker: ':data="resolveRows(scheduleOrderList)"',
     heightMarker: ':height="scheduleOrderTableHeight"'
   },
   {
     name: '生产订单',
     path: 'src/views/mes/pro/workorder/index.vue',
-    tableMarker: ':data="list"',
-    heightMarker: ':height="workOrderTableHeight"'
+    tableMarker: ':data="resolveRows(list)"',
+    heightMarker: 'height="100%"'
   }
 ]
 

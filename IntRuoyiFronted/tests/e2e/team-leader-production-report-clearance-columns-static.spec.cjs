@@ -94,10 +94,10 @@ assert.deepEqual(
   defaultOrder,
   'production history must show the same quantity order as report management.'
 )
-for (const key of ['clearanceWorkplace', 'clearanceMaterial', 'clearanceCleaning', 'reportAllocations']) {
+for (const key of ['clearanceWorkplace', 'clearanceMaterial', 'clearanceCleaning', 'reportAllocations', 'operation']) {
   assert.ok(!defaultColumns.includes(`key: '${key}'`), `${key} must be hidden in history and its column picker.`)
 }
-for (const key of ['approvedBy', 'approvedAt', 'reviewStatus', 'reviewRemark', 'operation']) {
+for (const key of ['approvedBy', 'approvedAt', 'reviewStatus', 'reviewRemark']) {
   assert.ok(defaultColumns.includes(`key: '${key}'`))
 }
 const pqcColumns = extractArray(page, 'pqcSubmissionDefaultColumns')

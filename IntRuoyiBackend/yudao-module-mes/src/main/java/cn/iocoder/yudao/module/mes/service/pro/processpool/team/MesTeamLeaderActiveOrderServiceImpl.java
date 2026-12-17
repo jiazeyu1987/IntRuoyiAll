@@ -102,6 +102,7 @@ import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteOutputFactors;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteProjectProductInvariant;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteCandidateConfigServiceImpl;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -775,7 +776,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             return routeSourceFailure("工艺路线ACTIVE版本不唯一", RouteSourceFailureType.ROUTE);
         }
         MesProRouteVersionDO activeRouteVersion = activeRouteVersions.get(0);
-        List<MesProScheduleOrderProcessDO> routeProcesses = toRouteProcessSources(workOrder, activeRouteVersion);
+        JSONObject configs = readRouteProcessConfigs(workOrder, activeRouteVersion);
+        String problem = MesRouteOutputFactors.problem(configs);
+        if (problem != null) return routeSourceFailure(problem, RouteSourceFailureType.OUTPUT_FACTORS);
+        List<MesProScheduleOrderProcessDO> routeProcesses = toRouteProcessSources(workOrder, activeRouteVersion, configs);
         if (routeProcesses.isEmpty()) {
             return routeSourceFailure("工艺路线快照缺少正式工序", RouteSourceFailureType.ROUTE);
         }
@@ -785,13 +789,25 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private List<MesProScheduleOrderProcessDO> toRouteProcessSources(MesProWorkOrderDO workOrder,
                                                                      MesProRouteVersionDO routeVersion) {
+        JSONObject configs = readRouteProcessConfigs(workOrder, routeVersion);
+        String problem = MesRouteOutputFactors.problem(configs);
+        if (problem != null) throw invalidParamException("{}", problem);
+        return toRouteProcessSources(workOrder, routeVersion, configs);
+    }
+
+    private JSONObject readRouteProcessConfigs(MesProWorkOrderDO workOrder, MesProRouteVersionDO routeVersion) {
         if (routeVersion == null || routeVersion.getRouteSnapshotJson() == null
                 || routeVersion.getRouteSnapshotJson().isBlank()) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED,
                     workOrder == null ? null : workOrder.getId());
         }
         JSONObject root = JSON.parseObject(routeVersion.getRouteSnapshotJson());
-        JSONObject configSnapshots = root == null ? null : root.getJSONObject("configSnapshots");
+        return root == null ? null : root.getJSONObject("configSnapshots");
+    }
+
+    private List<MesProScheduleOrderProcessDO> toRouteProcessSources(MesProWorkOrderDO workOrder,
+                                                                     MesProRouteVersionDO routeVersion,
+                                                                     JSONObject configSnapshots) {
         JSONObject flowGraph = configSnapshots == null ? null : configSnapshots.getJSONObject("flowGraph");
         JSONArray nodes = flowGraph == null ? null : flowGraph.getJSONArray("nodes");
         if (nodes == null || nodes.isEmpty()) {
@@ -1710,8 +1726,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         var originalIds = JSON.parseArray(requireMaterialIds(order, config.getJSONArray("outputMaterialIds")), Long.class);
         var publishedIds = JSON.parseArray(requireMaterialIds(order, rule.getJSONArray("outputMaterialIds")), Long.class);
         var factors = config.getJSONObject("outputMaterialQuantityFactors");
-        var nextFactors = rule.getJSONObject("outputMaterialQuantityFactors");
-        if (!Set.copyOf(originalIds).equals(Set.copyOf(publishedIds)) || factors == null || nextFactors == null
+        var nextFactors = MesRouteOutputFactors.requireForFreeze(rule, process.getProcessName());
+        if (!Set.copyOf(originalIds).equals(Set.copyOf(publishedIds)) || factors == null
                 || !factors.keySet().equals(nextFactors.keySet()) || factors.size() != originalIds.size()
                 || originalIds.stream().map(String::valueOf).anyMatch(key -> factors.getBigDecimal(key) == null
                     || nextFactors.getBigDecimal(key) == null || factors.getBigDecimal(key).signum() <= 0
@@ -4259,6 +4275,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private ActiveOrderRouteSource requireProductionRouteSourceForAdd(MesProWorkOrderDO workOrder) {
         CandidateEligibilityContext context = buildRouteSourceContext(List.of(workOrder));
         RouteSourceResolution resolution = resolveProductionRouteSource(workOrder, context);
+        if (resolution.failureType() == RouteSourceFailureType.OUTPUT_FACTORS) {
+            throw invalidParamException("{}", resolution.ineligibleReason());
+        }
         if (resolution.source() == null) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED,
                     resolution.ineligibleReason() + "，workOrderId=" + workOrder.getId());
@@ -4967,22 +4986,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         snapshot.put("overagePercent", routeProductionConfig.getBigDecimal("overagePercent"));
         snapshot.put("inputMaterialIds", JSON.parseArray(inputMaterialIdsJson));
         snapshot.put("outputMaterialIds", JSON.parseArray(outputMaterialIdsJson));
-        JSONObject outputFactors = routeMaterials.getJSONObject("outputMaterialQuantityFactors");
-        java.util.Set<String> outputKeys = JSON.parseArray(outputMaterialIdsJson, Long.class).stream()
-                .map(String::valueOf).collect(java.util.stream.Collectors.toSet());
-        if (outputFactors == null && outputKeys.isEmpty()) {
-            outputFactors = new JSONObject(true);
-        }
-        if (outputFactors == null || !outputFactors.keySet().equals(outputKeys)) {
-            throw new IllegalStateException("冻结输出物料系数缺失、非正数或与输出物料不一致");
-        }
-        for (String outputKey : outputKeys) {
-            BigDecimal factor = outputFactors.getBigDecimal(outputKey);
-            if (factor == null || factor.signum() <= 0) {
-                throw new IllegalStateException("冻结输出物料系数缺失、非正数或与输出物料不一致");
-            }
-        }
-        snapshot.put("outputMaterialQuantityFactors", outputFactors);
+        snapshot.put("outputMaterialQuantityFactors",
+                MesRouteOutputFactors.requireForFreeze(routeMaterials, process.getProcessName()));
         if (MesOutputCompletionRule.ANY.equals(MesOutputCompletionRule.mode(routeMaterials))) {
             selectOrderOutput(activeOrder, snapshot, routeVersion.getId(), process.getProcessName());
         }
@@ -5250,6 +5255,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private enum RouteSourceFailureType {
         WORK_ORDER,
         ROUTE,
+        OUTPUT_FACTORS,
         DCC_PROJECT,
         QA
     }

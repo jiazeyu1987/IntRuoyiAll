@@ -230,7 +230,7 @@ import static org.mockito.Mockito.mock;
 
 // H2 must preserve MySQL CAST(... AS BINARY) variable-length identity semantics.
 @org.springframework.test.context.TestPropertySource(properties =
-        "spring.datasource.url=jdbc:h2:mem:testdb;MODE=MYSQL;DATABASE_TO_UPPER=false;NON_KEYWORDS=value,day;VARIABLE_BINARY=TRUE")
+        "spring.datasource.url=jdbc:h2:mem:edhr_batch_execution;MODE=MYSQL;DATABASE_TO_UPPER=false;NON_KEYWORDS=value,day;VARIABLE_BINARY=TRUE")
 @Import({cn.iocoder.yudao.module.mes.support.TenantMapperTestConfiguration.class,
         MesProEdhrBatchExecutionServiceImpl.class,
         MesProEdhrBatchTaskVisibilityService.class,
@@ -984,6 +984,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 reworkApplicationMapper, mock(MesTeamLeaderActiveOrderCompletionBatchExecutionService.class),
                 batchExecutionOriginMapper);
         { org.springframework.test.util.ReflectionTestUtils.setField(applicationService, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
+        org.springframework.test.util.ReflectionTestUtils.setField(applicationService, "activeOrderMapper", cycle.activeOrderMapper());
         org.springframework.test.util.ReflectionTestUtils.setField(applicationService, "gxpAuditService",
                 mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class));
         // This test covers cycle/batch binding; persisted release audit content has its own H2 regression.

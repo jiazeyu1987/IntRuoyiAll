@@ -16,6 +16,7 @@ import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
+import cn.iocoder.yudao.framework.datapermission.core.rule.dept.DeptDataPermissionRule;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
@@ -545,6 +546,8 @@ public class PermissionServiceImpl implements PermissionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
+    // 平台操作人不属于目标部门。仅在克隆初始化时排除部门过滤，仍按目标租户和用户加锁并校验授权。
+    @DataPermission(excludeRules = DeptDataPermissionRule.class)
     public void initializeClonedUserRoles(Long tenantId, Long userId, Set<Long> roleIds, String reason, String idempotencyKey) {
         requireTenantAdministration(tenantId, "system:tenant:update");
         var actor = SecurityFrameworkUtils.getLoginUser();

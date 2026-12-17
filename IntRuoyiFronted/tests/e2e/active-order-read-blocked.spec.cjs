@@ -6,8 +6,10 @@ const root = path.resolve(__dirname, '../..')
 const page = fs.readFileSync(path.join(root, 'src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8')
 const frontline = fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')
 test('workbench renders explicit read diagnosis instead of silently hiding malformed orders', () => {
-  assert.equal(page.includes('data-active-order-read-error'), true)
-  assert.equal(page.includes('row.readBlocked'), true)
+  const actions = page.match(/<el-table-column label="操作"[^>]*fixed="right">(?:(?!<\/el-table-column>)[\s\S])*?data-team-leader-active-order-detail/)
+  assert.ok(actions, '诊断应位于始终可见的操作列')
+  assert.match(actions[0], /v-if="row.readBlocked" data-active-order-read-error>[\s\S]*?订单数据异常[\s\S]*?{{ row.readBlockReason }}/)
+  assert.match(actions[0], /:disabled="row.readBlocked"/)
 })
 test('production report approval keeps the frontline-selected order', () => {
   assert.equal(page.includes('allocatableActiveOrderOptions'), false)

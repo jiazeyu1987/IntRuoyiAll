@@ -20,7 +20,7 @@ function context(api = {}) {
   return module.exports
 }
 
-function initializer(orders) {
+function initializer(orders, previousId) {
   const source = fs.readFileSync('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', 'utf8')
     .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const ast = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true)
@@ -28,28 +28,32 @@ function initializer(orders) {
     s.declarationList.declarations.some(d => d.name.getText(ast) === 'refreshPqcActiveOrdersAndEnsureSelection'))
   const calls = []
   const state = {}
-  const code = ts.transpileModule(`let initialHandoffEpoch=1, frontlinePagePath='/pqc', route={path:'/pqc',query:{}}, pqcAutomaticOrderSelectionAttempted=false, payloadLoading={value:false}, pqcActionInProgress={value:false}; const isFrontlinePqcProcess=()=>false; let pqcActiveOrderRefreshPromise;\n${statement.getText(ast)}\nreturn refreshPqcActiveOrdersAndEnsureSelection`, {
+  const code = ts.transpileModule(`const pqcPatrolRoundCreating={value:false}, pqcAppendDialog={value:undefined}; let initialHandoffEpoch=1, frontlinePagePath='/pqc', route={path:'/pqc',query:{}}, pqcAutomaticOrderSelectionAttempted=false, payloadLoading={value:false}, pqcActionInProgress={value:false}; const isFrontlinePqcProcess=()=>false; let pqcActiveOrderRefreshPromise;\n${statement.getText(ast)}\nreturn refreshPqcActiveOrdersAndEnsureSelection`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020 }
   }).outputText
   const run = new Function('hasReturnNotification', 'isPqcMode', 'hasInitialHandoffQuery',
+    'currentLoginUserId', 'readLastSelectedPqcActiveOrderId',
     'deviceState', 'loadFrontlinePqcActiveOrders', 'handleSelectActiveOrder', code)(
-    { value: false }, { value: true }, { value: false }, state, async () => orders,
+    { value: false }, { value: true }, { value: false }, { value: 10 }, id => { assert.equal(id, 10); return previousId },
+    state, async () => orders,
     async order => { calls.push(order.activeOrderId); state.selectedActiveOrder = order })
   return { run, state, calls }
 }
 
-test('entry selects the first usable order even when the newest order is blocked', async () => {
-  const h = initializer([blocked, healthy])
+test('entry restores a previously selected order only when usable', async () => {
+  const h = initializer([blocked, healthy], healthy.activeOrderId)
   await h.run()
   assert.deepEqual(h.calls, [healthy.activeOrderId])
   assert.equal(h.state.lastError, undefined)
 })
 
-test('entry reports the blocking reason when every order is blocked', async () => {
-  const h = initializer([blocked])
-  await h.run()
-  assert.deepEqual(h.calls, [])
-  assert.equal(h.state.lastError, blocked.readBlockReason)
+test('a blocked, missing or absent previous order never selects another order implicitly', async () => {
+  for (const previousId of [blocked.activeOrderId, 3, undefined]) {
+    const h = initializer([blocked, healthy], previousId)
+    await h.run()
+    assert.deepEqual(h.calls, [])
+    assert.equal(h.state.selectedActiveOrder, undefined)
+  }
 })
 
 test('refresh clears a blocked selection and its process cache while retaining usable orders', async () => {

@@ -86,9 +86,10 @@ includes(rulesDialog, 'EdhrProcessFormPermissionRuleApi.getByReport', '弹窗打
 includes(rulesDialog, 'EdhrProcessFormPermissionRuleApi.saveByReport', '保存填写配置必须复用真实 save-by-report 接口。')
 includes(rulesDialog, 'getSimpleUserList', '辅助表格个人责任主体必须复用系统用户候选项。')
 includes(rulesDialog, 'getSimpleRoleList', '辅助表格角色责任主体必须复用系统角色候选项。')
-includes(rulesDialog, 'fillAssignments: normalizedAssistAssignmentsForSave', '保存填写配置必须按辅助行提交 fillAssignments。')
+includes(rulesDialog, 'normalizedAssistAssignmentsForSave(assistRowsForSave)', '必须对本次辅助行生成填写分配。')
+includes(rulesDialog, 'fillAssignments: fillAssignmentsForSave', '保存填写配置必须按辅助行提交 fillAssignments。')
 includes(rulesDialog, 'const assistRowsForSave = normalizedAssistRowsForSave()', '保存前必须规范化辅助行。')
-includes(rulesDialog, 'assistRows: assistRowsForSave', '保存单元格规则时必须同时提交 assistRows。')
+includes(rulesDialog, 'assistRows: submittedAssistRows.length ? submittedAssistRows : undefined', '保存单元格规则时必须同时提交 assistRows。')
 notIncludes(rulesDialog, 'catch {}', '填写配置弹窗不能吞掉读取或保存错误。')
 
 includes(feedbackApi, 'ProFeedbackEdhrAssistRowVO', '执行快照 API 类型必须声明 assistRows。')

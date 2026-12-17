@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.testdata;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.service.pro.testdata.MesLocalTestRunContracts.ApprovedProduct;
 import java.util.List;
 import org.apache.ibatis.annotations.*;
@@ -31,7 +32,7 @@ WHERE q.tenant_id=#{tenantId} AND q.deleted=0 AND q.status='COMPLETED' ORDER BY 
 
   @Select(
       """
-SELECT COUNT(DISTINCT v.id) FROM mes_pro_route_product p
+SELECT DISTINCT v.id, v.route_snapshot_json AS routeSnapshotJson FROM mes_pro_route_product p
 JOIN mes_pro_route r ON r.id=p.route_id AND r.tenant_id=p.tenant_id AND r.deleted=0 AND r.status=0
 JOIN mes_pro_route_version v ON v.route_id=r.id AND v.tenant_id=r.tenant_id AND v.deleted=0 AND v.active=1 AND v.lifecycle_status='ACTIVE'
 JOIN mes_pro_route_dcc_project_binding b ON b.route_id=r.id AND b.tenant_id=r.tenant_id AND b.deleted=0 AND b.dcc_project_code_id=#{projectId}
@@ -40,7 +41,7 @@ AND (SELECT COUNT(DISTINCT allp.route_id) FROM mes_pro_route_product allp
  JOIN mes_pro_route allr ON allr.id=allp.route_id AND allr.tenant_id=allp.tenant_id AND allr.deleted=0
  WHERE allp.tenant_id=#{tenantId} AND allp.deleted=0 AND allp.item_id=#{itemId})=1
 """)
-  int countExactActiveRoute(
+  List<MesProRouteVersionDO> selectExactActiveRoutes(
       @Param("tenantId") Long tenantId,
       @Param("projectId") Long projectId,
       @Param("itemId") Long itemId);

@@ -1279,30 +1279,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private JSONObject validateOutputMaterialQuantityFactors(JSONObject config, Long versionId) {
-        if (!(config.get("outputMaterialIds") instanceof JSONArray outputs)) {
+        if (MesRouteOutputFactors.materialProblem(config) != null) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
         }
-        validateCopiedMaterialIds(outputs, versionId);
-        if (outputs.isEmpty() && config.get("outputMaterialQuantityFactors") == null) {
-            return new JSONObject(true);
-        }
-        if (!(config.get("outputMaterialQuantityFactors") instanceof JSONObject factors)) {
-            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
-        }
-        Set<String> expected = outputs.stream().map(String::valueOf).collect(Collectors.toSet());
-        if (!expected.equals(factors.keySet())) {
-            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
-        }
-        for (Object raw : factors.values()) {
-            try {
-                if (raw == null || new java.math.BigDecimal(String.valueOf(raw)).signum() <= 0) {
-                    throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
-                }
-            } catch (NumberFormatException ex) {
-                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
-            }
-        }
-        return JSON.parseObject(factors.toJSONString());
+        return MesRouteOutputFactors.completeValidated(config);
     }
 
     private boolean isSnapshotBatchRecordOwnedByConfig(MesProRouteFlowProcessBatchRecordDO record,

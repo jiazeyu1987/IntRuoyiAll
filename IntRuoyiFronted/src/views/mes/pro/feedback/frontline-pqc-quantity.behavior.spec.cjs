@@ -138,7 +138,7 @@ const rowMethods = compileMethods(['getPqcProcessForTaskOption', 'getPqcTaskDraf
   'getPqcTaskDraft', 'persistCurrentPqcTaskDraft', 'normalizePqcQuantity', 'getPqcInspectionQuantityForTask',
   'updatePqcRouteRowScrapQuantity', 'markPqcTaskTouched', 'isPqcInspectionRowSigned', 'requirePqcScrapQuantity',
   'assertPqcSignatureAndQuantityReady', 'buildPqcInspectionSubmitPayloadForTask', 'syncPqcSubmissionReceipts',
-  'resolvePqcTaskSummaryState', 'updatePqcSubmittedTasksInProcess', 'syncPqcSubmittedTasksInProcessOptions'])
+  'withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess', 'syncPqcSubmittedTasksInProcessOptions'])
 
 function scrapRows() {
   const task = (pqcTaskId, qaProcessId, inspectionType) => ({ pqcTaskId, qaProcessId, inspectionType,

@@ -1400,6 +1400,29 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void candidateRetainsKnownFactorsAndDefaultsMissingOnesToOne() {
+        when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder().id(10L).code("R").name("路线").build());
+        when(routeProcessFlowService.getGraph(10L)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteFlowConfigTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().id(901L).routeProcessId(100L).build()));
+        var version = MesProRouteVersionDO.builder().id(50L).routeId(10L).build();
+        when(routeVersionMapper.selectById(50L)).thenReturn(version);
+        for (String fields : List.of("", ",\"outputMaterialQuantityFactors\":{\"8801\":2}")) {
+            version.setRouteSnapshotJson("""
+                    {"configSnapshots":{"batchUseConfigs":[{"routeProcessId":100,"inputMaterialIds":[],
+                    "outputMaterialIds":[8801,8802]%s}]}}
+                    """.formatted(fields));
+            var draft = JSON.parseObject(routeService.buildCurrentRouteSnapshotJson(10L, 50L));
+            var batch = draft.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+            assertEquals(List.of(8801L, 8802L), batch.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+            var factors = batch.getJSONObject("outputMaterialQuantityFactors");
+            assertEquals(1, factors.getIntValue("8802"));
+            assertEquals(fields.isEmpty() ? 1 : 2, factors.getIntValue("8801"));
+            assertNull(MesRouteOutputFactors.problem(draft.getJSONObject("configSnapshots")));
+        }
+    }
+
+    @Test
     void buildCurrentRouteSnapshotJson_shouldSerializeCurrentBatchRecordBindingsFromProcessSettings() {
         Long routeId = 10L;
         Long routeVersionId = 100L;

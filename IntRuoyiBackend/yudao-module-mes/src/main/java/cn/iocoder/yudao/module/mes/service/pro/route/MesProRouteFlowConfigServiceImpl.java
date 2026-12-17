@@ -776,8 +776,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setInputMaterialIds(parseCandidateSourceIds(config.get("inputMaterialIds")));
         reqVO.setOutputMaterialIds(parseCandidateSourceIds(config.get("outputMaterialIds")));
         reqVO.setOutputCompletionMode(MesOutputCompletionRule.mode(config));
-        reqVO.setOutputMaterialQuantityFactors(parseCandidateOutputMaterialQuantityFactors(routeVersion,
-                reqVO.getOutputMaterialIds(), config.get("outputMaterialQuantityFactors")));
+        reqVO.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(reqVO.getOutputMaterialIds(),
+                parseOutputMaterialQuantityFactors(config.get("outputMaterialQuantityFactors"))));
         reqVO.setBatchRecordReports(parseCandidateBatchRecordReports(config));
         reqVO.setFormBindings(parseCandidateFormBindings(config));
         reqVO.setBatchRecordBindingSnapshotExplicit(config.getBoolean("batchRecordBindingSnapshotExplicit"));
@@ -2138,13 +2138,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
 
     private Map<Long, BigDecimal> normalizeOutputMaterialQuantityFactors(
             List<Long> outputMaterialIds, Map<Long, BigDecimal> factors) {
+        Map<Long, BigDecimal> configured = factors == null ? Collections.emptyMap() : factors;
         Map<Long, BigDecimal> normalized = new LinkedHashMap<>();
-        if (factors != null) factors.forEach((id, factor) -> {
-            if (id == null || factor == null || factor.signum() <= 0 || normalized.putIfAbsent(id, factor) != null) {
+        for (Long id : outputMaterialIds) {
+            BigDecimal factor = configured.getOrDefault(id, MesRouteOutputFactors.DEFAULT_FACTOR);
+            if (id == null || id <= 0 || factor == null || factor.signum() <= 0 || normalized.putIfAbsent(id, factor) != null) {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, id);
             }
-        });
-        if (outputMaterialIds.size() != normalized.size() || !normalized.keySet().equals(new LinkedHashSet<>(outputMaterialIds))) {
+        }
+        if (!normalized.keySet().containsAll(configured.keySet())) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
         }
         return normalized;
@@ -2161,27 +2163,11 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                         || result.putIfAbsent(id, new BigDecimal(String.valueOf(value))) != null) {
                     throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
                 }
-            } catch (RuntimeException ex) {
+            } catch (NumberFormatException ex) {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
             }
         });
         return result;
-    }
-
-    private Map<Long, BigDecimal> parseCandidateOutputMaterialQuantityFactors(
-            MesProRouteVersionDO routeVersion, List<Long> outputMaterialIds, Object raw) {
-        Map<Long, BigDecimal> factors = parseOutputMaterialQuantityFactors(raw);
-        if (!MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
-            return normalizeOutputMaterialQuantityFactors(outputMaterialIds, factors);
-        }
-        Set<Long> outputIds = new LinkedHashSet<>(outputMaterialIds);
-        for (Map.Entry<Long, BigDecimal> entry : factors.entrySet()) {
-            if (!outputIds.contains(entry.getKey()) || entry.getValue().signum() <= 0) {
-                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
-            }
-        }
-        // Drafts with missing factors remain editable; the save path requires one positive factor per output.
-        return factors;
     }
 
     void validateGlobalFormBindingGroups(List<MesProRouteFlowProcessConfigSaveReqVO> processConfigs,

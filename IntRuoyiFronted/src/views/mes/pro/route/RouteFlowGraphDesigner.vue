@@ -3747,6 +3747,18 @@ const normalizeRouteProcessMaterialId = (value: number | string) => {
 const normalizeRouteProcessMaterialIds = (values?: Array<number | string> | null) =>
   Array.from(new Set((values || []).map(normalizeRouteProcessMaterialId)))
 
+const resolveOutputMaterialFactors = (ids: string[], configured?: Record<string, number>) => {
+  const factors = { ...configured }
+  if (Object.keys(factors).some((id) => !ids.includes(id))) {
+    throw new Error('输出系数与输出物料不匹配')
+  }
+  for (const id of ids) {
+    if (!(id in factors)) factors[id] = 1
+    if (!positiveNumber(factors[id])) throw new Error(`输出物料 ${id} 的数量系数必须大于 0`)
+  }
+  return factors
+}
+
 const formatRouteProcessMaterialOption = (item: MdItemVO) =>
   [item.code, item.name, item.specification].filter(Boolean).join(' / ')
 
@@ -4299,11 +4311,14 @@ const handleRouteProcessMaterialIdsChange = (
     selectedProcessAttributeDrafts[routeProcessId].inputMaterialIds = materialIds
     draft.inputMaterialIds = materialIds
   } else {
+    const retained = { ...draft.outputMaterialQuantityFactors }
+    for (const id of normalizeRouteProcessMaterialIds(draft.outputMaterialIds)) {
+      if (!materialIds.includes(id)) delete retained[id]
+    }
+    const factors = resolveOutputMaterialFactors(materialIds, retained)
     selectedProcessAttributes.outputMaterialIds = materialIds
     selectedProcessAttributeDrafts[routeProcessId].outputMaterialIds = materialIds
     draft.outputMaterialIds = materialIds
-    const factors = { ...(draft.outputMaterialQuantityFactors || {}) }
-    Object.keys(factors).forEach((id) => { if (!materialIds.some((value) => String(value) === id)) delete factors[id] })
     draft.outputMaterialQuantityFactors = factors
     selectedProcessAttributes.outputMaterialQuantityFactors = factors
     selectedProcessAttributeDrafts[routeProcessId].outputMaterialQuantityFactors = factors
@@ -6449,7 +6464,9 @@ const buildSelectedProcessAttributesDraft = (
   inputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds),
   outputCompletionMode: batchRow?.outputCompletionMode ?? 'ALL',
-  outputMaterialQuantityFactors: { ...(batchRow?.outputMaterialQuantityFactors || {}) },
+  outputMaterialQuantityFactors: resolveOutputMaterialFactors(
+    normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds), batchRow?.outputMaterialQuantityFactors
+  ),
   hourlyCapacity: normalizeHourlyCapacity(routeScheduleConfig?.hourlyCapacity),
   shiftHours: numericValue(routeScheduleConfig?.shiftHours ?? routeProcess?.shiftHours),
   infiniteDurationQuantityFactor: numericValue(routeScheduleConfig?.infiniteDurationQuantityFactor),
@@ -6672,22 +6689,17 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
   if (!draft.routeProcessId) {
     throw new Error('保存工序属性失败：缺少目标路线工序。')
   }
-  if (draft.outputCompletionMode === 'ANY' && normalizeRouteProcessMaterialIds(draft.outputMaterialIds).length < 2) {
+  const outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
+  if (draft.outputCompletionMode === 'ANY' && outputMaterialIds.length < 2) {
     throw new Error('任一完成至少需要配置两种候选输出物料。')
   }
   return {
     routeProcessId: draft.routeProcessId,
     enabled: true,
     inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
-    outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+    outputMaterialIds,
     outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
-    outputMaterialQuantityFactors: normalizeRouteProcessMaterialIds(draft.outputMaterialIds).length
-      ? Object.fromEntries(normalizeRouteProcessMaterialIds(draft.outputMaterialIds).map((id) => {
-          const factor = draft.outputMaterialQuantityFactors?.[String(id)]
-          if (!positiveNumber(factor)) throw new Error(`输出物料 ${id} 的数量系数必须大于 0`)
-          return [String(id), factor]
-        }))
-      : {},
+    outputMaterialQuantityFactors: resolveOutputMaterialFactors(outputMaterialIds, draft.outputMaterialQuantityFactors),
     batchRecordReports: buildLegacyBatchRecordSaveRows(draft.legacyBatchRecords),
     formBindings: buildFormBindingSaveRows(draft.recordBindings),
     remark: draft.remark || null

@@ -1731,6 +1731,9 @@
           </el-table-column>
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
+              <div v-if="row.readBlocked" data-active-order-read-error>
+                订单数据异常<span v-if="row.readBlockReason">：{{ row.readBlockReason }}</span>
+              </div>
               <el-button
                 link
                 type="primary"

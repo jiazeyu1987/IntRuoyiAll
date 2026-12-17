@@ -19,11 +19,8 @@ assert.doesNotMatch(
   '生产订单列表不能隐藏快速过滤标题。'
 )
 
-assert.match(
-  workOrderSource,
-  /<UserTableColumnSettings[\s\S]*button-label="列筛选"[\s\S]*:columns="workOrderColumns"[\s\S]*:saving="workOrderColumnSaving"[\s\S]*:show-reset="false"[\s\S]*@change="saveWorkOrderColumnConfig"/,
-  '生产订单列表的列设置入口必须显示为列筛选，并继续绑定原列配置保存逻辑。'
-)
+assert.match(workOrderSource, /<UnifiedListTemplate[\s\S]*:columns="workOrderColumns"[\s\S]*:column-saving="workOrderColumnSaving"[\s\S]*:show-column-reset="false"[\s\S]*@column-change="saveWorkOrderColumnConfig"/)
+assert.match(unifiedListTemplateSource, /<UserTableColumnSettings[\s\S]*:show-reset="showColumnReset"[\s\S]*@change="\$emit\('column-change', \$event\)"/)
 
 assert.match(
   workOrderSource,
@@ -33,7 +30,7 @@ assert.match(
 
 assert.match(
   unifiedListTemplateSource,
-  /withDefaults\(defineProps<[\s\S]*showQueryForm:\s*true[\s\S]*showQuickFilterLabel:\s*true[\s\S]*showColumnSettings:\s*true[\s\S]*showColumnReset:\s*false/,
+  /withDefaults\(\s*defineProps<[\s\S]*showQueryForm:\s*true[\s\S]*showQuickFilterLabel:\s*true[\s\S]*showColumnSettings:\s*true[\s\S]*showColumnReset:\s*false/,
   'UnifiedListTemplate 必须默认开启查询和显示字段，但默认隐藏重置列。'
 )
 
@@ -44,7 +41,8 @@ assert.match(
 )
 
 assert.match(quickFilterSource, />\s*查询\s*</, '快速过滤组件必须渲染查询文案。')
-assert.match(workOrderSource, />\s*重置\s*</, '生产订单列表工具区必须渲染重置文案。')
+assert.match(workOrderSource, /:reset-filters="resetQuery"/)
+assert.match(unifiedListTemplateSource, /@reset="handleStandardFilterReset"[\s\S]*await props.resetFilters\(\)/)
 
 assert.match(
   columnSettingsSource,

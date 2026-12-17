@@ -56,7 +56,7 @@ assert.match(
 )
 assert.match(
   panelSource,
-  /scrapQuantity:\s*normalizePqcQuantity\(taskDraft\.scrapQuantity\)/,
+  /const scrapQuantity = requirePqcScrapQuantity\(getPqcTaskDraft\(taskOption\)\.scrapQuantity, actualInspectionQuantity\)[\s\S]*?actualInspectionQuantity,\s*scrapQuantity,\s*signaturePassword:/,
   'PQC submit request must carry each inspection-method task structured scrap quantity.'
 )
 assert.match(
@@ -64,18 +64,29 @@ assert.match(
   /const isPqcSubmitBlocked = computed\(\(\) =>[\s\S]*payloadLoading\.value[\s\S]*pqcSubmitResultUncertain\.value/,
   'PQC submit must remain clickable after success or explicit failure, locking while loading or during an uncertain submit state.'
 )
-assert.match(
-  panelSource,
-  /let submitPayloads: FrontlinePqcInspectionSubmitReqVO\[\][\s\S]*submitPayloads = buildPqcInspectionSubmitPayloads\(\)[\s\S]*for \(const submitPayload of submitPayloads\)[\s\S]*ProFeedbackApi\.submitFrontlinePqcInspection[\s\S]*resetPqcSubmissionDrafts\(submitPayloads\.map\(\(payload\) => payload\.pqcTaskId\)\)/,
-  'PQC explicit success must submit all current-process inspection methods and reset every submitted task draft.'
-)
+const submitStart = panelSource.indexOf('let submitPayloads: FrontlinePqcInspectionSubmitReqVO[]')
+assert.ok(submitStart >= 0)
+let previous = submitStart
+for (const step of [
+  'tasksToSubmit.map(buildPqcInspectionSubmitPayloadForTask)', 'buildPqcInspectionSubmitPayloads()',
+  'if (!submitPayloads.length) throw', 'index < submitPayloads.length', 'const submitPayload = submitPayloads[index]',
+  'submitPayload.quantitySourceEventId = previousReceipt.pqcEventId',
+  'await submitReturnedPqcInspection(returned, submitPayload, options)',
+  'await ProFeedbackApi.submitFrontlinePqcInspection(submitPayload, options)',
+  'submitReceipts.push({ pqcTaskId: submitPayload.pqcTaskId, ...submitReceipt })',
+  'resetPqcSubmissionDrafts(submitPayloads.map((payload) => payload.pqcTaskId), submitReceipts, submittedByName)'
+]) {
+  const index = panelSource.indexOf(step, previous + 1)
+  assert.ok(index > previous, `Missing or out of sequence in PQC submit: ${step}`)
+  previous = index
+}
 assert.doesNotMatch(
   panelSource,
   /pqcSubmitReceipt/,
   'PQC formal submit must not keep an internal receipt lock after the visible receipt block is removed.'
 )
 const pqcValidateHandler = panelSource.slice(
-  panelSource.indexOf('const handleValidate = async () => {'),
+  panelSource.indexOf('const handleValidate = async (targetTask?: PqcTaskOptionSnapshot) => {'),
   panelSource.indexOf('const closePqcSignatureDialog')
 )
 assert.match(
@@ -89,7 +100,7 @@ const pqcOrderSelectionHandler = panelSource.slice(
 )
 assert.match(
   pqcOrderSelectionHandler,
-  /try \{\n\s+processes = await selectFrontlinePqcActiveOrder[\s\S]*catch \(error\) \{[\s\S]*showFrontlineError\(error\)[\s\S]*\n\s+return/,
+  /try \{\s+invalidateFrontlinePqcProcessCacheForActiveOrder\(deviceState, activeOrder.activeOrderId\)\s+processes = await selectFrontlinePqcActiveOrder[\s\S]*?catch \(error\) \{[\s\S]*?FrontlinePqcStaleActiveOrderSelectionError[\s\S]*?showFrontlineError\(error\)\s+return/,
   'PQC order initialization failures must remain visible in the inline error zone without breaking the mounted page.'
 )
 

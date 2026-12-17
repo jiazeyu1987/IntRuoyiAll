@@ -55,12 +55,14 @@ assert.match(
 )
 
 const multiDefinitionStart = pageSource.indexOf('const scheduleOrderMultiFilterDefinitions')
-const multiDefinitionEnd = pageSource.indexOf('\n\nconst processDialogVisible', multiDefinitionStart)
+const multiDefinitionEnd = pageSource.indexOf('\n]', multiDefinitionStart)
 assert.ok(multiDefinitionStart >= 0 && multiDefinitionEnd > multiDefinitionStart, '排产工单多维筛选定义区块必须存在。')
 const multiDefinitionBlock = pageSource.slice(multiDefinitionStart, multiDefinitionEnd)
 
 for (const [key, label, queryParamKey] of [
   ['code', '排产工单号', 'code'],
+  ['productCode', '物料编码', 'productCode'],
+  ['productName', '物料名称', 'productName'],
   ['erpWorkOrderCode', '来源生产订单号', 'erpWorkOrderCode'],
   ['completionFilter', '完成状态', 'completionFilter'],
   ['promiseDate', '承诺交期', 'promiseDate']
@@ -74,7 +76,7 @@ for (const [key, label, queryParamKey] of [
 
 assert.doesNotMatch(
   multiDefinitionBlock,
-  /productName|productSpecification|multiFilters/,
+  /productSpecification|multiFilters/,
   '排产工单多维筛选 pilot 不得把缺少正式分页 query 参数的产品字段或临时 multiFilters 放入主链路。'
 )
 assert.match(

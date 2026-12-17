@@ -13,8 +13,8 @@ const frontlinePanel = fs
 const reportMarker = 'data-team-leader-report-workbench'
 const reportStart = source.indexOf(reportMarker)
 assert.ok(reportStart >= 0, 'submission workbench must keep a stable report workbench marker.')
-const tableStart = source.indexOf('<el-table', reportStart)
-const tableEnd = source.indexOf('</el-table>', tableStart)
+const tableStart = source.indexOf(':data="resolveRows(submissionList)"', reportStart)
+const tableEnd = source.indexOf('</UnifiedListTemplate>', tableStart)
 assert.ok(tableStart > reportStart && tableEnd > tableStart, 'submission table block must be locatable.')
 const tableBlock = source.slice(tableStart, tableEnd)
 
@@ -44,7 +44,7 @@ assert.match(
   /label="生产订单"[\s\S]*data-pqc-leader-work-order/,
   'PQC structured list must keep production work order as an explicit submitted-data column.'
 )
-for (const removedKey of ['workOrderCode', 'pqcResult', 'submissionContent']) {
+for (const removedKey of ['workOrderCode', 'submissionContent']) {
   assert.doesNotMatch(
     submissionDefaultColumnsBlock,
     new RegExp(`\\{ key: '${removedKey}'`),
@@ -64,11 +64,11 @@ for (const key of [
     new RegExp(`isSubmissionColumnVisible\\('${key}'\\)`),
     `submission table must render structured column ${key}.`
   )
-  assert.match(
-    source,
-    new RegExp(`\\{ key: '${key}'`),
-    `submission default columns must include structured key ${key}.`
-  )
+  if (['completionQuantity', 'lossQuantity'].includes(key)) {
+    assert.ok(submissionDefaultColumnsBlock.includes(`key: '${key}'`))
+  } else {
+    assert.ok(!submissionDefaultColumnsBlock.includes(`key: '${key}'`), `${key} belongs in detail, not the default list`)
+  }
 }
 
 for (const resolver of [
@@ -125,7 +125,7 @@ assert.match(
 )
 assert.match(
   frontlinePanel,
-  /rawPayload:\s*buildProductionStructuredRawPayload\(rawPayload,\s*formalContext\)/,
+  /rawPayload:\s*buildProductionStructuredRawPayload\(\s*rawPayload,\s*formalContext,\s*materialDetails\s*\)/,
   'production submit must persist the structured raw payload snapshot with the formal submit context.'
 )
 assert.match(

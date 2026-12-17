@@ -72,8 +72,8 @@ assert.match(
 )
 assert.match(
   unifiedListTemplate,
-  /@media \(min-width:\s*1181px\)[\s\S]*\.unified-list-template--single-line-toolbar \.unified-list-template__query-form\s*\{[\s\S]*display:\s*grid;[\s\S]*grid-template-columns:\s*minmax\(720px,\s*1fr\)\s+auto;/,
-  '桌面端单行模式必须使用左侧最小 720px 弹性筛选列和右侧自动宽度工具列。'
+  /@media \(min-width:\s*1024px\)[\s\S]*\.unified-list-template--single-line-toolbar \.unified-list-template__query-form\s*\{[\s\S]*display:\s*grid;[\s\S]*grid-template-columns:\s*minmax\(240px,\s*1fr\)\s+max-content;/,
+  '桌面端单行模式必须使用左侧最小 240px 弹性筛选列和右侧按内容宽度工具列。'
 )
 assert.match(
   unifiedListTemplate,
