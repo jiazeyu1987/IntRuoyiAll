@@ -4,7 +4,7 @@ const root=path.resolve(__dirname,'../..'),filename=path.join(root,'src/views/me
 const descriptor=parse(fs.readFileSync(filename,'utf8')).descriptor
 const ast=ts.createSourceFile('frontline.ts',descriptor.scriptSetup.content,ts.ScriptTarget.Latest,true)
 const wanted=new Set(['initialHandoffTask','initialHandoffPqcRound','initialHandoffLoading','initialHandoffInvalid','initialHandoffEpoch','initialHandoffPageMounted','hasInitialHandoffQuery','isInitialHandoffBlocked','hasPqcTaskOptionSnapshot','initializeInitialHandoffSelection','clearFrontlineEntryState','initializePqcReturnedSelection','deactivatedPqcRouteFullPath',
- 'pqcPostSubmitSyncVersion','pqcPostSubmitSyncError','pqcAppendDialog','pqcSuccessfulReturnCleanup',
+ 'pqcPostSubmitSyncVersion','pqcPostSubmitSyncError','pqcSuccessfulReturnCleanup',
  'selectedPqcBusinessDate','selectedPqcDailyProcessIds','pqcAutomaticOrderSelectionAttempted'])
 const body=ast.statements.filter(s=>ts.isVariableStatement(s)&&s.declarationList.declarations.some(d=>wanted.has(d.name.getText(ast)))).map(s=>s.getText(ast)).join('\n')
 assert.equal(ast.statements.filter(s=>ts.isVariableStatement(s)).flatMap(s=>[...s.declarationList.declarations]).filter(d=>wanted.has(d.name.getText(ast))).length,wanted.size)

@@ -110,7 +110,7 @@ class MesActiveOrderHandoffLifecycleTest {
   when(owners.productionEmployees(order)).thenReturn("342,346");
   var mapper=(MesPqcInspectionTaskMapper)ReflectionTestUtils.getField(service,"pqcTasks");
   var source=pqcSource().setTaskStatus("PENDING");
-  when(mapper.selectListByActiveOrderId(413L)).thenReturn(List.of(source));
+  when(mapper.selectInitialListByActiveOrderId(413L)).thenReturn(List.of(source));
   when(mapper.selectById(55L)).thenReturn(source);when(owners.pqcEmployees()).thenReturn("344");
   service.productionReady(413L,341L);
   var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);
@@ -150,6 +150,7 @@ class MesActiveOrderHandoffLifecycleTest {
   when(tasks.byIdentity(413L,"PQC_HANDOFF","PQC_INSPECTION_TASK",55L,55L)).thenReturn(task);
   service.pqcReady(55L,341L);verify(tasks,times(1)).insert(any(MesActiveOrderHandoffTaskDO.class));
   when(tasks.selectById(task.getId())).thenReturn(task);
+  when(tasks.isInitialPqcHandoffSource(1L,task.getId())).thenReturn(true);
   assertTrue(service.navigationContext(task.getId(),344L).processable());
   assertThrows(RuntimeException.class,()->service.navigationContext(task.getId(),348L));
   source.setTaskStatus("CANCELLED");assertThrows(RuntimeException.class,()->service.navigationContext(task.getId(),344L));
@@ -444,12 +445,12 @@ class MesActiveOrderHandoffLifecycleTest {
   var pqc=(MesPqcInspectionTaskMapper)ReflectionTestUtils.getField(service,"pqcTasks");
   var inspection=new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO().setId(56L).setActiveOrderId(414L)
       .setWorkOrderId(275L).setRouteId(98L).setRouteProcessId(91L).setProcessId(15L).setTaskStatus("PENDING");inspection.setTenantId(1L);
-  when(pqc.selectListByActiveOrderId(414L)).thenReturn(List.of(inspection));
+  when(pqc.selectInitialListByActiveOrderId(414L)).thenReturn(List.of(inspection));
   var workOrders=(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper)ReflectionTestUtils.getField(service,"workOrders");
   var wo=cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder().id(275L).code("TARGET-B").build();wo.setTenantId(1L);when(workOrders.selectById(275L)).thenReturn(wo);
   service.allocationReviewed(176L,700L,List.of(allocation));
   verify(tasks,never()).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoInteractions(delivery);
-  assertEquals("DONE",sourceTask.getStatus());assertEquals(700L,sourceTask.getCompletionSourceId());verify(pqc,never()).selectListByActiveOrderId(413L);
+  assertEquals("DONE",sourceTask.getStatus());assertEquals(700L,sourceTask.getCompletionSourceId());verify(pqc,never()).selectInitialListByActiveOrderId(413L);
  }
  @Test void profileReturnHasActionableExactLeaderCorrectionThenIndependentReviewRound(){
   event.setWorkOrderId(274L);when(owners.submissionIdentity(event)).thenReturn(new MesActiveOrderHandoffOwnerResolver.SubmissionIdentity("MES_EMPLOYEE_PROFILE",342L,1L));

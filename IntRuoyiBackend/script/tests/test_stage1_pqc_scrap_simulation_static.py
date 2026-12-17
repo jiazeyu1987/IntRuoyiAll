@@ -16,7 +16,9 @@ def test_stage1_pqc_simulation_writes_positive_scrap_quantity_to_pqc_payload():
     required = [
         "private static final int SIMULATED_PQC_SCRAP_QUANTITY = 1;",
         "Integer scrapQuantity = simulatedPqcScrapQuantity(actualInspectionQuantity);",
-        "String inspectionResult = simulatedPqcInspectionResult(scrapQuantity, pieceDetails);",
+        "String inspectionResult = simulatedPqcInspectionResult(pieceDetails);",
+        "INSPECTION_RESULT_FAILURE.equals(detail.getJudgement())",
+        "return MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS;",
         '":scrapQuantity:" + scrapQuantity + ":inspectionResult:" + inspectionResult',
         "buildPqcRawPayload(activeOrder, task, actualInspectionQuantity, scrapQuantity, pieceDetails,",
         "inspectionResult,",
@@ -44,10 +46,20 @@ def test_stage1_pqc_simulation_normalizes_already_confirmed_pqc_events():
     assert not missing, "Stage1 confirmed PQC normalization contract missing: " + ", ".join(missing)
 
 
+def test_stage1_pqc_simulation_uses_only_initial_tasks_for_submission_and_progress():
+    source = read(SIMULATION_SERVICE)
+    assert "pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId())" in source
+    assert source.count("pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(") == 2
+    assert "pqcInspectionTaskMapper.selectListByActiveOrderId" not in source
+    assert "创建巡检轮次" not in source
+
+
 def test_pqc_loss_report_uses_pqc_scrap_quantity_only():
     source = read(FRONTEND_DETAIL)
 
-    assert "pqcLossReportRows" in source
-    assert "submission.scrapQuantity" in source
-    report_source = source[source.index("const pqcLossReportRows") : source.index("const pqcLossReportApprovalText")]
+    start = source.index("const pqcLossReportRows = computed")
+    report_source = source[start : source.index("\n})", start)]
+    assert "for (const submission of props.detail?.pqcSubmissions" in report_source
+    assert "const scrapQuantity = Number(submission.scrapQuantity)" in report_source
+    assert "unqualifiedQuantityText: formatTraceQuantity(scrapQuantity)" in report_source
     assert "productionSubmissions" not in report_source

@@ -17,9 +17,24 @@ const flowConfigApiPath = path.join(repoRoot, 'src', 'api', 'mes', 'pro', 'route
 const routeEditor = fs.readFileSync(routeEditorPath, 'utf8')
 const flowConfigApi = fs.readFileSync(flowConfigApiPath, 'utf8')
 
-assert.match(flowConfigApi, /inputMaterialIds\?:\s*number\[\]/, '流程配置 API 必须暴露输入物料 ID 列表。')
-assert.match(flowConfigApi, /outputMaterialIds\?:\s*number\[\]/, '流程配置 API 必须暴露输出物料 ID 列表。')
-assert.doesNotMatch(flowConfigApi, /frontlineReportMaterialIds\?:\s*number\[\]/, '旧批记录物料字段不得作为正式 API 字段。')
+for (const field of ['inputMaterialIds', 'outputMaterialIds']) {
+  assert.match(
+    flowConfigApi,
+    new RegExp(`${field}\\?:\\s*Array<number \\| string>`),
+    `${field} 必须原样传递数字和长整型文本 ID。`
+  )
+  const editable = routeEditor.match(/const PROCESS_DETAIL_EDITABLE_FIELD_KEYS = [^\n]+\[([\s\S]*?)\]/)[1]
+  const hidden = routeEditor.match(/const PROCESS_DETAIL_HIDDEN_FIELD_KEYS = [^\n]+\[([\s\S]*?)\]/)[1]
+  const required = routeEditor.match(/const REQUIRED_PROCESS_DETAIL_FIELD_KEYS:[^\n]+ = \[([\s\S]*?)\]/)[1]
+  assert.ok(editable.includes(`'${field}'`) && required.includes(`'${field}'`) && !hidden.includes(`'${field}'`),
+    `${field} 必须是草稿中可直接编辑的工序字段。`)
+}
+assert.doesNotMatch(flowConfigApi, /frontlineReportMaterialIds\?:/, '旧批记录物料字段不得作为正式 API 字段。')
+assert.match(
+  routeEditor,
+  /v-else-if="selectedProcessDetailField.key === 'batchRecordFormNames' \|\| isRouteProcessMaterialDetailField\(selectedProcessDetailField.key\)"[\s\S]*?data-flow-panel="route-process-material-editor"/,
+  '不能因为批记录表单入口隐藏而无法进入物料编辑器。'
+)
 
 assert.match(routeEditor, />\s*输入物料\s*</, '工艺路线工序属性面板必须显示输入物料。')
 assert.match(routeEditor, />\s*输出物料\s*</, '工艺路线工序属性面板必须显示输出物料。')

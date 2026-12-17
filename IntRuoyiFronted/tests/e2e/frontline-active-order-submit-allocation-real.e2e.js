@@ -1116,7 +1116,7 @@ async function submitFrontlineReport(page, config, steps) {
   await selectFrontlineActiveOrder(page, config)
   steps.push(`一线页面明确选择 O1：${config.o1WorkOrderCode}`)
 
-  const output = page.locator('#frontlineProductionOutputQuantity')
+  const output = page.locator('[data-production-output-quantity]')
   await output.fill(String(config.submitQuantity))
   await page.locator('.frontline-production-submit-button').click()
   const dialog = page.locator('[data-production-submit-confirmation-dialog]')

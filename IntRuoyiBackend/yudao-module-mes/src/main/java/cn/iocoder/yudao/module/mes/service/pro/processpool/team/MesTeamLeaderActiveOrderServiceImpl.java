@@ -3557,7 +3557,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 && candidate.activeOrderId() > existing.activeOrderId();
     }
 
-    private static Long sourceActiveOrderIdFromStage1Marker(String value, Long actorUserId) {
+    public static Long sourceActiveOrderIdFromStage1Marker(String value, Long actorUserId) {
         String actorToken = "][actorUserId=" + actorUserId + "]";
         String sourcePrefix = "[sourceActiveOrderId=";
         if (value == null || !value.startsWith(STAGE1_MARKER + "[simulationRunId=")
@@ -3803,7 +3803,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         && allocation.getProcessId() != null)
                 .forEach(this::requireAllocationQuantity);
         Map<Long, List<MesPqcInspectionTaskDO>> pqcTasksByActiveOrderId =
-                pqcInspectionTaskMapper.selectListByActiveOrderIds(activeOrderIds).stream()
+                pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(activeOrderIds).stream()
                         .filter(task -> !"CANCELLED".equals(task.getTaskStatus()))
                         .filter(task -> task.getActiveOrderId() != null)
                         .collect(Collectors.groupingBy(MesPqcInspectionTaskDO::getActiveOrderId,

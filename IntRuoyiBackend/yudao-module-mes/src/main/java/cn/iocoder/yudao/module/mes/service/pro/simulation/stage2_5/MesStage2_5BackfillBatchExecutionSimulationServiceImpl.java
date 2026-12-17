@@ -429,8 +429,11 @@ public class MesStage2_5BackfillBatchExecutionSimulationServiceImpl
     }
 
     private void clonePqcTasks(Long templateActiveOrderId, MesProcessPoolActiveOrderDO activeOrder) {
+        if (activeOrder.getJoinedAt() == null) {
+            throw new IllegalStateException("STAGE2_5_ACTIVE_ORDER_JOINED_AT_REQUIRED");
+        }
         List<MesPqcInspectionTaskDO> source = pqcTaskMapper
-                .selectListByActiveOrderIdForUpdate(templateActiveOrderId);
+                .selectEffectiveListByActiveOrderIdForUpdate(templateActiveOrderId);
         if (source == null || source.isEmpty()) {
             throw new IllegalStateException("STAGE2_5_PQC_TASK_REQUIRED");
         }
@@ -439,6 +442,9 @@ public class MesStage2_5BackfillBatchExecutionSimulationServiceImpl
                     .setId(null)
                     .setActiveOrderId(activeOrder.getId())
                     .setWorkOrderId(activeOrder.getWorkOrderId())
+                    .setBusinessDate(activeOrder.getJoinedAt().toLocalDate())
+                    .setInspectionGroupNo(1)
+                    .setRoundNo(1)
                     .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
                     .setActualInspectionQuantity(null)
                     .setSubmittedEventId(null)

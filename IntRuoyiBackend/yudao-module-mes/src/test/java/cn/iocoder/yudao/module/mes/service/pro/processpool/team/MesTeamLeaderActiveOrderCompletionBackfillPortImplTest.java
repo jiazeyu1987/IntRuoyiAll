@@ -92,7 +92,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
                 org.mockito.ArgumentMatchers.any(MesProcessPoolOrderProcessCompletionDO.class)))
                 .thenReturn(1);
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task()));
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(detail()));
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(detail()));
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(30L)).thenReturn(workOrder());
         org.mockito.Mockito.lenient().when(backfillMapper.insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class)))
                 .thenAnswer(invocation -> {
@@ -508,7 +508,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
                 .thenReturn(List.of(completion(301L, 101L, 201L), completion(302L, 102L, 202L)));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task()));
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(detail()));
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(detail()));
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO,
                 List.of(snapshot(101L, 1L), secondSnapshot)));
 
@@ -532,7 +532,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
 
     @Test
     void multipleInspectionDetailsForOneConfirmedTaskMustBeAccepted() {
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L))
+        when(detailMapper.selectInitialDetails(10L, true))
                 .thenReturn(List.of(detail(801L, 701L, 1, 2), detail(802L, 701L, 2, 2)));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(701L, 2)));
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
@@ -548,7 +548,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     void inspectionDetailWithoutFormalPieceSourceMustBeRejectedBeforeBackfill() {
         MesPqcProcessInspectionAggregateDetailDO invalid = detail()
                 .setSourcePieceDetailId(null);
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(invalid));
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(invalid));
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> port.prepare(20L, order(), command()));
@@ -560,7 +560,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     void mixedItemSamplingUsesFrozenItemQuantitiesInsteadOfTotalDetailCount() {
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(701L, 2)
                 .setInspectionItemPlanJson("{\"I1\":2,\"I2\":1}")));
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(
                 detail(801L, 701L, 1, 2), detail(802L, 701L, 2, 2),
                 detail(803L, 701L, 1, 2).setItemCode("I2")));
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
@@ -575,7 +575,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     void stricterActualSamplingIsPreservedWithoutChangingFrozenPlan() {
         var task = task(701L, 3).setInspectionItemPlanJson("{\"I1\":2,\"I2\":1}").setPlannedInspectionQuantity(2);
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task));
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(
                 detail(801L, 701L, 1, 3), detail(802L, 701L, 2, 3), detail(803L, 701L, 3, 3),
                 detail(804L, 701L, 1, 3).setItemCode("I2"), detail(805L, 701L, 2, 3).setItemCode("I2")));
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
@@ -598,7 +598,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
             }
         }
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(tasks);
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(details);
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(details);
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
 
         var draft = port.prepare(20L, order(), command());
@@ -618,7 +618,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     void missingInspectionItemCannotBeHiddenByAnotherItemsSampleCount() {
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(701L, 2)
                 .setInspectionItemPlanJson("{\"I1\":2,\"I2\":1}")));
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(
                 detail(801L, 701L, 1, 2), detail(802L, 701L, 2, 2)));
 
         assertMissingInspectionSource();
@@ -627,7 +627,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     @Test
     void duplicateSampleNumberCannotSatisfyFrozenItemSamplingPlan() {
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(701L, 2)));
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of(
                 detail(801L, 701L, 1, 2), detail(802L, 701L, 1, 2)));
 
         assertMissingInspectionSource();
@@ -635,11 +635,11 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
 
     @Test
     void wrongQaVersionAndOrphanTaskDetailsAreRejected() {
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L))
+        when(detailMapper.selectInitialDetails(10L, true))
                 .thenReturn(List.of(detail().setRegulationVersionId(1502L)));
         assertMissingInspectionSource();
 
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L))
+        when(detailMapper.selectInitialDetails(10L, true))
                 .thenReturn(List.of(detail(), detail(802L, 999L, 1, 1)));
         assertMissingInspectionSource();
     }
@@ -648,7 +648,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     void missingFormalSourcesAreReportedIndividuallyWithoutWritingBackfill() {
         when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of());
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of());
-        when(detailMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of());
+        when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of());
 
         var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
                 () -> port.prepare(20L, order(), command()));

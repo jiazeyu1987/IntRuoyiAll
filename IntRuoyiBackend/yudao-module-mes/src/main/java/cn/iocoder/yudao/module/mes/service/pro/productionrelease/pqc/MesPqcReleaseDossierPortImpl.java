@@ -153,7 +153,7 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         List<MesPqcInspectionTaskDO> inspectionTasks = list(
                 pqcTaskMapper.selectEffectiveListByActiveOrderId(application.getActiveOrderId()));
         List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails = list(
-                aggregateDetailMapper.selectListByActiveOrderId(application.getActiveOrderId()));
+                aggregateDetailMapper.selectInitialDetails(application.getActiveOrderId(), false));
         requireApplicationSources(application, tenantId, activeOrder, workOrder, snapshots);
         String currentSourceHash = sourceSnapshotHasher.hash(
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
@@ -190,7 +190,7 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         List<MesPqcInspectionTaskDO> inspectionTasks = list(
                 pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrderId));
         List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails = list(
-                aggregateDetailMapper.selectListByActiveOrderId(activeOrderId));
+                aggregateDetailMapper.selectInitialDetails(activeOrderId, false));
         String currentSourceHash = sourceSnapshotHasher.hash(
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
                         tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,

@@ -66,6 +66,7 @@ assert.doesNotMatch(
 for (const pqcOnlyColumn of [
   'product',
   'inspectionTask',
+  'inspectionItems',
   'lossQuantity',
   'pqcResult'
 ]) {
@@ -76,7 +77,6 @@ for (const pqcOnlyColumn of [
   )
 }
 for (const detailOnlyColumn of [
-  'inspectionItems',
   'equipmentSnapshot',
   'selectedDevice',
   'equipmentNumber',

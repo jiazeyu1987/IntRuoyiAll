@@ -31,10 +31,17 @@ export const getPqcRowApproval = (task?: FrontlinePqcTaskOptionVO) => {
   if (latest.eventId !== task.submittedEventId || latest.reviewStatus !== (status === 'PENDING' ? 'REJECTED' : status)) {
     return { ...tag, error: '复核记录不一致' }
   }
+  const rejectionReason = status === 'REJECTED' ? latest.reviewRemark?.trim() : undefined
   if (!latest.reviewSignatureName?.trim() || latest.reviewSignedAt == null) {
-    return { ...tag, error: '组长电子签名信息缺失' }
+    return { ...tag, rejectionReason, error: '组长电子签名信息缺失' }
   }
-  return { ...tag, signature: latest, previous: status === 'PENDING' ? '上次驳回：' : '' }
+  return {
+    ...tag,
+    rejectionReason,
+    error: status === 'REJECTED' && !rejectionReason ? '驳回原因缺失' : undefined,
+    signature: latest,
+    previous: status === 'PENDING' ? '上次驳回：' : ''
+  }
 }
 
 // A formal submission and an approved review are separate business facts.

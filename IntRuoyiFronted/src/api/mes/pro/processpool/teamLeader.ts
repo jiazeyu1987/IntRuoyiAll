@@ -17,6 +17,13 @@ export type DeviceParameterValueType =
 
 const STAGE1_SIMULATION_REQUEST_TIMEOUT = 120000
 
+export const verifyProductionLeaderEntry = (signaturePassword: string) =>
+  request.post<boolean>({
+    url: '/mes/pro/process-pool/team-leader/production-entry/verify',
+    data: { signaturePassword },
+    ignoreErrorMessage: true
+  })
+
 export interface TeamLeaderSubmissionPageReqVO extends ProcessPoolTimelinePageReqVO {
   listFilters?: string
   leaderType: TeamLeaderType
@@ -1165,6 +1172,18 @@ export const saveTeamLeaderProcessOverageLimit = async (
 export const getTeamLeaderResponsibleRouteList = async () => {
   return await request.get<TeamLeaderResponsibleRouteRespVO[]>({
     url: '/mes/pro/process-pool/team-leader/responsible-routes'
+  })
+}
+
+export const getTeamLeaderActiveOrderPage = async (
+  params: { pageNo: number; pageSize: number; activeOrderId?: string },
+  options: TeamLeaderActiveOrderListRequestOptions = {}
+) => {
+  return await request.get<PageResult<TeamLeaderActiveOrderRespVO[]>>({
+    url: '/mes/pro/process-pool/team-leader/active-order/page',
+    params,
+    ignoreErrorMessage: options.ignoreErrorMessage,
+    isRequestContextCurrent: options.isRequestContextCurrent
   })
 }
 

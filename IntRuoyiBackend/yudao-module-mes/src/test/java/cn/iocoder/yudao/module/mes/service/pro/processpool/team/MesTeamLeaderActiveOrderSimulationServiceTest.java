@@ -145,7 +145,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
     }
 
     @Test
-    void inspectionProgressRequiresMissingRoundsAndIgnoresCancelledRounds() {
+    void inspectionProgressRequiresCompleteInitialTasksAndIgnoresCancelledTasks() {
         var order = activeOrder();
         var confirmed = pqcTask("CONFIRMED").setActualInspectionQuantity(1);
         var cancelled = pqcTask("CANCELLED").setId(8302L);
@@ -160,7 +160,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
     }
 
     @Test
-    void simulationRejectsMissingPatrolRoundBeforeAnyBusinessWrites() {
+    void simulationRejectsIncompleteInitialTasksBeforeAnyBusinessWrites() {
         var order = activeOrder();
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
         when(routeVersionMapper.selectById(448L)).thenReturn(MesProRouteVersionDO.builder()
@@ -169,12 +169,13 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L))
                 .thenReturn(List.of(processSnapshot(5001L, 6001L)));
         var task = pqcTask("PENDING");
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(task));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(task));
         when(pqcCoverageService.missingExpectedPqcTaskIdentities(order, List.of(task)))
                 .thenReturn(List.of("PATROL"));
         var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.simulateActiveOrderCompletion(3001L, 8101L));
-        assertTrue(error.getMessage().contains("请先在一线PQC"));
+        assertTrue(error.getMessage().contains("加入时生成的首次 PQC 任务不完整"));
+        assertTrue(!error.getMessage().contains("创建巡检轮次"));
         verify(feedbackMapper, never()).insert(any(MesProFeedbackDO.class));
         verify(pqcPieceDetailMapper, never()).insertBatch(any(List.class));
         verify(signatureService, never()).recordStage1SimulationSignature(any(), any(), any(), any(), any());
@@ -201,6 +202,126 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
 
         assertEquals(0, new BigDecimal("25").compareTo(value));
         assertEquals("25", textValue);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void submittedInitialTaskReusesExistingApprovedReview(boolean stage1) {
+        var order = activeOrder().setSimulated(stage1);
+        var task = pqcTask("SUBMITTED").setActualInspectionQuantity(1).setSubmittedEventId(8001L)
+                .setSimulated(false).setSimulationRunId("original-run");
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
+        when(routeVersionMapper.selectById(448L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(448L).routeId(922119L).build());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(processSnapshot(5001L, 6001L)));
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L)))
+                .thenReturn(List.of(allocation(7001L, 5001L, 6001L)));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(task));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(8101L))
+                .thenReturn(List.of(pqcTask("CONFIRMED").setActualInspectionQuantity(1).setSubmittedEventId(8001L)));
+        when(submissionReviewMapper.selectLatestByEventIdForUpdate(8001L))
+                .thenReturn(MesProcessPoolSubmissionReviewDO.builder().id(9001L)
+                        .leaderType(MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC)
+                        .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED)
+                        .reviewSignatureId(10001L).build());
+        if (stage1) {
+            when(pqcInspectionTaskMapper.updateConfirmedIfSubmitted(8301L, "SUBMITTED", "CONFIRMED"))
+                    .thenReturn(1);
+        }
+
+        var result = service.simulateActiveOrderCompletion(3001L, 8101L,
+                stage1 ? "STAGE1" : null, stage1 ? "new-run" : null);
+
+        assertEquals(0, result.getProductionSubmitCount());
+        assertEquals(0, result.getPqcSubmitCount());
+        assertEquals(1, result.getPqcReviewCount());
+        assertEquals(new BigDecimal("100.000000"), result.getInspectionProgressPercent());
+        assertEquals("original-run", task.getSimulationRunId());
+        verify(submissionReviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+        org.mockito.Mockito.verifyNoInteractions(processPoolEventMapper, pqcRecordMapper, pqcPieceDetailMapper,
+                processPoolEventService, signatureService);
+        if (!stage1) {
+            verify(pqcProcessInspectionAggregationService).aggregateApprovedPqcSubmission(8001L, 9001L);
+        } else {
+            org.mockito.Mockito.verifyNoInteractions(pqcProcessInspectionAggregationService);
+        }
+        verify(pqcInspectionTaskMapper, never()).selectListByActiveOrderIdForUpdate(any());
+        verify(pqcInspectionTaskMapper, never()).selectListByActiveOrderId(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void initialConfirmedTaskRetainsNormalizationAndRejectsMissingPieceEvidence(boolean missingPieces) {
+        var order = activeOrder().setSimulated(true);
+        var task = pqcTask("CONFIRMED").setActualInspectionQuantity(1).setSubmittedEventId(8001L);
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
+        when(routeVersionMapper.selectById(448L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(448L).routeId(922119L).build());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(processSnapshot(5001L, 6001L)));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(task));
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L)))
+                .thenReturn(List.of(allocation(7001L, 5001L, 6001L)));
+        var event = MesProProcessPoolEventDO.builder().id(8001L).feedbackSourceId(8301L)
+                .feedbackSourceType("MES_PQC_INSPECTION_TASK").eventType("PQC_INSPECTION")
+                .simulated(true).simulationStage("STAGE1").simulationRunId("original-run")
+                .rawPayload("{\"scrapQuantity\":0,\"inspectionResult\":\"SUCCESS\"}").build();
+        event.setTenantId(1L);
+        var record = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO.builder()
+                .id(8201L).eventId(8001L).simulated(true).simulationStage("STAGE1").build();
+        record.setTenantId(1L);
+        when(processPoolEventMapper.selectByIdForUpdate(8001L)).thenReturn(event);
+        when(pqcRecordMapper.selectByEventId(8001L)).thenReturn(record);
+        var piece = MesPqcInspectionPieceDetailDO.builder().taskId(8301L).sampleNo(1).judgement("SUCCESS").build();
+        piece.setTenantId(1L);
+        when(pqcPieceDetailMapper.selectListByTaskId(8301L)).thenReturn(missingPieces ? List.of() : List.of(piece));
+
+        if (missingPieces) {
+            var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> service.simulateActiveOrderCompletion(3001L, 8101L, "STAGE1", "new-run"));
+            assertTrue(error.getMessage().contains("pqcPieceDetails.confirmedSimulation"));
+            verify(processPoolEventMapper, never()).updateById(any(MesProProcessPoolEventDO.class));
+            verify(pqcRecordMapper, never()).updateById(
+                    any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO.class));
+        } else {
+            when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(8101L)).thenReturn(List.of(task));
+            when(processPoolEventMapper.updateById(any(MesProProcessPoolEventDO.class))).thenReturn(1);
+            when(pqcRecordMapper.updateById(
+                    any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO.class)))
+                    .thenReturn(1);
+            var result = service.simulateActiveOrderCompletion(3001L, 8101L, "STAGE1", "new-run");
+            assertEquals(0, result.getPqcSubmitCount());
+            assertEquals(0, result.getPqcReviewCount());
+            var captor = ArgumentCaptor.forClass(MesProProcessPoolEventDO.class);
+            verify(processPoolEventMapper).updateById(captor.capture());
+            assertEquals("new-run", captor.getValue().getSimulationRunId());
+            assertEquals(1, com.alibaba.fastjson.JSON.parseObject(captor.getValue().getRawPayload())
+                    .getInteger("scrapQuantity"));
+        }
+        org.mockito.Mockito.verifyNoInteractions(submissionReviewMapper, signatureService, processPoolEventService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void historicalTasksCannotReplaceMissingInitialTasks(boolean simulated) {
+        var order = activeOrder().setSimulated(simulated);
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
+        when(routeVersionMapper.selectById(448L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(448L).routeId(922119L).build());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(processSnapshot(5001L, 6001L)));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of());
+        org.mockito.Mockito.lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(pqcTask("CONFIRMED").setInspectionGroupNo(2).setActualInspectionQuantity(1)));
+
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.simulateActiveOrderCompletion(3001L, 8101L));
+
+        assertTrue(error.getMessage().contains("缺少固定 PQC 任务"));
+        verify(pqcInspectionTaskMapper, never()).selectListByActiveOrderIdForUpdate(any());
+        org.mockito.Mockito.verifyNoInteractions(feedbackMapper, processPoolEventService, pqcPieceDetailMapper,
+                submissionReviewMapper, signatureService);
     }
 
     @ParameterizedTest
@@ -251,8 +372,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void simulateCompletionShouldSubmitEveryConfiguredPqcTask(boolean stage1) {
-        MesProcessPoolActiveOrderDO activeOrder = activeOrder();
+    void simulateCompletionShouldSubmitOnlyInitialPqcTasks(boolean stage1) {
+        MesProcessPoolActiveOrderDO activeOrder = activeOrder().setSimulated(stage1);
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = List.of(
                 processSnapshot(5001L, 6001L),
                 processSnapshot(5002L, 6002L));
@@ -261,13 +382,13 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
         MesPqcInspectionTaskDO secondProcessPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
                 .setId(8302L)
-                .setRoundNo(2);
+                .setQaProcessId(19903L);
         MesPqcInspectionTaskDO confirmedPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED)
                 .setActualInspectionQuantity(1)
                 .setSubmittedEventId(8001L);
         MesPqcInspectionTaskDO secondConfirmedPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED)
                 .setId(8302L)
-                .setRoundNo(2)
+                .setQaProcessId(19903L)
                 .setActualInspectionQuantity(1)
                 .setSubmittedEventId(8002L);
         List<MesProcessPoolReportAllocationDO> completedAllocations = List.of(
@@ -300,8 +421,17 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         when(routeProcessMapper.selectByIdIgnoreDeleted(5001L)).thenReturn(routeProcess(5001L, 6001L, 801L));
         when(routeProcessMapper.selectByIdIgnoreDeleted(5002L)).thenReturn(routeProcess(5002L, 6002L, 802L));
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(snapshots);
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8101L))
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
                 .thenReturn(List.of(pendingPqcTask, secondProcessPqcTask));
+        // 历史日期、追加组、追加轮混合存在；真实入口不能读取或校验这些任务。
+        List<MesPqcInspectionTaskDO> allTasks = List.of(pendingPqcTask, secondProcessPqcTask,
+                pqcTask("PENDING").setId(8391L).setBusinessDate(LocalDate.of(2026, 8, 21)).setQaProcessId(null),
+                pqcTask("SUBMITTED").setId(8392L).setInspectionGroupNo(2).setQaProcessId(null),
+                pqcTask("CONFIRMED").setId(8393L).setRoundNo(2).setQaProcessId(null));
+        org.mockito.Mockito.lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(allTasks);
+        org.mockito.Mockito.lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L))
+                .thenReturn(allTasks);
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L)))
                 .thenReturn(List.of(), completedAllocations, completedAllocations);
         when(feedbackMapper.insert(any(MesProFeedbackDO.class))).thenAnswer(invocation -> {
@@ -320,7 +450,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
             invocation.getArgument(0, MesProcessPoolSubmissionReviewDO.class).setId(reviewId.incrementAndGet());
             return 1;
         });
-        when(inspectionRegulationItemMapper.selectListByVersionId(9902L)).thenReturn(List.of(inspectionItem()));
+        when(inspectionRegulationItemMapper.selectListByVersionId(9902L)).thenReturn(List.of(inspectionItem(),
+                inspectionItem().setId(990202L).setQaProcessId(19903L)));
         givenQaVersionDcc(9902L, 8802L, 6601L);
         when(pqcItemEquipmentConfigService.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
                 6601L, 9902L, List.of("FIRST-001"))).thenReturn(Map.of("FIRST-001", List.of(
@@ -340,7 +471,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         when(processPoolEventService.createPqcInspectionEvent(any())).thenReturn(8001L, 8002L);
         when(pqcInspectionTaskMapper.updateSubmittedEventId(8301L, 8001L)).thenReturn(1);
         when(pqcInspectionTaskMapper.updateSubmittedEventId(8302L, 8002L)).thenReturn(1);
-        when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L))
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(8101L))
                 .thenReturn(List.of(confirmedPqcTask, secondConfirmedPqcTask),
                         List.of(confirmedPqcTask, secondConfirmedPqcTask));
 
@@ -357,6 +488,9 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         assertEquals(2, result.getPqcReviewCount());
         assertEquals(new BigDecimal("100.000000"), result.getProductionProgressPercent());
         assertEquals(new BigDecimal("100.000000"), result.getInspectionProgressPercent());
+        verify(pqcInspectionTaskMapper, never()).selectListByActiveOrderIdForUpdate(any());
+        verify(pqcInspectionTaskMapper, never()).selectListByActiveOrderId(any());
+        verify(pqcInspectionTaskMapper, org.mockito.Mockito.times(2)).selectEffectiveListByActiveOrderId(8101L);
         org.mockito.Mockito.verify(reportAllocationCommandService).createInitialAllocation(
                 7001L, 8101L, new BigDecimal("200.000000"));
         org.mockito.Mockito.verify(reportAllocationCommandService).createInitialAllocation(
@@ -511,7 +645,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         when(deviceMapper.selectById(701L)).thenReturn(device(701L, "DEVICE-001", "第一台设备"));
         when(routeProcessMapper.selectByIdIgnoreDeleted(5001L)).thenReturn(routeProcess(5001L, 6001L, 801L));
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(snapshots);
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(pendingPqcTask));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(pendingPqcTask));
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L)))
                 .thenReturn(List.of(), completedAllocations, completedAllocations);
         when(feedbackMapper.insert(any(MesProFeedbackDO.class))).thenAnswer(invocation -> {
@@ -548,7 +682,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         MesPqcInspectionTaskDO confirmedPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED)
                 .setActualInspectionQuantity(1)
                 .setSubmittedEventId(8001L);
-        when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L))
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(8101L))
                 .thenReturn(List.of(confirmedPqcTask), List.of(confirmedPqcTask));
 
         service.simulateActiveOrderCompletion(3001L, 8101L, "STAGE1", "STAGE1-unit");
@@ -696,6 +830,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .erpFixedQuantitySnapshot(new BigDecimal("200.000000"))
                 .activeStatus("ACTIVE")
                 .businessStatus("ACTIVE")
+                .joinedAt(LocalDate.of(2026, 8, 20).atTime(10, 0))
                 .version(1)
                 .build();
         activeOrder.setTenantId(1L);

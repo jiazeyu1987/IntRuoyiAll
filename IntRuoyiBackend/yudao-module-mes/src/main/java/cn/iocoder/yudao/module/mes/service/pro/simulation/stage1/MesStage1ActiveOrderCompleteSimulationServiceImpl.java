@@ -630,8 +630,11 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
     }
 
     private void clonePqcTasks(Long templateActiveOrderId, MesProcessPoolActiveOrderDO target, String runId) {
+        if (target.getJoinedAt() == null) {
+            throw new IllegalStateException("STAGE1_ACTIVE_ORDER_JOINED_AT_REQUIRED");
+        }
         List<MesPqcInspectionTaskDO> source = pqcTaskMapper
-                .selectListByActiveOrderIdForUpdate(templateActiveOrderId);
+                .selectEffectiveListByActiveOrderIdForUpdate(templateActiveOrderId);
         if (source == null || source.isEmpty()) {
             throw new IllegalStateException("STAGE1_PQC_TASK_REQUIRED");
         }
@@ -640,6 +643,9 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
                     .setId(null)
                     .setActiveOrderId(target.getId())
                     .setWorkOrderId(target.getWorkOrderId())
+                    .setBusinessDate(target.getJoinedAt().toLocalDate())
+                    .setInspectionGroupNo(1)
+                    .setRoundNo(1)
                     .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
                     .setActualInspectionQuantity(null)
                     .setSubmittedEventId(null)
@@ -1299,7 +1305,7 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
             }
         }
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper
-                .selectListByActiveOrderIdForUpdate(activeOrder.getId());
+                .selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
         if (tasks.isEmpty()) {
             throw new IllegalStateException("STAGE1_PQC_TASK_REQUIRED");
         }
@@ -1390,7 +1396,6 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
         MesProWorkOrderDO workOrder = requireWorkOrder(activeOrder.getWorkOrderId());
         List<MesProcessPoolActiveOrderProcessSnapshotDO> processSnapshots = snapshotMapper
                 .selectListByActiveOrderIdForUpdate(activeOrder.getId());
-        List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectListByActiveOrderId(activeOrder.getId());
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("schemaVersion", "activeOrderCompleteSnapshot.v2");
         snapshot.put("simulationRunId", command.getSimulationRunId());
@@ -1476,7 +1481,7 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
                 .filter(entry -> allocatedQuantityByProcess.getOrDefault(entry.getKey(), BigDecimal.ZERO)
                         .compareTo(entry.getValue()) >= 0)
                 .count();
-        List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectListByActiveOrderId(activeOrder.getId());
+        List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId());
         BigDecimal inspectionProgressPercent = calculateStage1InspectionProgressPercent(activeOrder.getId(), tasks);
         return new Stage1Progress(
                 toProgressPercent(completedProductionProcessCount, targetQuantityByProcess.size()),

@@ -11,6 +11,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProductionLeaderEntryController;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.server.RequestPath;
@@ -38,7 +39,8 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
 
     public EdhrDecisionRequestLogMetadataFilter(WebProperties properties, ObjectProvider<MesProEdhrReleaseController> users,
                                            ObjectProvider<MesProEdhrNonconformanceReviewController> profiles,
-                                           ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController> frontline) {
+                                           ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController> frontline,
+                                           ObjectProvider<MesProductionLeaderEntryController> productionEntry) {
         endpoints = List.of(
                 endpoint(properties, MesProEdhrReleaseController.class, "reject", MesProEdhrReleaseRejectReqVO.class, users),
                 endpoint(properties, MesProEdhrNonconformanceReviewController.class, "dispose",
@@ -47,7 +49,9 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
                         MesProEdhrNonconformanceReviewCreateReqVO.class, profiles),
                 endpoint(properties, cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController.class,
                         "changeEmployeeSignaturePassword",
-                        cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesEmployeeSignaturePasswordChangeReqVO.class, frontline));
+                        cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesEmployeeSignaturePasswordChangeReqVO.class, frontline),
+                endpoint(properties, MesProductionLeaderEntryController.class, "verify",
+                        MesProductionLeaderEntryController.EntryRequest.class, productionEntry));
         Assert.state(!endpoints.get(0).pattern().getPatternString().equals(endpoints.get(1).pattern().getPatternString()),
                 "eDHR decision log metadata mappings must be distinct");
     }

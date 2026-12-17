@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcProcessInspectionAggregateDetailDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector;
+import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -16,6 +18,8 @@ import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -85,6 +89,14 @@ public class MesActiveOrderReworkCycleTransactionTest {
         jdbc.execute("CREATE UNIQUE INDEX uk_cycle ON mes_pro_process_pool_active_order "
                 + "(tenant_id,work_order_id,route_id,current_route_version_id,deleted)");
         jdbc.execute("CREATE UNIQUE INDEX uk_review ON mes_pro_process_pool_active_order (tenant_id,rework_review_id,deleted)");
+        // Match the current order/QA-stage identity, including per-item tasks and inspection groups.
+        jdbc.execute("ALTER TABLE mes_pqc_inspection_task ADD qa_stage_active_order_id BIGINT GENERATED ALWAYS AS "
+                + "(CASE WHEN inspection_item_plan_json IS NOT NULL THEN active_order_id ELSE NULL END)");
+        jdbc.execute("CREATE UNIQUE INDEX uk_mes_pqc_order_qa_stage ON mes_pqc_inspection_task "
+                + "(tenant_id,qa_stage_active_order_id,regulation_version_id,qa_process_id,qa_item_code,"
+                + "inspection_rule_key,business_date,shift_code,round_no,deleted,inspection_group_no)");
+        jdbc.execute("CREATE UNIQUE INDEX uk_mes_pqc_task_submitted_event ON mes_pqc_inspection_task "
+                + "(tenant_id,submitted_event_id,deleted)");
         var config = new MybatisConfiguration();
         config.setMapUnderscoreToCamelCase(true);
         config.addMapper(MesProcessPoolActiveOrderMapper.class);
@@ -166,6 +178,112 @@ public class MesActiveOrderReworkCycleTransactionTest {
     @Test
     void twoReworksCopyFrozenPlansResetExecutionAndReplaySameReview() {
         exerciseTwoReworks(receipt -> {});
+    }
+
+    @Test
+    void onlyInitialPlansAreCopiedDespiteRepeatedDatesLaterRoundsAndGroups() {
+        var initial = tasks.selectById(20L);
+        // A backfilled earlier date must not become the initial plan; later dates must not collapse into it.
+        insertHistoricalTask(21L, initial.getBusinessDate().minusDays(1), 1, 1);
+        insertHistoricalTask(22L, initial.getBusinessDate().plusDays(1), 1, 1);
+        insertHistoricalTask(23L, initial.getBusinessDate(), 2, 1);
+        insertHistoricalTask(24L, initial.getBusinessDate(), 1, 2);
+        var secondItem = tasks.selectById(20L).setId(25L).setQaItemCode("ITEM-2")
+                .setInspectionItemPlanJson("{\"ITEM-2\":2}").setSubmittedEventId(null);
+        tasks.insert(secondItem);
+        String oldTasks = JsonUtils.toJsonString(tasks.selectListByActiveOrderId(1L));
+        String oldSnapshots = JsonUtils.toJsonString(snapshots.selectListByActiveOrderId(1L));
+        var at = LocalDateTime.of(2026, 9, 30, 8, 0);
+
+        Long next = service.start(1L, workOrderId, 100L, at);
+
+        var copied = tasks.selectListByActiveOrderId(next);
+        assertEquals(2, copied.size());
+        assertEquals(java.util.Set.of("ITEM-1", "ITEM-2"), copied.stream()
+                .map(MesPqcInspectionTaskDO::getQaItemCode).collect(java.util.stream.Collectors.toSet()));
+        for (var task : copied) {
+            assertEquals(at.toLocalDate(), task.getBusinessDate());
+            assertEquals(1, task.getRoundNo());
+            assertEquals(1, task.getInspectionGroupNo());
+            assertEquals("PENDING", task.getTaskStatus());
+        }
+        assertEquals(oldTasks, JsonUtils.toJsonString(tasks.selectListByActiveOrderId(1L)));
+        assertEquals(oldSnapshots, JsonUtils.toJsonString(snapshots.selectListByActiveOrderId(1L)));
+        assertEquals(next, service.start(1L, workOrderId, 100L, at.plusDays(1)));
+        assertEquals(2, tasks.selectListByActiveOrderId(next).size());
+        assertEquals("REWORK_REVIEW_IDEMPOTENCY_CONFLICT", assertThrows(IllegalStateException.class,
+                () -> service.start(next, workOrderId, 100L, at)).getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CANCELLED", "PENDING", "SUBMITTED", "CONFIRMED"})
+    void initialPlanSurvivesButCancellationDraftAndSubmissionDoNot(String status) {
+        // Even stale execution traces must be cleared independently of the old task's current status.
+        String sampling = JsonUtils.toJsonString(java.util.Map.of("ITEM-1", MesQcSamplingPlan.calculate(
+                BigDecimal.valueOf(2), "II", BigDecimal.ONE)));
+        var old = tasks.selectById(20L).setTaskStatus(status)
+                .setInspectionType("PATROL").setInspectionRuleKey("PATROL")
+                .setInspectionSamplingPlanJson(sampling)
+                .setDraftInspectionItemQuantityJson("{\"ITEM-1\":9}")
+                .setCancelReason("previous cancellation").setCancelledBy(77L)
+                .setCancelledAt(LocalDateTime.of(2026, 9, 27, 10, 0));
+        tasks.updateById(old);
+        String oldEvidence = JsonUtils.toJsonString(tasks.selectById(20L));
+
+        Long next = service.start(1L, workOrderId, 100L, LocalDateTime.of(2026, 9, 28, 8, 0));
+
+        var copied = tasks.selectListByActiveOrderId(next);
+        assertEquals(1, copied.size());
+        var task = copied.get(0);
+        assertNotEquals(old.getId(), task.getId());
+        assertEquals("PENDING", task.getTaskStatus());
+        assertEquals(0, task.getActualInspectionQuantity());
+        assertNull(task.getDraftInspectionItemQuantityJson());
+        assertNull(task.getCancelReason());
+        assertNull(task.getCancelledBy());
+        assertNull(task.getCancelledAt());
+        assertNull(task.getSubmittedContentHash());
+        assertNull(task.getSubmittedEventId());
+        assertEquals(old.getInspectionItemPlanJson(), task.getInspectionItemPlanJson());
+        assertEquals(old.getInspectionSamplingPlanJson(), task.getInspectionSamplingPlanJson());
+        assertEquals(old.getPlannedInspectionQuantity(), task.getPlannedInspectionQuantity());
+        assertEquals(old.getRegulationVersionId(), task.getRegulationVersionId());
+        assertEquals(old.getQaProcessId(), task.getQaProcessId());
+        assertEquals(old.getInspectionRuleKey(), task.getInspectionRuleKey());
+        assertEquals(oldEvidence, JsonUtils.toJsonString(tasks.selectById(20L)));
+    }
+
+    @Test
+    void historicalTasksCannotSubstituteForMissingInitialPlan() {
+        // The only task is now outside the initial scope, while historical evidence still exists.
+        tasks.updateById(tasks.selectById(20L).setBusinessDate(LocalDate.of(2026, 9, 26)));
+        assertEquals("REWORK_FROZEN_PROCESS_AND_PQC_PLAN_REQUIRED", assertThrows(IllegalStateException.class,
+                () -> service.start(1L, workOrderId, 100L, LocalDateTime.now())).getMessage());
+        assertSourceNotRetired();
+    }
+
+    @Test
+    void missingJoinedAtFailsExplicitlyBeforeRetiringSource() {
+        jdbc.update("UPDATE mes_pro_process_pool_active_order SET joined_at=NULL WHERE id=1");
+        assertEquals("REWORK_FROZEN_ORDER_CONTEXT_REQUIRED", assertThrows(IllegalStateException.class,
+                () -> service.start(1L, workOrderId, 100L, LocalDateTime.now())).getMessage());
+        assertSourceNotRetired();
+    }
+
+    private void insertHistoricalTask(Long id, LocalDate date, int round, int group) {
+        var task = tasks.selectById(20L).setId(id).setBusinessDate(date).setRoundNo(round)
+                .setInspectionGroupNo(group).setSubmittedEventId(null);
+        tasks.insert(task);
+    }
+
+    private void assertSourceNotRetired() {
+        var source = orders.selectById(1L);
+        assertEquals("COMPLETED", source.getBusinessStatus());
+        assertEquals("ACTIVE", source.getActiveStatus());
+        assertEquals(7, source.getVersion());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_active_order", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_active_order_process_snapshot", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pqc_inspection_task", Integer.class));
     }
 
     public void exerciseTwoReworks(java.util.function.Consumer<MesProcessPoolActiveOrderCompletionReceiptDO> downstream) {
@@ -259,6 +377,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
     private void seedCycle() {
         var order = new MesProcessPoolActiveOrderDO().setId(1L).setLeaderUserId(2L).setWorkOrderId(workOrderId)
                 .setRouteId(routeId).setRouteVersionId(routeVersionId).setQaRegulationVersionId(6L)
+                .setJoinedAt(LocalDateTime.of(2026, 9, 27, 8, 0))
                 .setErpFixedQuantitySnapshot(BigDecimal.TEN).setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED")
                 .setVersion(7).setSortOrder(1L);
         order.setTenantId(1L);
@@ -274,6 +393,9 @@ public class MesActiveOrderReworkCycleTransactionTest {
         var task = new MesPqcInspectionTaskDO().setId(20L).setActiveOrderId(1L).setWorkOrderId(workOrderId)
                 .setRouteId(routeId).setRouteVersionId(routeVersionId).setQaProcessId(60L)
                 .setRegulationVersionId(6L).setTaskStatus("CONFIRMED").setPlannedInspectionQuantity(2)
+                .setQaItemCode("ITEM-1").setInspectionType("FIRST").setInspectionRuleKey("FIRST")
+                .setShiftCode("ALL").setRoundNo(1).setInspectionGroupNo(1)
+                .setInspectionItemPlanJson("{\"ITEM-1\":2}").setInspectionSamplingPlanJson("{}")
                 .setBusinessDate(LocalDate.of(2026, 9, 27))
                 .setActualInspectionQuantity(2).setSubmittedEventId(30L).setSubmittedContentHash("previous-hash");
         task.setTenantId(1L);

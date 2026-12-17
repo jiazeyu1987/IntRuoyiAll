@@ -1368,8 +1368,6 @@ export const ProFeedbackApi = {
       ignoreErrorMessage: true
     })
   },
-  createFrontlinePqcDailySelection: (data: { activeOrderId: number; businessDate: string; qaProcessIds: number[] }) =>
-    request.post<number>({ url: '/mes/pro/feedback/frontline/device-account/pqc/daily-selection', data, ignoreErrorMessage: true }),
   previewInspectionSampling: (taskId: number, total: number) =>
     request.get<Record<string, NonNullable<FrontlinePqcInspectionItemVO['samplingEvidence']>>>({
       url: '/mes/pro/feedback/frontline/device-account/pqc/sampling-preview', params: { taskId, total }, ignoreErrorMessage: true
@@ -1379,19 +1377,10 @@ export const ProFeedbackApi = {
   }) => request.post<Record<string, number>>({
     url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-item-quantity/draft', data, ignoreErrorMessage: true
   }),
-  createFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; expectedPreviousRoundNo: number }) => {
-    return await request.post<number>({
-      url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round',
-      data,
-      ignoreErrorMessage: true
-    })
-  },
   cancelFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; roundNo: number }) =>
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/cancel', data, ignoreErrorMessage: true }),
   restoreFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; roundNo: number }) =>
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/restore', data, ignoreErrorMessage: true }),
-  createFrontlinePqcFinalInspection: async (activeOrderId: number) =>
-    request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/final-inspection', params: { activeOrderId }, ignoreErrorMessage: true }),
   correctFrontlinePqcPatrolRound: async (data: {
     sourceTaskId: number; targetTaskId: number; expectedSubmittedEventId: number;
     expectedContentHash: string

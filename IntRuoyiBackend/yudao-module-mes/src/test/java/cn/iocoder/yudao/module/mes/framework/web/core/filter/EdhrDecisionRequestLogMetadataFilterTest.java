@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.framework.web.core.filter;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrReleaseController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNonconformanceReviewController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProductionLeaderEntryController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -24,9 +25,13 @@ class EdhrDecisionRequestLogMetadataFilterTest {
         ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController> frontline = mock(ObjectProvider.class);
         var device = mock(cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController.class);
         when(frontline.getObject()).thenReturn(device);
-        var filter = new EdhrDecisionRequestLogMetadataFilter(new WebProperties(), releases, reviews, frontline);
+        ObjectProvider<MesProductionLeaderEntryController> productionEntry = mock(ObjectProvider.class);
+        var entry = mock(MesProductionLeaderEntryController.class);
+        when(productionEntry.getObject()).thenReturn(entry);
+        var filter = new EdhrDecisionRequestLogMetadataFilter(new WebProperties(), releases, reviews, frontline, productionEntry);
         for (String path : new String[]{"/mes/pro/edhr-release/reject", "/mes/pro/edhr-nonconformance-review/dispose",
                 "/mes/pro/edhr-nonconformance-review/create",
+                "/mes/pro/process-pool/team-leader/production-entry/verify",
                 "/mes/pro/feedback/frontline/device-account/employee-profile/signature-password/change"}) {
             for (String method : new String[]{"POST", "GET"}) {
                 var request = new MockHttpServletRequest(method, "/admin-api" + path);
@@ -42,6 +47,6 @@ class EdhrDecisionRequestLogMetadataFilterTest {
             assertFalse(isRequestLoggingDisabled(unrelated));
             assertNull(unrelated.getAttribute(ATTRIBUTE_HANDLER_METHOD));
         });
-        verifyNoInteractions(release, review, device);
+        verifyNoInteractions(release, review, device, entry);
     }
 }

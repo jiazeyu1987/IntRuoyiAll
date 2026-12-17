@@ -33,6 +33,27 @@ public interface MesPqcProcessInspectionAggregateDetailMapper
                 .eq(MesPqcProcessInspectionAggregateDetailDO::getEventId, eventId));
     }
 
+    /** 只排除能关联到历史追加任务的明细；无法关联任务的孤立明细仍由完工校验拦截。 */
+    default List<MesPqcProcessInspectionAggregateDetailDO> selectInitialDetails(Long activeOrderId, boolean forUpdate) {
+        var query = new LambdaQueryWrapperX<MesPqcProcessInspectionAggregateDetailDO>();
+        query.eq(MesPqcProcessInspectionAggregateDetailDO::getActiveOrderId, activeOrderId)
+                .notExists("""
+                        SELECT 1 FROM mes_pqc_inspection_task t
+                        JOIN mes_pro_process_pool_active_order ao ON ao.id = t.active_order_id
+                          AND ao.tenant_id = t.tenant_id AND ao.deleted = 0
+                        WHERE t.id = mes_pqc_process_inspection_aggregate_detail.pqc_task_id
+                          AND ao.id = mes_pqc_process_inspection_aggregate_detail.active_order_id
+                          AND ao.tenant_id = mes_pqc_process_inspection_aggregate_detail.tenant_id
+                          AND t.deleted = 0 AND NOT """ + MesPqcInspectionTaskMapper.INITIAL_TASK_SCOPE_SQL.formatted("t"))
+                .orderByAsc(MesPqcProcessInspectionAggregateDetailDO::getRouteProcessId)
+                .orderByAsc(MesPqcProcessInspectionAggregateDetailDO::getProcessId)
+                .orderByAsc(MesPqcProcessInspectionAggregateDetailDO::getSampleNo)
+                .orderByAsc(MesPqcProcessInspectionAggregateDetailDO::getItemCode)
+                .orderByAsc(MesPqcProcessInspectionAggregateDetailDO::getId)
+                .last(forUpdate, "FOR UPDATE");
+        return selectList(query);
+    }
+
     default List<MesPqcProcessInspectionAggregateDetailDO> selectListByActiveOrderId(Long activeOrderId) {
         if (activeOrderId == null) {
             return Collections.emptyList();

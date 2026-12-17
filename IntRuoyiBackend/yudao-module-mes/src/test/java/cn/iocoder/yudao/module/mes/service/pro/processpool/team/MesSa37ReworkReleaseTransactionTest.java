@@ -305,6 +305,7 @@ class MesSa37ReworkReleaseTransactionTest {
     private void seed(int laterHours,boolean sameSource) {
         var order=MesProcessPoolActiveOrderDO.builder().id(10L).leaderUserId(20L).workOrderId(30L).routeId(40L)
                 .routeVersionId(41L).qaRegulationVersionId(42L).erpFixedQuantitySnapshot(BigDecimal.TEN)
+                .joinedAt(early)
                 .activeStatus("ACTIVE").businessStatus("COMPLETED").version(2).build();order.setTenantId(1L);orders.insert(order);
         var snapshot=MesProcessPoolActiveOrderProcessSnapshotDO.builder().id(101L).activeOrderId(10L).workOrderId(30L)
                 .routeId(40L).routeVersionId(41L).routeProcessId(101L).processId(1L).erpFixedQuantitySnapshot(BigDecimal.TEN)
@@ -312,6 +313,7 @@ class MesSa37ReworkReleaseTransactionTest {
                 .productionConfigSnapshotJson("{\"outputMaterialIds\":[],\"lossCoefficient\":1}").build();snapshot.setTenantId(1L);snapshots.insert(snapshot);
         tasks.insert(MesPqcInspectionTaskDO.builder().id(701L).activeOrderId(10L).workOrderId(30L).routeId(40L)
                 .routeVersionId(41L).qaProcessId(51L).regulationVersionId(42L).taskStatus("CONFIRMED")
+                .inspectionGroupNo(1).roundNo(1).inspectionType("FIRST").inspectionRuleKey("FIRST").shiftCode("ALL")
                 .inspectionItemPlanJson("{\"ITEM-1\":1}")
                 .inspectionSamplingPlanJson(JsonUtils.toJsonString(java.util.Map.of("ITEM-1",
                         cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE,"II", new BigDecimal("0.4")))))

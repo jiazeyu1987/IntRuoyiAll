@@ -73,7 +73,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl
     @Override
     public SourceBundle read(MesTeamLeaderActiveOrderReleaseProcessInspectionPlanCommand command) {
         LockedDccQa lockedDccQa = resolveLockedDccQa(command);
-        List<MesPqcInspectionTaskDO> tasks = taskMapper.selectListByActiveOrderId(command.getActiveOrderId());
+        List<MesPqcInspectionTaskDO> tasks = taskMapper.selectEffectiveListByActiveOrderId(command.getActiveOrderId());
         List<MesPqcProcessInspectionAggregateDetailDO> details =
                 aggregateDetailMapper.selectListByActiveOrderId(command.getActiveOrderId());
         Map<Long, List<MesPqcProcessInspectionAggregateDetailDO>> detailsByTask = details.stream()

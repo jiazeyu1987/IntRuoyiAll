@@ -234,10 +234,12 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(longs = {1L, 165L, 170L, 271L})
-    void publicStage1AllowsExistingFormalMaterialSourcesWithoutMaterializingP2(long tenant) {
+    @org.junit.jupiter.params.provider.CsvSource({
+            "1,false", "1,true", "165,false", "165,true", "170,false", "170,true", "271,false", "271,true"
+    })
+    void publicStage1UsesOnlyInitialProgressWithoutMaterializingP2(long tenant, boolean simulated) {
         TenantContextHolder.setTenantId(tenant);
-        MesProcessPoolActiveOrderDO activeOrder = activeOrder(328L);
+        MesProcessPoolActiveOrderDO activeOrder = activeOrder(328L).setSimulated(simulated);
         activeOrder.setTenantId(tenant);
         MesProWorkOrderDO workOrder = workOrder();
         workOrder.setCode("SIM-COPY-CODX-PQC-20260807-SP-WO-05-OPYAO451788352161891");
@@ -264,7 +266,13 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
                         .setInspectionProgressPercent(BigDecimal.valueOf(100)));
         when(snapshotMapper.selectListByActiveOrderIdForUpdate(328L)).thenReturn(List.of(snapshot));
         when(allocationMapper.selectListByActiveOrderIds(List.of(328L))).thenReturn(List.of(allocation));
-        when(pqcTaskMapper.selectListByActiveOrderId(328L)).thenReturn(List.of(confirmedTask));
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(328L)).thenReturn(List.of(confirmedTask));
+        org.mockito.Mockito.lenient().when(pqcTaskMapper.selectListByActiveOrderId(328L))
+                .thenReturn(List.of(confirmedTask,
+                        confirmedPqcTask().setId(8391L).setBusinessDate(confirmedTask.getBusinessDate().plusDays(1))
+                                .setTaskStatus("PENDING"),
+                        confirmedPqcTask().setId(8392L).setInspectionGroupNo(2).setTaskStatus("SUBMITTED"),
+                        confirmedPqcTask().setId(8393L).setRoundNo(2).setQaProcessId(null)));
         when(activeOrderMapper.updateSimulationMetadata(328L, Boolean.TRUE, "STAGE1", "STAGE1-unit"))
                 .thenReturn(1);
         when(completionBackfillMapper.selectListByActiveOrderIdForUpdate(328L)).thenReturn(List.of());
@@ -282,11 +290,63 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
         assertEquals(0, BigDecimal.valueOf(100).compareTo(result.getProductionProgressPercent()));
         assertEquals(0, BigDecimal.valueOf(100).compareTo(result.getInspectionProgressPercent()));
         assertEquals(List.of(), result.getPickListIds());
+        verify(pqcTaskMapper).selectEffectiveListByActiveOrderId(328L);
+        verify(pqcTaskMapper, never()).selectListByActiveOrderId(any());
+        verify(pqcTaskMapper, never()).selectListByActiveOrderIdForUpdate(any());
         verify(productIssueMapper, never()).selectListByWorkOrderIdForUpdate(9001L);
         verify(bindingMapper, never()).selectListByActiveOrderId(328L);
         verify(productIssueMapper, never()).insert(any(MesWmProductIssueDO.class));
         verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
         verify(completionBackfillMapper, never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
+    void retainedPqcCloneUsesOnlyInitialTasksAndNewCycleJoinDate() {
+        var source = confirmedPqcTask().setSubmittedEventId(8001L).setSubmittedContentHash("signed-content");
+        var joinedAt = LocalDate.of(2026, 12, 17).atTime(0, 5);
+        var target = activeOrder(901L).setWorkOrderId(9901L).setJoinedAt(joinedAt);
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(328L)).thenReturn(List.of(source));
+
+        ReflectionTestUtils.invokeMethod(service, "clonePqcTasks", 328L, target, "STAGE1-new");
+
+        var captor = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
+        verify(pqcTaskMapper).insert(captor.capture());
+        var copy = captor.getValue();
+        assertEquals(901L, copy.getActiveOrderId());
+        assertEquals(9901L, copy.getWorkOrderId());
+        assertEquals(joinedAt.toLocalDate(), copy.getBusinessDate());
+        assertEquals(1, copy.getInspectionGroupNo());
+        assertEquals(1, copy.getRoundNo());
+        assertEquals("PENDING", copy.getTaskStatus());
+        org.junit.jupiter.api.Assertions.assertNull(copy.getSubmittedEventId());
+        org.junit.jupiter.api.Assertions.assertNull(copy.getSubmittedContentHash());
+        assertEquals(source.getInspectionItemPlanJson(), copy.getInspectionItemPlanJson());
+        assertEquals("CONFIRMED", source.getTaskStatus());
+        assertEquals("signed-content", source.getSubmittedContentHash());
+        verify(pqcTaskMapper, never()).selectListByActiveOrderIdForUpdate(any());
+    }
+
+    @Test
+    void retainedPqcCloneRejectsMissingJoinDateBeforeReadingOrWritingTasks() {
+        var error = assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(
+                service, "clonePqcTasks", 328L, activeOrder(901L), "STAGE1-new"));
+
+        assertEquals("STAGE1_ACTIVE_ORDER_JOINED_AT_REQUIRED", error.getMessage());
+        org.mockito.Mockito.verifyNoInteractions(pqcTaskMapper);
+    }
+
+    @Test
+    void cleanupStillIncludesHistoricalPqcTasksAndTheirEvidence() {
+        var historical = confirmedPqcTask().setId(8392L).setInspectionGroupNo(2)
+                .setRoundNo(2).setSubmittedEventId(8002L);
+        when(pqcTaskMapper.selectListByActiveOrderId(328L)).thenReturn(List.of(historical));
+
+        ReflectionTestUtils.invokeMethod(service, "cleanupRuntime", activeOrder(328L));
+
+        verify(pieceMapper).deleteByTaskIds(java.util.Set.of(8392L));
+        verify(pqcRecordMapper).deleteByEventIds(java.util.Set.of(8002L));
+        verify(eventMapper).deleteActiveOrderRuntimeEventsByIds(java.util.Set.of(8002L));
+        verify(pqcTaskMapper, never()).selectEffectiveListByActiveOrderId(any());
     }
 
     @Test

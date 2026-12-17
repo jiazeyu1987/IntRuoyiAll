@@ -19,7 +19,7 @@ const tabs = [
   { ruleKey: 'FINAL', type: 'FINAL', label: '末检', submittedCount: 0, totalCount: 8 }
 ]
 
-test('PQC fill page separates browsing dates and rounds from confirming an addition', () => {
+test('PQC fill page has one initial inspection set and no date, round or append controls', () => {
   const filename = path.join(sourceDir, 'FrontlineFixedTemplatePanel.vue')
   const parsed = compiler.parse(fs.readFileSync(filename, 'utf8'), { filename })
   assert.deepEqual(parsed.errors, [])
@@ -32,10 +32,10 @@ test('PQC fill page separates browsing dates and rounds from confirming an addit
   })
   assert.deepEqual(template.errors, [])
   const content = parsed.descriptor.template.content
-  assert.match(content, /data-pqc-page-toolbar[\s\S]*data-pqc-daily-record[\s\S]*@change="handlePqcBusinessDateChange"/)
-  assert.match(content, /aria-label="巡检轮次"[\s\S]*@change="selectPqcPatrolRound"/)
-  assert.match(content, /data-pqc-append-inspection[^>]*@click="openPqcAppendDialog"/)
-  assert.match(content, /<dialog ref="pqcAppendDialog"[\s\S]*data-pqc-confirm-append[^>]*@click="confirmPqcAppend"/)
+  const toolbar = content.match(/<header[^>]*data-pqc-page-toolbar[\s\S]*?<\/header>/)[0]
+  assert.match(toolbar, /data-pqc-order-summary-card[\s\S]*data-pqc-production-order-quantity[\s\S]*data-pqc-batch-pass[\s\S]*data-pqc-batch-signature-submit/)
+  assert.doesNotMatch(toolbar, /任务日期|巡检轮次|追加检验|<el-select/)
+  assert.doesNotMatch(content, /pqcAppendDialog|data-pqc-confirm-append|data-pqc-append-inspection/)
   assert.doesNotMatch(content, /@(?:click|change)="createPqc|<FrontlinePqcCompletionSummary/)
   assert.match(content, /data-pqc-row-inspection-quantity/)
   assert.match(content, /data-pqc-row-scrap-quantity/)

@@ -174,7 +174,7 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         LocalDateTime submitTime = LocalDateTime.of(2026, 8, 19, 15, 30);
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, submitTime);
         var pendingInspection = pendingTask(pqcTaskId, "FIRST", "FIRST", "FIRST");
-        when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pendingInspection);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(pqcTaskId)).thenReturn(pendingInspection);
         when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
             MesPqcInspectionTaskDO saved = call.getArgument(0);
             assertEquals(pqcTaskId, saved.getId());

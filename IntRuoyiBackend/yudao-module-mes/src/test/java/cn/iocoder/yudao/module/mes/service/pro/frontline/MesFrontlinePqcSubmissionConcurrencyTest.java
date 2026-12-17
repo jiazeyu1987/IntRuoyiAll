@@ -271,7 +271,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             DccProjectCodeMapper dccMapper = mock(DccProjectCodeMapper.class);
             MesProcessPoolEventService eventService = mock(MesProcessPoolEventService.class);
 
-            when(taskMapper.selectByIdForUpdate(TASK_ID)).thenAnswer(ignored -> selectTaskForUpdate());
+            when(taskMapper.selectInitialByIdForUpdate(TASK_ID)).thenAnswer(ignored -> selectTaskForUpdate());
             when(taskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenAnswer(invocation -> {
                 MesPqcInspectionTaskDO update = invocation.getArgument(0);
                 return jdbc.update("UPDATE pqc_task SET sampling_plan = ?, item_plan = ?, planned_quantity = ? WHERE id = ?",

@@ -93,7 +93,7 @@ class MesFrontlinePqcEmployeeSwitchServiceTest {
         when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
                 .thenReturn(lockedVersion());
         when(taskMapper.selectById(PQC_TASK_ID)).thenReturn(task());
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task()));
+        when(taskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task()));
         String parameterSnapshotJson = "[]";
         String deviceSelectionSnapshotJson = "[]";
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
@@ -125,6 +125,8 @@ class MesFrontlinePqcEmployeeSwitchServiceTest {
                  mock(MesProBatchRecordExecutionSignatureService.class),
                  mock(MesProEdhrNonconformanceReviewService.class),
                  mock(GxpAuditService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "samplingRecalculation",
+                new MesPqcSamplingRecalculation());
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
     }
 
@@ -195,7 +197,7 @@ class MesFrontlinePqcEmployeeSwitchServiceTest {
         assertEquals(ACTUAL_EMPLOYEE_ID, result.template().actualEmployeeId());
         assertEquals(QA_PROCESS_ID, result.template().qaProcessId());
         verify(taskMapper).selectById(PQC_TASK_ID);
-        verify(taskMapper).selectListByActiveOrderId(ACTIVE_ORDER_ID);
+        verify(taskMapper).selectInitialListByActiveOrderId(ACTIVE_ORDER_ID);
     }
 
     @Test

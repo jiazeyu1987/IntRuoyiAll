@@ -125,7 +125,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .selectListByWorkOrderIdsForUpdate(List.of(activeOrder.getWorkOrderId()));
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
         List<MesPqcProcessInspectionAggregateDetailDO> details = aggregateDetailMapper
-                .selectListByActiveOrderIdForUpdate(activeOrder.getId());
+                .selectInitialDetails(activeOrder.getId(), true);
         if (Boolean.TRUE.equals(command.getConfirmIncompleteProgress()) && tasks != null) {
             tasks = tasks.stream().filter(task -> task != null
                     && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();

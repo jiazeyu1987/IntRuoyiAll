@@ -840,7 +840,7 @@ async function verifyFrozenProductionReport(page, batch) {
   await employeePicker.waitFor({ state: 'visible', timeout: 30000 })
   await employeePicker.getByRole('button').filter({ hasText: FROZEN_EMPLOYEE_LABEL }).first().click()
   await employeeCard.filter({ hasText: FROZEN_EMPLOYEE_LABEL }).waitFor({ state: 'visible', timeout: 30000 })
-  await page.locator('#frontlineProductionOutputQuantity').fill('1')
+  await page.locator('[data-production-output-quantity]').fill('1')
   const submitButton = page.locator('.frontline-production-submit-button')
   await submitButton.waitFor({ state: 'visible', timeout: 30000 })
   assert.equal(await submitButton.isDisabled(), false, 'production submit button must reach the formal submit path')

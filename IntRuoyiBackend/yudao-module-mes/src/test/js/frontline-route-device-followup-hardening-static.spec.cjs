@@ -8,7 +8,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8').replace(/\
 const candidateService = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/route/MesProRouteCandidateConfigServiceImpl.java')
 const recognitionSync = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecordreport/MesProBatchRecordRecognitionDeviceSyncService.java')
 const submitService = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/feedback/frontline/MesProFrontlineFeedbackSubmitServiceImpl.java')
-const activeOrderController = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/feedback/MesFrontlineDeviceAccountController.java')
+const activeOrderPayload = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/summary/ActiveOrderListPayload.java')
 const workflowService = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/route/MesProRouteVersionWorkflowServiceImpl.java')
 const materialValidator = read('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/feedback/frontline/MesProFrontlineFeedbackMaterialSubmissionValidator.java')
 
@@ -24,7 +24,7 @@ assert.ok(syncStart >= 0 && syncEnd > syncStart, '必须能定位识别同步入
 const syncBlock = recognitionSync.slice(syncStart, syncEnd)
 assert.match(
   syncBlock,
-  /routeProcessesFromCandidateSnapshot\(candidate\)/,
+  /buildProductionConfigs\(root,\s*routeProcessesFromVersionSnapshot\(candidate\),\s*readExistingProductionConfigs\(candidate\)\)/,
   '识别同步必须从目标候选版本快照读取路线工序。'
 )
 assert.doesNotMatch(
@@ -45,13 +45,13 @@ assert.match(
 )
 
 assert.match(
-  activeOrderController,
-  /toProductionActiveOrderRespVO[\s\S]*\.setRouteVersionId\(activeOrder\.getRouteVersionId\(\)\)/,
+  activeOrderPayload,
+  /production\([\s\S]*\.setRouteVersionId\(activeOrder\.getRouteVersionId\(\)\)/,
   '一线生产活跃订单响应必须返回冻结路线版本 ID。'
 )
 assert.match(
-  activeOrderController,
-  /toActiveOrderRespVO[\s\S]*candidate\.routeVersionId\(\)/,
+  activeOrderPayload,
+  /pqc\([\s\S]*candidate\.routeVersionId\(\)/,
   'PQC 活跃订单响应也必须返回冻结路线版本 ID。'
 )
 assert.match(
@@ -71,7 +71,7 @@ assert.match(
 )
 assert.match(
   syncBlock,
-  /existingConfigsByRouteProcessId = productionConfigsByRouteProcessId[\s\S]*configsByRouteProcessId = new LinkedHashMap<>\(\)[\s\S]*routeProcesses\.entrySet\(\)[\s\S]*existingConfigsByRouteProcessId\.get/,
+  /existingConfigsByRouteProcessId\s*=\s*productionConfigsByRouteProcessId[\s\S]*configsByRouteProcessId = new LinkedHashMap<>\(\)[\s\S]*routeProcesses\.entrySet\(\)[\s\S]*existingConfigsByRouteProcessId\.get/,
   '识别导入的输出集合必须从候选流程图重建，只把旧配置作为当前工序字段来源。'
 )
 

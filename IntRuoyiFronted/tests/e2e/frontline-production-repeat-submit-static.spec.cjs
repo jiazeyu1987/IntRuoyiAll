@@ -17,7 +17,7 @@ assert.ok(
 )
 assert.match(
   resetDraftHandler,
-  /productionDraft\.outputQuantity\s*=\s*undefined/,
+  /submittedProductionQuantity\.value\s*=\s*undefined/,
   'the next production submission must start without the previous output quantity.'
 )
 assert.match(

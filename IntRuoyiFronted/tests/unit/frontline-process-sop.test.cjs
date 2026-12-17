@@ -50,7 +50,7 @@ function setup({ metadata, binary } = {}) {
       return binary ? binary(url) : { data: new Blob(['%PDF-1.7\nsynthetic unit fixture'], { type: 'application/octet-stream' }) }
     } }
   })
-  vm.runInContext(compiled + '\n globalThis.sop = { productionSopFileUrl, productionSopLoading, productionSopLoadError, productionSopPreviewUrl, productionSopPreviewError, productionSopPreviewLoading, productionSopDialogOpen, productionSopRefreshKey, openProductionSop, closeProductionSop };', context)
+  vm.runInContext(compiled + '\n globalThis.sop = { productionSopButtonMuted, productionSopFileUrl, productionSopLoading, productionSopLoadError, productionSopPreviewUrl, productionSopPreviewError, productionSopPreviewLoading, productionSopDialogOpen, productionSopRefreshKey, openProductionSop, closeProductionSop };', context)
   return { ...context.sop, deviceState, created, revoked, downloads, bindings }
 }
 
@@ -89,6 +89,25 @@ test('PDF uploaded as a system-relative file address previews without a URL pars
   assert.equal(state.created[0].type, 'application/pdf')
   assert.match(state.productionSopPreviewUrl.value, /^blob:/)
   state.closeProductionSop()
+})
+
+test('切换工序时 SOP 保持原有颜色，清空文件地址，等当前结果返回后才更新颜色', async () => {
+  const pending = new Map([2, 3, 4].map(id => [id, deferred()]))
+  const state = setup({ metadata: ({ processId }) => processId === 1
+    ? Promise.resolve({ processId, fileUrl: null }) : pending.get(processId).promise })
+  await tick()
+  assert.equal(state.productionSopButtonMuted.value, true)
+  for (const [id, fileUrl] of [[2, null], [3, 'current.pdf'], [4, null]]) {
+    const previous = state.productionSopButtonMuted.value
+    state.deviceState.selectedProcess = { processId: id, routeId: 10, routeProcessId: 100 + id }
+    await tick()
+    assert.equal(state.productionSopLoading.value, true)
+    assert.equal(state.productionSopFileUrl.value, '')
+    assert.equal(state.productionSopButtonMuted.value, previous)
+    pending.get(id).resolve({ processId: id, fileUrl })
+    await tick()
+    assert.equal(state.productionSopButtonMuted.value, !fileUrl)
+  }
 })
 
 test('switching processes discards a late SOP binding response', async () => {

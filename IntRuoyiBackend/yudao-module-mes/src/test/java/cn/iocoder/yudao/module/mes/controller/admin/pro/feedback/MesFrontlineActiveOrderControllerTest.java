@@ -4,13 +4,13 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderProcessRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderCandidate;
-import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineOrderProjectCodeService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderSummaryReader;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderListPayload;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcess;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcContextService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDeviceAccountContextService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -43,22 +43,19 @@ class MesFrontlineActiveOrderControllerTest {
     @Mock
     private MesFrontlineDeviceAccountContextService contextService;
     @Mock
-    private MesTeamLeaderActiveOrderService activeOrderService;
+    private ActiveOrderSummaryReader summaries;
     @Mock
     private MesFrontlineActiveOrderProcessService activeOrderProcessService;
-    @Mock
-    private MesFrontlineOrderProjectCodeService orderProjectCodeService;
 
     @InjectMocks
     private MesFrontlineDeviceAccountController controller;
 
     @Test
     void getPqcActiveOrders_mapsFormalProductNameAndProductionQuantity() {
-        when(orderProjectCodeService.resolve(List.of(5001L))).thenReturn(java.util.Map.of(5001L, "ID-001"));
-        when(pqcContextService.listActiveOrders()).thenReturn(List.of(new MesFrontlineActiveOrderCandidate(
+        when(summaries.pqc()).thenReturn(List.of(ActiveOrderListPayload.pqc(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
                 "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
-                LocalDateTime.of(2026, 8, 1, 9, 0), new BigDecimal("37.5"), false, null)));
+                LocalDateTime.of(2026, 8, 1, 9, 0), new BigDecimal("37.5"), false, null)).setDccProjectCode("ID-001")));
 
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getPqcActiveOrders();
 
@@ -76,10 +73,10 @@ class MesFrontlineActiveOrderControllerTest {
 
     @Test
     void getPqcActiveOrders_preservesBlockedOrderIdentityAndReason() {
-        when(pqcContextService.listActiveOrders()).thenReturn(List.of(new MesFrontlineActiveOrderCandidate(
+        when(summaries.pqc()).thenReturn(List.of(ActiveOrderListPayload.pqc(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
                 "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
-                LocalDateTime.of(2026, 8, 1, 9, 0), null, true, "订单缺少检验规程来源快照")));
+                LocalDateTime.of(2026, 8, 1, 9, 0), null, true, "订单缺少检验规程来源快照"))));
         MesFrontlineActiveOrderRespVO order = controller.getPqcActiveOrders().getData().get(0);
         assertEquals(5001L, order.getActiveOrderId());
         assertEquals(true, order.getReadBlocked());
@@ -88,9 +85,8 @@ class MesFrontlineActiveOrderControllerTest {
 
     @Test
     void getProductionActiveOrders_returnsOnlyResponsibleLeaderOrders() {
-        when(orderProjectCodeService.resolve(List.of(5001L))).thenReturn(java.util.Map.of(5001L, "ID-002"));
         when(contextService.resolveResponsibleLeaderUserId(null)).thenReturn(7001L);
-        when(activeOrderService.listActiveOrders(7001L)).thenReturn(List.of(
+        when(summaries.production(7001L)).thenReturn(List.of(ActiveOrderListPayload.production(
                 new MesTeamLeaderActiveOrderRow()
                         .setId(5001L)
                         .setWorkOrderId(1001L)
@@ -100,13 +96,14 @@ class MesFrontlineActiveOrderControllerTest {
                         .setProductName("生产产品")
                         .setProductionProgressPercent(new BigDecimal("62.5"))
                         .setProductCode("ITEM-PROD")
-                        .setQuantity(new BigDecimal("100"))
+                        .setErpFixedQuantitySnapshot(new BigDecimal("100"))
+                        .setQuantity(new BigDecimal("120"))
                         .setRouteId(2001L)
                         .setRouteVersionId(2101L)
                         .setRouteVersionNo("V14")
                         .setRouteName("生产路线")
                         .setBusinessStatus("ACTIVE")
-                        .setJoinedAt(LocalDateTime.of(2026, 8, 12, 9, 0))));
+                        .setJoinedAt(LocalDateTime.of(2026, 8, 12, 9, 0))).setDccProjectCode("ID-002")));
 
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getProductionActiveOrders();
 
@@ -124,7 +121,7 @@ class MesFrontlineActiveOrderControllerTest {
     @Test
     void getProductionActiveOrders_excludesNonFillableBusinessStatusRows() {
         when(contextService.resolveResponsibleLeaderUserId(null)).thenReturn(7001L);
-        when(activeOrderService.listActiveOrders(7001L)).thenReturn(List.of(
+        when(summaries.production(7001L)).thenReturn(List.of(
                 new MesTeamLeaderActiveOrderRow()
                         .setId(1009200176L)
                         .setWorkOrderId(1001L)
@@ -144,7 +141,8 @@ class MesFrontlineActiveOrderControllerTest {
                         .setQuantity(new BigDecimal("80"))
                         .setRouteId(2002L)
                         .setRouteVersionId(2102L)
-                        .setBusinessStatus("ACTIVE")));
+                        .setBusinessStatus("ACTIVE")).stream().filter(ActiveOrderListPayload::productionVisible)
+                .map(ActiveOrderListPayload::production).toList());
 
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getProductionActiveOrders();
 

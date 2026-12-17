@@ -81,6 +81,8 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderSummaryReader;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderListPayload;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -145,8 +147,29 @@ class MesProcessPoolTeamLeaderControllerTest {
     @Mock
     private MesActiveOrderTransferTraceService activeOrderTransferTraceService;
 
+    @Mock
+    private ActiveOrderSummaryReader summaries;
     @InjectMocks
     private MesProcessPoolTeamLeaderController controller;
+
+    @org.junit.jupiter.api.BeforeEach
+    void injectSummaryReader() {
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "orderSummaries", summaries);
+    }
+
+    @Test
+    void activeOrderPagePassesLeaderAndHandoffAnchorAndKeepsFullCount() {
+        var page = new cn.iocoder.yudao.framework.common.pojo.PageParam();
+        page.setPageNo(2);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(3001L);
+            when(summaries.leaderPage(3001L, page, 8101L)).thenReturn(new PageResult<>(
+                    List.of(new MesTeamLeaderActiveOrderRow().setId(8101L)), 1L));
+            var result = controller.getActiveOrderPage(page, 8101L).getData();
+            assertEquals(1L, result.getTotal());
+            assertEquals(8101L, result.getList().get(0).getId());
+        }
+    }
 
     @Test
     void getSubmissionPage_delegatesCurrentLoginLeaderAndScopedFilters() {
@@ -268,7 +291,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                 .setId(8101L).setWorkOrderId(9001L).setReadBlocked(true)
                 .setReadBlockReason("PRODUCTION_OUTPUT_MATERIAL_IDS_REQUIRED")
                 .setAbnormal(true).setAbnormalReason("PRODUCTION_OUTPUT_MATERIAL_IDS_REQUIRED");
-        when(activeOrderService.listActiveOrders(3001L)).thenReturn(List.of(blocked));
+        when(summaries.leaderList(3001L)).thenReturn(List.of(blocked));
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(3001L);
             MesTeamLeaderActiveOrderRespVO response = controller.getActiveOrderList().getData().get(0);
@@ -276,10 +299,7 @@ class MesProcessPoolTeamLeaderControllerTest {
             assertEquals(blocked.getReadBlockReason(), response.getReadBlockReason());
             assertNull(response.getProductionProgressPercent());
         }
-        cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderRespVO frontline =
-                org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                        cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController.class,
-                        "toProductionActiveOrderRespVO", blocked);
+        var frontline = ActiveOrderListPayload.production(blocked);
         assertNotNull(frontline);
         assertEquals(8101L, frontline.getActiveOrderId());
         assertTrue(frontline.getReadBlocked());
@@ -293,7 +313,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                         .activeOrderId(8101L)
                         .action(MesTeamLeaderActiveOrderAddResult.ACTION_RECOVER)
                         .build());
-        when(activeOrderService.listActiveOrders(3001L)).thenReturn(List.of(new MesTeamLeaderActiveOrderRow()
+        when(summaries.leaderList(3001L)).thenReturn(List.of(new MesTeamLeaderActiveOrderRow()
                 .setId(8101L)
                 .setLeaderUserId(3001L)
                 .setWorkOrderId(9001L)

@@ -415,7 +415,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
 
     private InspectionEvidence requireFormalInspectionCompletions(MesProcessPoolActiveOrderDO activeOrder, boolean confirmIncompleteProgress) {
         List<MesPqcInspectionTaskDO> tasks = list(pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId()));
-        List<MesPqcProcessInspectionAggregateDetailDO> details = list(aggregateDetailMapper.selectListByActiveOrderId(activeOrder.getId()));
+        List<MesPqcProcessInspectionAggregateDetailDO> details = list(aggregateDetailMapper.selectInitialDetails(activeOrder.getId(), false));
         if (confirmIncompleteProgress) {
             tasks = tasks.stream().filter(task -> task != null
                     && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();

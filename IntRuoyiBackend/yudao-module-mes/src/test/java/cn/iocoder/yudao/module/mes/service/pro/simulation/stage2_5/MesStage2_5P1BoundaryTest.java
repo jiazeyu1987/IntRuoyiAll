@@ -17,6 +17,74 @@ import static org.mockito.Mockito.*;
 
 class MesStage2_5P1BoundaryTest {
     @Test
+    void retainedPqcCloneUsesInitialTasksAndNewCycleJoinDate() throws Exception {
+        var constructor = MesStage2_5BackfillBatchExecutionSimulationServiceImpl.class.getConstructors()[0];
+        Map<Class<?>, Object> dependencies = new LinkedHashMap<>();
+        Object[] arguments = java.util.Arrays.stream(constructor.getParameterTypes())
+                .map(type -> dependencies.computeIfAbsent(type, key -> mock(key))).toArray();
+        var service = (MesStage2_5BackfillBatchExecutionSimulationServiceImpl) constructor.newInstance(arguments);
+        var tasks = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper)
+                dependencies.get(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper.class);
+        var joinedAt = java.time.LocalDateTime.of(2026, 12, 17, 0, 5);
+        var target = MesProcessPoolActiveOrderDO.builder().id(81L).workOrderId(91L).joinedAt(joinedAt).build();
+        var source = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO.builder()
+                .id(71L).activeOrderId(80L).workOrderId(90L).inspectionGroupNo(1).roundNo(1)
+                .businessDate(joinedAt.toLocalDate().minusDays(2)).taskStatus("CONFIRMED")
+                .submittedEventId(61L).submittedContentHash("signed-content").build();
+        when(tasks.selectEffectiveListByActiveOrderIdForUpdate(80L)).thenReturn(java.util.List.of(source));
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "clonePqcTasks", 80L, target);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO.class);
+        verify(tasks).insert(captor.capture());
+        var copy = captor.getValue();
+        assertEquals(81L, copy.getActiveOrderId());
+        assertEquals(91L, copy.getWorkOrderId());
+        assertEquals(joinedAt.toLocalDate(), copy.getBusinessDate());
+        assertEquals(1, copy.getInspectionGroupNo());
+        assertEquals(1, copy.getRoundNo());
+        assertEquals("PENDING", copy.getTaskStatus());
+        assertNull(copy.getSubmittedEventId());
+        assertNull(copy.getSubmittedContentHash());
+        assertEquals("CONFIRMED", source.getTaskStatus());
+        assertEquals("signed-content", source.getSubmittedContentHash());
+        verify(tasks, never()).selectListByActiveOrderIdForUpdate(any());
+
+        clearInvocations(tasks);
+        target.setJoinedAt(null);
+        var error = assertThrows(IllegalStateException.class,
+                () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "clonePqcTasks", 80L, target));
+        assertEquals("STAGE2_5_ACTIVE_ORDER_JOINED_AT_REQUIRED", error.getMessage());
+        verifyNoInteractions(tasks);
+    }
+
+    @Test
+    void cleanupStillIncludesHistoricalTasksAndTheirEvidence() throws Exception {
+        var constructor = MesStage2_5BackfillBatchExecutionSimulationServiceImpl.class.getConstructors()[0];
+        Map<Class<?>, Object> dependencies = new LinkedHashMap<>();
+        Object[] arguments = java.util.Arrays.stream(constructor.getParameterTypes())
+                .map(type -> dependencies.computeIfAbsent(type, key -> mock(key))).toArray();
+        var service = (MesStage2_5BackfillBatchExecutionSimulationServiceImpl) constructor.newInstance(arguments);
+        var tasks = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper)
+                dependencies.get(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper.class);
+        var pieces = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionPieceDetailMapper)
+                dependencies.get(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionPieceDetailMapper.class);
+        var records = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolPqcRecordMapper)
+                dependencies.get(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolPqcRecordMapper.class);
+        var historical = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO.builder()
+                .id(72L).inspectionGroupNo(2).roundNo(2).submittedEventId(62L).build();
+        when(tasks.selectListByActiveOrderId(81L)).thenReturn(java.util.List.of(historical));
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "cleanupRuntime",
+                MesProcessPoolActiveOrderDO.builder().id(81L).workOrderId(91L).build());
+
+        verify(pieces).deleteByTaskIds(java.util.Set.of(72L));
+        verify(records).deleteByEventIds(java.util.Set.of(62L));
+        verify(tasks, never()).selectEffectiveListByActiveOrderId(any());
+    }
+
+    @Test
     void p2ReadsEveryFormalBindingWithoutSimulationTags() throws Exception {
         var constructor = MesStage2_5BackfillBatchExecutionSimulationServiceImpl.class.getConstructors()[0];
         Map<Class<?>, Object> dependencies = new LinkedHashMap<>();

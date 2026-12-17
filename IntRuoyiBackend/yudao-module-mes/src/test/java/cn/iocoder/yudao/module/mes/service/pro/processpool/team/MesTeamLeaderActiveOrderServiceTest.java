@@ -355,7 +355,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         lenient().when(inspectionRegulationProcessMapper.selectListByVersionIds(List.of(9902L)))
                 .thenReturn(List.of(qaProcess(9902L)));
         lenient().when(inspectionRegulationItemMapper.selectListByVersionId(9902L)).thenReturn(defaultPqcItems());
-        lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L))
+        lenient().when(pqcInspectionTaskMapper.selectInitialListByActiveOrderId(8101L))
                 .thenReturn(frozenPqcTasks());
         lenient().when(pqcInspectionTaskMapper.selectByQaIdentity(any(), any(), any(), any(), any(), any(), any(), any(),
                         any(), any(), any()))
@@ -1283,7 +1283,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 inspections.put(row.getId(), row);
                 return 1;
             });
-            when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L)).thenAnswer(call -> List.copyOf(inspections.values()));
+            when(pqcInspectionTaskMapper.selectInitialListByActiveOrderId(8101L)).thenAnswer(call -> List.copyOf(inspections.values()));
             when(pqcInspectionTaskMapper.selectById(anyLong())).thenAnswer(call -> inspections.get(call.getArgument(0)));
             var inspector = cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO.builder()
                     .id(4003L).status(0).nickname("质检员").build();
@@ -3099,7 +3099,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                         .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
                 .thenReturn(processSnapshots(8101L, 9001L, 10));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3229,7 +3229,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 allocation(8101L, 9001L, 5001L, 6001L, "200"),
                 allocation(8101L, 9001L, 5002L, 6002L, "199"),
                 allocation(8101L, 9001L, 5099L, 6099L, "200")));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of(
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of(
                 pqcTask(8101L, 5003L, 6003L, MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED),
                 pqcTask(8101L, 5004L, 6004L, MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED),
                 pqcTask(8101L, 5005L, 6005L, MesPqcInspectionTaskDO.TASK_STATUS_PENDING)));
@@ -3241,7 +3241,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertEquals(new BigDecimal("33.333333"), activeOrders.get(0).getInspectionProgressPercent());
         verify(processSnapshotMapper).selectListByActiveOrderIds(List.of(8101L));
         verify(reportAllocationMapper).selectListByActiveOrderIds(List.of(8101L));
-        verify(pqcInspectionTaskMapper).selectListByActiveOrderIds(List.of(8101L));
+        verify(pqcInspectionTaskMapper).selectInitialListByActiveOrderIds(List.of(8101L));
 
         // Submitted quantities still reserve capacity, but only approved quantities advance completion.
         var review = MesProcessPoolSubmissionReviewDO.builder().id(72001L).eventId(71001L)
@@ -3296,7 +3296,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         List<MesProProcessPoolEventDO> events = stubProductionAllocations(List.of(
                 allocation(8101L, 9001L, 5001L, 6001L, "70"),
                 allocation(8101L, 9001L, 5002L, 6002L, "130")));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3438,7 +3438,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         stubProductionAllocations(List.of(
                 allocation(8101L, 9001L, 928601L, 6001L, "199"),
                 allocation(8101L, 9001L, 928602L, 6002L, "200")));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3480,7 +3480,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .thenReturn(formalRouteProcessSnapshots(8101L, 9001L, 1));
         stubProductionAllocations(List.of(
                 allocation(8101L, 9001L, 928601L, 6001L, "200")));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3540,7 +3540,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
                 .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3591,7 +3591,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
                 .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3647,7 +3647,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L, 8102L)))
                 .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{}"),
                         frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}").setId(8202L).setActiveOrderId(8102L).setWorkOrderId(9002L)));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L, 8102L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L, 8102L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
@@ -3706,7 +3706,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L, 8102L)))
                 .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}"),
                         frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}").setId(8202L).setActiveOrderId(8102L).setWorkOrderId(9002L)));
-        when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L, 8102L))).thenReturn(List.of());
+        when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(List.of(8101L, 8102L))).thenReturn(List.of());
 
         when(pqcCoverageService.missingExpectedPqcTaskIdentities(argThat(order -> order.getId().equals(8101L)), any()))
                 .thenThrow(new ServiceException(ErrorCodeConstants.PRO_PQC_SAMPLING_EVIDENCE_REQUIRED)

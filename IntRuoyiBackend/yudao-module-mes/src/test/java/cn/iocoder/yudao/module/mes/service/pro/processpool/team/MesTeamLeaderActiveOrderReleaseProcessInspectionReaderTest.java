@@ -120,7 +120,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
                 .setId(REGULATION_VERSION_ID).setRegulationId(202L).setLifecycleStatus("PUBLISHED")
                 .setPublishedAt(LocalDateTime.of(2026, 8, 9, 10, 0));
         MesQaInspectionRegulationItemDO item = new MesQaInspectionRegulationItemDO().setId(203L);
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
         when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(aggregate));
         when(eventMapper.selectById(EVENT_ID)).thenReturn(event);
         when(recordMapper.selectByEventId(EVENT_ID)).thenReturn(record);
@@ -172,7 +172,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
                 .setPublishedAt(LocalDateTime.of(2026, 8, 9, 11, 0));
         MesQaInspectionRegulationItemDO dedicatedItem = new MesQaInspectionRegulationItemDO().setId(203L);
         MesQaInspectionRegulationItemDO commonItem = new MesQaInspectionRegulationItemDO().setId(303L);
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(dedicatedTask, commonTask));
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(dedicatedTask, commonTask));
         when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
                 .thenReturn(List.of(dedicatedAggregate, commonAggregate));
         when(eventMapper.selectById(EVENT_ID)).thenReturn(new MesProProcessPoolEventDO().setId(EVENT_ID));
@@ -219,7 +219,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
                 .setPublishedAt(LocalDateTime.of(2026, 8, 9, 10, 0));
         DccProjectCodeDO dccProject = DccProjectCodeDO.builder().id(205L).productMasterId(11L)
                 .projectCode("ID").projectName("球囊扩张压力泵").status("ENABLE").build();
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
         when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
         when(dccProjectCodeMapper.selectById(205L)).thenReturn(dccProject);
         when(regulationMapper.selectById(202L)).thenReturn(regulation);
@@ -265,7 +265,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
         MesQaInspectionRegulationItemDO commonItem = new MesQaInspectionRegulationItemDO()
                 .setId(302L).setRegulationVersionId(COMMON_REGULATION_VERSION_ID)
                 .setQaProcessId(COMMON_QA_PROCESS_ID).setInspectionType("PQC").setItemCode("SEAL");
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(dedicatedTask, commonTask));
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(dedicatedTask, commonTask));
         when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
         when(versionMapper.selectById(COMMON_REGULATION_VERSION_ID)).thenReturn(commonVersion);
         when(regulationMapper.selectById(COMMON_REGULATION_ID)).thenReturn(commonRegulation);
@@ -287,7 +287,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
 
     @Test
     void frozenDccIdentityDoesNotScanEnabledProjectsOrDeriveFromProductCodes() {
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task()));
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task()));
         when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
 
         MesTeamLeaderActiveOrderReleaseProcessInspectionReader.SourceBundle result = reader.read(command());
@@ -306,14 +306,14 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderTest {
 
         assertThrows(IllegalStateException.class, () -> reader.read(command()));
 
-        verify(taskMapper, never()).selectListByActiveOrderId(any());
+        verify(taskMapper, never()).selectEffectiveListByActiveOrderId(any());
         verify(dccProjectCodeMapper, never()).selectById(any());
     }
 
     @Test
     void ambiguousAggregateEventIdsDoNotSelectAnArbitrarySignedSource() {
         MesPqcInspectionTaskDO task = task();
-        when(taskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
+        when(taskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
         when(aggregateMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(
                 List.of(aggregate(EVENT_ID), aggregate(EVENT_ID + 1)));
 
