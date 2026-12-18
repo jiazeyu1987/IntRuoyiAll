@@ -160,9 +160,9 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         DccRegistrationCertificateFileDO file = registrationFileMapper.selectById(businessFileId);
         if (file == null || !Objects.equals(file.getTenantId(), tenantId)
                 || !"BOUND".equals(file.getStatus())
-                || !("VERSION".equals(file.getOwnerType()) && java.util.Set.of("REGISTRATION_CERTIFICATE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind())
-                || "CHANGE".equals(file.getOwnerType()) && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind())
-                || "SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind()))) {
+                || !("VERSION".equals(file.getOwnerType()) && java.util.Set.of("REGISTRATION_CERTIFICATE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind())
+                || "CHANGE".equals(file.getOwnerType()) && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind())
+                || "SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(file.getFileKind()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         }
         return file;
@@ -329,12 +329,10 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                                  DccRegistrationCertificateFileDO businessFile) {
         String extension = extensionOf(businessFile.getOriginalName());
         if ("SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType())
-                || java.util.Set.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(businessFile.getFileKind())) {
+                ) {
             String type = switch (businessFile.getFileKind()) {
                 case "RENEWAL_ACCEPTANCE_RECEIPT" -> "延续受理单";
                 case "RENEWAL_SUPPLEMENT_NOTICE" -> "立卷发补单";
-                case "CE_RENEWAL_CONTRACT" -> "CE延续合同";
-                case "CE_RENEWAL_QUOTATION" -> "CE延续报价";
                 default -> throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
             };
             String original = businessFile.getOriginalName();

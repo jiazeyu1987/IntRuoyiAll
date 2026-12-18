@@ -71,14 +71,6 @@ class DccRegistrationCertificateWorkbookPermissionTest {
         }
     }
 
-    @Test
-    void formalProductChangesRequireTheManagerRoleAtTheHttpBoundary() throws Exception {
-        var controller=cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.DccRegistrationCertificateProductController.class;
-        var method=controller.getMethod("add",Long.class,
-                cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.DccRegistrationCertificateProductController.AddProducts.class);
-        assertManagerOnly(method.getAnnotation(PreAuthorize.class).value());
-    }
-
     private boolean authorized(Set<String> roles, boolean individualPermissions) throws Exception {
         var expression = DccRegistrationCertificateHistoricalImportController.class
                 .getMethod("importWorkbook", MultipartFile.class).getAnnotation(PreAuthorize.class).value();

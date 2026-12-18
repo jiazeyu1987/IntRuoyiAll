@@ -43,6 +43,8 @@ public class MesSharedProductionReportCorrectionGuard {
                         details.stream().anyMatch(detail -> id.equals(detail.getMaterialId()))), "更正产出必须与订单冻结物料完全一致");
             }
             MesOutputCompletionRule.candidates(config, selected);
+            MesOutputCompletionRule.validateReport(config,
+                    details.stream().filter(detail -> detail.getOutputQuantity().signum() > 0).count());
             if (MesOutputCompletionRule.ANY.equals(config.getString(MesOutputCompletionRule.MODE))) {
                 for (var detail : details) {
                     require(selected.contains(detail.getMaterialId()) || detail.getOutputQuantity().signum() == 0,

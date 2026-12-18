@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
-import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackPayloadReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineProcessPoolContextReqVO;
@@ -30,7 +29,7 @@ public class MesProFrontlineFeedbackPayloadSplitter {
         MesProFrontlineRecordbookPayloadReqVO recordbook = reqVO.getRecordbookPayload();
         MesProFrontlineProcessPoolContextReqVO context = reqVO.getProcessPoolContext();
 
-        MesProFeedbackSaveReqVO feedbackPayload = new MesProFeedbackSaveReqVO();
+        var feedbackPayload = new MesProFrontlineFeedbackSplitPayload.FrontlineFeedback(context.getRouteProcessId());
         feedbackPayload.setCode(feedback.getCode());
         feedbackPayload.setType(feedback.getType());
         feedbackPayload.setWorkstationId(feedback.getWorkstationId());

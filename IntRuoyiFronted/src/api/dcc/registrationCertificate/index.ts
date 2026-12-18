@@ -681,8 +681,6 @@ export const getMyRegistrationCertificateUploads = () => request.get<any[]>({url
 export const getMyRegistrationCertificateUpload = (id:number|string) => request.get<any>({url:'/dcc/registration-certificates/uploads/my-request',params:{id}})
 export const getRegistrationCertificateEvidence = (id:number|string,versionId?:number|string) => request.get<any>({url:`/dcc/registration-certificates/${id}/evidence`,params:{versionId}})
 
-export const addRegistrationCertificateProducts = (id:number|string, data:{expectedRowVersion:number;projectCodeIds:Array<number|string>}) =>
-  request.post<boolean>({url:`/dcc/registration-certificates/${id}/products`,data})
 
 export interface RegistrationCertificateAttributeInput {
   expectedRowVersion: number

@@ -22,6 +22,7 @@ class MesProFrontlineFeedbackPayloadSplitterTest {
     @Test
     void shouldSplitFeedbackQuantitiesAndRecordbookRawContent() {
         MesProFrontlineFeedbackSubmitReqVO reqVO = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
+        reqVO.getFeedbackPayload().setOutputQuantity(new BigDecimal("100.500"));
         LocalDateTime submittedAt = LocalDateTime.of(2026, 7, 30, 9, 10, 11);
         MesFrontlineLossReasonSnapshot lossReasonSnapshot =
                 new MesFrontlineLossReasonSnapshot(8301L, "LOSS-001", "正常损耗");
@@ -58,6 +59,7 @@ class MesProFrontlineFeedbackPayloadSplitterTest {
         assertEquals(51L, eventPayload.getTaskId());
         assertEquals(21L, eventPayload.getRouteId());
         assertEquals(71L, eventPayload.getRouteProcessId());
+        assertEquals(eventPayload.getRouteProcessId(), splitPayload.getFeedbackPayload().getRouteProcessId());
         assertEquals(31L, eventPayload.getProcessId());
         assertEquals(11L, eventPayload.getWorkstationId());
         assertEquals(501L, eventPayload.getDeviceId());

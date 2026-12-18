@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackSplitPayload.FrontlineFeedback;
 import jakarta.validation.Valid;
 
 import java.math.BigDecimal;
@@ -40,7 +41,7 @@ public interface MesProFeedbackService {
      * @param createReqVO 创建信息
      * @return 编号
      */
-    Long createFrontlineFeedback(MesProFeedbackSaveReqVO createReqVO);
+    Long createFrontlineFeedback(FrontlineFeedback createReqVO);
 
     /**
      * 修改生产报工

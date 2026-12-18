@@ -3,7 +3,28 @@
     width="min(860px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!loading"
     :show-close="!loading" @closed="closed">
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-12px" />
-    <el-form v-if="product" label-position="top" :disabled="loading || publishing">
+    <el-form v-if="correcting" label-position="top" :disabled="loading || publishing">
+      <p>只调整没有产品 BOM 和工序 BOM 的产品，不修改历史订单。在制、已排产或有未完成版本时，整批不能保存。</p>
+      <el-form-item label="每行三列：物料编码、来源流程编码、目标流程编码。用制表符或英文逗号分隔，不含表头，最多 100 项。">
+        <el-input v-model="manifest" type="textarea" :rows="5" aria-label="归属纠正清单"
+          placeholder="物料编码,ID-GYLC-0001,IDI-GYLC-0001" @input="correction = undefined" />
+      </el-form-item>
+      <el-form-item label="纠正原因" required>
+        <el-input v-model="reason" maxlength="300" show-word-limit />
+      </el-form-item>
+      <template v-if="correction">
+        <p>{{ correction.sourceLabel }} · 共 {{ correction.checks.length }} 项。{{ correction.fingerprint ? '保存后仍需提交整单审批。' : '存在阻塞，未保存任何一项。' }}</p>
+        <el-table :data="correction.checks" max-height="280" row-key="itemCode">
+          <el-table-column prop="itemCode" label="物料编码" min-width="160" />
+          <el-table-column prop="specification" label="型号" />
+          <el-table-column prop="targetCode" label="目标流程" min-width="145" />
+          <el-table-column label="检查结果" min-width="180">
+            <template #default="{ row }"><el-text :type="row.problem ? 'danger' : 'success'">{{ row.problem || '通过' }}</el-text></template>
+          </el-table-column>
+        </el-table>
+      </template>
+    </el-form>
+    <el-form v-else-if="product" label-position="top" :disabled="loading || publishing">
       <el-form-item label="迁出产品">
         {{ product.itemCode }} · {{ product.itemName }} · {{ product.specification }}
       </el-form-item>
@@ -24,7 +45,8 @@
       <p>保存草稿不会解绑。提交后须由另一位有发布权限的审批人通过，两条路线才会同时生效。历史订单保留原版本。</p>
     </el-form>
     <template v-else>
-      <p>未结束的迁移单排在前面，最多显示 100 条。审批中的迁移请在审批中心处理。</p>
+      <el-button v-if="canEdit" type="primary" plain :disabled="loading || publishing" @click="beginCorrection">批量纠正归属（无 BOM）</el-button>
+      <p>未结束的迁移单排在前面。同一纠正单的产品一起审批、一起生效。审批中的迁移请在审批中心处理。</p>
       <el-table v-loading="loading" :data="entries" row-key="id" max-height="420" empty-text="暂无产品迁移单">
         <el-table-column label="产品 / 型号" min-width="145">
           <template #default="{ row }">{{ row.itemCode }}<br />{{ row.specification }}<br />BOM {{ row.bomCount }} 行</template>
@@ -37,11 +59,11 @@
           </template>
         </el-table-column>
         <el-table-column label="迁移单" width="112">
-          <template #default="{ row }">#{{ row.id }}<br />{{ statusName(row) }}</template>
+          <template #default="{ row }">{{ row.correctionId ? `整批 #${row.correctionId}` : `#${row.id}` }}<br />{{ statusName(row) }}</template>
         </el-table-column>
         <el-table-column v-if="maySubmit || mayCancel" label="操作" width="146">
           <template #default="{ row }">
-            <template v-if="row.status === 'DRAFT'">
+            <template v-if="row.status === 'DRAFT' && isHead(row)">
               <el-button v-if="maySubmit" type="primary" link :disabled="loading || publishing" @click="decide(row, 'submit')">提交审批</el-button>
               <el-button v-if="mayCancel" type="danger" link :disabled="loading || publishing" @click="decide(row, 'cancel')">作废</el-button>
             </template>
@@ -51,7 +73,13 @@
     </template>
     <template #footer>
       <el-button :disabled="loading" @click="visible = false">关闭</el-button>
-      <el-button v-if="!product" :loading="loading" @click="refresh">刷新迁移单</el-button>
+      <template v-if="correcting">
+        <el-button :disabled="loading" @click="correcting = false">返回迁移单</el-button>
+        <el-button :loading="loading" :disabled="!manifest.trim() || publishing" @click="checkCorrection">检查整批</el-button>
+        <el-button type="primary" :loading="loading" :disabled="!correction?.fingerprint || !reason.trim() || publishing"
+          @click="saveCorrection">保存纠正草稿</el-button>
+      </template>
+      <el-button v-else-if="!product" :loading="loading" @click="refresh">刷新迁移单</el-button>
       <el-button v-else-if="!preview" type="primary" :loading="loading" :disabled="target == null || publishing" @click="inspect">检查迁移影响</el-button>
       <el-button v-else type="primary" :loading="loading" :disabled="!reason.trim() || publishing" @click="create">保存迁移草稿</el-button>
     </template>
@@ -71,7 +99,13 @@ type Impact = {
 }
 type Preview = Impact & { fingerprint: string }
 const statuses = { DRAFT: '草稿', PENDING: '审批中', APPLIED: '已生效', REJECTED: '已驳回', CANCELLED: '已作废' }
-type Entry = Impact & { id: MesRouteId; status: keyof typeof statuses; reason: string; decisionReason?: string }
+type Entry = Impact & { id: MesRouteId; correctionId?: MesRouteId; status: keyof typeof statuses; reason: string; decisionReason?: string }
+type Correction = {
+  sourceLabel: string; fingerprint?: string
+  checks: { itemCode: string; targetCode: string; specification: string; problem?: string }[]
+}
+const correcting = ref(false), manifest = ref(''), correction = ref<Correction>()
+const isHead = (row: Entry) => row.correctionId == null || String(row.correctionId) === String(row.id)
 const statusName = (row: Entry) => statuses[row.status]
 const props = defineProps<{ routeId: number; publishing: boolean; canEdit: boolean }>()
 const emit = defineEmits<{ busy: [value: boolean]; changed: [] }>()
@@ -95,6 +129,7 @@ const run = async (task: () => Promise<void>) => {
   try { await task() } catch (failure) {
     if (!isRouteConfirmCancel(failure)) {
       preview.value = undefined
+      correction.value = undefined
       error.value = resolveRouteOperationErrorMessage(failure, '迁移操作失败，请重新检查')
     }
   } finally { loading.value = false }
@@ -108,6 +143,7 @@ const open = (row?: ProRouteProductVO) => run(async () => {
   if (row && !props.canEdit) throw new Error('没有迁移草稿编辑权限')
   emit('busy', true)
   visible.value = true
+  correcting.value = false
   product.value = row
   preview.value = undefined
   target.value = undefined
@@ -136,13 +172,48 @@ const create = () => run(async () => {
   product.value = undefined
   await loadEntries()
 })
+const beginCorrection = () => {
+  if (loading.value || props.publishing || !props.canEdit || disposed) return
+  correcting.value = true
+  manifest.value = reason.value = error.value = ''
+  correction.value = undefined
+}
+const correctionSelection = () => {
+  if (!correcting.value || !props.canEdit) throw new Error('请重新打开批量纠正')
+  const rows = manifest.value.trim().split(/\r?\n/)
+  if (rows.length > 100) throw new Error('每批最多 100 项')
+  const seen = new Set<string>()
+  const lines = rows.map((line, index) => {
+    const fields = line.split(/[,\t]/).map(value => value.trim())
+    if (fields.length !== 3 || fields.some(value => !value)) throw new Error(`第 ${index + 1} 行需要完整的三列编码`)
+    const [itemCode, sourceCode, targetCode] = fields
+    if (seen.has(itemCode)) throw new Error(`物料重复：${itemCode}`)
+    seen.add(itemCode)
+    return { itemCode, sourceCode, targetCode }
+  })
+  return { sourceRouteId: props.routeId, lines }
+}
+const checkCorrection = () => run(async () => {
+  correction.value = await request.post<Correction>({ url: `${base}/correction/preview`, data: correctionSelection() })
+})
+const saveCorrection = () => run(async () => {
+  if (!correction.value?.fingerprint || !reason.value.trim()) throw new Error('请先通过整批检查并填写纠正原因')
+  const id = await request.post<MesRouteId>({ url: `${base}/correction/create`, data: {
+    selection: correctionSelection(), fingerprint: correction.value.fingerprint, reason: reason.value.trim()
+  } })
+  message.success(`纠正草稿 #${id} 已保存，尚未生效`)
+  correcting.value = false
+  await loadEntries()
+})
 const decide = (row: Entry, action: 'submit' | 'cancel') => run(async () => {
-  if (row.status !== 'DRAFT' || !(action === 'submit' ? maySubmit.value : mayCancel.value)) throw new Error('当前不能操作此迁移单')
+  if (!isHead(row) || row.status !== 'DRAFT' || !(action === 'submit' ? maySubmit.value : mayCancel.value)) throw new Error('当前不能操作此迁移单')
   const label = action === 'submit' ? '提交审批' : '作废'
-  await message.confirm(`${row.itemCode}：${row.sourceLabel} → ${row.targetLabel}，确认${label}？`, `${label} #${row.id}`)
+  const scope = row.correctionId == null ? `${row.itemCode}：${row.sourceLabel} → ${row.targetLabel}`
+    : `整批纠正共 ${entries.value.filter(entry => entry.correctionId === row.correctionId).length} 项，所有明细一起处理`
+  await message.confirm(`${scope}，确认${label}？`, `${label} #${row.id}`)
   if (disposed || props.publishing) throw new Error('流程状态已变化，请重新打开迁移单')
   await request.post({ url: `${base}/${action}`, params: { id: row.id } })
-  message.success(action === 'submit' ? '已提交审批，两条路线暂未变更' : '迁移草稿已作废')
+  message.success(action === 'submit' ? '已提交审批，流程暂未变更' : '迁移草稿已作废')
   await loadEntries()
 })
 defineExpose({ open })

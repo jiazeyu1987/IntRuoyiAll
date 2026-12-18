@@ -67,6 +67,25 @@ test('产出判定默认全部完成，按清单任一完成必须保留两种�
   assert.equal(save().outputCompletionMode, 'ANY')
 })
 
+test('报工任选一种保留所有候选，至少需要两项且不能与输出分组并用', () => {
+  const p = page()
+  Object.assign(p.ctx, { buildLegacyBatchRecordSaveRows: () => [], buildFormBindingSaveRows: () => [] })
+  const draft = p.ctx.selectedProcessAttributes
+  draft.routeProcessId = '1001'
+  p.handleOutputCompletionModeChange('REPORT_ANY')
+  const save = () => p.buildSelectedProcessRecordBindingConfigSaveRow(draft)
+  draft.outputMaterialIds = ['501']
+  assert.throws(save, /至少需要配置两种/)
+  draft.outputMaterialIds = ['501', '502']
+  draft.outputMaterialQuantityFactors = { 501: 1, 502: 2 }
+  const config = JSON.parse(JSON.stringify(save()))
+  assert.equal(config.outputCompletionMode, 'REPORT_ANY')
+  assert.deepEqual(config.outputMaterialIds, ['501', '502'])
+  assert.deepEqual(config.outputMaterialQuantityFactors, draft.outputMaterialQuantityFactors)
+  draft.outputMaterialGroups = [{ mode: 'ALL', materialIds: draft.outputMaterialIds }]
+  assert.throws(save, /分组输出不能同时/)
+})
+
 test('输出物料默认各为 1，修改、增删、保存时保留其他物料的独立系数', () => {
   const p = page()
   const [screw, button] = ['2120064532963730869', '2120064532963729506']

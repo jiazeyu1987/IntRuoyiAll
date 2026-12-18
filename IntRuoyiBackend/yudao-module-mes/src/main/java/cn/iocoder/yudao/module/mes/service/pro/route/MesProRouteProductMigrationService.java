@@ -13,6 +13,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.*;
 import cn.iocoder.yudao.module.mes.service.pro.craft.MesProBatchChangeApprovalExecutor;
 import cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductMigrationPlan.Side;
+import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import com.alibaba.fastjson.JSON;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -62,16 +66,23 @@ public class MesProRouteProductMigrationService {
         var plan = inspect(itemId, source, target, null, List.of(requireActor()));
         Preview preview = describe(plan);
         if (!preview.fingerprint().equals(fingerprint)) throw invalidParamException("预览已过期，请重新检查迁移影响");
+        return insert(plan, fingerprint, reason, null).getId();
+    }
+
+    private MesProRouteProductMigrationDO insert(MesProRouteProductMigrationPlan plan, String fingerprint,
+                                                 String reason, Long correctionId) {
+        Preview preview = describe(plan);
         var draft = new MesProRouteProductMigrationDO();
-        draft.setItemId(itemId);
+        draft.setCorrectionId(correctionId);
+        draft.setItemId(preview.itemId());
         draft.setSourceProjectId(plan.source().binding().getDccProjectCodeId());
         draft.setTargetProjectId(plan.target().binding().getDccProjectCodeId());
         draft.setItemCode(preview.itemCode());
         draft.setSpecification(preview.specification());
-        draft.setSourceRouteId(source);
+        draft.setSourceRouteId(preview.sourceRouteId());
         draft.setSourceLabel(preview.sourceLabel());
         draft.setSourceVersionId(preview.sourceVersionId());
-        draft.setTargetRouteId(target);
+        draft.setTargetRouteId(preview.targetRouteId());
         draft.setTargetLabel(preview.targetLabel());
         draft.setTargetVersionId(preview.targetVersionId());
         draft.setBomCount(preview.bomCount());
@@ -79,14 +90,21 @@ public class MesProRouteProductMigrationService {
         draft.setReason(reason.trim());
         draft.setStatus("DRAFT");
         if (migrations.insert(draft) != 1 || draft.getId() == null) throw invalidParamException("迁移草稿未保存");
-        return draft.getId();
+        return draft;
     }
 
     @Transactional(readOnly = true)
     public List<MesProRouteProductMigrationDO> history(Long routeId) {
         var readable = new HashSet<>(projects.listReadableProjectIds(requireActor()));
-        return migrations.history(routeId).stream().filter(row -> readable.contains(row.getSourceProjectId())
-                && readable.contains(row.getTargetProjectId())).toList();
+        var result = new ArrayList<MesProRouteProductMigrationDO>();
+        var seen = new HashSet<Long>();
+        for (var row : migrations.history(routeId)) {
+            if (row.getCorrectionId() != null && !seen.add(row.getCorrectionId())) continue;
+            var rows = row.getCorrectionId() == null ? List.of(row) : migrations.correction(row.getCorrectionId());
+            if (rows.stream().allMatch(r -> readable.contains(r.getSourceProjectId())
+                    && readable.contains(r.getTargetProjectId()))) result.addAll(rows);
+        }
+        return result;
     }
 
     // 撤回/驳回不发布任何配置，按原单两端项目鉴权，避免项目改绑后旧单无法结束。
@@ -98,16 +116,24 @@ public class MesProRouteProductMigrationService {
     public void cancel(Long id) {
         var draft = lock(id, "DRAFT");
         Long actor = requireActor();
-        requireDraftProjects(draft, actor);
-        draft.setDecisionBy(actor);
-        save(draft, "CANCELLED");
+        for (var row : members(draft)) {
+            requireDraftProjects(row, actor);
+            row.setDecisionBy(actor);
+            save(row, "CANCELLED");
+        }
     }
 
     public void submit(Long id) {
         var draft = lock(id, "DRAFT");
         Long user = requireActor();
-        requireDraftProjects(draft, user);
-        String summary = "产品 " + draft.getItemCode() + "（" + draft.getSpecification() + "），"
+        var rows = members(draft);
+        rows.forEach(row -> requireDraftProjects(row, user));
+        int routeCount = 1 + (int) rows.stream().map(MesProRouteProductMigrationDO::getTargetRouteId).distinct().count();
+        String summary = draft.getCorrectionId() != null
+                ? "无 BOM 归属纠正 #" + id + "，共 " + rows.size() + " 项，从 " + draft.getSourceLabel()
+                    + " 迁至 " + String.join("、", rows.stream().map(MesProRouteProductMigrationDO::getTargetLabel).distinct().toList())
+                    + "。请在产品迁移单核对整批明细。原因：" + draft.getReason()
+                : "产品 " + draft.getItemCode() + "（" + draft.getSpecification() + "），"
                 + draft.getSourceLabel() + " → " + draft.getTargetLabel() + "，BOM " + draft.getBomCount()
                 + " 行。原因：" + draft.getReason();
         // 使用既有整批审批任务展示和人员配置；生效执行器只接受本迁移单，不接受直发策略。
@@ -116,7 +142,7 @@ public class MesProRouteProductMigrationService {
                 .objectId(id.toString()).objectVersion(draft.getFingerprint()).actionCode("PUBLISH")
                 .reason(draft.getReason()).applicantUserId(user)
                 .variables(Map.of("businessType", MesProBatchChangeApprovalExecutor.CODE,
-                        "changeId", "产品迁移-" + id, "affectedRouteCount", 2, "changeReason", summary)).build();
+                        "changeId", "产品迁移-" + id, "affectedRouteCount", routeCount, "changeReason", summary)).build();
         var policy = policies.resolve(context);
         if (policy.getMode() != BusinessApprovalPolicyMode.BPM_REQUIRED || !CODE.equals(policy.getEffectExecutorCode())
                 || !PROCESS.equals(policy.getProcessDefinitionKey())) throw invalidParamException("产品迁移必须使用工艺路线整批审批流程");
@@ -131,7 +157,27 @@ public class MesProRouteProductMigrationService {
         crafts.lockCatalog();
         var row = migrations.lock(id);
         if (row == null || !status.equals(row.getStatus())) throw invalidParamException("迁移单不存在或状态已变化，请刷新后重试");
+        if (row.getCorrectionId() != null && !id.equals(row.getCorrectionId())) {
+            throw invalidParamException("不能单独操作纠正明细，请操作整单");
+        }
         return row;
+    }
+
+    List<MesProRouteProductMigrationDO> members(MesProRouteProductMigrationDO head) {
+        if (head.getCorrectionId() == null) return List.of(head);
+        var rows = new ArrayList<>(migrations.lockCorrection(head.getId()));
+        if (rows.isEmpty() || !head.getId().equals(rows.get(0).getId())) throw invalidParamException("纠正单首行缺失");
+        rows.set(0, head);
+        for (var row : rows) {
+            if (!head.getId().equals(row.getCorrectionId()) || !head.getStatus().equals(row.getStatus())
+                    || !head.getSourceRouteId().equals(row.getSourceRouteId()) || !head.getReason().equals(row.getReason())
+                    || !head.getFingerprint().equals(row.getFingerprint()) || !Objects.equals(head.getApplicantId(), row.getApplicantId())
+                    || !Objects.equals(head.getProcessInstanceId(), row.getProcessInstanceId())
+                    || (row != head && row.getApprovalRequestId() != null) || !Integer.valueOf(0).equals(row.getBomCount())) {
+                throw invalidParamException("批量纠正单明细或审批状态不一致");
+            }
+        }
+        return rows;
     }
 
     void save(MesProRouteProductMigrationDO row, String status) {
@@ -171,9 +217,7 @@ public class MesProRouteProductMigrationService {
             }
         }
         if (migrations.lockWorkOrder(itemId) != null) throw invalidParamException("该产品仍有未完成生产工单");
-        if (migrations.lockActiveOrder(itemId) != null) throw invalidParamException("该产品仍有活跃订单或升版中的订单");
-        if (migrations.lockSchedule(itemId) != null) throw invalidParamException("该产品仍有未结束排产工单");
-        if (migrations.lockBatch(itemId) != null) throw invalidParamException("该产品仍有未结束批次执行");
+        requireIdle(itemId);
         var master = migrations.lockEnabledBom(itemId);
         for (var row : master) {
             var material = items.selectByIdForUpdate(row.getBomItemId());
@@ -184,6 +228,139 @@ public class MesProRouteProductMigrationService {
         return source < target ? MesProRouteProductMigrationPlan.move(first, second, item, master)
                 : MesProRouteProductMigrationPlan.move(second, first, item, master);
     }
+
+    private void requireIdle(Long itemId) {
+        if (migrations.lockActiveOrder(itemId) != null) throw invalidParamException("该产品仍有活跃订单或升版中的订单");
+        if (migrations.lockSchedule(itemId) != null) throw invalidParamException("该产品仍有未结束排产工单");
+        if (migrations.lockBatch(itemId) != null) throw invalidParamException("该产品仍有未结束批次执行");
+    }
+
+    public record CorrectionLine(@NotBlank @Size(max = 255) String itemCode,
+                                 @NotBlank @Size(max = 255) String sourceCode,
+                                 @NotBlank @Size(max = 255) String targetCode) {}
+    public record Check(String itemCode, String targetCode, String specification, String problem) {}
+    public record CorrectionPreview(String sourceLabel, List<Check> checks, String fingerprint) {}
+    private record Selection(Long itemId, String code, Long targetId, String targetCode) {}
+    private record Batch(CorrectionPreview preview, List<MesProRouteProductMigrationPlan> plans) {}
+
+    public CorrectionPreview previewCorrection(Long source, List<CorrectionLine> lines) {
+        return inspectCorrection(source, lines).preview();
+    }
+
+    public Long createCorrection(Long source, List<CorrectionLine> lines, String fingerprint, String reason) {
+        crafts.lockCatalog();
+        var batch = inspectCorrection(source, lines);
+        if (fingerprint == null || !fingerprint.equals(batch.preview().fingerprint())) {
+            throw invalidParamException("纠正清单存在阻塞或预览已过期，请重新检查");
+        }
+        Long head = null;
+        for (var plan : batch.plans()) {
+            var row = insert(plan, fingerprint, reason, head);
+            if (head == null) {
+                head = row.getId();
+                row.setCorrectionId(head);
+                save(row, "DRAFT");
+            }
+        }
+        return head;
+    }
+
+    private Batch inspectCorrection(Long source, List<CorrectionLine> lines) {
+        Long actor = requireActor();
+        if (lines == null || lines.isEmpty() || lines.size() > 100) throw invalidParamException("每批须包含 1 至 100 项");
+        var targets = new HashMap<String, Long>();
+        var selections = new ArrayList<Selection>();
+        String sourceCode = lines.get(0).sourceCode();
+        for (var line : lines) {
+            if (!sourceCode.equals(line.sourceCode())) throw invalidParamException("整批必须来自同一条正式流程");
+            Long target = targets.computeIfAbsent(line.targetCode(), code -> {
+                var route = routes.selectByCode(code);
+                if (route == null || !code.equals(route.getCode())) throw invalidParamException("找不到目标流程：" + code);
+                return route.getId();
+            });
+            var item = items.selectByCode(line.itemCode());
+            if (item == null || !line.itemCode().equals(item.getCode())) throw invalidParamException("找不到物料：" + line.itemCode());
+            selections.add(new Selection(item.getId(), line.itemCode(), target, line.targetCode()));
+        }
+        return check(source, sourceCode, selections, Set.of(), List.of(actor));
+    }
+
+    // 同批共享每条路线的一份工作快照，最终每条路线只生成一个新版本。
+    private Batch check(Long source, String sourceCode, List<Selection> selections, Set<Long> self, List<Long> actors) {
+        var routeIds = new TreeSet<Long>();
+        var itemIds = new HashSet<Long>();
+        routeIds.add(source);
+        for (var selection : selections) {
+            if (!itemIds.add(selection.itemId())) throw invalidParamException("清单物料重复：" + selection.code());
+            if (source.equals(selection.targetId())) throw invalidParamException("目标与来源相同：" + selection.code());
+            routeIds.add(selection.targetId());
+        }
+        Map<Long, Side> sides = new HashMap<>();
+        for (Long id : routeIds) sides.put(id, load(id, actors));
+        Side from = sides.get(source);
+        if (sourceCode != null && !sourceCode.equals(from.root().getString("routeCode"))) {
+            throw invalidParamException("清单来源与当前流程不符");
+        }
+        var occupied = new HashSet<Long>();
+        for (String ids : products.selectOtherRouteVersionItemIds(source)) {
+            if (ids != null) occupied.addAll(JSON.parseArray(ids, Long.class));
+        }
+        var plans = new ArrayList<MesProRouteProductMigrationPlan>();
+        var checks = new ArrayList<Check>();
+        for (var line : selections) {
+            Long id = line.itemId();
+            Side target = sides.get(line.targetId());
+            String code = target.root().getString("routeCode");
+            var item = items.selectByIdForUpdate(id);
+            if (item == null || !line.code().equals(item.getCode()) || (line.targetCode() != null && !line.targetCode().equals(code))) {
+                throw invalidParamException("物料或目标流程编码已变化：" + line.code());
+            }
+            String problem = null;
+            try {
+                if (migrations.lockConflicts(id, source, line.targetId()).stream().anyMatch(other -> !self.contains(other))) {
+                    throw invalidParamException("产品或流程已有未结束迁移单");
+                }
+                var owners = products.selectListByItemId(id);
+                if (owners.size() != 1 || !source.equals(owners.get(0).getRouteId()) || occupied.contains(id)) {
+                    throw invalidParamException("来源不是唯一正式归属，或其他流程版本已占用");
+                }
+                if (migrations.lockAnyMasterBom(id) != null || migrations.lockAnyProcessBom(id) != null) {
+                    throw invalidParamException("存在产品或工序 BOM，不能只纠正归属");
+                }
+                requireIdle(id);
+                if (migrations.lockStartedWorkOrder(id) != null) throw invalidParamException("未结束工单已有生产、排产、放行记录或状态异常");
+                plans.add(MesProRouteProductMigrationPlan.correctWithoutBom(from, target, item));
+            } catch (ServiceException blocked) {
+                if (!self.isEmpty()) throw invalidParamException(line.code() + "：" + blocked.getMessage());
+                problem = blocked.getMessage();
+            }
+            checks.add(new Check(line.code(), code, item.getSpecification(), problem));
+        }
+        String fingerprint = checks.size() == plans.size() ? DigestUtil.sha256Hex("CORRECTION:" +
+                String.join(":", plans.stream().map(MesProRouteProductMigrationPlan::fingerprint).toList())) : null;
+        return new Batch(new CorrectionPreview(from.label(), checks, fingerprint), plans);
+    }
+
+    List<MesProRouteProductMigrationPlan> verifyAll(List<MesProRouteProductMigrationDO> rows, List<Long> actors) {
+        var head = rows.get(0);
+        if (head.getCorrectionId() == null) return List.of(verify(head, actors));
+        var selections = rows.stream().map(r -> new Selection(r.getItemId(), r.getItemCode(), r.getTargetRouteId(), null)).toList();
+        var batch = check(head.getSourceRouteId(), null, selections,
+                Set.copyOf(rows.stream().map(MesProRouteProductMigrationDO::getId).toList()), actors);
+        if (!head.getFingerprint().equals(batch.preview().fingerprint())) throw invalidParamException("纠正内容或正式版本已变化，请重新预览");
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            var plan = batch.plans().get(i);
+            if (!plan.source().binding().getDccProjectCodeId().equals(row.getSourceProjectId())
+                    || !plan.target().binding().getDccProjectCodeId().equals(row.getTargetProjectId())
+                    || !plan.source().active().getId().equals(row.getSourceVersionId())
+                    || !plan.target().active().getId().equals(row.getTargetVersionId())
+                    || !plan.source().label().equals(row.getSourceLabel()) || !plan.target().label().equals(row.getTargetLabel())
+                    || !plan.item().getSpecification().equals(row.getSpecification())) throw invalidParamException("纠正单与正式资料不符");
+        }
+        return batch.plans();
+    }
+
 
     private Side load(Long routeId, List<Long> actors) {
         var route = routes.selectByIdForUpdate(routeId);

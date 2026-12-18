@@ -71,6 +71,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInsp
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaBatchRanges;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -635,7 +636,17 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         routeDevicesByProcessIdentity));
             }
         }
-        return arrangePqcProcessDisplayOrder(processes);
+        var ordered = arrangePqcProcessDisplayOrder(processes);
+        var ranges = qaSources.get(0).getBatchRanges();
+        if (ranges != null && !ranges.isEmpty()) {
+            var membership = QaBatchRanges.resolve(ranges, ordered.stream().map(process ->
+                    new QaBatchRanges.Step(process.getQaProcessId(),
+                            process.getRegulationVersionId().equals(activeOrder.getQaRegulationVersionId())
+                                    ? null : process.getRegulationVersionId(),
+                            process.getQaProcessCode(), process.getQaProcessName(), process.getQaProcessSort())).toList());
+            ordered.forEach(process -> process.setBatchRangeName(membership.get(process.getQaProcessId())));
+        }
+        return ordered;
     }
 
     private List<MesQaInspectionRegulationPublishedVersionRespVO> resolveLockedQaSources(

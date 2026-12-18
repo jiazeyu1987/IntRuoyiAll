@@ -5,6 +5,29 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_route_product_correction_preflight(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261218_mes_route_product_correction'
+        sql = (root / (mid + '.sql')).read_text('utf8')
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        self.assertEqual(1, entries.count(mid + '.sql'))
+        self.assertIn('dependsOn=20261217_mes_route_product_migration;', sql)
+        self.assertIn('requiresTargetPreflight=true', sql)
+        check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        self.assertEqual('-- release-target-preflight: migrationId=' + mid + '; allowedEnvironments=test,backup,prod',
+                         check.splitlines()[0])
+        for token in ('mes_route_correction_20261218', 'mes_pro_route_product_migration',
+                      'idx_route_product_correction', 'tenant_id,correction_id,id',
+                      "column_type='bigint'", "is_nullable='YES'", 'column_default IS NULL', "extra=''"):
+            self.assertIn(token, sql)
+            self.assertIn(token, check)
+        for token in ('information_schema.routines', 'COUNT(*)=3', 'MIN(non_unique)=1',
+                      'COUNT(sub_part)=0', "index_name='PRIMARY'"):
+            self.assertIn(token, check)
+        for reason in ('ROUTINE_CONFLICT', 'INVALID_BASE', 'INDEX_CONFLICT', 'INVALID_CORRECTION'):
+            self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid + ':' + reason, check)
+        self.assertEqual(1, check.count('TARGET_PREFLIGHT_PASS:' + mid))
+
     def test_route_migration_policy_targets_only_test_a(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         mid = '20261218_mes_route_product_migration_test_a_policy'

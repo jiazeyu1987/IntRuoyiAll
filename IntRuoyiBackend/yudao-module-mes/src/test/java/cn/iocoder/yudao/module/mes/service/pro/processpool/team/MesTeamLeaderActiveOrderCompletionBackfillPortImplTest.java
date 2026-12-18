@@ -769,6 +769,40 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void distinguishesMissingReportsFromZeroOutputAndSubmittedReportsWithoutReview() {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+                snapshot().setProcessNameSnapshot("清洗工序"), snapshot(102L, 2L).setProcessNameSnapshot("单包装工序"),
+                snapshot(103L, 2L).setProcessNameSnapshot("中包装工序")));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
+                .thenReturn(List.of(completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.ZERO)));
+        when(eventMapper.selectProductionSubmitsByWorkOrderAndRoute(30L, 40L))
+                .thenReturn(List.of(new MesProProcessPoolEventDO().setRouteProcessId(103L).setProcessId(2L)));
+
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command().setConfirmIncompleteProgress(true)));
+        var blockers = error.getFailure().getBlockers();
+        assertEquals(3, blockers.size());
+        assertEquals("“清洗工序”的完成数量为 0，请在“报工管理”中核对各物料的产出数量。", blockers.get(0).getSuggestion());
+        assertEquals("PRODUCTION_REPORT_REQUIRED", blockers.get(1).getFieldCode());
+        assertEquals("请先填写“单包装工序”的报工记录。", blockers.get(1).getSuggestion());
+        assertEquals("PRODUCTION_COMPLETION", blockers.get(2).getFieldCode());
+        assertEquals("请在“报工管理”中核对“中包装工序”的组长复核记录。", blockers.get(2).getSuggestion());
+        verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
+    void orderWithoutAnyProductionReportsStillNamesTheFirstProcess() {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
+                .thenReturn(List.of(snapshot().setProcessNameSnapshot("小包装")));
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of());
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of());
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command().setConfirmIncompleteProgress(true)));
+        assertEquals("请先填写“小包装”的报工记录。", error.getFailure().getBlockers().get(0).getSuggestion());
+        verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
     void reportsEveryAffectedProcessAndEveryMissingFact() {
         when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 snapshot().setProcessNameSnapshot("清洗"), snapshot(102L, 2L).setProcessNameSnapshot("包装")));
@@ -779,6 +813,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertEquals(2, error.getFailure().getBlockers().size());
         assertEquals("工序“清洗”：缺少对应的生产报工记录；缺少组长复核确认记录",
                 error.getFailure().getBlockers().get(0).getReason());
+        assertFalse(error.getFailure().getBlockers().get(0).getSuggestion().contains("；"));
         assertEquals("工序“包装”：缺少正式生产复核记录", error.getFailure().getBlockers().get(1).getReason());
     }
 

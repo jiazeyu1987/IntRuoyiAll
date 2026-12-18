@@ -27,7 +27,7 @@ assert.match(
   'TEXT_STANDARD device parameters must render editable inputs wired to the parameter draft.'
 )
 
-const syncStart = source.indexOf('const syncProductionDeviceParameterDraft = (devices: ProductionDeviceCard[]) => {')
+const syncStart = source.indexOf('const syncProductionDeviceParameterDraft = (devices: ProductionDeviceCard[], target = deviceParameterDraft) => {')
 const syncEnd = source.indexOf('const resetProductionDeviceParameterDraft = () => {', syncStart)
 assert.ok(syncStart >= 0 && syncEnd > syncStart, 'must locate device parameter draft sync')
 const syncBlock = source.slice(syncStart, syncEnd)

@@ -63,18 +63,15 @@ const comparePqcTaskOptions = (left: FrontlinePqcTaskOptionVO, right: FrontlineP
   left.roundNo - right.roundNo ||
   left.pqcTaskId - right.pqcTaskId
 
-const normalizePqcProcessDisplayName = (process: FrontlinePqcProcessResponseVO) => {
-  if (process.regulationSourceType !== 'COMMON_PACKAGING') {
-    return process.qaProcessName
-  }
-  const normalized = process.qaProcessName.trim()
+export const commonPqcDisplayName = (name: string) => {
+  const normalized = name.trim()
   if (normalized === '初包装' || normalized === '初包装过程检验规程') {
     return '小包装'
   }
   if (normalized === '大中包装' || normalized === '大中包装过程检验规程') {
     return '中大包装'
   }
-  return process.qaProcessName
+  return name
 }
 
 const resolvePqcProcessSourceSort = (process: FrontlinePqcProcessVO) =>
@@ -110,7 +107,8 @@ export const projectFrontlinePqcProcesses = (
   const orderedProcesses = processes
     .map<FrontlinePqcProcessVO>((process) => ({
       ...process,
-      qaProcessName: normalizePqcProcessDisplayName(process),
+      qaProcessName: process.regulationSourceType === 'COMMON_PACKAGING'
+        ? commonPqcDisplayName(process.qaProcessName) : process.qaProcessName,
       pqcTaskOptions: process.pqcTaskOptions.map(normalizePqcTaskOption).sort(comparePqcTaskOptions)
     }))
     .sort(comparePqcProcesses)

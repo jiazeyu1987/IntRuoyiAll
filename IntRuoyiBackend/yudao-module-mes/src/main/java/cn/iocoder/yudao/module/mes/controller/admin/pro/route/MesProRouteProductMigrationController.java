@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductMigrationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductMigrationService.Preview;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductMigrationService.CorrectionLine;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductMigrationService.CorrectionPreview;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +29,26 @@ public class MesProRouteProductMigrationController {
                             @NotNull @Positive Long targetRouteId) {}
     public record Create(@NotNull @Valid Selection selection, @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String fingerprint,
                          @NotBlank @Size(max = 300) String reason) {}
-    public record Entry(Long id, Long itemId, String itemCode, String specification, String sourceLabel, String targetLabel,
+    public record Correction(@NotNull @Positive Long sourceRouteId,
+                             @NotEmpty @Size(max = 100) List<@NotNull @Valid CorrectionLine> lines) {}
+    public record CreateCorrection(@NotNull @Valid Correction selection,
+                                   @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String fingerprint,
+                                   @NotBlank @Size(max = 300) String reason) {}
+
+    @PostMapping("/correction/preview")
+    @PreAuthorize(EDIT)
+    public CommonResult<CorrectionPreview> previewCorrection(@RequestBody @Valid Correction selection) {
+        return success(service.previewCorrection(selection.sourceRouteId(), selection.lines()));
+    }
+
+    @PostMapping("/correction/create")
+    @PreAuthorize(EDIT)
+    public CommonResult<Long> createCorrection(@RequestBody @Valid CreateCorrection request) {
+        var selection = request.selection();
+        return success(service.createCorrection(selection.sourceRouteId(), selection.lines(), request.fingerprint(), request.reason()));
+    }
+
+    public record Entry(Long id, Long correctionId, Long itemId, String itemCode, String specification, String sourceLabel, String targetLabel,
                         Integer bomCount, String reason, String status, String decisionReason,
                         Long publishedSourceVersionId, Long publishedTargetVersionId) {}
 
@@ -48,7 +69,7 @@ public class MesProRouteProductMigrationController {
     @GetMapping("/list")
     @PreAuthorize(READ)
     public CommonResult<List<Entry>> list(@RequestParam @Positive Long routeId) {
-        return success(service.history(routeId).stream().map(row -> new Entry(row.getId(), row.getItemId(), row.getItemCode(),
+        return success(service.history(routeId).stream().map(row -> new Entry(row.getId(), row.getCorrectionId(), row.getItemId(), row.getItemCode(),
                 row.getSpecification(), row.getSourceLabel(), row.getTargetLabel(), row.getBomCount(), row.getReason(),
                 row.getStatus(), row.getDecisionReason(), row.getPublishedSourceVersionId(), row.getPublishedTargetVersionId())).toList());
     }

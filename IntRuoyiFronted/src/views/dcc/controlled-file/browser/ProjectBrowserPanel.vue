@@ -51,12 +51,16 @@
               :key="project.id"
               type="button"
               class="project-browser__project"
-              :class="{ 'is-selected': state.project?.id === project.id }"
+              :class="{
+                'is-selected': state.project?.id === project.id,
+                'is-owner': project.projectLeaderUserId === state.actorId
+              }"
               :aria-pressed="state.project?.id === project.id"
               @click="selectProject(project)"
             >
               <strong>{{ project.projectName }}</strong>
               <span>{{ project.projectCode }}</span>
+              <span v-if="project.projectLeaderUserId === state.actorId" class="project-browser__owner-badge">我负责</span>
             </button>
             <el-empty v-if="!state.projectLoading && !state.projectError && !state.projects.length" description="暂无项目" :image-size="50" />
           </div>
@@ -565,6 +569,10 @@ h4 { margin:4px 0 12px; font-size:16px; }
 .project-browser__project span { color:var(--el-text-color-regular); font-size:13px; }
 .project-browser__project:hover { background:var(--el-fill-color-light); }
 .project-browser__project.is-selected { background:var(--el-color-primary-light-9); border-left-color:var(--el-color-primary); }
+.project-browser__project.is-owner { position:relative; border-left:3px solid var(--el-color-primary); background:#edf7f5; }
+.project-browser__project.is-owner strong { color:#176b62; }
+.project-browser__project.is-owner.is-selected { background:#dcefeb; }
+.project-browser__owner-badge { position:absolute; top:10px; right:10px; max-width:none !important; padding:1px 6px; border:1px solid #c5e2dc; border-radius:9px; background:#e0f1ed; color:#176b62 !important; font-size:11px !important; line-height:16px; white-space:nowrap; }
 .project-browser__folder-actions { display:flex; gap:4px; margin-bottom:12px; }
 .project-browser__folder-actions .el-button { flex:1; min-width:0; margin:0; padding:8px 4px; font-size:12px; }
 aside > .el-tree { flex:none; min-height:100px; }

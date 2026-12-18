@@ -1147,6 +1147,35 @@ export const reviewTeamLeaderSubmission = async (
   })
 }
 
+export interface WorkOrderAbnormalDisposition {
+  activeOrderId: string
+  workOrderCode: string
+  batchCode?: string
+  abnormalId: string
+  abnormalDescription: string
+  reportedAt: string | number
+  expectedVersion: string
+}
+
+export const getWorkOrderAbnormalDisposition = (activeOrderId: string) =>
+  request.get<WorkOrderAbnormalDisposition>({
+    url: '/mes/pro/process-pool/team-leader/work-order/abnormal/disposition',
+    params: { activeOrderId },
+    ignoreErrorMessage: true
+  })
+
+export const closeWorkOrderAbnormal = (data: {
+  activeOrderId: string
+  abnormalId: string
+  expectedVersion: string
+  closeRemark: string
+  signaturePassword: string
+}) => request.post<boolean>({
+  url: '/mes/pro/process-pool/team-leader/work-order/abnormal/close',
+  data,
+  ignoreErrorMessage: true
+})
+
 export const markAndReportWorkOrderAbnormal = async (data: WorkOrderAbnormalReportReqVO) => {
   return await request.post<number>({
     url: '/mes/pro/process-pool/team-leader/work-order/abnormal/report',

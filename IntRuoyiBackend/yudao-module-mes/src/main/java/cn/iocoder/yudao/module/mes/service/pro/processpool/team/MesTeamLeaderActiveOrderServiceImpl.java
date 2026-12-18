@@ -1968,7 +1968,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private static String changedConfiguration(JSONObject previous, JSONObject next) {
         var labels = new LinkedHashSet<String>();
         Map.of("inputMaterialIds", "投入物料", "outputMaterialIds", "产出物料",
-                "outputMaterialQuantityFactors", "产出换算", "overagePercent", "超产上限", "lossCoefficient", "损耗系数",
+                "outputMaterialQuantityFactors", "产出换算", MesOutputCompletionRule.MODE, "产出完成判定", "overagePercent", "超产上限", "lossCoefficient", "损耗系数",
                 "parameterRules", "参数", "deviceSelectionGroups", "设备", "lossReasons", "损耗原因")
                 .forEach((key, label) -> {
                     if (!Objects.equals(previous.get(key), next.get(key))) labels.add(label);
@@ -2003,7 +2003,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         List<MesProcessPoolActiveOrderProcessSnapshotDO> changes = new ArrayList<>();
         for (var process : processes) {
             JSONObject rule = requireRouteMaterialConfig(published, order, process);
-            if (!MesOutputCompletionRule.ANY.equals(MesOutputCompletionRule.mode(rule))) continue;
+            String mode = MesOutputCompletionRule.mode(rule);
+            if (MesOutputCompletionRule.ALL.equals(mode)) continue;
             // 版本发布可能重新生成节点 ID，只允许按唯一工序主档匹配。
             var matches = snapshots.stream().filter(p -> process.getProcessId().equals(p.getProcessId())).toList();
             if (matches.size() != 1 || processes.stream().filter(p -> process.getProcessId().equals(p.getProcessId())).count() != 1) {
@@ -2021,13 +2022,22 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                     || !Objects.equals(order.getRouteVersionId(), frozen.getRouteVersionId())) {
                 throw invalidParamException("{}：原工序快照与订单不一致", process.getProcessName());
             }
-            if (MesOutputCompletionRule.ANY.equals(config.getString(MesOutputCompletionRule.MODE))) continue;
+            String previousMode = config.getString(MesOutputCompletionRule.MODE);
+            if (mode.equals(previousMode)) continue;
+            if (previousMode != null && !MesOutputCompletionRule.ALL.equals(previousMode)) {
+                throw invalidParamException("{}：已按其他选料规则冻结，请通过更新工艺核对变更", process.getProcessName());
+            }
             if (config.get(MesRouteMaterialGroups.OUTPUT) != null) {
-                throw invalidParamException("{}已按组冻结产出，不可套用旧版任一完成规则", process.getProcessName());
+                throw invalidParamException("{}已按组冻结产出，不可套用任一完成规则", process.getProcessName());
             }
             requireUnchangedOutputMaterials(order, process, config, rule);
-            selectOrderOutput(order, config, published.getId(), frozen.getProcessNameSnapshot());
-            config.put("outputRuleRecalculated", true);
+            if (MesOutputCompletionRule.REPORT_ANY.equals(mode)) {
+                config.put(MesOutputCompletionRule.MODE, mode);
+                config.put("outputRuleSourceVersionId", published.getId());
+            } else {
+                selectOrderOutput(order, config, published.getId(), frozen.getProcessNameSnapshot());
+                config.put("outputRuleRecalculated", true);
+            }
             String updated = JSON.toJSONString(config, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue);
             frozen.setProductionConfigSnapshotJson(updated).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(updated));
             // 所有工序和历史报工校验通过后才写入，避免部分更新。
@@ -5364,8 +5374,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                     process.getProcessName(), pending, productSpecification, itemMapper::selectListByIds,
                     () -> simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()));
         }
-        if (MesOutputCompletionRule.ANY.equals(MesOutputCompletionRule.mode(routeMaterials))) {
+        String outputMode = MesOutputCompletionRule.mode(routeMaterials);
+        if (MesOutputCompletionRule.ANY.equals(outputMode)) {
             selectOrderOutput(activeOrder, snapshot, routeVersion.getId(), process.getProcessName());
+        } else if (MesOutputCompletionRule.REPORT_ANY.equals(outputMode)) {
+            snapshot.put(MesOutputCompletionRule.MODE, outputMode);
+            snapshot.put("outputRuleSourceVersionId", routeVersion.getId());
         }
         snapshot.put("lossReasons", JSON.parseArray(lossReasonsJson));
         snapshot.put("deviceSelectionGroups", JSON.parseArray(deviceJson));

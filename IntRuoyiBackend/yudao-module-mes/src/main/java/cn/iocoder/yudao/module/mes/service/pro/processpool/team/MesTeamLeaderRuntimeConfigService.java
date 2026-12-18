@@ -35,6 +35,10 @@ public interface MesTeamLeaderRuntimeConfigService {
 
     Long createDevice(MesTeamDeviceSaveReqBO reqBO);
 
+    record ExecutionDeviceLink(Long deviceId, boolean created) {}
+
+    ExecutionDeviceLink linkMachinery(Long machineryId, String code, String name, Long operatorId);
+
     List<MesProcessPoolTeamDeviceDO> listDevices(Long leaderUserId, Boolean enabled);
 
     void updateDeviceStatus(MesTeamDeviceStatusUpdateReqBO reqBO);

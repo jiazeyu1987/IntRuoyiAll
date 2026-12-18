@@ -35,6 +35,8 @@ public class MesFrontlinePqcProcessRespVO {
     private Long qaProcessId;
     @Schema(description = "QA 工序编码")
     private String qaProcessCode;
+
+    private String batchRangeName;
     @Schema(description = "QA 工序名称")
     private String qaProcessName;
     @Schema(description = "QA 工序排序")

@@ -262,6 +262,8 @@ export interface FrontlineDeviceRouteProcessVO {
   submittedQuantity: number
   totalLossQuantity: number
   outputSubmittedQuantities: Record<string, number>
+  lastOutputQuantities: Record<string, number>
+  reportAnyOutput: boolean
   targetQuantity?: number
   lossCoefficient?: number
   productionSubmitCandidates?: FrontlinePqcProductionSubmitCandidateVO[]
@@ -294,6 +296,7 @@ export interface FrontlinePqcTaskSummaryVO {
 }
 
 export interface FrontlinePqcProcessVO {
+  batchRangeName?: string
   routeId: number
   routeCode?: string
   routeName?: string

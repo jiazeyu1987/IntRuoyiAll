@@ -45,7 +45,7 @@ test('empty files and repeated clicks cannot send another upload', async () => {
   state.file.value = new File(['evidence'], 'receipt.pdf')
   await state.submit()
 })
-test('domestic and CE certificates show supporting materials', () => {
+test('only domestic certificates show domestic supporting materials', () => {
   const condition = source.match(/<el-alert v-if="([^"]+)"/)[1]
   const shown = new Function('visualState', `return ${condition}`)
   assert.equal(shown('T_8'), true)
@@ -54,10 +54,9 @@ test('domestic and CE certificates show supporting materials', () => {
   const cardShown = new Function('certificateType', 'canUploadMaterials', `return ${cardCondition}`)
   assert.equal(cardShown('DOMESTIC', true), true)
   assert.equal(cardShown('DOMESTIC', false), false)
-  assert.equal(cardShown('CE', true), true)
+  assert.equal(cardShown('CE', true), false)
   assert.equal(cardShown('FDA', true), false)
-  assert.match(source, /CE_RENEWAL_CONTRACT/)
-  assert.match(source, /CE_RENEWAL_QUOTATION/)
+  assert.doesNotMatch(source, /CE_RENEWAL_CONTRACT|CE_RENEWAL_QUOTATION|合同或报价/)
 })
 
 test('a viewer cannot submit a supporting upload even with a previously selected file', async () => {

@@ -107,6 +107,15 @@ record MesProRouteProductMigrationPlan(Side source, Side target, MesMdItemDO ite
     }
 
     static MesProRouteProductMigrationPlan move(Side source, Side target, MesMdItemDO item, List<MesMdProductBomDO> master) {
+        return transfer(source, target, item, master, false);
+    }
+
+    static MesProRouteProductMigrationPlan correctWithoutBom(Side source, Side target, MesMdItemDO item) {
+        return transfer(source, target, item, List.of(), true);
+    }
+
+    private static MesProRouteProductMigrationPlan transfer(Side source, Side target, MesMdItemDO item,
+                                                            List<MesMdProductBomDO> master, boolean correction) {
         if (item == null || !Integer.valueOf(0).equals(item.getStatus()) || item.getCode() == null || item.getCode().isBlank()
                 || item.getSpecification() == null || item.getSpecification().isBlank()) {
             throw invalidParamException("产品不存在、已停用或缺少产品编码/规格型号");
@@ -128,7 +137,8 @@ record MesProRouteProductMigrationPlan(Side source, Side target, MesMdItemDO ite
         }
         List<JSONObject> moved = source.boms().stream().map(JSONObject.class::cast)
                 .filter(row -> id.equals(row.getLong("productId"))).toList();
-        if (moved.isEmpty()) throw invalidParamException("来源路线没有该产品的工序 BOM，不能迁移");
+        if (correction && !moved.isEmpty()) throw invalidParamException("来源有工序 BOM，不能只纠正归属");
+        if (!correction && moved.isEmpty()) throw invalidParamException("来源路线没有该产品的工序 BOM，不能迁移");
         for (JSONObject row : moved) {
             if (!materials.containsKey(row.getLong("itemId")) || row.getBigDecimal("quantity") == null
                     || row.getBigDecimal("quantity").signum() <= 0) throw invalidParamException("工序 BOM 物料不在启用的产品 BOM 中或用量无效");

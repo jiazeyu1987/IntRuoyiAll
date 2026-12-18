@@ -282,13 +282,14 @@ test('回到可见生产页时重新读取累计量，后台、整改弹窗和�
   assert.equal(handlers.isSubmitBlocked.value, true)
   assert.equal(handlers.isProductionProcessNavigationBlocked.value, false)
   assert.equal(handlers.selectedProductionProcessSubmittedQuantityLabel.value, '99')
-  read.resolve([{ ...current, submittedQuantity: 110, outputSubmittedQuantities: { 5: 110, 6: 110 } }])
+  read.resolve([{ ...current, submittedQuantity: 110, outputSubmittedQuantities: { 5: 110, 6: 110 }, lastOutputQuantities: { 5: 10, 6: 11 } }])
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(requests, 1)
   assert.equal(handlers.returnReadPending.value, false)
   assert.equal(handlers.isSubmitBlocked.value, false)
   assert.equal(handlers.selectedProductionProcessSubmittedQuantityLabel.value, '110')
   assert.equal(current.outputSubmittedQuantities[6], 110)
+  assert.equal(current.lastOutputQuantities[6], 11)
 })
 
 function setupOrderPool(ctx, orders) {

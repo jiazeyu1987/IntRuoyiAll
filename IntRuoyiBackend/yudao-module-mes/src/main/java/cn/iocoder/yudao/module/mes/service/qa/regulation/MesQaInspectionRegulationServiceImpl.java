@@ -1031,7 +1031,11 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             }
         }
         if (previous != null) {
-            var previousItems = indexSnapshotItemsByCode(parseSnapshotRequest(previous));
+            var previousRequest = parseSnapshotRequest(previous);
+            if (reqVO.getBatchRanges() == null && CollUtil.isNotEmpty(previousRequest.getBatchRanges())) {
+                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "已有检验范围，请在产品 QA 规程中确认分段或明确清空");
+            }
+            var previousItems = indexSnapshotItemsByCode(previousRequest);
             for (var process : reqVO.getProcesses()) {
                 for (var item : process.getItems()) {
                     var old = previousItems.get(StrUtil.trim(item.getItemCode()));
@@ -1049,6 +1053,12 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             }
         }
         String inspectionTypeRulesJson = JSON.toJSONString(reqVO.getInspectionTypeRules());
+        if (CollUtil.isNotEmpty(reqVO.getBatchRanges())) {
+            if (Objects.equals(regulation.getOwnerModule(), MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON)) {
+                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "检验范围只能设置在产品 QA 规程上");
+            }
+            QaBatchRanges.validateDraft(reqVO, processMapper.selectListByVersionIds(reqVO.getCommonRegulationVersionIds()));
+        }
         String snapshotJson = JSON.toJSONString(reqVO);
         if (version == null) {
             version = MesQaInspectionRegulationVersionDO.builder()
@@ -1210,6 +1220,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 .regulationName(firstNonBlank(snapshot.getString("regulationName"), regulation.getRegulationName()))
                 .finalInspectionApplicable(version.getFinalInspectionApplicable())
                 .finalInspectionNotApplicableReason(version.getFinalInspectionNotApplicableReason())
+                .batchRanges(snapshotReq.getBatchRanges())
                 .inspectionTypeRules(parseInspectionTypeRules(version))
                 .processes(buildProcessResponses(processes, items, version.getId(), snapshotItemsByCode))
                 .commonRegulationVersions(snapshotReq.getCommonRegulationVersionIds() == null ? null

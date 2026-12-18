@@ -100,6 +100,7 @@ export interface TimelineReviewEvidence {
 }
 
 export interface ProcessPoolTimelineEventVO {
+  batchRangeName?: string
   displayedReviewEvidence?: TimelineReviewEvidence[]
   displayedRevisionId?: number
   displayedPayloadHash?: string

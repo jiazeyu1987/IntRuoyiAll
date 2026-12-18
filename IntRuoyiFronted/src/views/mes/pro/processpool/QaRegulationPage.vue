@@ -484,6 +484,7 @@
           <el-tab-pane label="总览" name="overview" />
           <el-tab-pane label="检验项目" name="items" />
           <el-tab-pane label="关联" name="association" />
+          <el-tab-pane label="检验范围" name="ranges" />
         </el-tabs>
         <details
           v-if="qaMissingFields.length && (qaRegulationDraft.lifecycleStatus === 'DRAFT' || qaContentDirty)"
@@ -1497,6 +1498,18 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
       </ContentWrap>
 
       <ContentWrap
+        v-if="regulationWorkspaceTab === 'qa' && selectedDccProjectCode && qaActiveTab === 'ranges'"
+        v-loading="qaCurrentConfigurationLoading || commonRegulationBindingLoading"
+      >
+        <QaBatchRangeEditor
+          v-model="qaRegulationDraft.batchRanges"
+          :product-processes="groupQaRegulationItems"
+          :common-version-ids="commonRegulationBindingRows.map(row => row.commonRegulationVersionId)"
+          :readonly="!canEditCommonRegulationBindings || qaRegulationPublishing || qaRegulationSaving"
+        />
+      </ContentWrap>
+
+      <ContentWrap
         v-show="
           regulationWorkspaceTab === 'qa' && selectedDccProjectCode && qaActiveTab === 'overview'
         "
@@ -2297,6 +2310,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
 import { hasPermission } from '@/directives/permission/hasPermi'
+import QaBatchRangeEditor from './QaBatchRangeEditor.vue'
 import CommonRegulationLibrary from './CommonRegulationLibrary.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -2342,6 +2356,7 @@ import {
   type QaInspectionRegulationItemEquipmentVO,
   type QaInspectionRegulationItemVO,
   type QaInspectionRegulationOwnerModule,
+  type QaBatchRange,
   type QaInspectionRegulationProcessVO,
   type QaInspectionRegulationPublishedVersionVO,
   type QaInspectionRegulationProjectStatusVO,
@@ -2365,7 +2380,7 @@ defineOptions({ name: 'MesProProcessPoolQaRegulation' })
 
 type QaInspectionResultType = 'BOOLEAN' | 'NUMERIC' | 'TEXT'
 type RegulationWorkspaceTabName = 'qa' | 'common'
-type QaRegulationTabName = 'overview' | 'items' | 'association'
+type QaRegulationTabName = 'overview' | 'items' | 'association' | 'ranges'
 type CommonRegulationTabName = 'overview' | 'items' | 'versions' | 'published'
 type QaInspectionTypeValue = QaItemDisplayInspectionType
 
@@ -2413,6 +2428,7 @@ interface QaRegulationItem extends QaItemInspectionState {
 }
 
 interface QaRegulationDraft {
+  batchRanges: QaBatchRange[]
   draftRevision?: number
   loadedVersionNo?: string
   regulationId?: number
@@ -2562,6 +2578,7 @@ const {
 } = useUserTableColumns('mes.qa.regulation.items.processMethods.v3', qaItemsDefaultColumns)
 
 const createEmptyQaRegulationDraft = (): QaRegulationDraft => ({
+  batchRanges: [],
   regulationId: undefined,
   dccProjectCodeId: undefined,
   regulationCode: '',
@@ -2659,6 +2676,7 @@ const discardQaItemEquipment = (row: QaRegulationItem) => {
 }
 const qaEquipmentDirtyRows = reactive(new Set<QaRegulationItem>())
 const qaContentSnapshot = () => JSON.stringify({
+  batchRanges: qaRegulationDraft.batchRanges,
   versionNo: qaRegulationDraft.versionNo,
   items: qaRegulationItems.value.map(({ equipmentOptions, ...item }) => item),
   commonVersionIds: commonRegulationBindingRows.value.map((row) => row.commonRegulationVersionId),
@@ -3368,6 +3386,9 @@ const applyQaRegulationConfiguration = (
     )
   )
   qaRegulationItems.value = flattenQaRegulationProcesses(configuration.processes)
+  qaRegulationDraft.batchRanges = (configuration.batchRanges ?? []).map(rule => ({
+    ...rule, processKeys: rule.processKeys?.slice()
+  }))
   qaConfigurationExists.value = true
   qaPublishedVersionNo.value =
     configuration.lifecycleStatus === 'PUBLISHED' ? configuration.versionNo : ''
@@ -4960,6 +4981,7 @@ const buildQaRegulationSavePayload = (draftOnly = false): ProductQaRegulationDra
         ? qaRegulationDraft.draftRevision!
         : 0,
     ownerModule: 'MES_QA',
+    batchRanges: qaRegulationDraft.batchRanges?.map(rule => ({ ...rule, name: rule.name.trim() })),
     commonRegulationVersionIds: commonRegulationBindingRows.value.map((row) =>
       resolvePositiveId(row.commonRegulationVersionId, '通用规程版本 ID，请选择规程或删除空白行')
     ),
@@ -5125,7 +5147,7 @@ const runQaPublishPrecheck = async () => {
   }
   try {
     await ElMessageBox.confirm(
-      `项目：${selectedDccProjectCodeLabel.value}；规程：${payload.regulationCode} / ${payload.regulationName}；源版本：${qaRegulationDraft.loadedVersionNo || '新建'}；目标版本：${payload.versionNo}；工序：${new Set(qaRegulationItems.value.map((item) => item.processCode)).size}；检验项目：${qaRegulationItems.value.length}；通用规程关联：${commonAssociationPreview}。确认后将生成不可变正式版本。`,
+      `项目：${selectedDccProjectCodeLabel.value}；规程：${payload.regulationCode} / ${payload.regulationName}；源版本：${qaRegulationDraft.loadedVersionNo || '新建'}；目标版本：${payload.versionNo}；工序：${new Set(qaRegulationItems.value.map((item) => item.processCode)).size}；检验项目：${qaRegulationItems.value.length}；检验范围：${payload.batchRanges?.map(rule => rule.name).join('、') || '不分段'}；通用规程关联：${commonAssociationPreview}。确认后将生成不可变正式版本。`,
       '发布确认预览',
       {
         confirmButtonText: '确认发布',

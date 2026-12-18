@@ -7,6 +7,8 @@ import net.sf.jsqlparser.statement.select.Select;
 import org.apache.ibatis.scripting.xmltags.XMLLanguageDriver;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.io.FileSystemResource;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -14,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -45,8 +48,11 @@ class DccRegistrationCertificateExpiredSortMysqlIT {
                 "technicalRequirements", "residenceAddress", "productionAddress", "selfProduction", "entrustedProduction",
                 "entrustedEnterpriseName", "ceRevision", "ceCertificateNo", "ceIssueDate", "certificateNo", "ownerCompanyName",
                 "productName", "classification", "projectCode", "versionNo", "status", "hasProjectCode", "hasRegistrationFile", "reminder"));
-        try (Connection connection = DriverManager.getConnection(requiredEnv("REGISTRATION_SORT_MYSQL_URL"),
-                requiredEnv("REGISTRATION_SORT_MYSQL_USER"), requiredEnv("REGISTRATION_SORT_MYSQL_PASSWORD"))) {
+        var yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new FileSystemResource("../yudao-server/src/main/resources/application-local.yaml"));
+        Properties config = yaml.getObject();
+        try (Connection connection = DriverManager.getConnection(masterProperty(config, "url"),
+                masterProperty(config, "username"), masterProperty(config, "password"))) {
             connection.setReadOnly(true);
             connection.setAutoCommit(false);
             try {
@@ -83,9 +89,12 @@ class DccRegistrationCertificateExpiredSortMysqlIT {
         }
     }
 
-    private static String requiredEnv(String name) {
-        String value = System.getenv(name);
-        if (value == null || value.isBlank()) throw new IllegalStateException("Missing MySQL test configuration: " + name);
+    private static String masterProperty(Properties config, String name) {
+        String key = "spring.datasource.dynamic.datasource.master." + name;
+        String value = config.getProperty(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException("Missing property in application-local.yaml: " + key);
+        }
         return value;
     }
 }

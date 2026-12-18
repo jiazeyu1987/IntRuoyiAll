@@ -37,10 +37,15 @@ const ctx = {
   pqcBatchSignatureValidating: { value: false },
   payloadLoading: { value: false },
   pqcBatchSelectedTaskIds: {},
-  pqcBatchSelectedRowCount: {},
-  isPqcBatchRowSelectable: (row) => row.taskOption.taskStatus === 'PENDING',
+  pqcBatchSelectedProcessCount: {},
+  isPqcNavigationUnavailable: { value: false },
+  pqcSubmitResultUncertain: { value: false },
+  computed: get => ({ get value() { return get() } }),
+  formatDateTimeValue: String,
   pqcRouteInspectionRows: {
-    value: [first, first, second, done].map((taskOption) => ({ taskOption }))
+    value: [first, first, second, done].map((taskOption, i) => ({
+      taskOption, rowKey: String(i), process: { qaProcessId: 1, regulationVersionId: 7 }
+    }))
   }
 }
 const api = loadPanelFunctions(
@@ -50,6 +55,7 @@ const api = loadPanelFunctions(
     'hasPqcTaskOptionSnapshot',
     'getPqcTaskOptions',
     'getBrowsablePqcTaskOptions',
+    'isFrontlinePqcProcess', 'isSameProcess', 'pqcSignatureGroups', 'isPqcBatchRowSelectable',
     'handlePqcBatchSelectionChange'
   ],
   ctx
@@ -69,8 +75,8 @@ for (const change of [
   current.pqcTaskOptions = [first, { ...second, ...change }, done]
   assert.throws(api.getPqcCurrentSubmitTaskContexts, /清洗 · C缺少巡检检验任务/)
 }
-api.handlePqcBatchSelectionChange([...ctx.pqcRouteInspectionRows.value].reverse())
-assert.equal(ctx.pqcBatchSelectedRowCount.value, 3)
+api.handlePqcBatchSelectionChange([ctx.pqcRouteInspectionRows.value[0]])
+assert.equal(ctx.pqcBatchSelectedProcessCount.value, 1)
 assert.deepEqual(Array.from(ctx.pqcBatchSelectedTaskIds.value), [1, 2])
 const submit = declaration('handleConfirmPqcSubmit')
 assert.match(submit, /rowTaskId !== undefined && batchTaskIds.length\) throw new Error/)

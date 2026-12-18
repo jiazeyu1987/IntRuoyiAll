@@ -22,8 +22,8 @@ function setup() {
       if (state.failItem === row.itemId) throw Error('产品绑定冲突')
       state.creates.push(row.itemId); state.rows.push({itemId: row.itemId, itemCode: 'P'+row.itemId})
     },
-    deleteCandidateRouteProduct: async (routeId, itemId, versionId) => {
-      assert.equal(versionId, 11); state.deletes.push(itemId); state.rows = state.rows.filter(row => row.itemId !== itemId)
+    unbindRouteProduct: async (routeId, itemId) => {
+      assert.equal(routeId, 1); state.deletes.push(itemId); state.rows = state.rows.filter(row => row.itemId !== itemId)
     }
   }
   const code = descriptor.scriptSetup.content + '\nObject.assign(exports,{products,draft,loadProducts,addProducts,removeProduct,busy,error,selectorVisible,filteredProducts,filter,locked})'
@@ -71,13 +71,13 @@ test('partial batch failure reports actual progress and reloads the saved draft'
   assert.match(h.errors[0],/已添加 1 个产品；产品绑定冲突/)
   assert.equal(h.successes.length,0)
 })
-test('unbind confirmation changes only draft; cancel writes nothing',async()=>{
+test('explicit unbind uses the immediate unbind action, never a migration; cancel writes nothing',async()=>{
   const h=setup(); h.state.cancel=true
   await h.removeProduct({itemId:1,itemCode:'P1'})
   assert.deepEqual(h.state.deletes,[])
   h.state.cancel=false; h.state.bound=false; await h.removeProduct({itemId:1,itemCode:'P1'})
   assert.deepEqual(h.state.deletes,[1]); assert.equal(h.products.value.length,0)
-  assert.match(h.successes[0],/从草稿解绑/)
+  assert.match(h.successes[0],/已解绑，立即生效/)
 })
 test('missing project, permission, invalid candidate or active publishing prevent writes',async()=>{
   for(const condition of ['project','permission','candidate','publishing','disposed']) {

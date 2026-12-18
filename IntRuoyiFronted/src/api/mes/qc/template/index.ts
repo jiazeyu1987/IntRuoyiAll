@@ -135,7 +135,18 @@ export interface QaInspectionRegulationMissingFieldVO {
   label: string
 }
 
+export interface QaBatchRange {
+  name: string
+  mode: 'BEFORE' | 'THROUGH' | 'ONLY' | 'AFTER' | 'FROM' | 'BETWEEN' | 'CUSTOM'
+  startKey?: string
+  endKey?: string
+  includeStart?: boolean
+  includeEnd?: boolean
+  processKeys?: string[]
+}
+
 export interface QaInspectionRegulationPublishedVersionVO {
+  batchRanges?: QaBatchRange[]
   missingFields?: QaInspectionRegulationMissingFieldVO[]
   commonRegulationVersions?: QaCommonRegulationVersionOptionVO[] | null
   draftRevision: number
@@ -324,6 +335,7 @@ export interface QaCommonRegulationSetVersionOptionVO {
 }
 
 export interface QaInspectionRegulationSaveReqVO {
+  batchRanges?: QaBatchRange[]
   commonRegulationVersionIds?: number[]
   expectedDraftRevision: number
   regulationId?: number
