@@ -75,8 +75,8 @@ public class DccRegistrationCertificateBusinessEventNotifier {
     }
 
     private List<Long> resolveChangeRecipients(Long tenantId, String certificateType) {
-        return isCe(certificateType) ? viewerRecipientResolver.resolve(tenantId)
-                : configService.resolveChangeConfirmationRecipientUserIds(tenantId);
+        isCe(certificateType); // Validate the certificate type before resolving the configured recipients.
+        return configService.resolveChangeConfirmationRecipientUserIds(tenantId);
     }
 
     private void send(Long tenantId, Long ownerCompanyId, Long certificateId, Long versionId, Long actorId,

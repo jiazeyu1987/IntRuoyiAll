@@ -118,8 +118,7 @@ const completion = computed(() => {
  const checks = [present(companyId.value), !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType).map(field => present(facts.value[field]))]
  if (requiresKpNumber(facts.value)) checks.push(!!facts.value.kpNumber?.trim())
  if (facts.value.certificateType !== 'FDA') {
-  const productionValid = entrustedProduction.value === true || selfProduction.value === true
-  checks.push(present(entrustedProduction.value) && productionValid, present(selfProduction.value) && productionValid)
+  checks.push(present(entrustedProduction.value), present(selfProduction.value))
   if (entrustedProduction.value) checks.push(!!entrustedEnterpriseIds.value.length)
  }
  checks.push(!!files.value.length || retainedFiles.value.some(file => file.retained && file.fileKind === 'REGISTRATION_CERTIFICATE'))
@@ -158,7 +157,7 @@ const submit=async()=>{
   if(props.taskProject&&!projectCodeIds.value.some(id=>String(id)===String(props.taskProject!.id)))throw new Error('必须保留任务所属项目')
   if(productName.value.length>255)throw new Error('关联产品名称总长度不能超过255个字符')
   if(!companyId.value||!productName.value.trim())throw new Error('请填写数据所属公司和产品中文名称')
-  if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined||(!entrustedProduction.value&&!selfProduction.value)))throw new Error('请选择生产方式，两项不能同时为否')
+  if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined))throw new Error('请选择是否委托生产和是否自行生产')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
   if(primaryMaterialError.value)throw new Error(primaryMaterialError.value)
   if(facts.value.certificateType==='FDA'&&(!fdaSummaryFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY')))throw new Error('FDA产品描述文件缺少Summary')

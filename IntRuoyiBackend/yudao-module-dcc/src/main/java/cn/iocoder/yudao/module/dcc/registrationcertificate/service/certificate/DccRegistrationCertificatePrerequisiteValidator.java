@@ -83,8 +83,7 @@ public class DccRegistrationCertificatePrerequisiteValidator {
                 || !Objects.equals(facts.getEffectiveDate(), draft.effectiveDate())
                 || !Objects.equals(facts.getExpiryDate(), draft.expiryDate())
                 || !Objects.equals(trim(facts.getRemark()), trim(draft.remark()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
-        if (!facts.isFda() && (draft.entrustedProduction() == null || draft.selfProduction() == null
-                || (!draft.entrustedProduction() && !draft.selfProduction()))) throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
+        if (!facts.isFda() && (draft.entrustedProduction() == null || draft.selfProduction() == null)) throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
         validateRequiredText(draft);
         validateDates(draft);
         var projectIds = facts.boundProjectCodeIds();
