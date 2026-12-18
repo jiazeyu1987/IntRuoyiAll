@@ -88,9 +88,6 @@
                   @preview="openAttachmentPreview"
                 />
                 <el-descriptions :column="detailDescriptionColumns" border class="mb-16px">
-                  <el-descriptions-item v-if="hasFactValue(detail.versionNo)" label="版本号"
-                    >第 {{ detail.versionNo }} 版</el-descriptions-item
-                  >
                   <el-descriptions-item v-if="hasFactValue(detail.classification)" label="分类">{{
                     displayText(detail.classification)
                   }}</el-descriptions-item>
