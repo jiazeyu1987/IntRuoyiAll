@@ -1,17 +1,6 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
-
-const source = fs.readFileSync(
-  path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
-  'utf8'
-)
-
-const persistBlock = source.slice(
-  source.indexOf('const persistCurrentPqcTaskDraft = () =>'),
-  source.indexOf('const clearPqcTaskDraftsByTaskIds =')
-)
-
+const { declaration, loadPanelFunctions } = require('./frontline-production-panel.cjs')
+const persistBlock = declaration('persistCurrentPqcTaskDraft')
 assert.match(
   persistBlock,
   /activePqcTaskOptionId\.value/,
@@ -28,15 +17,54 @@ assert.match(
   'PQC draft persistence must resolve the previous task from the selected process task list.'
 )
 
-const submitOptionsBlock = source.slice(
-  source.indexOf('const getPqcCurrentSubmitTaskOptions ='),
-  source.indexOf('const buildPqcItemResultsPayload =')
+const task = {
+  pqcTaskId: 12,
+  regulationVersionId: 1,
+  qaProcessId: 3,
+  inspectionType: 'PATROL',
+  businessDate: '2026-08-01',
+  shiftCode: 'A',
+  roundNo: 1,
+  plannedInspectionQuantity: 2
+}
+const ctx = {
+  isFrontlinePqcProcess: () => true,
+  getPqcProcessForTaskOption: () => ({ activeOrderId: 20, routeId: 2 }),
+  pqcTaskDrafts: {}
+}
+const api = loadPanelFunctions(
+  [
+    'getPqcTaskDraftKey',
+    'getPqcTaskDraft',
+    'createPqcTaskDraftState',
+    'getPqcItemSelectionKey',
+    'getPqcPieceStateKeyForTask'
+  ],
+  ctx
 )
-
-assert.match(
-  submitOptionsBlock,
-  /taskStatus !== 'PENDING'[\s\S]*continue/,
-  'PQC submission must skip completed tasks when a process is in a mixed task state.'
+api.getPqcTaskDraft(task).scrapQuantity = 1
+for (const change of [
+  { pqcTaskId: 13 },
+  { qaProcessId: 4 },
+  { roundNo: 2 },
+  { businessDate: '2026-08-02' },
+  { quantitySourceEventId: 7 }
+]) {
+  assert.equal(api.getPqcTaskDraft({ ...task, ...change }).scrapQuantity, 0)
+}
+assert.equal(api.getPqcTaskDraft(task).scrapQuantity, 1)
+assert.notEqual(
+  api.getPqcPieceStateKeyForTask('A', task),
+  api.getPqcPieceStateKeyForTask('A', { ...task, pqcTaskId: 13 })
 )
-
-console.log('frontline-pqc-task-draft-isolation-static: PASS')
+assert.notEqual(
+  api.getPqcPieceStateKeyForTask('A', task),
+  api.getPqcPieceStateKeyForTask('B', task)
+)
+const key = (id) =>
+  api.getPqcItemSelectionKey(
+    { ...task, returnedSubmission: { row: { rejectedReviewId: id } } },
+    'A'
+  )
+assert.notEqual(key(1), key(2))
+assert.notEqual(key(1), api.getPqcItemSelectionKey(task, 'A'))

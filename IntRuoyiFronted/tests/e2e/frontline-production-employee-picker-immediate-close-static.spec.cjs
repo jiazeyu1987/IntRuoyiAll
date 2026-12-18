@@ -1,85 +1,85 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { test } = require('node:test')
+const { loadPanelFunctions } = require('./frontline-production-panel.cjs')
 
-const frontendRoot = path.resolve(__dirname, '../..')
-const panelPath = path.join(
-  frontendRoot,
-  'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
-)
-const source = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-const extractFunctionBlock = (name) => {
-  const start = source.indexOf(`const ${name} = async`)
-  assert.ok(start >= 0, `missing function: ${name}`)
-  const openIndex = source.indexOf('{', start)
-  assert.ok(openIndex > start, `missing function body: ${name}`)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) {
-        return source.slice(openIndex + 1, index)
-      }
-    }
+// Hold the switch at the async boundary to observe what the operator sees before it settles.
+function selection(isPqc) {
+  const events = []
+  const requests = []
+  const deviceState = {
+    selectedActiveOrder: {},
+    selectedProcess: {},
+    employeeSwitchRequestToken: 0
   }
-  assert.fail(`unterminated function: ${name}`)
+  const context = {}
+  const task = { taskId: 5 }
+  function pendingSwitch(state, ...args) {
+    assert.equal(state, deviceState)
+    state.employeeSwitchRequestToken++
+    events.push(args)
+    return new Promise((resolve, reject) => requests.push({ resolve, reject }))
+  }
+  const { handleSelectEmployee } = loadPanelFunctions(
+    [
+      'productionEmployeeSelectionRequestId',
+      'confirmPqcPieceContextSwitch',
+      'isCurrentLoginEmployee',
+      'resolveTemplateCode',
+      'handleSelectEmployee'
+    ],
+    {
+      deviceState,
+      context,
+      isPqcMode: { value: isPqc },
+      currentLoginUserId: { value: 10 },
+      activePqcTaskOption: { value: task },
+      pqcSelectedTaskReadonly: { value: false },
+      showingProductionReturn: { value: false },
+      employeeTemplateCode: {},
+      payloadPreview: {},
+      FRONTLINE_TEMPLATE_CODES: { PRODUCTION_SIMPLIFIED: 'PRODUCTION', PQC_SIMPLIFIED: 'PQC' },
+      closePicker: () => events.push('closed'),
+      showFrontlineError: (error) => events.push(error),
+      switchFrontlineActualEmployee: pendingSwitch,
+      switchFrontlinePqcActualEmployee: pendingSwitch
+    }
+  )
+  return { select: handleSelectEmployee, context, events, requests, task, deviceState }
 }
 
-const employeeBlock = extractFunctionBlock('handleSelectEmployee')
+test('Production closes immediately; only the current switch may update the signer', async () => {
+  const { select, context, requests, events, deviceState } = selection(false)
+  const first = select({ userId: 10, systemUserId: 10 })
+  assert.deepEqual(events, ['closed', [10, 'SYSTEM_USER']])
+  const second = select({ userId: 20 })
+  assert.deepEqual(events.slice(2), ['closed', [20, 'MES_EMPLOYEE_PROFILE']])
+  assert.equal(context.actualEmployeeId, undefined)
+  requests[1].resolve({ actualEmployeeId: 20 })
+  await second
+  requests[0].resolve({ actualEmployeeId: 10 })
+  await first
+  assert.equal(context.actualEmployeeId, 20)
+  const stale = select({ userId: 30 })
+  deviceState.selectedProcess = {}
+  requests[2].resolve({ actualEmployeeId: 30 })
+  await stale
+  assert.equal(context.actualEmployeeId, 20)
+  const failed = select({ userId: 40 })
+  const error = new Error('切换失败')
+  requests[3].reject(error)
+  await failed
+  assert.equal(events.at(-1), error)
+  assert.equal(context.actualEmployeeId, 20)
+})
 
-assert.match(
-  employeeBlock,
-  /const shouldClosePickerImmediately = !isPqcMode\.value/,
-  'employee selection must explicitly separate production immediate close from PQC validation flow.'
-)
-assert.match(
-  employeeBlock,
-  /const selectionRequestId = shouldClosePickerImmediately[\s\S]*\+\+productionEmployeeSelectionRequestId/,
-  'production employee selection must keep the stale request guard token.'
-)
-
-const pqcGuardIndex = employeeBlock.indexOf(
-  'if (isPqcMode.value && !isCurrentLoginEmployee(employee))'
-)
-const immediateCloseGuardIndex = employeeBlock.indexOf('if (shouldClosePickerImmediately)')
-const immediateCloseIndex = employeeBlock.indexOf('closePicker()', immediateCloseGuardIndex)
-const productionSwitchIndex = employeeBlock.indexOf(
-  'await switchFrontlineActualEmployee(deviceState, employee.userId)'
-)
-assert.ok(pqcGuardIndex >= 0, 'PQC locked-employee validation must remain in employee selection.')
-assert.ok(
-  immediateCloseGuardIndex > pqcGuardIndex,
-  'PQC illegal-employee validation must run before any immediate close branch.'
-)
-assert.ok(immediateCloseIndex >= 0, 'production employee selection must close picker immediately.')
-assert.ok(productionSwitchIndex >= 0, 'production employee selection must await formal switch result.')
-assert.ok(
-  immediateCloseIndex < productionSwitchIndex,
-  'production employee picker must close before waiting for switch-employee/template loading.'
-)
-
-assert.match(
-  employeeBlock,
-  /const result = isPqcMode\.value[\s\S]*await switchFrontlinePqcActualEmployee\(deviceState, employee\.userId\)[\s\S]*await switchFrontlineActualEmployee\(deviceState, employee\.userId\)/,
-  'employee selection must still await formal PQC or production switch result.'
-)
-assert.match(
-  employeeBlock,
-  /if \(shouldClosePickerImmediately && selectionRequestId !== productionEmployeeSelectionRequestId\)/,
-  'production employee selection must ignore stale switch results after rapid clicks.'
-)
-assert.match(
-  employeeBlock,
-  /if \(!shouldClosePickerImmediately\) \{[\s\S]*closePicker\(\)[\s\S]*\}/,
-  'PQC employee selection must keep close-after-validation behavior.'
-)
-assert.doesNotMatch(
-  employeeBlock,
-  /catch\s*\(/,
-  'employee selection must not swallow switch errors or fake successful switching.'
-)
-
-console.log('PASS: frontline production employee picker immediate close static contract')
+test('PQC rejects another employee and waits for the current login before closing', async () => {
+  const { select, events, context, requests, task } = selection(true)
+  await select({ userId: 20 })
+  assert.deepEqual(events, ['过程检验员工必须使用当前登录账号。'])
+  const current = select({ userId: 10 })
+  assert.deepEqual(events.slice(1), [[task, 10]])
+  requests[0].resolve({ actualEmployeeId: 10 })
+  await current
+  assert.equal(context.actualEmployeeId, 10)
+  assert.equal(events.at(-1), 'closed')
+})

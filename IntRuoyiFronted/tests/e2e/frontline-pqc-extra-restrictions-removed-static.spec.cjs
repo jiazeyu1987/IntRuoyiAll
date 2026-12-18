@@ -16,31 +16,31 @@ const blockBetween = (source, startToken, endToken) => {
   return source.slice(start, end)
 }
 
-const panelSource = read(path.join(
-  frontendRoot,
-  'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
-))
+const panelSource = read(
+  path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
+)
 const feedbackApiSource = read(path.join(frontendRoot, 'src/api/mes/pro/feedback/index.ts'))
-const submitReqSource = read(path.join(
-  backendRoot,
-  'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/feedback/vo/frontline/MesFrontlinePqcSubmitReqVO.java'
-))
-const pqcContextSource = read(path.join(
-  backendRoot,
-  'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcContextServiceImpl.java'
-))
-const activeOrderServiceSource = read(path.join(
-  backendRoot,
-  'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/team/MesTeamLeaderActiveOrderServiceImpl.java'
-))
-const eventServiceSource = read(path.join(
-  backendRoot,
-  'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/MesProcessPoolEventServiceImpl.java'
-))
-const createTablesSource = read(path.join(
-  backendRoot,
-  'yudao-module-mes/src/test/resources/sql/create_tables.sql'
-))
+const submitReqSource = read(
+  path.join(
+    backendRoot,
+    'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/feedback/vo/frontline/MesFrontlinePqcSubmitReqVO.java'
+  )
+)
+const pqcContextSource = read(
+  path.join(
+    backendRoot,
+    'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcContextServiceImpl.java'
+  )
+)
+const eventServiceSource = read(
+  path.join(
+    backendRoot,
+    'yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/MesProcessPoolEventServiceImpl.java'
+  )
+)
+const createTablesSource = read(
+  path.join(backendRoot, 'yudao-module-mes/src/test/resources/sql/create_tables.sql')
+)
 
 assert.match(
   feedbackApiSource,
@@ -74,48 +74,30 @@ assert.doesNotMatch(
   'Frontend PQC flow must not maintain a required selected production submit event state.'
 )
 
-const handleValidateBlock = blockBetween(
-  panelSource,
-  'const handleValidate = async () => {',
-  'const recoverPqcSubmitReceiptAfterUncertainError'
+const { declaration, element } = require('./frontline-production-panel.cjs')
+for (const [name, target] of [
+  ['handleValidate', 'targetTask'],
+  ['handlePqcBatchSignatureAction', 'taskOption']
+]) {
+  const preflight = declaration(name)
+  assert.ok(preflight.includes(`assertPqcSignatureAndQuantityReady(false, ${target})`))
+  assert.ok(preflight.includes(`findPqcMissingInspectionCell(${target})`))
+  assert.doesNotMatch(
+    preflight,
+    /productionSubmitCandidates|selectedPqcProductionSubmitEventId|FrontlineTemplateApi\.validatePayload/
+  )
+}
+assert.doesNotMatch(
+  element('frontline-pqc-entry-panel'),
+  /data-pqc-production-submit-select|selectPqcInspectionType\('FINAL'\)/
 )
 assert.match(
-  handleValidateBlock,
-  /assertPqcSignatureAndQuantityReady\(\)/,
-  'Frontend PQC submit preflight must require an electronic signature path and positive inspection quantity.'
-)
-assert.doesNotMatch(
-  handleValidateBlock,
-  /productionSubmitCandidates|selectedPqcProductionSubmitEventId|assertFormalPayloadContext\(\)|FrontlineTemplateApi\.validatePayload|assertPqcSubmissionSampleQuantities\(\)/,
-  'Frontend PQC submit preflight must not block on manual production-submit binding, template validation, or exact sample quantities.'
-)
-
-assert.doesNotMatch(
-  panelSource,
-  /@click="selectPqcInspectionType\('FINAL'\)"/,
-  'Frontend one-line PQC flow must not expose final inspection selection.'
+  declaration('pqcRouteInspectionRows'),
+  /process.inspectionTypeRules.some[\s\S]*process.finalInspectionApplicable/
 )
 assert.match(
-  panelSource,
-  /type InspectionType = 'FIRST' \| 'PATROL'/,
-  'Frontend one-line PQC flow must only support FIRST and PATROL.'
-)
-assert.doesNotMatch(
-  panelSource,
-  /isFinalInspectionSelectable/,
-  'Frontend one-line PQC flow must not gate the page on final-inspection applicability.'
-)
-
-assert.match(
-  panelSource,
-  /const formatPqcInspectionItemTabLabel = \(item: PqcInspectionItem\) =>\s*\n\s*item\.itemName\s*\|\|\s*'未配置检验项目名称'/,
-  'PQC inspection item tabs must display the inspection item name, not the method summary.'
-)
-
-assert.doesNotMatch(
-  panelSource,
-  /assertPqcSubmissionItemEquipmentSelections\(\)/,
-  'Frontend PQC submit path must not force equipment or equipment option selection.'
+  declaration('assertPqcItemEquipmentSelection'),
+  /if \(!hasPqcEquipmentOptions\(item\)\)[\s\S]*return \{ selection, selectedOption: undefined \}/
 )
 assert.doesNotMatch(
   panelSource,
@@ -134,28 +116,55 @@ assert.doesNotMatch(
   'Backend PQC submit command validation must not require productionSubmitEventId.'
 )
 // 20260820 decoupling + backend-development.md: production events are not PQC identity.
-const identityBlock = blockBetween(pqcContextSource,
+const identityBlock = blockBetween(
+  pqcContextSource,
   'private Long validatePqcTaskSubmissionIdentity(',
-  'private List<MesFrontlinePqcInspectionItem> resolveSubmittedInspectionItems(')
-assert.match(identityBlock, /command\.setProductionSubmitEventId\(null\)/,
-  'Formal PQC identity validation must clear production-event binding.')
+  'private List<MesFrontlinePqcInspectionItem> resolveSubmittedInspectionItems('
+)
+assert.match(
+  identityBlock,
+  /command\.setProductionSubmitEventId\(null\)/,
+  'Formal PQC identity validation must clear production-event binding.'
+)
 assert.match(identityBlock, /requirePqcEmployee\(loginUserId,\s*command\.getActualEmployeeId\(\)\)/)
-assert.match(identityBlock, /requireTaskBackedByFrozenProcess\(activeOrder,\s*task\)/)
+assert.match(identityBlock, /taskItemScopeMatches\(task\)/)
+assert.match(
+  identityBlock,
+  /MesPqcQaSources.requireVersionIds\(activeOrder\)[\s\S]*orderLockedVersionIds.contains\(version.getId\(\)\)[\s\S]*if \(!versionLockedByOrder \|\| !regulationMatchesOrder\)[\s\S]*throw exception\(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH/
+)
+assert.match(
+  identityBlock,
+  /regulationItemBelongsToTask\(task, item\)[\s\S]*if \(!hasTaskItems\)[\s\S]*throw exception\(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH/
+)
 for (const field of ['ActiveOrderId', 'RegulationVersionId', 'QaProcessId']) {
-  assert.match(identityBlock, new RegExp(`Objects\\.equals\\(command\\.get${field}\\(\\),\\s*task\\.get${field}\\(\\)\\)`),
-    `PQC ${field} must match the formal task.`)
+  assert.match(
+    identityBlock,
+    new RegExp(`Objects\\.equals\\(command\\.get${field}\\(\\),\\s*task\\.get${field}\\(\\)\\)`),
+    `PQC ${field} must match the formal task.`
+  )
 }
-const submissionBlock = blockBetween(pqcContextSource,
+const submissionBlock = blockBetween(
+  pqcContextSource,
   'public MesFrontlinePqcSubmitResult submitPqcInspection(',
-  'private void requirePqcSubmitCommand(')
-assert.match(submissionBlock, /pqcTaskMapper\.selectByIdForUpdate\(command\.getPqcTaskId\(\)\)/)
+  'private void requirePqcSubmitCommand('
+)
+assert.match(
+  submissionBlock,
+  /pqcTaskMapper\.selectInitialByIdForUpdate\(command\.getPqcTaskId\(\)\)/
+)
 assert.match(submissionBlock, /applyPqcTaskContext\(command,\s*task,\s*loginUserId\)/)
-const contextBlock = blockBetween(pqcContextSource,
-  'private Long applyPqcTaskContext(', 'private Long validatePqcTaskSubmissionIdentity(')
+const contextBlock = blockBetween(
+  pqcContextSource,
+  'private Long applyPqcTaskContext(',
+  'private Long validatePqcTaskSubmissionIdentity('
+)
 assert.match(contextBlock, /validatePqcTaskSubmissionIdentity\(command,\s*task,\s*loginUserId\)/)
 for (const block of [submissionBlock, contextBlock, identityBlock]) {
-  assert.doesNotMatch(block, /resolveUniqueProductionSubmitEvent|resolveProductionSubmitCandidates|setProductionSubmitEventId\((?!null\))/,
-    'PQC submission must not query or bind a production submit event.')
+  assert.doesNotMatch(
+    block,
+    /resolveUniqueProductionSubmitEvent|resolveProductionSubmitCandidates|setProductionSubmitEventId\((?!null\))/,
+    'PQC submission must not query or bind a production submit event.'
+  )
 }
 assert.match(
   pqcContextSource,

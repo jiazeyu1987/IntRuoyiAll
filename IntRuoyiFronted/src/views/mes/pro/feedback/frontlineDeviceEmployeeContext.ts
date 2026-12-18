@@ -47,6 +47,7 @@ interface FrontlineProductionRuntimeCache {
 
 export interface FrontlineDeviceEmployeeState {
   activeOrderOptions: FrontlineActiveOrderVO[]
+  productionActiveOrdersLoaded: boolean
   productionProcessOptions: FrontlineDeviceRouteProcessVO[]
   processOptions: Array<FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO>
   employeeOptions: FrontlineEmployeeCandidateVO[]
@@ -80,6 +81,7 @@ const frontlinePqcActiveOrderRequests = new WeakMap<
 
 export const createFrontlineDeviceEmployeeState = (): FrontlineDeviceEmployeeState => ({
   activeOrderOptions: [],
+  productionActiveOrdersLoaded: false,
   productionProcessOptions: [],
   processOptions: [],
   employeeOptions: [],
@@ -210,27 +212,33 @@ export const loadFrontlinePqcActiveOrders = async (state: FrontlineDeviceEmploye
   }
 }
 
+export const applyFrontlineProductionActiveOrders = (
+  state: FrontlineDeviceEmployeeState,
+  activeOrders: FrontlineActiveOrderVO[]
+) => {
+  state.activeOrderOptions = activeOrders
+  state.productionActiveOrdersLoaded = true
+  state.lastError = undefined
+  if (!state.selectedActiveOrder || activeOrders.some(order =>
+    !order.readBlocked && isSameFrontlineActiveOrder(order, state.selectedActiveOrder)
+  )) return
+  state.selectedActiveOrder = undefined
+  state.selectedProcess = undefined
+  state.selectedEmployee = undefined
+  state.runtimeConfig = undefined
+  state.template = undefined
+  state.productionProcessOptions = []
+  state.processOptions = []
+  state.employeeOptions = []
+}
+
 export const loadFrontlineProductionActiveOrders = async (state: FrontlineDeviceEmployeeState, isCurrent: () => boolean = () => true) => {
   state.loadingActiveOrders = true
   state.lastError = undefined
   try {
     const activeOrders = await ProFeedbackApi.getFrontlineProductionActiveOrders()
     if (!isCurrent()) return activeOrders
-    state.activeOrderOptions = activeOrders
-    if (
-      state.selectedActiveOrder &&
-      !activeOrders.some((activeOrder) =>
-        !activeOrder.readBlocked && isSameFrontlineActiveOrder(activeOrder, state.selectedActiveOrder)
-      )
-    ) {
-      state.selectedActiveOrder = undefined
-      state.selectedProcess = undefined
-      state.selectedEmployee = undefined
-      state.runtimeConfig = undefined
-      state.template = undefined
-      state.processOptions = []
-      state.employeeOptions = []
-    }
+    applyFrontlineProductionActiveOrders(state, activeOrders)
     return activeOrders
   } catch (error) {
     if (isCurrent()) state.lastError = resolveFrontlineErrorMessage(error)

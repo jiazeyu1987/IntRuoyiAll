@@ -115,7 +115,7 @@ const selectionHeader = panel.match(
 assert.ok(selectionHeader, 'production process and employee selection header must exist.')
 assert.match(selectionHeader, /data-frontline-production-active-order-card\s+:disabled="isProductionSelectionSwitchLocked"/)
 assert.match(selectionHeader, /data-frontline-production-employee-card\s+:disabled="isProductionEmployeeSwitchLocked"/)
-assert.match(panel, /const isProductionSelectionSwitchLocked = computed\(\(\) =>\s*isProductionEmployeeSwitchLocked\.value \|\| showingProductionReturn\.value/)
+assert.match(panel, /const isProductionSelectionSwitchLocked = computed\(\(\) =>\s*isProductionEmployeeSwitchLocked\.value \|\| returnReadMode\.value === 'blocking'/)
 assert.match(
   panel,
   /const isProductionSubmitErrorAcknowledgementPending\s*=\s*computed\(\(\)\s*=>\s*!isPqcMode\.value\s*&&\s*Boolean\(frontlineErrorMessage\.value\)\s*\)/,

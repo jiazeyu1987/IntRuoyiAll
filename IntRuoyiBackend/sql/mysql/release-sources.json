@@ -1328,7 +1328,9 @@
     "20261217_mes_route_product_migration_policy.sql",
     "20261217_mes_route_product_migration_test1_policy.sql",
     "20261217_mes_test1_frozen_progress.sql",
-    "20261217_system_tenant_clone_template.sql"
+    "20261217_system_tenant_clone_template.sql",
+    "20261218_mes_active_order_update.sql",
+    "20261218_mes_leader_entry_signature.sql"
   ],
   "migrationScopes": [
     {

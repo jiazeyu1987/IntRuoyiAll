@@ -11,8 +11,13 @@
         : '查看员工提交的订单与报工，处理复核、异常和修改记录'"
     />
     <el-card v-else-if="active" shadow="never" class="leader-entry">
-      <form @submit.prevent="verifyEntry">
-        <h2>{{ isPackagingLeader ? '包装组长' : '生产组长' }}身份验证</h2>
+      <p v-if="!policy && !entryError" role="status">正在读取工作台身份验证配置…</p>
+      <template v-else-if="!policy">
+        <p role="alert" class="leader-entry__error">{{ entryError }}</p>
+        <el-button @click="loadPolicy">重新加载</el-button>
+      </template>
+      <form v-else @submit.prevent="verifyEntry">
+        <h2>{{ isPackagingLeader ? '包装组长' : '生产班长' }}身份验证</h2>
         <p>请输入本人的电子签名凭据。</p>
         <SignatureCredentialInput
           :key="entryGeneration"
@@ -37,7 +42,11 @@
 </template>
 
 <script setup lang="ts">
-import { verifyProductionLeaderEntry } from '@/api/mes/pro/processpool/teamLeader'
+import {
+  getLeaderEntryPolicy,
+  verifyProductionLeaderEntry,
+  type LeaderEntryPolicy
+} from '@/api/mes/pro/processpool/teamLeader'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import TeamLeaderWorkbenchPage from '@/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'
 import { useUserStore } from '@/store/modules/user'
@@ -45,7 +54,8 @@ import { authContextRevision } from '@/utils/auth'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 const userStore = useUserStore()
-const isPackagingLeader = computed(() => userStore.getRoles.includes('packaging_leader_permission'))
+const policy = ref<LeaderEntryPolicy>()
+const isPackagingLeader = computed(() => policy.value?.packagingLeader)
 const active = ref(true)
 const verified = ref(false)
 const verifying = ref(false)
@@ -55,14 +65,34 @@ const entryGeneration = ref(0)
 
 const lockEntry = () => {
   entryGeneration.value++
+  policy.value = undefined
   verified.value = false
   verifying.value = false
   credential.value = ''
   entryError.value = ''
 }
 
+const loadPolicy = async () => {
+  lockEntry()
+  if (!active.value) return
+  const generation = entryGeneration.value
+  try {
+    const result = await getLeaderEntryPolicy()
+    if (generation !== entryGeneration.value) return
+    if (typeof result?.signatureRequired !== 'boolean' || typeof result.packagingLeader !== 'boolean') {
+      throw new Error('工作台身份验证配置无效。')
+    }
+    policy.value = result
+    verified.value = !result.signatureRequired
+  } catch (error) {
+    if (generation !== entryGeneration.value) return
+    const reason = toChineseErrorMessage(error instanceof Error ? error.message : String(error))
+    entryError.value = `无法读取工作台身份验证配置：${reason}`
+  }
+}
+
 const verifyEntry = async () => {
-  if (!active.value || verified.value || verifying.value || !credential.value.trim()) return
+  if (!policy.value?.signatureRequired || verified.value || verifying.value || !credential.value.trim()) return
   const generation = entryGeneration.value
   verifying.value = true
   entryError.value = ''
@@ -82,13 +112,15 @@ const verifyEntry = async () => {
   }
 }
 
-watch([authContextRevision, () => userStore.getUser.id], lockEntry, { flush: 'sync' })
+watch([active, authContextRevision, () => userStore.getUser.id], loadPolicy, {
+  immediate: true,
+  flush: 'sync'
+})
 onActivated(() => {
   active.value = true
 })
 onDeactivated(() => {
   active.value = false
-  lockEntry()
 })
 onBeforeUnmount(lockEntry)
 

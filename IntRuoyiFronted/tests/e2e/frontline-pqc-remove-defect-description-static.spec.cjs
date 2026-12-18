@@ -34,14 +34,17 @@ const canonicalV2 = read(
 assert.doesNotMatch(panel, /data-pqc-defect-description|frontline-pqc-defect-description/)
 assert.doesNotMatch(panel, /defectDescription|nonconformanceDescription/)
 
-const submitInterface = feedbackApi.match(
-  /export interface FrontlinePqcInspectionSubmitReqVO \{([\s\S]*?)\n\}/
-)?.[1] || ''
+const submitInterface =
+  feedbackApi.match(/export interface FrontlinePqcInspectionSubmitReqVO \{([\s\S]*?)\n\}/)?.[1] ||
+  ''
 assert.doesNotMatch(submitInterface, /nonconformanceDescription|defectDescription/)
 assert.doesNotMatch(revisionApi, /nonconformanceDescription|defectDescription/)
 
 assert.doesNotMatch(leader, /isSubmissionColumnVisible\(['\"]defectDescription['\"]\)/)
-assert.doesNotMatch(leader, /pqcNonconformanceDescription|nonconformanceDescription|defectDescription/)
+assert.doesNotMatch(
+  leader,
+  /pqcNonconformanceDescription|nonconformanceDescription|defectDescription/
+)
 for (const [source, label] of [
   [backendSubmitVo, 'backend PQC submit request'],
   [backendSubmitCommand, 'backend PQC submit command'],
@@ -77,7 +80,10 @@ assert.doesNotMatch(
 )
 const productionStart = panel.indexOf('data-frontline-production-operator')
 const productionEnd = panel.indexOf('</div>', productionStart)
-assert.ok(productionStart >= 0 && productionEnd > productionStart, 'production operator block must remain present.')
+assert.ok(
+  productionStart >= 0 && productionEnd > productionStart,
+  'production operator block must remain present.'
+)
 const productionTemplate = panel.slice(productionStart, panel.length)
 assert.match(
   productionTemplate,
@@ -85,9 +91,14 @@ assert.match(
   'production mode must retain its independent defect quantity section.'
 )
 assert.match(
-  panel,
-  /lossDetails:\s*buildProductionLossDetailsPayload\(\)/,
+  require('./frontline-production-panel.cjs').declaration('buildFrontlineFormalSubmitPayload'),
+  /lossDetails:\s*buildProductionLossDetailsForSubmitScope\(materialDetails\)/,
   'production submit payload must retain structured defect quantity details.'
 )
 
-console.log('PASS frontline PQC defect description removal static contract')
+assert.match(
+  require('./frontline-production-panel.cjs').declaration(
+    'buildProductionLossDetailsForSubmitScope'
+  ),
+  /materialDetails.flatMap\(\(material\) => material.lossDetails[\s\S]*buildProductionLossDetailsPayload\(\)/
+)

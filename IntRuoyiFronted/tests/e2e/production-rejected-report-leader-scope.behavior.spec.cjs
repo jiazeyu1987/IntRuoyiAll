@@ -15,6 +15,7 @@ vm.runInNewContext(compiled, {
   module: evaluatedModule,
   exports: evaluatedModule.exports,
   require(id) {
+    if (id === '@/utils/formatTime') return require('./production-return-time.cjs')
     if (id === '@/utils/exactJavaLong') {
       return { requireExactJavaLong(value, label) {
         const identity = String(value)
@@ -89,4 +90,16 @@ test('驳回轮次变化时不展示旧整改记录', () => {
     expectedReviews: [{ eventId: 600, reviewId: 701, reviewStatus: 'REJECTED' }]
   }
   assert.throws(() => matchProductionReturn(rejectedTask, changedEvent, lookupScope), /复核轮次不一致/)
+})
+
+
+test('班长与本人待办混排仍取最早一笔，同一时间不丢失长编号精度', () => {
+  const first = evaluatedModule.exports.firstProductionReturn
+  const record = { task: { id: '1900000000000000002' }, event: { submissionReviewedAt: 2000 } }
+  const own = { ...lookupScope, returnTaskId: '1900000000000000001', rejectedAt: '2000' }
+  assert.equal(first(lookupScope, [record], [own]).own, own)
+  assert.equal(first(lookupScope, [record], [{ ...own, rejectedAt: 3000 }]).leader, record)
+  assert.equal(first({ ...lookupScope, identityDomain: 'MES_EMPLOYEE_PROFILE' }, [], [own]), undefined)
+  assert.throws(() => first(lookupScope, [], [{ ...own, processId: 100 }]), /不一致/)
+  assert.throws(() => first(lookupScope, [], [{ ...own, rejectedAt: '' }]), /时间无效/)
 })

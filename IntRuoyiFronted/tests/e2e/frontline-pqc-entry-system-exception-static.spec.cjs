@@ -3,7 +3,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = process.cwd()
-const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'utf8').replace(/\r\n/g, '\n')
+const read = (relativePath) =>
+  fs.readFileSync(path.join(root, relativePath), 'utf8').replace(/\r\n/g, '\n')
 
 const panelSource = read('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
 const contextSource = read('src/views/mes/pro/feedback/frontlineDeviceEmployeeContext.ts')
@@ -25,7 +26,7 @@ const activeOrderSelectionBlock = between(
 const pqcSelectionBlock = between(
   activeOrderSelectionBlock,
   'pqcSubmitResultUncertain.value = false',
-  'applyActiveOrderToContext(activeOrder)'
+  'error instanceof FrontlinePqcStaleActiveOrderSelectionError'
 )
 
 assert.match(
@@ -40,19 +41,21 @@ assert.match(
 )
 assert.match(
   pqcSelectionBlock,
-  /selectFrontlinePqcActiveOrder\(\s*deviceState,\s*activeOrder\s*\)/,
-  'PQC entry active-order selection must load processes without an employee-scoped default lookup.'
+  /const selectionUserId = currentLoginUserId\.value[\s\S]*selectFrontlinePqcActiveOrder\(\s*deviceState,\s*activeOrder,\s*selectionUserId\s*\)/
 )
-assert.doesNotMatch(
-  pqcSelectionBlock,
-  /selectFrontlinePqcActiveOrder\([\s\S]*currentLoginUserId|selectFrontlinePqcActiveOrder\([\s\S]*actualEmployeeId/,
-  'PQC entry must not pass currentLoginUserId as actualEmployeeId before the user has selected a task/process.'
-)
-
+assert.doesNotMatch(pqcSelectionBlock, /switchFrontlinePqcActualEmployee\(/)
 const pqcActiveOrderSelectionContextBlock = between(
   contextSource,
   'export const selectFrontlinePqcActiveOrder = async (',
   'export const selectFrontlineProcess = async ('
+)
+assert.match(
+  pqcActiveOrderSelectionContextBlock,
+  /if \(activeOrder\.readBlocked\)[\s\S]*throw error[\s\S]*invalidateFrontlinePqcProcessCacheForActiveOrder[\s\S]*await getPqcProcessesWithCache\(state, activeOrder, actualEmployeeId\)/
+)
+assert.match(
+  pqcActiveOrderSelectionContextBlock,
+  /state\.lastError = resolveFrontlineErrorMessage\(error\)\s*throw error/
 )
 const pqcActiveOrderCacheHitBlock = between(
   pqcActiveOrderSelectionContextBlock,

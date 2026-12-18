@@ -195,6 +195,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         authorizeSelectedActiveOrder(reqVO, loginUserId, identityTrace);
         ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrderSnapshot =
                 requireActiveOrderSnapshot(reqVO);
+        handoffService.requireNoPendingProductionReturn(reqVO.getProcessPoolContext().getActiveOrderId(),
+                reqVO.getProcessPoolContext().getRouteProcessId(), reqVO.getSignatureEmployeeId(), reqVO.getSignatureIdentityDomain());
         var quantityDraft = quantityDrafts.requireRetry(reqVO);
         var quantityCapacity = quantityCapacityService.evaluate(reqVO);
         // Production quantity limits are advisory; retain the actual signed submission.

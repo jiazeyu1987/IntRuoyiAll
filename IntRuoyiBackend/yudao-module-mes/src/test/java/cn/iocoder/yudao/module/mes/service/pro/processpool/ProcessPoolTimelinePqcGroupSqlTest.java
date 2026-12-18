@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelinePageReqVO;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.mapping.BoundSql;
@@ -21,6 +23,11 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /** Executes production XML joins/filters in isolated H2. JSON aliases cover this fixture, not MySQL parity. */
 public class ProcessPoolTimelinePqcGroupSqlTest {
@@ -75,6 +82,30 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void workbenchCountsOnlyWhenAnEmptyLaterPageHasNoWindowRow() {
+        var mapper = mock(MesProProcessPoolTimelineReadMapper.class);
+        var service = new ProcessPoolTimelineServiceImpl(mapper);
+        var req = new ProcessPoolTimelinePageReqVO().setEventType("PRODUCTION_SUBMIT")
+                .setAllocationView("WORKBENCH").setSubmissionReviewStatus("PENDING");
+        req.setPageNo(1);
+        req.setPageSize(1);
+        var row = new ProcessPoolTimelineEventReadDO().setId(101L).setEventType("PRODUCTION_SUBMIT")
+                .setOriginalPayloadJson("{}").setDisplayedReviewStatus("PENDING").setDisplayedReviewId(0L)
+                .setDisplayedReviewRound(0).setDisplayedRevisionId(0L).setDisplayedAllocationVersion(0)
+                .setWorkbenchTotal(3L);
+        when(mapper.selectTimelinePage(any(), any())).thenReturn(List.of(row)).thenReturn(List.of());
+        assertEquals(3L, service.getTimelinePage(req).getTotal());
+        assertEquals(0L, service.getTimelinePage(req).getTotal());
+        verify(mapper, never()).selectTimelineCount(any(), any());
+        req.setPageNo(3);
+        when(mapper.selectTimelineCount(any(), any())).thenReturn(2L);
+        var emptyPage = service.getTimelinePage(req);
+        assertEquals(2L, emptyPage.getTotal());
+        assertTrue(emptyPage.getList().isEmpty());
+        verify(mapper).selectTimelineCount(any(), any());
+    }
+
+    @Test
     void productionPageKeepsFilteringBeforePaginationAndTenantIsolation() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
@@ -95,8 +126,10 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             req.setProcessIds(Set.of(10L)); req.setRequirePositiveOutputQuantity(true);
             req.setAllocationView("WORKBENCH"); req.setPageSize(1);
             assertEquals(2, productionCount(db, params));
+            assertWorkbenchPage(db, params, 102, 2, 0, 0, "PENDING");
             assertEquals(List.of("102:2:原始记录已修改 1 次"), productionPageRows(db, params));
             req.setPageNo(2);
+            assertWorkbenchPage(db, params, 101, 2, 0, 0, "PENDING");
             assertEquals(List.of("101:0:原始记录暂无修改"), productionPageRows(db, params));
             req.setPageNo(3);
             assertEquals(List.of(), productionPageRows(db, params));
@@ -185,6 +218,26 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             }
         }
     }
+    private static void assertWorkbenchPage(Connection db, Map<String, Object> params, long id, long total,
+                                            long reviewId, int round, String originalStatus) throws Exception {
+        var sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
+        assertEquals(1, sql.getSql().split("FROM mes_pro_process_pool_submission_review review_log", -1).length - 1);
+        assertFalse(sql.getSql().contains("FROM mes_pro_process_pool_submission_review rr"));
+        try (var st = db.prepareStatement(tenantSql(sql))) {
+            bind(st, sql, params);
+            try (var rows = st.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals(id, rows.getLong("id"));
+                assertEquals(total, rows.getLong("workbenchTotal"));
+                assertEquals(originalStatus, rows.getString("displayedReviewStatus"));
+                assertEquals(reviewId, rows.getLong("displayedReviewId"));
+                assertEquals(round, rows.getInt("displayedReviewRound"));
+                if (reviewId != 0) assertEquals("PENDING", rows.getString("submissionReviewStatus"));
+                assertFalse(rows.next());
+            }
+        }
+    }
+
     private static List<String> productionPageRows(Connection db, Map<String, Object> params) throws Exception {
         BoundSql sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
         // Exercise the same tenant SQL rewriting used by the application, including the CTE.
@@ -750,6 +803,10 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             assertEquals(List.of(), productionPageRows(db, productionRequest("APPROVED")));
             var workbenchRequest = productionRequest("PENDING");
             ((ProcessPoolTimelinePageReqVO) workbenchRequest.get("reqVO")).setAllocationView("WORKBENCH");
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET review_round=3 WHERE id=201");
+            }
+            assertWorkbenchPage(db, workbenchRequest, 101, 1, 201, 3, "APPROVED");
             assertEquals(List.of("101:PENDING"), rows(db, workbenchRequest),
                     "a signed quantity reduction remains in the workbench while its TODO review task is eligible, even if the old allocation is now over the corrected quantity");
             try (var st = db.createStatement()) {

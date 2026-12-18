@@ -80,7 +80,7 @@ assert.match(
 )
 assert.match(
   handleOrder,
-  /findInitialProcess\(processes,\s*requestedProcessIdentity\)[\s\S]*try\s*\{[\s\S]*await handleSelectProcess\(initialProcess\)[\s\S]*\}\s*catch\s*\(error\)\s*\{[\s\S]*showFrontlineError\(error\)/,
+  /findInitialProcess\(processes,\s*requestedProcessIdentity\)[\s\S]*try\s*\{[\s\S]*await handleSelectProcess\(initialProcess,\s*requireExactProcessIdentity\)[\s\S]*\}\s*catch\s*\(error\)\s*\{[\s\S]*showFrontlineError\(error\)/,
   'production order clicks must select the first process from the new route.'
 )
 assert.doesNotMatch(
@@ -92,7 +92,7 @@ assert.doesNotMatch(
 const initialize = extractFunction(panel, 'initializeProductionSelection')
 assert.match(
   initialize,
-  /loadFrontlineProductionActiveOrders\(deviceState\)[\s\S]*const\s+initialActiveOrder\s*=\s*activeOrders\.find\(\(order\) => !order\.readBlocked\)/,
+  /loadFrontlineProductionActiveOrders\(deviceState, \(\) => epoch === initialHandoffEpoch\)[\s\S]*const\s+initialActiveOrder\s*=\s*activeOrders\.find\(\(order\) =>\s*order\.activeOrderId === lastSelectedActiveOrderId && !order\.readBlocked\s*\) \|\| activeOrders\.find\(\(order\) => !order\.readBlocked\)/,
   'entering production must choose the current selectable work order from the realtime active-order list.'
 )
 assert.doesNotMatch(

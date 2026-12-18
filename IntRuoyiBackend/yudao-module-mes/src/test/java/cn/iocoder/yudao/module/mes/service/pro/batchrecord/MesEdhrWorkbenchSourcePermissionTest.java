@@ -70,7 +70,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     }
 
     @Test
-    void inspectionIdentityMustMatchSnapshotTenantActiveCycleAndWorkOrder() throws Exception {
+    void inspectionIdentityUsesFormalSourceTenantActiveCycleAndWorkOrder() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             inspection(db, 1, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "PENDING");
@@ -83,20 +83,21 @@ public class MesEdhrWorkbenchSourcePermissionTest {
             update(db, "UPDATE mes_active_order_handoff_task SET source_id=999 WHERE id=7");
             handoff(db, 8, 7, 10, 100, "PQC_HANDOFF", 1);
             update(db, "UPDATE mes_active_order_handoff_task SET source_type='PROCESS_POOL_EVENT' WHERE id=8");
+            // The source ID drives eligibility; the JSON snapshot only supplies display fields.
             handoff(db, 9, 7, 10, 100, "PQC_HANDOFF", 1);
             update(db, "UPDATE mes_active_order_handoff_task SET responsibility_snapshot_json='{}' WHERE id=9");
-            assertEveryRead(db, List.of(1L));
+            assertEveryRead(db, List.of(1L, 9L));
         }
     }
 
     @Test
-    void signedReturnsAndOtherDutiesKeepTheirExistingEligibilityEvenWhenInspectionDataIsMissing() throws Exception {
+    void signedReturnsRequireInitialEventAndMatchingOrderWhileQaDutiesRemainIndependent() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             inspection(db, 1, 7, 10, 100, 2, 3, "2026-12-18", "PATROL", "SUBMITTED");
             handoff(db, 1, 7, 10, 100, "PQC_RETURN", 1);
             handoff(db, 2, 7, 10, 100, "PQC_RETURN", 999);
-            // Do not impose the new work-order relation on existing signed corrections or other duties.
+            // A return or production duty for another work order cannot be opened from this active order.
             handoff(db, 3, 7, 10, 101, "PQC_RETURN", 1);
             handoff(db, 4, 7, 10, 101, "PRODUCTION_HANDOFF", 999);
             handoff(db, 5, 7, 10, 101, "PRODUCTION_RETURN", 999);
@@ -105,7 +106,15 @@ public class MesEdhrWorkbenchSourcePermissionTest {
             handoff(db, 8, 7, 10, 100, "PQC_REVIEW", 1);
             handoff(db, 9, 7, 10, 100, "PRODUCTION_REVIEW", 999);
             update(db, "UPDATE mes_active_order_handoff_task SET responsibility_snapshot_json='{}' WHERE id=2");
-            assertEveryRead(db, List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L));
+            inspection(db, 10, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "SUBMITTED");
+            update(db, "UPDATE mes_pqc_inspection_task SET submitted_event_id=id");
+            update(db, "INSERT INTO mes_pro_process_pool_event(id,tenant_id,work_order_id,feedback_source_id,"
+                    + "feedback_source_type,event_type) SELECT id,tenant_id,work_order_id,id,'MES_PQC_INSPECTION_TASK',"
+                    + "'PQC_INSPECTION' FROM mes_pqc_inspection_task");
+            handoff(db, 10, 7, 10, 100, "PQC_RETURN", 10);
+            handoff(db, 11, 7, 10, 100, "PRODUCTION_RETURN", 999);
+            handoff(db, 12, 7, 10, 100, "PRODUCTION_HANDOFF", 999);
+            assertEveryRead(db, List.of(6L, 7L, 10L, 11L, 12L));
             String projection = bound(EXPORT, parameters(query(), 1)).getSql();
             assertTrue(projection.contains("LEFT JOIN mes_pqc_inspection_task pt"));
             assertTrue(projection.contains("检验类型缺失，请核对记录"));
@@ -264,6 +273,9 @@ public class MesEdhrWorkbenchSourcePermissionTest {
             else if (!quoted && ch == ')' && --depth < 0) { end = i; break; }
         }
         String membership = sql.substring(from, end).replaceFirst("\\s+FOR UPDATE\\s*$", "");
+        // H2's unsized BINARY truncates both PROCESS_POOL_EVENT and PQC_INSPECTION_TASK to 'P'.
+        // VARBINARY preserves the full byte sequence compared by MySQL CAST(... AS BINARY).
+        membership = membership.replace(" AS BINARY)", " AS VARBINARY)");
         int parameterOffset = (int) sql.substring(0, from).chars().filter(ch -> ch == '?').count();
         int parameterCount = (int) membership.chars().filter(ch -> ch == '?').count();
         var result = new ArrayList<Long>();
@@ -289,10 +301,17 @@ public class MesEdhrWorkbenchSourcePermissionTest {
                 + " notification_only INT DEFAULT 0, deleted INT DEFAULT 0, due_time TIMESTAMP, reason VARCHAR(2000), create_time TIMESTAMP)");
         update(db, "CREATE TABLE mes_pqc_inspection_task(id BIGINT,superseded INT NOT NULL DEFAULT 0, tenant_id BIGINT, active_order_id BIGINT,"
                 + " work_order_id BIGINT, inspection_group_no INT, round_no INT, business_date DATE, inspection_type VARCHAR(16),"
-                + " task_status VARCHAR(16), qa_process_id BIGINT, regulation_version_id BIGINT, deleted INT DEFAULT 0)");
+                + " task_status VARCHAR(16), submitted_event_id BIGINT, qa_process_id BIGINT, regulation_version_id BIGINT, deleted INT DEFAULT 0)");
+        update(db, "CREATE TABLE mes_pro_process_pool_event(id BIGINT, tenant_id BIGINT, work_order_id BIGINT,"
+                + " feedback_source_id BIGINT, feedback_source_type VARCHAR(64), event_type VARCHAR(64), deleted INT DEFAULT 0)");
         update(db, "CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT, regulation_version_id BIGINT, tenant_id BIGINT, deleted INT)");
         update(db, "CREATE TABLE mes_pro_process_pool_active_order(id BIGINT, tenant_id BIGINT, work_order_id BIGINT,"
-                + " active_status VARCHAR(16), joined_at TIMESTAMP, simulated INT, deleted INT DEFAULT 0)");
+                + " active_status VARCHAR(16), joined_at TIMESTAMP, simulated INT, deleted INT DEFAULT 0,"
+                + " business_status VARCHAR(32) DEFAULT 'IN_PROGRESS', release_decision_id BIGINT, released_at TIMESTAMP)");
+        update(db, "CREATE TABLE mes_pro_process_pool_active_order_release_application(tenant_id BIGINT,"
+                + " active_order_id BIGINT, release_transaction_id BIGINT, deleted INT DEFAULT 0)");
+        update(db, "CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT, tenant_id BIGINT,"
+                + " release_status VARCHAR(32), deleted INT DEFAULT 0)");
         update(db, "CREATE TABLE mes_pro_work_order(id BIGINT, tenant_id BIGINT, deleted INT DEFAULT 0, temporary_frozen INT DEFAULT 0)");
         update(db, "CREATE TABLE mes_pro_edhr_nonconformance_review(id BIGINT, tenant_id BIGINT, deleted INT DEFAULT 0,"
                 + " review_status VARCHAR(32), disposition VARCHAR(32), work_order_id BIGINT, active_order_id BIGINT, source_type VARCHAR(64))");

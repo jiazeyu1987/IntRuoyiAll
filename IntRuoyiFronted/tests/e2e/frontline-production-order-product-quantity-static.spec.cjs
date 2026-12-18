@@ -32,7 +32,7 @@ async function checkLine(selectedActiveOrder, expected) {
 }
 
 Promise.all([
-  checkLine({ dccProjectCode: 'PR-01' }, '球囊扩张压力泵|PR-01|817'),
-  checkLine({ dccProjectCode: null }, '球囊扩张压力泵|817'),
+  checkLine({ dccProjectCode: 'PR-01' }, '球囊扩张压力泵·PR-01·817'),
+  checkLine({ dccProjectCode: null }, '球囊扩张压力泵·817'),
   checkLine(undefined, '')
 ]).then(() => console.log('PASS: production order line shows only product, project code and quantity'))

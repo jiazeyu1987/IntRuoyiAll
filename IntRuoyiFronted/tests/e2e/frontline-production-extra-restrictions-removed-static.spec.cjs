@@ -1,37 +1,48 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { element, declaration, loadPanelFunctions } = require('./frontline-production-panel.cjs')
 
-const frontendRoot = path.resolve(__dirname, '../..')
-const panelPath = path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const source = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-const readContextStart = source.indexOf('const readFrontlineFormalSubmitContext = ()')
-assert.ok(readContextStart >= 0, 'formal submit context builder must exist.')
-const readContextEnd = source.indexOf('const assertFrontlineFormalSubmitContext', readContextStart)
-assert.ok(readContextEnd > readContextStart, 'formal submit context builder must end before validator.')
-const readContextBlock = source.slice(readContextStart, readContextEnd)
-
+const activeProductionDevice = { value: undefined }
+const { readFrontlineFormalSubmitContext } = loadPanelFunctions(
+  ['readFrontlineFormalSubmitContext'],
+  {
+    activeProductionDevice,
+    deviceState: {
+      selectedProcess: { deviceId: 101 },
+      runtimeConfig: { productionSubmitContext: { deviceId: 102 } }
+    },
+    userStore: { getUser: { id: 1 } },
+    context: { actualEmployeeId: 2 },
+    productionSignaturePassword: { value: '' }
+  }
+)
+assert.equal(
+  readFrontlineFormalSubmitContext().deviceId,
+  undefined,
+  'No device: never submit a candidate device.'
+)
+activeProductionDevice.value = { key: '7', deviceId: '9007199254740993' }
+assert.equal(
+  readFrontlineFormalSubmitContext().deviceId,
+  '9007199254740993',
+  'Keep the exact server identifier, not the tab key.'
+)
+assert.doesNotMatch(declaration('assertFrontlineFormalSubmitContext'), /\['deviceId',/)
 assert.match(
-  readContextBlock,
-  /deviceId:\s*activeProductionDevice\.value\?\.key\s*\?\s*Number\(activeProductionDevice\.value\.key\)\s*:\s*undefined/,
-  'No-device production submit must not fall back to selectedProcess.deviceId.'
-)
-assert.doesNotMatch(
-  readContextBlock,
-  /:\s*selectedProcess\?\.deviceId/,
-  'Workstation candidate device id must not force a selectedDevice when runtime config has no device.'
+  declaration('buildFrontlineFormalSubmitPayload'),
+  /processPoolContext: \{[\s\S]*deviceId: formalContext\.deviceId,/
 )
 
-assert.doesNotMatch(
-  source,
-  /请输入当前登录账号的电子签名密码/,
-  'Production submit copy must not ask for the current login account signature password.'
+const signature = element('frontline-production-submit-confirmation-signature')
+assert.match(
+  signature,
+  /<SignatureCredentialInput[\s\S]*v-model="productionSignaturePassword"[\s\S]*:employee-scope="employeeSignaturePasswordScope"[\s\S]*:frontline-scope="productionSignatureScope"/
 )
 assert.match(
-  source,
-  /请输入所选员工的电子签名密码/,
-  'Production submit copy must ask for the selected employee signature password.'
+  declaration('productionSignatureScope'),
+  /const employee = deviceState\.selectedEmployee[\s\S]*actualEmployeeId: employee\.userId/
 )
-
-console.log('PASS: frontline production extra restrictions removed static contract')
+assert.match(
+  declaration('confirmProductionFormalSubmitConfirmation'),
+  /请输入所选员工的电子签名凭据/
+)
+assert.doesNotMatch(element('frontline-production-submit-confirmation-modal'), /当前登录账号/)

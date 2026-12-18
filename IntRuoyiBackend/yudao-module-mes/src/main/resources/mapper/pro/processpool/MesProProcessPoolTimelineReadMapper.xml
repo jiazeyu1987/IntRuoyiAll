@@ -153,7 +153,16 @@
             WHEN review_copy_summary.review_copy_count IS NULL THEN '审核副本待生成'
             ELSE CONCAT('审核副本已提交，字段 ', COALESCE(review_copy_summary.field_count, 0), ' 个')
         END AS auditCopySummary,
-        <include refid="DisplayedReviewContextColumns"/>
+        <choose>
+            <when test="_parameter.containsKey('reqVO') and reqVO.productionWorkbench()">
+                latest_submission_review.workbench_total AS workbenchTotal,
+                COALESCE(latest_submission_review.original_status, 'PENDING') AS displayedReviewStatus,
+                COALESCE(latest_submission_review.review_id, 0) AS displayedReviewId,
+                COALESCE(latest_submission_review.review_round, 0) AS displayedReviewRound,
+                <include refid="DisplayedVersionColumns"/>
+            </when>
+            <otherwise><include refid="DisplayedReviewContextColumns"/></otherwise>
+        </choose>
         latest_submission_review.review_status AS submissionReviewStatus,
         latest_submission_review.review_remark AS submissionReviewRemark,
         latest_submission_review.leader_user_id AS submissionReviewLeaderUserId,
@@ -282,6 +291,9 @@
         </if>
         <if test="reqVO.submissionReviewStatus != null and reqVO.submissionReviewStatus != ''">
             <choose>
+                <when test="reqVO.productionWorkbench() and reqVO.submissionReviewStatus == 'PENDING'">
+                    AND COALESCE(latest_submission_review.review_status, 'PENDING') = 'PENDING'
+                </when>
                 <when test="reqVO.submissionReviewStatus == 'PENDING'">
                     AND (latest_submission_review.review_status IS NULL OR latest_submission_review.review_status = 'PENDING')
                 </when>
@@ -295,8 +307,10 @@
             AND pool_event.report_management_status IN (
                 'UNALLOCATED', 'PARTIALLY_ALLOCATED', 'PENDING_RELEASE'
             )
-            AND (latest_submission_review.review_status IS NULL
-                 OR latest_submission_review.review_status NOT IN ('APPROVED', 'REJECTED'))
+            <if test="reqVO.submissionReviewStatus != 'PENDING'">
+                AND (latest_submission_review.review_status IS NULL
+                     OR latest_submission_review.review_status NOT IN ('APPROVED', 'REJECTED'))
+            </if>
         </if>
         <if test="reqVO.allocationView == 'HISTORY'">
             AND pool_event.event_type = 'PRODUCTION_SUBMIT'
@@ -403,14 +417,18 @@
         COALESCE((SELECT rr.review_status FROM mes_pro_process_pool_submission_review rr
           WHERE rr.event_id=pool_event.id AND rr.tenant_id=pool_event.tenant_id AND rr.deleted=0
           ORDER BY rr.reviewed_at DESC, rr.id DESC LIMIT 1),'PENDING') AS displayedReviewStatus,
-        COALESCE((SELECT a.current_version FROM mes_pro_process_pool_report_allocation_state a
-          WHERE a.event_id=pool_event.id AND a.tenant_id=pool_event.tenant_id AND a.deleted=0),0) AS displayedAllocationVersion,
         COALESCE((SELECT rr.id FROM mes_pro_process_pool_submission_review rr
           WHERE rr.event_id=pool_event.id AND rr.tenant_id=pool_event.tenant_id AND rr.deleted=0
           ORDER BY rr.reviewed_at DESC, rr.id DESC LIMIT 1),0) AS displayedReviewId,
         COALESCE((SELECT rr.review_round FROM mes_pro_process_pool_submission_review rr
           WHERE rr.event_id=pool_event.id AND rr.tenant_id=pool_event.tenant_id AND rr.deleted=0
           ORDER BY rr.reviewed_at DESC, rr.id DESC LIMIT 1),0) AS displayedReviewRound,
+        <include refid="DisplayedVersionColumns"/>
+    </sql>
+
+    <sql id="DisplayedVersionColumns">
+        COALESCE((SELECT a.current_version FROM mes_pro_process_pool_report_allocation_state a
+          WHERE a.event_id=pool_event.id AND a.tenant_id=pool_event.tenant_id AND a.deleted=0),0) AS displayedAllocationVersion,
         COALESCE((SELECT rv.id FROM mes_pro_process_pool_event_revision rv
           WHERE rv.event_id=pool_event.id AND rv.tenant_id=pool_event.tenant_id AND rv.deleted=0
             AND rv.revision_status='EFFECTIVE'
@@ -476,6 +494,9 @@
             SELECT ranked_review.tenant_id,
                    ranked_review.event_id,
                    ranked_review.leader_user_id,
+                   ranked_review.id AS review_id,
+                   ranked_review.review_round,
+                   ranked_review.review_status AS original_status,
                    CASE WHEN (ranked_review.review_status = 'REJECTED'
                         OR (ranked_review.review_status = 'APPROVED' AND ranked_review.leader_type = 'PRODUCTION'
                             AND review_event.event_type = 'PRODUCTION_SUBMIT'))
@@ -592,6 +613,7 @@
                        review_log.leader_user_id,
                        review_log.leader_type,
                        review_log.review_status,
+                       review_log.review_round,
                        review_log.review_remark,
                        review_log.reviewed_at
                 FROM mes_pro_process_pool_submission_review review_log
@@ -673,6 +695,15 @@
         <if test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
             WITH production_page AS (
                 SELECT pool_event.id, pool_event.tenant_id
+                <if test="reqVO.productionWorkbench()">
+                    <!-- One filtered set for both the total and the page. Keep the signed decision
+                         separate from its effective status after a correction. -->
+                    , COUNT(*) OVER () AS workbench_total,
+                      latest_submission_review.review_id, latest_submission_review.review_round,
+                      latest_submission_review.original_status, latest_submission_review.review_status,
+                      latest_submission_review.leader_user_id, latest_submission_review.review_remark,
+                      latest_submission_review.reviewed_at
+                </if>
                 FROM mes_pro_process_pool_event pool_event
                 LEFT JOIN mes_pro_work_order work_order
                   ON work_order.id = pool_event.work_order_id
@@ -699,10 +730,17 @@
         </if>
         SELECT <include refid="TimelineColumns"/>
         FROM mes_pro_process_pool_event pool_event
-        <if test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
-            INNER JOIN production_page page_head
-              ON page_head.id = pool_event.id AND page_head.tenant_id = pool_event.tenant_id
-        </if>
+        <choose>
+            <when test="reqVO.productionWorkbench()">
+                INNER JOIN production_page latest_submission_review
+                  ON latest_submission_review.id = pool_event.id
+                 AND latest_submission_review.tenant_id = pool_event.tenant_id
+            </when>
+            <when test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
+                INNER JOIN production_page page_head
+                  ON page_head.id = pool_event.id AND page_head.tenant_id = pool_event.tenant_id
+            </when>
+        </choose>
         LEFT JOIN mes_pro_work_order work_order
           ON work_order.id = pool_event.work_order_id
          AND work_order.tenant_id = pool_event.tenant_id
@@ -754,6 +792,7 @@
           ON review_copy_summary.event_id = pool_event.id
          AND review_copy_summary.tenant_id = pool_event.tenant_id
         <choose>
+            <when test="reqVO.productionWorkbench()"><!-- Already projected by production_page. --></when>
             <when test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
                 LEFT JOIN (
                     <include refid="ScopedSubmissionReviewRows">

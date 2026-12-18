@@ -18,9 +18,30 @@ export type DeviceParameterValueType =
 
 const STAGE1_SIMULATION_REQUEST_TIMEOUT = 120000
 
+export interface LeaderEntrySetting {
+  productionRequired: boolean
+  packagingRequired: boolean
+}
+
+export interface LeaderEntryPolicy {
+  packagingLeader: boolean
+  signatureRequired: boolean
+}
+
+const entryUrl = '/mes/pro/process-pool/team-leader/production-entry'
+
+export const getLeaderEntrySetting = () =>
+  request.get<LeaderEntrySetting>({ url: `${entryUrl}/setting`, ignoreErrorMessage: true })
+
+export const updateLeaderEntrySetting = (data: LeaderEntrySetting) =>
+  request.put<boolean>({ url: `${entryUrl}/setting`, data, ignoreErrorMessage: true })
+
+export const getLeaderEntryPolicy = () =>
+  request.get<LeaderEntryPolicy>({ url: `${entryUrl}/policy`, ignoreErrorMessage: true })
+
 export const verifyProductionLeaderEntry = (signaturePassword: string) =>
   request.post<boolean>({
-    url: '/mes/pro/process-pool/team-leader/production-entry/verify',
+    url: `${entryUrl}/verify`,
     data: { signaturePassword },
     ignoreErrorMessage: true
   })
