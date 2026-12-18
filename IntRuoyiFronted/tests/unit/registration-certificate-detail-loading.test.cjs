@@ -17,6 +17,7 @@ function mount(api, initialId, access={roles:['dcc_registration_certificate_appr
   new Function('exports', transpile(fs.readFileSync('src/utils/routeQueryId.ts', 'utf8')))(routeUtils)
   const exports = {}
   new Function('exports', 'require', 'useMessage', 'window', transpile(script.content))(exports, id => {
+    if (id === '@/api/common/filePreview') return {buildDccRegistrationCertificatePreviewSource:id=>({businessFileId:id})}
     if (id === 'vue') return vue
     if (id === '@/store/modules/user') return {useUserStore:()=>({getRoles:access.roles})}
     if (id === '@/utils/permission') return {checkPermi:()=>access.allowed}
@@ -107,9 +108,9 @@ test('consumed or revoked file authorization removes the download action after r
 test('detail tabs default to basic, keep the selected tab after refresh, and open download links in files', async () => {
  const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20',uploadOperatorName:'上传人'}),getRegistrationCertificateHistory:async()=>[{eventType:'RENEWAL_UPLOADED',targetVersionId:21}]},'19')
  try {
-  await drain();assert.equal(c.state.activeTab,'basic');assert.equal(c.state.activeBasicTab,'certificate')
-  c.state.activeTab='renewals';c.state.activeBasicTab='filing';await c.state.loadDetail();await drain();assert.equal(c.state.activeTab,'renewals');assert.equal(c.state.activeBasicTab,'filing')
-  c.route.params.id='23';await drain();assert.equal(c.state.activeTab,'basic');assert.equal(c.state.activeBasicTab,'certificate')
+  await drain();assert.equal(c.state.activeTab,'basic')
+  c.state.activeTab='renewals';await c.state.loadDetail();await drain();assert.equal(c.state.activeTab,'renewals')
+  c.route.params.id='23';await drain();assert.equal(c.state.activeTab,'basic')
   c.route.query.downloadFileId='12';await drain();assert.equal(c.state.activeTab,'files')
   delete c.route.query.downloadFileId;c.route.query.mode='access-request';await drain();assert.equal(c.state.activeTab,'files')
  } finally {c.app.unmount()}
@@ -133,16 +134,14 @@ test('attachment tab deduplicates formal files and clears them when changing cer
  } finally {c.app.unmount()}
 })
 
-test('empty sections disappear after loading, while false values, real records and errors stay visible', async () => {
+test('empty main tabs disappear after loading while real records and errors stay visible', async () => {
  const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20',status:'OLD',entrustedEnterprisesJson:'[]',factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:false,remark:' ',changeDescription:'',otherContentDescription:null})})},'19')
  try {
-  await drain();assert.deepEqual(c.state.visibleBasicTabs,['certificate'])
+  await drain()
   assert.ok(c.state.visibleMainTabs.includes('approvals'),'loader must mount before its result is known')
   c.state.handleEvidenceHistoryLoaded(0);c.state.confirmationState={loading:false,count:0,error:''};await drain()
   assert.deepEqual(c.state.visibleMainTabs,['basic'])
   c.state.detail.selfProduction=false;c.state.detail.remark='实际备注';await drain()
-  assert.deepEqual(c.state.visibleBasicTabs,['certificate','production','notes'])
-  c.state.activeBasicTab='notes';c.state.detail.remark=' ';await drain();assert.equal(c.state.activeBasicTab,'certificate')
   c.state.confirmationState={loading:false,count:1,error:''};await drain();assert.ok(c.state.visibleMainTabs.includes('changes'))
   c.state.activeTab='changes';c.state.confirmationState={loading:false,count:0,error:''};await drain();assert.equal(c.state.activeTab,'basic')
   c.state.handleEvidenceError('没有读取权限');c.state.confirmationState={loading:false,count:0,error:'通知加载失败'};await drain()
@@ -150,4 +149,31 @@ test('empty sections disappear after loading, while false values, real records a
   assert.equal(factsModule.hasFactValue(false),true);assert.equal(factsModule.hasFactValue(0),true)
   assert.equal(factsModule.hasFactValue([' ',null,{}]),false)
  } finally {c.app.unmount()}
+})
+
+
+test('material filtering preserves records, distinguishes selected-version evidence and deduplicates previews',async()=>{
+ const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'CE',ownProduct:true}),certificateId:id,versionId:'20',registrationFileId:10,registrationFileName:'CE主证.pdf'})},'19')
+ try {
+  await drain()
+  c.state.evidenceAttachments=[{id:10,originalName:'CE主证.pdf',fileKind:'REGISTRATION_CERTIFICATE',materialLabel:'CE证书'},{id:11,originalName:'技术规格.pdf',fileKind:'CERTIFICATE_ATTACHMENT',materialLabel:'附件'}]
+  c.state.history=[{businessFileId:'11',originalFileName:'重复规格.pdf',fileKind:'CERTIFICATE_ATTACHMENT',fileStatus:'BOUND'},{businessFileId:12,originalFileName:'历史批件.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND',changeStatus:'APPLIED'}]
+  const ids=c.state.otherAttachments.map(file=>String(file.id))
+  assert.deepEqual(ids,['11','12'])
+  assert.equal(c.state.isSelectedVersionFile('10'),true);assert.equal(c.state.isSelectedVersionFile('11'),true);assert.equal(c.state.isSelectedVersionFile(12),false)
+  assert.ok(c.state.materialKinds.includes('附件'))
+  c.state.fileQuery='技术';await drain();assert.deepEqual(c.state.filteredOtherAttachments.map(f=>f.id),[11])
+  c.state.fileKindFilter='变更批件';await drain();assert.deepEqual(c.state.filteredOtherAttachments,[])
+  assert.deepEqual(c.state.otherAttachments.map(f=>String(f.id)),ids)
+  c.state.fileQuery='';c.state.fileKindFilter='';await drain();assert.equal(c.state.filteredOtherAttachments.length,2)
+  assert.equal(c.state.coreFiles.filter(f=>String(f.id)==='10').length,1)
+  assert.equal(c.state.coreFiles.some(f=>String(f.id)==='12'),false)
+  assert.equal(c.state.previewFiles.filter(f=>String(f.id)==='11').length,1)
+  c.state.openAttachmentPreview(10,'CE主证.pdf');assert.equal(c.state.selectedPreviewFileId,'10');assert.equal(c.state.previewDialogVisible,true)
+  c.state.stepPreview(1);assert.equal(c.state.selectedPreviewFileId,'11');assert.equal(c.state.selectedPreviewTitle,'技术规格.pdf')
+  c.state.stepPreview(-1);assert.equal(c.state.selectedPreviewFileId,'10')
+  c.state.previewExpanded=true;c.state.closePreview();assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.selectedPreviewFileId,'');assert.equal(c.state.previewExpanded,false)
+  c.state.openAttachmentPreview(99,'独立历史材料.pdf');assert.equal(c.state.previewFiles[0].materialLabel,'所选历史材料')
+  c.route.params.id='23';await drain();assert.equal(c.state.previewDialogVisible,false);assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.selectedPreviewFileId,'')
+ }finally{c.app.unmount()}
 })

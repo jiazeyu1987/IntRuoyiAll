@@ -30,11 +30,11 @@ class DccDistributionWorkbenchEligibilityTest {
         jdbc = new JdbcTemplate(source);
         jdbc.execute("CREATE TABLE dcc_controlled_file (id BIGINT, tenant_id BIGINT, deleted INT, title VARCHAR, file_number VARCHAR, version_no VARCHAR, process_instance_id VARCHAR, status VARCHAR, published_time TIMESTAMP, controlled_time TIMESTAMP, activated_time TIMESTAMP, distributed_time TIMESTAMP, published_file_id BIGINT)");
         jdbc.execute("CREATE TABLE dcc_controlled_file_distribution (id BIGINT, tenant_id BIGINT, deleted INT, controlled_file_id BIGINT, distribution_medium VARCHAR, status VARCHAR, recovered_at TIMESTAMP)");
-        jdbc.execute("CREATE TABLE dcc_controlled_file_distribution_recipient (id BIGINT, tenant_id BIGINT, deleted INT, distribution_id BIGINT, user_id BIGINT, acknowledged_at TIMESTAMP, message_job_id BIGINT)");
+        jdbc.execute("CREATE TABLE dcc_controlled_file_distribution_recipient (id BIGINT, tenant_id BIGINT, deleted INT, distribution_id BIGINT, user_id BIGINT, recipient_role VARCHAR, acknowledged_at TIMESTAMP, message_job_id BIGINT)");
         jdbc.execute("CREATE TABLE dcc_controlled_file_message_job (id BIGINT, tenant_id BIGINT, deleted INT, business_type VARCHAR, business_id BIGINT, recipient_user_id BIGINT, status VARCHAR, sent_at TIMESTAMP)");
         jdbc.update("INSERT INTO dcc_controlled_file VALUES (5,1,0,'SOP','SOP-1','C/1','round-1','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,500)");
         jdbc.update("INSERT INTO dcc_controlled_file_distribution VALUES (10,1,0,5,'PUBLIC_FOLDER','SENT',NULL)");
-        jdbc.update("INSERT INTO dcc_controlled_file_distribution_recipient VALUES (11,1,0,10,99,NULL,20)");
+        jdbc.update("INSERT INTO dcc_controlled_file_distribution_recipient VALUES (11,1,0,10,99,'DEPARTMENT_LEADER',NULL,20)");
         jdbc.update("INSERT INTO dcc_controlled_file_message_job VALUES (20,1,0,'DISTRIBUTION',10,99,'SENT',CURRENT_TIMESTAMP)");
         configuration = new Configuration();
         for (String file : new String[] {
@@ -56,8 +56,12 @@ class DccDistributionWorkbenchEligibilityTest {
     @AfterEach void close() throws Exception { fixture.close(); }
 
     private int eligibleRows() {
+        return eligibleRows(99L);
+    }
+
+    private int eligibleRows(Long userId) {
         var query = new QueryContext();
-        query.setTenantId(1L); query.setUserId(99L);
+        query.setTenantId(1L); query.setUserId(userId);
         var bound = configuration.getMappedStatement("eligibility.rows").getBoundSql(Map.of("q", query));
         Object[] values = bound.getParameterMappings().stream()
                 .map(mapping -> configuration.newMetaObject(Map.of("q", query)).getValue(mapping.getProperty())).toArray();
@@ -91,6 +95,19 @@ class DccDistributionWorkbenchEligibilityTest {
         assertEquals(1, eligibleRows());
         jdbc.update("UPDATE dcc_controlled_file_distribution_recipient SET acknowledged_at=CURRENT_TIMESTAMP");
         assertEquals(0, eligibleRows());
+    }
+
+    @Test void leaderTaskEndsWhenSignerIsAssignedWhileSignerTaskEndsOnlyAfterReceipt() {
+        assertEquals(1, eligibleRows(), "leader is responsible before assigning a signer");
+        jdbc.update("INSERT INTO dcc_controlled_file_distribution_recipient VALUES (12,1,0,10,100,'SIGNER',NULL,21)");
+        jdbc.update("INSERT INTO dcc_controlled_file_message_job VALUES (21,1,0,'DISTRIBUTION',10,100,'SENT',CURRENT_TIMESTAMP)");
+        assertEquals(0, eligibleRows(), "leader's assignment task should clear as soon as signer is designated");
+        jdbc.update("DELETE FROM dcc_controlled_file_distribution_recipient WHERE id=12");
+        jdbc.update("UPDATE dcc_controlled_file_distribution_recipient SET user_id=100, recipient_role='SIGNER' WHERE id=11");
+        jdbc.update("UPDATE dcc_controlled_file_message_job SET recipient_user_id=100 WHERE id=20");
+        assertEquals(1, eligibleRows(100L), "assigned signer still has a receipt task");
+        jdbc.update("UPDATE dcc_controlled_file_distribution_recipient SET acknowledged_at=CURRENT_TIMESTAMP WHERE id=11");
+        assertEquals(0, eligibleRows(100L), "signer's receipt task clears after electronic acknowledgement");
     }
 
     @Test void countPageAndVisibilityIdentityUseTheSameEligibility() throws Exception {

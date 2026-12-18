@@ -316,17 +316,14 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"CE_RENEWAL_CONTRACT,CE延续合同", "CE_RENEWAL_QUOTATION,CE延续报价"})
-    void ceMaterialDownloadDoesNotRequireMainCertificateNamingFields(String kind, String label) throws Exception {
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION"})
+    void ceContractAndQuotationMaterialsAreNotDownloadable(String kind) throws Exception {
         var fixture = seedDownloadCandidate("ACTIVE", "CURRENT", "BOUND", "e2e-material.pdf", 20L, 40L);
         clearApprovalDate(fixture, "CE");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_file SET file_kind=? WHERE id=?", kind, fixture.businessFileId());
-        byte[] content = "CE-MATERIAL".getBytes(StandardCharsets.UTF_8);
-        when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture, "e2e-material.pdf"));
-        when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(content);
-        var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "ce-material-" + kind, context("REQ-CE-MATERIAL"));
-        assertEquals(label + "_e2e-material.pdf", result.fileName());
-        assertArrayEquals(content, result.bytes());
+        assertThrows(ServiceException.class, () -> deliveryService.download(
+                1L, 99L, fixture.businessFileId(), "ce-material-" + kind, context("REQ-CE-MATERIAL")));
+        verify(fileService, never()).getFile(any());
     }
 
     private String clearApprovalDate(FormalFixture fixture, String type) {

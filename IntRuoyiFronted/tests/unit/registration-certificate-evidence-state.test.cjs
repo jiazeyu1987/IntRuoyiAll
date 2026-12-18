@@ -11,6 +11,8 @@ const dateTimeModule={};new Function('exports','require',transpile(fs.readFileSy
 const changeModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/changeDisplay.ts','utf8')))(changeModule,id=>{if(id==='./facts')return factsModule;throw Error('unexpected display import '+id)})
 const stageNameModule={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/controlled-file/shared/stage-name.ts','utf8')))(stageNameModule)
 const processDisplayModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/bpm/processInstance/detail/display-name.ts','utf8')))(processDisplayModule,id=>{assert.equal(id,'@/views/dcc/controlled-file/shared/stage-name');return stageNameModule})
+const approvalFieldsModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/dcc/registration-certificate/approval/fields.ts','utf8')))(approvalFieldsModule,id=>{assert.equal(id,'../shared/facts');return factsModule})
+const stateModule={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(stateModule)
 const drain=async()=>{for(let i=0;i<30;i++)await Promise.resolve();await vue.nextTick()}
 function mount(path,props,api={}){
  const source=fs.readFileSync('src/views/dcc/registration-certificate/'+path,'utf8')
@@ -22,6 +24,8 @@ function mount(path,props,api={}){
   if(id==='@/views/bpm/processInstance/detail/display-name')return processDisplayModule
   if(id==='@/api/dcc/registrationCertificate')return api
   if(id==='@/utils')return {generateUUID:()=> 'test-key'}
+  if(id==='../approval/fields')return approvalFieldsModule
+  if(id.endsWith('/state'))return stateModule
   if(id.endsWith('/facts'))return factsModule
   if(id.endsWith('/dateTimeDisplay'))return dateTimeModule
   if(id.endsWith('/changeDisplay'))return changeModule
@@ -89,4 +93,24 @@ test('readonly detail facts hide empty fields while preserving false, zero and e
   assert.ok(!c.state.visibleFields.includes('registrationLink'));assert.ok(!c.state.visibleFields.includes('remark'))
   c.props.readonly=false;await drain();assert.ok(c.state.visibleFields.includes('registrationLink'))
  } finally {c.app.unmount()}
+})
+
+
+test('detail cards search business fields and preserve false, zero, missing values and imported history',async()=>{
+ const historicalValues={'原始状态':'暂停','空值':null}
+ const c=mount('detail/DetailFacts.vue',{detail:{status:'OLD',remark:'真实备注',selfProduction:false,projectCode:'P001',factsJson:JSON.stringify({certificateType:'FDA',ownProduct:false,customerHeld:false,productCode:0,submissionType:'EXEMPT',kpNumber:'K-HISTORY',historicalValues})}})
+ try {
+  const fields=()=>c.state.groups.flatMap(group=>group.fields)
+  assert.equal(fields().find(f=>f.key==='ownProduct').value,'否')
+  assert.equal(fields().find(f=>f.key==='productCode').value,'0')
+  assert.equal(fields().find(f=>f.key==='certificateHolder').value,'未填写')
+  assert.equal(fields().find(f=>f.key==='kpNumber').value,'K-HISTORY')
+  assert.equal(fields().filter(f=>f.key==='projectCode').length,1)
+  assert.equal(fields().some(f=>f.key==='customerName'),false)
+  assert.deepEqual(c.state.facts.historicalValues,historicalValues)
+  c.state.query='真实备注';await drain();assert.deepEqual(c.state.filteredGroups.map(g=>g.id),['notes'])
+  c.state.query='产品代码';await drain();assert.equal(c.state.filteredGroups[0].fields[0].value,'0')
+  c.state.query='不可能匹配的内容';await drain();assert.deepEqual(c.state.filteredGroups,[])
+  c.state.query='';await drain();assert.equal(c.state.filteredGroups.length,5)
+ }finally{c.app.unmount()}
 })
