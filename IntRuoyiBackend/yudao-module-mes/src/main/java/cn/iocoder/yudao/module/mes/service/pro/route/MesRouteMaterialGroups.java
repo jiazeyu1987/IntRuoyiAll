@@ -67,7 +67,7 @@ public final class MesRouteMaterialGroups {
                                 List<Long> outputs, List<MesRouteMaterialGroupVO> outputGroups, String legacyMode) {
         if (inputGroups == null && outputGroups == null) return;
         if (outputGroups != null && legacyMode != null && !MesOutputCompletionRule.ALL.equals(legacyMode)) {
-            throw invalidParamException("分组输出不能同时使用旧版任一完成规则");
+            throw invalidParamException("分组输出不能同时使用任一完成规则");
         }
         if (inputs == null || outputs == null || !Collections.disjoint(inputs, outputs)) {
             throw invalidParamException("工序输入输出物料列表缺失或重复");
@@ -243,7 +243,7 @@ public final class MesRouteMaterialGroups {
         if (decisions == null || version == null || process == null || config.getLong("materialGroupWorkOrderId") == null
                 || config.get(INPUT) == null && config.get(OUTPUT) == null
                 || config.get(OUTPUT) != null && (config.get("outputCandidateMaterialIds") != null
-                || MesOutputCompletionRule.ANY.equals(config.getString(MesOutputCompletionRule.MODE)))) {
+                || !MesOutputCompletionRule.ALL.equals(MesOutputCompletionRule.mode(config)))) {
             throw invalidParamException("工序物料分组未正确冻结");
         }
         Set<String> keys = new HashSet<>();

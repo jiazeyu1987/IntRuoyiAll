@@ -382,15 +382,16 @@ public class MesSimpleParserPublishService {
                         equipmentOption.put("name",known.getString("name"));
                         continue;
                     }
+                    // 与台账关联保持一致：先锁台账再锁执行设备，避免并发发布时反向取锁。
+                    List<MesDvMachineryDO> machineryMatches=machineryMapper.selectList(new LambdaQueryWrapperX<MesDvMachineryDO>()
+                            .eq(MesDvMachineryDO::getCode,code).last(lock?"FOR UPDATE":""));
+                    if(machineryMatches.size()>1) throw invalid("设备台账编号不唯一："+code);
+                    MesDvMachineryDO machinery=machineryMatches.isEmpty()?null:machineryMatches.get(0);
                     List<MesProcessPoolTeamDeviceDO> matches=deviceMapper.selectList(new LambdaQueryWrapperX<MesProcessPoolTeamDeviceDO>()
                             .eq(MesProcessPoolTeamDeviceDO::getDeviceCode,code).last(lock?"FOR UPDATE":""));
                     if(matches.size()>1) throw invalid("设备编号不唯一："+code);
                     MesProcessPoolTeamDeviceDO device=matches.isEmpty()?null:matches.get(0);
                     if(device!=null && (!Boolean.TRUE.equals(device.getEnabled()) || !"ENABLED".equals(device.getDeviceStatus()))) throw invalid("设备未启用："+code);
-                    List<MesDvMachineryDO> machineryMatches=machineryMapper.selectList(new LambdaQueryWrapperX<MesDvMachineryDO>()
-                            .eq(MesDvMachineryDO::getCode,code).last(lock?"FOR UPDATE":""));
-                    if(machineryMatches.size()>1) throw invalid("设备台账编号不唯一："+code);
-                    MesDvMachineryDO machinery=machineryMatches.isEmpty()?null:machineryMatches.get(0);
                     String resolvedName=machinery!=null?machinery.getName():device!=null?device.getDeviceName():requireText(deviceName,"工序 "+(i+1)+" 设备 "+code+" 名称",128);
                     if ((device!=null || machinery!=null) && !Objects.equals(resolvedName,deviceName))
                         warnings.add("工序 "+(i+1)+" 设备 "+code+"：识别名称“"+(deviceName==null?"未识别":deviceName)+"”按目录显示为“"+resolvedName+"”");

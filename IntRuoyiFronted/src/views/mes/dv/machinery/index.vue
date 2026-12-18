@@ -171,7 +171,7 @@
             label="操作"
             align="center"
             prop="operation"
-            :width="getMachineryColumnWidthString('operation', 170)"
+            :width="getMachineryColumnWidthString('operation', 285)"
           >
             <template #default="scope">
               <el-button
@@ -181,6 +181,17 @@
                 @click="openForm('update', scope.row.id)"
               >
                 编辑
+              </el-button>
+              <el-button
+                v-if="Number(scope.row.status) === producingStatus"
+                v-hasPermi="['mes:dv-machinery:update']"
+                link
+                type="primary"
+                :loading="linkingId === scope.row.id"
+                :disabled="linkingId !== undefined"
+                @click="linkExecutionDevice(scope.row)"
+              >
+                关联执行设备
               </el-button>
               <el-button
                 v-hasPermi="['mes:dv-machinery:delete']"
@@ -255,7 +266,7 @@ const machineryDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'standardHourlyCapacity', label: '设备标准小时产能', width: 140 },
   { key: 'status', label: '设备状态', width: 100 },
   { key: 'createTime', label: '创建时间', width: 180 },
-  { key: 'operation', label: '操作', width: 170, hideable: false, business: false }
+  { key: 'operation', label: '操作', width: 285, hideable: false, business: false }
 ]
 const {
   columns: machineryColumns,
@@ -280,6 +291,32 @@ const queryParams = reactive({
 })
 const exportLoading = ref(false)
 const deleteAllLoading = ref(false)
+const producingStatus = 2 // MesDvMachineryStatusEnum.PRODUCING
+const linkingId = ref<DvMachineryVO['id']>()
+const linkExecutionDevice = async (row: DvMachineryVO) => {
+  if (linkingId.value !== undefined) return
+  linkingId.value = row.id
+  try {
+    try {
+      await ElMessageBox.confirm(
+        `为 ${row.code}（${row.name}）关联执行设备？如尚未关联，将以当前账号创建并启用，供工艺路线选择。不会修改现有路线、工作站或产能。`,
+        '关联执行设备',
+        { confirmButtonText: '确认关联', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch (error) {
+      if (error === 'cancel' || error === 'close') return
+      throw error
+    }
+    const result = await DvMachineryApi.linkExecutionDevice(row)
+    message.success(
+      result.created
+        ? `${row.code} 已关联执行设备，可在工艺路线中选择`
+        : `${row.code} 已有关联，无需重复创建`
+    )
+  } finally {
+    linkingId.value = undefined
+  }
+}
 const canDeleteAll = computed(
   () =>
     checkPermi(['mes:dv-machinery:delete']) &&

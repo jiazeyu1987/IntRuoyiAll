@@ -196,7 +196,7 @@ export interface ProRouteFlowProcessConfigVO {
   outputMaterialIds?: Array<number | string>
   inputMaterialGroups?: RouteMaterialGroup[]
   outputMaterialGroups?: RouteMaterialGroup[]
-  outputCompletionMode?: 'ALL' | 'ANY'
+  outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingVO[]
@@ -223,7 +223,7 @@ export interface ProRouteFlowProcessConfigSaveVO {
   outputMaterialIds?: Array<number | string>
   inputMaterialGroups?: RouteMaterialGroup[]
   outputMaterialGroups?: RouteMaterialGroup[]
-  outputCompletionMode?: 'ALL' | 'ANY'
+  outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingSaveVO[]

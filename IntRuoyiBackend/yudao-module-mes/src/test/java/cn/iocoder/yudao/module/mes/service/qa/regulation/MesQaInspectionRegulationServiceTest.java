@@ -935,6 +935,11 @@ class MesQaInspectionRegulationServiceTest {
     @Test
     void publish_allowsMissingFinalOnlyWhenExplicitlyNotApplicable() {
         MesQaInspectionRegulationSaveReqVO reqVO = validRequest();
+        var range = new MesQaInspectionRegulationSaveReqVO.BatchRange();
+        range.setName("装配组");
+        range.setMode("ONLY");
+        range.setStartKey("P:ID-QA-001");
+        reqVO.setBatchRanges(List.of(range));
         reqVO.setFinalInspectionApplicable(false);
         reqVO.setFinalInspectionNotApplicableReason("当前项目不执行末检");
         reqVO.getInspectionTypeRules().stream()
@@ -966,6 +971,7 @@ class MesQaInspectionRegulationServiceTest {
         MesQaInspectionRegulationPublishedVersionRespVO result = service.publish(reqVO);
 
         assertEquals(false, result.getFinalInspectionApplicable());
+        assertEquals(List.of(range), result.getBatchRanges());
         verify(itemMapper, org.mockito.Mockito.times(2)).insert(any(MesQaInspectionRegulationItemDO.class));
     }
 

@@ -126,6 +126,8 @@ public class ProcessPoolTimelineEventRespVO {
     @Schema(description = "PQC 检验任务编号", example = "980001")
     private Long pqcTaskId;
 
+    private String batchRangeName;
+
     @Schema(description = "PQC 检验类型", example = "PATROL")
     private String inspectionType;
 

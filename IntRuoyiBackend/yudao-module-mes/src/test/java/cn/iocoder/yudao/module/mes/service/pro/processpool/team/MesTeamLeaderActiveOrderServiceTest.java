@@ -2121,37 +2121,49 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertFalse(config.getJSONObject("outputMaterialQuantityFactors").containsKey("22"));
     }
 
-    @Test
-    void addOrderFreezesOnlyPlannedGaugeWhileOtherProcessesKeepAllOutputs() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ANY", "REPORT_ANY"})
+    void addOrderFreezesGaugeRuleWhileOtherProcessesKeepAllOutputs(String mode) {
         stubWorkOrderExists(confirmedWorkOrder());
         var route = JSON.parseObject(activeRouteSnapshotJson(2));
         var rule = route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
         rule.put("outputMaterialIds", List.of(501L, 502L));
         rule.put("outputMaterialQuantityFactors", Map.of("501", 2, "502", 1));
-        rule.put("outputCompletionMode", "ANY");
+        rule.put("outputCompletionMode", mode);
         stubFormalRouteQaContext(1001L, 448L,
                 JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
                 publishedRegulation(9902L, 928609L, 6001L));
         stubSuccessfulActiveOrderInsert();
-        stubGaugeMaterialList();
+        if ("ANY".equals(mode)) stubGaugeMaterialList();
         service.addActiveOrder(activeOrderReq());
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
         verify(processSnapshotMapper).insertBatch(captor.capture());
         var snapshots = List.copyOf(captor.getValue());
         var config = JSON.parseObject(snapshots.get(0).getProductionConfigSnapshotJson());
-        assertEquals(List.of(501L), config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+        assertEquals("ANY".equals(mode) ? List.of(501L) : List.of(501L, 502L),
+                config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
         assertEquals(2, config.getJSONObject("outputMaterialQuantityFactors").getIntValue("501"));
-        assertEquals("ANY", config.getString("outputCompletionMode"));
+        assertEquals(mode, config.getString("outputCompletionMode"));
         assertEquals(448L, config.getLong("outputRuleSourceVersionId"));
-        assertEquals("30", config.getString("outputRuleMaterialCode"));
-        assertEquals(List.of("BOM-1"), config.getJSONArray("outputRuleMaterialBills").toJavaList(String.class));
+        if ("ANY".equals(mode)) {
+            assertEquals("30", config.getString("outputRuleMaterialCode"));
+            assertEquals(List.of("BOM-1"), config.getJSONArray("outputRuleMaterialBills").toJavaList(String.class));
+        } else {
+            assertFalse(config.containsKey("outputRuleMaterialCode"));
+            assertEquals(1, config.getJSONObject("outputMaterialQuantityFactors").getIntValue("502"));
+        }
         assertEquals(List.of(1002L), JSON.parseObject(snapshots.get(1).getProductionConfigSnapshotJson())
                 .getJSONArray("outputMaterialIds").toJavaList(Long.class));
     }
 
     private MesProcessPoolActiveOrderProcessSnapshotDO stubOutputRuleChange(MesProcessPoolActiveOrderDO order,
                                                                              int otherQuantity) {
+        return stubOutputRuleChange(order, otherQuantity, "ANY");
+    }
+
+    private MesProcessPoolActiveOrderProcessSnapshotDO stubOutputRuleChange(MesProcessPoolActiveOrderDO order,
+                                                                            int otherQuantity, String mode) {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "orderProcessCompletionService",
                 new MesTeamLeaderOrderProcessCompletionService(reportAllocationMapper, workOrderMapper,
                         orderProcessCompletionMapper, new MesTeamLeaderOrderProcessTargetService(processSnapshotMapper),
@@ -2167,13 +2179,13 @@ public class MesTeamLeaderActiveOrderServiceTest {
         oldConfig.put("routeProcessId", 1001L);
         oldConfig.put("processId", 6001L);
         String original = JSON.toJSONString(oldConfig, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue);
-        rule.put("outputCompletionMode", "ANY");
+        rule.put("outputCompletionMode", mode);
         when(routeVersionMapper.selectActiveByRouteIdForUpdate(922119L)).thenReturn(
                 activeRouteVersion(JSON.toJSONString(newRoute, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue)).setId(449L));
         var frozen = processSnapshot(8101L, 9001L, 1001L, 6001L, "200").setId(111L)
                 .setProductionConfigSnapshotJson(original).setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(original));
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(frozen));
-        stubGaugeMaterialList();
+        if ("ANY".equals(mode)) stubGaugeMaterialList();
         when(reportAllocationMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(
                 allocation(8101L, 9001L, 1001L, 6001L, "200").setId(403L).setEventId(401L).setReviewId(402L)));
         when(processPoolEventMapper.selectProductionSubmitsByIdsForUpdate(List.of(401L))).thenReturn(List.of(
@@ -2195,10 +2207,11 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(gxpAuditService, never()).append(any(GxpAuditCommand.class));
     }
 
-    @Test
-    void recalculateOutputRulesAppliesPublishedSelectionWithoutDeletingReportsOrChangingRoute() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ANY", "REPORT_ANY"})
+    void recalculateOutputRulesAppliesPublishedSelectionWithoutDeletingReportsOrChangingRoute(String mode) {
         var order = existingActiveOrder(8101L, "ACTIVE", 7);
-        var frozen = stubOutputRuleChange(order, 0);
+        var frozen = stubOutputRuleChange(order, 0, mode);
         when(submissionReviewMapper.selectListByIdsForUpdate(List.of(402L))).thenReturn(List.of(
                 MesProcessPoolSubmissionReviewDO.builder().id(402L).eventId(401L).leaderType("PRODUCTION")
                         .reviewStatus("APPROVED").reviewedAt(LocalDateTime.now()).reviewSignatureId(410L)
@@ -2211,7 +2224,9 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(activeOrderMapper.advanceOutputRuleVersion(8101L, 7)).thenReturn(1);
         assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
         var config = com.alibaba.fastjson.JSON.parseObject(frozen.getProductionConfigSnapshotJson());
-        assertEquals(List.of(501L), config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+        assertEquals(mode, config.getString("outputCompletionMode"));
+        assertEquals("ANY".equals(mode) ? List.of(501L) : List.of(501L, 502L),
+                config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
         assertEquals(449L, config.getLong("outputRuleSourceVersionId"));
         assertEquals(448L, order.getRouteVersionId());
         assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(frozen.getProductionConfigSnapshotJson()), frozen.getProductionConfigSnapshotSha256());
@@ -2231,9 +2246,10 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertEquals("mes.active-order.output-rules", audit.getValue().getOperationId());
     }
 
-    @Test
-    void recalculateOutputRulesDoesNotTurnPendingReportsIntoConfirmedProduction() {
-        stubOutputRuleChange(existingActiveOrder(8101L, "ACTIVE", 7), 0);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ANY", "REPORT_ANY"})
+    void recalculateOutputRulesDoesNotTurnPendingReportsIntoConfirmedProduction(String mode) {
+        stubOutputRuleChange(existingActiveOrder(8101L, "ACTIVE", 7), 0, mode);
         when(submissionReviewMapper.selectListByIdsForUpdate(List.of(402L))).thenReturn(List.of(
                 MesProcessPoolSubmissionReviewDO.builder().id(402L).eventId(401L).leaderType("PRODUCTION")
                         .reviewStatus("PENDING").build()));

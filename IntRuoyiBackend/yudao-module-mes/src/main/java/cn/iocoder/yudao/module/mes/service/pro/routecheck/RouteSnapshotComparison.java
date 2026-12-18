@@ -158,7 +158,7 @@ final class RouteSnapshotComparison {
             result.add("物料", step.name(), "工序配置", "冲突", step.title(), String.join("、", step.materials().keySet()), "", "未配置批记录工序");
             return;
         }
-        boolean grouped = MesRouteMaterialGroups.configured(batch) || "ANY".equals(MesOutputCompletionRule.mode(batch));
+        boolean grouped = MesRouteMaterialGroups.configured(batch) || !MesOutputCompletionRule.ALL.equals(MesOutputCompletionRule.mode(batch));
         Map<String, List<String>> uses = new LinkedHashMap<>();
         for (String key : List.of("inputMaterialIds", "outputMaterialIds")) {
             if (batch.get(key) == null) continue;

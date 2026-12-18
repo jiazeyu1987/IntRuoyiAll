@@ -88,6 +88,24 @@ test('production picker caps progress without hiding excess quantities or roundi
   assert.equal(summary(undefined).progress, '数据缺失')
 })
 
+test('production rows show the last submitted material quantity, distinguishing zero from no report', () => {
+  const file = 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
+  const panel = fs.readFileSync(path.join(root, file), 'utf8')
+  assert.match(panel, /<span title="上次报工数量（件）">上次<\/span>/)
+  assert.match(panel, /data-production-last-output-quantity>\{\{ productionLastOutputQuantity\(material\) \}\}/)
+  const process = { lastOutputQuantities: {} }
+  const { productionLastOutputQuantity } = evaluate(declarations(file),
+    ['formatProductionSubmittedQuantity', 'productionLastOutputQuantity'],
+    { deviceState: { selectedProcess: process }, isFrontlineProductionProcess: () => true })
+  const first = { materialId: 9001, quantityFactor: 2 }
+  assert.equal(productionLastOutputQuantity(first), '—')
+  process.lastOutputQuantities = { 9001: 80, 9002: 0 }
+  assert.equal(productionLastOutputQuantity(first), '80')
+  assert.equal(productionLastOutputQuantity({ materialId: '9002' }), '0')
+  delete process.lastOutputQuantities
+  assert.throws(() => productionLastOutputQuantity(first), /上次报工数据缺失/)
+})
+
 test('output rows distinguish duplicate names and show each material’s own submitted and planned quantities', () => {
   const first = { key: '9001', materialId: 9001, materialName: '螺杆', materialCode: 'A', plannedQuantity: 6000 }
   const second = { key: '9002', materialId: 9002, materialName: '按钮', plannedQuantity: 3000 }

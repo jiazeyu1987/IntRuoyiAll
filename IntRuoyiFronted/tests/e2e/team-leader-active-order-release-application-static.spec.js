@@ -87,19 +87,11 @@ for (const field of [
 }
 assert.doesNotMatch(applyResponse, /generatedDocuments/, 'V4 must not invent generatedDocuments.')
 
-assert.match(page, /data-team-leader-active-order-release-blocker/)
-assert.match(page, /data-team-leader-active-order-release-blocker-type/)
+assert.match(page, /data-team-leader-active-order-release-error/)
+assert.match(page, /:title="releaseApplicationErrorMessage"/)
 assert.match(page, /blocker\.reason/)
 assert.match(page, /blocker\.suggestion/)
-assert.doesNotMatch(
-  extractBlock(
-    page,
-    'v-if="releaseApplicationBlockers.length"',
-    'v-model="activeOrderAddDialogVisible"'
-  ),
-  /blocker\.reason\s*\|\|\s*blocker\.blockerType/,
-  'required blocker reason must not silently fall back to blockerType.'
-)
+assert.doesNotMatch(page, /v-for="blocker in releaseApplicationBlockers"|申请放行阻塞/)
 
 const releaseFlow = extractBlock(
   page,
@@ -175,7 +167,7 @@ assert.match(
 )
 assert.match(
   releaseFlow,
-  /applyActiveOrderReleaseReceiptToRow\(row, result\)[\s\S]*await loadActiveOrders\(\)[\s\S]*const refreshedReceipt = activeOrderOptions\.value\.find\([\s\S]*if \(refreshedReceipt\) \{[\s\S]*applyActiveOrderReleaseReceiptToRow\(refreshedReceipt, result\)[\s\S]*releaseApplicationLocks\.delete\(row\.id\)/,
+  /applyActiveOrderReleaseReceiptToRow\(row, result\)[\s\S]*await loadActiveOrders\(\)[\s\S]*const refreshedReceipt = activeOrderOptions\.value\.find\([\s\S]*if \(refreshedReceipt\)\s*(?:\{\s*)?applyActiveOrderReleaseReceiptToRow\(refreshedReceipt, result\)[\s\S]*releaseApplicationLocks\.delete\(row\.id\)/,
   'a successful list request must retain the formal write receipt even when list projection lags.'
 )
 assert.doesNotMatch(

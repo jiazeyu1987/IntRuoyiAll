@@ -82,7 +82,7 @@ assert.match(page, /key: 'pqcResult',\s*label: '检验结果',\s*type: 'select',
 assert.match(page, /:row-key="submissionTableRowKey"\s+:span-method="submissionCellSpan"/)
 assert.match(page, /:selectable="canBatchApproveSubmission"/)
 assert.match(page, /isSubmissionHead\(row\) && canReviewSubmission\(row\)/)
-assert.match(page, /@selection-change="selectedApprovalRows = \$event.map\(submissionEvent\)"/)
+assert.match(page, /@selection-change="selectedApprovalRows = \$event.filter\(canBatchApproveSubmission\).map\(submissionEvent\)"/)
 assert.match(page, /@click="openReview\(submissionEvent\(row\)\)"/)
 
 const detailTabMarker = 'data-pqc-leader-detail-tab'

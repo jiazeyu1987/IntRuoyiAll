@@ -127,6 +127,9 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         List<MesProcessPoolReportAllocationDO> allocations = lockedAllocations(activeOrder);
         List<MesProcessPoolOrderProcessCompletionDO> completions = completionMapper
                 .selectListByWorkOrderIdsForUpdate(List.of(activeOrder.getWorkOrderId()));
+        if (allocations.isEmpty() && completions != null && !completions.isEmpty()) {
+            throw sourceMissing(activeOrder, "REPORT_ALLOCATION");
+        }
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
         List<MesPqcProcessInspectionAggregateDetailDO> details = aggregateDetailMapper
                 .selectInitialDetails(activeOrder.getId(), true);
@@ -138,8 +141,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         }
         List<MesReleaseFlowBlocker> missingSources = new ArrayList<>();
         if (completions == null || completions.isEmpty()) {
-            snapshots.forEach(snapshot -> missingSources.add(productionSourceBlocker(activeOrder, snapshot,
-                    "PRODUCTION_COMPLETION", "缺少正式生产复核记录")));
+            addMissingReviewBlockers(activeOrder, snapshots, allocations, missingSources);
         }
         if (tasks == null || tasks.isEmpty()) {
             missingSources.add(formalSourceBlocker(activeOrder, "PQC_TASK",
@@ -434,7 +436,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
 
     private List<MesProcessPoolReportAllocationDO> lockedAllocations(MesProcessPoolActiveOrderDO order) {
         List<MesProcessPoolReportAllocationDO> result = allocationMapper.selectListByActiveOrderIdForUpdate(order.getId());
-        if (result == null || result.isEmpty()) {
+        if (result == null) {
             throw sourceMissing(order, "REPORT_ALLOCATION");
         }
         return result;
@@ -468,15 +470,19 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                                                    List<MesProcessPoolOrderProcessCompletionDO> completions, boolean confirmIncompleteProgress) {
         List<Long> ids = new ArrayList<>();
         List<MesReleaseFlowBlocker> blockers = new ArrayList<>();
+        List<MesProcessPoolActiveOrderProcessSnapshotDO> missingReviews = new ArrayList<>();
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : snapshots) {
             List<MesProcessPoolOrderProcessCompletionDO> completionMatches = completions.stream()
                     .filter(item -> item != null && Objects.equals(snapshot.getRouteProcessId(), item.getRouteProcessId())
                             && Objects.equals(snapshot.getProcessId(), item.getProcessId())
                             && Objects.equals(order.getWorkOrderId(), item.getWorkOrderId()))
                     .toList();
-            if (completionMatches.size() != 1) {
-                blockers.add(productionSourceBlocker(order, snapshot, "PRODUCTION_COMPLETION",
-                        completionMatches.isEmpty() ? "缺少正式生产复核记录" : "存在重复的正式生产复核记录"));
+            if (completionMatches.isEmpty()) {
+                missingReviews.add(snapshot);
+                continue;
+            }
+            if (completionMatches.size() > 1) {
+                blockers.add(productionSourceBlocker(order, snapshot, "PRODUCTION_COMPLETION", "存在重复的正式生产复核记录"));
                 continue;
             }
             MesProcessPoolOrderProcessCompletionDO completion = completionMatches.get(0);
@@ -501,7 +507,14 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             if (StrUtil.isBlank(completion.getSourceAllocationIdsJson())) reasons.add("缺少报工数量分配明细");
             if (StrUtil.isBlank(completion.getAggregateHash())) reasons.add("缺少生产复核汇总校验信息");
             if (!reasons.isEmpty()) {
-                blockers.add(productionSourceBlocker(order, snapshot, "PRODUCTION_COMPLETION", String.join("；", reasons)));
+                // 保留完整诊断，操作提示只给出当前要处理的一件事。
+                var blocker = productionSourceBlocker(order, snapshot, "PRODUCTION_COMPLETION", reasons.get(0));
+                blocker.setReason(processDescription(snapshot) + "：" + String.join("；", reasons));
+                if (completion.getConfirmedQuantity() != null && completion.getConfirmedQuantity().signum() == 0
+                        && completion.getLastReviewId() != null && completion.getLastEventId() != null) {
+                    blocker.setSuggestion(processLabel(snapshot) + "的完成数量为 0，请在“报工管理”中核对各物料的产出数量。");
+                }
+                blockers.add(blocker);
                 continue;
             }
             List<Long> declaredAllocationIds;
@@ -529,6 +542,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             }
             ids.add(completion.getId());
         }
+        addMissingReviewBlockers(order, missingReviews, allocations, blockers);
         if (!blockers.isEmpty()) {
             logCompletionBlockers(order, blockers);
             throw new MesReleaseFlowBlockerException(blockers.get(0).getReason(), new MesReleaseFlowFailureRespVO()
@@ -563,13 +577,41 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 snapshot.getProcessNameSnapshot(), declaredAllocationIds, expectedAllocationIds, missing, obsolete);
     }
 
+    // 缺少复核不代表没有报工。仅在分配和原始提交都不存在时，才提示填写，避免重复报工。
+    private void addMissingReviewBlockers(MesProcessPoolActiveOrderDO order,
+            List<MesProcessPoolActiveOrderProcessSnapshotDO> missingReviews,
+            List<MesProcessPoolReportAllocationDO> allocations, List<MesReleaseFlowBlocker> blockers) {
+        if (missingReviews.isEmpty()) return;
+        var submissions = eventMapper.selectProductionSubmitsByWorkOrderAndRoute(order.getWorkOrderId(), order.getRouteId());
+        for (var snapshot : missingReviews) {
+            boolean reported = allocations.stream().anyMatch(a -> a != null
+                    && Objects.equals(order.getWorkOrderId(), a.getWorkOrderId())
+                    && Objects.equals(snapshot.getRouteProcessId(), a.getRouteProcessId())
+                    && Objects.equals(snapshot.getProcessId(), a.getProcessId()))
+                    || submissions.stream().anyMatch(e -> Objects.equals(snapshot.getRouteProcessId(), e.getRouteProcessId())
+                            && Objects.equals(snapshot.getProcessId(), e.getProcessId()));
+            blockers.add(productionSourceBlocker(order, snapshot,
+                    reported ? "PRODUCTION_COMPLETION" : "PRODUCTION_REPORT_REQUIRED", "缺少正式生产复核记录")
+                    .setSuggestion(reported
+                            ? "请在“报工管理”中核对" + processLabel(snapshot) + "的组长复核记录。"
+                            : "请先填写" + processLabel(snapshot) + "的报工记录。"));
+        }
+    }
+
+    private static String processLabel(MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
+        return StrUtil.isBlank(snapshot.getProcessNameSnapshot())
+                ? "名称缺失的工序" : "“" + snapshot.getProcessNameSnapshot() + "”";
+    }
+
+    private static String processDescription(MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
+        return StrUtil.isBlank(snapshot.getProcessNameSnapshot()) ? "名称缺失的工序" : "工序" + processLabel(snapshot);
+    }
+
     private MesReleaseFlowBlocker productionSourceBlocker(MesProcessPoolActiveOrderDO order,
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot, String fieldCode, String reason) {
-        String process = StrUtil.isBlank(snapshot.getProcessNameSnapshot())
-                ? "名称缺失的工序" : "工序“" + snapshot.getProcessNameSnapshot() + "”";
+        String message = processDescription(snapshot) + "：" + reason;
         return formalSourceBlocker(order, fieldCode, MesReleaseFlowBlockerType.PRODUCTION_PROGRESS_NOT_COMPLETED,
-                process + "：" + reason,
-                "请在报工管理中核对该工序的报工和组长复核；若已复核，请联系管理员检查正式记录")
+                message, message + "。请在“报工管理”中核对报工和组长复核记录。")
                 .setRouteProcessId(snapshot.getRouteProcessId()).setProcessId(snapshot.getProcessId());
     }
 

@@ -29,7 +29,7 @@ assert(
     pageSource.includes('data-team-leader-active-order-release-apply') &&
     pageSource.includes('申请放行') &&
     pageSource.includes('提交生产放行申请') &&
-    pageSource.includes('不会创建批次、报告上传任务或最终放行事务') &&
+    pageSource.includes('系统会先检查报工和复核记录，通过后提交生产放行审核') &&
     pageSource.includes('applyTeamLeaderActiveOrderRelease'),
   'Team leader workbench must render a release-application button, confirmation copy, and API call.'
 )
@@ -39,7 +39,8 @@ assert(
     pageSource.includes('productionProgressPercent') &&
     pageSource.includes('inspectionProgressPercent') &&
     pageSource.includes('releaseApplicationSubmittingId') &&
-    pageSource.includes('releaseApplicationBlockers'),
+    pageSource.includes('releaseApplicationErrorMessage') &&
+    pageSource.includes('PRODUCTION_REPORT_REQUIRED'),
   'Release-application UI must gate by progress, show row loading, and surface backend blockers.'
 )
 

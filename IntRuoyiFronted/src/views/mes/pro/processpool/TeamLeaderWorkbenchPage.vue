@@ -604,6 +604,11 @@
         <span v-if="showPqcItemRows" class="text-12px text-secondary whitespace-nowrap">
           本页 {{ pqcPageItemCount }} 项检验，按提交筛选、分页和复核
         </span>
+        <el-select v-if="showBatchApproval && pqcApprovalRanges.length" v-model="pqcApprovalRange"
+          aria-label="本页检验范围" placeholder="选择订单和检验范围" style="width: 260px" filterable
+          :disabled="loading || batchApprovalVisible" @change="clearApprovalSelection">
+          <el-option v-for="option in pqcApprovalRanges" :key="option.key" :label="option.label" :value="option.key" />
+        </el-select>
         <el-button
           v-if="showBatchApproval"
           v-hasPermi="['mes:pro-process-pool-team-leader:review']"
@@ -633,6 +638,7 @@
         <el-table
           v-loading="loading"
           data-user-table-column-explicit
+          ref="approvalTable"
           data-user-table-key="mes.processPool.teamLeader.submissions"
           class="team-leader-workbench__submission-table"
           :class="{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' }"
@@ -643,7 +649,7 @@
           stripe
           :show-overflow-tooltip="true"
           @header-dragend="handleSubmissionHeaderDragend"
-          @selection-change="selectedApprovalRows = $event.map(submissionEvent)"
+          @selection-change="selectedApprovalRows = $event.filter(canBatchApproveSubmission).map(submissionEvent)"
         >
           <el-table-column
             v-if="showBatchApproval"
@@ -1568,6 +1574,18 @@
       :title="activeOrderTestDataReceipt.message"
       data-team-leader-test-data-result
     />
+    <el-alert
+      v-if="releaseApplicationErrorMessage"
+      class="mb-12px"
+      :title="releaseApplicationErrorMessage"
+      type="warning"
+      :closable="true"
+      show-icon
+      data-team-leader-active-order-release-error
+      @close="releaseApplicationErrorMessage = ''"
+    >
+      <span v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</span>
+    </el-alert>
     <UnifiedListTemplate
       table-key="mes.processPool.teamLeader.activeOrders"
       :query-model="activeOrderQuery"
@@ -1766,6 +1784,17 @@
                 更新
               </el-button>
               <el-button
+                v-if="canDisposeAbnormal(row)"
+                link
+                type="warning"
+                data-team-leader-close-active-order-abnormal
+                :disabled="abnormalSubmitting || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined"
+                @click="openAbnormalDisposition(row)"
+              >
+                处置异常
+              </el-button>
+              <el-button
+                v-else-if="!handoffReadOnly"
                 link
                 type="warning"
                 :disabled="isActiveOrderNcrClosed(row) || row.abnormal || row.readBlocked || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined"
@@ -1773,7 +1802,6 @@
                 :title="
                   isActiveOrderNcrClosed(row) ? '该生产周期已由QA处置结束，仅可查看' : row.abnormal ? row.abnormalReason || '该订单已报异常' : '针对该活跃订单报异常'
                 "
-                v-if="!handoffReadOnly"
                 data-team-leader-report-active-order-abnormal
                 @click="openAbnormalDialog(row)"
               >
@@ -1939,44 +1967,6 @@
         </el-table>
       </template>
     </UnifiedListTemplate>
-    <el-alert
-      v-if="releaseApplicationErrorMessage"
-      class="mt-12px"
-      title="完工及生产放行申请未完成"
-      type="error"
-      :closable="true"
-      show-icon
-      data-team-leader-active-order-release-error
-      @close="releaseApplicationErrorMessage = ''"
-    >
-      <p v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</p>
-      <p>{{ releaseApplicationErrorMessage }}</p>
-    </el-alert>
-    <el-alert
-      v-if="releaseApplicationBlockers.length"
-      class="mt-12px"
-      title="申请放行阻塞"
-      type="warning"
-      :closable="true"
-      show-icon
-      @close="releaseApplicationBlockers = []"
-    >
-      <div
-        v-for="blocker in releaseApplicationBlockers"
-        :key="`${blocker.blockerType}-${blocker.objectType}-${blocker.objectId}`"
-        data-team-leader-active-order-release-blocker
-      >
-        <el-tag
-          size="small"
-          type="warning"
-          effect="plain"
-          data-team-leader-active-order-release-blocker-type
-        >
-          待处理
-        </el-tag>
-        <span> {{ blocker.reason }}；{{ blocker.suggestion }}</span>
-      </div>
-    </el-alert>
     <el-alert
       v-if="releaseApplicationUncertainMessage"
       class="mt-12px"
@@ -2145,6 +2135,42 @@
           @click="submitAddActiveOrder"
         >
           {{ activeOrderSubmitLabel }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      :model-value="!!disposition"
+      title="处置工单异常"
+      width="540px"
+      destroy-on-close
+      :close-on-click-modal="false"
+      :close-on-press-escape="!abnormalSubmitting"
+      :show-close="!abnormalSubmitting"
+      @close="resetDisposition"
+    >
+      <template v-if="disposition">
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="生产订单">{{ disposition.workOrderCode }}</el-descriptions-item>
+          <el-descriptions-item label="批次号">{{ disposition.batchCode }}</el-descriptions-item>
+          <el-descriptions-item label="异常编号">{{ disposition.abnormalId }}</el-descriptions-item>
+          <el-descriptions-item label="上报时间">{{ formatDateTime(disposition.reportedAt) }}</el-descriptions-item>
+          <el-descriptions-item label="异常原因">{{ disposition.abnormalDescription }}</el-descriptions-item>
+        </el-descriptions>
+        <el-alert type="warning" :closable="false" title="签名后仅解除本条工单异常。检验、复核及放行条件仍须满足。" />
+        <el-form label-position="top">
+          <el-form-item label="处置结论" required>
+            <el-input v-model="closeRemark" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="abnormalSubmitting" />
+          </el-form-item>
+          <el-form-item label="电子签名" required>
+            <SignatureCredentialInput v-model="closeCredential" :disabled="abnormalSubmitting" />
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button :disabled="abnormalSubmitting" @click="resetDisposition">取消</el-button>
+        <el-button type="warning" :disabled="!closeRemark.trim() || !closeCredential.trim()" :loading="abnormalSubmitting" @click="submitDisposition">
+          签名并解除异常
         </el-button>
       </template>
     </el-dialog>
@@ -4035,6 +4061,9 @@ import {
   linkPqcFormalEmployee,
   linkFormalTeamEmployee,
   markAndReportWorkOrderAbnormal,
+  getWorkOrderAbnormalDisposition,
+  closeWorkOrderAbnormal,
+  type WorkOrderAbnormalDisposition,
   previewTeamLeaderActiveOrderRebuild,
   rebuildTeamLeaderActiveOrder,
   submitTeamLeaderActiveOrderVersionUpgrade,
@@ -4072,7 +4101,6 @@ import {
   type TeamLeaderActiveOrderCommitAction,
   type TeamLeaderActiveOrderReleaseApplyRespVO,
   type TeamLeaderActiveOrderReleaseApplicationStatus,
-  type TeamLeaderActiveOrderReleaseBlockerRespVO,
   type TeamLeaderActiveOrderReleaseFailureRespVO,
   type TeamLeaderActiveOrderRespVO,
   type TeamLeaderActiveOrderSimulationCopyRespVO,
@@ -4463,7 +4491,6 @@ const activeOrderErpSyncing = ref(false)
 const activeOrderSyncedCandidates = ref<TeamLeaderActiveOrderCandidateRespVO[]>([])
 let activeOrderCandidateRequest = 0
 const releaseApplicationSubmittingId = ref<number | string>()
-const releaseApplicationBlockers = ref<TeamLeaderActiveOrderReleaseBlockerRespVO[]>([])
 const releaseApplicationErrorMessage = ref('')
 const releaseApplicationErrorOrder = ref<TeamLeaderActiveOrderRespVO>()
 const releaseApplicationIdempotencyKeys = new Map<number | string, string>()
@@ -4926,6 +4953,10 @@ const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
 const batchApprovalVisible = ref(false)
 const batchReviewStatus = ref<SubmissionReviewStatus>('APPROVED')
 const openBatchReview = (status: SubmissionReviewStatus) => {
+  if (!selectedApprovalRows.value.length || !selectedApprovalRows.value.every(inApprovalRange)) {
+    ElMessage.warning('请重新勾选当前检验范围内的提交')
+    return
+  }
   batchReviewStatus.value = status
   batchApprovalVisible.value = true
 }
@@ -4933,10 +4964,27 @@ const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
 const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
   (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
+const approvalTable = ref<{ clearSelection: () => void }>()
+const pqcApprovalRange = ref<string>()
+const approvalRangeKey = (row: ProcessPoolTimelineEventVO) => JSON.stringify([row.activeOrderId, row.batchRangeName])
+const pqcApprovalRanges = computed(() => {
+  if (activeLeaderTab.value !== 'PQC' || !submissionList.value.some(row => row.batchRangeName)) return []
+  const options = new Map<string, string>()
+  for (const row of submissionList.value) {
+    options.set(approvalRangeKey(row), `${row.workOrderCode} · ${row.batchRangeName || '不分段'}（订单 ${row.activeOrderId}）`)
+  }
+  return Array.from(options, ([key, label]) => ({ key, label }))
+})
+const inApprovalRange = (row: ProcessPoolTimelineEventVO) =>
+  !pqcApprovalRanges.value.length || approvalRangeKey(row) === pqcApprovalRange.value
+const clearApprovalSelection = () => {
+  selectedApprovalRows.value = []
+  approvalTable.value?.clearSelection()
+}
 const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
   isProductionLeader.value
     ? canApproveProductionSubmission(row)
-    : isSubmissionHead(row) && canReviewSubmission(row)
+    : inApprovalRange(row) && isSubmissionHead(row) && canReviewSubmission(row)
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
@@ -8504,7 +8552,8 @@ const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
 
 let submissionReadGeneration = 0
 async function getSubmissionList() {
-  selectedApprovalRows.value = []
+  pqcApprovalRange.value = undefined
+  clearApprovalSelection()
   const generation = ++submissionReadGeneration
   const diagnosticId = `pqc-submission-${Date.now()}-${generation}`
   const startedAt = Date.now()
@@ -9308,6 +9357,75 @@ const submitCorrection = async () => {
   }
 }
 
+const disposition = ref<WorkOrderAbnormalDisposition>()
+const closeRemark = ref('')
+const closeCredential = ref('')
+let dispositionScope = ''
+
+const resetDisposition = () => {
+  disposition.value = undefined
+  closeRemark.value = ''
+  closeCredential.value = ''
+  dispositionScope = ''
+}
+
+const canDisposeAbnormal = (row: TeamLeaderActiveOrderRespVO) =>
+  isProductionLeader.value && !handoffReadOnly.value && row.abnormal && !row.readBlocked &&
+  isOwnedActiveOrder(row) && !isActiveOrderFrozen(row) && !isActiveOrderNcrClosed(row) &&
+  row.activeStatus === 'ACTIVE' && row.businessStatus === 'ACTIVE' && !row.releaseApplicationStatus &&
+  checkPermi(['mes:pro-process-pool-team-leader:abnormal']) &&
+  checkPermi(['mes:pro-process-pool-team-leader:review'])
+
+const openAbnormalDisposition = async (row: TeamLeaderActiveOrderRespVO) => {
+  if (abnormalSubmitting.value || !canDisposeAbnormal(row)) return
+  const scope = activeOrderReadScope()
+  abnormalSubmitting.value = true
+  try {
+    // 旧汇总没有异常编号。仅使用当前所属订单现场读取的处置版本。
+    const detail = await getWorkOrderAbnormalDisposition(String(row.id))
+    if (scope !== activeOrderReadScope() || !canDisposeAbnormal(row)) return
+    if (detail.activeOrderId !== String(row.id) || detail.workOrderCode !== row.workOrderCode ||
+        detail.batchCode !== row.batchCode || !detail.abnormalId || !detail.expectedVersion) {
+      throw new Error('订单或异常信息已变更，请刷新列表')
+    }
+    dispositionScope = scope
+    disposition.value = detail
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, '读取工单异常失败'))
+  } finally {
+    abnormalSubmitting.value = false
+  }
+}
+
+const submitDisposition = async () => {
+  const detail = disposition.value
+  if (abnormalSubmitting.value || !detail || !closeRemark.value.trim() || !closeCredential.value.trim()) return
+  if (dispositionScope !== activeOrderReadScope() || !requireWritableHandoff()) {
+    resetDisposition()
+    return
+  }
+  abnormalSubmitting.value = true
+  try {
+    const closed = await closeWorkOrderAbnormal({
+      activeOrderId: detail.activeOrderId,
+      abnormalId: detail.abnormalId,
+      expectedVersion: detail.expectedVersion,
+      closeRemark: closeRemark.value.trim(),
+      signaturePassword: closeCredential.value
+    })
+    if (closed !== true) throw new Error('未收到异常解除回执，请刷新核对')
+    if (dispositionScope !== activeOrderReadScope()) return
+    resetDisposition()
+    ElMessage.success('本条工单异常已解除')
+    await handleRefreshActiveOrders()
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, '解除工单异常失败，请刷新核对'))
+  } finally {
+    closeCredential.value = ''
+    abnormalSubmitting.value = false
+  }
+}
+
 const resetAbnormalForm = () => {
   abnormalForm.activeOrderId = 0
   abnormalForm.abnormalDescription = ''
@@ -9814,7 +9932,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
           h('span', { class: 'active-order-completion__warning-icon', 'aria-hidden': 'true' }, '!'),
           h('div', [
             h('strong', '当前尚未达到双 100%'),
-            h('div', '允许按当前实际完成数量（包括零产出）确认完工。提交后进入生产放行审核，确认完工不等于批准放行。确认继续吗？')
+            h('div', '确认按实际完成数量申请完工吗？系统会先检查报工和复核记录，通过后提交生产放行审核。')
           ])
         ])] : []),
       ]),
@@ -9830,7 +9948,6 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   if (!isCurrent() || activeOrderTestResetSubmitting.value) return
   releaseApplicationSubmittingId.value = row.id
   releaseApplicationLocks.set(request.rowId, 'UNCERTAIN')
-  releaseApplicationBlockers.value = []
   releaseApplicationErrorMessage.value = ''
   releaseApplicationErrorOrder.value = undefined
   releaseApplicationUncertainMessage.value = ''
@@ -9865,11 +9982,22 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       if (!isCurrent()) return
       const failure = resolveActiveOrderReleaseFailure(writeError)
       releaseApplicationErrorOrder.value = { ...row }
-      releaseApplicationBlockers.value = failure?.blockers ?? []
-      releaseApplicationErrorMessage.value = failure?.blockers[0].reason ?? resolveErrorMessage(writeError, '生产完工或放行申请失败')
+      if (failure) {
+        // 先补报工，再处理复核和数量问题。同类问题按工序顺序只显示一项。
+        const blocker = failure.blockers.find(item => item.fieldCode === 'PRODUCTION_REPORT_REQUIRED')
+          ?? failure.blockers[0]
+        const isReportIssue = blocker.fieldCode === 'PRODUCTION_REPORT_REQUIRED' ||
+          blocker.fieldCode === 'PRODUCTION_COMPLETION' ||
+          blocker.fieldCode === 'PRODUCTION_COMPLETION_SOURCE_ALLOCATIONS'
+        releaseApplicationErrorMessage.value = isReportIssue
+          ? blocker.suggestion
+          : `${blocker.reason}；${blocker.suggestion}`
+      } else {
+        releaseApplicationErrorMessage.value = resolveErrorMessage(writeError, '生产完工或放行申请失败')
+        ElMessage.error(releaseApplicationErrorMessage.value)
+      }
       releaseApplicationLocks.delete(request.rowId)
       releaseApplicationUncertainMessage.value = ''
-      ElMessage.error(releaseApplicationErrorMessage.value)
       releaseApplicationSubmittingId.value = undefined
       return
     }
@@ -10173,7 +10301,7 @@ const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) =>
     const version = row.version
     if (version == null) throw new Error('未取得订单版本，请刷新列表')
     await ElMessageBox.confirm(
-      `将按生产用料清单，为订单 ${row.workOrderCode} 中新设为“任一完成”的工序重算进度。原报工、审批记录和其他工序配置不变。`,
+      `将按已发布的“报工任选一种”或“按用料清单选一种”规则重算订单 ${row.workOrderCode} 的产出进度。原报工、审批记录和其他工序配置不变。`,
       '重算产出进度',
       { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
     )
@@ -10548,6 +10676,7 @@ watch(() => route.fullPath, () => {
   updateTarget.value = undefined
   activeOrderAddDialogVisible.value = false
   abnormalDialogVisible.value = false
+  resetDisposition()
   activeOrderVersionUpgradeDialogVisible.value = false
   activeOrderDeviationTarget.value = undefined
   reviewVisible.value = false

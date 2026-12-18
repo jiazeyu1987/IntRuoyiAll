@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -44,7 +45,7 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
 
     @Override
     public void precheck(BusinessApprovalContext context) {
-        service.verify(requireContext(context, "DRAFT"), List.of(context.getApplicantUserId()));
+        service.verifyAll(service.members(requireContext(context, "DRAFT")), List.of(context.getApplicantUserId()));
     }
 
     @Override
@@ -56,12 +57,15 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
     public BusinessApprovalEffectResult markPending(BusinessApprovalContext context, BusinessApprovalRequest request) {
         var draft = requireContext(context, "DRAFT");
         requireBpm(request);
-        service.requireDraftProjects(draft, context.getApplicantUserId());
-        draft.setApplicantId(context.getApplicantUserId());
-        draft.setApprovalRequestId(request.getRequestId());
-        draft.setProcessInstanceId(request.getProcessInstanceId());
-        draft.setSubmittedTime(LocalDateTime.now());
-        service.save(draft, "PENDING");
+        var submitted = LocalDateTime.now();
+        for (var row : service.members(draft)) {
+            service.requireDraftProjects(row, context.getApplicantUserId());
+            row.setApplicantId(context.getApplicantUserId());
+            if (row == draft) row.setApprovalRequestId(request.getRequestId());
+            row.setProcessInstanceId(request.getProcessInstanceId());
+            row.setSubmittedTime(submitted);
+            service.save(row, "PENDING");
+        }
         return BusinessApprovalEffectResult.pending("PENDING");
     }
 
@@ -76,19 +80,26 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
                 "mes:pro-route:version-create", "mes:pro-route:version-submit").contains(draft.getApplicantId())) {
             throw invalidParamException("提交人已没有产品迁移权限");
         }
-        var plan = service.verify(draft, List.of(draft.getApplicantId(), actor));
-        // 两个候选只在此事务内存在。按来源、目标顺序投影，任何一步失败都回滚两边及审批状态。
-        Long source = prepare(plan.source(), draft, actor);
-        Long target = prepare(plan.target(), draft, actor);
-        publish(source, actor);
-        publish(target, actor);
-        var owners = products.selectListByItemId(draft.getItemId());
-        if (owners.size() != 1 || !draft.getTargetRouteId().equals(owners.get(0).getRouteId())) {
-            throw invalidParamException("迁移后正式归属核对失败");
+        var rows = service.members(draft);
+        var plans = service.verifyAll(rows, List.of(draft.getApplicantId(), actor));
+        // 先准备全部版本，再按来源、各目标顺序发布，失败回滚整个审批事务。
+        Long source = prepare(plans.get(0).source(), draft, actor);
+        var targets = new LinkedHashMap<Long, Long>();
+        for (var plan : plans) {
+            targets.computeIfAbsent(plan.target().active().getRouteId(), id -> prepare(plan.target(), draft, actor));
         }
-        draft.setPublishedSourceVersionId(source);
-        draft.setPublishedTargetVersionId(target);
-        service.save(draft, "APPLIED");
+        publish(source, actor);
+        targets.values().forEach(id -> publish(id, actor));
+        for (var row : rows) {
+            var owners = products.selectListByItemId(row.getItemId());
+            if (owners.size() != 1 || !row.getTargetRouteId().equals(owners.get(0).getRouteId())) {
+                throw invalidParamException(row.getItemCode() + " 迁移后正式归属核对失败");
+            }
+            row.setDecisionBy(actor);
+            row.setPublishedSourceVersionId(source);
+            row.setPublishedTargetVersionId(targets.get(row.getTargetRouteId()));
+            service.save(row, "APPLIED");
+        }
         return BusinessApprovalEffectResult.completed("APPLIED");
     }
 
@@ -127,24 +138,30 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
     private void publish(Long id, Long actor) {
         var result = lifecycle.getObject().publishCandidate(id, actor);
         if (result == null || !id.equals(result.getId()) || !Boolean.TRUE.equals(result.getActive())
-                || !"ACTIVE".equals(result.getLifecycleStatus())) throw invalidParamException("迁移未能同时发布两条路线");
+                || !"ACTIVE".equals(result.getLifecycleStatus())) throw invalidParamException("迁移未能发布所有路线");
     }
 
     @Override
     public BusinessApprovalEffectResult reject(BusinessApprovalContext context, BusinessApprovalRequest request, Long actor, String reason) {
         var draft = pending(context, request, actor);
-        service.requireDraftProjects(draft, actor);
-        draft.setDecisionReason(reason);
-        service.save(draft, "REJECTED");
+        for (var row : service.members(draft)) {
+            service.requireDraftProjects(row, actor);
+            row.setDecisionBy(actor);
+            row.setDecisionReason(reason);
+            service.save(row, "REJECTED");
+        }
         return BusinessApprovalEffectResult.rejected("REJECTED");
     }
 
     @Override
     public BusinessApprovalEffectResult cancel(BusinessApprovalContext context, BusinessApprovalRequest request, Long actor, String reason) {
         var draft = pending(context, request, actor);
-        service.requireDraftProjects(draft, actor);
-        draft.setDecisionReason(reason);
-        service.save(draft, "CANCELLED");
+        for (var row : service.members(draft)) {
+            service.requireDraftProjects(row, actor);
+            row.setDecisionBy(actor);
+            row.setDecisionReason(reason);
+            service.save(row, "CANCELLED");
+        }
         return BusinessApprovalEffectResult.cancelled("CANCELLED");
     }
 

@@ -744,8 +744,7 @@ class MesFrontlinePqcContextServiceTest {
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
         when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
-        when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
-                .thenReturn(lockedQaAggregate("PUBLISHED",
+        var product = lockedQaAggregate("PUBLISHED",
                         qaPublishedProcess(9001L, "PRODUCT-QA-001", "清洗", 1,
                                 qaPublishedItem("PRODUCT-001", List.of("FIRST"))),
                         qaPublishedProcess(9002L, "PRODUCT-QA-002", "清洁", 2,
@@ -757,7 +756,16 @@ class MesFrontlinePqcContextServiceTest {
                         qaPublishedProcess(9005L, "PRODUCT-QA-005", "装配", 5,
                                 qaPublishedItem("PRODUCT-005", List.of("FIRST"))),
                         qaPublishedProcess(9006L, "PRODUCT-QA-006", "整体粘结", 6,
-                                qaPublishedItem("PRODUCT-006", List.of("FIRST")))));
+                                qaPublishedItem("PRODUCT-006", List.of("FIRST"))));
+        product.setBatchRanges(java.util.stream.Stream.of("BEFORE", "ONLY", "AFTER").map(mode -> {
+            var rule = new cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationSaveReqVO.BatchRange();
+            rule.setStartKey("C:8002:COMMON-PACK-001");
+            rule.setName(mode);
+            rule.setMode(mode);
+            return rule;
+        }).toList());
+        when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
+                .thenReturn(product);
         when(versionMapper.selectById(commonVersionId)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
                 .id(commonVersionId).regulationId(commonRegulationId).lifecycleStatus("PUBLISHED").build());
         when(regulationMapper.selectById(commonRegulationId)).thenReturn(MesQaInspectionRegulationDO.builder()
@@ -803,6 +811,8 @@ class MesFrontlinePqcContextServiceTest {
         List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(ACTIVE_ORDER_ID);
 
         assertEquals(8, result.size());
+        assertEquals(List.of("BEFORE", "BEFORE", "BEFORE", "BEFORE", "BEFORE", "BEFORE", "ONLY", "AFTER"),
+                result.stream().map(MesFrontlinePqcProcessRespVO::getBatchRangeName).toList());
         assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8), result.stream()
                 .map(MesFrontlinePqcProcessRespVO::getQaProcessSort).toList());
         assertEquals(List.of("PRODUCT_QA", "PRODUCT_QA", "PRODUCT_QA", "PRODUCT_QA", "PRODUCT_QA",

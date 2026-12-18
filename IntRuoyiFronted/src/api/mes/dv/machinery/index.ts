@@ -37,6 +37,13 @@ export const DvMachineryApi = {
     return await request.put({ url: `/mes/dv/machinery/update`, data })
   },
 
+  linkExecutionDevice: async ({ id, code, name }: Pick<DvMachineryVO, 'id' | 'code' | 'name'>) => {
+    return await request.post<{ deviceId: number | string; created: boolean }>({
+      url: '/mes/dv/machinery/link-execution-device',
+      data: { id, code, name }
+    })
+  },
+
   deleteMachinery: async (id: number) => {
     return await request.delete({ url: `/mes/dv/machinery/delete?id=` + id })
   },

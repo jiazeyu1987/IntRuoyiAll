@@ -1538,13 +1538,18 @@
                             @change="handleOutputCompletionModeChange"
                           >
                             <el-radio value="ALL">全部完成</el-radio>
-                            <el-radio value="ANY">任一完成</el-radio>
+                            <el-radio value="REPORT_ANY">报工任选一种</el-radio>
+                            <el-radio value="ANY">按用料清单选一种</el-radio>
                           </el-radio-group>
                         </div>
                         <span v-if="!selectedProcessAttributes.outputMaterialGroups" class="route-flow-graph-designer__selected-detail-note">
-                          {{ selectedProcessAttributes.outputCompletionMode === 'ANY'
-                            ? '按订单生产用料清单选一种规格。只有一种候选物料的应发数量大于零时，才能加入活跃订单。'
-                            : '所有输出物料都要完成，按完成比例最低的一项计算进度。' }}
+                          <template v-if="selectedProcessAttributes.outputCompletionMode === 'REPORT_ANY'">
+                            每次只报一种物料。任一种累计达到目标，工序即完成。不同物料的数量不相加。
+                          </template>
+                          <template v-else-if="selectedProcessAttributes.outputCompletionMode === 'ANY'">
+                            按订单生产用料清单选一种规格。只有一种候选物料的应发数量大于零时，才能加入活跃订单。
+                          </template>
+                          <template v-else>所有输出物料都要完成，按完成比例最低的一项计算进度。</template>
                         </span>
                         <div
                           v-if="getSelectedRouteProcessMaterialOptions('output').length"
@@ -1596,6 +1601,7 @@
                           当前工序完成后产生的批记录物料；一线提交时填写完成数量、损耗数量和批号。
                         </span>
                         <RouteMaterialGroupEditor
+                          v-if="selectedProcessAttributes.outputCompletionMode !== 'REPORT_ANY'"
                           label="输出物料"
                           :groups="selectedProcessAttributes.outputMaterialGroups"
                           :options="materialGroupOptions('output')"
@@ -2583,7 +2589,7 @@ type SelectedProcessAttributes = {
   outputMaterialIds?: Array<number | string>
   inputMaterialGroups?: RouteMaterialGroup[]
   outputMaterialGroups?: RouteMaterialGroup[]
-  outputCompletionMode?: 'ALL' | 'ANY'
+  outputCompletionMode?: 'ALL' | 'ANY' | 'REPORT_ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   hourlyCapacity?: number
   shiftHours?: number
@@ -4402,7 +4408,7 @@ const handleRouteProcessMaterialIdsChange = (
 
 const handleOutputCompletionModeChange = (value: string | number | boolean) => {
   if (recordBindingEditorDisabled.value) return
-  if (value !== 'ALL' && value !== 'ANY') throw new Error('未知的产出完成判定方式')
+  if (value !== 'ALL' && value !== 'ANY' && value !== 'REPORT_ANY') throw new Error('未知的产出完成判定方式')
   const { draft } = ensureSelectedProcessAttributeDraft()
   draft.outputCompletionMode = value
   selectedProcessAttributes.outputCompletionMode = value
@@ -6791,10 +6797,10 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
     validateMaterialGroups('输入物料', normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputMaterialGroups)
   }
   if (draft.outputMaterialGroups) {
-    if (draft.outputCompletionMode === 'ANY') throw new Error('分组输出不能同时使用旧版任一完成规则')
+    if (draft.outputCompletionMode && draft.outputCompletionMode !== 'ALL') throw new Error('分组输出不能同时使用任一完成规则')
     validateMaterialGroups('输出物料', outputMaterialIds, draft.outputMaterialGroups)
   }
-  if (draft.outputCompletionMode === 'ANY' && outputMaterialIds.length < 2) {
+  if (draft.outputCompletionMode && draft.outputCompletionMode !== 'ALL' && outputMaterialIds.length < 2) {
     throw new Error('任一完成至少需要配置两种候选输出物料。')
   }
   return {

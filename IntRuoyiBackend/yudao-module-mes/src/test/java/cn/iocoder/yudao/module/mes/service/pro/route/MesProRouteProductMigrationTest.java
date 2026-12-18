@@ -370,4 +370,138 @@ class MesProRouteProductMigrationTest {
         verify(manager, never()).commit(any());
         assertEquals("PENDING", draft.getStatus());
     }
+
+    private final List<MesProRouteProductMigrationDO> batchRows = new java.util.ArrayList<>();
+    private final List<MesProRouteProductDO> bound = new java.util.ArrayList<>();
+
+    private List<MesProRouteProductMigrationService.CorrectionLine> correction() {
+        route(3L, 99L);
+        for (long id : List.of(2L, 3L)) {
+            when(routes.selectByCode("R" + id)).thenReturn(MesProRouteDO.builder().id(id).code("R" + id).build());
+        }
+        var lines = new java.util.ArrayList<MesProRouteProductMigrationService.CorrectionLine>();
+        for (long id = 30; id <= 32; id++) {
+            var material = MesMdItemDO.builder().id(id).code("P" + id).specification("M-1").status(0).build();
+            var row = MesProRouteProductDO.builder().id(1000 + id).routeId(1L).itemId(id).quantity(2).build();
+            when(items.selectByCode(material.getCode())).thenReturn(material);
+            when(items.selectByIdForUpdate(id)).thenReturn(material);
+            when(products.selectListByItemId(id)).thenReturn(List.of(row));
+            when(migrations.lockAnyMasterBom(id)).thenReturn(null);
+            when(migrations.lockAnyProcessBom(id)).thenReturn(null);
+            when(migrations.lockStartedWorkOrder(id)).thenReturn(null);
+            when(migrations.lockActiveOrder(id)).thenReturn(null);
+            when(migrations.lockSchedule(id)).thenReturn(null);
+            when(migrations.lockBatch(id)).thenReturn(null);
+            bound.add(row);
+            lines.add(new MesProRouteProductMigrationService.CorrectionLine(material.getCode(), "R1", id == 32 ? "R3" : "R2"));
+        }
+        when(migrations.lockEnabledBom(30L)).thenReturn(List.of());
+        when(products.selectListByRouteId(1L)).thenReturn(bound);
+        when(boms.selectList(1L, null, null)).thenReturn(List.of());
+        var root = JSON.parseObject(source.getRouteSnapshotJson());
+        root.getJSONObject("configSnapshots").put("products", bound);
+        root.getJSONObject("configSnapshots").put("productBoms", List.of());
+        MesProRouteVersionSnapshotIdentityWriter.apply(source, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(root));
+        when(migrations.insert(any(MesProRouteProductMigrationDO.class))).thenAnswer(call -> {
+            MesProRouteProductMigrationDO row = call.getArgument(0);
+            row.setId(91L + batchRows.size());
+            batchRows.add(row);
+            return 1;
+        });
+        when(migrations.lockCorrection(91L)).thenReturn(batchRows);
+        when(migrations.lock(91L)).thenAnswer(call -> batchRows.get(0));
+        when(migrations.lock(92L)).thenAnswer(call -> batchRows.get(1));
+        return lines;
+    }
+
+    private void saveBatch() {
+        var lines = correction();
+        var preview = service.previewCorrection(1L, lines);
+        assertNotNull(preview.fingerprint(), preview.checks().toString());
+        assertEquals(91L, service.createCorrection(1L, lines, preview.fingerprint(), "核对归属"));
+        assertEquals(3, batchRows.size());
+        when(migrations.lockConflicts(anyLong(), eq(1L), anyLong())).thenReturn(List.of(91L,92L,93L));
+    }
+
+    @Test
+    void correctionPublishesSharedSourceAndEachTargetOnceAfterOneApproval() {
+        saveBatch();
+        assertThrows(ServiceException.class, () -> service.submit(92L));
+        service.submit(91L);
+        verify(bpm).submit(any());
+        assertTrue(batchRows.stream().allMatch(row -> "PENDING".equals(row.getStatus())));
+        assertNull(batchRows.get(1).getApprovalRequestId());
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 5L));
+        stubPublication();
+        doAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            if (id == 102L) bound.subList(0,2).forEach(row -> row.setRouteId(2L));
+            if (id == 103L) bound.get(2).setRouteId(3L);
+            return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
+        }).when(lifecycle).publishCandidate(anyLong(), eq(6L));
+        executor.executeApproved(request.getContext(), request, 6L);
+        verify(workflow, times(3)).createCandidate(any());
+        var ordered = inOrder(lifecycle);
+        for (long id : List.of(101L,102L,103L)) ordered.verify(lifecycle).publishCandidate(id, 6L);
+        assertTrue(batchRows.stream().allMatch(row -> "APPLIED".equals(row.getStatus()) && row.getPublishedSourceVersionId() == 101L));
+        assertEquals(List.of(102L,102L,103L), batchRows.stream().map(MesProRouteProductMigrationDO::getPublishedTargetVersionId).toList());
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+    }
+
+    @Test
+    void correctionDoesNotRelaxOrdinaryMigrationAndCannotIgnoreBomOrInFlightBusiness() {
+        var lines = correction();
+        assertThrows(ServiceException.class, this::preview);
+        String hash = service.previewCorrection(1L, lines).fingerprint();
+        when(migrations.lockAnyMasterBom(30L)).thenReturn(77L);
+        when(migrations.lockAnyProcessBom(31L)).thenReturn(78L);
+        when(migrations.lockStartedWorkOrder(32L)).thenReturn(79L);
+        var preview = service.previewCorrection(1L, lines);
+        assertNull(preview.fingerprint());
+        assertTrue(preview.checks().stream().allMatch(row -> row.problem() != null));
+        assertThrows(ServiceException.class, () -> service.createCorrection(1L, lines, hash, "不可部分保存"));
+        assertTrue(batchRows.isEmpty());
+    }
+
+    @Test
+    void correctionChecksAllTargetsAndOriginalSource() {
+        var lines = correction();
+        assertThrows(ServiceException.class, () -> service.previewCorrection(1L, List.of(lines.get(0), lines.get(0))));
+        assertThrows(ServiceException.class, () -> service.previewCorrection(1L, List.of(
+                new MesProRouteProductMigrationService.CorrectionLine("P30", "X", "R2"))));
+        assertThrows(ServiceException.class, () -> service.previewCorrection(1L, List.of(
+                new MesProRouteProductMigrationService.CorrectionLine("P30", "R1", "missing"))));
+        when(migrations.lockOpenVersion(3L)).thenReturn(123L);
+        assertThrows(ServiceException.class, () -> service.previewCorrection(1L, lines));
+        when(migrations.lockOpenVersion(3L)).thenReturn(null);
+        doThrow(new IllegalStateException("无项目权限")).when(projects).assertProjectEditorOrOwner(5L,203L);
+        assertThrows(IllegalStateException.class, () -> service.previewCorrection(1L, lines));
+    }
+
+    @Test
+    void correctionRejectsDriftAndRejectsAllRowsTogether() {
+        saveBatch();
+        service.submit(91L);
+        when(migrations.lockActiveOrder(32L)).thenReturn(21L);
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+        when(migrations.lockActiveOrder(32L)).thenReturn(null);
+        target.setId(88L);
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+        executor.reject(request.getContext(), request, 6L, "重新核对");
+        assertTrue(batchRows.stream().allMatch(row -> "REJECTED".equals(row.getStatus())));
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void correctionCannotBePartiallyReadOrCancelled() {
+        saveBatch();
+        when(migrations.history(2L)).thenReturn(List.of(batchRows.get(1)));
+        when(migrations.correction(91L)).thenReturn(batchRows);
+        when(projects.listReadableProjectIds(5L)).thenReturn(List.of(201L,202L), List.of(201L,202L,203L));
+        assertTrue(service.history(2L).isEmpty());
+        assertEquals(batchRows, service.history(2L));
+        assertThrows(ServiceException.class, () -> service.cancel(92L));
+        service.cancel(91L);
+        assertTrue(batchRows.stream().allMatch(row -> "CANCELLED".equals(row.getStatus())));
+    }
 }

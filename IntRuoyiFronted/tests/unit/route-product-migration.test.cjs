@@ -28,6 +28,11 @@ function setup() {
     async post(options) {
       state.posts.push(options)
       switch (options.url) {
+        case `${base}/correction/preview`:
+          return { fingerprint: state.blocked ? null : 'hash', checks: options.data.lines }
+        case `${base}/correction/create`:
+          state.entries = [{ ...draft, correctionId: 91 }, { ...draft, id: 92, correctionId: 91 }]
+          return 91
         case `${base}/preview`: return { fingerprint: 'verified', bomCount: 1, specification: 'M1' }
         case `${base}/create`:
           if (state.expired) throw Error('预览已过期')
@@ -51,7 +56,7 @@ function setup() {
   const out = {}
   const source = descriptor.scriptSetup.content + `
     Object.assign(exports, { open, closed, inspect, create, decide, targets, target, preview, resetPreview,
-      entries, reason, error, visible, loading })`
+      entries, reason, error, visible, loading, beginCorrection, manifest, correction, checkCorrection, saveCorrection })`
   const { outputText } = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
   } })
@@ -158,5 +163,44 @@ test('read-only, publishing and destroyed panels cannot start a migration', asyn
   h.dispose()
   await h.open(product)
   assert.equal(h.visible.value, false)
+  assert.equal(h.state.posts.length, 0)
+})
+
+test('correction checks every source/target and only saves a verified batch', async () => {
+  const h = setup()
+  await h.open()
+  h.beginCorrection()
+  h.manifest.value = 'P30,R1,R2\nP31\tR1\tR3'
+  h.reason.value = '核对'
+  h.state.blocked = true
+  await h.checkCorrection()
+  await h.saveCorrection()
+  assert.equal(h.state.posts.length, 1)
+  h.state.blocked = false
+  await h.checkCorrection()
+  await h.saveCorrection()
+  const data = h.state.posts[2].data
+  assert.equal(data.selection.sourceRouteId, 1)
+  assert.equal(data.selection.lines.length, 2)
+  assert.equal(data.selection.lines[1].targetCode, 'R3')
+  assert.equal(data.fingerprint, 'hash')
+  await h.decide(h.entries.value[1], 'submit')
+  assert.equal(h.state.posts.length, 3)
+  await h.decide(h.entries.value[0], 'submit')
+  assert.equal(h.state.posts[3].params.id, 91)
+})
+
+test('duplicate, incomplete or unauthorized correction lists cannot be posted', async () => {
+  const h = setup()
+  await h.open()
+  h.beginCorrection()
+  for (const list of ['P30,R1,R2\nP30,R1,R3', 'P30,R2', 'P30,,R3']) {
+    h.manifest.value = list
+    await h.checkCorrection()
+    assert.ok(h.error.value)
+  }
+  h.props.canEdit = false
+  h.manifest.value = 'P30,R1,R3'
+  await h.checkCorrection()
   assert.equal(h.state.posts.length, 0)
 })

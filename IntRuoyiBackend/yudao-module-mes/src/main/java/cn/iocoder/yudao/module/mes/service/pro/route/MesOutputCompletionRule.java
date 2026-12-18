@@ -17,6 +17,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public final class MesOutputCompletionRule {
     public static final String ALL = "ALL";
     public static final String ANY = "ANY";
+    /** 不预选规格，由一线报工时任选一种；每种规格单独累计。 */
+    public static final String REPORT_ANY = "REPORT_ANY";
     public static final String MODE = "outputCompletionMode";
 
     private MesOutputCompletionRule() {}
@@ -24,14 +26,20 @@ public final class MesOutputCompletionRule {
     public static String mode(String value, int count) {
         // 未设置判定方式的原有工序，业务定义为全部完成。
         if (value == null || ALL.equals(value)) return ALL;
-        if (!ANY.equals(value)) throw invalidParamException("未知的产出完成判定方式：{}", value);
+        if (!ANY.equals(value) && !REPORT_ANY.equals(value)) throw invalidParamException("未知的产出完成判定方式：{}", value);
         if (count < 2) throw invalidParamException("任一完成至少需要配置两种候选输出物料");
-        return ANY;
+        return value;
     }
 
     public static String mode(JSONObject config) {
         JSONArray ids = config.getJSONArray("outputMaterialIds");
         return mode(config.getString(MODE), ids == null ? 0 : ids.size());
+    }
+
+    public static void validateReport(JSONObject config, long positiveOutputs) {
+        if (REPORT_ANY.equals(config.getString(MODE)) && positiveOutputs != 1) {
+            throw invalidParamException("本工序每次只填一种产出物料，其他物料数量请留空或填 0");
+        }
     }
 
     public static void freezeSelection(JSONObject snapshot, Long versionId, Long orderId, String processName,
@@ -101,10 +109,12 @@ public final class MesOutputCompletionRule {
             }
         }
         JSONArray source = snapshot.getJSONArray("outputCandidateMaterialIds");
-        if (ALL.equals(mode(snapshot.getString(MODE), source == null ? 0 : source.size()))) {
-            if (source != null) throw invalidParamException("全部完成工序不能含有选用物料快照");
+        String rule = mode(snapshot.getString(MODE), source == null ? effective.size() : source.size());
+        if (!ANY.equals(rule)) {
+            if (source != null) throw invalidParamException("未预选规格的工序不能含有选用物料快照");
             return Set.copyOf(effective);
         }
+        if (source == null) throw invalidParamException("按清单选用的订单工序缺少候选物料");
         Set<Long> ids = new LinkedHashSet<>(source.toJavaList(Long.class));
         if (ids.size() != source.size() || effective.size() != 1 || !ids.contains(effective.get(0))) {
             throw invalidParamException("任一完成的订单工序未冻结唯一适用物料");

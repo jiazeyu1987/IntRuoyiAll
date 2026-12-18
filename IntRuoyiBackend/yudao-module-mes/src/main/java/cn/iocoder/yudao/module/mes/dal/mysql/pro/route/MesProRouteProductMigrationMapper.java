@@ -35,6 +35,27 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
             """)
     Long lockOpenByItem(Long itemId);
 
+    @Select("SELECT * FROM mes_pro_route_product_migration WHERE deleted=0 AND correction_id=#{id} ORDER BY id FOR UPDATE")
+    List<MesProRouteProductMigrationDO> lockCorrection(Long id);
+
+    @Select("SELECT * FROM mes_pro_route_product_migration WHERE deleted=0 AND correction_id=#{id} ORDER BY id")
+    List<MesProRouteProductMigrationDO> correction(Long id);
+
+    @Select("SELECT id FROM mes_md_product_bom WHERE deleted=0 AND item_id=#{itemId} LIMIT 1 FOR UPDATE")
+    Long lockAnyMasterBom(Long itemId);
+
+    @Select("SELECT id FROM mes_pro_route_product_bom WHERE deleted=0 AND product_id=#{itemId} LIMIT 1 FOR UPDATE")
+    Long lockAnyProcessBom(Long itemId);
+
+    // 未完工的工单只能是未投产的草稿/已确认单；还要另查活跃订单、排产、执行批次。
+    @Select("""
+            SELECT id FROM mes_pro_work_order WHERE deleted=0 AND product_id=#{itemId}
+              AND (status IS NULL OR status NOT IN (0,1,2,3) OR (status IN (0,1) AND
+                (quantity_produced <> 0 OR quantity_scheduled <> 0 OR released_at IS NOT NULL
+                 OR release_decision_id IS NOT NULL))) LIMIT 1 FOR UPDATE
+            """)
+    Long lockStartedWorkOrder(Long itemId);
+
     // 正式解绑不等于允许改线。只认最后一次正式归属；原流程可恢复，已删除流程不占用。
     @Select("""
             SELECT p.item_id FROM mes_pro_route_product p

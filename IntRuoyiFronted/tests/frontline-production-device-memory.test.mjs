@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { compile } from 'vue'
+import { compile, computed } from 'vue'
 
 const panel = readFileSync(new URL('../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', import.meta.url), 'utf8')
 const source = panel.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
@@ -16,7 +16,8 @@ const names = new Set([
   'saveProductionMaterialDeviceMemory', 'createProductionMaterialDraftState',
   'persistActiveProductionMaterialDraft', 'restoreProductionMaterialDraft',
   'clearProductionMaterialDrafts', 'syncProductionMaterialDrafts', 'resetProductionMaterialDrafts',
-  'formatProductionMaterialName', 'formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity',
+  'formatProductionMaterialName', 'formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity', 'productionLastOutputQuantity',
+  'reportAnyOutput', 'isOtherOutputSelected',
   'productionMaterialOutputQuantity', 'updateProductionOutputQuantity', 'adjustProductionOutputQuantity', 'assertProductionWholeQuantity',
   'resolveProductionProgressQuantity', 'tryResolveProductionProgressQuantity',
   'buildProductionMaterialDetailsPayload', 'buildProductionLossDetailsFromDraft',
@@ -37,11 +38,11 @@ const plain = value => JSON.parse(JSON.stringify(value))
 
 function harness(storage = new Map(), materials = [{ key: '101' }, { key: '102' }]) {
   const r = {
-    productionMaterialDrafts: {}, productionMaterialLastDeviceDrafts: {},
+    computed, productionMaterialDrafts: {}, productionMaterialLastDeviceDrafts: {},
     PRODUCTION_MATERIAL_DEVICE_MEMORY_STORAGE_PREFIX: 'mes.frontline.production-device-memory.v1',
     userStore: { getUser: { id: 7 } },
-    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    deviceState: { selectedActiveOrder: { routeVersionId: 10, productId: 50 }, selectedProcess: { routeProcessId: 20, processId: 30 }, runtimeConfig: {} },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    deviceState: { selectedActiveOrder: { routeId: 9, routeVersionId: 10, productId: 50 }, selectedProcess: { routeProcessId: 20, processId: 30 }, runtimeConfig: {} },
     isPqcMode: ref(false),
     isFrontlineProductionProcess: process => Boolean(process?.routeProcessId),
     configuredProductionMaterials: ref(materials),
@@ -101,7 +102,7 @@ test('reopening uses the last submitted values and unsaved edits do not replace 
   assert.equal(reopened.productionMaterialDrafts[101].outputQuantity, undefined)
 })
 
-test('products and process versions keep separate memories and blank rows do not overwrite a submitted product', () => {
+test('material rows keep separate memories and versions share only submitted selections', () => {
   const storage = new Map(), r = harness(storage)
   enter(r, 60)
   r.switchProductionMaterial('102')
@@ -117,7 +118,99 @@ test('products and process versions keep separate memories and blank rows do not
   r.deviceState.selectedActiveOrder.routeVersionId = 11
   r.resetProductionMaterialDrafts()
   assert.equal(r.deviceParameterDraft.second.temperature, 25)
-  assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), ['first'])
+  assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), ['second'])
+  r.switchProductionMaterial('102')
+  assert.equal(r.selectedProductionDeviceKey.value, 'second')
+  assert.equal(r.deviceParameterDraft.second.temperature, 25)
+})
+
+for (const materials of [[{ key: '101' }, { key: '102' }], []]) {
+  test(`new version restores devices with fresh parameters and metering status (${materials.length} outputs)`, () => {
+    const storage = new Map(), old = harness(storage, materials)
+    enter(old, 180)
+    old.deviceMeteringValidityDraft.second = false
+    old.rememberProductionMaterialDeviceDrafts(materials.length ? [{ materialId: 101 }] : [])
+    const selection = [...storage].find(([key]) => key.includes(':selection:'))
+    assert.deepEqual(JSON.parse(selection[1]), { selectedDeviceKey: 'second', selectedDeviceKeys: ['second'] })
+    const r = harness(storage, materials)
+    r.deviceState.selectedActiveOrder.routeVersionId = 11
+    // 发布新版会重新生成路线工序关联 ID，工序位置也可能变化（V55 第 6 道 → V56 第 5 道）。
+    Object.assign(r.deviceState.selectedProcess, { routeProcessId: 21, sort: 5 })
+    r.visibleDeviceCards.value[1].parameters[0].defaultValue = 200
+    r.visibleDeviceCards.value.unshift({ key: 'added', parameters: [] })
+    r.resetProductionSubmissionDraft()
+    assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), ['second'])
+    assert.equal(r.selectedProductionDeviceKey.value, 'second')
+    assert.deepEqual(plain(r.deviceParameterDraft.second), { temperature: 200 })
+    assert.equal(r.deviceMeteringValidityDraft.second, true)
+    assert.equal(r.productionDefectDraft.loss, 0)
+    if (materials.length) {
+      r.switchProductionMaterial('102')
+      assert.equal(r.selectedProductionDeviceKey.value, 'added')
+      r.switchProductionMaterial('101')
+    }
+    r.selectedProductionDeviceKeys.value = ['added']
+    r.selectedProductionDeviceKey.value = 'added'
+    r.rememberProductionMaterialDeviceDrafts(materials.length ? [{ materialId: 101 }] : [])
+    r.deviceState.selectedActiveOrder.routeVersionId = 12
+    r.deviceState.selectedProcess.routeProcessId = 22
+    r.resetProductionMaterialDrafts()
+    assert.equal(r.selectedProductionDeviceKey.value, 'added')
+    r.deviceState.selectedActiveOrder.routeVersionId = 10
+    r.deviceState.selectedProcess.routeProcessId = 20
+    r.resetProductionMaterialDrafts()
+    assert.equal(r.selectedProductionDeviceKey.value, 'second')
+    assert.equal(r.deviceParameterDraft.second.temperature, 180)
+  })
+}
+
+test('different route, process, account or product never shares selection', () => {
+  const r = harness(new Map(), [])
+  enter(r, 180)
+  r.rememberProductionMaterialDeviceDrafts([])
+  const { selectedActiveOrder: order, selectedProcess: process } = r.deviceState
+  order.routeVersionId = 11
+  for (const [obj, key] of [[order, 'routeId'], [process, 'processId'],
+    [order, 'productId'], [r.userStore.getUser, 'id']]) {
+    const original = obj[key]
+    obj[key] = 999
+    r.resetProductionMaterialDrafts()
+    assert.equal(r.selectedProductionDeviceKey.value, 'first', key)
+    obj[key] = original
+  }
+  order.routeVersionId = 10
+  r.userStore.getUser.id = 999
+  r.resetProductionMaterialDrafts()
+  assert.equal(r.selectedProductionDeviceKey.value, 'first')
+  assert.equal(r.deviceParameterDraft.second.temperature, 25)
+})
+
+test('new version drops removed devices and respects newly single-select groups', () => {
+  const r = harness()
+  enter(r, 180)
+  r.selectedProductionDeviceKeys.value = ['first', 'second', 'third']
+  r.rememberProductionMaterialDeviceDrafts([{ materialId: 101 }])
+  r.deviceState.selectedActiveOrder.routeVersionId = 11
+  r.resetProductionMaterialDrafts()
+  assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), ['first', 'second'])
+  for (const device of r.visibleDeviceCards.value) Object.assign(device, { selectionMode: 'SINGLE', deviceGroupKey: 'A' })
+  r.resetProductionMaterialDrafts()
+  assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), ['second'])
+  r.visibleDeviceCards.value = [{ key: 'new', parameters: [] }]
+  r.resetProductionMaterialDrafts()
+  assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), ['new'])
+  r.visibleDeviceCards.value = []
+  r.resetProductionMaterialDrafts()
+  assert.deepEqual(plain(r.selectedProductionDeviceKeys.value), [])
+})
+
+test('invalid selection memory is reported rather than choosing another device silently', () => {
+  const storage = new Map(), r = harness(storage)
+  enter(r, 180)
+  r.rememberProductionMaterialDeviceDrafts([{ materialId: 101 }])
+  storage.set([...storage.keys()].find(key => key.includes(':selection:')), '{}')
+  r.deviceState.selectedActiveOrder.routeVersionId = 11
+  assert.throws(() => r.resetProductionMaterialDrafts(), /设备选择记忆格式无效/)
 })
 
 test('processes without output material rows remember the product device and parameters after reset and reopening', () => {
@@ -184,17 +277,19 @@ test('six output rows accept independent quantities, including zero, and keep lo
   r.visibleDeviceCards.value = []
   r.resetProductionMaterialDrafts()
   r.deviceState.selectedProcess.outputSubmittedQuantities = Object.fromEntries(materials.map(m => [m.key, 0]))
+  r.deviceState.selectedProcess.reportAnyOutput = false
+  r.deviceState.selectedProcess.lastOutputQuantities = { 1: 12 }
   const start = panel.indexOf('<div v-else class="frontline-production-material-list"')
   const end = panel.indexOf('</section>', start)
   assert.ok(start >= 0 && end > start)
   assert.doesNotMatch(panel.slice(start, end), /frontline-production-material-rules|折算规则|当前物料/)
   const render = compile(panel.slice(start, end).replace('<div v-else', '<div'))
-  const list = () => render({ ...r, configuredProductionMaterials: materials, payloadLoading: false,
+  const list = () => render({ ...r, reportAnyOutput: r.reportAnyOutput.value, configuredProductionMaterials: materials, payloadLoading: false,
     selectedProductionMaterialKey: r.selectedProductionMaterialKey.value }, [])
-  const [heading, body] = list().children
-  assert.deepEqual(heading.children.map(cell => cell.children), ['物料名称', '累计 / 目标', '系数', '本次报工（件）'])
-  assert.deepEqual(body.children[0].children[0].children.map(cell => cell.children), ['物料1', '0 / 100', '2'])
-  const rows = () => list().children[1].children
+  const [heading, body] = list().children.slice(-2)
+  assert.deepEqual(heading.children.map(cell => cell.children), ['物料名称', '累计 / 目标', '上次', '本次报工（件）'])
+  assert.deepEqual(body.children[0].children[0].children.map(cell => cell.children), ['物料1', '0 / 100', '12'])
+  const rows = () => list().children.at(-1).children
   const controls = row => row.children[1].children
   const initial = rows()
   assert.equal(initial.length, 6)

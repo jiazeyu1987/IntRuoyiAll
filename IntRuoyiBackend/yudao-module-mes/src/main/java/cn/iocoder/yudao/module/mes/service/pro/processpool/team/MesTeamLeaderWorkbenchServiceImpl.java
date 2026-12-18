@@ -51,6 +51,9 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
     @Resource
     private MesActiveOrderHandoffService handoffService;
 
+    @Resource
+    private MesPqcReviewBatchRanges reviewBatchRanges;
+
     public MesTeamLeaderWorkbenchServiceImpl(MesTeamLeaderScopeService scopeService,
                                              MesRouteStartProductionLeaderAuthorizationService routeStartAuthorizationService,
                                              ProcessPoolTimelineService timelineService) {
@@ -98,7 +101,12 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
             reqVO.setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT);
             reqVO.setRequirePositiveOutputQuantity(Boolean.TRUE);
         }
-        return timelineService.getTimelinePage(reqVO);
+        var page = timelineService.getTimelinePage(reqVO);
+        if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC.equals(leaderType)
+                && "CURRENT".equals(reqVO.getPqcFormView()) && !page.getList().isEmpty()) {
+            reviewBatchRanges.annotate(page.getList());
+        }
+        return page;
     }
 
     private Set<Long> listAuthorizedProcessIds(Long leaderUserId) {

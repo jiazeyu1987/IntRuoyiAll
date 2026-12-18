@@ -30,4 +30,8 @@ public class MesFrontlineActiveOrderProcessRespVO {
     private BigDecimal totalLossQuantity;
     @Schema(description = "按冻结输出零件统计的累计提交量（含待复核），键为物料ID")
     private Map<Long, BigDecimal> outputSubmittedQuantities;
+    @Schema(description = "当前工序最近一次有效报工的各物料原始产出数量，键为物料ID，无报工时为空映射")
+    private Map<Long, BigDecimal> lastOutputQuantities;
+    @Schema(description = "报工任选一种输出物料，任一种累计达标即完成")
+    private boolean reportAnyOutput;
 }

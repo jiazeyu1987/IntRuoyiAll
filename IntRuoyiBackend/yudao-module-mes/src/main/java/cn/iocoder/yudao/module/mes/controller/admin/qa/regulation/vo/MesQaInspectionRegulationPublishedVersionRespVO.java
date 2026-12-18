@@ -38,6 +38,7 @@ public class MesQaInspectionRegulationPublishedVersionRespVO implements MesQaIns
     private String finalInspectionNotApplicableReason;
     private List<InspectionTypeRule> inspectionTypeRules;
     private List<InspectionProcess> processes;
+    private List<MesQaInspectionRegulationSaveReqVO.BatchRange> batchRanges;
     @Schema(description = "该版本发布时的关联快照；null 表示旧版本未记录，空列表表示无关联")
     private List<MesQaCommonRegulationVersionOptionRespVO> commonRegulationVersions;
 

@@ -56,6 +56,8 @@ import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureEvidenceDTO;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
@@ -83,6 +85,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SO
 @Service
 @Validated
 public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderActiveOrderDetailService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(MesTeamLeaderActiveOrderDetailServiceImpl.class);
+
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissionApi;
     @jakarta.annotation.Resource private MesPackagingLeaderAccess packagingAccess;
     @jakarta.annotation.Resource private MesTeamLeaderActiveOrderReleaseLossSourceReader formalLossSourceReader;
@@ -178,13 +182,39 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     @Override
     public MesTeamLeaderActiveOrderDetail getDetail(Long leaderUserId, Long activeOrderId) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectById(activeOrderId);
-        if (activeOrder == null
-                || !(Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder)
-                    || cn.iocoder.yudao.module.mes.service.pro.inprocess.MesInProcessOrderReadScope.canRead(permissionApi, leaderUserId, activeOrder))
-                || !MesTeamLeaderActiveOrderServiceImpl.STATUS_ACTIVE.equals(activeOrder.getActiveStatus())) {
+        boolean readable = activeOrder != null
+                && (Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder)
+                    || cn.iocoder.yudao.module.mes.service.pro.inprocess.MesInProcessOrderReadScope.canRead(permissionApi, leaderUserId, activeOrder));
+        boolean active = activeOrder != null
+                && MesTeamLeaderActiveOrderServiceImpl.STATUS_ACTIVE.equals(activeOrder.getActiveStatus());
+        LOGGER.info("Active order detail read requested: activeOrderId={}, leaderUserId={}, tenantId={}, "
+                        + "orderExists={}, readable={}, activeStatus={}",
+                activeOrderId, leaderUserId, activeOrder == null ? null : activeOrder.getTenantId(),
+                activeOrder != null, readable, activeOrder == null ? null : activeOrder.getActiveStatus());
+        if (!readable || !active) {
+            LOGGER.warn("Active order detail read rejected: activeOrderId={}, leaderUserId={}, tenantId={}, "
+                            + "orderExists={}, readable={}, activeStatus={}",
+                    activeOrderId, leaderUserId, activeOrder == null ? null : activeOrder.getTenantId(),
+                    activeOrder != null, readable, activeOrder == null ? null : activeOrder.getActiveStatus());
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, activeOrderId);
         }
-        return buildDetail(activeOrder, activeOrderId, false, PqcSignaturePurpose.READ_PROJECTION);
+        try {
+            MesTeamLeaderActiveOrderDetail detail = buildDetail(activeOrder, activeOrderId, false,
+                    PqcSignaturePurpose.READ_PROJECTION);
+            LOGGER.info("Active order detail read succeeded: activeOrderId={}, tenantId={}, processCount={}, "
+                            + "pqcSubmissionCount={}, operationFactCount={}",
+                    activeOrderId, activeOrder.getTenantId(), detail.getProcesses().size(),
+                    detail.getPqcSubmissions().size(), detail.getOperationFacts().size());
+            return detail;
+        } catch (RuntimeException ex) {
+            LOGGER.error("Active order detail read failed: activeOrderId={}, tenantId={}, workOrderId={}, "
+                            + "routeId={}, routeVersionId={}, activeStatus={}, businessStatus={}, "
+                            + "exceptionType={}, exceptionMessage={}",
+                    activeOrderId, activeOrder.getTenantId(), activeOrder.getWorkOrderId(), activeOrder.getRouteId(),
+                    activeOrder.getRouteVersionId(), activeOrder.getActiveStatus(), activeOrder.getBusinessStatus(),
+                    ex.getClass().getName(), ex.getMessage(), ex);
+            throw ex;
+        }
     }
 
     @Override
@@ -229,6 +259,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         List<MesTeamLeaderActiveOrderDetailReadDO> rows = archivedFormalSource && "REWORKED".equals(activeOrder.getBusinessStatus())
                 ? detailReadMapper.selectArchivedReworkByActiveOrderId(activeOrderId, activeOrder.getTenantId())
                 : detailReadMapper.selectByActiveOrderId(activeOrderId);
+        LOGGER.info("Active order detail projection rows loaded: activeOrderId={}, tenantId={}, "
+                        + "archivedFormalSource={}, rowCount={}",
+                activeOrderId, activeOrder.getTenantId(), archivedFormalSource, rows == null ? null : rows.size());
         if (rows == null || rows.isEmpty()) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
         }
