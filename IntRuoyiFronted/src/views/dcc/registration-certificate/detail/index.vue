@@ -121,7 +121,7 @@
                     displayText(detail.projectCode)
                   }}</el-descriptions-item>
                 </el-descriptions>
-                <el-form label-width="140px"
+                <el-form label-width="140px" class="detail-facts-form"
                   ><FactsFields
                     :model-value="parseFacts(detail.factsJson)"
                     :visual-state="detail.visualState"
@@ -358,8 +358,7 @@
                 <template #title
                   ><div class="renewal-history__heading">
                     <div class="renewal-history__version">
-                      <strong v-if="item.versionNo">第 {{ item.versionNo }} 版</strong>
-                      <strong v-else class="renewal-history__missing">版本信息缺失</strong>
+                      <strong>延续已建档</strong>
                       <span
                         >记录时间 {{ formatRegistrationCertificateDateTime(item.occurredAt) }}</span
                       >
@@ -779,7 +778,7 @@ const otherAttachments = computed(() => {
       materialLabel:
         item.fileKind === 'CHANGE_APPROVAL'
           ? '变更批件'
-          : `延续注册证文件${item.versionNo ? '（第 ' + item.versionNo + ' 版）' : ''}`
+          : '延续注册证文件'
     })
   })
   const seen = new Set<string>(
@@ -815,7 +814,9 @@ const canDirectDownload = (businessFileId: number | string) =>
   canDownloadRegistrationFiles.value && downloadAuthorizedFileIds.value.has(String(businessFileId))
 const attachmentActionError = ref('')
 const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWidth)
-const detailDescriptionColumns = computed(() => viewportWidth.value <= 720 ? 1 : 2)
+const detailDescriptionColumns = computed(() =>
+  viewportWidth.value <= 720 ? 1 : viewportWidth.value >= 1440 ? 3 : 2
+)
 const isHistoryItemForCurrentDetailVersion = (item: DccRegistrationCertificateHistoryItemVO) =>
   !isOldRegistrationCertificateDetail.value
   || !detail.value?.versionId
@@ -1016,7 +1017,7 @@ const downloadableFiles = computed<DownloadableFileOption[]>(() => {
       files.push({
         businessFileId: item.businessFileId,
         fileKind: item.fileKind,
-        label: item.versionNo ? `延续注册证文件（第 ${item.versionNo} 版）` : '延续注册证文件'
+        label: '延续注册证文件'
       })
     }
   })
@@ -1235,6 +1236,23 @@ onBeforeUnmount(() => {
 
 .registration-certificate-detail :deep(.el-descriptions__label) {
   width: 112px;
+}
+
+.registration-certificate-detail :deep(.el-descriptions) {
+  --el-descriptions-table-border: var(--el-border-color-lighter);
+}
+
+.detail-facts-form :deep(.el-col-12) {
+  width: 33.3333%;
+}
+
+.basic-detail-tabs :deep(.el-tabs__content),
+.detail-tabs :deep(.el-tabs__content) {
+  min-width: 0;
+}
+
+.basic-detail-tabs :deep(.el-tab-pane) {
+  min-width: 0;
 }
 
 .detail-card :deep(.el-table) {
@@ -1552,6 +1570,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 720px) {
+  .detail-facts-form :deep(.el-col-12) {
+    width: 100%;
+  }
+
   .renewal-history__heading,
   .renewal-history__version,
   .renewal-history__file {

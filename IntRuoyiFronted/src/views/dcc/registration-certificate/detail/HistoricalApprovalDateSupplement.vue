@@ -2,7 +2,7 @@
   <div v-if="eligible">
     <el-button v-hasPermi="['dcc:registration-certificate:change:submit']" @click="open">补录旧版批准日期</el-button>
     <el-dialog v-model="visible" title="补录旧版批准日期" width="540px" :close-on-click-modal="false">
-      <p>{{ detail.certificateNo }} · 第 {{ detail.versionNo }} 版（旧版）</p>
+      <p>{{ detail.certificateNo }} · 旧版记录</p>
       <el-form label-width="100px">
         <el-form-item label="批准日期" required><el-date-picker v-model="date" value-format="YYYY-MM-DD" /></el-form-item>
         <el-form-item label="补录原因" required><el-input v-model="reason" type="textarea" maxlength="1000" show-word-limit /></el-form-item>
