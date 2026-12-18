@@ -118,6 +118,7 @@ class DccRegistrationCertificateUploadServiceTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(TENANT_ID);
+        lenient().when(businessClock.businessDate()).thenReturn(LocalDate.of(2026, 8, 29));
         uploadService = new DccRegistrationCertificateUploadService(
                 commandMutex, commandService, requestMapper, requestFileMapper, fileMapper, snapshotMapper, versionMapper,
                 projectCodeFileAssociationService, fileService, projectCodeService, enterpriseApi, businessClock,
@@ -178,8 +179,8 @@ class DccRegistrationCertificateUploadServiceTest {
         assertThrows(ServiceException.class,()->uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L)));
     }
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"MDM,,DOMESTIC", "CATALOG,,DOMESTIC", "MDM,701,DOMESTIC", "MDM,,CE", "MULTI,,DOMESTIC", "MULTI,,CE", "STATED,,DOMESTIC"})
-    void submitUploadBindsProjectsWithoutResolvingProducts(String productSource, Long handlingTaskId, String certificateType) {
+    @org.junit.jupiter.params.provider.CsvSource({"MDM,,DOMESTIC,false", "CATALOG,,DOMESTIC,false", "MDM,701,DOMESTIC,false", "MDM,,CE,false", "MULTI,,DOMESTIC,false", "MULTI,,CE,false", "STATED,,DOMESTIC,false", "MDM,,DOMESTIC,true", "MDM,,CE,true"})
+    void submitUploadBindsProjectsWithoutResolvingProducts(String productSource, Long handlingTaskId, String certificateType, boolean selfProduction) {
         mockOwnedCompany();
         if ("MDM".equals(productSource)) mockProjectCode();
         else mockProjectCodeWithoutProductBinding();
@@ -211,7 +212,7 @@ class DccRegistrationCertificateUploadServiceTest {
         when(businessClock.now()).thenReturn(LocalDateTime.of(2026, 8, 29, 10, 0));
         when(registrationHandlingTasks.resolveUploadTaskId(null, handlingTaskId)).thenReturn(handlingTaskId);
 
-        var command = uploadCommand(1001L, 501L, "一次性使用无菌导管", true, false, List.of(301L, 302L), handlingTaskId);
+        var command = uploadCommand(1001L, 501L, "一次性使用无菌导管", true, selfProduction, List.of(301L, 302L), handlingTaskId);
         if ("MULTI".equals(productSource)) {
             var secondary=DccProjectCodeDO.builder().id(1002L).status(DccProjectCodeStatusConstants.ENABLE).build();secondary.setTenantId(TENANT_ID);
             when(projectCodeService.getProjectCode(ACTOR_ID,1002L)).thenReturn(secondary);
@@ -264,7 +265,7 @@ class DccRegistrationCertificateUploadServiceTest {
         assertEquals("MULTI".equals(productSource)?2:1,cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.getValue().factsJson()).getProjectCodeIds().size());
         assertEquals(1001L, draft.getValue().projectCodeId());
         assertEquals(Boolean.TRUE, draft.getValue().entrustedProduction());
-        assertEquals(Boolean.FALSE, draft.getValue().selfProduction());
+        assertEquals(selfProduction, draft.getValue().selfProduction());
         assertEquals(List.of(301L, 302L), draft.getValue().entrustedEnterpriseIds());
         verify(registrationHandlingTasks).bindRequest(TENANT_ID, ACTOR_ID, 1001L, 9001L, 9401L, "UPLOAD", handlingTaskId);
         if (handlingTaskId == null) verify(registrationHandlingTasks, never()).authorizesProjectUpload(anyLong(), anyLong());
@@ -533,11 +534,12 @@ class DccRegistrationCertificateUploadServiceTest {
         verify(commandService, never()).createDraft(any(), any(), any(), any(), any());
     }
 
-    @Test
-    void submitUploadForApprovalRejectsBothProductionModesFalseBeforeDraftCreation() {
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,", ",true"})
+    void submitUploadForApprovalRejectsInvalidProductionChoicesBeforeDraftCreation(Boolean entrusted, Boolean self) {
         ServiceException exception = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "UPLOAD-KEY-2", "TRACE-2",
-                uploadCommand(false, false, List.of())));
+                uploadCommand(entrusted, self, List.of())));
 
         assertEquals(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID.getCode(), exception.getCode());
         verify(commandService, never()).createDraft(any(), any(), any(), any(), any());

@@ -26,7 +26,8 @@ public interface DccProjectCodeMapper extends BaseMapperX<DccProjectCodeDO> {
     List<DccProjectCodeDO> selectDisplayPage(@Param("tenantId") Long tenantId,
                                            @Param("req") DccProjectCodePageReqVO request,
                                            @Param("ew") com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object> filter,
-                                           @Param("offset") long offset);
+                                           @Param("offset") long offset,
+                                           @Param("userId") Long userId);
 
     @Select("SELECT * FROM dcc_project_code WHERE id = #{id} AND deleted = 0 FOR UPDATE")
     DccProjectCodeDO selectByIdForUpdate(@Param("id") Long id);

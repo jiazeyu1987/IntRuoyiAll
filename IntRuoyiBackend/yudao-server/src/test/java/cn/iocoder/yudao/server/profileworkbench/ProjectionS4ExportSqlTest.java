@@ -67,9 +67,9 @@ public class ProjectionS4ExportSqlTest {
             try(var st=db.createStatement()) {
                 st.execute("CREATE ALIAS JSON_EXTRACT FOR '"+getClass().getName()+".jsonExtract'");
                 st.execute("CREATE ALIAS JSON_UNQUOTE FOR '"+getClass().getName()+".jsonUnquote'");
-                st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT, tenant_id BIGINT, deleted INT, qa_process_id BIGINT, regulation_version_id BIGINT, task_status VARCHAR(20),active_order_id BIGINT,work_order_id BIGINT,inspection_group_no INT,round_no INT,business_date DATE,submitted_event_id BIGINT)");
+                st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT, tenant_id BIGINT, deleted INT, qa_process_id BIGINT, regulation_version_id BIGINT, task_status VARCHAR(20),active_order_id BIGINT,work_order_id BIGINT,inspection_group_no INT,round_no INT,business_date DATE,submitted_event_id BIGINT,superseded INT NOT NULL DEFAULT 0)");
                 st.execute("CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT, tenant_id BIGINT, deleted INT, regulation_version_id BIGINT)");
-                st.execute("INSERT INTO mes_pqc_inspection_task VALUES(33,2,0,44,55,'PENDING',90,80,1,1,'2026-12-16',NULL)");
+                st.execute("INSERT INTO mes_pqc_inspection_task VALUES(33,2,0,44,55,'PENDING',90,80,1,1,'2026-12-16',NULL,0)");
                 st.execute("CREATE TABLE mes_active_order_handoff_task(id BIGINT,tenant_id BIGINT,deleted INT,task_type VARCHAR(40),status VARCHAR(20),notification_only INT,active_order_id BIGINT,reason VARCHAR(100),create_time TIMESTAMP,action_url VARCHAR(100),candidate_user_snapshot VARCHAR(100),responsibility_snapshot_json VARCHAR(100),work_order_id BIGINT,source_type VARCHAR(60),source_id BIGINT)");
                 st.execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT,tenant_id BIGINT,deleted INT,active_status VARCHAR(20),work_order_id BIGINT,business_status VARCHAR(20),joined_at TIMESTAMP,release_decision_id BIGINT,released_at TIMESTAMP)");
                 st.execute("INSERT INTO mes_pro_process_pool_active_order VALUES(90,2,0,'ACTIVE',80,'ACTIVE','2026-12-16 15:00:00',NULL,NULL)");
@@ -85,6 +85,9 @@ public class ProjectionS4ExportSqlTest {
                 st.execute("UPDATE mes_active_order_handoff_task SET task_type='PQC_RETURN', source_type='PROCESS_POOL_EVENT',source_id=176");
                 st.execute("UPDATE mes_pqc_inspection_task SET submitted_event_id=176,task_status='SUBMITTED'");
                 assertEquals(1,handoffRows(db,sql));
+                st.execute("UPDATE mes_pqc_inspection_task SET superseded=1");
+                assertEquals(0,handoffRows(db,sql));
+                st.execute("UPDATE mes_pqc_inspection_task SET superseded=0");
                 st.execute("UPDATE mes_pqc_inspection_task SET round_no=2");
                 assertEquals(0,handoffRows(db,sql));
                 st.execute("UPDATE mes_pqc_inspection_task SET round_no=1,submitted_event_id=NULL,task_status='PENDING'");

@@ -79,7 +79,15 @@ public final class DccProjectCodeListQuery {
         if (page) {
             String doc = "TRIM(COALESCE(q.doc_control_no, ''))";
             String digits = "COALESCE(NULLIF(TRIM(LEADING '0' FROM " + doc + "), ''), '0')";
-            sql += " ORDER BY <choose><when test=\"req.fileCountSort != null and req.fileCountSort.toLowerCase() == 'asc'\">q.associated_file_count ASC,</when>"
+            String ownerRule = "SELECT ar.create_time FROM dcc_project_access_rule ar"
+                    + " WHERE ar.tenant_id=#{tenantId} AND ar.deleted=0 AND ar.dcc_project_code_id=q.id"
+                    + " AND ar.subject_type='USER' AND ar.subject_id=#{userId} AND ar.access_level='OWNER'"
+                    + " AND ar.active=1 AND (ar.valid_from IS NULL OR ar.valid_from &lt;= NOW())"
+                    + " AND (ar.expire_time IS NULL OR ar.expire_time > NOW())"
+                    + " ORDER BY ar.create_time DESC,ar.id DESC LIMIT 1";
+            sql += " ORDER BY CASE WHEN EXISTS(" + ownerRule + ") THEN 0 ELSE 1 END ASC,"
+                    + "(" + ownerRule + ") DESC,"
+                    + "<choose><when test=\"req.fileCountSort != null and req.fileCountSort.toLowerCase() == 'asc'\">q.associated_file_count ASC,</when>"
                     + "<when test=\"req.fileCountSort != null and req.fileCountSort.toLowerCase() == 'desc'\">q.associated_file_count DESC,</when></choose>"
                     + "<choose><when test=\"req.routeStatusSort != null and req.routeStatusSort.toLowerCase() == 'asc'\">CASE WHEN q.route_configured THEN 0 ELSE 1 END ASC,</when>"
                     + "<when test=\"req.routeStatusSort != null and req.routeStatusSort.toLowerCase() == 'desc'\">CASE WHEN q.route_configured THEN 1 ELSE 0 END ASC,</when></choose>"

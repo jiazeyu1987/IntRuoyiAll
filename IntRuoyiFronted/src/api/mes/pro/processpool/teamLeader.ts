@@ -18,9 +18,30 @@ export type DeviceParameterValueType =
 
 const STAGE1_SIMULATION_REQUEST_TIMEOUT = 120000
 
+export interface LeaderEntrySetting {
+  productionRequired: boolean
+  packagingRequired: boolean
+}
+
+export interface LeaderEntryPolicy {
+  packagingLeader: boolean
+  signatureRequired: boolean
+}
+
+const entryUrl = '/mes/pro/process-pool/team-leader/production-entry'
+
+export const getLeaderEntrySetting = () =>
+  request.get<LeaderEntrySetting>({ url: `${entryUrl}/setting`, ignoreErrorMessage: true })
+
+export const updateLeaderEntrySetting = (data: LeaderEntrySetting) =>
+  request.put<boolean>({ url: `${entryUrl}/setting`, data, ignoreErrorMessage: true })
+
+export const getLeaderEntryPolicy = () =>
+  request.get<LeaderEntryPolicy>({ url: `${entryUrl}/policy`, ignoreErrorMessage: true })
+
 export const verifyProductionLeaderEntry = (signaturePassword: string) =>
   request.post<boolean>({
-    url: '/mes/pro/process-pool/team-leader/production-entry/verify',
+    url: `${entryUrl}/verify`,
     data: { signaturePassword },
     ignoreErrorMessage: true
   })
@@ -1336,6 +1357,39 @@ export const moveTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderMoveR
     data
   })
 }
+
+export interface ActiveOrderUpdateScope {
+  activeOrderId: string
+  expectedVersion: number
+  route: boolean
+  qa: boolean
+  materialSelections: Record<string, string>
+}
+
+export interface ActiveOrderUpdatePreview {
+  routeFrom: string
+  routeTo: string
+  qaFrom: string
+  qaTo: string
+  materialChoices: { key: string; label: string; options: Record<string, string> }[]
+  changes: { subject: string; action: string; impact: string }[]
+  previewHash: string | null
+}
+
+export const previewActiveOrderUpdate = (data: ActiveOrderUpdateScope) =>
+  request.post<ActiveOrderUpdatePreview>({
+    url: '/mes/pro/process-pool/team-leader/active-order/update/preview',
+    data,
+    ignoreErrorMessage: true
+  })
+
+export const updateActiveOrder = (
+  data: ActiveOrderUpdateScope & { previewHash: string; reason: string; confirmed: true }
+) => request.post<boolean>({
+  url: '/mes/pro/process-pool/team-leader/active-order/update',
+  data,
+  ignoreErrorMessage: true
+})
 
 export const recalculateTeamLeaderOutputRules = async (activeOrderId: string, expectedVersion: number) => {
   return await request.post<number>({

@@ -33,8 +33,10 @@ public class MesFrontlineSequenceGuard {
         }
         JSONObject configs = snapshot == null ? null : snapshot.getJSONObject("configSnapshots");
         JSONObject graph = configs == null ? null : configs.getJSONObject("flowGraph");
-        requirePredecessorsComplete(graph, routeProcessId,
-                processes.listProcesses(order.getLeaderUserId(), order.getId()));
+        var progress = processes.listProcesses(order.getLeaderUserId(), order.getId());
+        var current = progress.stream().filter(item -> routeProcessId.equals(item.routeProcessId())).toList();
+        if (current.size() != 1) throw exception(BLOCKED, "当前工序与订单执行节点无法唯一对应");
+        requirePredecessorsComplete(graph, current.get(0).publishedNodeId(), progress);
     }
 
     static void requirePredecessorsComplete(JSONObject graph, Long current,
@@ -97,7 +99,7 @@ public class MesFrontlineSequenceGuard {
         }
         if (visited != predecessors.size()) throw exception(BLOCKED, "工艺流转关系存在循环");
         Map<Long, MesFrontlineActiveOrderProcess> byId = new HashMap<>();
-        progress.forEach(item -> byId.put(item.routeProcessId(), item));
+        progress.forEach(item -> byId.put(item.publishedNodeId(), item));
         for (Long previous : predecessors.get(current)) {
             var item = byId.get(previous);
             if (item == null || item.targetQuantity() == null || item.targetQuantity().signum() <= 0

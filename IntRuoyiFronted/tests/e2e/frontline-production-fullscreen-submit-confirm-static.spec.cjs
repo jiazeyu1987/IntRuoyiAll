@@ -1,55 +1,16 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { test } = require('node:test')
+const {
+  element,
+  declaration,
+  assertStyle,
+  loadPanelFunctions
+} = require('./frontline-production-panel.cjs')
 
-const root = process.cwd()
-const panelPath = path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const source = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-const extractFunctionBlock = (name) => {
-  const start = source.indexOf(`const ${name} = async`)
-  assert.ok(start >= 0, `missing async function: ${name}`)
-  const openIndex = source.indexOf('{', start)
-  assert.ok(openIndex > start, `missing function body: ${name}`)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) return source.slice(openIndex + 1, index)
-    }
-  }
-  assert.fail(`unterminated function body: ${name}`)
-}
-
-const extractStyleBlock = (selector) => {
-  const start = source.indexOf(selector)
-  assert.ok(start >= 0, `missing style selector: ${selector}`)
-  const openIndex = source.indexOf('{', start)
-  assert.ok(openIndex > start, `missing style body: ${selector}`)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) return source.slice(openIndex + 1, index)
-    }
-  }
-  assert.fail(`unterminated style body: ${selector}`)
-}
-
-const productionStageIndex = source.indexOf('data-frontline-production-stage')
-const confirmDialogIndex = source.indexOf('data-production-submit-confirmation-dialog')
-const pickerIndex = source.indexOf('data-pqc-process-picker')
-
-assert.ok(productionStageIndex >= 0, 'production stage must exist.')
-assert.ok(confirmDialogIndex >= 0, 'production submit confirmation dialog must exist.')
-assert.ok(
-  confirmDialogIndex > productionStageIndex && confirmDialogIndex < pickerIndex,
-  'production submit confirmation must render inside the fullscreen root, adjacent to the production stage, not under body.'
-)
+const root = element('frontline-operator-panel')
+const source = element('frontline-production-submit-confirmation-modal')
+assert.ok(root.includes(source), 'Confirmation must be inside the fullscreen panel.')
+assert.doesNotMatch(root, /<Teleport[^>]*>\s*<div\s+v-if="submitConfirmationOpen/)
 assert.match(
   source,
   /data-production-submit-confirmation-dialog[\s\S]*role="dialog"[\s\S]*aria-modal="true"[\s\S]*确认正式提交/,
@@ -71,7 +32,7 @@ assert.match(
   'confirmation dialog must expose an explicit confirm action.'
 )
 
-const productionSubmitHandler = extractFunctionBlock('handleProductionFormalSubmit')
+const productionSubmitHandler = declaration('handleProductionFormalSubmit')
 assert.doesNotMatch(
   productionSubmitHandler,
   /message\.confirm|ElMessageBox/,
@@ -79,7 +40,7 @@ assert.doesNotMatch(
 )
 assert.match(
   productionSubmitHandler,
-  /const confirmed = await requestProductionFormalSubmitConfirmation\(buildProductionFormalSubmitConfirmation\(\)\)[\s\S]*if \(!confirmed\) \{\s*return\s*\}/,
+  /const confirmed = await requestProductionFormalSubmitConfirmation\(\s*buildProductionFormalSubmitConfirmation\(materialDetails\)\s*\)[\s\S]*if \(!confirmed \|\| !isCurrent\(\)\) \{\s*return\s*\}[\s\S]*buildFrontlineFormalSubmitPayload\(templatePayload, materialDetails\)[\s\S]*await ProFeedbackApi\.frontlineSubmit\(/,
   'production submit must wait for the in-component confirmation and stop cleanly on cancel.'
 )
 assert.strictEqual(
@@ -88,32 +49,63 @@ assert.strictEqual(
   'confirmed production submit must still call the formal submit endpoint exactly once.'
 )
 
-assert.match(
-  source,
-  /const requestProductionFormalSubmitConfirmation = \(confirmationText: string\): Promise<boolean> =>/,
-  'component must provide a Promise-based in-component confirmation request.'
-)
-assert.match(
-  source,
-  /const cancelProductionFormalSubmitConfirmation = \(\) =>[\s\S]*resolveProductionFormalSubmitConfirmation\(false\)/,
-  'cancel action must resolve false instead of throwing or sending a write request.'
-)
-assert.match(
-  source,
-  /const confirmProductionFormalSubmitConfirmation = \(\) =>[\s\S]*resolveProductionFormalSubmitConfirmation\(true\)/,
-  'confirm action must resolve true before the formal submit request continues.'
-)
+assertStyle('.frontline-production-submit-confirmation-modal', {
+  position: 'absolute',
+  inset: '0',
+  'z-index': '120'
+})
+assertStyle('.frontline-production-submit-confirmation-dialog', {
+  'max-width': '860px',
+  'font-size': '28px'
+})
 
-const modalStyle = extractStyleBlock('.frontline-production-submit-confirmation-modal')
-assert.match(
-  modalStyle,
-  /position:\s*absolute;[\s\S]*inset:\s*0;[\s\S]*z-index:\s*120;/,
-  'in-component confirmation overlay must cover the fullscreen production panel.'
-)
-assert.match(
-  extractStyleBlock('.frontline-production-submit-confirmation-dialog'),
-  /max-width:\s*860px;[\s\S]*font-size:\s*28px;/,
-  'confirmation dialog must be touch-readable on the production fullscreen canvas.'
-)
-
-console.log('PASS: frontline production fullscreen submit confirmation static contract')
+test('Confirmation clears cancelled credentials and cannot accept incomplete input', async () => {
+  const password = { value: 'old' }
+  const open = { value: false }
+  const summary = { value: '' }
+  const errors = []
+  const lots = { value: {} }
+  const dialog = loadPanelFunctions(
+    [
+      'confirmedPickLots',
+      'clearProductionFormalSubmitConfirmation',
+      'resolveProductionFormalSubmitConfirmation',
+      'requestProductionFormalSubmitConfirmation',
+      'cancelProductionFormalSubmitConfirmation',
+      'confirmProductionFormalSubmitConfirmation'
+    ],
+    {
+      productionFormalSubmitConfirmationResolver: undefined,
+      productionFormalSubmitConfirmationText: summary,
+      submitConfirmationOpen: open,
+      productionSignaturePassword: password,
+      payloadLoading: { value: false },
+      showFrontlineError: (error) => errors.push(error),
+      manualPickMaterials: { value: [{ materialId: 1, materialName: '物料A' }] },
+      manualPickLots: lots
+    }
+  )
+  const cancelled = dialog.requestProductionFormalSubmitConfirmation('本次报工生产数量10')
+  assert.equal(open.value, true)
+  assert.equal(summary.value, '本次报工生产数量10')
+  assert.equal(password.value, '')
+  password.value = 'cancelled-input'
+  dialog.cancelProductionFormalSubmitConfirmation()
+  assert.equal(await cancelled, false)
+  assert.equal(password.value, '')
+  assert.equal(open.value, false)
+  const confirmed = dialog.requestProductionFormalSubmitConfirmation('本次报工生产数量12')
+  password.value = '  '
+  dialog.confirmProductionFormalSubmitConfirmation()
+  assert.match(errors.at(-1), /所选员工的电子签名凭据/)
+  assert.equal(open.value, true)
+  password.value = 'input'
+  dialog.confirmProductionFormalSubmitConfirmation()
+  assert.match(errors.at(-1), /实际领料批号/)
+  assert.equal(open.value, true)
+  lots.value[1] = ['lot-a']
+  dialog.confirmProductionFormalSubmitConfirmation()
+  assert.equal(await confirmed, true)
+  assert.equal(open.value, false)
+  assert.equal(summary.value, '')
+})

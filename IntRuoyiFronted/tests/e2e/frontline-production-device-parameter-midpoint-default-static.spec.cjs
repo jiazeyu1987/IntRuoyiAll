@@ -1,31 +1,46 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
-
-const root = process.cwd()
-const panelPath = path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const panel = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-const watchStart = panel.indexOf('watch(\n  visibleDeviceCards,')
-const watchEnd = panel.indexOf('\nwatch(', watchStart + 1)
-assert.ok(watchStart >= 0 && watchEnd > watchStart, 'visible device parameter initialization watcher must exist.')
-const watchBlock = panel.slice(watchStart, watchEnd)
+const { panel, loadPanelFunctions } = require('./frontline-production-panel.cjs')
 
 assert.match(
-  watchBlock,
-  /parameter\.defaultValue !== undefined\s*&&\s*parameter\.defaultValue !== null/,
-  'frontline parameter initialization must reject both undefined and null defaults before numeric normalization.'
+  panel,
+  /watch\(\s*visibleDeviceCards,\s*\(devices\) => \{\s*syncProductionDeviceParameterDraft\(devices\)[\s\S]*?\{ immediate: true \}/
+)
+const deviceParameterDraft = {}
+const { syncProductionDeviceParameterDraft, normalizeProductionParameter } = loadPanelFunctions(
+  [
+    'PRESSURE_PUMP_DETECTION_DEVICE_CODE',
+    'isProductionSelfCheckNarrativeDevice',
+    'getProductionSubmittableParameters',
+    'isTextStandardParameter',
+    'isSelectParameter',
+    'isBooleanParameter',
+    'toFiniteProductionParameterNumber',
+    'normalizeProductionParameter',
+    'syncProductionDeviceParameterDraft'
+  ],
+  { deviceParameterDraft }
 )
 
-const normalizeStart = panel.indexOf('function normalizeProductionParameter')
-const normalizeEnd = panel.indexOf('\n}', normalizeStart) + 2
-assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart, 'production parameter normalizer must exist.')
-const normalizeBlock = panel.slice(normalizeStart, normalizeEnd)
-
-assert.match(
-  normalizeBlock,
-  /value === undefined\s*\|\|\s*value === null\s*\|\|\s*String\(value\)\.trim\(\) === ''/,
-  'production parameter normalization must preserve missing values instead of converting null to zero.'
+// The server supplies the midpoint. Absent defaults must not become zero or a locally inferred midpoint.
+const numeric = { valueType: 'DECIMAL', decimalScale: 1, lowerLimit: 10, upperLimit: 15 }
+const device = {
+  key: 'A',
+  deviceCode: 'A',
+  parameters: [
+    { ...numeric, parameterCode: 'unset' },
+    { ...numeric, parameterCode: 'empty', defaultValue: null },
+    { ...numeric, parameterCode: 'midpoint', defaultValue: 12.5 },
+    { ...numeric, parameterCode: 'zero', lowerLimit: 0, defaultValue: 0 }
+  ]
+}
+syncProductionDeviceParameterDraft([device])
+assert.deepEqual({ ...deviceParameterDraft.A }, { midpoint: 12.5, zero: 0 })
+for (const value of [undefined, null, '  '])
+  assert.equal(normalizeProductionParameter(numeric, value), undefined)
+deviceParameterDraft.A.midpoint = 13.1
+syncProductionDeviceParameterDraft([device])
+assert.equal(
+  deviceParameterDraft.A.midpoint,
+  13.1,
+  'A device refresh must not overwrite the entered value.'
 )
-
-console.log('PASS: frontline production device parameter midpoint default contract')

@@ -1269,9 +1269,18 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
               :clearable="false"
               :user-options="projectAccessRuleUsers"
             />
-            <el-select v-else-if="row.subjectType === 'DEPT'" v-model="row.subjectId" filterable class="!w-full" placeholder="请选择部门">
-              <el-option v-for="dept in projectAccessDepartments" :key="dept.id" :value="dept.id" :label="dept.name" />
-            </el-select>
+            <el-tree-select
+              v-else-if="row.subjectType === 'DEPT'"
+              v-model="row.subjectId"
+              class="!w-full"
+              :data="projectAccessDepartmentTree"
+              :props="defaultProps"
+              check-strictly
+              filterable
+              node-key="id"
+              placeholder="请选择部门"
+              :render-after-expand="false"
+            />
             <el-input-number
               v-else
               v-model="row.subjectId"
@@ -1370,9 +1379,20 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
         </el-radio-group>
       </el-form-item>
       <el-form-item label="部门" required>
-        <el-select v-model="projectBatchDepartmentId" :disabled="!projectBatchAction" filterable clearable placeholder="先选权限，再选择部门" class="w-full" @change="projectBatchUserIds = []">
-          <el-option v-for="dept in projectAccessDepartments" :key="dept.id" :value="dept.id" :label="dept.name" />
-        </el-select>
+        <el-tree-select
+          v-model="projectBatchDepartmentId"
+          :data="projectAccessDepartmentTree"
+          :disabled="!projectBatchAction"
+          :props="defaultProps"
+          check-strictly
+          clearable
+          filterable
+          node-key="id"
+          placeholder="先选权限，再选择部门"
+          class="w-full"
+          :render-after-expand="false"
+          @change="projectBatchUserIds = []"
+        />
       </el-form-item>
       <el-form-item label="授权范围" required>
         <el-radio-group v-model="projectBatchScope" :disabled="!projectBatchDepartmentId" @change="projectBatchUserIds = []">
@@ -1394,6 +1414,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
 
 <script lang="ts" setup>
 import { toChineseErrorMessage } from '@/utils/errorMessage'
+import { defaultProps, handleTree } from '@/utils/tree'
 import { getDccControlledFileStatusLabel } from '../../shared/lifecycle'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -1803,6 +1824,9 @@ const projectAccessRules = ref<DccProjectAccessRuleRespVO[]>([])
 const projectAccessRuleFormRows = ref<ProjectAccessRuleFormRow[]>([])
 const projectAccessRuleUsers = ref<AssignmentUserOption[]>([])
 const projectAccessDepartments = ref<DeptVO[]>([])
+const projectAccessDepartmentTree = computed(() =>
+  handleTree(projectAccessDepartments.value.map((department) => ({ ...department, children: undefined })))
+)
 const projectBatchVisible = ref(false)
 const projectBatchAction = ref<'EDIT' | 'VIEW'>()
 const projectBatchDepartmentId = ref<number>()

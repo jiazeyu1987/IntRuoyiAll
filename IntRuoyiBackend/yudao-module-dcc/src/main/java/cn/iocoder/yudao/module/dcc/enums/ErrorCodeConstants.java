@@ -78,7 +78,8 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED = new ErrorCode(1_080_000_070, "Current user cannot acknowledge this electronic distribution receipt");
     ErrorCode CONTROLLED_FILE_PROCESS_TYPE_INVALID = new ErrorCode(1_080_000_071, "Controlled file process type is invalid");
     ErrorCode CONTROLLED_FILE_DISTRIBUTION_DEPARTMENT_REQUIRED = new ErrorCode(1_080_000_176, "Doc control approval requires at least one distribution department");
-    ErrorCode CONTROLLED_FILE_WORKFLOW_IN_PROGRESS = new ErrorCode(1_080_000_177, "Controlled file number already has an unfinished workflow");
+    ErrorCode CONTROLLED_FILE_WORKFLOW_IN_PROGRESS = new ErrorCode(1_080_000_177,
+            "该文件编号存在尚未完成的流程，当前操作无法继续；请待流程结束后重试");
     ErrorCode CONTROLLED_FILE_PDF_CONVERSION_CONFIG_MISSING = new ErrorCode(1_080_000_178, "Controlled file PDF conversion config is missing: {}");
     ErrorCode CONTROLLED_FILE_PDF_CONVERSION_FAILED = new ErrorCode(1_080_000_179, "Controlled file PDF conversion failed: {}");
     ErrorCode DCC_NAS_PRINCIPAL_SID_REQUIRED = new ErrorCode(1_080_000_072, "DCC NAS principal SID is required");

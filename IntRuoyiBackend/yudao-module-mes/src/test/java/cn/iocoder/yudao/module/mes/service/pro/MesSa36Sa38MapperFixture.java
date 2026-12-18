@@ -44,7 +44,7 @@ public final class MesSa36Sa38MapperFixture {
                         : value == LocalDateTime.class ? "TIMESTAMP" : value == LocalDate.class ? "DATE"
                         : "VARCHAR(65535)";
                 columns.add(column + " " + sqlType + (column.equals("id") ? " PRIMARY KEY"
-                        : column.equals("deleted") ? " DEFAULT FALSE" : ""));
+                        : (column.equals("deleted") || column.equals("superseded")) ? " DEFAULT FALSE" : ""));
             }
         }
         jdbc.execute("CREATE TABLE " + name + "(" + String.join(",", columns) + ")");

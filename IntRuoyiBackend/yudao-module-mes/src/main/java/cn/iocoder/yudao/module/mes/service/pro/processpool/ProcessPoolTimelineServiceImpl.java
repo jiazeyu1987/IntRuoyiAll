@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineReportAllocationReadDO;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -71,35 +72,39 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         prepareSubmitDateWindow(reqVO);
         var filters = cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(reqVO,
                 cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS);
-        Long total;
-        long stageStartedAt = System.nanoTime();
-        log.info("pqc_submission_list stage=COUNT_BEGIN traceId={} pqc={}", traceId, pqc);
-        try {
-            total = timelineReadMapper.selectTimelineCount(reqVO, filters);
-            log.info("pqc_submission_list stage=COUNT_END traceId={} pqc={} elapsedMs={} total={}", traceId, pqc,
-                    elapsedMs(stageStartedAt), total);
-        } catch (RuntimeException exception) {
-            log.error("pqc_submission_list stage=COUNT_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
-                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
-            throw exception;
-        }
-        if (total == null || total == 0L) {
+        boolean workbench = reqVO.productionWorkbench();
+        Long total = workbench ? null : countTimeline(reqVO, filters, traceId, pqc);
+        if (!workbench && total == 0L) {
             log.info("pqc_submission_list stage=REQUEST_END traceId={} pqc={} elapsedMs={} rowCount=0 total={}", traceId,
                     pqc, elapsedMs(totalStartedAt), total);
             return new PageResult<>(Collections.emptyList(), 0L);
         }
-        stageStartedAt = System.nanoTime();
+        long stageStartedAt = System.nanoTime();
         log.info("pqc_submission_list stage=PAGE_BEGIN traceId={} pqc={} pageNo={} pageSize={}", traceId, pqc,
                 reqVO.getPageNo(), reqVO.getPageSize());
         List<ProcessPoolTimelineEventRespVO> list;
         try {
-            list = timelineReadMapper.selectTimelinePage(reqVO, filters).stream().map(this::toEventRespVO).toList();
+            List<ProcessPoolTimelineEventReadDO> rows = timelineReadMapper.selectTimelinePage(reqVO, filters);
+            if (workbench) {
+                // An empty later page carries no window count (e.g. after the last approval).
+                if (rows.isEmpty()) {
+                    total = reqVO.getPageNo() == 1 ? 0L : countTimeline(reqVO, filters, traceId, false);
+                } else {
+                    total = Objects.requireNonNull(rows.get(0).getWorkbenchTotal(), "报工管理分页缺少匹配总数");
+                }
+            }
+            list = rows.stream().map(this::toEventRespVO).toList();
             log.info("pqc_submission_list stage=PAGE_END traceId={} pqc={} elapsedMs={} rowCount={}", traceId, pqc,
                     elapsedMs(stageStartedAt), list.size());
         } catch (RuntimeException exception) {
             log.error("pqc_submission_list stage=PAGE_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
                     pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
             throw exception;
+        }
+        if (list.isEmpty()) {
+            log.info("pqc_submission_list stage=REQUEST_END traceId={} pqc={} elapsedMs={} rowCount=0 total={}", traceId,
+                    pqc, elapsedMs(totalStartedAt), total);
+            return new PageResult<>(list, total);
         }
         stageStartedAt = System.nanoTime();
         log.info("pqc_submission_list stage=ENRICH_BEGIN traceId={} pqc={} rowCount={}", traceId, pqc, list.size());
@@ -143,6 +148,21 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         log.info("pqc_submission_list stage=REQUEST_END traceId={} pqc={} elapsedMs={} rowCount={} total={}", traceId,
                 pqc, elapsedMs(totalStartedAt), list.size(), total);
         return new PageResult<>(list, total);
+    }
+
+    private long countTimeline(ProcessPoolTimelinePageReqVO reqVO, Wrapper<?> filters, String traceId, boolean pqc) {
+        long stageStartedAt = System.nanoTime();
+        log.info("pqc_submission_list stage=COUNT_BEGIN traceId={} pqc={}", traceId, pqc);
+        try {
+            long total = timelineReadMapper.selectTimelineCount(reqVO, filters);
+            log.info("pqc_submission_list stage=COUNT_END traceId={} pqc={} elapsedMs={} total={}", traceId, pqc,
+                    elapsedMs(stageStartedAt), total);
+            return total;
+        } catch (RuntimeException exception) {
+            log.error("pqc_submission_list stage=COUNT_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
+                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
+            throw exception;
+        }
     }
 
     private static long elapsedMs(long startedAt) {

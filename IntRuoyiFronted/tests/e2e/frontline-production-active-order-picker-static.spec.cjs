@@ -17,7 +17,7 @@ const api = fs.readFileSync(
 )
 
 const productionStart = panel.indexOf('data-frontline-production-operator')
-const productionEnd = panel.indexOf('<main class="frontline-operator-main', productionStart)
+const productionEnd = panel.indexOf('</header>', productionStart)
 assert.ok(productionStart >= 0 && productionEnd > productionStart, '必须存在一线生产顶部区域')
 const productionHeader = panel.slice(productionStart, productionEnd)
 
@@ -37,7 +37,7 @@ assert.ok(
 )
 assert.match(
   panel,
-  /v-if="activePicker && \(isPqcMode \|\| activePicker === 'order'\)"[\s\S]*activeOrderKeyword/,
+  /v-if="activePicker && \(isPqcMode \|\| activePicker !== 'employee'\)"[\s\S]*v-if="activePicker === 'order'"[\s\S]*activeOrderKeyword/,
   '一线生产订单弹框必须复用订单搜索输入'
 )
 assert.match(panel, /<UnifiedListTemplate[\s\S]*?mes\.pro\.feedback\.production-order-picker[\s\S]*?:rows="pickerOptions"/)

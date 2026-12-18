@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachin
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionLifecycleServiceImpl;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -27,6 +28,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -73,11 +75,16 @@ class MesFrontlineProductionEmployeeLeaderProcessScopeTest {
     @Mock
     private MesProcessPoolTeamEmployeeProfileMapper employeeProfileMapper;
 
+    @Mock
+    private MesPackagingLeaderAccess packagingAccess;
+
     @InjectMocks
     private MesFrontlineDeviceAccountContextServiceImpl contextService;
 
     @Test
     void productionEmployeeSeesEveryProcessOwnedByItsLeaderWithoutProcessBinding() {
+        ReflectionTestUtils.setField(contextService, "packagingAccess", packagingAccess);
+        when(packagingAccess.isPackagingLeader(LEADER_USER_ID)).thenReturn(false);
         when(employeeProfileMapper.selectList(any())).thenReturn(List.of(
                 MesProcessPoolTeamEmployeeProfileDO.builder()
                         .id(8801L)
@@ -180,6 +187,7 @@ class MesFrontlineProductionEmployeeLeaderProcessScopeTest {
 
     private static MesProRouteDO route(Long id, String code) {
         return MesProRouteDO.builder()
+                .nodeType("FLOW")
                 .id(id)
                 .code(code)
                 .name(code + " Name")

@@ -471,6 +471,10 @@ CREATE TABLE mes_pqc_inspection_piece_detail (
 CREATE INDEX idx_mes_pqc_piece_task ON mes_pqc_inspection_piece_detail(tenant_id, task_id, sample_no);
 
 CREATE TABLE mes_pqc_inspection_task (
+    plan_route_version_id bigint,
+    plan_regulation_version_id bigint,
+    plan_qa_process_id bigint,
+    superseded bit NOT NULL DEFAULT 0,
     inspection_group_no integer NOT NULL DEFAULT 1,
     inspection_sampling_plan_json varchar(8192),
     cancel_reason varchar(2000),
@@ -788,6 +792,7 @@ CREATE TABLE mes_pro_process_pool_active_order_process_snapshot (
   route_id bigint NOT NULL,
   route_version_id bigint NOT NULL,
   route_process_id bigint NOT NULL,
+    published_route_process_id bigint,
   process_id bigint NOT NULL,
   process_code_snapshot varchar(64) NOT NULL,
   process_name_snapshot varchar(255) NOT NULL,

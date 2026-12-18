@@ -603,12 +603,12 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
             List<MesTeamLeaderActiveOrderReleaseBlocker> blockers) {
         List<MesProRouteFlowProcessBatchRecordDO> bindings = bindingMapper
-                .selectListByRouteProcessIdsAndUseType(List.of(snapshot.getRouteProcessId()), USE_TYPE_BATCH);
+                .selectListByRouteProcessIdsAndUseType(List.of(snapshot.publishedNodeId()), USE_TYPE_BATCH);
         List<MesProRouteFlowProcessBatchRecordDO> formal = bindings == null ? List.of() : bindings.stream()
                 .filter(Objects::nonNull)
                 .filter(binding -> binding.getId() != null
                         && Objects.equals(snapshot.getRouteId(), binding.getRouteId())
-                        && Objects.equals(snapshot.getRouteProcessId(), binding.getRouteProcessId())
+                        && Objects.equals(snapshot.publishedNodeId(), binding.getRouteProcessId())
                         && USE_TYPE_BATCH.equals(binding.getUseType())
                         && StrUtil.isNotBlank(binding.getBatchRecordReportId())
                         && binding.getBatchRecordDefinitionId() != null
@@ -625,7 +625,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
                 .filter(Objects::nonNull)
                 .filter(binding -> binding.getId() != null
                         && Objects.equals(snapshot.getRouteId(), binding.getRouteId())
-                        && Objects.equals(snapshot.getRouteProcessId(), binding.getRouteProcessId())
+                        && Objects.equals(snapshot.publishedNodeId(), binding.getRouteProcessId())
                         && USE_TYPE_BATCH.equals(binding.getUseType())
                         && StrUtil.isBlank(binding.getBatchRecordReportId())
                         && binding.getBatchRecordDefinitionId() == null
@@ -1070,7 +1070,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
                 .filter(Objects::nonNull)
                 .filter(task -> task.getId() != null
                         && Objects.equals(batchExecutionId, task.getBatchExecutionId())
-                        && Objects.equals(snapshot.getRouteProcessId(), task.getRouteProcessId())
+                        && Objects.equals(snapshot.publishedNodeId(), task.getRouteProcessId())
                         && Objects.equals(snapshot.getProcessId(), task.getProcessId())
                         && Objects.equals(binding.getId(), task.getRouteBindingId())
                         && FORM_SLOT_TYPE.equals(task.getFormSlotType())

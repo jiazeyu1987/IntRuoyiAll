@@ -2377,6 +2377,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_process_pool_active_order_process_snapshot" 
     "route_id" bigint NOT NULL,
     "route_version_id" bigint NOT NULL,
     "route_process_id" bigint NOT NULL,
+    "published_route_process_id" bigint,
     "process_id" bigint NOT NULL,
     "erp_fixed_quantity_snapshot" decimal(24,6) NOT NULL,
     "production_quantity_factor_snapshot" decimal(24,6) NOT NULL,

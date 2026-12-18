@@ -3,7 +3,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = process.cwd()
-const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'utf8').replace(/\r\n/g, '\n')
+const read = (relativePath) =>
+  fs.readFileSync(path.join(root, relativePath), 'utf8').replace(/\r\n/g, '\n')
 
 const apiSource = read('src/api/mes/pro/feedback/index.ts')
 const panelSource = read('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
@@ -17,14 +18,6 @@ const backendServiceSource = read(
 const pieceMapperSource = read(
   '../IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/mysql/pro/processpool/pqc/MesPqcInspectionPieceDetailMapper.java'
 )
-
-const between = (source, startToken, endToken) => {
-  const start = source.indexOf(startToken)
-  assert.ok(start >= 0, `missing start token: ${startToken}`)
-  const end = source.indexOf(endToken, start)
-  assert.ok(end > start, `missing end token after ${startToken}: ${endToken}`)
-  return source.slice(start, end)
-}
 
 assert.match(
   backendRespSource,
@@ -64,11 +57,11 @@ assert.match(
 assert.match(
   panelSource,
   /applyPqcItemEquipmentDefaults\(/,
-  'PQC page must apply backend-provided last selected equipment to item selections.'
+  'PQC page must initialize equipment for the current task.'
 )
 assert.match(
   panelSource,
-  /selectFrontlinePqcActiveOrder\(\s*deviceState,\s*activeOrder,\s*currentLoginUserId\.value\s*\)/,
+  /const selectionUserId = currentLoginUserId\.value[\s\S]*selectFrontlinePqcActiveOrder\(\s*deviceState,\s*activeOrder,\s*selectionUserId\s*\)/,
   'Initial PQC active-order loading must pass the current login employee to load defaults.'
 )
 assert.match(
@@ -76,25 +69,36 @@ assert.match(
   /selectFrontlinePqcActiveOrder = async[\s\S]{0,700}invalidateFrontlinePqcProcessCacheForActiveOrder\(state, activeOrder\.activeOrderId\)/,
   'Selecting a PQC active order must invalidate old tenant equipment options before loading.'
 )
-const applyDefaultsBlock = between(
-  panelSource,
-  'const applyPqcItemEquipmentDefaults',
-  'const getPqcItemSelection'
-)
-assert.match(
-  applyDefaultsBlock,
-  /const selectedOption = getUniquePqcEquipmentOptions\(item\)\[0\]/,
-  'An unselected inspection card must default to its first selectable equipment.'
-)
-assert.match(
-  applyDefaultsBlock,
-  /selection\.selectedEquipmentId = selectedOption\.equipmentId[\s\S]*selection\.selectedEquipmentNumber = selectedOption\.equipmentNumber/,
-  'Default equipment id and number must come from the same current formal option.'
-)
-assert.match(
-  applyDefaultsBlock,
-  /if \(selection\.selectedEquipmentId \|\| selection\.selectedEquipmentNumber\)/,
-  'Backend defaults must not overwrite an operator selection already made in the current draft.'
-)
-
-console.log('PASS: frontline PQC equipment last selection static contract')
+const { loadPanelFunctions } = require('./frontline-production-panel.cjs')
+const item = {
+  key: 'A',
+  equipmentOptions: [
+    { equipmentId: 1, equipmentNumber: 'E1' },
+    { equipmentId: 2, equipmentNumber: 'E2' }
+  ]
+}
+for (const [initial, returnedSubmission, expected] of [
+  [{}, undefined, { selectedEquipmentId: 1, selectedEquipmentNumber: 'E1' }],
+  [{ equipmentSelectionExplicit: true }, undefined, { equipmentSelectionExplicit: true }],
+  [
+    { selectedEquipmentId: 2, selectedEquipmentNumber: 'E2' },
+    undefined,
+    { selectedEquipmentId: 2, selectedEquipmentNumber: 'E2' }
+  ],
+  [{ selectedEquipmentNumber: '目测' }, undefined, { selectedEquipmentNumber: '目测' }],
+  [{}, {}, {}]
+]) {
+  const task = { returnedSubmission }
+  const { applyPqcItemEquipmentDefaults } = loadPanelFunctions(
+    ['getUniquePqcEquipmentOptions', 'applyPqcItemEquipmentDefaults'],
+    {
+      getPqcItemSelection: (key, option) => {
+        assert.equal(key, item.key)
+        assert.equal(option, task)
+        return initial
+      }
+    }
+  )
+  applyPqcItemEquipmentDefaults([item], task)
+  assert.deepEqual(initial, expected)
+}

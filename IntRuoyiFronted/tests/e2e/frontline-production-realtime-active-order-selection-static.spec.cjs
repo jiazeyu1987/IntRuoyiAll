@@ -23,7 +23,7 @@ const sliceBetween = (source, startNeedle, endNeedle, label) => {
 const initializeProductionSelection = sliceBetween(
   panelSource,
   'const initializeProductionSelection = async () => {',
-  'onMounted(async () => {',
+  '\n}',
   'production initial selection'
 )
 const hydrateContextFromRoute = sliceBetween(
@@ -35,12 +35,12 @@ const hydrateContextFromRoute = sliceBetween(
 
 assert.match(
   initializeProductionSelection,
-  /const\s+activeOrders\s*=\s*await\s+loadFrontlineProductionActiveOrders\(deviceState\)/,
+  /const\s+activeOrders\s*=\s*await\s+loadFrontlineProductionActiveOrders\(deviceState, \(\) => epoch === initialHandoffEpoch\)/,
   'Frontline production must load the realtime active-order list before selecting an order.'
 )
 assert.match(
   initializeProductionSelection,
-  /const\s+initialActiveOrder\s*=\s*activeOrders\.find\(\(order\)\s*=>\s*!order\.readBlocked\)/,
+  /const\s+initialActiveOrder\s*=\s*activeOrders\.find\(\(order\) =>\s*order\.activeOrderId === lastSelectedActiveOrderId && !order\.readBlocked\s*\) \|\| activeOrders\.find\(\(order\) => !order\.readBlocked\)/,
   'Frontline production must choose the current selectable order from the realtime active-order list.'
 )
 assert.doesNotMatch(

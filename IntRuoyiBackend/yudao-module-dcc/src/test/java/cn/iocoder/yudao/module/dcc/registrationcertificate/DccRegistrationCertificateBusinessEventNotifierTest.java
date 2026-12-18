@@ -58,12 +58,15 @@ class DccRegistrationCertificateBusinessEventNotifierTest {
         reset(configService, notificationService, confirmations, viewers);
     }
 
-    @Test
-    void missingChangeConfirmationRecipientsFailsApprovalExplicitly() {
+    @ParameterizedTest
+    @ValueSource(strings = {"DOMESTIC", "CE", "FDA"})
+    void missingChangeConfirmationRecipientsFailsApprovalExplicitly(String type) {
         when(configService.resolveChangeConfirmationRecipientUserIds(1L))
                 .thenThrow(new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED));
 
-        assertThrows(ServiceException.class,this::notifyChangeApprovalRecorded);
+        assertThrows(ServiceException.class, () -> notifier.notifyChangeApprovalRecorded(1L, 501L, 1001L, 8001L, 99L,
+                "missing-config", "产品", "REG-001", null, null, type));
+        verifyNoInteractions(viewers, confirmations);
 
         verify(notificationService, never()).send(any());
     }
@@ -111,6 +114,17 @@ class DccRegistrationCertificateBusinessEventNotifierTest {
         assertSame(failure, assertThrows(ServiceException.class,
                 () -> notifyCertificateEvent("NEW_CERTIFICATE_FORMALIZED")));
         verifyNoInteractions(notificationService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DOMESTIC", "CE", "FDA"})
+    void changeConfirmationUsesOnlyExplicitlyConfiguredUsers(String type) {
+        when(configService.resolveChangeConfirmationRecipientUserIds(186L)).thenReturn(List.of(1001L, 1002L));
+        notifier.validateChangeConfirmationRecipients(186L, type);
+        notifier.notifyChangeApprovalRecorded(186L, 501L, 1001L, 8001L, 99L,
+                "configured-change", "产品", "REG-001", null, null, type);
+        verify(confirmations).send(org.mockito.ArgumentMatchers.any(), eq(List.of(1001L, 1002L)));
+        verifyNoInteractions(viewers, notificationService);
     }
 
     @ParameterizedTest

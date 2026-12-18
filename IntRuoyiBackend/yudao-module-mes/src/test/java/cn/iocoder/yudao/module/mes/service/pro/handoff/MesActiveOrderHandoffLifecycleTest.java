@@ -38,6 +38,17 @@ class MesActiveOrderHandoffLifecycleTest {
   ReflectionTestUtils.setField(owners,"handoffTasks",tasks);ReflectionTestUtils.setField(owners,"orders",orders);
   when(owners.frozenPqcReviewers(any(),any())).thenCallRealMethod();
  }
+ @Test void pendingReturnBlocksOnlyNewReportsForTheOriginalEmployeeOrderProcessAndIdentityDomain() {
+  when(tasks.pendingProductionReturns(1L,413L,91L)).thenReturn(List.of(new MesActiveOrderHandoffTaskDO().setSourceId(176L)));
+  var denied=assertThrows(RuntimeException.class,()->service.requireNoPendingProductionReturn(413L,91L,342L,"SYSTEM_USER"));
+  assertTrue(denied.getMessage().contains("先修改原报工"));
+  service.requireNoPendingProductionReturn(413L,91L,343L,"SYSTEM_USER");
+  service.requireNoPendingProductionReturn(413L,91L,342L,"MES_EMPLOYEE_PROFILE");
+  service.requireNoPendingProductionReturn(414L,91L,342L,"SYSTEM_USER");
+  service.requireNoPendingProductionReturn(413L,92L,342L,"SYSTEM_USER");
+  when(tasks.pendingProductionReturns(1L,413L,91L)).thenReturn(List.of());
+  service.requireNoPendingProductionReturn(413L,91L,342L,"SYSTEM_USER");
+ }
  @org.junit.jupiter.params.ParameterizedTest
  @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
  void leaderCorrectionConsumesExactOriginalReturnAndCreatesNewReview(boolean historicalEmployeeTask) {
@@ -65,6 +76,42 @@ class MesActiveOrderHandoffLifecycleTest {
   assertEquals(MesActiveOrderHandoffContract.EVENT_SIGNED_REVISION,captured.getValue().getSourceType());
   assertEquals(800L,captured.getValue().getRoundId());assertEquals(341L,captured.getValue().getInitiatedBy());
   assertTrue(captured.getValue().getResponsibilitySnapshotJson().contains("LEADER_PRODUCTION_CORRECTION"));
+  verify(events,never()).insert(any(MesProProcessPoolEventDO.class));
+ }
+
+ @Test void originalEmployeeCanResubmitLeaderAssignedReturnWithoutOpeningLeaderReviewOrCreatingAnotherReport() {
+  event.setWorkOrderId(274L).setRawPayload("{\"activeOrderId\":413,\"supersededReviewId\":700,\"count\":3}");
+  var previous = review(700L).setLeaderType("PRODUCTION");
+  when(reviews.selectById(700L)).thenReturn(previous);
+  when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(previous);
+  var task = new MesActiveOrderHandoffTaskDO().setId(21L).setActiveOrderId(413L).setWorkOrderId(274L)
+      .setRouteProcessId(91L).setSourceId(176L).setRoundId(700L).setStatus("TODO").setRowVersion(0)
+      .setTaskType("PRODUCTION_REVIEW").setSourceType(MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW)
+      .setCandidateUserSnapshot("341").setResponsibilitySnapshotJson("{\"correctionOrigin\":\"LEADER_PRODUCTION_RETURN\"}");
+  task.setTenantId(1L);
+  when(tasks.byIdentity(413L,task.getTaskType(),task.getSourceType(),176L,700L)).thenReturn(task);
+  when(tasks.productionReturnsForSigner(eq(1L),eq(342L),nullable(Long.class))).thenReturn(List.of(task));
+  when(owners.originalActor(event)).thenReturn(342L);
+  assertEquals(List.of(task),service.listOwnReturnTasks(342L,"PRODUCTION"));
+  assertTrue(service.listOwnTasks(342L).isEmpty());
+  assertThrows(RuntimeException.class,()->service.findOwnReturn(176L,700L,343L));
+  assertThrows(RuntimeException.class,()->service.findOwnReturn(176L,701L,342L));
+  var revision = MesProProcessPoolEventRevisionDO.builder().id(800L).eventId(176L).revisionStatus("EFFECTIVE")
+      .modifiedByUserId(342L).revisionSignatureUserId(342L).revisionSignatureId(902L)
+      .revisionSignatureSnapshot("{\"signatureId\":902,\"actorId\":342,\"signedAt\":\"2026-10-05T10:30:00\"}")
+      .afterPayload(event.getRawPayload()).changeReason("修改数量").build();
+  revision.setTenantId(1L);
+  when(revisions.selectById(800L)).thenReturn(revision);
+  stubClose(task,342L,800L);
+  service.completeReturnAndScheduleReview(176L,700L,800L,342L);
+  assertEquals("DONE", task.getStatus());
+  assertEquals(342L, task.getCompletedBy());
+  assertEquals("REJECTED", previous.getReviewStatus());
+  var next = ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);
+  verify(tasks).insert(next.capture());
+  assertEquals("PRODUCTION_REVIEW",next.getValue().getTaskType());
+  assertEquals("341",next.getValue().getCandidateUserSnapshot());
+  assertEquals(800L,next.getValue().getRoundId());
   verify(events,never()).insert(any(MesProProcessPoolEventDO.class));
  }
 
@@ -561,6 +608,17 @@ class MesActiveOrderHandoffLifecycleTest {
   service.reviewed(176L,176L);service.reviewed(176L,176L);
   var returned=realTasks.byIdentity(413L,"PRODUCTION_REVIEW",MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW,176L,176L);
   assertNotNull(returned);assertEquals("TODO",returned.getStatus());assertTrue(service.navigationContext(returned.getId(),341L).profileLeaderCorrection());
+  for (var column : List.of("route_process_id", "actual_employee_id", "signature_user_id"))
+   jdbc.execute("ALTER TABLE mes_pro_process_pool_event ADD COLUMN " + column + " BIGINT");
+  jdbc.update("INSERT INTO mes_pro_process_pool_event(id,tenant_id,deleted,work_order_id,event_type,route_process_id,actual_employee_id,signature_user_id) VALUES(176,1,0,274,'PRODUCTION_SUBMIT',91,342,342)");
+  assertEquals(1,realTasks.pendingProductionReturns(1L,413L,91L).size());
+  assertTrue(realTasks.pendingProductionReturns(1L,413L,92L).isEmpty());
+  assertEquals(1,realTasks.productionReturnsForSigner(1L,342L,null).size());
+  assertTrue(realTasks.productionReturnsForSigner(1L,343L,176L).isEmpty());
+  assertTrue(realTasks.productionReturnsForSigner(1L,342L,177L).isEmpty());
+  assertTrue(realTasks.productionReturnsForSigner(2L,342L,176L).isEmpty());
+  jdbc.execute("CREATE ALIAS FIND_IN_SET FOR '"+MesActiveOrderHandoffInitialScopeMapperTest.class.getName()+".findInSet'");
+  assertTrue(service.listOwnReturnTasks(342L,"PRODUCTION").isEmpty());
   assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_task",Integer.class));
   var before=event.getRawPayload();event.setRawPayload("{\"activeOrderId\":413,\"supersededReviewId\":176,\"count\":3}");
   var revision=MesProProcessPoolEventRevisionDO.builder().id(176L).eventId(176L).revisionStatus("EFFECTIVE").modifiedByUserId(341L).revisionSignatureUserId(341L)
@@ -570,6 +628,8 @@ class MesActiveOrderHandoffLifecycleTest {
   service.completeProfileLeaderCorrection(176L,176L,176L,341L);service.completeProfileLeaderCorrection(176L,176L,176L,341L);
   var pending=realTasks.byIdentity(413L,"PRODUCTION_REVIEW",MesActiveOrderHandoffContract.EVENT_SIGNED_REVISION,176L,176L);
   assertNotNull(pending);assertNotEquals(returned.getId(),pending.getId());assertEquals("TODO",pending.getStatus());assertEquals("REJECTED",rejected.getReviewStatus());
+  assertTrue(realTasks.pendingProductionReturns(1L,413L,91L).isEmpty());
+  assertTrue(realTasks.productionReturnsForSigner(1L,342L,176L).isEmpty());
   assertTrue(pending.getResponsibilitySnapshotJson().contains("LEADER_PROFILE_CORRECTION"));assertFalse(service.navigationContext(pending.getId(),341L).profileLeaderCorrection());assertTrue(service.navigationContext(pending.getId(),341L).processable());
   assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_task",Integer.class));assertSame(revision,realResolver.find(event,rejected));verify(evidence,atLeastOnce()).require(event,revision);
   assertEquals(342L,event.getSignatureUserId());assertEquals(901L,event.getSignatureId());

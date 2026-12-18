@@ -1,39 +1,7 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { panel, element, declaration, assertStyle } = require('./frontline-production-panel.cjs')
 
-const root = process.cwd()
-const panelPath = path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const panel = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-function extractCssBlock(source, selector) {
-  const start = source.indexOf(`${selector} {`)
-  assert.ok(start >= 0, `${selector} style block must exist.`)
-  const open = source.indexOf('{', start)
-  let depth = 0
-  for (let index = open; index < source.length; index += 1) {
-    if (source[index] === '{') {
-      depth += 1
-    } else if (source[index] === '}') {
-      depth -= 1
-      if (depth === 0) {
-        return source.slice(start, index + 1)
-      }
-    }
-  }
-  throw new Error(`${selector} style block must close.`)
-}
-
-const devicePanelStart = panel.indexOf(
-  'class="frontline-work-panel panel device-panel frontline-production-device-panel"'
-)
-assert.ok(devicePanelStart >= 0, 'production device panel must exist.')
-const devicePanelEnd = panel.indexOf(
-  'class="frontline-production-submit-bar bottom"',
-  devicePanelStart
-)
-assert.ok(devicePanelEnd > devicePanelStart, 'production device panel section must close.')
-const devicePanel = panel.slice(devicePanelStart, devicePanelEnd)
+const submitPanel = element('frontline-production-submit-panel')
 
 assert.match(
   panel,
@@ -50,7 +18,11 @@ assert.doesNotMatch(
   /key: 'validity'[\s\S]*label: '效期'/,
   'bottom global validity confirmation must be removed from clearance confirmations.'
 )
-for (const label of ['清场', '物料', '清洁']) {
+const labels = [
+  ...declaration('FRONTLINE_PRODUCTION_CLEARANCE_CONFIRMATIONS').matchAll(/label: '([^']+)'/g)
+].map((match) => match[1])
+assert.deepEqual(labels, ['清场', '物料', '清洁'])
+for (const label of labels) {
   assert.ok(label.length <= 4, `visible label must be no longer than four characters: ${label}`)
 }
 for (const description of [
@@ -71,22 +43,17 @@ assert.match(
   'reset must restore every clearance confirmation switch to true.'
 )
 assert.match(
-  devicePanel,
+  submitPanel,
   /data-production-clearance-confirmations[\s\S]*v-for="confirmation in FRONTLINE_PRODUCTION_CLEARANCE_CONFIRMATIONS"[\s\S]*<input[\s\S]*v-model="productionClearanceConfirmationDraft\[confirmation\.key\]"[\s\S]*type="checkbox"[\s\S]*data-production-clearance-checkbox/,
-  'device panel must render editable checkbox controls bound to the three clearance confirmation items.'
+  'submit panel must render editable checkbox controls bound to the three clearance confirmation items.'
 )
 assert.doesNotMatch(
-  devicePanel,
+  submitPanel,
   /<el-switch[\s\S]*data-production-clearance-confirmations|data-production-clearance-confirmations[\s\S]*<el-switch/,
   'clearance confirmation controls must use checkbox controls, not switch controls.'
 )
-assert.doesNotMatch(
-  devicePanel,
-  /v-if="activeProductionDevice && visibleDeviceCards\.length > 0"[\s\S]{0,240}data-production-clearance-confirmations/,
-  'clearance confirmation controls must render for every process, including no-device processes.'
-)
 assert.match(
-  devicePanel,
+  submitPanel,
   /data-production-clearance-detail-trigger[\s\S]*@click="openProductionClearanceConfirmationDetail\(confirmation\.key\)"/,
   'each short label/details control must open the full description dialog.'
 )
@@ -101,60 +68,31 @@ assert.doesNotMatch(
   'clearance detail dialog must not teleport to body in fullscreen mode.'
 )
 assert.match(
-  panel,
+  declaration('buildProductionStructuredRawPayload'),
   /clearanceConfirmations: buildProductionClearanceConfirmationPayload\(\)/,
   'production raw payload must include clearance confirmation audit data.'
 )
 assert.match(
-  panel,
+  declaration('buildFrontlineFormalSubmitPayload'),
   /entryContent:[\s\S]*clearanceConfirmations: buildProductionClearanceConfirmationPayload\(\)/,
   'recordbook entry content must include clearance confirmation audit data.'
 )
 
-const panelBlock = extractCssBlock(panel, '.frontline-production-device-panel')
-for (const token of ['grid-template-rows: 118px minmax(0, 1fr) auto;', 'overflow: hidden;']) {
-  assert.ok(panelBlock.includes(token), `device panel must reserve compact clearance switch row: ${token}`)
-}
-
-const confirmationBlock = extractCssBlock(panel, '.frontline-production-clearance-confirmations')
-for (const token of [
-  'display: grid;',
-  'grid-template-columns: repeat(3, minmax(0, 1fr));',
-  'gap: 10px;',
-  'min-height: 0;'
-]) {
-  assert.ok(confirmationBlock.includes(token), `clearance confirmation row must use compact three-item grid token: ${token}`)
-}
-assert.ok(
-  !confirmationBlock.includes('grid-template-rows: repeat(2, minmax(0, auto));'),
-  'clearance confirmation grid must no longer reserve a two-row layout after removing validity.'
-)
-
-const confirmationItemBlock = extractCssBlock(panel, '.frontline-production-clearance-confirmation')
-for (const token of [
-  'grid-template-columns: minmax(0, 1fr) auto;',
-  'min-width: 0;'
-]) {
-  assert.ok(confirmationItemBlock.includes(token), `each clearance confirmation item must stay compact in three columns: ${token}`)
-}
-
-const checkboxBlock = extractCssBlock(panel, '.frontline-production-clearance-checkbox')
-for (const token of [
-  'display: grid;',
-  'grid-template-columns: auto auto;',
-  'min-height: 54px;',
-  'cursor: pointer;'
-]) {
-  assert.ok(checkboxBlock.includes(token), `clearance checkbox must stay touch-friendly and compact: ${token}`)
-}
-
-const dialogBlock = extractCssBlock(panel, '.frontline-production-clearance-confirmation-dialog')
-for (const token of [
-  'max-height: min(76vh, 680px);',
-  'overflow: auto;',
-  'width: min(100%, 920px);'
-]) {
-  assert.ok(dialogBlock.includes(token), `detail dialog must support fullscreen/compact reading token: ${token}`)
-}
-
-console.log('PASS: frontline production clearance switches static contract')
+assertStyle('.frontline-production-clearance-confirmation', {
+  'grid-template-columns': 'minmax(0, 1fr) auto',
+  'min-width': '0'
+})
+assertStyle('.frontline-production-clearance-checkbox', {
+  display: 'grid',
+  'grid-template-columns': 'auto auto',
+  cursor: 'pointer'
+})
+assertStyle('.frontline-production-submit-panel .frontline-production-clearance-checkbox', {
+  height: '52px',
+  'min-height': '52px'
+})
+assertStyle('.frontline-production-clearance-confirmation-dialog', {
+  'max-height': 'min(76vh, 680px)',
+  overflow: 'auto',
+  width: 'min(100%, 920px)'
+})

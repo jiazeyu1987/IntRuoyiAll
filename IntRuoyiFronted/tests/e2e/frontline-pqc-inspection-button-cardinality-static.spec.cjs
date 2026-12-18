@@ -1,102 +1,76 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
-
-const frontendRoot = path.resolve(__dirname, '../..')
-const panelSource = fs
-  .readFileSync(
-    path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
-    'utf8'
-  )
-  .replace(/\r\n/g, '\n')
-
-const blockBetween = (source, startToken, endToken) => {
-  const start = source.indexOf(startToken)
-  assert.ok(start >= 0, `missing start token: ${startToken}`)
-  const end = source.indexOf(endToken, start)
-  assert.ok(end > start, `missing end token after ${startToken}: ${endToken}`)
-  return source.slice(start, end)
+const { element, loadPanelFunctions } = require('./frontline-production-panel.cjs')
+const table = element('frontline-pqc-entry-panel')
+assert.match(
+  table,
+  /:data="pqcRouteInspectionRows"[\s\S]*row-key="rowKey"[\s\S]*data-pqc-inspection-item-table/
+)
+assert.match(table, /PQC_INSPECTION_RULE_LABELS\[row.ruleKey\]/)
+assert.doesNotMatch(table, /frontline-pqc-round-tabs|data-pqc-inspection-rule-tab/)
+const item = { itemCode: 'A', applicableInspectionTypes: ['FIRST', 'PATROL', 'FINAL'] }
+const task = (pqcTaskId, inspectionRuleKey, roundNo = 1, businessDate = '2026-08-01') => ({
+  pqcTaskId,
+  inspectionRuleKey,
+  roundNo,
+  businessDate,
+  inspectionItems: [item]
+})
+const processRow = {
+  regulationVersionId: 7,
+  qaProcessId: 8,
+  inspectionItems: [item],
+  finalInspectionApplicable: true,
+  inspectionTypeRules: [{ key: 'FIRST' }, { key: 'PATROL' }, { key: 'FINAL' }],
+  pqcTaskOptions: [
+    task(1, 'FIRST'),
+    task(2, 'PATROL'),
+    task(3, 'PATROL', 2),
+    task(4, 'FINAL', 1, '2026-07-31'),
+    task(5, 'FIRST', 1, '2026-07-31')
+  ]
 }
-
-const taskButtonBlock = (() => {
-  const marker = panelSource.indexOf('data-pqc-inspection-rule-selector')
-  assert.ok(marker >= 0, 'missing inspection rule selector marker.')
-  const start = panelSource.lastIndexOf('<section', marker)
-  assert.ok(start >= 0, 'missing inspection rule selector section.')
-  const end = panelSource.indexOf('<footer class="frontline-pqc-submit-bar">', marker)
-  assert.ok(end > marker, 'missing submit footer after inspection rule selector.')
-  return panelSource.slice(start, end)
-})()
-const selectorSource = fs.readFileSync(
-  path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlinePqcInspectionTypeSelector.vue'),
-  'utf8'
+const ctx = {
+  computed: (get) => get,
+  allSwitchablePqcProcessOptions: { value: [processRow] },
+  getBrowsablePqcTaskOptions: (p) => p.pqcTaskOptions,
+  selectedPqcBusinessDate: { value: '2026-08-01' },
+  selectedPqcPatrolRound: { value: 1 },
+  activePqcTaskOptionId: {},
+  mapPqcInspectionItem: (i) => i,
+  getPqcRowApproval: () => undefined
+}
+const { pqcRouteInspectionRows: rows, PQC_INSPECTION_RULE_LABELS: labels } = loadPanelFunctions(
+  [
+    'PQC_INSPECTION_TYPE_LABELS',
+    'PQC_INSPECTION_RULE_LABELS',
+    'PQC_INSPECTION_RULE_ORDER',
+    'PQC_INSPECTION_RULE_TYPES',
+    'pqcTaskOptionIncludesItem',
+    'pqcRouteInspectionRows'
+  ],
+  ctx
 )
-
-assert.match(
-  taskButtonBlock,
-  /:tabs="pqcInspectionTypeTabs"/,
-  'PQC type control must receive the original formal visible task list.'
+assert.deepEqual(
+  Array.from(rows(), (row) => labels[row.ruleKey]),
+  ['首检', '巡检', '末检']
 )
-assert.match(
-  selectorSource,
-  /:key="tab\.ruleKey"/,
-  'PQC task buttons must use FIRST/PATROL/FINAL rule identity as the stable key.'
+assert.deepEqual(
+  Array.from(rows(), (row) => row.rowKey),
+  ['7:8:A:FIRST:1', '7:8:A:PATROL:2', '7:8:A:FINAL:4']
 )
-assert.match(
-  selectorSource,
-  /:data-pqc-inspection-rule-tab="tab\.ruleKey"/,
-  'PQC task buttons must expose the formal inspection rule key for UI verification.'
+ctx.selectedPqcPatrolRound.value = 2
+processRow.finalInspectionApplicable = false
+assert.deepEqual(
+  Array.from(rows(), (row) => row.taskOption.pqcTaskId),
+  [1, 3]
 )
-assert.match(
-  selectorSource,
-  /selectedRuleKey === tab\.ruleKey/,
-  'PQC task button active state must be per independent formal rule, not per duplicated item task id.'
+processRow.inspectionTypeRules.shift()
+assert.deepEqual(
+  Array.from(rows(), (row) => row.ruleKey),
+  ['PATROL']
 )
-assert.match(
-  taskButtonBlock,
-  /@select-rule="selectPqcInspectionRule"/,
-  'PQC task button clicks must set the independent rule before resolving a task snapshot.'
-)
-assert.doesNotMatch(
-  taskButtonBlock,
-  /class="frontline-pqc-round-tabs"/,
-  'PQC page must not render a second repeated round button grid.'
-)
-assert.match(
-  selectorSource,
-  /v-for="tab in tabs"[\s\S]*:key="tab\.ruleKey"/,
-  'Main type buttons must be deduplicated into first, patrol and final.'
-)
-assert.match(
-  selectorSource,
-  /emit\('select-rule', ruleKey\)/,
-  'The UI must preserve the original formal rule on selection.'
-)
-
-assert.match(
-  panelSource,
-  /const PQC_INSPECTION_RULE_LABELS: Record<FrontlinePqcInspectionRuleKey, string> = \{[\s\S]*FIRST:\s*(?:'首检'|PQC_INSPECTION_TYPE_LABELS\.FIRST)[\s\S]*PATROL:\s*'巡检'[\s\S]*FINAL:\s*(?:'末检'|PQC_INSPECTION_TYPE_LABELS\.FINAL)/,
-  'PQC labels must be centralized by formal inspection rule key.'
-)
-assert.match(
-  panelSource,
-  /const pqcInspectionTypeTabs = computed<\{[\s\S]*?ruleKey: FrontlinePqcInspectionRuleKey[\s\S]*PQC_INSPECTION_RULE_ORDER[\s\S]*allSwitchablePqcProcessOptions\.value[\s\S]*hasExecutablePqcTaskForRule\(process, ruleKey\)[\s\S]*\.map\(\(ruleKey\) => \(\{[\s\S]*ruleKey,[\s\S]*label: PQC_INSPECTION_RULE_LABELS\[ruleKey\]/,
-  'PQC visible task buttons must be deduplicated by FIRST/PATROL/FINAL at current-order rule level.'
-)
-assert.match(
-  panelSource,
-  /const pqcInspectionTypeTabs = computed<\{[\s\S]*?ruleKey: FrontlinePqcInspectionRuleKey[\s\S]*?type: InspectionType[\s\S]*?label: string[\s\S]*?\}\[\]\>\(\(\) =>[\s\S]*PQC_INSPECTION_RULE_ORDER[\s\S]*allSwitchablePqcProcessOptions\.value[\s\S]*hasExecutablePqcTaskForRule\(process, ruleKey\)[\s\S]*ruleKey,[\s\S]*label: PQC_INSPECTION_RULE_LABELS\[ruleKey\]/,
-  'PQC visible buttons must be one per configured rule available in the current order.'
-)
-assert.doesNotMatch(
-  taskButtonBlock,
-  /tab\.value|data-pqc-task-option|selectPqcInspectionTaskOption/,
-  'The independent rule selector must not bind visible buttons directly to one current-process task id.'
-)
-assert.doesNotMatch(
-  panelSource,
-  /const pqcVisibleRounds = computed/,
-  'PQC round buttons must not be generated directly from item-level task options.'
-)
-
-console.log('frontline-pqc-inspection-button-cardinality-static: PASS')
+ctx.selectedPqcPatrolRound.value = 3
+assert.equal(rows().length, 0)
+ctx.selectedPqcPatrolRound.value = 1
+item.applicableInspectionTypes = ['FIRST']
+assert.equal(rows().length, 0)

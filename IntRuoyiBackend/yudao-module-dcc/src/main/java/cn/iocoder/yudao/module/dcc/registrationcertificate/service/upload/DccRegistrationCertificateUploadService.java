@@ -758,10 +758,6 @@ public class DccRegistrationCertificateUploadService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
         }
         boolean entrustedProduction = Boolean.TRUE.equals(command.entrustedProduction());
-        boolean selfProduction = Boolean.TRUE.equals(command.selfProduction());
-        if (!entrustedProduction && !selfProduction) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
-        }
         List<Long> entrustedEnterpriseIds = command.entrustedEnterpriseIds() == null
                 ? List.of() : command.entrustedEnterpriseIds();
         if (entrustedEnterpriseIds.stream().anyMatch(id -> id == null || id <= 0)

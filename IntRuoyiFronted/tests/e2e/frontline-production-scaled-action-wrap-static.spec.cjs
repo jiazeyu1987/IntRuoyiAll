@@ -1,16 +1,26 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { element, declaration, assertStyle } = require('./frontline-production-panel.cjs')
 
-const source = fs.readFileSync(path.join(process.cwd(), 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8').replace(/\r\n/g, '\n')
-for (const selector of [
-  '.frontline-production-stage .frontline-production-fullscreen-toggle',
-  '.frontline-production-stage .frontline-production-reset-button,\n.frontline-production-stage .frontline-production-submit-button'
+const stage = '.frontline-production-stage '
+const top = element('frontline-production-top-actions')
+assert.ok(top.includes(element('frontline-production-fullscreen-toggle')))
+assertStyle(stage + '.frontline-production-fullscreen-toggle', { 'white-space': 'nowrap' })
+assertStyle(stage + '.frontline-production-top-actions > button', {
+  'font-size': 'clamp(16px, 1.04vw, 20px)'
+})
+const scale = declaration('productionStageStyle')
+assert.match(scale, /const scale = productionViewportScale\.value/)
+for (const [action, size] of [
+  ['reset', 30],
+  ['submit', 36]
 ]) {
-  const start = source.indexOf(`${selector} {`)
-  assert.ok(start >= 0, `${selector}: scaled action styles missing`)
-  const block = source.slice(start, source.indexOf('}', start) + 1)
-  assert.match(block, /font-size:\s*var\(--frontline-production-/, 'Keep the existing visible action font size')
-  assert.match(block, /white-space:\s*nowrap;/, 'Action text must not wrap, enlarge the header, and cover material selection')
+  const variable = `--frontline-production-${action}-font-size`
+  assert.ok(
+    scale.includes(`'${variable}': \`\${${size} / scale}px\``),
+    `${action} must compensate for viewport scale`
+  )
+  assertStyle(stage + `.frontline-production-${action}-button`, {
+    'font-size': `var(${variable}, ${size}px)`,
+    'white-space': 'nowrap'
+  })
 }
-console.log('PASS: scaled production action labels preserve font size without wrapping')

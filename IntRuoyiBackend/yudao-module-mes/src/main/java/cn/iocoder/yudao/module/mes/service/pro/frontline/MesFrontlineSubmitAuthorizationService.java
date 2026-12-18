@@ -7,6 +7,6 @@ public interface MesFrontlineSubmitAuthorizationService {
     void authorizeNewSubmission(Long employeeId, String identityDomain);
 
     void authorizeActiveOrder(Long loginUserId, Long activeOrderId, Long workOrderId, Long routeId,
-                              Long routeProcessId, Long processId);
+                              Long routeProcessId, Long processId, MesFrontlineProductionSubmitContext session);
 
 }

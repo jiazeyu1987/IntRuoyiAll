@@ -89,12 +89,6 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
     @Positive private Long handlingTaskId;
     private List<@Positive Long> retainedFileIds;
 
-    @jakarta.validation.constraints.AssertTrue(message = "是否委托生产和是否自行生产不能同时为否")
-    public boolean isProductionModeValid() {
-        return factsJson != null && cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(factsJson).isFda()
-                || entrustedProduction == null || selfProduction == null || entrustedProduction || selfProduction;
-    }
-
     @jakarta.validation.constraints.AssertTrue(message = "请选择受托企业")
     public boolean isEntrustedEnterpriseValid() {
         if (entrustedProduction == null) {

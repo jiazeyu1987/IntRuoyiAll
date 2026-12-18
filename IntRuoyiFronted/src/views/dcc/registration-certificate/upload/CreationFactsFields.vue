@@ -6,7 +6,7 @@
         <div v-for="field in row" :key="field" class="field-wrap" :data-field="field">
           <label :for="`creation-${field}`"><span v-if="required(field)" class="required-mark">*</span>{{ field === 'projectCode' ? '实际项目代码' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field] }}</label>
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
-            <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = undefined"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
+            <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = null"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
           <select v-else-if="factOptions(field, model.certificateType).length" :id="`creation-${field}`" v-model="model[field]" class="form-control" :aria-required="required(field)">
             <option :value="undefined">请选择</option><option v-for="option in factOptions(field, model.certificateType)" :key="String(option.value)" :value="option.value" :disabled="field === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(String(option.value))">{{ option.label }}{{ field === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(String(option.value)) ? '（由有效期自动判断）' : '' }}</option>

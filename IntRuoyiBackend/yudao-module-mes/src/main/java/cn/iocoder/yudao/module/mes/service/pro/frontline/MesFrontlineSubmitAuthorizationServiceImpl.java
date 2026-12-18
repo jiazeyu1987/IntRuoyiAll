@@ -58,7 +58,7 @@ public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineS
 
     @Override
     public void authorizeActiveOrder(Long loginUserId, Long activeOrderId, Long workOrderId, Long routeId,
-                                     Long routeProcessId, Long processId) {
+                                     Long routeProcessId, Long processId, MesFrontlineProductionSubmitContext session) {
         requireValue(activeOrderId, "activeOrderId");
         requireValue(workOrderId, "workOrderId");
         requireValue(routeId, "routeId");
@@ -75,7 +75,14 @@ public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineS
         assertActiveOrderOpenForProduction(activeOrder);
         var order = workOrderMapper.selectByIdForUpdate(workOrderId);
         MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(order, activeOrder.getTenantId());
-        requireFrozenActiveOrderProcess(activeOrder, routeProcessId, processId);
+        var snapshot = requireFrozenActiveOrderProcess(activeOrder, routeProcessId, processId);
+        // 组长更新后，未刷新的旧页面不能再按旧工艺签署报工。
+        if (snapshot.getPublishedRouteProcessId() != null && (session == null
+                || !Objects.equals(snapshot.getId(), session.activeOrderProcessSnapshotId())
+                || StrUtil.isBlank(snapshot.getProductionConfigSnapshotSha256())
+                || !Objects.equals(snapshot.getProductionConfigSnapshotSha256(), session.productionConfigSnapshotSha256()))) {
+            throw exception(PRO_FRONTLINE_SESSION_SNAPSHOT_INVALID, "订单工艺已更新，请刷新后重新报工");
+        }
         sequenceGuard.requireAllowed(activeOrder, routeProcessId);
     }
 
@@ -87,7 +94,7 @@ public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineS
         }
     }
 
-    private void requireFrozenActiveOrderProcess(MesProcessPoolActiveOrderDO activeOrder,
+    private MesProcessPoolActiveOrderProcessSnapshotDO requireFrozenActiveOrderProcess(MesProcessPoolActiveOrderDO activeOrder,
                                                  Long routeProcessId,
                                                  Long processId) {
         if (activeOrder.getRouteVersionId() == null) {
@@ -104,6 +111,7 @@ public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineS
                 || !Objects.equals(processId, snapshot.getProcessId())) {
             throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "activeOrderProcessSnapshot");
         }
+        return snapshot;
     }
 
     @Override

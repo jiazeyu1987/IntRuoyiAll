@@ -1,49 +1,46 @@
-const fs = require('fs')
-const path = require('path')
-const assert = require('assert')
+const assert = require('node:assert/strict')
+const { element, declaration, assertStyle } = require('./frontline-production-panel.cjs')
 
-const root = path.resolve(__dirname, '..', '..')
-const panelPath = path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const apiPath = path.join(root, 'src/api/mes/pro/feedback/index.ts')
-
-const panel = fs.readFileSync(panelPath, 'utf8')
-const api = fs.readFileSync(apiPath, 'utf8')
-
-assert(
-  /data-frontline-production-order-quantity/.test(panel),
-  'production order top card must expose a production quantity field'
+const fs = require('node:fs')
+const path = require('node:path')
+const api = fs.readFileSync(
+  path.resolve(__dirname, '../../src/api/mes/pro/feedback/index.ts'),
+  'utf8'
 )
-assert(
-  /生产数量/.test(panel) && /selectedProductionOrderQuantityLabel/.test(panel),
-  'production order quantity must be rendered from the selected active order quantity'
+assert.match(
+  element('frontline-production-order-quantity'),
+  /data-frontline-production-order-quantity>\s*\{\{ selectedProductionOrderQuantityLabel \}\}/
 )
-assert(
-  /data-frontline-production-process-submitted-quantity/.test(panel),
-  'production process card must expose the current process submitted quantity field'
+assert.match(
+  declaration('selectedProductionOrderQuantityLabel'),
+  /formatProductionQuantity\(selectedActiveOrder\.value\.quantity\)/
 )
-assert(
-  /已提交/.test(panel) && /selectedProductionProcessSubmittedQuantityLabel/.test(panel),
-  'process submitted quantity must be shown in the process navigation card'
+assert.match(
+  element('frontline-production-process-submitted'),
+  /工序完成量[\s\S]*data-frontline-production-process-submitted-quantity>\s*\{\{ selectedProductionProcessSubmittedQuantityLabel \}\} 件/
 )
-assert(
-  /submittedQuantity:\s*number/.test(api),
-  'FrontlineDeviceRouteProcessVO must include submittedQuantity from the backend contract'
-)
-assert(
-  /selectedProductionProcessSubmittedQuantityLabel[\s\S]{0,400}submittedQuantity/.test(panel),
-  'process submitted quantity label must read selectedProcess.submittedQuantity'
-)
-assert(
-  !/selectedProductionProcessSubmittedQuantityLabel[\s\S]{0,400}(outputQuantity|productionOutputQuantity|resolveProductionProgressQuantity)/.test(panel),
-  'process submitted quantity must not read the current completion input draft'
-)
-assert(
-  /\.frontline-operator-top\s*\{[\s\S]{0,220}grid-template-columns:\s*minmax\(0,\s*1\.45fr\)\s+minmax\(0,\s*1\.55fr\)\s+minmax\(0,\s*0\.6fr\)\s+240px/.test(panel),
-  'production top grid must widen the order card and reduce the employee card'
-)
-assert(
-  /\.frontline-production-employee-card\s*\{[\s\S]{0,160}padding:\s*18px 20px/.test(panel),
-  'production employee card must use compact padding after width reduction'
+assert.match(api, /interface FrontlineDeviceRouteProcessVO [^{]*\{[^}]*submittedQuantity:\s*number/)
+const submitted = declaration('selectedProductionProcessSubmittedQuantityLabel')
+assert.match(submitted, /formatProductionSubmittedQuantity\(selectedProcess\.submittedQuantity\)/)
+assert.doesNotMatch(
+  submitted,
+  /outputQuantity|productionOutputQuantity|resolveProductionProgressQuantity/
 )
 
-console.log('PASS frontline production quantity cards static contract')
+const header = '.frontline-production-stage .frontline-operator-top.is-production'
+assertStyle(header, {
+  'grid-template-columns':
+    'minmax(0, 1.18fr) 1px minmax(0, 0.94fr) 1px minmax(170px, 0.42fr) 1px auto'
+})
+assertStyle(
+  header,
+  {
+    'grid-template-columns':
+      'minmax(0, 1.1fr) 1px minmax(0, 0.9fr) 1px minmax(140px, 0.4fr) 1px auto'
+  },
+  '(max-width: 1180px)'
+)
+assertStyle('.frontline-production-stage .frontline-production-employee-card', {
+  'min-width': '0',
+  padding: '0'
+})

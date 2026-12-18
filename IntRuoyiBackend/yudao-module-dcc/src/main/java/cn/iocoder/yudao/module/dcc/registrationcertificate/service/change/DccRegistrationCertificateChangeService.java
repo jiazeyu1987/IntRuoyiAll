@@ -618,8 +618,7 @@ public class DccRegistrationCertificateChangeService {
     }
 
     private void validateProductionRelation(DccRegistrationCertificateChangeCommand command) {
-        if (command.entrustedProduction() == null || command.selfProduction() == null
-                || (!command.entrustedProduction() && !command.selfProduction())) {
+        if (command.entrustedProduction() == null || command.selfProduction() == null) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
         }
         if (Boolean.TRUE.equals(command.entrustedProduction())) {

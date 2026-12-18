@@ -3,36 +3,20 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = path.resolve(__dirname, '../..')
-const panelSource = fs.readFileSync(
-  path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
-  'utf8'
-).replace(/\r\n/g, '\n')
-const feedbackApiSource = fs.readFileSync(
-  path.join(root, 'src/api/mes/pro/feedback/index.ts'),
-  'utf8'
-).replace(/\r\n/g, '\n')
-const templateApiSource = fs.readFileSync(
-  path.join(root, 'src/api/mes/pro/feedbackFrontlineTemplate.ts'),
-  'utf8'
-).replace(/\r\n/g, '\n')
+const panelSource = fs
+  .readFileSync(
+    path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
+    'utf8'
+  )
+  .replace(/\r\n/g, '\n')
+const feedbackApiSource = fs
+  .readFileSync(path.join(root, 'src/api/mes/pro/feedback/index.ts'), 'utf8')
+  .replace(/\r\n/g, '\n')
+const templateApiSource = fs
+  .readFileSync(path.join(root, 'src/api/mes/pro/feedbackFrontlineTemplate.ts'), 'utf8')
+  .replace(/\r\n/g, '\n')
 
-const extractBraceBlock = (source, anchor) => {
-  const start = source.indexOf(anchor)
-  assert.ok(start >= 0, `missing anchor: ${anchor}`)
-  const openIndex = source.indexOf('{', start)
-  assert.ok(openIndex > start, `missing block body: ${anchor}`)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) return source.slice(openIndex + 1, index)
-    }
-  }
-  assert.fail(`unterminated block: ${anchor}`)
-}
-
+const { element, declaration, assertStyle } = require('./frontline-production-panel.cjs')
 const extractArrowBlock = (source, anchor) => {
   const start = source.indexOf(anchor)
   assert.ok(start >= 0, `missing arrow function: ${anchor}`)
@@ -51,50 +35,19 @@ const extractArrowBlock = (source, anchor) => {
   assert.fail(`unterminated arrow function: ${anchor}`)
 }
 
-const pqcContentStart = panelSource.indexOf('class="frontline-work-panel frontline-pqc-content-panel"')
-const pqcFillStart = panelSource.indexOf('class="frontline-work-panel frontline-pqc-fill-panel"')
-assert.ok(pqcContentStart >= 0 && pqcFillStart > pqcContentStart, 'PQC left content panel must exist.')
-const pqcRuleStart = panelSource.indexOf('class="frontline-work-panel frontline-pqc-rule-panel"')
-assert.ok(pqcRuleStart > pqcFillStart, 'PQC right quantity panel must precede the inspection rule panel.')
-const pqcFillTemplate = panelSource.slice(pqcFillStart, pqcRuleStart)
-assert.doesNotMatch(panelSource.slice(pqcContentStart, pqcFillStart), /data-frontline-error-slot/,
-  'PQC must not retain an error slot in the left inspection panel.')
-assert.ok(pqcFillTemplate.indexOf('data-frontline-error-slot') > pqcFillTemplate.indexOf('data-pqc-scrap-quantity'),
-  'PQC errors must appear below the quantity inputs in the right panel.')
-
-const productionContentStart = panelSource.indexOf(
-  'class="frontline-work-panel panel quantity-panel frontline-production-quantity-panel"'
+const pqc = element('frontline-pqc-entry-panel')
+assert.match(
+  pqc,
+  /<el-alert\s+v-if="frontlineErrorMessage"\s+:title="frontlineErrorMessage"\s+type="error"\s+show-icon\s+closable\s+data-frontline-error-slot\s+@close="clearFrontlineError"/
 )
-const productionDeviceStart = panelSource.indexOf(
-  'class="frontline-work-panel panel device-panel frontline-production-device-panel"'
+const production = element('frontline-production-submit-panel')
+assert.match(
+  production,
+  /class="frontline-inline-error-slot"\s+data-frontline-error-slot[\s\S]*role="alert"\s+aria-live="assertive"/
 )
-assert.ok(
-  productionContentStart >= 0 && productionDeviceStart > productionContentStart,
-  'production left quantity panel must exist.'
-)
-const productionContentTemplate = panelSource.slice(productionContentStart, productionDeviceStart)
-
-for (const [name, template] of [
-  ['PQC', pqcFillTemplate],
-  ['production', productionContentTemplate]
-]) {
-  assert.match(
-    template,
-    /class="frontline-inline-error-slot"[\s\S]*data-frontline-error-slot[\s\S]*role="alert"[\s\S]*aria-live="assertive"/,
-    `${name} panel must reserve the fullscreen-visible inline error slot.`
-  )
-  assert.match(
-    template,
-    /data-frontline-error-message[\s\S]*\{\{\s*frontlineErrorMessage\s*\}\}/,
-    `${name} error slot must render the shared latest error message.`
-  )
-  assert.match(
-    template,
-    /data-frontline-error-dismiss[\s\S]*@click="clearFrontlineError"/,
-    `${name} error slot must provide an explicit dismiss action.`
-  )
-}
-
+assert.match(production, /data-frontline-error-message>\{\{\s*frontlineErrorMessage\s*\}\}/)
+assert.match(production, /data-frontline-error-dismiss[\s\S]*@click="clearFrontlineError"/)
+assert.match(declaration('clearFrontlineError'), /frontlineErrorMessage\.value = ''/)
 assert.equal(
   (panelSource.match(/data-frontline-error-slot/g) || []).length,
   2,
@@ -129,14 +82,14 @@ const productionPasswordConfirm = extractArrowBlock(
 )
 assert.match(
   productionPasswordConfirm,
-  /showFrontlineError\('请输入所选员工的电子签名密码。'\)/,
-  'missing production signature password must use the inline error boundary.'
+  /showFrontlineError\('请输入所选员工的电子签名凭据。'\)/,
+  'missing production signature credential must use the inline error boundary.'
 )
 const pqcSubmitConfirm = extractArrowBlock(panelSource, 'const handleConfirmPqcSubmit =')
 assert.match(
   pqcSubmitConfirm,
-  /showFrontlineError\('请输入所选员工的电子签名密码。'\)/,
-  'missing PQC signature password must use the inline error boundary.'
+  /showFrontlineError\('请输入所选员工的电子签名凭据。'\)/,
+  'missing PQC signature credential must use the inline error boundary.'
 )
 assert.doesNotMatch(
   panelSource,
@@ -144,18 +97,12 @@ assert.doesNotMatch(
   'production password errors must no longer diverge into a separate fullscreen dialog.'
 )
 
-const errorSlotStyle = extractBraceBlock(panelSource, '.frontline-inline-error-slot {')
-assert.match(
-  errorSlotStyle,
-  /min-height:\s*54px;[\s\S]*min-width:\s*0;/,
-  'the reserved red-box position must remain stable without shifting the main layout.'
-)
-const visibleErrorStyle = extractBraceBlock(panelSource, '.frontline-inline-error-slot.is-visible {')
-assert.match(
-  visibleErrorStyle,
-  /border:\s*3px solid #e85d5d;[\s\S]*background:\s*#fff2f2;/,
-  'active errors must be visually distinct in the requested red-box position.'
-)
+assertStyle('.frontline-inline-error-slot', { 'min-height': '54px', 'min-width': '0' })
+assertStyle('.frontline-inline-error-slot.is-visible', {
+  display: 'grid',
+  border: '3px solid #e85d5d',
+  background: '#fff2f2'
+})
 
 for (const methodName of [
   'frontlineSubmit',

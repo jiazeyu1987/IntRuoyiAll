@@ -25,7 +25,12 @@
       element-loading-text="正在加载订单和表格数据"
       :aria-busy="activeOrderSelectionLoading"
     >
-    <FrontlineReturnCorrectionPanel v-if="!isPqcMode" ref="returnCorrectionPanel" :mode="props.mode" :context="returnCorrectionHeaderContext" @corrected="handleOwnReturnCorrected" @navigate="navigateToOwnProductionReturn" />
+    <FrontlineReturnCorrectionPanel v-if="!isPqcMode" ref="returnCorrectionPanel" :mode="props.mode"
+      :context="returnCorrectionHeaderContext"
+      :resolve-progress="resolveReturnedMaterialProgress"
+      @corrected="handleOwnReturnCorrected"
+      :key="currentOwnReturn?.returnTaskId"
+    />
     <p v-if="hasReturnNotification" role="status" data-own-return-only-entry>
       当前通知仅用于原退回任务更正，请在本人退回更正面板核对原记录。
     </p>
@@ -694,15 +699,19 @@
               </span>
               <div class="frontline-production-order-summary__value" data-frontline-production-order-code data-frontline-production-active-order-summary>
                 <div class="frontline-production-order-summary__code" :title="productionActiveOrderSummaryLabel">
-                  <span>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-frontline-production-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
+                  <span>{{ productionOrderLabel }}</span>
+                  <template v-if="selectedActiveOrder">
+                    <span class="frontline-production-order-summary__separator" aria-hidden="true"> · </span>
+                    <span data-frontline-production-batch-code>{{ activeOrderBatchCodeLabel }}</span>
+                  </template>
                 </div>
                 <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product">
                   <span class="frontline-production-order-summary__text" :title="productionProductNameLabel">{{ productionProductNameLabel }}</span>
                   <template v-if="selectedActiveOrder.dccProjectCode">
-                    <span class="frontline-production-order-summary__separator" aria-hidden="true">|</span>
+                    <span class="frontline-production-order-summary__separator" aria-hidden="true">·</span>
                     <span class="frontline-production-order-summary__text" :title="selectedActiveOrder.dccProjectCode">{{ selectedActiveOrder.dccProjectCode }}</span>
                   </template>
-                  <span class="frontline-production-order-summary__separator" aria-hidden="true">|</span>
+                  <span class="frontline-production-order-summary__separator" aria-hidden="true">·</span>
                   <span class="frontline-production-order-quantity" data-frontline-production-order-quantity>{{ selectedProductionOrderQuantityLabel }}</span>
                 </div>
               </div>
@@ -771,24 +780,6 @@
           </button>
           <span class="frontline-production-header-divider" aria-hidden="true"></span>
           <div class="frontline-return-actions frontline-production-top-actions">
-            <button
-              v-if="leaderReturnsDismissed && leaderReturnsForSelectedEmployee.length"
-              type="button"
-              class="frontline-home-button frontline-production-return-correction-button"
-              :disabled="isProductionEmployeeSwitchLocked || returnReadPending"
-              @click="resetLeaderReturns()"
-            >驳回待整改</button>
-            <button
-              v-if="ownProductionReturns.length > 0"
-              class="frontline-home-button frontline-production-return-correction-button"
-              type="button"
-              data-frontline-own-return-entry
-              aria-label="查看被驳回的报工并修改"
-              :disabled="ownProductionReturnsLoading || ownProductionReturnNavigationLoading"
-              @click="openOwnReturnCorrection"
-            >
-              驳回待修改
-            </button>
             <button
               class="frontline-home-button frontline-production-sop-button"
               type="button"
@@ -866,23 +857,26 @@
           <span>{{ returnReadPending ? '正在核对报工记录和工序数量…' : returnReadError }}</span>
           <button v-if="returnReadError" type="button" @click="loadLeaderReturns('refresh')">重新加载</button>
         </section>
-        <section v-else-if="choosingLeaderReturn" class="production-return-notice" aria-label="选择驳回报工">
-          <h2>报工已驳回，请选择要更正的记录</h2>
-          <button v-for="record in leaderReturnsForSelectedEmployee" :key="String(record.task.id)" type="button" @click="selectedLeaderReturnId = String(record.task.id)">
-            {{ record.event.actualEmployeeUserName || '原报工员工' }} · {{ formatDateTimeValue(record.event.submittedAt) }} · {{ record.event.outputQuantity }} 件 · {{ record.event.submissionReviewRemark }}
-          </button>
-          <button type="button" @click="dismissSelectedLeaderReturn">返回普通填报</button>
+        <section v-else-if="showProductionOrderPoolNotice" class="production-return-notice" role="status">
+          <span>{{ productionOrderPoolNotice }}</span>
+          <button type="button" :disabled="returnReadPending || deviceState.loadingActiveOrders" @click="loadLeaderReturns('refresh')">刷新订单</button>
+        </section>
+        <section v-else-if="currentOwnReturn" class="production-return-notice" role="status">
+          <h2>上次报工已驳回，请修改后提交</h2>
+          <span>驳回原因：{{ currentOwnReturn.rejectionReason }}</span>
+          <button type="button" @click="openCurrentOwnReturn">继续修改</button>
         </section>
         <FrontlineRejectedProduction
           v-else-if="selectedLeaderReturn && leaderReturnScope"
           :key="String(selectedLeaderReturn.task.id)"
           :record="selectedLeaderReturn"
+          :resolve-progress="resolveReturnedMaterialProgress"
+          :material-factors="productionMaterialFactors"
           :scope="selectedLeaderReturn.scope"
           :reasons="configuredDefectReasons"
           :product="productionProductNameLabel"
           :quantity="selectedProductionOrderQuantityLabel"
           @corrected="handleLeaderReturnCorrected"
-          @ordinary="dismissSelectedLeaderReturn"
           @lock="returnDialogLocked = $event"
         />
         <main
@@ -1554,7 +1548,7 @@
       </section>
     </div>
 
-    <Teleport to="body">
+    <Teleport to="body" :disabled="isProductionFullscreen">
     <div
       v-if="productionSubmitSuccessOpen && !isPqcMode"
       class="frontline-production-submit-success-modal"
@@ -1840,7 +1834,7 @@ import { createFormalActionGuard, createFormalWriteReceiptState } from '@/store/
 import { cloneDeep } from 'lodash-es'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import FrontlineReturnCorrectionPanel from './FrontlineReturnCorrectionPanel.vue'
-import { listOwnReturns, type OwnReturnRow } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
+import { listOwnReturns } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import { submitReturnedPqcInspection } from '@/api/mes/pro/feedback/pqcReturnedSubmission'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getPqcProcessFillStatus, getPqcProcessProgress } from './frontlinePqcProgress'
@@ -1856,13 +1850,8 @@ import { shallowRef } from 'vue'
 import { checkPermi } from '@/utils/permission'
 import { getTeamLeaderSubmissionDetail } from '@/api/mes/pro/processpool/teamLeader'
 import FrontlineRejectedProduction from './FrontlineRejectedProduction.vue'
-import { createReturnDraft, isProductionReturnTask, matchProductionReturn, type ProductionReturn, type ProductionReturnScope } from './productionRejectedReport'
+import { createReturnDraft, firstProductionReturn, isProductionReturnTask, matchProductionReturn, type PendingProductionReturn, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
 const returnCorrectionPanel = ref<InstanceType<typeof FrontlineReturnCorrectionPanel>>()
-const loginUserProductionReturns = ref<OwnReturnRow[]>([])
-const ownProductionReturnsLoading = ref(false)
-const ownProductionReturnNavigationLoading = ref(false)
-let ownProductionReturnsRequestId = 0
-let ownProductionReturnNavigationRequestId = 0
 import axios, { isAxiosError } from 'axios'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalizedLoaded } from 'vue-router'
@@ -1923,6 +1912,7 @@ import {
   FRONTLINE_PQC_NO_PENDING_ORDER_TEXT,
   FrontlinePqcStaleActiveOrderSelectionError,
   FrontlineProductionStaleActiveOrderSelectionError,
+  applyFrontlineProductionActiveOrders,
   buildFrontlineActiveOrderPickerKey,
   createFrontlineDeviceEmployeeState,
   ensureFrontlineRuntimeConfig,
@@ -2206,145 +2196,6 @@ watch(
   },
   { immediate: true, flush: 'post' }
 )
-const openOwnReturnCorrection = async () => {
-  const panel = returnCorrectionPanel.value
-  if (!panel) {
-    showFrontlineError('本人退回更正面板尚未就绪，请刷新页面后重试。')
-    return
-  }
-  const refreshed = await refreshOwnProductionReturns()
-  if (!refreshed || ownProductionReturnsLoading.value || ownProductionReturns.value.length === 0) return
-  if (ownProductionReturns.value.length === 1) {
-    await navigateToOwnProductionReturn(ownProductionReturns.value[0])
-    return
-  }
-  await panel.open()
-}
-const refreshOwnProductionReturns = async (): Promise<boolean> => {
-  const requestId = ++ownProductionReturnsRequestId
-  const userId = currentLoginUserId.value
-  if (isPqcMode.value || hasReturnNotification.value || hasInitialHandoffQuery.value || !userId) {
-    loginUserProductionReturns.value = []
-    ownProductionReturnsLoading.value = false
-    return false
-  }
-  ownProductionReturnsLoading.value = true
-  const isCurrent = () => requestId === ownProductionReturnsRequestId &&
-    currentLoginUserId.value === userId &&
-    route.path === frontlinePagePath &&
-    !isPqcMode.value
-  try {
-    const rows = await listOwnReturns('PRODUCTION', {
-      ignoreErrorMessage: true,
-      isRequestContextCurrent: isCurrent
-    })
-    if (!isCurrent()) return false
-    loginUserProductionReturns.value = rows
-    return true
-  } catch (error) {
-    if (isCurrent()) showFrontlineError(error)
-    return false
-  } finally {
-    if (isCurrent()) ownProductionReturnsLoading.value = false
-  }
-}
-const ownReturnQuery = (row: OwnReturnRow) => ({
-  returnTaskId: row.returnTaskId,
-  activeOrderId: String(row.activeOrderId),
-  eventId: String(row.eventId),
-  rejectedReviewId: String(row.rejectedReviewId),
-  handoffTaskId: row.returnTaskId,
-  roundId: String(row.rejectedReviewId),
-  handoffType: 'PRODUCTION_RETURN'
-})
-const navigateToOwnProductionReturn = async (row: OwnReturnRow) => {
-  if (ownProductionReturnNavigationLoading.value) return
-  const requestId = ++ownProductionReturnNavigationRequestId
-  ownProductionReturnNavigationLoading.value = true
-  const userId = currentLoginUserId.value
-  const isCurrent = () => requestId === ownProductionReturnNavigationRequestId &&
-    currentLoginUserId.value === userId &&
-    route.path === frontlinePagePath &&
-    !isPqcMode.value &&
-    !hasReturnNotification.value &&
-    !hasInitialHandoffQuery.value
-  const positiveId = (value: number | undefined, label: string) => {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-      throw new Error(`被驳回报工缺少有效的${label}，无法进入对应工序。`)
-    }
-    return value
-  }
-  try {
-    if (!userId) throw new Error('当前登录员工信息无效，无法打开本人退回报工。')
-    const currentRows = await listOwnReturns('PRODUCTION', {
-      ignoreErrorMessage: true,
-      isRequestContextCurrent: isCurrent
-    })
-    if (!isCurrent()) return
-    const sameTask = currentRows.filter((item) =>
-      item.returnTaskId === row.returnTaskId &&
-      item.eventId === row.eventId &&
-      item.activeOrderId === row.activeOrderId &&
-      item.rejectedReviewId === row.rejectedReviewId
-    )
-    if (sameTask.length !== 1) {
-      throw new Error('这条退回待办已变化或已处理，请刷新后重试。')
-    }
-    const currentRow = sameTask[0]
-    const formalIdentityFields: Array<keyof OwnReturnRow> = [
-      'expectedRevisionId', 'workOrderId', 'routeId', 'routeProcessId', 'processId', 'actualEmployeeId'
-    ]
-    if (formalIdentityFields.some((field) => currentRow[field] !== row[field])) {
-      throw new Error('这条退回待办的订单、工序或修订已变化，请刷新后重试。')
-    }
-    const activeOrderId = positiveId(currentRow.activeOrderId, '活跃订单编号')
-    const workOrderId = positiveId(currentRow.workOrderId, '生产订单编号')
-    const routeId = positiveId(currentRow.routeId, '工艺路线编号')
-    const routeProcessId = positiveId(currentRow.routeProcessId, '工序路线编号')
-    const processId = positiveId(currentRow.processId, '工序编号')
-    const actualEmployeeId = positiveId(currentRow.actualEmployeeId, '报工员工编号')
-    const activeOrders = await loadFrontlineProductionActiveOrders(deviceState, isCurrent)
-    if (!isCurrent()) return
-    const matches = activeOrders.filter((item) =>
-      item.activeOrderId === activeOrderId && item.workOrderId === workOrderId
-    )
-    if (matches.length !== 1) {
-      throw new Error('原报工订单当前不可用或数据不唯一，无法跳转到对应工序。')
-    }
-    if (matches[0].readBlocked) {
-      throw new Error(matches[0].readBlockReason || '原报工订单数据异常，暂时无法进入对应工序。')
-    }
-    await handleSelectActiveOrder(matches[0], {
-      routeId,
-      routeProcessId,
-      processId,
-      actualEmployeeId
-    }, true)
-    if (!isCurrent()) return
-    const selectedProcess = deviceState.selectedProcess
-    const selectedEmployee = deviceState.selectedEmployee
-    if (
-      deviceState.selectedActiveOrder?.activeOrderId !== activeOrderId ||
-      deviceState.selectedActiveOrder.workOrderId !== workOrderId ||
-      !isFrontlineProductionProcess(selectedProcess) ||
-      selectedProcess.routeId !== routeId ||
-      selectedProcess.routeProcessId !== routeProcessId ||
-      selectedProcess.processId !== processId ||
-      selectedEmployee?.systemUserId !== actualEmployeeId
-    ) {
-      throw new Error('无法准确还原原报工的订单、工序或员工，请刷新后重试。')
-    }
-    const panel = returnCorrectionPanel.value
-    if (!panel) throw new Error('本人退回更正表单尚未就绪，请刷新页面后重试。')
-    await panel.openTask(ownReturnQuery(currentRow))
-  } catch (error) {
-    if (isCurrent()) showFrontlineError(error)
-  } finally {
-    if (requestId === ownProductionReturnNavigationRequestId) {
-      ownProductionReturnNavigationLoading.value = false
-    }
-  }
-}
 const userStore = useUserStore()
 const appStore = useAppStore()
 const hasReturnNotification = computed(() => !isPqcMode.value && route.query.returnTaskId !== undefined)
@@ -2545,7 +2396,6 @@ const isProductionSubmitErrorAcknowledgementPending = computed(() =>
 const returnDialogLocked = ref(false)
 const isProductionEmployeeSwitchLocked = computed(() =>
   returnDialogLocked.value ||
-  ownProductionReturnNavigationLoading.value ||
   payloadLoading.value ||
   activeOrderSelectionLoading.value ||
   submitConfirmationOpen.value ||
@@ -2555,10 +2405,10 @@ const isProductionEmployeeSwitchLocked = computed(() =>
 const productionProcessLoading = computed(() => deviceState.loadingEmployees || deviceState.loadingTemplate)
 // 背景核对只限制正式提交，不拦截录入或继续切换工序。
 const showingProductionReturn = computed(() =>
-  Boolean(selectedLeaderReturn.value || choosingLeaderReturn.value || showReturnReadNotice.value)
+  Boolean(selectedLeaderReturn.value || currentOwnReturn.value || showReturnReadNotice.value)
 )
 const isProductionSelectionSwitchLocked = computed(() =>
-  isProductionEmployeeSwitchLocked.value || showingProductionReturn.value
+  isProductionEmployeeSwitchLocked.value || returnReadMode.value === 'blocking'
 )
 const PRODUCTION_CANVAS_WIDTH = 1920
 const PRODUCTION_CANVAS_HEIGHT = 1080
@@ -2725,8 +2575,8 @@ const productionActiveOrderSummaryLabel = computed(() => {
     throw new Error('当前活跃订单缺少正式产品名称，请联系生产组长核对产品资料。')
   }
   const quantityText = formatProductionQuantity(selectedOrder.quantity)
-  const productInfo = [productName, selectedOrder.dccProjectCode, quantityText].filter(Boolean).join(' | ')
-  return `${workOrderCode} / ${activeOrderBatchCodeLabel.value}，${productInfo}`
+  const productInfo = [productName, selectedOrder.dccProjectCode, quantityText].filter(Boolean).join(' · ')
+  return `${workOrderCode} · ${activeOrderBatchCodeLabel.value}，${productInfo}`
 })
 
 const formatProductionQuantity = (quantity: number) => {
@@ -2930,35 +2780,14 @@ const selectedEmployeeLabel = computed(() =>
     ? formatPqcLoginEmployeeLabel(deviceState.selectedEmployee || currentLoginEmployeeCandidate.value)
     : formatEmployeeLabel(deviceState.selectedEmployee)
 )
-const ownProductionReturns = computed(() => {
-  const employeeId = deviceState.selectedEmployee?.systemUserId
-  if (!employeeId || employeeId !== currentLoginUserId.value) return []
-  return loginUserProductionReturns.value.filter(row => row.actualEmployeeId === employeeId)
-})
-const currentOwnReturn = computed(() => {
-  if (isPqcMode.value || route.path !== frontlinePagePath || hasReturnNotification.value ||
-      hasInitialHandoffQuery.value || frontlineInitializing.value) return
-  const selection = returnCorrectionHeaderContext.value
-  const rows = ownProductionReturns.value.filter(row =>
-    row.activeOrderId === selection.activeOrderId && row.routeProcessId === selection.routeProcessId)
-  return rows.length === 1 ? rows[0] : undefined
-})
-watch(() => currentOwnReturn.value?.returnTaskId, async () => {
-  const row = currentOwnReturn.value
-  if (!row || isProductionEmployeeSwitchLocked.value) return
-  await returnCorrectionPanel.value?.openTask(ownReturnQuery(row))
-}, { flush: 'post' })
-
-// 生产班长的整改交接与原签名人的本人退回是两种不同的待办。
+// 班长整改与本人退回沿用各自的签名权限，但同一工序一次只处理最早一笔。
 const leaderReturnScope = computed<ProductionReturnScope | undefined>(() => {
   const employee = deviceState.selectedEmployee
   const order = selectedActiveOrder.value
   const process = deviceState.selectedProcess
   if (isPqcMode.value || route.path !== frontlinePagePath || hasReturnNotification.value ||
-      hasInitialHandoffQuery.value || route.query.handoffReadOnly === '1' || frontlineInitializing.value ||
-      !employee || !order || !isFrontlineProductionProcess(process) || !currentLoginUserId.value ||
-      !checkPermi(['mes:pro-process-pool-team-leader:query']) ||
-      !checkPermi(['mes:pro-process-pool:event-revision:update'])) return
+      isInitialHandoffBlocked.value || route.query.handoffReadOnly === '1' || frontlineInitializing.value ||
+      !employee || !order || !isFrontlineProductionProcess(process) || !currentLoginUserId.value) return
   return {
     actualEmployeeId: employee.userId,
     identityDomain: employee.systemUserId ? 'SYSTEM_USER' : 'MES_EMPLOYEE_PROFILE',
@@ -2966,17 +2795,20 @@ const leaderReturnScope = computed<ProductionReturnScope | undefined>(() => {
     routeId: process.routeId, routeProcessId: process.routeProcessId, processId: process.processId
   }
 })
-const leaderReturnsForSelectedEmployee = shallowRef<ProductionReturn[]>([])
-const selectedLeaderReturnId = ref<string>()
-const leaderReturnsDismissed = ref(false)
+const pendingProductionReturn = shallowRef<PendingProductionReturn>()
 const selectedLeaderReturn = computed(() => {
-  if (leaderReturnsDismissed.value) return
-  const records = leaderReturnsForSelectedEmployee.value
-  return records.length === 1 ? records[0] : records.find(row => String(row.task.id) === selectedLeaderReturnId.value)
+  const record = pendingProductionReturn.value
+  return record && 'leader' in record ? record.leader : undefined
 })
-const choosingLeaderReturn = computed(() =>
-  !leaderReturnsDismissed.value && leaderReturnsForSelectedEmployee.value.length > 1 && !selectedLeaderReturn.value
-)
+const currentOwnReturn = computed(() => {
+  const record = pendingProductionReturn.value
+  return record && 'own' in record ? record.own : undefined
+})
+const openCurrentOwnReturn = async () => {
+  const row = currentOwnReturn.value
+  if (row) await returnCorrectionPanel.value?.openSelected(row)
+}
+watch(() => currentOwnReturn.value?.returnTaskId, openCurrentOwnReturn, { flush: 'post' })
 let returnReadVersion = 0
 const loadLeaderReturns = async (reason: 'selection' | 'refresh' | 'corrected' = 'selection') => {
   const scope = leaderReturnScope.value
@@ -2987,13 +2819,25 @@ const loadLeaderReturns = async (reason: 'selection' | 'refresh' | 'corrected' =
   // 普通进入和切回页面时原位核对；整改重提或失败重试时不能展示尚未核实的旧数据。
   const blocking = reason === 'corrected' || (reason === 'refresh' && Boolean(returnReadError.value))
   returnReadError.value = ''
-  if (!scope && !refreshQuantity) {
+  const refreshEmptyPool = reason === 'refresh' && !deviceState.selectedActiveOrder && !isPqcMode.value &&
+    !hasInitialHandoffQuery.value && !hasReturnNotification.value
+  if (!scope && !refreshQuantity && !refreshEmptyPool) {
     returnReadMode.value = undefined
     return
   }
   returnReadMode.value = blocking ? 'blocking' : 'background'
   try {
-    const tasks = scope ? await myHandoffs() : []
+    if (refreshEmptyPool) {
+      await refreshProductionOrderPool(isCurrent)
+      return
+    }
+    const canReadLeader = scope && checkPermi(['mes:pro-process-pool-team-leader:query']) &&
+      checkPermi(['mes:pro-process-pool:event-revision:update'])
+    const readOwn = scope?.identityDomain === 'SYSTEM_USER' && scope.actualEmployeeId === currentLoginUserId.value
+    const [tasks, rows] = await Promise.all([
+      canReadLeader ? myHandoffs() : [],
+      readOwn ? listOwnReturns('PRODUCTION', { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent }) : []
+    ])
     if (!isCurrent()) return
     const records: ProductionReturn[] = []
     for (const task of tasks) {
@@ -3015,44 +2859,49 @@ const loadLeaderReturns = async (reason: 'selection' | 'refresh' | 'corrected' =
       records.push(record)
     }
     // 驳回已撤销原分配；重提后待办可能为空，仍须读回工序及各物料的累计量。
-    if (refreshQuantity || records.length) {
+    const first = scope && firstProductionReturn(scope, records, rows)
+    if (refreshQuantity || first) {
       if (!(await refreshProductionSelectedProcessSubmittedQuantity(isCurrent, 'sync')) || !isCurrent()) return
     }
-    leaderReturnsForSelectedEmployee.value = records
+    pendingProductionReturn.value = first
   } catch (error) {
     if (!isCurrent()) return
     const prefix = reason === 'corrected' ? '整改已重新提交，请勿重复提交。' : ''
-    returnReadError.value = `${prefix}报工记录或工序数量刷新失败：${resolveErrorMessage(error)}`
+    const subject = refreshEmptyPool ? '活跃订单' : '报工记录或工序数量'
+    returnReadError.value = `${prefix}${subject}刷新失败：${resolveErrorMessage(error)}`
   } finally {
     if (version === returnReadVersion) returnReadMode.value = undefined
   }
 }
-const dismissSelectedLeaderReturn = () => {
-  selectedLeaderReturnId.value = undefined
-  leaderReturnsDismissed.value = true
-}
 const resetLeaderReturns = (reason: 'selection' | 'corrected' = 'selection') => {
-  selectedLeaderReturnId.value = undefined
-  leaderReturnsDismissed.value = false
-  leaderReturnsForSelectedEmployee.value = []
+  pendingProductionReturn.value = undefined
   void loadLeaderReturns(reason)
 }
 const handleLeaderReturnCorrected = () => {
-  message.success('已重新提交原报工，等待班长复核。')
+  message.success('修改成功，已提交组长审核。')
   resetLeaderReturns('corrected')
 }
-const handleOwnReturnCorrected = () => {
-  void refreshOwnProductionReturns()
-  if (!hasReturnNotification.value) void loadLeaderReturns('corrected')
+const handleOwnReturnCorrected = async () => {
+  if (!hasReturnNotification.value) {
+    handleLeaderReturnCorrected()
+    return
+  }
+  message.success('修改成功，已提交组长审核。')
+  try {
+    const failure = await router.replace({ path: frontlinePagePath, query: {} })
+    if (failure) throw failure
+  } catch (error) {
+    showFrontlineError(`修改已提交，请勿重复提交。返回报工页面失败：${resolveErrorMessage(error)}`)
+  }
 }
 // 切换员工时，在新员工的表头渲染之前清掉原驳回表单，并使旧请求失效。
 watch(leaderReturnScope, () => resetLeaderReturns())
 const refreshProductionReturnsOnFocus = () => {
   if (route.path !== frontlinePagePath || isPqcMode.value || hasReturnNotification.value ||
-      hasInitialHandoffQuery.value || document.visibilityState !== 'visible' || frontlineInitializing.value ||
+      isInitialHandoffBlocked.value || document.visibilityState !== 'visible' || frontlineInitializing.value ||
+      showingProductionReturn.value ||
       isProductionSelectionSwitchLocked.value || returnReadPending.value || productionProcessLoading.value ||
       activePicker.value || productionSubmitReadPending.value) return
-  void refreshOwnProductionReturns()
   void loadLeaderReturns('refresh')
 }
 
@@ -3578,6 +3427,10 @@ const configuredProductionMaterials = computed<ProductionMaterialOption[]>(() =>
     key: String(material.materialId)
   }))
 )
+
+const productionMaterialFactors = computed(() => Object.fromEntries(
+  configuredProductionMaterials.value.map(material => [material.key, material.quantityFactor])
+))
 
 const resolveProductionDeviceTabLabel = (
   device: Pick<FrontlineRuntimeDeviceVO, 'deviceCode'>
@@ -4741,6 +4594,16 @@ const filteredActiveOrderOptions = computed(() => {
   )
 })
 
+const productionOrderPoolNotice = computed(() => {
+  if (fillableActiveOrderOptions.value.length) return ''
+  if (!deviceState.activeOrderOptions.length) return '没有活跃订单'
+  return deviceState.activeOrderOptions[0].readBlockReason || '当前活跃订单暂不可填写'
+})
+const showProductionOrderPoolNotice = computed(() =>
+  !hasInitialHandoffQuery.value && !frontlineInitializing.value && !frontlineErrorMessage.value &&
+  deviceState.productionActiveOrdersLoaded && !deviceState.selectedActiveOrder && Boolean(productionOrderPoolNotice.value)
+)
+
 const activeOrderPickerEmptyText = computed(() => {
   if (deviceState.loadingActiveOrders) {
     return isPqcMode.value ? '待检工单加载中' : '活跃订单加载中'
@@ -4749,7 +4612,7 @@ const activeOrderPickerEmptyText = computed(() => {
     return deviceState.lastError
   }
   if (fillableActiveOrderOptions.value.length === 0) {
-    return isPqcMode.value ? FRONTLINE_PQC_NO_PENDING_ORDER_TEXT : '当前暂无活跃订单'
+    return isPqcMode.value ? FRONTLINE_PQC_NO_PENDING_ORDER_TEXT : productionOrderPoolNotice.value
   }
   return isPqcMode.value ? '未找到匹配的待检工单' : '未找到匹配的活跃订单'
 })
@@ -5691,8 +5554,8 @@ const getPqcCustomEquipmentText = (
   return value === FRONTLINE_OTHER_OPTION_VALUE ? '' : value
 }
 
-const hasCompletedPqcEquipmentSelection = (item: PqcInspectionItem) => {
-  const selection = getPqcItemSelection(item.key)
+const hasCompletedPqcEquipmentSelection = (item: PqcInspectionItem, taskOption: PqcTaskOptionSnapshot) => {
+  const selection = getPqcItemSelection(item.key, taskOption)
   if (selection.selectedEquipmentId) {
     return Boolean(selection.selectedEquipmentNumber)
   }
@@ -5956,19 +5819,11 @@ function assertPqcItemEquipmentSelection(
     return { selection, selectedOption: undefined }
   }
   const customEquipmentText = selection.selectedEquipmentNumber?.trim()
-  if (!selection.selectedEquipmentId && !customEquipmentText) {
-    throw new Error(`${item.label}未选择检验设备，请选择设备、目测或其他。`)
-  }
-  if (!selection.selectedEquipmentId && customEquipmentText === FRONTLINE_VISUAL_INSPECTION_LABEL) {
+  if (!selection.selectedEquipmentId) {
+    if (!customEquipmentText || customEquipmentText === FRONTLINE_OTHER_OPTION_VALUE) {
+      throw new Error(`${item.label}未选择检验设备，请选择设备、目测或其他。`)
+    }
     return { selection, selectedOption: undefined, customEquipmentText }
-  }
-  if (!selection.selectedEquipmentId && customEquipmentText
-      && customEquipmentText !== FRONTLINE_OTHER_OPTION_VALUE) {
-    return { selection, selectedOption: undefined, customEquipmentText }
-  }
-  if (!selection.selectedEquipmentId && (!customEquipmentText
-      || customEquipmentText === FRONTLINE_OTHER_OPTION_VALUE)) {
-    return { selection, selectedOption: undefined }
   }
   if (!selection.selectedEquipmentNumber) {
     throw new Error(`${item.label}未选择设备编号。`)
@@ -6866,8 +6721,13 @@ const openPicker = async (picker: PickerType) => {
     const epoch = initialHandoffEpoch
     const isCurrent = () => epoch === initialHandoffEpoch && route.path === frontlinePagePath
     try {
+      const previous = deviceState.selectedActiveOrder
       const loadOrders = isPqcMode.value ? loadFrontlinePqcActiveOrders : loadFrontlineProductionActiveOrders
-      await loadOrders(deviceState, isCurrent)
+      const orders = await loadOrders(deviceState, isCurrent)
+      if (isCurrent() && !isPqcMode.value && !hasInitialHandoffQuery.value && !hasReturnNotification.value &&
+          previous && !deviceState.selectedActiveOrder && !orders.some(order => isSameFrontlineActiveOrder(order, previous))) {
+        await selectNextProductionOrder(orders)
+      }
     } catch (error) {
       if (isCurrent()) {
         if (activePicker.value === 'order') closePicker()
@@ -7458,9 +7318,6 @@ const handleSelectEmployee = async (employee: FrontlineEmployeeCandidateVO) => {
 }
 
 watch(currentLoginUserId, async () => {
-  if (!isPqcMode.value && !hasReturnNotification.value && !hasInitialHandoffQuery.value) {
-    void refreshOwnProductionReturns()
-  }
   if (!isPqcMode.value || deviceState.selectedEmployee || !activePqcTaskOption.value) {
     return
   }
@@ -7503,11 +7360,12 @@ const assertProductionSubmissionReady = (): ProFrontlineFeedbackMaterialReqVO[] 
 }
 
 const resolveProductionProgressQuantity = (
-  materialDetails: Pick<ProFrontlineFeedbackMaterialReqVO, 'materialId' | 'materialName' | 'outputQuantity'>[]
+  materialDetails: { materialId: number | string; outputQuantity: number }[],
+  materials: { materialId: number | string; materialName: string; quantityFactor?: number | null }[] = configuredProductionMaterials.value
 ) => {
-  if (configuredProductionMaterials.value.length === 0) return submittedProductionQuantity.value!
+  if (materials.length === 0) return submittedProductionQuantity.value!
   let maximum = 0
-  for (const material of configuredProductionMaterials.value) {
+  for (const material of materials) {
     const detail = materialDetails.find(detail => detail.materialId === material.materialId)
     if (!detail) throw new Error(`缺少输出物料明细：${material.materialName}`)
     assertProductionWholeQuantity(detail.outputQuantity, `${material.materialName}完成数量`, true)
@@ -7532,6 +7390,24 @@ const resolveProductionProgressQuantity = (
   }
   if (!Number.isSafeInteger(maximum)) throw new Error('计算后的工序数量超出可用范围')
   return maximum
+}
+
+// 退回只能按原明细折算，不能读普通填报草稿的手填数量。
+const resolveReturnedMaterialProgress: ReturnedMaterialProgress = (details, factors) => {
+  if (!details.length || !factors || Object.keys(factors).length !== details.length ||
+      new Set(details.map(item => String(item.materialId))).size !== details.length ||
+      details.some(item => !Object.hasOwn(factors, item.materialId))) {
+    return { error: '输出物料与原报工配置不一致，请重新打开该工序。' }
+  }
+  const materials = details.map(({ materialId }) => ({
+    materialId, materialName: `物料 ${materialId}`, quantityFactor: factors[materialId]
+  }))
+  try {
+    const quantity = resolveProductionProgressQuantity(details, materials)
+    return quantity > 0 ? { quantity } : { error: '折算工序进度必须大于 0，请核对产出数量。' }
+  } catch (error) {
+    return { error: resolveErrorMessage(error) }
+  }
 }
 
 const tryResolveProductionProgressQuantity = (
@@ -7634,6 +7510,42 @@ const closeProductionSubmitSuccessDialog = () => {
   productionSubmitSuccessOpen.value = false
 }
 
+const selectNextProductionOrder = async (orders: FrontlineActiveOrderVO[]) => {
+  quantityDraftId.value = undefined
+  quantityDraftMessage.value = ''
+  const next = orders.find(order => !order.readBlocked)
+  if (next) {
+    await handleSelectActiveOrder(next)
+  } else {
+    applyActiveOrderToContext(undefined)
+    employeeTemplateCode.value = undefined
+  }
+}
+
+// 工序缺失不等于订单已放行。只有实时订单池确认原周期已退出，才允许自动换单。
+const refreshProductionOrderPool = async (
+  isCurrent: () => boolean,
+  missing?: { order: FrontlineActiveOrderVO; error: unknown }
+) => {
+  if (missing && (hasInitialHandoffQuery.value || hasReturnNotification.value || isPqcMode.value)) throw missing.error
+  const orders = await ProFeedbackApi.getFrontlineProductionActiveOrders()
+  if (!isCurrent() || activePicker.value === 'order') return
+  if (missing) {
+    if (orders.some(order => isSameFrontlineActiveOrder(order, missing.order))) throw missing.error
+    const key = productionSubmitContextKey()
+    const receipt = productionSubmitReceipts.get(key)
+    if (receipt) {
+      receipt.finish()
+      productionSubmitReceipts.reconcile(key)
+      productionSubmitReceiptRevision.value++
+    }
+    console.info('生产作业：原订单已退出活跃订单池，重新选单', { activeOrderId: missing.order.activeOrderId })
+  }
+  applyFrontlineProductionActiveOrders(deviceState, orders)
+  deviceState.loadingProcesses = false
+  await selectNextProductionOrder(orders)
+}
+
 const refreshProductionSelectedProcessSubmittedQuantity = async (
   isCurrent: () => boolean = () => true,
   mode: 'submit' | 'sync' = 'submit'
@@ -7649,16 +7561,30 @@ const refreshProductionSelectedProcessSubmittedQuantity = async (
     deviceState.lastError = undefined
   }
   try {
-    const processes = await ProFeedbackApi.getFrontlineProductionActiveOrderProcesses(
-      selectedActiveOrder.activeOrderId,
-      { isRequestContextCurrent: isCurrent }
-    )
+    let processes: FrontlineDeviceRouteProcessVO[]
+    try {
+      processes = await ProFeedbackApi.getFrontlineProductionActiveOrderProcesses(
+        selectedActiveOrder.activeOrderId,
+        { isRequestContextCurrent: isCurrent }
+      )
+    } catch (error) {
+      // PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS；网络、权限和快照异常仍按原错误处理。
+      if (!isCurrent()) return false
+      if ((error as { code?: number })?.code !== 1_040_760_306) throw error
+      await refreshProductionOrderPool(isCurrent, { order: selectedActiveOrder, error })
+      return false
+    }
     if (!isCurrent()) return false
     if (processes.some((process) => process.activeOrderId !== selectedActiveOrder.activeOrderId)) {
       throw new Error('生产订单刷新返回了不属于当前活跃订单的工序。')
     }
     const index = processes.findIndex(process => isSameProcess(process, selectedProcess))
-    if (index < 0) throw new Error('刷新结果中找不到当前工序。')
+    if (index < 0) {
+      await refreshProductionOrderPool(isCurrent, {
+        order: selectedActiveOrder, error: new Error('刷新结果中找不到当前工序。')
+      })
+      return false
+    }
     const refreshedProcess = processes[index]
     if (mode === 'sync') {
       // 原位更新数量，不重新选工序，避免触发整改监听或重建员工的填报草稿。
@@ -7865,9 +7791,7 @@ const findPqcMissingInspectionCell = (targetTask?: PqcTaskOptionSnapshot) => {
         (item.type === 'number' && !isPqcNumericEntryConfirmed(item.key, taskOption))) {
         return { taskId: taskOption.pqcTaskId, itemKey: item.key, itemName: item.itemName || item.label || item.key, field: 'result' as const }
       }
-      const equipmentSelection = getPqcItemSelection(item.key, taskOption)
-      if (hasPqcEquipmentOptions(item) && !equipmentSelection.selectedEquipmentId &&
-        !equipmentSelection.selectedEquipmentNumber?.trim()) {
+      if (hasPqcEquipmentOptions(item) && !hasCompletedPqcEquipmentSelection(item, taskOption)) {
         return { taskId: taskOption.pqcTaskId, itemKey: item.key, itemName: item.itemName || item.label || item.key, field: 'equipment' as const }
       }
     }
@@ -9171,9 +9095,9 @@ const resolvePqcResult = () => {
     : FRONTLINE_PQC_RESULTS.DETECTION_SUCCESS
 }
 
-const applyActiveOrderToContext = (activeOrder: FrontlineActiveOrderVO) => {
-  context.workOrderId = activeOrder.workOrderId
-  context.routeId = activeOrder.routeId
+const applyActiveOrderToContext = (activeOrder: FrontlineActiveOrderVO | undefined) => {
+  context.workOrderId = activeOrder?.workOrderId
+  context.routeId = activeOrder?.routeId
   context.routeProcessId = undefined
   context.processId = undefined
   context.actualEmployeeId = undefined
@@ -9615,6 +9539,7 @@ const clearFrontlineEntryState = () => {
   deviceState.processOptions = []
   deviceState.productionProcessOptions = []
   deviceState.activeOrderOptions = []
+  deviceState.productionActiveOrdersLoaded = false
   deviceState.employeeOptions = []
   deviceState.runtimeConfig = undefined
   deviceState.template = undefined
@@ -9715,7 +9640,6 @@ watch(() => [route.path, JSON.stringify(route.query)], async () => {
     if (returnedToSamePage) {
       if (isPqcMode.value) await refreshPqcReviewsOnReturn()
       else if (!hasReturnNotification.value && !hasInitialHandoffQuery.value) {
-        void refreshOwnProductionReturns()
         await loadLeaderReturns('refresh')
       }
       return
@@ -9743,7 +9667,6 @@ watch(() => [route.path, JSON.stringify(route.query)], async () => {
     try {
       if (isPqcMode.value) await refreshPqcActiveOrdersAndEnsureSelection()
       else {
-        void refreshOwnProductionReturns()
         await initializeProductionSelection()
       }
     } catch (error) { if (epoch === initialHandoffEpoch && route.path === frontlinePagePath) showFrontlineError(error) }
@@ -9784,9 +9707,6 @@ onMounted(async () => {
     syncPqcFullscreenState()
     initialHandoffPageMounted = true
     if (!hasInitialHandoffQuery.value && !hasReturnNotification.value) hydrateContextFromRoute()
-    if (!isPqcMode.value && !hasInitialHandoffQuery.value && !hasReturnNotification.value) {
-      void refreshOwnProductionReturns()
-    }
     const catalogRequest = FrontlineTemplateApi.getCatalog()
     if (hasReturnNotification.value) {
       const loadedCatalog = await catalogRequest

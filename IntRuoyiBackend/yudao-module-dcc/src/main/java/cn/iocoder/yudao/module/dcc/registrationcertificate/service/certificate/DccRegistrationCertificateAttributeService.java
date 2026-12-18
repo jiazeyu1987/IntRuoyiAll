@@ -88,11 +88,6 @@ public class DccRegistrationCertificateAttributeService {
         var facts=DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         Map<String, Object> factsChanges = normalizeFactsChanges(facts, input.factsChanges());
         Map<String, Object> snapshotChanges = normalizeSnapshotChanges(input.snapshotChanges());
-        Map<String, Object> resultingSnapshotValues = new LinkedHashMap<>(snapshotValues(snapshot));
-        resultingSnapshotValues.putAll(snapshotChanges);
-        if (Boolean.FALSE.equals(resultingSnapshotValues.get("entrustedProduction"))
-                && Boolean.FALSE.equals(resultingSnapshotValues.get("selfProduction")))
-            throw invalidParamException("自产与委托生产不可同时为否");
         Selection before=new Selection(certificate.getOwnerCompanyId(),company(tenant,certificate.getOwnerCompanyId()),facts.getOwnProduct(),
                 facts.boundProjectCodeIds(),facts.getProjectCode(),facts.getProjectProducts(),projectCodes(tenant,facts.boundProjectCodeIds()));
         Selection after=resolve(tenant,actor,id,input);
@@ -237,9 +232,6 @@ public class DccRegistrationCertificateAttributeService {
             }
         });
         if (result.containsKey("productName") && String.valueOf(result.get("productName")).isBlank()) throw invalidParamException("产品中文名称不能为空");
-        if ((Boolean.FALSE.equals(result.get("entrustedProduction")) || Boolean.FALSE.equals(result.get("selfProduction")))
-                && Boolean.FALSE.equals(result.get("entrustedProduction")) && Boolean.FALSE.equals(result.get("selfProduction")))
-            throw invalidParamException("自产与委托生产不可同时为否");
         return Collections.unmodifiableMap(result);
     }
     private static void applySnapshotChanges(DccRegistrationCertificateSnapshotDO snapshot, Map<String, Object> values) {

@@ -1,74 +1,51 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { element, assertStyle } = require('./frontline-production-panel.cjs')
 
-const frontendRoot = path.resolve(__dirname, '../..')
-const panelPath = path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const panel = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-function extractCssBlock(source, selector) {
-  const start = source.indexOf(selector + ' {')
-  assert.ok(start >= 0, selector + ' style block must exist.')
-  const open = source.indexOf('{', start)
-  let depth = 0
-  for (let index = open; index < source.length; index += 1) {
-    if (source[index] === '{') {
-      depth += 1
-    } else if (source[index] === '}') {
-      depth -= 1
-      if (depth === 0) {
-        return source.slice(start, index + 1)
-      }
-    }
-  }
-  throw new Error(selector + ' style block must close.')
+const main = element('frontline-production-layout')
+assert.match(main, /^<main\s/)
+for (const panel of ['quantity', 'loss', 'device', 'submit']) {
+  assert.ok(
+    main.includes(element(`frontline-production-${panel}-panel`)),
+    `${panel} must be in the main grid`
+  )
 }
-
-const productionMainStart = panel.indexOf(
-  '<main class="frontline-operator-main frontline-production-main main">'
+assert.ok(
+  element('frontline-production-submit-panel').includes(element('frontline-production-submit-bar'))
 )
-assert.ok(productionMainStart >= 0, 'production main must exist.')
-const productionMainEnd = panel.indexOf('</main>', productionMainStart)
-assert.ok(productionMainEnd > productionMainStart, 'production main must close.')
-const productionMainTemplate = panel.slice(productionMainStart, productionMainEnd)
-assert.match(
-  productionMainTemplate,
-  /class="frontline-production-submit-bar bottom"/,
-  'the submit bar must belong to the production main grid.'
+const stage = '.frontline-production-stage '
+const layout = stage + '.frontline-production-layout'
+const submit = layout + ' > .frontline-production-submit-panel'
+assertStyle(stage + '.frontline-operator-screen', {
+  'grid-template-rows': 'minmax(104px, auto) minmax(0, 1fr)'
+})
+assertStyle(layout, {
+  'grid-template-columns': 'minmax(0, 1.12fr) minmax(0, 0.88fr) minmax(0, 1.08fr)',
+  'grid-template-rows': 'minmax(0, 1fr) auto',
+  gap: '14px'
+})
+assertStyle(stage + '.frontline-production-quantity-panel', { 'grid-column': '1', 'grid-row': '1' })
+assertStyle(stage + '.frontline-production-loss-panel', { 'grid-column': '2', 'grid-row': '1' })
+assertStyle(stage + '.frontline-production-device-panel', { 'grid-column': '3', 'grid-row': '1' })
+assertStyle(submit, { 'grid-column': '1 / -1', 'grid-row': '2' })
+
+// Use the same selector specificity as the desktop rule so the footer cannot cover the second row.
+const narrow = '(max-width: 1280px)'
+assertStyle(
+  layout,
+  {
+    'grid-template-columns': 'minmax(0, 1fr) minmax(0, 0.85fr)',
+    'grid-template-rows': 'minmax(0, 1fr) minmax(0, 1fr) auto'
+  },
+  narrow
 )
-
-const screenBlock = extractCssBlock(panel, '.frontline-operator-screen')
-const productionScreenRules = screenBlock.slice(0, screenBlock.indexOf('&.is-pqc'))
-assert.match(
-  productionScreenRules,
-  /grid-template-rows:\s*130px\s+minmax\(0,\s*1fr\);/,
-  'the production screen must allocate the footer inside the main row.'
+assertStyle(
+  stage + '.frontline-production-loss-panel',
+  { 'grid-column': '1', 'grid-row': '2' },
+  narrow
 )
-
-const mainBlock = extractCssBlock(panel, '.frontline-production-main')
-for (const token of [
-  'grid-template-rows: minmax(0, 1fr) 126px;',
-  'column-gap: 28px;',
-  'row-gap: 20px;'
-]) {
-  assert.ok(mainBlock.includes(token), 'production main must include ' + token)
-}
-
-const quantityBlock = extractCssBlock(panel, '.frontline-production-quantity-panel')
-assert.match(quantityBlock, /grid-column:\s*1;/, 'the quantity panel must occupy the left column.')
-assert.match(quantityBlock, /grid-row:\s*1;/, 'the quantity panel must occupy the upper row.')
-
-const devicePanelBlock = extractCssBlock(panel, '.frontline-production-device-panel')
-assert.match(devicePanelBlock, /grid-column:\s*2;/, 'the device panel must occupy the right column.')
-assert.match(devicePanelBlock, /grid-row:\s*1\s*\/\s*3;/, 'the device panel must span both main rows.')
-assert.match(
-  devicePanelBlock,
-  /grid-template-rows:\s*118px\s+minmax\(0,\s*1fr\)\s+auto;/,
-  'only the parameter area may absorb the additional device panel height.'
+assertStyle(
+  stage + '.frontline-production-device-panel',
+  { 'grid-column': '2', 'grid-row': '1 / 3' },
+  narrow
 )
-
-const submitBarBlock = extractCssBlock(panel, '.frontline-production-submit-bar')
-assert.match(submitBarBlock, /grid-column:\s*1;/, 'the submit bar must remain in the left column.')
-assert.match(submitBarBlock, /grid-row:\s*2;/, 'the submit bar must occupy the lower row.')
-
-console.log('PASS: production submit actions stay left while the device panel spans both rows')
+assertStyle(submit, { 'grid-column': '1 / -1', 'grid-row': '3' }, narrow)

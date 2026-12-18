@@ -1739,7 +1739,7 @@
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('joinedAt')" label="加入时间" min-width="170">
             <template #default="{ row }">{{ formatDateTime(row.joinedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right">
+          <el-table-column label="操作" width="250" fixed="right">
             <template #default="{ row }">
               <div v-if="row.readBlocked" data-active-order-read-error>
                 订单数据异常<span v-if="row.readBlockReason">：{{ row.readBlockReason }}</span>
@@ -1752,6 +1752,18 @@
                 @click="openActiveOrderSubmissionDetail(row)"
               >
                 详情
+              </el-button>
+              <el-button
+                v-if="!handoffReadOnly"
+                v-hasPermi="['mes:pro-process-pool-team-leader:maintain']"
+                link
+                type="primary"
+                :disabled="!!updateBlockedReason(row)"
+                :title="updateBlockedReason(row)"
+                data-team-leader-active-order-update
+                @click="updateTarget = row"
+              >
+                更新
               </el-button>
               <el-button
                 link
@@ -3863,6 +3875,13 @@
     </template>
   </el-dialog>
 
+  <ActiveOrderUpdateDialog
+    v-if="updateTarget && !handoffReadOnly"
+    :order="updateTarget"
+    :error-message="resolveErrorMessage"
+    @close="updateTarget = undefined"
+    @updated="handleOrderUpdated"
+  />
   <el-dialog v-model="activeOrderVersionUpgradeDialogVisible" title="版本升级重启" width="760px">
     <div v-if="activeOrderVersionUpgradePreview" class="active-order-version-upgrade">
       <el-alert
@@ -3960,6 +3979,7 @@ const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
+import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
 import ActiveOrderProcessProgress from './components/ActiveOrderProcessProgress.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
@@ -10122,6 +10142,28 @@ const handlePushGeneratedPqcRelease = async (row: TeamLeaderActiveOrderRespVO) =
   }
 }
 
+const updateTarget = ref<TeamLeaderActiveOrderRespVO>()
+const updateBlockedReason = (row: TeamLeaderActiveOrderRespVO) => {
+  if (!isOwnedActiveOrder(row)) return ownerOnlyActionReason(row)
+  if (row.readBlocked || row.simulated || row.businessStatus !== 'ACTIVE' || row.releaseApplicationId) {
+    return '仅可更新未完工、未申请放行的正式在制订单'
+  }
+  if (isActiveOrderFrozen(row)) return '请先处理冻结或不合格评审'
+  if (maintenanceSubmitting.value || activeOrderTestResetSubmitting.value ||
+    activeOrderSimulationSubmittingId.value != null || releaseApplicationSubmittingId.value != null) return '正在处理订单'
+  return undefined
+}
+
+const handleOrderUpdated = async () => {
+  updateTarget.value = undefined
+  try {
+    await loadActiveOrders()
+    ElMessage.success('订单已更新，可继续生产和检验')
+  } catch (error) {
+    ElMessage.error(`订单已更新，列表刷新失败：${resolveErrorMessage(error, '请手动刷新')}`)
+  }
+}
+
 const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff() || !isOwnedActiveOrder(row) || maintenanceSubmitting.value) return
   maintenanceSubmitting.value = true
@@ -10503,6 +10545,7 @@ const requireProductionHandoffDetail = (
 }
 
 watch(() => route.fullPath, () => {
+  updateTarget.value = undefined
   activeOrderAddDialogVisible.value = false
   abnormalDialogVisible.value = false
   activeOrderVersionUpgradeDialogVisible.value = false

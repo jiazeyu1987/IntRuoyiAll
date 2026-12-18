@@ -9,10 +9,7 @@ const panel = fs.readFileSync(
   path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
   'utf8'
 )
-const api = fs.readFileSync(
-  path.join(frontendRoot, 'src/api/mes/pro/feedback/index.ts'),
-  'utf8'
-)
+const api = fs.readFileSync(path.join(frontendRoot, 'src/api/mes/pro/feedback/index.ts'), 'utf8')
 const requestVo = fs.readFileSync(
   path.join(
     workspaceRoot,
@@ -35,12 +32,10 @@ const service = fs.readFileSync(
   'utf8'
 )
 
-const payloadBuilder = panel.match(
-  /const buildPqcInspectionSubmitPayload = \(\): FrontlinePqcInspectionSubmitReqVO => \{[\s\S]*?\n\}/
-)?.[0] || ''
-const submitInterface = api.match(
-  /export interface FrontlinePqcInspectionSubmitReqVO \{([\s\S]*?)\n\}/
-)?.[1] || ''
+const { declaration } = require('./frontline-production-panel.cjs')
+const payloadBuilder = declaration('buildPqcInspectionSubmitPayloadForTask')
+const submitInterface =
+  api.match(/export interface FrontlinePqcInspectionSubmitReqVO \{([\s\S]*?)\n\}/)?.[1] || ''
 
 assert.doesNotMatch(panel, /data-pqc-production-submit-select/)
 assert.doesNotMatch(panel, /selectedPqcProductionSubmitEventId/)
@@ -48,14 +43,16 @@ assert.doesNotMatch(panel, /<span>生产提交事件<\/span>/)
 assert.doesNotMatch(payloadBuilder, /productionSubmitEventId\s*:/)
 assert.doesNotMatch(submitInterface, /\bproductionSubmitEventId\b/)
 assert.doesNotMatch(requestVo, /private Long productionSubmitEventId;/)
-assert.doesNotMatch(controller, /\.productionSubmitEventId\(reqVO\.getProductionSubmitEventId\(\)\)/)
-
-assert.match(service, /resolveUniqueProductionSubmitEvent\(/)
-assert.match(
-  service,
-  /candidate -> Objects\.equals\(task\.getRouteProcessId\(\), candidate\.routeProcessId\(\)\)[\s\S]*Objects\.equals\(task\.getProcessId\(\), candidate\.processId\(\)\)/
+assert.doesNotMatch(
+  controller,
+  /\.productionSubmitEventId\(reqVO\.getProductionSubmitEventId\(\)\)/
 )
-assert.match(service, /command\.setProductionSubmitEventId\(productionSubmit\.eventId\(\)\)/)
-assert.match(service, /payload\.put\("productionSubmitEventId", command\.getProductionSubmitEventId\(\)\)/)
 
-console.log('PASS: frontline PQC submit auto-binds production submit event without manual UI binding')
+assert.ok(submitInterface)
+assert.match(payloadBuilder, /pqcTaskId:\s*taskOption\.pqcTaskId/)
+assert.match(service, /pqcTaskMapper\.selectInitialByIdForUpdate\(command\.getPqcTaskId\(\)\)/)
+assert.match(service, /command\.setProductionSubmitEventId\(null\)/)
+assert.doesNotMatch(
+  service,
+  /resolveUniqueProductionSubmitEvent\(|command\.setProductionSubmitEventId\((?!null\))/
+)

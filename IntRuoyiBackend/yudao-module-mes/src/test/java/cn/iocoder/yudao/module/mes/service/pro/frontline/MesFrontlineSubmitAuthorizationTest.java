@@ -144,10 +144,29 @@ class MesFrontlineSubmitAuthorizationTest {
                 activeOrderProcessSnapshot(81L, 41L, 21L, 61L, 71L, 31L));
 
         assertDoesNotThrow(() -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
         org.mockito.Mockito.verify(sequenceGuard).requireAllowed(
                 org.mockito.ArgumentMatchers.argThat(order -> order.getId().equals(81L)),
                 org.mockito.ArgumentMatchers.eq(71L));
+    }
+
+    @Test
+    void updatedOrderRejectsAnOpenSessionFromThePreviousRouteVersion() {
+        when(workOrderMapper.selectByIdForUpdate(41L)).thenReturn(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder().id(41L).status(1).build());
+        when(contextService.resolveResponsibleLeaderUserId(9001L)).thenReturn(3001L);
+        when(activeOrderMapper.selectByIdForUpdate(81L)).thenReturn(MesProcessPoolActiveOrderDO.builder().id(81L)
+                .leaderUserId(3001L).workOrderId(41L).routeId(21L).routeVersionId(62L).activeStatus("ACTIVE").businessStatus("ACTIVE").build());
+        when(processSnapshotMapper.selectByActiveOrderAndProcess(81L, 71L, 31L)).thenReturn(
+                activeOrderProcessSnapshot(81L, 41L, 21L, 62L, 71L, 31L).setPublishedRouteProcessId(72L)
+                        .setProductionConfigSnapshotSha256("new"));
+        var session = org.mockito.Mockito.mock(MesFrontlineProductionSubmitContext.class);
+        when(session.activeOrderProcessSnapshotId()).thenReturn(7001L);
+        when(session.productionConfigSnapshotSha256()).thenReturn("old", "new");
+        assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
+                9001L, 81L, 41L, 21L, 71L, 31L, session));
+        assertDoesNotThrow(() -> submitAuthorizationService.authorizeActiveOrder(
+                9001L, 81L, 41L, 21L, 71L, 31L, session));
     }
 
     @Test
@@ -158,7 +177,7 @@ class MesFrontlineSubmitAuthorizationTest {
                         .routeId(21L).routeVersionId(61L).activeStatus("ACTIVE").businessStatus("ACTIVE").build());
 
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 9908090160L, 31L));
+                9001L, 81L, 41L, 21L, 9908090160L, 31L, null));
     }
 
     @Test
@@ -169,7 +188,7 @@ class MesFrontlineSubmitAuthorizationTest {
                         .routeId(21L).activeStatus("REMOVED").build());
 
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
     }
 
     @Test
@@ -181,7 +200,7 @@ class MesFrontlineSubmitAuthorizationTest {
                         .businessStatus("COMPLETED").build());
 
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
     }
 
     @Test
@@ -194,7 +213,7 @@ class MesFrontlineSubmitAuthorizationTest {
         when(releaseStateService.isReleaseApplicationLockedForUpdate(81L)).thenReturn(true);
 
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
     }
 
     @Test
@@ -203,7 +222,7 @@ class MesFrontlineSubmitAuthorizationTest {
         when(activeOrderMapper.selectByIdForUpdate(82L)).thenReturn(null);
 
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 82L, 41L, 21L, 71L, 31L));
+                9001L, 82L, 41L, 21L, 71L, 31L, null));
     }
 
     @Test
@@ -218,11 +237,11 @@ class MesFrontlineSubmitAuthorizationTest {
                         .routeId(22L).activeStatus("ACTIVE").businessStatus("ACTIVE").build());
 
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(
-                9001L, 81L, 41L, 21L, 71L, 31L));
+                9001L, 81L, 41L, 21L, 71L, 31L, null));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -239,7 +258,7 @@ class MesFrontlineSubmitAuthorizationTest {
         if (state.equals("released")) order.setReleaseDecisionId(9L);
         if (state.equals("frozen")) order.setTemporaryFrozen(true);
         when(workOrderMapper.selectByIdForUpdate(41L)).thenReturn(state.equals("missing") ? null : order);
-        assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(9001L,81L,41L,21L,71L,31L));
+        assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(9001L,81L,41L,21L,71L,31L, null));
         org.mockito.Mockito.verifyNoInteractions(processSnapshotMapper);
     }
 

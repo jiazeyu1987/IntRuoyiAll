@@ -173,7 +173,7 @@ class MesInProcessOrderMapperTest {
         st.execute("CREATE TABLE mes_active_order_handoff_task(tenant_id BIGINT,deleted INT,active_order_id BIGINT,"
                 + "status VARCHAR,notification_only INT,task_type VARCHAR,candidate_user_snapshot VARCHAR,source_id BIGINT,work_order_id BIGINT,"
                 + "source_type VARCHAR(64) DEFAULT 'PQC_INSPECTION_TASK')");
-        st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,tenant_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,"
+        st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,superseded INT NOT NULL DEFAULT 0,tenant_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,"
                 + "business_date DATE,inspection_group_no INT,round_no INT,task_status VARCHAR,deleted INT,submitted_event_id BIGINT)");
         st.execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT,tenant_id BIGINT,work_order_id BIGINT,"
                 + "joined_at TIMESTAMP,simulated INT,deleted INT,active_status VARCHAR DEFAULT 'ACTIVE',business_status VARCHAR DEFAULT 'ACTIVE',release_decision_id BIGINT,released_at TIMESTAMP)");

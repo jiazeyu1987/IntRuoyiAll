@@ -7,6 +7,7 @@ const {parse,compileScript,compileTemplate}=require('vue/compiler-sfc')
 const transpile=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 function moduleFrom(path,imports=()=>({})){const out={};new Function('exports','require',transpile(fs.readFileSync(path,'utf8')))(out,imports);return out}
 const facts=moduleFrom('src/views/dcc/registration-certificate/shared/facts.ts')
+const approvalFields=moduleFrom('src/views/dcc/registration-certificate/approval/fields.ts',()=>facts)
 const previewApi=moduleFrom('src/api/common/filePreview.ts')
 const businessTime=moduleFrom('src/utils/businessTime.ts')
 const dateTime=moduleFrom('src/views/dcc/registration-certificate/shared/dateTimeDisplay.ts',id=>{assert.equal(id,'@/utils/businessTime');return businessTime})
@@ -26,6 +27,7 @@ function mount(get){
   if(id==='vue')return vue
   if(id==='@/config/axios')return {default:{get}}
   if(id.endsWith('/facts'))return facts
+  if(id==='./fields')return approvalFields
   if(id==='@/api/common/filePreview')return previewApi
   if(id.endsWith('/dateTimeDisplay'))return dateTime
   if(id.endsWith('/state'))return registrationState
@@ -55,6 +57,24 @@ function mount(get){
 test('actual approval render uses current frozen draft facts, all file kinds and change before/after',async()=>{
  const c=mount(async()=>snapshot())
  try{await drain();const text=c.text();for(const expected of ['本次冻结产品','冻结注册人','FDA-冻结号','批准信函.pdf','本次附件.pdf','产品描述.pdf','变更前产品','变更后产品','2026-11-18 00:37:55'])assert.ok(text.includes(expected),expected);assert.ok(!text.includes('旧顶层数据'));assert.equal(c.nodes('facts')[0].props.facts.certificateType,'FDA');assert.equal(c.nodes('el-button').length,3);assert.ok(!text.includes('下载'))}finally{c.app.unmount()}
+})
+
+test('creation and change use their complete snapshot fields and pass readonly business context',async()=>{
+ for(const operation of ['UPLOAD_CERTIFICATE','CHANGE_CERTIFICATE']){
+  const data=snapshot();data.submission.operation=operation
+  data.submission.draft.factsJson=JSON.stringify({certificateType:'DOMESTIC',ownProduct:true})
+  Object.assign(data.submission.draft,{entrustedProduction:true,selfProduction:false,entrustedEnterprisesJson:'[{"enterpriseName":"受托企业甲"}]',modelSpecification:'未改动的型号',structureComposition:'未改动的结构'})
+  const c=mount(async()=>data)
+  try{await drain();const labels=c.nodes('el-descriptions-item').map(n=>n.props.label)
+   assert.equal(labels.includes('型号规格'),operation==='CHANGE_CERTIFICATE')
+   assert.equal(labels.includes('结构组成'),operation==='CHANGE_CERTIFICATE')
+   assert.equal(labels.includes('技术要求'),false)
+   assert.ok(c.text().includes('受托企业甲'))
+   if(operation==='CHANGE_CERTIFICATE')for(const value of ['未改动的型号','未改动的结构'])assert.ok(c.text().includes(value))
+   const props=c.nodes('facts')[0].props;assert.equal(props['approval-operation'],operation);assert.ok('approval-readonly' in props);assert.ok('readonly' in props)
+   const form=c.nodes('el-form').find(n=>n.props.inert!==undefined);assert.ok(form,'the complete approval facts section must be inert and non-clickable')
+  }finally{c.app.unmount()}
+ }
 })
 
 test('approval materials show entrusted enterprise names and an explicit empty or invalid value',async()=>{

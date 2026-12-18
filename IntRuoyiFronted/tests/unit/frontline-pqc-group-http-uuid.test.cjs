@@ -26,11 +26,13 @@ const pattern = /^PQC-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(bytes) }, single = false) {
   const options = (single ? [11] : [11, 12]).map(pqcTaskId => ({ pqcTaskId, taskStatus: 'PENDING' }))
   const payloads = options.map(({ pqcTaskId }) => ({ pqcTaskId, rawPayload: { original: pqcTaskId } }))
-  const errors = [], writes = []
+  const errors = [], writes = [], warnings = []
   const batchIds = { value: [] }, rowId = { value: undefined }
   let singleBuilds = 0
   const context = {
     exports: {}, ...loadUuid(crypto),
+    FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
+    message: { warning: text => warnings.push(text) },
     persistCurrentPqcTaskDraft() {}, getPqcCurrentSubmitTaskContexts: () => options.map(taskOption => ({ taskOption })),
     pqcRowSignatureTaskId: rowId, pqcBatchSignatureTaskIds: batchIds,
     pqcRouteInspectionRows: { value: options.map(taskOption => ({ taskOption })) },
@@ -64,7 +66,7 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     }
   }
   vm.runInNewContext(code, context)
-  return { ...context.exports.actions, batchIds, rowId, errors, writes, payloads, singleBuilds: () => singleBuilds }
+  return { ...context.exports.actions, batchIds, rowId, errors, writes, warnings, payloads, singleBuilds: () => singleBuilds }
 }
 
 test('batch signing keeps each selected task independent for leader review, just like row signing', async () => {
@@ -72,6 +74,7 @@ test('batch signing keeps each selected task independent for leader review, just
   batch.batchIds.value = [11, 12]
   await batch.handleConfirmPqcSubmit()
   assert.deepEqual(batch.errors, [])
+  assert.deepEqual(batch.warnings, [])
   assert.deepEqual(batch.writes.map(p => p.pqcTaskId), [11, 12])
   assert.equal(batch.writes[1].quantitySourceEventId, 1011)
   for (const payload of batch.writes) {
@@ -84,6 +87,17 @@ test('batch signing keeps each selected task independent for leader review, just
   await row.handleConfirmPqcSubmit()
   assert.deepEqual(row.errors, [])
   assert.deepEqual(row.writes, [batch.writes[0]])
+})
+
+test('batch with a failed inspection warns once after both tasks are submitted', async () => {
+  const batch = setup()
+  batch.batchIds.value = [11, 12]
+  batch.payloads[1].rawPayload.inspectionResult = 'DETECTION_FAILED'
+  await batch.handleConfirmPqcSubmit()
+  assert.deepEqual(batch.errors, [])
+  assert.equal(batch.writes.length, 2)
+  assert.equal(batch.warnings.length, 1)
+  assert.match(batch.warnings[0], /检验已提交，包含不合格结果/)
 })
 
 test('HTTP PQC method payloads share one UUID v4 group and a new submission creates a fresh group', () => {

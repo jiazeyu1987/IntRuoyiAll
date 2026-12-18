@@ -20,7 +20,7 @@ const runtimeService = readRepository(
   'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/team/MesTeamLeaderRuntimeConfigServiceImpl.java'
 )
 const frontlineValidator = readRepository(
-  'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/feedback/frontline/MesFrontlineDeviceParameterValidatorImpl.java'
+  'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/feedback/frontline/MesProFrontlineFeedbackSubmitServiceImpl.java'
 )
 const migrationRelativePath =
   'IntRuoyiBackend/sql/mysql/20260811_mes_process_pool_uv1_metering_valid_parameter.sql'
@@ -28,7 +28,7 @@ const migrationPath = path.join(repositoryRoot, migrationRelativePath)
 
 assert.match(
   teamApi,
-  /DeviceParameterValueType\s*=\s*[^\n]*'BOOLEAN'/,
+  /DeviceParameterValueType\s*=\s*(?:\|\s*'[A-Z_]+'\s*)*\|\s*'BOOLEAN'/,
   '工序设备参数正式类型必须包含 BOOLEAN。'
 )
 assert.match(
@@ -73,10 +73,23 @@ assert.match(
   /if \(isBooleanParameter\(parameter\)\)[\s\S]*value:\s*booleanValue\s*\?\s*1\s*:\s*0/,
   '未选和已选状态必须分别提交为 0 和 1，不能丢弃未选读数。'
 )
+const { declaration } = require('./frontline-production-panel.cjs')
+assert.match(declaration('resetProductionSubmissionDraft'), /resetProductionMaterialDrafts\(\)/)
 assert.match(
-  frontlinePanel,
-  /const resetProductionDeviceParameterDraft[\s\S]*syncProductionDeviceParameterDraft\(visibleDeviceCards\.value\)[\s\S]*const resetProductionSubmissionDraft[\s\S]*resetProductionDeviceParameterDraft\(\)/,
-  '提交或手动重置后必须恢复 BOOLEAN 的正式默认值，不能留下类型缺失的未选状态。'
+  declaration('resetProductionMaterialDrafts'),
+  /clearProductionMaterialDrafts\(\)[\s\S]*syncProductionMaterialDrafts/
+)
+assert.match(
+  declaration('clearProductionMaterialDrafts'),
+  /resetProductionDeviceParameterDraft\(\)/
+)
+assert.match(
+  declaration('resetProductionDeviceParameterDraft'),
+  /syncProductionDeviceParameterDraft\(visibleDeviceCards\.value\)/
+)
+assert.match(
+  declaration('syncProductionDeviceParameterDraft'),
+  /isBooleanParameter\(parameter\)[\s\S]*resolveProductionBooleanParameterDefault\(parameter\)/
 )
 assert.doesNotMatch(
   frontlinePanel,
@@ -117,7 +130,11 @@ assert.match(
   /'在计量效期内'[\s\S]*'BOOLEAN'[\s\S]*0/,
   '目标规则必须保存 checkbox 名称、BOOLEAN 类型和未选默认值 0。'
 )
-assert.match(migration, /INSERT INTO `mes_pro_process_pool_device_parameter_rule`/, '迁移必须写入正式参数规则表。')
+assert.match(
+  migration,
+  /INSERT INTO `mes_pro_process_pool_device_parameter_rule`/,
+  '迁移必须写入正式参数规则表。'
+)
 assert.match(migration, /NOT EXISTS/, '迁移必须按正式业务键幂等插入。')
 assert.doesNotMatch(migration, /\bDELETE\b|\bTRUNCATE\b/i, '迁移不得删除业务参数规则。')
 

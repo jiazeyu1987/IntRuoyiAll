@@ -733,6 +733,22 @@ operations:
   - MesProEdhrReleaseServiceImplTest#terminalUnifiedFailureRollsBackActualSpecializedAndBusinessWrites
   ownerRole: mes-owner
   applicability: GXP
+- operationId: mes.active-order.update
+  sourceType: SERVICE_METHOD
+  sourceLocators:
+  - cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderServiceImpl#updateActiveOrder
+  domain: MES
+  subjectType: MES_ACTIVE_ORDER
+  actionType: UPDATE
+  reasonPolicy: USER_REQUIRED
+  signaturePolicy: NONE
+  statePolicy: PRESENT_TO_PRESENT
+  snapshotProfile: ORDER
+  retentionClass: GXP_MES_PRODUCTION
+  testIds:
+  - MesTeamLeaderActiveOrderServiceTest#updateRetainsOrderAndRechecksPreview
+  ownerRole: mes-owner
+  applicability: GXP
 - operationId: mes.active-order.output-rules
   sourceType: SERVICE_METHOD
   sourceLocators:
@@ -1993,6 +2009,7 @@ coverageScope:
   - mes.market-release.submit
   - mes.market-release.reject
   - mes.market-release.withdraw
+  - mes.active-order.update
   - mes.active-order.output-rules
   - mes.active-order.rebuild
   - mes.active-order.remove

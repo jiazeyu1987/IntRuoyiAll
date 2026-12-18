@@ -88,6 +88,10 @@ public class ProcessPoolTimelinePageReqVO extends PageParam {
     @Schema(description = "生产报工分配视图：WORKBENCH-待处理，HISTORY-全部历史", hidden = true)
     private String allocationView;
 
+    public boolean productionWorkbench() {
+        return "PRODUCTION_SUBMIT".equals(eventType) && "WORKBENCH".equals(allocationView);
+    }
+
     @Schema(description = "PQC 表单视图：CURRENT-当前表单，HISTORY-PQC历史", hidden = true)
     private String pqcFormView;
 

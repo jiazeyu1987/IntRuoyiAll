@@ -108,6 +108,40 @@ public interface MesActiveOrderHandoffTaskMapper extends BaseMapperX<MesActiveOr
                 .eq(MesActiveOrderHandoffTaskDO::getTaskType,type).eq(MesActiveOrderHandoffTaskDO::getSourceType,source)
                 .eq(MesActiveOrderHandoffTaskDO::getSourceId,sourceId).eq(MesActiveOrderHandoffTaskDO::getRoundId,roundId));
     }
+    /** 仅供本人更正使用，不给员工开放班长工作台或其他人的交接。 */
+    default List<MesActiveOrderHandoffTaskDO> productionReturnsForSigner(Long tenant, Long signer, Long eventId) {
+        return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
+                .eq(MesActiveOrderHandoffTaskDO::getTaskType, "PRODUCTION_REVIEW")
+                .eq(MesActiveOrderHandoffTaskDO::getSourceType, "PROCESS_POOL_EVENT_REJECTED_REVIEW")
+                .eq(eventId != null, MesActiveOrderHandoffTaskDO::getSourceId, eventId)
+                .eq(MesActiveOrderHandoffTaskDO::getStatus, "TODO")
+                .eq(MesActiveOrderHandoffTaskDO::getNotificationOnly, false)
+                .apply(MesHandoffExecutionScope.CURRENT_SQL)
+                .apply("""
+                        EXISTS (SELECT 1 FROM mes_pro_process_pool_event e
+                            WHERE e.id=mes_active_order_handoff_task.source_id AND e.deleted=0
+                              AND e.tenant_id=mes_active_order_handoff_task.tenant_id
+                              AND e.work_order_id=mes_active_order_handoff_task.work_order_id
+                              AND e.route_process_id=mes_active_order_handoff_task.route_process_id
+                              AND e.event_type='PRODUCTION_SUBMIT' AND e.actual_employee_id={0} AND e.signature_user_id={0})
+                        """, signer));
+    }
+
+    default List<MesActiveOrderHandoffTaskDO> pendingProductionReturns(Long tenant, Long activeOrderId, Long routeProcessId) {
+        return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
+                .eq(MesActiveOrderHandoffTaskDO::getActiveOrderId, activeOrderId)
+                .eq(MesActiveOrderHandoffTaskDO::getRouteProcessId, routeProcessId)
+                .eq(MesActiveOrderHandoffTaskDO::getStatus, "TODO")
+                .eq(MesActiveOrderHandoffTaskDO::getNotificationOnly, false)
+                .and(q -> q.eq(MesActiveOrderHandoffTaskDO::getTaskType, "PRODUCTION_REVIEW")
+                        .eq(MesActiveOrderHandoffTaskDO::getSourceType, "PROCESS_POOL_EVENT_REJECTED_REVIEW")
+                        .or(r -> r.eq(MesActiveOrderHandoffTaskDO::getTaskType, "PRODUCTION_RETURN")
+                                .eq(MesActiveOrderHandoffTaskDO::getSourceType, "PROCESS_POOL_EVENT")))
+                .apply(MesHandoffExecutionScope.CURRENT_SQL));
+    }
+
     default List<MesActiveOrderHandoffTaskDO> own(Long tenant, Long actor) {
         return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
                 .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)

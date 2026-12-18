@@ -67,13 +67,13 @@ public final class MesHistoricalPqcProgress {
         }
         Set<Long> seen = new HashSet<>();
         for (var task : tasks) {
-            var version = rules.versionsById().get(task.getRegulationVersionId());
+            var version = rules.versionsById().get(task.currentRegulationVersionId());
             Set<String> expected = stages.get(Stage.of(task));
             if (task.getId() == null || !seen.add(task.getId()) || expected == null || version == null
                     || !Objects.equals(order.getId(), task.getActiveOrderId())
                     || !Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(order.getRouteId(), task.getRouteId())
-                    || !Objects.equals(order.getRouteVersionId(), task.getRouteVersionId())
+                    || !Objects.equals(order.getRouteVersionId(), task.currentRouteVersionId())
                     || !Objects.equals(order.getTenantId(), task.getTenantId())
                     || (task.getQaRegulationId() != null && !task.getQaRegulationId().equals(version.getRegulationId()))
                     || !Objects.equals(task.getInspectionRuleKey(), task.getInspectionType())
@@ -117,7 +117,7 @@ public final class MesHistoricalPqcProgress {
 
     private record Stage(Long versionId, Long processId, String type) {
         static Stage of(MesPqcInspectionTaskDO task) {
-            return new Stage(task.getRegulationVersionId(), task.getQaProcessId(), task.getInspectionType());
+            return new Stage(task.currentRegulationVersionId(), task.currentQaProcessId(), task.getInspectionType());
         }
     }
 }

@@ -7,6 +7,16 @@ const vue = require('vue')
 const { parse, compileTemplate } = require('vue/compiler-sfc')
 const filename = path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineReturnCorrectionPanel.vue')
 const descriptor = parse(fs.readFileSync(filename, 'utf8')).descriptor
+const feedbackDir = path.dirname(filename)
+const leader = parse(fs.readFileSync(path.join(feedbackDir, 'FrontlineRejectedProduction.vue'), 'utf8')).descriptor
+const parent = parse(fs.readFileSync(path.join(feedbackDir, 'FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
+const parentAst = ts.createSourceFile('parent.ts', parent.scriptSetup.content, ts.ScriptTarget.Latest, true)
+const quantityCode = parentAst.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d =>
+  ['assertProductionWholeQuantity', 'resolveProductionProgressQuantity', 'resolveReturnedMaterialProgress'].includes(d.name.getText(parentAst))
+)).map(s => s.getText(parentAst)).join('\n')
+const resolveProgress = Function('resolveErrorMessage', ts.transpileModule(quantityCode, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 }
+}).outputText + ';return resolveReturnedMaterialProgress')(error => error.message)
 const row = { returnTaskId: '1900000000000000001', eventId: 176, activeOrderId: 413, rejectedReviewId: 91, expectedRevisionId: 0,
   workOrderCode: 'OWN-TEST', formName: '参数录入', rejectionReason: '参数需核对', rejectedAt: '2026-10-05' }
 const production = { outputQuantity: 10, materialDetails: [], lossDetails: [],
@@ -28,7 +38,7 @@ function harness(mode = 'production', permissions = ['mes:pro-feedback:query']) 
   let detail = { row, production }
   let save = async request => { writes.push(request); return { eventId: 176, revisionId: 701,
     changes: [{ fieldName: '次数', beforeValue: '2', afterValue: '3' }] } }
-  const context = { ...vue, defineProps: () => ({ mode }), defineEmits: () => (...args) => emits.push(args),
+  const context = { ...vue, defineProps: () => ({ mode, resolveProgress }), defineEmits: () => (...args) => emits.push(args),
     useApprovalCenterInvalidationStore: () => approvalInvalidation,
     useRouter: () => ({ currentRoute: vue.ref({ fullPath: '/test/frontline/' + mode }) }),
     onBeforeUnmount() {}, onDeactivated() {},
@@ -37,30 +47,27 @@ function harness(mode = 'production', permissions = ['mes:pro-feedback:query']) 
     getOwnReturnDetail: async (request, type) => { reads.push(['detail', request, type]); return detail },
     resubmitOwnProduction: request => save(request), resubmitOwnPqc: request => save(request) }
   const code = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,navigateToTask,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy};`)(...Object.values(context))
+  const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,openSelected,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy};`)(...Object.values(context))
   return { panel, reads, writes, emits, setDetail: value => { detail = value }, setSave: fn => { save = fn } }
 }
-test('actual dialog template compiles and production screen offers the return correction entry', () => {
+test('生产页直接打开原报工，不提供历史列表、手动选择或绕过整改的入口', () => {
   const compiled = compileTemplate({ source: descriptor.template.content, filename, id: 'own-return' })
   assert.deepEqual(compiled.errors, [])
-  const parent = parse(fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
   const walk = node => [node, ...(node.children || []).flatMap(walk)]
-  const buttons = walk(parent.template.ast).filter(n => n.type === 1 && n.props.some(p => p.type === 6 && p.name === 'data-frontline-own-return-entry'))
-  assert.equal(buttons.length, 1)
-  assert.match(buttons[0].props.map(p => p.exp?.content || '').join(' '), /openOwnReturnCorrection/)
-  assert.match(buttons[0].props.map(p => p.exp?.content || '').join(' '), /ownProductionReturns\.length > 0/)
-  assert.match(parent.template.content, /@navigate="navigateToOwnProductionReturn"/)
-  assert.match(parent.scriptSetup.content, /requireExactProcessIdentity/)
-  assert.match(parent.scriptSetup.content, /panel\.openTask\(/)
-  assert.match(parent.scriptSetup.content, /actualEmployeeId/)
-  assert.match(parent.template.content, /FrontlineReturnCorrectionPanel v-if="!isPqcMode"/)
-  const correctionPanel = parse(fs.readFileSync(filename, 'utf8')).descriptor
-  assert.match(correctionPanel.template.content, /进入对应工序/)
-  assert.match(correctionPanel.scriptSetup.content, /emit\('navigate', row\)/)
+  assert.deepEqual(compileTemplate({ source: leader.template.content, filename, id: 'leader-return' }).errors, [])
+  assert.doesNotMatch(parent.template.content + leader.template.content, /返回普通填报|选择驳回报工|驳回待整改|驳回待修改|data-frontline-own-return-entry/)
+  assert.doesNotMatch(descriptor.template.content, /进入对应工序|本人退回待修改/)
+  assert.match(parent.scriptSetup.content, /watch\(\(\) => currentOwnReturn.value\?\.returnTaskId, openCurrentOwnReturn/)
+  assert.match(parent.scriptSetup.content, /openSelected\(row\)/)
+  for (const view of [descriptor, leader]) {
+    assert.doesNotMatch(view.template.content, /查看详情|驳回详情|return-rejection-detail/)
+    assert.match(view.template.content, /驳回原因/)
+    assert.match(view.template.content, /驳回人/)
+    assert.match(view.template.content, /formatDateTimeValue/)
+  }
   assert.ok(walk(parent.template.ast).some(n => n.type === 1 && n.props.some(p => p.type === 6 && p.name === 'data-production-fullscreen-toggle')))
 })
 test('production home action retains readable 18px text after the actual stage scaling', () => {
-  const parent = parse(fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
   const ast = ts.createSourceFile('parent.ts', parent.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const declaration = ast.statements.filter(ts.isVariableStatement).flatMap(s => [...s.declarationList.declarations])
     .find(d => d.name.getText(ast) === 'productionStageStyle')
@@ -79,10 +86,15 @@ test('unauthorized handler cannot load return tasks or submit a correction', asy
   assert.deepEqual(h.reads, []); assert.deepEqual(h.writes, []); assert.equal(h.panel.visible.value, false)
   assert.match(h.panel.errorText.value, /权限/)
 })
-test('own return row closes the list and asks the parent to enter its original process', async () => {
-  const h = harness(); await h.panel.open(); h.panel.navigateToTask(row)
-  assert.equal(h.panel.visible.value, false)
-  assert.deepEqual(h.emits, [['navigate', row]])
+test('已匹配的本人退回直接带出原值，拒绝工序不一致的详情', async () => {
+  const h = harness(); await h.panel.openSelected(row)
+  assert.equal(h.panel.visible.value, true)
+  assert.equal(h.panel.draft.value.production.outputQuantity, 10)
+  assert.deepEqual(h.reads.map(r => r[0]), ['detail'])
+  h.setDetail({ row: { ...row, routeProcessId: 42 }, production })
+  await h.panel.openSelected(row)
+  assert.equal(h.panel.draft.value, undefined)
+  assert.match(h.panel.errorText.value, /轮次/)
 })
 test('own production changes an actual parameter, retaining quantity, original event and exact rejected round', async () => {
   const h = harness(); await h.panel.open(); await h.panel.choose(row)
@@ -94,7 +106,9 @@ test('own production changes an actual parameter, retaining quantity, original e
     correction: { eventId: 176, outputQuantity: 10, materialDetails: [], lossDetails: [],
       deviceParameterReadings: [{ deviceId: 663, parameterCode: 'COUNT', value: 3 }],
       changeReason: '核对设备记录', signaturePassword: 'test-only-signature' } })
-  assert.equal(h.panel.password.value, ''); assert.equal(h.panel.result.value.revisionId, 701)
+  assert.equal(h.panel.password.value, ''); assert.equal(h.panel.visible.value, false)
+  assert.equal(h.panel.result.value, undefined); assert.equal(h.panel.draft.value, undefined)
+  assert.equal(h.emits[0][1].revisionId, 701)
   assert.equal(h.emits[0][0], 'corrected'); assert.equal(h.writes[0].correction.actorUserId, undefined)
 })
 test('unchanged form is blocked even with a new reason and password', async () => {
@@ -168,4 +182,122 @@ test('a replaced pending task cannot overwrite the selected original task during
   await h.panel.openTask(returnQuery)
   assert.equal(h.panel.draft.value, undefined); assert.match(h.panel.errorText.value, /轮次/)
   assert.equal(h.writes.length, 0)
+})
+
+const outputs = [
+  { materialId: '71', outputQuantity: 11, lossQuantity: 0, lossDetails: [], deviceParameterReadings: [] },
+  { materialId: '72', outputQuantity: 0, lossQuantity: 0, lossDetails: [], deviceParameterReadings: [] }
+]
+const factors = { 72: 1, 71: 2 }
+const names = { 71: { name: '弹簧' }, 72: { name: '杠杆' } }
+
+test('班长与本人退回：原物料含零产出都显示红框，不再出现额外产品行；无物料保留产品报工', async () => {
+  const { renderToString } = require('vue/server-renderer')
+  for (const own of [false, true]) {
+    const template = (own ? descriptor : leader).template.content
+    const start = template.indexOf(own ? '<section class="return-data-card return-product-card"' : '<section class="card product"')
+    assert.ok(start >= 0)
+    const render = vue.compile(template.slice(start, template.indexOf('</section>', start) + '</section>'.length))
+    for (const hasMaterials of [true, false]) {
+      const materials = hasMaterials ? outputs.map(item => ({ ...item, name: names[item.materialId].name })) : []
+      const fields = { outputQuantity: 5, materials, materialDetails: materials }
+      const app = vue.createSSRApp({ render, setup: () => ({
+        draft: own ? { production: fields, row } : fields, product: '球囊扩张压力泵', quantity: '122',
+        contextForDraft: { productName: '球囊扩张压力泵' }, outputQuantityRejected: true,
+        materialProgress: hasMaterials ? resolveProgress(materials, factors) : undefined,
+        materialLabel: id => names[id].name
+      }) })
+      app.component('Icon', () => null)
+      app.component('MaterialCodeLink', () => null)
+      const html = await renderToString(app)
+      if (hasMaterials) {
+        assert.doesNotMatch(html, /球囊扩张压力泵|产品名称|请核对报工数量/)
+        assert.equal(html.split(own ? 'return-product-row is-rejected' : 'product-grid attention').length - 1, 2)
+        assert.match(html, /弹簧产出数量" value="11"/)
+        assert.match(html, /杠杆产出数量" value="0"/)
+        assert.match(html, /请核对产出数量/)
+      } else {
+        assert.match(html, /球囊扩张压力泵/)
+        assert.match(html, /请核对报工数量/)
+        assert.doesNotMatch(html, /产出数量/)
+      }
+    }
+  }
+})
+
+test('本人更正物料时使用原快照系数重算进度，不把系数写回签名字段', async () => {
+  const h = harness()
+  h.setDetail({ row, production: { ...production, outputQuantity: 5, materialDetails: outputs }, outputMaterialFactors: factors })
+  await h.panel.open(); await h.panel.choose(row)
+  h.panel.draft.value.production.materialDetails[0].outputQuantity = 14
+  h.panel.reason.value = '核对产出'; h.panel.password.value = 'test-only-signature'
+  await h.panel.resubmit()
+  assert.equal(h.writes.length, 1, h.panel.errorText.value)
+  const { correction } = h.writes[0]
+  assert.deepEqual(correction.materialDetails.map(item => item.outputQuantity), [14, 0])
+  assert.equal(correction.outputQuantity, 7)
+  assert.equal(correction.outputMaterialFactors, undefined)
+  assert.equal(outputs[0].outputQuantity, 11)
+})
+
+test('退回折算按物料编号取系数、向下取整后取最大值，配置缺失或数量错误不能提交', () => {
+  assert.equal(resolveProgress(outputs, factors).quantity, 5)
+  assert.equal(resolveProgress([outputs[0], { ...outputs[1], outputQuantity: 9 }], factors).quantity, 9)
+  for (const invalid of [undefined, { 71: 2 }, { 71: 2, 72: 0 }, { 71: 2, 73: 1 }]) {
+    assert.ok(resolveProgress(outputs, invalid).error)
+  }
+  for (const outputQuantity of ['', -1, 0, 1.5]) {
+    assert.ok(resolveProgress([{ ...outputs[0], outputQuantity }, outputs[1]], factors).error)
+  }
+})
+
+test('班长整改：撤销恢复原物料，签名差异与实际重提使用同一折算进度', async () => {
+  const report = {}
+  const code = ts.transpileModule(fs.readFileSync(path.join(feedbackDir, 'productionRejectedReport.ts'), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText
+  Function('exports', 'require', code)(report, id => {
+    if (id === '@/utils/formatTime') return require('./production-return-time.cjs')
+    assert.equal(id, '@/utils/exactJavaLong')
+    return { requireExactJavaLong: String }
+  })
+  const ast = ts.createSourceFile('leader.ts', leader.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const body = ast.statements.filter(s => !ts.isImportDeclaration(s)).map(s => s.getText(ast)).join('\n')
+  const task = { id: '1', sourceId: 600, roundId: 700, taskType: 'PRODUCTION_REVIEW',
+    sourceType: 'PROCESS_POOL_EVENT_REJECTED_REVIEW', status: 'TODO', activeOrderId: 10, workOrderId: 20, routeProcessId: 30 }
+  const event = { id: 600, displayedRevisionId: 0, displayedPayloadHash: 'original', outputQuantity: 5,
+    materialDetails: outputs.map(item => ({ ...item, materialName: names[item.materialId].name })) }
+  const props = { scope: task, record: { task, event, snapshot: {} }, reasons: [], resolveProgress, materialFactors: factors }
+  const writes = []
+  const emitted = []
+  const deps = { ...vue, ...report, defineProps: () => props, defineEmits: () => name => emitted.push(name), onBeforeUnmount() {},
+    useApprovalCenterInvalidationStore: () => ({ captureHandoffSourceSuccess: () => ({ session: {} }),
+      isCurrent: () => true, publishEdhrSuccess() {} }),
+    handoffNavigationContext: async () => ({ current: true, processable: true, profileLeaderCorrection: true, task }),
+    correctProcessPoolProductionReport: async request => {
+      if (!writes.length) { writes.push(request); throw Error('签名未通过') }
+      writes.push(request); return 123
+    } }
+  const setup = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const panel = Function(...Object.keys(deps), setup + ';return {draft, differences, undo, dialog, reason, password, submit, error}')(...Object.values(deps))
+  panel.draft.value.materials[0].outputQuantity = 16
+  panel.undo()
+  assert.deepEqual(emitted.splice(0), ['lock'])
+  assert.deepEqual(panel.draft.value.materials.map(item => item.outputQuantity), [11, 0])
+  panel.draft.value.materials[0].outputQuantity = 14
+  assert.deepEqual(panel.differences.value, ['折算工序进度：5 → 7', '弹簧产出数量：11 → 14'])
+  panel.dialog.value = 'sign'; panel.reason.value = '核对产出'; panel.password.value = 'test-only-signature'
+  await panel.submit()
+  assert.equal(panel.error.value, '签名未通过')
+  assert.equal(panel.password.value, '')
+  assert.equal(panel.draft.value.materials[0].outputQuantity, 14)
+  assert.deepEqual(emitted, [])
+  panel.password.value = 'test-only-signature'
+  await panel.submit()
+  assert.deepEqual(emitted, ['corrected'])
+  assert.equal(writes.length, 2, panel.error.value)
+  assert.equal(writes[1].eventId, 600)
+  assert.equal(writes[1].expectedRejectedReviewId, '700')
+  assert.equal(writes[0].outputQuantity, 7)
+  assert.deepEqual(writes[0].materialDetails.map(item => item.outputQuantity), [14, 0])
 })

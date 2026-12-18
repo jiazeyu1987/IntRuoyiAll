@@ -55,51 +55,35 @@ assert.match(
   'PQC view model must map inspectionMethod directly from the backend QA process column.'
 )
 
-const standardDialog = blockBetween(
-  panelSource,
-  'data-pqc-standard-dialog',
-  '<div\n        v-if="activePqcMethodItem"'
-)
+const { element, declaration } = require('./frontline-production-panel.cjs')
+const dialog = element('frontline-pqc-fact-dialog')
+assert.match(dialog, /data-pqc-standard-detail-text[\s\S]*activePqcFactsItem.standardText/)
 assert.match(
-  standardDialog,
-  /data-pqc-standard-detail-text[\s\S]*activePqcStandardItem\.standardText/,
-  'The 接收标准 dialog body must display the QA process standardText column.'
+  dialog,
+  /data-pqc-method-detail-text[\s\S]*formatPqcMethodSummary\(activePqcFactsItem\)/
 )
-assert.doesNotMatch(standardDialog, /standardLowerLimit|standardUpperLimit/, 'Standard dialog must not synthesize QA text from numeric bounds.')
-
-const standardSummary = blockBetween(
-  panelSource,
-  'const formatPqcStandardSummary = (item: PqcInspectionItem) => {',
-  'const normalizePqcInspectionMethodLabel = (inspectionMethod: string) => {'
-)
+const summary = element('frontline-pqc-method-cell')
 assert.match(
-  standardSummary,
-  /item\.standardText/,
-  'The 接收标准 card summary must use the same QA process standardText source as the dialog.'
+  summary,
+  /openPqcInspectionRowFacts\(row\)[\s\S]*formatPqcMethodSummary\(row.item\)[\s\S]*row.item.standardText/
 )
 assert.doesNotMatch(
-  standardSummary,
-  /standardLowerLimit|standardUpperLimit|formatPqcStandardBound/,
-  'The 接收标准 card summary must not synthesize a replacement from numeric bounds.'
+  dialog + summary,
+  /standardLowerLimit|standardUpperLimit|formatPqcStandardBound/
 )
-
-const methodSummary = blockBetween(
-  panelSource,
-  'const formatPqcMethodSummary = (item: PqcInspectionItem) =>',
-  'const formatPqcInspectionTitle = (item: PqcInspectionItem) =>'
-)
+const methodSummary = declaration('formatPqcMethodSummary')
 assert.match(
   methodSummary,
   /item\.inspectionMethod/,
   'The 检验方法 card and dialog must use the QA process inspectionMethod column.'
 )
-assert.doesNotMatch(methodSummary, /item\.label|item\.itemName|item\.standardText/, 'Method must not be replaced by labels or standard text.')
-
-const itemDetailsPayload = blockBetween(
-  panelSource,
-  'const buildPqcItemDetailsPayload = (',
-  'const getPqcCurrentChoiceValues = (itemKey: PqcInspectionItemKey) =>'
+assert.doesNotMatch(
+  methodSummary,
+  /item\.label|item\.itemName|item\.standardText/,
+  'Method must not be replaced by labels or standard text.'
 )
+
+const itemDetailsPayload = declaration('buildPqcItemDetailsPayload')
 assert.match(
   itemDetailsPayload,
   /standardText:\s*item\.standardText/,

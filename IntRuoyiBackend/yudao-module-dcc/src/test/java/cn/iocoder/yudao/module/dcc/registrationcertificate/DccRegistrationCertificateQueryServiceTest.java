@@ -1226,6 +1226,66 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void expiredRowsStayLastAcrossDefaultAndExplicitSortsBeforePagination() {
+        var expiredDomestic = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "BOTTOM-A", true, 20L);
+        var expiresToday = seedFormal(1L, 11L, "ACTIVE", "CURRENT", "BOTTOM-Z", true, 20L);
+        var expiredCe = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "BOTTOM-B", true, 20L);
+        var fda = seedFormal(1L, 11L, "ACTIVE", "CURRENT", "BOTTOM-Y", true, 20L);
+        var today = LocalDate.now(DccRegistrationCertificateBusinessClock.BUSINESS_ZONE);
+        updateExpiryDate(expiredDomestic.versionId(), today.minusDays(2));
+        updateExpiryDate(expiredCe.versionId(), today.minusDays(1));
+        var ceFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                .parse(snapshotMapper.selectById(expiredCe.snapshotId()).getFactsJson());
+        ceFacts.setCertificateType("CE");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                ceFacts.toJson(), expiredCe.snapshotId());
+        updateExpiryDate(expiresToday.versionId(), today);
+        seedFdaFacts(fda, "FDA holder", today.minusDays(20), false);
+        when(companyScopeApi.getEnabledCompanyIdsForUser(99L)).thenReturn(Set.of(10L, 11L));
+        when(enterpriseApi.getEnabledEnterprises(any(), any()))
+                .thenAnswer(invocation -> {
+                    Collection<Long> ids = invocation.getArgument(0);
+                    return ids.stream().map(id -> owner(id, "Owner " + id)).toList();
+                });
+
+        var sorts = new java.util.ArrayList<String>();
+        sorts.add(null);
+        sorts.addAll(List.of("expiryDate", "certificateType", "certificateStatus", "approvalDate",
+                "remark", "productName", "certificateNo", "projectCode"));
+        for (String field : sorts) {
+            for (String order : List.of("asc", "desc")) {
+                var query = DccRegistrationCertificatePageQuery.builder().pageSize(2)
+                        .sortField(field).sortOrder(field == null ? null : order).build();
+                var first = queryService.getPage(1L, 99L, query, context("BOTTOM-FIRST"));
+                query.setPageNo(2);
+                var second = queryService.getPage(1L, 99L, query, context("BOTTOM-SECOND"));
+                String scenario = field + ":" + order;
+                assertEquals(4L, first.getTotal(), scenario);
+                assertEquals(Set.of(expiresToday.certificateId(), fda.certificateId()),
+                        first.getList().stream().map(DccRegistrationCertificatePageItem::getCertificateId).collect(Collectors.toSet()), scenario);
+                assertEquals(Set.of(expiredDomestic.certificateId(), expiredCe.certificateId()),
+                        second.getList().stream().map(DccRegistrationCertificatePageItem::getCertificateId).collect(Collectors.toSet()), scenario);
+                assertTrue(first.getList().stream().noneMatch(DccRegistrationCertificatePageItem::getExpired), scenario);
+                assertTrue(second.getList().stream().allMatch(DccRegistrationCertificatePageItem::getExpired), scenario);
+                if ("expiryDate".equals(field)) {
+                    assertEquals("asc".equals(order)
+                                    ? List.of(expiredDomestic.certificateId(), expiredCe.certificateId())
+                                    : List.of(expiredCe.certificateId(), expiredDomestic.certificateId()),
+                            second.getList().stream().map(DccRegistrationCertificatePageItem::getCertificateId).toList(), scenario);
+                }
+            }
+        }
+        var filtered = DccRegistrationCertificatePageQuery.builder().productName("BOTTOM-")
+                .sortField("expiryDate").sortOrder("asc").build();
+        filtered.setListFilters("[{\"key\":\"productName\",\"operator\":\"contains\",\"value\":\"BOTTOM-\"}]");
+        var page = queryService.getPage(1L, 99L, filtered, context("BOTTOM-FILTERED"));
+        assertEquals(4L, page.getTotal());
+        assertEquals(List.of(false, false, true, true), page.getList().stream().map(DccRegistrationCertificatePageItem::getExpired).toList());
+        filtered.setProductName("BOTTOM-Z");
+        assertEquals(1L, queryService.getPage(1L, 99L, filtered, context("BOTTOM-NO-EXTRA-ROWS")).getTotal());
+    }
+
+    @Test
     void entrustedNameFiltersUseTheDisplayedSnapshotAfterAChange() {
         var record = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "ENTERPRISE-CHANGE", true, 20L);
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));

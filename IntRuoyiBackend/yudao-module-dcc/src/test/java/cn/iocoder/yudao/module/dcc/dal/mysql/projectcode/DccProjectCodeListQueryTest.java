@@ -28,6 +28,7 @@ class DccProjectCodeListQueryTest {
         parameters.put("req", request);
         parameters.put("ew", wrapper);
         parameters.put("offset", 20L);
+        parameters.put("userId", 100L);
         var config = new Configuration();
         String count = bind(config, DccProjectCodeListQuery.count(), parameters);
         String page = bind(config, DccProjectCodeListQuery.page(), parameters);
@@ -52,7 +53,7 @@ class DccProjectCodeListQueryTest {
         assertTrue(filter.getSqlSegment().contains("无查询权限"));
         assertFalse(filter.getSqlSegment().contains("q.qa_display"));
         assertTrue(filter.getSqlSegment().contains("1 = 0"));
-        Map<String, Object> parameters = Map.of("tenantId", 9L, "req", request, "ew", filter, "offset", 0L);
+        Map<String, Object> parameters = Map.of("tenantId", 9L, "req", request, "ew", filter, "offset", 0L, "userId", 100L);
         assertFalse(bind(new Configuration(), DccProjectCodeListQuery.page(), parameters).contains("LIMIT ? OFFSET ?"));
     }
 
@@ -63,6 +64,7 @@ class DccProjectCodeListQueryTest {
             for (String ddl : List.of(
                     "CREATE TABLE dcc_project_code(id BIGINT,tenant_id BIGINT,deleted INT,status VARCHAR,library_scope VARCHAR,project_name VARCHAR,project_code VARCHAR,product_master_id BIGINT,doc_control_no VARCHAR,"
                             + "category VARCHAR,commissioned_production BOOLEAN,project_leader VARCHAR,project_leader_user_id BIGINT,default_attributes_json VARCHAR,project_engineer VARCHAR,storage_location VARCHAR,priority VARCHAR,last_import_batch_id BIGINT,batch_record_total_recognition_json VARCHAR,create_time TIMESTAMP,update_time TIMESTAMP,creator VARCHAR,updater VARCHAR)",
+                    "CREATE TABLE dcc_project_access_rule(id BIGINT,tenant_id BIGINT,deleted INT,dcc_project_code_id BIGINT,subject_type VARCHAR,subject_id BIGINT,access_level VARCHAR,active BOOLEAN,valid_from TIMESTAMP,expire_time TIMESTAMP,create_time TIMESTAMP)",
                     "CREATE TABLE mes_pro_route(id BIGINT,tenant_id BIGINT,deleted INT)",
                     "CREATE TABLE mes_pro_route_dcc_project_binding(id BIGINT,route_id BIGINT,dcc_project_code_id BIGINT,tenant_id BIGINT,deleted INT)",
                     "CREATE TABLE mes_pro_route_version(id BIGINT,route_id BIGINT,tenant_id BIGINT,deleted INT,active INT,lifecycle_status VARCHAR,version_no VARCHAR)",
@@ -95,6 +97,7 @@ class DccProjectCodeListQueryTest {
             parameters.put("tenantId", 9L);
             parameters.put("req", request);
             parameters.put("offset", 0L);
+            parameters.put("userId", 100L);
             statement.execute("INSERT INTO mes_qa_inspection_regulation VALUES (60,9,0,'MES_QA',1)");
             for (String column : List.of("routeStatus", "qaRegulationStatus")) {
                 for (String direction : List.of("asc", "desc")) {
@@ -151,6 +154,29 @@ class DccProjectCodeListQueryTest {
             request.setProjectLeader(null);
             request.setPageSize(1);
             assertProjectFilters(db, request, parameters, null, List.of(1L), 2);
+
+            request.setProductCode(null);
+            request.setPageSize(-1);
+            statement.execute("INSERT INTO dcc_project_access_rule VALUES (1,9,0,1,'USER',100,'OWNER',TRUE,NULL,NULL,'2026-01-01 00:00:00'),(2,9,0,2,'USER',100,'OWNER',TRUE,NULL,NULL,'2026-02-01 00:00:00')");
+            parameters.put("ew", DccProjectCodeListQuery.filter(request, null, true, true));
+            try (var rows = execute(db, DccProjectCodeListQuery.page(), parameters)) {
+                assertTrue(rows.next());
+                assertEquals(2L, rows.getLong("id"));
+                assertTrue(rows.next());
+                assertEquals(1L, rows.getLong("id"));
+                assertFalse(rows.next());
+            }
+            // Another user's or inactive grant must not make a project take priority.
+            statement.execute("UPDATE dcc_project_access_rule SET subject_id=200 WHERE id=1");
+            assertProjectFilters(db, request, parameters, null, List.of(2L, 1L));
+            request.setPageSize(1);
+            assertProjectFilters(db, request, parameters, null, List.of(2L), 2);
+            parameters.put("offset", 1L);
+            assertProjectFilters(db, request, parameters, null, List.of(1L), 2);
+            parameters.put("offset", 0L);
+            request.setPageSize(-1);
+            statement.execute("UPDATE dcc_project_access_rule SET active=FALSE WHERE id=2");
+            assertProjectFilters(db, request, parameters, null, List.of(1L, 2L));
         }
     }
 

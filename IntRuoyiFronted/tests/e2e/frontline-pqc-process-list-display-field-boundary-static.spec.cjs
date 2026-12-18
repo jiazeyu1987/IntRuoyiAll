@@ -14,68 +14,95 @@ const blockBetween = (source, startToken, endToken) => {
   return source.slice(start, end)
 }
 
-const panelSource = read('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
+const { declaration, loadPanelFunctions } = require('./frontline-production-panel.cjs')
 const apiSource = read('src/api/mes/pro/feedback/index.ts')
 const backendSource = read(
   '../IntRuoyiBackend/yudao-module-mes/src/main/java/' +
-  'cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcContextServiceImpl.java'
+    'cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcContextServiceImpl.java'
 )
 
-const pendingContextBlock = blockBetween(
+const listMapper = blockBetween(
   backendSource,
-  'private List<MesFrontlinePqcTaskContext> resolvePendingPqcTaskContexts',
-  'private Map<PqcTaskProcessKey, List<MesFrontlineProductionSubmitCandidate>>'
+  'private static MesFrontlinePqcProcessRespVO.PqcInspectionItem buildPublishedInspectionItemResponse(',
+  'return item;'
 )
 assert.match(
-  pendingContextBlock,
-  /toProcessListInspectionItem\(item,/,
-  'Process list task snapshots must use the list-only inspection-item mapper.'
-)
-
-const processListMapperBlock = blockBetween(
-  backendSource,
-  'private static MesFrontlinePqcInspectionItem toProcessListInspectionItem',
-  'private static MesFrontlinePqcInspectionItem toInspectionItem'
+  listMapper,
+  /item.setInspectionTool\(source.getInspectionTool\(\)\)[\s\S]*item.setSamplingPlanText\(source.getSamplingPlanText\(\)\)/
 )
 assert.doesNotMatch(
-  processListMapperBlock,
-  /inspectionItem\.(inspectionTool|samplingPlanText)/,
-  'Process-list mapping must not require QA display fields.'
+  listMapper,
+  /inspectionItem\.(inspectionTool|samplingPlanText)|isBlank\(source.get(InspectionTool|SamplingPlanText)/
 )
-
+assert.match(
+  backendSource,
+  /toOverlayInspectionItems\(inspectionItems, task\)[\s\S]*item.getStandardText\(\), item.getInspectionTool\(\), item.getSamplingPlanText\(\)/
+)
 const strictMapperBlock = blockBetween(
   backendSource,
-  'private static MesFrontlinePqcInspectionItem toInspectionItem',
-  'private static MesFrontlinePqcInspectionItem.EquipmentOption toEquipmentOption'
+  'private static MesFrontlinePqcInspectionItem toInspectionItem(',
+  'private static MesFrontlinePqcInspectionItem buildInspectionItem('
 )
-assert.match(strictMapperBlock, /StrUtil\.isBlank\(item\.getInspectionTool\(\)\)/)
-assert.match(strictMapperBlock, /inspectionItem\.inspectionTool/)
-assert.match(strictMapperBlock, /StrUtil\.isBlank\(item\.getSamplingPlanText\(\)\)/)
-assert.match(strictMapperBlock, /inspectionItem\.samplingPlanText/)
-
+assert.match(
+  strictMapperBlock,
+  /StrUtil.isBlank\(item.getInspectionTool\(\)\) && CollUtil.isNotEmpty\(equipmentOptions\)[\s\S]*inspectionItem\.inspectionTool/
+)
+assert.match(
+  strictMapperBlock,
+  /StrUtil.isBlank\(item.getSamplingPlanText\(\)\)[\s\S]*inspectionItem\.samplingPlanText/
+)
 assert.match(apiSource, /inspectionTool:\s*string\s*\|\s*null/)
 assert.match(apiSource, /samplingPlanText:\s*string\s*\|\s*null/)
 
-const detailOpenBlock = blockBetween(
-  panelSource,
-  'const openPqcMethodDialog',
-  'const closePqcStandardDialog'
+const activePqcFacts = {}
+const errors = []
+const api = loadPanelFunctions(
+  [
+    'requirePqcInspectionDisplayFields',
+    'openPqcInspectionRowFacts',
+    'assertPqcInspectionDisplayFieldsReady',
+    'assertPqcCurrentProcessInspectionDisplayFieldsReady'
+  ],
+  {
+    activePqcFacts,
+    showFrontlineError: (error) => errors.push(error.message),
+    mapPqcInspectionItem: (item) => item
+  }
 )
-assert.match(detailOpenBlock, /requirePqcInspectionDisplayFields\(item\)/)
-assert.match(detailOpenBlock, /message\.error\(resolveErrorMessage\(error\)\)/)
-
-const validateBlock = blockBetween(
-  panelSource,
-  'const handleValidate',
-  'const closePqcSignatureDialog'
+const item = { itemCode: 'A', label: '外观', inspectionTool: '目测', samplingPlanText: '每批两件' }
+const row = {
+  item: { key: 'A' },
+  taskOption: { inspectionItems: [item] },
+  process: { regulationCode: 'QA-01' }
+}
+for (const [field, reason] of [
+  ['inspectionTool', /检验器具及设备/],
+  ['samplingPlanText', /抽样方案/]
+]) {
+  const saved = item[field]
+  item[field] = '  '
+  api.openPqcInspectionRowFacts(row)
+  assert.match(errors.pop(), reason)
+  assert.equal(activePqcFacts.value, undefined)
+  assert.throws(
+    () => api.assertPqcCurrentProcessInspectionDisplayFieldsReady(row.taskOption),
+    reason
+  )
+  item[field] = saved
+}
+api.openPqcInspectionRowFacts(row)
+assert.equal(activePqcFacts.value.item, item)
+assert.equal(activePqcFacts.value.regulationCode, 'QA-01')
+assert.match(
+  declaration('handleValidate'),
+  /assertPqcCurrentProcessInspectionDisplayFieldsReady\(targetTask\)/
 )
-assert.match(validateBlock, /assertPqcInspectionDisplayFieldsReady\(\)/)
-
-const submitPayloadBlock = blockBetween(
-  panelSource,
-  'const buildPqcInspectionSubmitPayload',
-  'const formatLocalDateTime'
+for (const action of ['handlePqcBatchSignatureAction', 'handleConfirmPqcSubmit'])
+  assert.match(
+    declaration(action),
+    /assertPqcCurrentProcessInspectionDisplayFieldsReady\(taskOption\)/
+  )
+assert.match(
+  declaration('buildPqcInspectionSubmitPayloadForTask'),
+  /assertPqcInspectionDisplayFieldsReady\(taskOption\)/
 )
-assert.match(submitPayloadBlock, /assertPqcInspectionDisplayFieldsReady\(\)/)
-
-console.log('frontline PQC process-list display-field boundary static contract passed')

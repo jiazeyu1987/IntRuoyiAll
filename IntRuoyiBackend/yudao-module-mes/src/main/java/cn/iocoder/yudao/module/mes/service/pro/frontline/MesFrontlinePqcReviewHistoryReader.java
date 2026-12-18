@@ -46,7 +46,7 @@ public class MesFrontlinePqcReviewHistoryReader {
                 || !Objects.equals(order.getId(), task.getActiveOrderId())
                 || !Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
                 || !Objects.equals(order.getRouteId(), task.getRouteId())
-                || !Objects.equals(order.getRouteVersionId(), task.getRouteVersionId())
+                || !Objects.equals(order.getRouteVersionId(), task.currentRouteVersionId())
                 || task.getSubmittedEventId() == null
                 || !Objects.equals(task.getSubmittedEventId(), event.getId())
                 || !"PQC_INSPECTION".equals(event.getEventType())
