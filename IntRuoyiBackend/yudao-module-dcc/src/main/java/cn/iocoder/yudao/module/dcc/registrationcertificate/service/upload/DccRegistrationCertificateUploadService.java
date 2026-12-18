@@ -283,7 +283,6 @@ public class DccRegistrationCertificateUploadService {
                 || java.util.Set.of("VALID", "EXPIRED").contains(facts.getCertificateStatus()))) {
             facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
         }
-        if (!"CE".equals(facts.getCertificateType()) && retained.stream().anyMatch(f -> java.util.Set.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(f.getFileKind()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         if ("CE".equals(facts.getCertificateType())) {
             var records = facts.getCeCertificates();
             facts.setCertificateNo(records == null || records.isEmpty() ? null : records.get(records.size() - 1).getCertificateNo());
@@ -300,7 +299,6 @@ public class DccRegistrationCertificateUploadService {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码与所选项目不一致");
         facts.setProjectProduct(null);
         facts.setProjectProducts(List.of());
-        if (!"CE".equals(facts.getCertificateType()) && ((command.ceContracts() != null && !command.ceContracts().isEmpty()) || (command.ceQuotations() != null && !command.ceQuotations().isEmpty()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         boolean hasCeClassifiedFiles = !command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty()
                 || !command.ceIfuFiles().isEmpty() || !command.ceOtherFiles().isEmpty();
         if (!"CE".equals(facts.getCertificateType()) && hasCeClassifiedFiles) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
@@ -414,8 +412,6 @@ public class DccRegistrationCertificateUploadService {
             linked.setTenantId(tenantId); requireUpdated(requestFileMapper.insert(linked));
         }
         for (MultipartFile additional : command.additionalPrimaryFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(additional), FILE_KIND_REGISTRATION_CERTIFICATE, payloadHash);
-        if (command.ceContracts() != null) for (var material : command.ceContracts()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_RENEWAL_CONTRACT", payloadHash);
-        if (command.ceQuotations() != null) for (var material : command.ceQuotations()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_RENEWAL_QUOTATION", payloadHash);
         for (UploadFile attachment : attachments) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), attachment, "CERTIFICATE_ATTACHMENT", payloadHash);
         for (UploadFile description : descriptions) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION", payloadHash);
         for (UploadFile description : fdaSummary) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_SUMMARY", payloadHash);
@@ -517,12 +513,6 @@ public class DccRegistrationCertificateUploadService {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             file.setStatus(FILE_STATUS_BOUND); file.setBoundAt(businessClock.now()); file.setBoundBy(actorId);
             requireUpdated(fileMapper.updateById(file));
-            if (java.util.Set.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind())) {
-                var request = requestMapper.selectById(requestId);
-                var snapshot = requireFormalizedSnapshot(tenantId, requireFormalizedVersion(tenantId, request.getCertificateId(), requireSingleRequestFile(tenantId, requestId).getBusinessFileId()));
-                if (!Objects.equals(file.getFileKind(), requestFile.getFileKind()) || !"CE".equals(cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson()).getCertificateType())) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
-                requireUpdated(jdbcTemplate.update("INSERT INTO dcc_registration_certificate_supporting_document (tenant_id,owner_company_id,certificate_id,version_id,business_file_id,document_type,status,row_version,uploaded_at,uploaded_by,creator) VALUES (?,?,?,?,?,?,'EFFECTIVE',1,?,?,?)", tenantId, request.getOwnerCompanyId(), request.getCertificateId(), versionId, file.getId(), file.getFileKind(), businessClock.now(), actorId, String.valueOf(actorId)));
-            }
             requestFile.setStatus(REQUEST_FILE_STATUS_APPROVED); requireUpdated(requestFileMapper.updateById(requestFile));
         }
     }
@@ -720,8 +710,6 @@ public class DccRegistrationCertificateUploadService {
         payload.put("retainedFileIds", command.retainedFileIds());
         payload.put("factsJson", command.factsJson());
         payload.put("additionalPrimaryFiles", attachmentHashes(command.additionalPrimaryFiles()));
-        payload.put("ceContracts", attachmentHashes(command.ceContracts()));
-        payload.put("ceQuotations", attachmentHashes(command.ceQuotations()));
         payload.put("attachments", attachmentHashes(command.attachments()));
         payload.put("productDescriptionFiles", attachmentHashes(command.productDescriptionFiles()));
         payload.put("fdaSummaryFiles", attachmentHashes(command.fdaSummaryFiles()));

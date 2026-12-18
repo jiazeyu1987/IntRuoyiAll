@@ -132,13 +132,7 @@
                     readonly
                 /></el-form>
               <ProductBindings v-if="certificateFacts?.ownProduct && !hasFactValue(certificateFacts?.projectProducts)"
-                :certificate-id="detail.certificateId"
-                :row-version="detail.rowVersion"
                 :products="parseFacts(detail.factsJson).projectProducts ?? []"
-                :editable="
-                  detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal
-                "
-                @saved="loadDetail"
               />
               </el-card>
             </el-tab-pane>
@@ -176,13 +170,7 @@
             </el-tab-pane>
             <el-tab-pane v-if="visibleBasicTabs.includes('products')" label="关联产品" name="products">
               <ProductBindings
-                :certificate-id="detail.certificateId"
-                :row-version="detail.rowVersion"
                 :products="parseFacts(detail.factsJson).projectProducts ?? []"
-                :editable="
-                  detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal
-                "
-                @saved="loadDetail"
               />
             </el-tab-pane>
             <el-tab-pane v-if="visibleBasicTabs.includes('enterprises')" label="受托生产企业" name="enterprises">
@@ -314,14 +302,7 @@
                 </el-table-column>
               </el-table>
             </el-card>
-            <SupportingDocumentPanel
-              v-if="detail.status === 'CURRENT'"
-              :certificate-id="detail.certificateId"
-              :version-id="detail.versionId"
-              :certificate-type="parseFacts(detail.factsJson).certificateType"
-              :visual-state="detail.visualState"
-              @uploaded="loadDetail"
-            />
+
             <RegistrationCertificateActionPanel
               v-if="viewMode === 'access-request' || canRequestFileDownload"
               initial-action="access"
@@ -643,7 +624,6 @@ import HistoricalApprovalDateSupplement from './HistoricalApprovalDateSupplement
 import ProductBindings from '../components/ProductBindings.vue'
 import FactsFields from '../shared/FactsFields.vue'
 import EvidencePanel from '../history/EvidencePanel.vue'
-import SupportingDocumentPanel from '../supporting-document/SupportingDocumentPanel.vue'
 import { parseFacts, hasFactValue } from '../shared/facts'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'

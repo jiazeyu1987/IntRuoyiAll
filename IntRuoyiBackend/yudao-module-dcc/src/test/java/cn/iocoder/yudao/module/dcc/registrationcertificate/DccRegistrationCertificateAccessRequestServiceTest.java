@@ -141,15 +141,13 @@ class DccRegistrationCertificateAccessRequestServiceTest extends BaseDbUnitTest 
 
     @ParameterizedTest
     @ValueSource(strings = {"CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION"})
-    void ceApprovedMaterialsCanRequestExactBoundVersionFile(String kind) {
+    void ceContractAndQuotationFilesCannotBeRequested(String kind) {
         var fixture = seedFormalCertificate("ACTIVE", "CURRENT", "BOUND", null, null);
         seedTypeSnapshot(fixture.versionId(), 1L, "CE");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_file SET file_kind=? WHERE id=?", kind, fixture.fileId());
-        var result = service.submit(1L, 99L, "ce-material-" + kind,
-                download(fixture.certificateId(), null, List.of(fixture.fileId())));
-        assertEquals("SUBMITTED", result.status());
-        assertEquals(List.of(fixture.fileId()), result.businessFileIds());
-        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_grant"));
+        assertThrows(ServiceException.class, () -> service.submit(1L, 99L, "ce-material-" + kind,
+                download(fixture.certificateId(), null, List.of(fixture.fileId()))));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request"));
     }
 
     private void seedTypeSnapshot(Long versionId, Long tenantId, String type) {

@@ -215,7 +215,7 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
     }
 
     @Test
-    void ceSupportingMaterialsUseTheSameBoundFileGrantRules() {
+    void ceContractAndQuotationFilesCannotBeGrantedForDownload() {
         LocalDateTime at = LocalDateTime.of(2026, 12, 10, 9, 0);
         for (String kind : java.util.List.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION")) {
             FormalFixture fixture = seedFormal("ACTIVE", "CURRENT", "BOUND");
@@ -224,8 +224,7 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
             fileMapper.updateById(file);
             assertThrows(ServiceException.class, () -> accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), at));
             seedGrant(fixture, fixture.fileId(), "DOWNLOAD", "ACTIVE", at, at.plusHours(24));
-            accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), at.plusHours(1));
-            assertThrows(ServiceException.class, () -> accessPolicyService.assertDownloadAllowed(2L, 99L, fixture.fileId(), at.plusHours(1)));
+            assertThrows(ServiceException.class, () -> accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), at.plusHours(1)));
         }
     }
 

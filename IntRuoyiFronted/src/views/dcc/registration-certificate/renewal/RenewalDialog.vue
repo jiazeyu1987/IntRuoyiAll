@@ -145,7 +145,6 @@
         </el-col>
       </el-row>
     </el-form>
-    <SupportingDocumentPanel v-if="certificate && isCeRenewal" :certificate-id="certificate.certificateId" :version-id="certificate.versionId" certificate-type="CE" />
     <el-alert v-if="historyError || submitError" :title="historyError || submitError" type="error" show-icon :closable="false" />
 
     <template #footer>
@@ -156,7 +155,6 @@
 </template>
 
 <script setup lang="ts">
-import SupportingDocumentPanel from '../supporting-document/SupportingDocumentPanel.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import {
   submitRegistrationCertificateRenewal,
