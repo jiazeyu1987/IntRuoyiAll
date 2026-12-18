@@ -1244,6 +1244,8 @@ onBeforeUnmount(() => {
 
 .detail-facts-form :deep(.el-col-12),
 .detail-facts-form :deep(.el-col-md-12) {
+  flex: 0 0 33.3333%;
+  max-width: 33.3333%;
   width: 33.3333%;
 }
 
@@ -1572,6 +1574,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .detail-facts-form :deep(.el-col-12) {
+    flex: 0 0 100%;
+    max-width: 100%;
     width: 100%;
   }
 
