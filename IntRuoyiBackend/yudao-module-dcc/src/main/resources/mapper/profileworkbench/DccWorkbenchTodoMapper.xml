@@ -18,6 +18,11 @@ JOIN dcc_controlled_file_message_job j ON j.id = p.message_job_id AND j.tenant_i
  AND j.business_type = 'DISTRIBUTION' AND j.business_id = d.id AND j.recipient_user_id = p.user_id
  AND j.status = 'SENT' AND j.sent_at IS NOT NULL
 WHERE p.tenant_id = #{q.tenantId} AND p.deleted = 0 AND p.user_id = #{q.userId} AND p.acknowledged_at IS NULL
+AND (p.recipient_role &lt;&gt; 'DEPARTMENT_LEADER' OR NOT EXISTS (
+ SELECT 1 FROM dcc_controlled_file_distribution_recipient assigned_signer
+ WHERE assigned_signer.tenant_id = p.tenant_id AND assigned_signer.deleted = 0
+   AND assigned_signer.distribution_id = p.distribution_id AND assigned_signer.recipient_role = 'SIGNER'
+))
 AND d.distribution_medium = 'PUBLIC_FOLDER' AND d.recovered_at IS NULL
 AND d.status IN ('PENDING','SENT','READ','ACKNOWLEDGED')
 AND f.status = 'ACTIVE' AND f.controlled_time IS NOT NULL AND f.activated_time IS NOT NULL
