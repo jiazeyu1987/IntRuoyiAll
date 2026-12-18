@@ -769,8 +769,7 @@ public class MesProCraftService {
     private JSONObject normalizedExecutionRule(JSONObject rule) {
         JSONObject result = new JSONObject(true);
         JSONObject definition = new JSONObject(true);
-        for (String key : List.of("parameterCode","parameterName","unit","valueType","standardText",
-                "lowerLimit","upperLimit","defaultValue","optionValuesJson","defaultText","decimalScale","sort"))
+        for (String key : MesProCraftParameters.FIELDS)
             definition.put(key, rule.get(key));
         result.putAll((JSONObject) normalize(new JSONArray(List.of(definition))).get(0));
         for (String key : List.of("deviceId","routeProcessId","processId")) result.put(key, rule.getLong(key));

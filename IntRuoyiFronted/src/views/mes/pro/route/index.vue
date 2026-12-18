@@ -10,7 +10,8 @@
     <el-button :type="routeViewMode === 'list' ? 'primary' : 'default'" @click="routeViewMode = 'list'">列表查询与新增</el-button>
   </div>
   <RouteTreePanel ref="routeTreePanelRef" v-if="routeViewMode === 'tree'" @edit="handleEditRouteProductionConfig"
-    @view="openEditPage" @versions="openRouteVersionWorkspace" @changed="getList" />
+    @view="openEditPage" @versions="openRouteVersionWorkspace" @check-files="openRecordCheck" @changed="getList" />
+  <RouteRecordCheck ref="recordCheckRef" @changed="refreshAfterRecordCheck" />
   <ContentWrap v-show="routeViewMode === 'list'" class="route-list-page">
     <UnifiedListTemplate ref="codeLinkListTemplate"
       single-line-toolbar
@@ -239,7 +240,7 @@
             label="操作"
             align="center"
             prop="actions"
-            :width="getRouteColumnWidthString('actions', 280)"
+            :width="getRouteColumnWidthString('actions', 360)"
             fixed="right"
           >
             <template #default="scope">
@@ -269,6 +270,12 @@
               >
                 版本
               </el-button>
+              <el-button
+                v-if="canCheckFiles"
+                link
+                type="primary"
+                @click="openRecordCheck(scope.row)"
+              >文件一致性检查</el-button>
               <el-button
                 link
                 type="danger"
@@ -457,6 +464,7 @@ import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import RouteProjectSelect from './RouteProjectSelect.vue'
 import RouteTreePanel from './RouteTreePanel.vue'
+import RouteRecordCheck from './RouteRecordCheck.vue'
 import { submitRouteVersionWithTreeReview } from './routeTreePublish'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -489,6 +497,13 @@ import {
 } from './routeCandidateEntry'
 
 defineOptions({ name: 'MesProRoute' })
+const recordCheckRef = ref<InstanceType<typeof RouteRecordCheck>>()
+const canCheckFiles = computed(() => ['mes:pro-route:version-query', 'mes:qc-template:query', 'mes:pro-route:batch-record-config:query'].every(p => checkPermi([p])))
+const openRecordCheck = (row: ProRouteVO) => recordCheckRef.value?.open(row)
+const refreshAfterRecordCheck = async () => {
+  await routeTreePanelRef.value?.load()
+  await getList()
+}
 const routeTreePanelRef = ref<InstanceType<typeof RouteTreePanel>>()
 const routeViewMode = ref<'tree' | 'list'>('tree')
 
@@ -559,7 +574,7 @@ const routeDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'productCount', label: '关联产品', minWidth: 110 },
   { key: 'dccProjectCode', label: '关联项目', minWidth: 180 },
   { key: 'createTime', label: '创建时间', width: 180 },
-  { key: 'actions', label: '操作', width: 280, hideable: false, business: false }
+  { key: 'actions', label: '操作', width: 360, hideable: false, business: false }
 ]
 const {
   saving: routeColumnSaving,

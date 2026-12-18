@@ -28,7 +28,7 @@ function extractBetween(source, startNeedle, endNeedle) {
 }
 
 function extractBalancedBlock(source, startNeedle) {
-  const start = source.indexOf(startNeedle)
+  const start = source.lastIndexOf(startNeedle)
   assert.ok(start >= 0, startNeedle + ' block must exist.')
   const open = source.indexOf('{', start)
   assert.ok(open > start, startNeedle + ' block must open.')
@@ -44,7 +44,7 @@ function extractBalancedBlock(source, startNeedle) {
 const productionHeader = extractBetween(
   panel,
   'data-frontline-production-selection-grid',
-  '<main class="frontline-operator-main'
+  '</header>'
 )
 const orderCard = extractBetween(
   productionHeader,
@@ -65,7 +65,7 @@ assert.match(
 assert.match(
   orderCard,
   /:aria-label="productionActiveOrderSummaryLabel"/,
-  'active-order card must retain the accessible 编号-产品名(数量) summary.'
+  'active-order card must retain the accessible order summary.'
 )
 assert.doesNotMatch(
   orderCard,
@@ -75,11 +75,7 @@ assert.doesNotMatch(
 assert.match(orderCard, /productionOrderLabel/, 'active-order card must show the order code.')
 assert.match(orderCard, /productionProductNameLabel/, 'active-order card must show the product name.')
 assert.match(orderCard, /selectedProductionOrderQuantityLabel/, 'active-order card must show the order quantity.')
-assert.match(
-  panel,
-  /const productionActiveOrderSummaryLabel = computed\([\s\S]*selectedOrder\.workOrderCode\?\.trim\(\)[\s\S]*selectedOrder\.productName\?\.trim\(\)[\s\S]*formatProductionQuantity\(selectedOrder\.quantity\)[\s\S]*`\$\{workOrderCode\}-\$\{productName\}\(\$\{quantityText\}\)`/,
-  'summary label must compose formal order code, product name, and quantity.'
-)
+assert.match(orderCard, /selectedActiveOrder\.dccProjectCode/, 'active-order card must show the project code.')
 assert.match(
   panel,
   /const productionActiveOrderSummaryLabel = computed\([\s\S]*一线活跃订单缺少正式订单号[\s\S]*一线活跃订单缺少正式产品名/,
@@ -89,11 +85,15 @@ assert.match(
 assert.match(api, /export interface FrontlineActiveOrderVO[\s\S]*batchCode\?:\s*string/, 'frontend active-order contract must still expose batchCode for downstream payloads.')
 assert.match(backendVo, /private String batchCode;/, 'backend frontline active-order response must still expose batchCode.')
 
-const summaryBlock = extractBalancedBlock(panel, '.frontline-production-order-summary')
+const styles = fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/frontlineFixedTemplate.scss'), 'utf8')
+const summaryBlock = extractBalancedBlock(styles, '\n.frontline-production-order-summary {')
 assert.match(summaryBlock, /display:\s*grid/, 'summary must use a stable grid.')
-assert.match(summaryBlock, /white-space:\s*normal/, 'summary value must allow wrapping.')
-assert.match(summaryBlock, /overflow-wrap:\s*anywhere/, 'long order and product text must wrap inside the card.')
-assert.doesNotMatch(summaryBlock, /text-overflow:\s*ellipsis/, 'summary must not truncate values with ellipsis.')
-assert.doesNotMatch(summaryBlock, /white-space:\s*nowrap/, 'summary must not force a single line.')
+const codeBlock = extractBalancedBlock(panel, '.frontline-production-order-summary__code {')
+assert.match(codeBlock, /white-space:\s*normal/, 'order code must allow wrapping.')
+assert.match(codeBlock, /overflow-wrap:\s*anywhere/, 'long order codes must wrap inside the card.')
+const textBlock = extractBalancedBlock(styles, '.frontline-production-order-summary__text {')
+assert.match(textBlock, /text-overflow:\s*ellipsis/, 'long product and project values must leave room for quantity.')
+assert.match(orderCard, /:title="productionProductNameLabel"/, 'full product name must remain available.')
+assert.match(orderCard, /:title="selectedActiveOrder\.dccProjectCode"/, 'full project code must remain available.')
 
-console.log('PASS: frontline production order summary shows 编号-产品名(数量) with full wrapping')
+console.log('PASS: production order summary keeps order and batch above product, project and quantity')

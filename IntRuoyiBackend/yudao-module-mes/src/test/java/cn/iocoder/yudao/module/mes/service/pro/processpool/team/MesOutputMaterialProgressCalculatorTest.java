@@ -89,6 +89,101 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
+    void explicitlyMarkedHistoricalRouteAllowsSplitDetailsAndUsesHistoricalUnitRule() {
+        var snapshot = legacyOutputSnapshot(10L, 30L,
+                "{\"outputMaterialIds\":[501,502]}", 402L);
+        var events = List.of(
+                productionSubmit(401L, 30L, "50",
+                        "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}"),
+                productionSubmit(402L, 30L, "50",
+                        "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":50}]}"));
+        var allocations = List.of(allocation(201L, 10L, 30L, 401L, "50"),
+                allocation(202L, 10L, 30L, 402L, "50"));
+
+        assertEquals(BigDecimal.valueOf(50).setScale(6),
+                MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                        activeOrder(10L, 30L), snapshot, events, allocations));
+    }
+
+    @Test
+    void historicalApprovedProgressTreatsUncoveredOutputAsZero() {
+        var snapshot = legacyOutputSnapshot(10L, 30L,
+                "{\"outputMaterialIds\":[501,502]}", 401L);
+
+        BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                activeOrder(10L, 30L), snapshot,
+                List.of(productionSubmit(401L, 30L, "50",
+                        "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}")),
+                List.of(allocation(201L, 10L, 30L, 401L, "50")));
+
+        assertEquals(BigDecimal.ZERO.setScale(6), progress);
+    }
+
+    @Test
+    void missingFactorsWithoutExplicitHistoricalMarkerStillFails() {
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                        activeOrder(10L, 30L), snapshot(10L, 30L,
+                                "{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":null}"),
+                        List.of(productionSubmit(401L, 30L,
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}")),
+                        List.of(allocation(201L, 10L, 30L, 401L, "50"))));
+
+        assertEquals(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(), ex.getCode());
+        assertEquals("活跃订单完成缺少正式三类回填来源：activeOrderId=10，blocker=PRODUCTION_OUTPUT_MATERIAL_QUANTITY_FACTORS",
+                ex.getMessage());
+    }
+
+    @Test
+    void historicalZeroOutputIsValidCoverageAndReportsZeroProgress() {
+        var snapshot = legacyOutputSnapshot(10L, 30L,
+                "{\"outputMaterialIds\":[501,502]}", 402L);
+        BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                activeOrder(10L, 30L), snapshot,
+                List.of(productionSubmit(401L, 30L, "50",
+                        "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50},"
+                                + "{\"materialId\":502,\"outputQuantity\":0}]}")),
+                List.of(allocation(201L, 10L, 30L, 401L, "50")));
+
+        assertEquals(BigDecimal.ZERO.setScale(6), progress);
+    }
+
+    @Test
+    void eventAfterHistoricalWatermarkMustContainEveryOutput() {
+        var snapshot = legacyOutputSnapshot(10L, 30L,
+                "{\"outputMaterialIds\":[501,502]}", 401L);
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                        activeOrder(10L, 30L), snapshot,
+                        List.of(productionSubmit(402L, 30L, "50",
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}")),
+                        List.of(allocation(201L, 10L, 30L, 402L, "50"))));
+
+        assertEquals(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(), ex.getCode());
+        assertEquals("活跃订单完成缺少正式三类回填来源：activeOrderId=10，blocker=PRODUCTION_OUTPUT_MATERIAL_COMPLETENESS",
+                ex.getMessage());
+    }
+
+    @Test
+    void historicalMarkerRejectsExplicitNullFactorFieldAndInvalidSnapshotHash() {
+        var explicitNull = legacyOutputSnapshot(10L, 30L,
+                "{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":null}", 401L);
+        var badHash = legacyOutputSnapshot(10L, 30L,
+                "{\"outputMaterialIds\":[501]}", 401L).setProductionConfigSnapshotSha256("wrong");
+
+        assertThrows(ServiceException.class, () -> MesOutputMaterialProgressCalculator
+                .calculateConservativeProcessProgress(activeOrder(10L, 30L), explicitNull,
+                        List.of(productionSubmit(401L, 30L,
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}")),
+                        List.of(allocation(201L, 10L, 30L, 401L, "50"))));
+        assertThrows(ServiceException.class, () -> MesOutputMaterialProgressCalculator
+                .calculateConservativeProcessProgress(activeOrder(10L, 30L), badHash,
+                        List.of(productionSubmit(401L, 30L,
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}")),
+                        List.of(allocation(201L, 10L, 30L, 401L, "50"))));
+    }
+
+    @Test
     void splitAndCombinedOutputSubmissionsReturnSameConservativeProgress() {
         BigDecimal splitProgress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
@@ -204,6 +299,29 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
+    void groupedCompletionRequiresEveryChosenOutputAdjustedByItsOwnFactor() {
+        String config = """
+                {"routeProcessId":101,"processId":1,"inputMaterialIds":[],"outputMaterialIds":[501,503],
+                 "outputMaterialGroups":[{"mode":"ALL","materialIds":[501]},{"mode":"ANY","materialIds":[502,503]}],
+                 "outputGroupMaterialCodes":{"501":"M501","502":"M502","503":"M503"},
+                 "materialGroupVersionId":70,"materialGroupWorkOrderId":30,
+                 "materialGroupSelections":{"70:101:outputMaterialGroups:1":{"materialId":503}},
+                 "outputMaterialQuantityFactors":{"501":1,"503":2}}
+                """;
+        var frozen = snapshot(10L, 30L, config).setRouteVersionId(70L)
+                .setProductionConfigSnapshotSha256(MesDeviceSelectionSnapshotCodec.sha256(config));
+        java.util.function.Function<String, BigDecimal> progress = details ->
+                MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder(10L, 30L), frozen,
+                        List.of(productionSubmit(401L, 30L, "100", "{materialDetails:[" + details + "]}")),
+                        List.of(allocation(201L, 10L, 30L, 401L, "100")));
+        String first = "{materialId:501,outputQuantity:100}";
+        assertEquals("75.000000", progress.apply(first + ",{materialId:503,outputQuantity:150}").toPlainString());
+        assertEquals("100.000000", progress.apply(first + ",{materialId:503,outputQuantity:200}").toPlainString());
+        assertThrows(ServiceException.class, () -> progress.apply(first));
+        assertThrows(ServiceException.class, () -> progress.apply(first + ",{materialId:502,outputQuantity:200}"));
+    }
+
+    @Test
     void onlyThePlannedSpecificationCountsAndWrongSpecCannotBeApproved() {
         String selected30 = freeze(false, required("A001.02.033.106"),
                 required("A001.02.033.107").setRequiredQuantity(BigDecimal.ZERO));
@@ -254,6 +372,14 @@ class MesOutputMaterialProgressCalculatorTest {
                 .plannedQuantitySnapshot(BigDecimal.valueOf(100))
                 .productionConfigSnapshotJson(productionConfigSnapshotJson)
                 .build();
+    }
+
+    private MesProcessPoolActiveOrderProcessSnapshotDO legacyOutputSnapshot(Long activeOrderId, Long workOrderId,
+                                                                             String config, Long lastEventId) {
+        return snapshot(activeOrderId, workOrderId, config)
+                .setProductionConfigMigrationSource("ROUTE_VERSION")
+                .setProductionConfigSnapshotSha256(MesDeviceSelectionSnapshotCodec.sha256(config))
+                .setOutputV1LastEventId(lastEventId);
     }
 
     private MesProProcessPoolEventDO productionSubmit(Long eventId, Long workOrderId, String rawPayload) {

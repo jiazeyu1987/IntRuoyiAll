@@ -54,6 +54,7 @@ export const creationFieldsFor = (type: CertificateType) => [
   'classification', 'certificateHolder', 'registrationLink',
   ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []),
   ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'tradeName', 'notifiedBodyCode'] : []),
+  ...(type === 'DOMESTIC' || type === 'CE' ? ['certificateStatus'] : []),
   ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : []),
   'remark'
 ]
@@ -70,7 +71,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
   validateFacts(facts)
 }
 export const factOptions = (field: string, type: CertificateType): Array<{label: string; value: any}> => {
-  if (field === 'certificateStatus') return [...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}]
+  if (field === 'certificateStatus') return [{value:'VALID',label:'有效'}, {value:'EXPIRED',label:'失效'}, ...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}]
   if (field === 'submissionType') return submissionTypes
   if (field === 'approvalLetterStatus') return [{value:'VALID',label:'有效'},{value:'REVOKED',label:'撤销'}]
   if (field === 'factoryRegistrationStatus') return [{value:'ACTIVE',label:'Active 激活'},{value:'INACTIVE',label:'Inactive 非激活'}]

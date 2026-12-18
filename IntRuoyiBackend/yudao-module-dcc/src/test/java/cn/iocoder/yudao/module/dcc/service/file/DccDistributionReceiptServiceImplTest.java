@@ -76,20 +76,32 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
         when(distributionMapper.selectById(51L)).thenReturn(distribution);
         when(distributionRecipientMapper.selectById(71L)).thenReturn(recipient);
         var dept = new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO();
-        dept.setId(61L); dept.setLeaderUserId(99L);
+        dept.setId(61L); dept.setLeaderUserId(99L); dept.setStatus(0); dept.setName("研发部");
         when(deptApi.getDept(61L)).thenAnswer(call -> {
             assertFalse(cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder.get().enable());
             assertEquals(1L,TenantContextHolder.getRequiredTenantId()); return dept;
         });
         when(messageJobMapper.selectById(81L)).thenReturn(DccControlledFileMessageJobDO.builder()
                 .businessId(51L).recipientUserId(99L).status("SENT").sentAt(LocalDateTime.now()).build());
+        var team = new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO();
+        team.setId(62L); team.setParentId(61L); team.setName("导丝组"); team.setStatus(0);
+        var external = new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO();
+        external.setId(63L); external.setParentId(999L); external.setName("其他部门"); external.setStatus(0);
+        when(deptApi.getChildDeptList(61L)).thenReturn(java.util.List.of(team));
         var user = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
         user.setId(120L); user.setDeptId(61L); user.setTenantId(1L); user.setStatus(0); user.setNickname("签收人");
-        when(adminUserApi.getUserListByDeptIds(java.util.List.of(61L))).thenAnswer(call -> {
+        var teamUser = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        teamUser.setId(121L); teamUser.setDeptId(62L); teamUser.setTenantId(1L); teamUser.setStatus(0); teamUser.setNickname("小组员工");
+        var outsideUser = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        outsideUser.setId(122L); outsideUser.setDeptId(63L); outsideUser.setTenantId(1L); outsideUser.setStatus(0); outsideUser.setNickname("外部门员工");
+        when(adminUserApi.getUserListByDeptIds(java.util.Set.of(61L, 62L))).thenAnswer(call -> {
             assertFalse(cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder.get().enable());
-            return java.util.List.of(user);
+            return java.util.List.of(user, teamUser, outsideUser);
         });
-        assertEquals(120L,service.getAssignableRecipients(99L,42L,51L,71L).get(0).id());
+        var candidates = service.getAssignableRecipients(99L,42L,51L,71L);
+        assertEquals(java.util.Set.of(120L, 121L), candidates.stream().map(DccWorkflowDistributionRecipientRespVO::id).collect(java.util.stream.Collectors.toSet()));
+        assertEquals("研发部", candidates.stream().filter(item -> item.id().equals(120L)).findFirst().orElseThrow().departmentName());
+        assertEquals("导丝组", candidates.stream().filter(item -> item.id().equals(121L)).findFirst().orElseThrow().departmentName());
         assertNull(cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder.get());
         dept.setLeaderUserId(100L);
         assertThrows(RuntimeException.class,()->service.getAssignableRecipients(99L,42L,51L,71L));

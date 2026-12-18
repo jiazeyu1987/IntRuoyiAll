@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
 
+    @Mock private OrderPickMaterialCatalog materialCatalog;
     @Mock private MesProWorkOrderMapper workOrderMapper;
     @Mock private ErpKingdeeProductionPickListMapper pickListMapper;
     @Mock private ErpKingdeeProductionPickListItemMapper pickListItemMapper;
@@ -43,7 +44,7 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
     void setUp() {
         resolver = new MesFormalProductionPickListSourceResolver(workOrderMapper, pickListMapper, pickListItemMapper, localSources);
         org.springframework.test.util.ReflectionTestUtils.setField(resolver, "pickListSyncService", pickListSyncService);
-        service = new MesTeamLeaderActiveOrderPickListCompletionSourceService(resolver, bindingMapper, bindingItemMapper);
+        service = new MesTeamLeaderActiveOrderPickListCompletionSourceService(resolver, bindingMapper, bindingItemMapper, materialCatalog);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectById(30L)).thenReturn(
                 cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
                         .id(30L).code("MO-001").build());
@@ -71,6 +72,8 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
 
         List<MesProcessPoolActiveOrderPickListBindingDO> result = service.freezeAll(order(), 20L, "complete-1");
 
+        verify(materialCatalog).validateGroupedIssues(org.mockito.ArgumentMatchers.eq(order()), org.mockito.ArgumentMatchers.argThat(
+                codes -> codes.get().equals(java.util.Set.of(firstItem.getMaterialNumber(), secondItem.getMaterialNumber()))));
         assertEquals(List.of(101L, 102L), result.stream()
                 .map(MesProcessPoolActiveOrderPickListBindingDO::getPickListId).toList());
         org.mockito.Mockito.verifyNoInteractions(pickListSyncService);

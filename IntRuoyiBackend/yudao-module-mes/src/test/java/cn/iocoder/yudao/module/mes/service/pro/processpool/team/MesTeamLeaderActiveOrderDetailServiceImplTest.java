@@ -693,6 +693,25 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void qaConcessionIsShownSeparatelyWithoutChangingTheOriginalPqcReview() {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var submitted = signaturePqcTask(4101L, 8869L);
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(submitted));
+        stubValidQaProcess();
+        when(detailReadMapper.selectEventPartiesByEventIds(List.of(8869L))).thenReturn(List.of(
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8869L).setSubmitterName("首检员")));
+        when(concessionProgressResolver.completedTaskIds(any(), any())).thenReturn(java.util.Set.of(4101L));
+
+        var projection = service.getArchivedFormalDetail(8101L).getPqcSubmissions().get(0);
+        assertTrue(projection.getQaConcessionClosed());
+        assertEquals("SUBMITTED", projection.getTaskStatus());
+        assertEquals(List.of("PENDING"), projection.getReviewStatuses());
+        assertTrue(projection.getReviewerSignatures().isEmpty());
+    }
+
+    @Test
     void archivedDetailKeepsConfirmedFirstAndPatrolForTheSameQaItem() {
         stubSignatureProjection();
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
@@ -1110,6 +1129,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     private MesFrontlineProcessMaterialService processMaterialService;
     @Mock
     private MesPqcInspectionTaskMapper pqcTaskMapper;
+    @Mock private cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver concessionProgressResolver;
     @Mock
     private MesPqcProcessInspectionAggregateDetailMapper pqcAggregateDetailMapper;
     @Mock
@@ -1229,6 +1249,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @BeforeEach void verifiedPortFixture() { cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(service, signatureQueryService, 1L); }
     @BeforeEach
     void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver", concessionProgressResolver);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "formalLossSourceReader", formalLossSourceReader);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "formalLossReceiptMapper", formalLossReceiptMapper);
         lenient().when(formalLossSourceReader.readOnly(any())).thenReturn(

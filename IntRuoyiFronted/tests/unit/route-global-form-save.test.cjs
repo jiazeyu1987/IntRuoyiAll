@@ -24,6 +24,9 @@ function setup({ changed = true, fail = false } = {}) {
     formBindings: [{ globalSyncKey: 'GFB-1', formBindingKey: `global-${id}` },
       { globalSyncKey: null, formBindingKey: `local-${id}` }] }))
   const writes = []
+  rows[0].inputMaterialGroups = [{ mode: 'ALL', materialIds: [1] }]
+  rows[2].outputMaterialIds = [601, 602]
+  rows[2].outputMaterialGroups = [{ mode: 'MODEL', materialIds: [601, 602], modelByMaterialId: { 601: 'A', 602: 'B' } }]
   const ctx = { exports: {}, props: { routeId: '10' },
     selectedProcessAttributesSaving: { value: false },
     getChangedSelectedProcessScheduleDrafts: () => [],
@@ -50,6 +53,8 @@ test('仅新增工序表单变化也完整提交全局组，保留每道工序�
   for (let i = 0; i < configs.length; i++) {
     assert.deepEqual(configs[i].formBindings, h.rows[i].formBindings)
     assert.deepEqual(configs[i].inputMaterialIds, h.rows[i].inputMaterialIds)
+    assert.deepEqual(configs[i].inputMaterialGroups, h.rows[i].inputMaterialGroups)
+    assert.deepEqual(configs[i].outputMaterialGroups, h.rows[i].outputMaterialGroups)
     assert.equal(configs[i].outputCompletionMode, h.rows[i].outputCompletionMode)
     assert.equal(configs[i].remark, h.rows[i].remark)
   }

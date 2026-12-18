@@ -128,7 +128,15 @@ export interface QaInspectionRegulationProcessVO {
   items: QaInspectionRegulationItemVO[]
 }
 
+export interface QaInspectionRegulationMissingFieldVO {
+  processCode?: string | null
+  itemCode?: string | null
+  field: string
+  label: string
+}
+
 export interface QaInspectionRegulationPublishedVersionVO {
+  missingFields?: QaInspectionRegulationMissingFieldVO[]
   commonRegulationVersions?: QaCommonRegulationVersionOptionVO[] | null
   draftRevision: number
   dccProjectCodeId: number | string
@@ -353,7 +361,19 @@ export interface QaCommonRegulationSetItemsUpgradeProcessReqVO
   items: QaCommonRegulationSetItemsUpgradeItemReqVO[]
 }
 
+// Product drafts keep real identities but can leave inspection content undecided.
+export type QaInspectionRegulationDraftItemVO = Pick<
+  QaInspectionRegulationSaveItemVO, 'itemSort' | 'itemCode' | 'itemName'
+> & Partial<QaInspectionRegulationSaveItemVO>
+
+export type QaInspectionRegulationDraftReqVO = Omit<QaInspectionRegulationSaveReqVO, 'processes'> & {
+  processes: Array<Omit<QaInspectionRegulationSaveProcessVO, 'items'> & {
+    items: QaInspectionRegulationDraftItemVO[]
+  }>
+}
+
 export interface QaInspectionRegulationSaveRespVO {
+  missingFields: QaInspectionRegulationMissingFieldVO[]
   draftRevision: number
   dccProjectCodeId: number | string
   regulationId: number
@@ -470,9 +490,9 @@ export const QcTemplateApi = {
     })
   },
 
-  // 保存正式 QA 检验规程草稿
+  // 新项目首次保存传 expectedDraftRevision: 0；后续携带返回的 draftRevision。
   saveQaRegulationDraft: async (
-    data: QaInspectionRegulationSaveReqVO
+    data: QaInspectionRegulationDraftReqVO
   ): Promise<QaInspectionRegulationSaveRespVO> => {
     return await request.post({ url: `/mes/qa/inspection-regulation/draft`, data })
   },

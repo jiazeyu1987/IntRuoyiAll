@@ -14,6 +14,8 @@ public interface MesProBatchRecordJimuReportGateway {
 
     void ensureFormTemplateDesignerReport(String reportId);
 
+    String previewReportJson(MesProBatchRecordParsedTable table, String reportCode);
+
     String getReportJson(String reportId);
 
     /** Read source content without creating or updating a designer report. */

@@ -1,5 +1,5 @@
 // A working iteration appends -n to the configured formal slash-separated identity.
-const WORKING_ITERATION_VERSION = /^[A-Z]+(?:\/[1-9][0-9]*)+-[1-9][0-9]*$/i
+const WORKING_ITERATION_VERSION = /^[A-Z]+(?:\/(?:0|[1-9][0-9]*))+-[1-9][0-9]*$/i
 
 /** Display only. Keep the original versionNo and exact file ID for every request. */
 export const getDccVersionDisplayText = (versionNo: string | null | undefined): string => {

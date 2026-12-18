@@ -16,6 +16,7 @@ public class DccControlledFileVersionPolicy {
 
     private static final Pattern FIRST_SEGMENT_PATTERN = Pattern.compile("[A-HJ-NP-Z]+");
     private static final Pattern NUMERIC_SEGMENT_PATTERN = Pattern.compile("[1-9][0-9]*");
+    private static final Pattern FORMAL_NUMERIC_SEGMENT_PATTERN = Pattern.compile("[0-9]");
 
     private final DccControlledFileVersionPolicyProperties properties;
 
@@ -33,7 +34,7 @@ public class DccControlledFileVersionPolicy {
         }
         VersionNumber parsed = parse(requestedVersion);
         if (parsed == null || parsed.isWorkingIteration()) {
-            throw new IllegalArgumentException("initial version must use revision letters excluding I/O and slash numbers from 1 to 9");
+            throw new IllegalArgumentException("initial version must use revision letters excluding I/O and slash numbers from 0 to 9");
         }
         return parsed.display();
     }
@@ -42,7 +43,7 @@ public class DccControlledFileVersionPolicy {
         List<String> segments = new ArrayList<>(majorIdentitySegmentCount() + 1);
         segments.add("A");
         while (segments.size() < majorIdentitySegmentCount() + 1) {
-            segments.add("1");
+            segments.add("0");
         }
         return new VersionNumber(segments, majorIdentitySegmentCount());
     }
@@ -67,7 +68,7 @@ public class DccControlledFileVersionPolicy {
         List<String> segments = new ArrayList<>(split.length);
         segments.add(split[0]);
         for (int i = 1; i < split.length; i++) {
-            if (!NUMERIC_SEGMENT_PATTERN.matcher(split[i]).matches()) {
+            if (!FORMAL_NUMERIC_SEGMENT_PATTERN.matcher(split[i]).matches()) {
                 return null;
             }
             try {
@@ -148,7 +149,7 @@ public class DccControlledFileVersionPolicy {
     public static HistoricalVersion parseHistorical(String raw) {
         if (raw == null) return null;
         String value = raw.trim().toUpperCase(Locale.ROOT);
-        boolean slash = value.matches("[A-Z]+(?:/[1-9][0-9]*)+(?:-[1-9][0-9]*)?");
+        boolean slash = value.matches("[A-Z]+(?:/(?:0|[1-9][0-9]*))+(?:-[1-9][0-9]*)?");
         if (!slash && !value.matches("V?[0-9]+(?:\\.[0-9]+)*")) return null;
         String[] working = slash ? value.split("-", -1) : new String[]{value};
         String core = slash ? working[0] : value.replaceFirst("^V", "");
@@ -278,7 +279,7 @@ public class DccControlledFileVersionPolicy {
 
         public boolean isFirstMinorIteration() {
             Integer iterationNo = iterationNo();
-            return iterationNo != null && iterationNo == 1;
+            return iterationNo != null && iterationNo == 0;
         }
 
         public VersionNumber nextMinor() {
@@ -297,7 +298,7 @@ public class DccControlledFileVersionPolicy {
             List<String> next = new ArrayList<>(Math.max(segments.size(), majorIdentitySegmentCount + 1));
             next.add(incrementRevisionLetter(segments.get(0)));
             while (next.size() < Math.max(segments.size(), majorIdentitySegmentCount + 1)) {
-                next.add("1");
+                next.add("0");
             }
             return new VersionNumber(next, majorIdentitySegmentCount);
         }

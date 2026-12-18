@@ -13,6 +13,12 @@ import java.util.List;
 
 public interface MesProBatchRecordReportService {
 
+    MesProBatchRecordDraftPreview previewWordDraft(MultipartFile file, String routeKey, String batchRecordName,
+                                                    Long dccProjectCodeId, Long actorId);
+
+    MesProBatchRecordImportResult importWordDraft(MultipartFile file, String routeKey, String batchRecordName,
+                                                   Long dccProjectCodeId, Long actorId, String snapshotToken);
+
     /**
      * 导入项目的批记录总识别 JSON，并同步正式一线设备参数配置。
      */

@@ -149,6 +149,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @Resource
     private MesProBatchRecordReportService reportService;
+    @MockitoBean
+    private cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService securityFrameworkService;
+    @MockitoBean
+    private cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
     @Resource
     private MesProBatchRecordRouteGenerationService routeGenerationService;
     @Resource
@@ -6710,11 +6714,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         ServiceException cellRuleException = assertThrows(ServiceException.class,
                 () -> reportService.getCellRules("empty-layout-report-1"));
         assertEquals(PRO_BATCH_RECORD_REPORT_JSON_INVALID.getCode(), cellRuleException.getCode());
-        assertTrue(cellRuleException.getMessage().contains("missing renderable rows"));
+        assertTrue(cellRuleException.getMessage().contains("报表内容无法解析或缺少可显示的表格行"));
         ServiceException markerException = assertThrows(ServiceException.class,
                 () -> reportService.getSignatureCellMarkers("empty-layout-report-1"));
         assertEquals(PRO_BATCH_RECORD_REPORT_JSON_INVALID.getCode(), markerException.getCode());
-        assertTrue(markerException.getMessage().contains("missing renderable rows"));
+        assertTrue(markerException.getMessage().contains("报表内容无法解析或缺少可显示的表格行"));
     }
 
     @Test

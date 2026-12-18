@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
@@ -431,6 +432,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
                                                                 List<Map<String, Object>> deviceParameterReadings,
                                                                 boolean progressOnly) {
         JSONObject processConfig = requireFrozenProductionConfig(activeOrder, snapshot);
+        MesRouteMaterialGroups.validateSnapshot(processConfig, snapshot);
         List<Long> inputMaterialIds = parseMaterialIds(processConfig, "inputMaterialIds");
         List<Long> outputMaterialIds = parseMaterialIds(processConfig, "outputMaterialIds");
         Map<Long, BigDecimal> outputFactors = requireOutputMaterialFactors(activeOrder, processConfig,
@@ -468,6 +470,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
                                                      SimulationDevice defaultDevice,
                                                      List<Map<String, Object>> deviceParameterReadings) {
         JSONObject processConfig = requireFrozenProductionConfig(activeOrder, snapshot);
+        MesRouteMaterialGroups.validateSnapshot(processConfig, snapshot);
         List<Long> outputMaterialIds = parseMaterialIds(processConfig, "outputMaterialIds");
         if (outputMaterialIds.isEmpty()) {
             return;

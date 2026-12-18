@@ -1,6 +1,7 @@
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
 
-export interface CraftParameter {
+export interface CraftParameter extends DeviceParameterRanges {
   parameterCode: string
   parameterName: string
   valueType: string

@@ -48,7 +48,8 @@
 import { createSecureUuid } from '@/utils/uuid'
 import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import { SharedChangeApi, type SharedChangeRequest, type SharedImpact, type SharedSubject } from '@/api/mes/pro/sharedChange'
-import type { Craft } from '@/api/mes/pro/craft'
+import type { Craft, CraftParameter } from '@/api/mes/pro/craft'
+import { formatParameterRanges } from './parameterRanges'
 import { changeDifferences } from './changeDifferences'
 const message = useMessage()
 const visible = ref(false), loading = ref(false), error = ref(''), page = ref(1), needsPreview = ref(false)
@@ -65,8 +66,10 @@ const selectionsComplete = computed(() => !!draft.value && (draft.value.action !
 const canSubmit = computed(() => !!draft.value?.reason.trim() && !!impact.value && !impact.value.blockers.length && !impact.value.pendingSelectionCount && !needsPreview.value && selectionsComplete.value)
 const pagedRoutes = computed(() => impact.value?.routes.slice((page.value - 1) * 20, page.value * 20) || [])
 const differences = computed(() => impact.value ? changeDifferences(impact.value.before, impact.value.after) : [])
+const parameterLabel = (p: CraftParameter) =>
+  `${p.parameterName}：${p.standardText}` + (p.ranges ? `（${formatParameterRanges(p)}）` : '')
 function parameterSummary(json: string) {
-  return (JSON.parse(json) as Array<{ parameterName: string; standardText: string }>).map(p => `${p.parameterName}：${p.standardText}`).join('；')
+  return (JSON.parse(json) as CraftParameter[]).map(parameterLabel).join('；')
 }
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 const open = async (request: SharedChangeRequest) => {
@@ -103,8 +106,8 @@ async function buildGroups() {
     const relevantRules = draft.value.subjectType === 'DEVICE' ? rules.filter(rule => (node.affectedDeviceIds || []).includes(rule.deviceId)) : rules
     const schemes = relevantRules.length ? Object.values(relevantRules.reduce((result: Record<string, { deviceIds: number[]; summary: string; definitions: unknown[] }>, rule: any) => {
       const id = String(rule.deviceId); if (!result[id]) result[id] = { deviceIds: [rule.deviceId], summary: '', definitions: [] }
-      result[id].definitions.push(Object.fromEntries(['parameterName', 'standardText', 'unit', 'valueType', 'lowerLimit', 'upperLimit', 'decimalScale', 'defaultValue', 'defaultText', 'optionValuesJson'].map(key => [key, rule[key] ?? null])))
-      result[id].summary += `${rule.parameterName}：${rule.standardText}；`; return result
+      result[id].definitions.push(Object.fromEntries(['parameterName', 'standardText', 'unit', 'valueType', 'lowerLimit', 'upperLimit', 'validationMode', 'ranges', 'decimalScale', 'defaultValue', 'defaultText', 'optionValuesJson'].map(key => [key, rule[key] ?? null])))
+      result[id].summary += `${parameterLabel(rule)}；`; return result
     }, {})) : draft.value.subjectType === 'DEVICE' ? [{ deviceIds: node.affectedDeviceIds || [], summary: '无工艺参数', definitions: [] }] : []
     for (const scheme of schemes as Array<{deviceIds: number[]; summary: string; definitions: unknown[]}>) {
       const key = `${processId}:${JSON.stringify(scheme.definitions.map(d => JSON.stringify(d)).sort())}`

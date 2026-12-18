@@ -940,9 +940,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         return stageCode + "_" + actionType;
     }
 
-    @Test
-    void submitControlledFile_withCategoryUploadPermission_success() {
-        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("A/1");
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"A/1", "A/0", "AA/0"})
+    void submitControlledFile_withCategoryUploadPermission_success(String versionNo) {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO(versionNo);
         reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
         mockCommonSubmitDependencies();
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
@@ -1015,9 +1016,9 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertNull(fileCaptor.getValue().getFileTypeLevel5());
         assertEquals(Boolean.FALSE, fileCaptor.getValue().getNeedTraining());
         assertEquals("CONTROLLED_FILE", fileCaptor.getValue().getProcessType());
-        assertEquals("A/1", fileCaptor.getValue().getVersionNo());
-        assertEquals("A", fileCaptor.getValue().getRevisionCode());
-        assertEquals(1, fileCaptor.getValue().getIterationNo());
+        assertEquals(versionNo, fileCaptor.getValue().getVersionNo());
+        assertEquals(versionNo.split("/")[0], fileCaptor.getValue().getRevisionCode());
+        assertEquals(Integer.parseInt(versionNo.split("/")[1]), fileCaptor.getValue().getIterationNo());
         assertEquals(DccControlledFileStatusEnum.PENDING_SUPERVISOR_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(reqVO.getEffectiveDate(), fileCaptor.getValue().getEffectiveDate());
         verify(projectFileTemplateService,never()).validateUploadSelection(any(),any(),any());
@@ -1184,7 +1185,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void createWorkingControlledFile_createsA1WithoutRouteSnapshotOrBpm() {
+    void createWorkingControlledFile_createsA0WithoutRouteSnapshotOrBpm() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO(null);
         mockCommonSubmitDependencies();
         doAnswer(invocation -> {
@@ -1198,7 +1199,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertEquals(920L, fileId);
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
         verify(controlledFileMapper).insert(fileCaptor.capture());
-        assertEquals("A/1", fileCaptor.getValue().getVersionNo());
+        assertEquals("A/0", fileCaptor.getValue().getVersionNo());
+        assertEquals(0, fileCaptor.getValue().getIterationNo());
         assertEquals(DccControlledFileStatusEnum.WORKING.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(99L,fileCaptor.getValue().getSubmitterId());
         assertNull(fileCaptor.getValue().getSubmittedTime());
@@ -1912,13 +1914,17 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("A/1");
         mockCommonSubmitDependencies();
         mockFourStageRoute();
-        when(permissionApi.hasAnyPermissions(200L, "dcc:controlled-file:review")).thenReturn(false);
+        // The public matrix grants stage access; electronic signature authorization is still mandatory.
+        doAnswer(invocation -> {
+            Collection<Long> userIds = invocation.getArgument(0);
+            return userIds.stream().collect(java.util.stream.Collectors.toMap(id -> id, id -> !Long.valueOf(200L).equals(id)));
+        }).when(signatureAuthorizationService).getAuthorizationMap(any());
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> workflowService.submitControlledFile(99L, reqVO));
 
         assertEquals(CONTROLLED_FILE_ROUTE_NOT_READY.getCode(), ex.getCode());
-        assertTrue(ex.getMessage().contains("审批人缺少当前阶段文控权限"));
+        assertTrue(ex.getMessage().contains("审批人未获电子签名授权"));
         verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
         verify(routeSnapshotMapper, never()).insert(any(DccControlledFileRouteSnapshotDO.class));
         verify(uploadTicketService, never()).markBound(any(DccUploadTicketMarkBoundCommand.class));
@@ -3276,10 +3282,16 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                         .resolvedUserIds("99,99")
                         .build()));
         Task currentTask = mockTask("task-51", "proc-1", DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode());
+        mockUploadTaskDefinition(currentTask);
         when(currentTask.getExecutionId()).thenReturn("exec-51");
         when(currentTask.getTaskLocalVariables()).thenReturn(Map.of(
                 BpmnVariableConstants.TASK_VARIABLE_DCC_OBLIGATION_ID, "900:MATRIX_REVIEW:51"));
         when(bpmTaskService.validateTask(99L, "task-51")).thenReturn(currentTask);
+        when(taskAssigneeSnapshotMapper.selectOne(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class)))
+                .thenReturn(DccControlledFileTaskAssigneeSnapshotDO.builder()
+                        .tenantId(1L).controlledFileId(900L).processInstanceId("proc-1")
+                        .stageCode(DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode())
+                        .obligationId("900:MATRIX_REVIEW:51").departmentId(51L).leaderUserId(99L).build());
         when(taskAssigneeSnapshotMapper.bindBpmTaskByObligationId(900L,
                 DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(),
                 "900:MATRIX_REVIEW:51", "task-51", "exec-51")).thenReturn(1);
@@ -3289,7 +3301,8 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setPassword("secret");
         reqVO.setReason("approved");
 
-        assertThrows(ServiceException.class, () -> workflowService.approveTask(99L, 900L, reqVO));
+        assertServiceException(() -> workflowService.approveTask(99L, 900L, reqVO),
+                CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
 
         verify(taskAssigneeSnapshotMapper).bindBpmTaskByObligationId(900L,
                 DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode(),
@@ -4455,15 +4468,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         Task runtimeTask = mockTask("task-2", "proc-1", DccControlledFileStageCodeEnum.MATRIX_REVIEW.getCode());
         when(runtimeTask.getAssignee()).thenReturn("100");
         // approveTask first resolves the actual task's native definition before checking frozen/runtime assignees.
-        when(runtimeTask.getProcessDefinitionId()).thenReturn("actual-upload-definition");
-        var definitions = mock(cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService.class);
-        var definition = mock(org.flowable.engine.repository.ProcessDefinition.class);
-        when(definition.getId()).thenReturn("actual-upload-definition");
-        when(definition.getTenantId()).thenReturn("1");
-        when(definition.getKey()).thenReturn(DccControlledFileProcessDefinitionKeys.UPLOAD);
-        when(definitions.getProcessDefinition("actual-upload-definition")).thenReturn(definition);
-        ReflectionTestUtils.setField(ReflectionTestUtils.getField(workflowService, "signoffAssignmentService"),
-                "definitions", definitions);
+        mockUploadTaskDefinition(runtimeTask);
         when(bpmTaskService.validateTask(99L, "task-2"))
                 .thenThrow(new ServiceException(1_009_000_005, "该任务的审批人不是你"));
         when(bpmTaskService.getTask("task-2")).thenReturn(runtimeTask);
@@ -5223,6 +5228,18 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .required(Boolean.TRUE)
                 .sort(stageNo)
                 .build();
+    }
+
+    private void mockUploadTaskDefinition(Task task) {
+        when(task.getProcessDefinitionId()).thenReturn("actual-upload-definition");
+        var definitions = mock(cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService.class);
+        var definition = mock(org.flowable.engine.repository.ProcessDefinition.class);
+        when(definition.getId()).thenReturn("actual-upload-definition");
+        when(definition.getTenantId()).thenReturn("1");
+        when(definition.getKey()).thenReturn(DccControlledFileProcessDefinitionKeys.UPLOAD);
+        when(definitions.getProcessDefinition("actual-upload-definition")).thenReturn(definition);
+        ReflectionTestUtils.setField(ReflectionTestUtils.getField(workflowService, "signoffAssignmentService"),
+                "definitions", definitions);
     }
 
     private Task mockTask(String taskId, String processInstanceId, String taskDefinitionKey) {

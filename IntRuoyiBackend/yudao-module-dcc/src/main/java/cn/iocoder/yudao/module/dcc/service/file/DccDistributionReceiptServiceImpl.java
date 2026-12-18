@@ -20,6 +20,8 @@ import org.springframework.validation.annotation.Validated;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED;
@@ -59,18 +61,58 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
         // This exact receipt task authorizes its department directory; menu data scope does not.
         // Tenant filtering remains enabled, and the current department leader is checked below.
         var dept = DataPermissionUtils.executeIgnore(() -> deptApi.getDept(scope.getDepartmentId()));
-        if (dept == null || !Objects.equals(dept.getLeaderUserId(), userId))
+        if (dept == null || !Integer.valueOf(0).equals(dept.getStatus()) || !Objects.equals(dept.getLeaderUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> assignableDepartments =
+                resolveAssignableDepartments(scope.getDepartmentId(), dept);
         var job = leader.getMessageJobId() == null ? null : messageJobMapper.selectById(leader.getMessageJobId());
         if (job == null || !"SENT".equals(job.getStatus()) || job.getSentAt() == null
                 || !Objects.equals(job.getBusinessId(), distributionId) || !Objects.equals(job.getRecipientUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
-        var users = DataPermissionUtils.executeIgnore(() -> adminUserApi.getUserListByDeptIds(java.util.List.of(scope.getDepartmentId())));
+        var users = DataPermissionUtils.executeIgnore(() -> adminUserApi.getUserListByDeptIds(assignableDepartments.keySet()));
         if (users == null || users.stream().anyMatch(Objects::isNull)) throw new IllegalStateException("部门签收人目录缺失或包含空记录");
-        return users.stream().filter(user -> Objects.equals(user.getDeptId(), scope.getDepartmentId())
+        return users.stream().filter(user -> assignableDepartments.containsKey(user.getDeptId())
                 && Objects.equals(user.getTenantId(), tenant) && Integer.valueOf(0).equals(user.getStatus()))
-                .map(user -> new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccWorkflowDistributionRecipientRespVO(user.getId(), user.getNickname()))
+                .map(user -> new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccWorkflowDistributionRecipientRespVO(
+                        user.getId(), user.getNickname(), assignableDepartments.get(user.getDeptId()).getName()))
                 .toList();
+    }
+
+    private Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> resolveAssignableDepartments(
+            Long rootDepartmentId, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO root) {
+        Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> all = new LinkedHashMap<>();
+        all.put(rootDepartmentId, root);
+        var children = DataPermissionUtils.executeIgnore(() -> deptApi.getChildDeptList(rootDepartmentId));
+        if (children == null || children.stream().anyMatch(Objects::isNull))
+            throw new IllegalStateException("签收负责人部门层级读取失败");
+        for (var child : children) {
+            if (child.getId() == null || child.getParentId() == null || all.putIfAbsent(child.getId(), child) != null)
+                throw new IllegalStateException("签收负责人部门层级数据无效");
+        }
+        Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> enabled = new LinkedHashMap<>();
+        enabled.put(rootDepartmentId, root);
+        boolean changed;
+        do {
+            changed = false;
+            for (var child : children) {
+                if (!enabled.containsKey(child.getId()) && Integer.valueOf(0).equals(child.getStatus())
+                        && enabled.containsKey(child.getParentId())) {
+                    enabled.put(child.getId(), child);
+                    changed = true;
+                }
+            }
+        } while (changed);
+        if (enabled.size() != 1 + children.stream().filter(child -> Integer.valueOf(0).equals(child.getStatus())
+                && hasEnabledAncestor(child, enabled, all)).count())
+            throw new IllegalStateException("签收负责人部门层级不完整");
+        return enabled;
+    }
+
+    private boolean hasEnabledAncestor(cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO child,
+            Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> enabled,
+            Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> all) {
+        var parent = all.get(child.getParentId());
+        return parent != null && enabled.containsKey(parent.getId());
     }
 
     @Override
@@ -196,17 +238,19 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
                 || leader.getReadAt() == null)
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
         var dept = DataPermissionUtils.executeIgnore(() -> deptApi.getDept(scope.getDepartmentId()));
-        if (dept == null || !Objects.equals(dept.getLeaderUserId(), userId))
+        if (dept == null || !Integer.valueOf(0).equals(dept.getStatus()) || !Objects.equals(dept.getLeaderUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        Map<Long, cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> assignableDepartments =
+                resolveAssignableDepartments(scope.getDepartmentId(), dept);
         var leaderJob = leader.getMessageJobId() == null ? null : messageJobMapper.selectByIdAndTenantForUpdate(tenant, leader.getMessageJobId());
         if (leaderJob == null || !"SENT".equals(leaderJob.getStatus()) || leaderJob.getSentAt() == null
                 || !Objects.equals(leaderJob.getBusinessId(), distributionId) || !Objects.equals(leaderJob.getRecipientUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
         var users = DataPermissionUtils.executeIgnore(() -> adminUserApi.getUserList(request.getUserIds()));
         if (users == null || users.size() != request.getUserIds().size() || users.stream().anyMatch(user -> user == null
-                || !Objects.equals(user.getTenantId(), tenant) || !Objects.equals(user.getDeptId(), scope.getDepartmentId())
+                || !Objects.equals(user.getTenantId(), tenant) || !assignableDepartments.containsKey(user.getDeptId())
                 || !Integer.valueOf(0).equals(user.getStatus()) || !request.getUserIds().contains(user.getId())))
-            throw new IllegalArgumentException("指定签收人必须是本部门当前启用人员");
+            throw new IllegalArgumentException("指定签收人必须是本部门或下属部门内的当前启用人员");
         var existing = distributionRecipientMapper.selectListByDistributionIdForUpdate(tenant, distributionId);
         if (existing == null) throw new IllegalStateException("下发接收人名单读取失败");
         if (existing.stream().anyMatch(row -> row != null && "SIGNER".equals(row.getRecipientRole())))

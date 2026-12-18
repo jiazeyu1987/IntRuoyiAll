@@ -11,9 +11,6 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 
 @Mapper
 public interface MesInProcessOrderMapper {
-    String INITIAL_PQC_TASK_SCOPE_SQL = "t.inspection_group_no = 1 AND t.round_no = 1 "
-            + "AND t.business_date = DATE(ao.joined_at)";
-
     /** Only open tasks bound to this exact execution/application, never role membership guesses. */
     @Select("""
         <script>
@@ -50,17 +47,8 @@ public interface MesInProcessOrderMapper {
               AND h.status='TODO' AND h.notification_only=0
               AND h.task_type IN ('PRODUCTION_HANDOFF','PRODUCTION_REVIEW','PRODUCTION_RETURN',
                                   'PQC_HANDOFF','PQC_REVIEW','PQC_RETURN','QA_DECISION_HANDOFF')
-              AND (h.task_type != 'PQC_HANDOFF' OR EXISTS (
-                SELECT 1 FROM mes_pqc_inspection_task t
-                JOIN mes_pro_process_pool_active_order ao
-                  ON ao.id=t.active_order_id AND ao.tenant_id=t.tenant_id
-                    AND ao.work_order_id=t.work_order_id AND ao.deleted=0
-                WHERE h.source_type='PQC_INSPECTION_TASK'
-                  AND t.id=h.source_id AND t.tenant_id=h.tenant_id AND t.deleted=0
-                  AND t.active_order_id=h.active_order_id AND t.work_order_id=h.work_order_id
-                  AND t.task_status='PENDING' AND
-        """ + INITIAL_PQC_TASK_SCOPE_SQL + """
-              ))
+            <bind name="currentHandoffSql" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.handoff.MesHandoffExecutionScope@ALIASED_CURRENT_SQL"/>
+              AND ${currentHandoffSql}
           </otherwise>
         </choose>
         </script>

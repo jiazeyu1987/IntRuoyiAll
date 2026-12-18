@@ -107,6 +107,7 @@ class MesProRouteProductServiceImplTest {
 
     @org.junit.jupiter.api.BeforeEach
     void allowExistingItemsToBeLocked() {
+        org.mockito.Mockito.lenient().when(migrationMapper.lockOpenByItem(any())).thenReturn(null);
         org.mockito.Mockito.lenient().when(itemMapper.selectByIdForUpdate(any()))
                 .thenReturn(new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO());
     }
@@ -123,11 +124,33 @@ class MesProRouteProductServiceImplTest {
         verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
     }
 
+    @Test
+    void ordinaryAddCannotBypassMigrationAfterUnbind() {
+        when(migrationMapper.lastUnboundByOtherRoutes(200L)).thenReturn(List.of(301L));
+        var request = new MesProRouteProductSaveReqVO();
+        request.setRouteId(200L);
+        request.setItemId(301L);
+        AssertUtils.assertServiceException(() -> routeProductService.createRouteProduct(request),
+                ErrorCodeConstants.PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
+        verify(routeProductMapper, never()).insert(any(MesProRouteProductDO.class));
+    }
+
+    @Test
+    void pendingMigrationCannotBeUnbound() {
+        when(routeMapper.selectByIdForUpdate(1L)).thenReturn(MesProRouteDO.builder().id(1L).build());
+        when(migrationMapper.lockOpenByItem(99L)).thenReturn(15L);
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeProductService.unbindRouteProduct(1L, 99L));
+        org.mockito.Mockito.verifyNoInteractions(routeProductMapper, routeProductBomService, routeVersionMapper);
+    }
+
     @InjectMocks
     private MesProRouteProductServiceImpl routeProductService;
 
     @Mock
     private MesProRouteProductMapper routeProductMapper;
+    @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper migrationMapper;
     @Mock
     private MesProRouteProductBomMapper routeProductBomMapper;
     @Mock
@@ -450,7 +473,7 @@ class MesProRouteProductServiceImplTest {
     }
 
     @Test
-    void saveRouteProductByItem_shouldMoveExistingBindingAndPreserveRouteSideParameters() {
+    void saveRouteProductByItem_shouldRejectDirectRouteChange() {
         MesProRouteProductDO existing = MesProRouteProductDO.builder()
                 .id(100L)
                 .routeId(199L)
@@ -462,22 +485,10 @@ class MesProRouteProductServiceImplTest {
                 .build();
         when(routeProductMapper.selectByItemId(301L)).thenReturn(existing);
 
-        Long result = routeProductService.saveRouteProductByItem(301L, 200L);
-
-        assertEquals(100L, result);
-        verify(routeService).validateRouteNotEnable(199L);
-        verify(routeService).validateRouteNotEnable(200L);
-        verify(routeProductBomService).deleteRouteProductBomByRouteIdAndProductId(199L, 301L);
-        ArgumentCaptor<MesProRouteProductDO> productCaptor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
-        verify(routeProductMapper).updateById(productCaptor.capture());
-        MesProRouteProductDO updated = productCaptor.getValue();
-        assertEquals(100L, updated.getId());
-        assertEquals(200L, updated.getRouteId());
-        assertEquals(301L, updated.getItemId());
-        assertEquals(8, updated.getQuantity());
-        assertEquals(new BigDecimal("3.00"), updated.getProductionTime());
-        assertEquals("HOUR", updated.getTimeUnitType());
-        assertEquals("keep route side parameters", updated.getRemark());
+        AssertUtils.assertServiceException(() -> routeProductService.saveRouteProductByItem(301L, 200L),
+                ErrorCodeConstants.PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
+        verify(routeProductMapper, never()).updateById(any(MesProRouteProductDO.class));
+        org.mockito.Mockito.verifyNoInteractions(routeProductBomService);
     }
 
     @Test
@@ -512,7 +523,7 @@ class MesProRouteProductServiceImplTest {
     }
 
     @Test
-    void saveQaRegulationRouteProductByItem_shouldMoveExistingBindingWithoutEditableGuard() {
+    void saveQaRegulationRouteProductByItem_shouldRejectDirectRouteChange() {
         MesProRouteProductDO existing = MesProRouteProductDO.builder()
                 .id(100L)
                 .routeId(199L)
@@ -531,21 +542,10 @@ class MesProRouteProductServiceImplTest {
                 .build());
         when(routeProductMapper.selectByItemId(301L)).thenReturn(existing);
 
-        Long result = routeProductService.saveQaRegulationRouteProductByItem(301L, 200L);
-
-        assertEquals(100L, result);
-        verify(routeService, never()).validateRouteNotEnable(any());
-        verify(routeProductBomService).deleteRouteProductBomByRouteIdAndProductId(199L, 301L);
-        ArgumentCaptor<MesProRouteProductDO> productCaptor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
-        verify(routeProductMapper).updateById(productCaptor.capture());
-        MesProRouteProductDO updated = productCaptor.getValue();
-        assertEquals(100L, updated.getId());
-        assertEquals(200L, updated.getRouteId());
-        assertEquals(301L, updated.getItemId());
-        assertEquals(8, updated.getQuantity());
-        assertEquals(new BigDecimal("3.00"), updated.getProductionTime());
-        assertEquals("HOUR", updated.getTimeUnitType());
-        assertEquals("keep route side parameters", updated.getRemark());
+        AssertUtils.assertServiceException(() -> routeProductService.saveQaRegulationRouteProductByItem(301L, 200L),
+                ErrorCodeConstants.PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
+        verify(routeProductMapper, never()).updateById(any(MesProRouteProductDO.class));
+        org.mockito.Mockito.verifyNoInteractions(routeProductBomService);
     }
 
     @Test

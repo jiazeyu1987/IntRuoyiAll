@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineRuntimeConf
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineTeamDeviceOption;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineTeamEmployeeOption;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineTemplateDescriptor;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -60,7 +61,10 @@ class MesFrontlineRuntimeConfigControllerTest {
                 List.of(new MesFrontlineTeamDeviceOption(7001L, "D-001", "压力泵", "ENABLED", List.of(
                         new MesFrontlineDeviceParameterOption("pressure", "压力", "MPa",
                                  new BigDecimal("10"), new BigDecimal("20"), new BigDecimal("15"), "DECIMAL",
-                                 "10-20MPa，目标15MPa", List.of("10", "15", "20"), "15", 1)))),
+                                 "10-20MPa，目标15MPa", List.of("10", "15", "20"), "15", 1),
+                        new MesFrontlineDeviceParameterOption("temperature", "温度", "℃", null, null, null, "INTEGER",
+                                "按型号", List.of(), null, 0, "REFERENCE",
+                                List.of(new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ZERO, "M1")))))),
                 List.of(new MesFrontlineDefectReasonOption(8301L, "LOSS", "LOSS-001", "正常损耗")),
                 List.of(new MesFrontlineProcessMaterial(501L, "A001", "弹簧", null, BigDecimal.ONE)),
                 new MesFrontlineProductionSubmitContext(41L, "WO-F2-001", "F2正式工单",
@@ -101,6 +105,9 @@ class MesFrontlineRuntimeConfigControllerTest {
                 data.getDevices().get(0).getParameters().get(0).getOptionValues());
         assertEquals("15", data.getDevices().get(0).getParameters().get(0).getDefaultText());
         assertEquals(1, data.getDevices().get(0).getParameters().get(0).getDecimalScale());
+        var temperature = data.getDevices().get(0).getParameters().get(1);
+        assertEquals("REFERENCE", temperature.getValidationMode());
+        assertEquals(List.of(new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ZERO, "M1")), temperature.getRanges());
         assertEquals("正常损耗", data.getDefectReasons().get(0).getReasonName());
         assertEquals(501L, data.getMaterials().get(0).getMaterialId());
         assertEquals("弹簧", data.getMaterials().get(0).getMaterialName());

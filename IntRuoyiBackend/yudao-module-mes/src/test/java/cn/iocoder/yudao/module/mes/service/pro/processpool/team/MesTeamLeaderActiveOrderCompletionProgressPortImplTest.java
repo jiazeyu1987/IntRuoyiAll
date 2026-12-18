@@ -73,7 +73,9 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
         when(concessions.completedTaskIds(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn(java.util.Set.of(301L));
         org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver", concessions);
-        assertEquals(new BigDecimal("100.000000"), port.read(20L, order()).getInspectionProgressPercent());
+        var result = port.read(20L, order());
+        assertEquals(new BigDecimal("100.000000"), result.getInspectionProgressPercent());
+        assertEquals(java.util.Set.of(301L), result.getConcessionTaskIds());
         assertEquals("SUBMITTED", task.getTaskStatus());
     }
 

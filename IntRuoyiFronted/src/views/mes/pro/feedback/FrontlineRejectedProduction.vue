@@ -147,6 +147,7 @@ import { correctProcessPoolProductionReport } from '@/api/mes/pro/processpool/ev
 import type { ProcessPoolTimelineDeviceParameterReadingVO } from '@/api/mes/pro/processpool'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
+import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildReturnRequest, createReturnDraft, isProductionReturnTask, type ProductionReturn, type ProductionReturnScope } from './productionRejectedReport'
 
@@ -174,6 +175,10 @@ const lossGroups = computed(() => [
 const totalLoss = computed(() => Number(lossGroups.value.flatMap(group => group.rows)
   .reduce((sum, item) => sum + Number(item.quantity), 0).toFixed(3)))
 const range = (row: ProcessPoolTimelineDeviceParameterReadingVO) => {
+  if (row.ranges) {
+    const outside = row.value != null && row.value !== '' && !inParameterRanges(row.ranges, Number(row.value))
+    return formatParameterRanges(row) + (outside ? '（已越界）' : '')
+  }
   const { lowerLimit, upperLimit } = row
   if (lowerLimit != null && upperLimit != null) return lowerLimit + ' - ' + upperLimit
   if (lowerLimit != null) return '≥ ' + lowerLimit
@@ -238,6 +243,11 @@ const submit = async () => {
   error.value = ''
   try {
     const { task, event } = props.record
+    for (const row of draft.value.parameters.values()) {
+      if (!row.ranges || row.value == null || row.value === '') continue
+      const issue = parameterReadingError(row, Number(row.value))
+      if (issue) throw new Error(`${row.parameterName || row.parameterCode}：${issue}`)
+    }
     const request = buildReturnRequest(props.record, draft.value, reason.value, password.value)
     const success = approval.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', event.id)
     const context = await handoffNavigationContext(task.id)

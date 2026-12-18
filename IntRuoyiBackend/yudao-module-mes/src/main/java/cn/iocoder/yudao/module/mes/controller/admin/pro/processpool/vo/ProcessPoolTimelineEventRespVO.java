@@ -298,6 +298,9 @@ public class ProcessPoolTimelineEventRespVO {
         private Map<String, Object> displayConfig;
         private BigDecimal lowerLimit;
         private BigDecimal upperLimit;
+        private String validationMode;
+        private List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange> ranges;
+        private Integer decimalScale;
         private String parameterStatus;
     }
 

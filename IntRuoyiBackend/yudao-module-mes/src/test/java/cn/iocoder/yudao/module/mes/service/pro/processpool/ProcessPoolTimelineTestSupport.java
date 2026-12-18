@@ -164,7 +164,7 @@ final class ProcessPoolTimelineTestSupport {
         }
 
         @Override
-        public List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(List<String> groupIds) {
+        public List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(List<String> groupIds, boolean currentReview) {
             return events.stream()
                     .filter(event -> event.getPqcSubmissionGroupId() != null)
                     .filter(event -> groupIds.contains(event.getPqcSubmissionGroupId()))

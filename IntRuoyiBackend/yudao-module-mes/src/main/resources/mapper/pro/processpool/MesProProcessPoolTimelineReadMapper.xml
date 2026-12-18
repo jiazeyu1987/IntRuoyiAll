@@ -173,6 +173,39 @@
         </if>
     </sql>
 
+    <!-- Match the formal event source used by review writes, not a date or round from the payload. -->
+    <sql id="CurrentPqcReviewSource">
+        <bind name="initialReviewTaskScope" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper@INITIAL_REVIEW_TASK_SCOPE_SQL"/>
+        EXISTS (
+            SELECT 1
+            FROM mes_pqc_inspection_task review_task
+            INNER JOIN mes_pro_process_pool_active_order ao
+              ON ao.id = review_task.active_order_id
+             AND ao.tenant_id = review_task.tenant_id AND ao.deleted = 0
+            WHERE ${eventAlias}.feedback_source_type = 'MES_PQC_INSPECTION_TASK'
+              AND review_task.id = ${eventAlias}.feedback_source_id
+              AND review_task.tenant_id = ${eventAlias}.tenant_id AND review_task.deleted = 0
+              AND review_task.submitted_event_id = ${eventAlias}.id
+              AND review_task.task_status != 'CANCELLED'
+              AND ${initialReviewTaskScope}
+              AND ao.active_status = 'ACTIVE'
+              AND ao.business_status NOT IN ('COMPLETED', 'RELEASED')
+              AND ao.release_decision_id IS NULL AND ao.released_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM mes_pro_process_pool_active_order_release_application release_application
+                  INNER JOIN mes_pro_edhr_release_transaction release_transaction
+                    ON release_transaction.id = release_application.release_transaction_id
+                   AND release_transaction.tenant_id = release_application.tenant_id
+                   AND release_transaction.deleted = 0
+                   AND release_transaction.release_status = 'RELEASED'
+                  WHERE release_application.tenant_id = ao.tenant_id
+                    AND release_application.active_order_id = ao.id
+                    AND release_application.deleted = 0
+              )
+        )
+    </sql>
+
     <sql id="TimelineFilters">
         pool_event.deleted = 0
         <if test="reqVO.eventIds != null">
@@ -272,18 +305,7 @@
             AND pool_event.event_type = 'PQC_INSPECTION'
             AND (latest_submission_review.review_status IS NULL
                  OR latest_submission_review.review_status = 'PENDING')
-            AND NOT EXISTS (
-                SELECT 1
-                FROM mes_pro_process_pool_active_order_release_application release_application
-                INNER JOIN mes_pro_edhr_release_transaction release_transaction
-                  ON release_transaction.id = release_application.release_transaction_id
-                 AND release_transaction.tenant_id = release_application.tenant_id
-                 AND release_transaction.deleted = 0
-                 AND release_transaction.release_status = 'RELEASED'
-                WHERE release_application.tenant_id = pqc_task.tenant_id
-                  AND release_application.active_order_id = pqc_task.active_order_id
-                  AND release_application.deleted = 0
-            )
+            AND <include refid="CurrentPqcReviewSource"><property name="eventAlias" value="pool_event"/></include>
         </if>
         <if test="reqVO.pqcFormView == 'HISTORY'">
             AND pool_event.event_type = 'PQC_INSPECTION'
@@ -334,6 +356,10 @@
                          AND group_review.event_id = group_event.id
                         WHERE group_event.deleted = 0
                           AND group_event.event_type = 'PQC_INSPECTION'
+                        <if test="reqVO.pqcFormView == 'CURRENT'">
+                            <!-- 巡检纠轮保留原提交组号；历史成员不参与当前组代表的排名。 -->
+                            AND <include refid="CurrentPqcReviewSource"><property name="eventAlias" value="group_event"/></include>
+                        </if>
                           AND JSON_VALID(group_event.raw_payload)
                           AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, '$.pqcSubmissionGroupId')), '') IS NOT NULL
                         <if test="reqVO.eventIds != null and reqVO.eventIds.size() == 0">
@@ -836,6 +862,9 @@
              No derived latest-review join is needed for this projection. -->
         WHERE pool_event.deleted = 0
           AND pool_event.event_type = 'PQC_INSPECTION'
+        <if test="currentReview">
+            AND <include refid="CurrentPqcReviewSource"><property name="eventAlias" value="pool_event"/></include>
+        </if>
           AND JSON_VALID(pool_event.raw_payload)
           AND JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload, '$.pqcSubmissionGroupId')) IN
         <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">

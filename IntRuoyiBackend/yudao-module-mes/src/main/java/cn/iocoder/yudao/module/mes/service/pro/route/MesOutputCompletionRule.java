@@ -38,6 +38,24 @@ public final class MesOutputCompletionRule {
                                        List<MesMdItemDO> candidates, List<MesKingdeeProductionMaterialListDO> rows) {
         List<Long> ids = snapshot.getJSONArray("outputMaterialIds").toJavaList(Long.class);
         mode(ANY, ids.size());
+        var match = matchOrderList(ids, candidates, rows, orderId, processName);
+        Long selected = match.id();
+        var factors = snapshot.getJSONObject("outputMaterialQuantityFactors");
+        var factor = factors.getBigDecimal(selected.toString());
+        if (factor == null || factor.signum() <= 0) throw invalidParamException("{}：缺少有效输出系数", processName);
+        snapshot.put(MODE, ANY);
+        snapshot.put("outputRuleSourceVersionId", versionId);
+        snapshot.put("outputCandidateMaterialIds", ids);
+        snapshot.put("outputRuleMaterialCode", match.code());
+        snapshot.put("outputRuleMaterialBills", match.bills());
+        snapshot.put("outputMaterialIds", List.of(selected));
+        snapshot.put("outputMaterialQuantityFactors", Map.of(selected.toString(), factor));
+    }
+
+    record OrderMatch(Long id, String code, List<String> bills) {}
+
+    static OrderMatch matchOrderList(List<Long> ids, List<MesMdItemDO> candidates,
+                                     List<MesKingdeeProductionMaterialListDO> rows, Long orderId, String processName) {
         Map<String, Long> byCode = new LinkedHashMap<>();
         for (MesMdItemDO item : candidates) {
             if (item.getCode() == null || item.getCode().isBlank() || !ids.contains(item.getId())
@@ -71,21 +89,17 @@ public final class MesOutputCompletionRule {
                     processName, byCode.keySet(), matched);
         }
         String code = matched.iterator().next();
-        Long selected = byCode.get(code);
-        var factors = snapshot.getJSONObject("outputMaterialQuantityFactors");
-        var factor = factors.getBigDecimal(selected.toString());
-        if (factor == null || factor.signum() <= 0) throw invalidParamException("{}：缺少有效输出系数", processName);
-        snapshot.put(MODE, ANY);
-        snapshot.put("outputRuleSourceVersionId", versionId);
-        snapshot.put("outputCandidateMaterialIds", ids);
-        snapshot.put("outputRuleMaterialCode", code);
-        snapshot.put("outputRuleMaterialBills", List.copyOf(bills));
-        snapshot.put("outputMaterialIds", List.of(selected));
-        snapshot.put("outputMaterialQuantityFactors", Map.of(selected.toString(), factor));
+        return new OrderMatch(byCode.get(code), code, List.copyOf(bills));
     }
 
     /** 校验订单快照。返回路线候选集合，不能把未解析的任一完成当作全部完成。 */
     public static Set<Long> candidates(JSONObject snapshot, List<Long> effective) {
+        if (MesRouteMaterialGroups.configured(snapshot)) {
+            MesRouteMaterialGroups.validateFrozen(snapshot);
+            if (snapshot.get(MesRouteMaterialGroups.OUTPUT) != null) {
+                return MesRouteMaterialGroups.candidates(snapshot, MesRouteMaterialGroups.OUTPUT, effective);
+            }
+        }
         JSONArray source = snapshot.getJSONArray("outputCandidateMaterialIds");
         if (ALL.equals(mode(snapshot.getString(MODE), source == null ? 0 : source.size()))) {
             if (source != null) throw invalidParamException("全部完成工序不能含有选用物料快照");

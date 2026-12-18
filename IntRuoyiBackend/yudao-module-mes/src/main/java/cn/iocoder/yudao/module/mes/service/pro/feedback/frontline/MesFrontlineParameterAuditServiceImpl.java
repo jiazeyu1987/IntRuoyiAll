@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackPayloadReqVO;
@@ -210,22 +211,15 @@ public class MesFrontlineParameterAuditServiceImpl implements MesFrontlineParame
                 .setParameterCode(normalizedCode)
                 .setParameterName(rule.getParameterName())
                 .setUnit(rule.getUnit())
+                .setValidationMode(rule.getValidationMode())
+                .setRanges(rule.getRanges())
+                .setValueType(rule.getRanges() == null ? null : rule.getValueType())
+                .setDecimalScale(rule.getRanges() == null ? null : rule.getDecimalScale())
                 .setLowerLimit(rule.getLowerLimit())
                 .setUpperLimit(rule.getUpperLimit())
-                .setParameterStatus(textValueType ? "NORMAL" : resolveParameterStatus(reading.getValue(), rule));
-    }
-
-    private static String resolveParameterStatus(BigDecimal value, MesDeviceParameterSnapshotRule rule) {
-        if (value == null) {
-            return null;
-        }
-        if (rule.getLowerLimit() != null && value.compareTo(rule.getLowerLimit()) < 0) {
-            return "BELOW_LOWER";
-        }
-        if (rule.getUpperLimit() != null && value.compareTo(rule.getUpperLimit()) > 0) {
-            return "ABOVE_UPPER";
-        }
-        return "NORMAL";
+                .setParameterStatus(textValueType ? "NORMAL" : MesDeviceParameterRanges.status(
+                        normalizedCode, reading.getValue(), rule.getLowerLimit(), rule.getUpperLimit(),
+                        rule.getValidationMode(), rule.getRanges(), rule.getValueType(), rule.getDecimalScale()));
     }
 
     private static MesFrontlineParameterAuditItem toAuditItem(
@@ -242,6 +236,8 @@ public class MesFrontlineParameterAuditServiceImpl implements MesFrontlineParame
                 .setUnit(reading == null ? null : reading.getUnit())
                 .setValue(reading == null ? null : reading.getValue())
                 .setTextValue(reading == null ? null : reading.getTextValue())
+                .setValidationMode(reading == null ? null : reading.getValidationMode())
+                .setRanges(reading == null ? null : reading.getRanges())
                 .setLowerLimit(reading == null ? null : reading.getLowerLimit())
                 .setUpperLimit(reading == null ? null : reading.getUpperLimit())
                 .setParameterStatus(reading == null ? null : reading.getParameterStatus())

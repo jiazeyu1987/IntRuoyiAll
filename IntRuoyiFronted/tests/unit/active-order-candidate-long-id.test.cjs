@@ -56,3 +56,62 @@ test('an ineligible candidate cannot be submitted', async () => {
   h.select('2118683660918222848')
   await assert.rejects(h.requireId(), /订单已关闭/)
 })
+
+function submission() {
+  const h = setup()
+  const { shallowRef, watch } = require('vue')
+  const requests = [], errors = []
+  Object.assign(h, {
+    activeOrderSelectedCandidate: shallowRef(), activeOrderMaterialSelections: shallowRef({}), watch,
+    activeOrderErpSyncing: { value: false }, activeOrderTestResetSubmitting: { value: false },
+    maintenanceSubmitting: { value: false }, activeOrderAddDialogVisible: { value: true }, activeOrderQuery: {},
+    requireWritableHandoff: () => true, approvalInvalidation: { captureHandoffSourceSuccess() {}, publishEdhrSuccess() {} },
+    addTeamLeaderActiveOrder: async (req) => {
+      requests.push(JSON.parse(JSON.stringify(req)))
+      return { action: 'ADD', activeOrderId: 112 }
+    },
+    ElMessage: { success() {}, error: text => errors.push(text) }, resolveErrorMessage: error => error.message,
+    resetActiveOrderForm() {}, loadActiveOrders() {}, requirePositiveNumber: n => assert.ok(n > 0)
+  })
+  const submit = ast.statements.filter(s => /^(watch\(activeOrderSelectedCandidate,|const (submitAddActiveOrder|activeOrderCommitSuccessMessage) =)/.test(s.getText(ast)))
+  assert.equal(submit.length, 3)
+  vm.runInNewContext(transpile(submit.map(s => s.getText(ast)).join('\n')) + '\nglobalThis.submit = submitAddActiveOrder;', h)
+  const input = '101:202:inputMaterialGroups:1', output = '101:202:outputMaterialGroups:0'
+  const left = '2118683660918222848', right = '2118683660918222849'
+  for (const row of h.activeOrderCandidateOptions.value) row.materialChoices = [
+    { key: input, label: '切割 · 输入物料第2组', options: { [left]: 'A', [right]: 'B' } },
+    { key: output, label: '切割 · 输出物料第1组', options: { '101': 'C', '102': 'D' } }
+  ]
+  h.select(h.activeOrderCandidateOptions.value[0].workOrderId)
+  return { h, requests, errors, input, output, right }
+}
+
+test('组长加入订单时输入输出必须逐组选，漏选或跨组选择时不发请求，长编号原样提交', async () => {
+  const { h, requests, errors, input, output, right } = submission()
+  h.activeOrderMaterialSelections.value[input] = right
+  await h.submit()
+  assert.match(errors[0], /输出物料第1组请选择/)
+  h.activeOrderMaterialSelections.value[output] = right
+  await h.submit()
+  assert.match(errors[1], /输出物料第1组请选择/)
+  assert.equal(requests.length, 0)
+  h.activeOrderMaterialSelections.value[output] = '102'
+  await h.submit()
+  assert.deepEqual(requests, [{ workOrderId: '2118683660918222848', materialSelections: { [input]: right, [output]: '102' } }])
+  assert.equal(errors.length, 2)
+  assert.equal(h.maintenanceSubmitting.value, false)
+})
+
+test('切换同路线工单时清空上一单选择；无分组的老订单不要求手选', async () => {
+  const { h, requests, errors, input, output, right } = submission()
+  h.activeOrderMaterialSelections.value = { [input]: right, [output]: '101' }
+  const next = h.activeOrderCandidateOptions.value[1]
+  h.select(next.workOrderId)
+  await h.submit()
+  assert.match(errors[0], /输入物料第2组请选择/)
+  assert.equal(requests.length, 0)
+  delete next.materialChoices
+  await h.submit()
+  assert.deepEqual(requests, [{ workOrderId: next.workOrderId, materialSelections: {} }])
+  assert.equal(errors.length, 1)
+})

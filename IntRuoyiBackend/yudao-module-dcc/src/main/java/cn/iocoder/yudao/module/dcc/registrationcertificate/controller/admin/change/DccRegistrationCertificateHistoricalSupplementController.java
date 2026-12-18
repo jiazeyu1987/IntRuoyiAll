@@ -29,7 +29,7 @@ public class DccRegistrationCertificateHistoricalSupplementController {
         this.approvals = approvals;
     }
     @PostMapping
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:change:submit')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:change:submit')")
     @Transactional(rollbackFor = Exception.class)
     public CommonResult<Long> submit(@PathVariable("certificateId") @Positive Long certificateId,
             @RequestHeader("Idempotency-Key") String key, @RequestBody @Valid Request body,

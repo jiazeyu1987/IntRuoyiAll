@@ -1519,10 +1519,17 @@
                         <span class="route-flow-graph-designer__selected-detail-note">
                           当前工序开始前已投入或承接的批记录物料。
                         </span>
+                        <RouteMaterialGroupEditor
+                          label="输入物料"
+                          :groups="selectedProcessAttributes.inputMaterialGroups"
+                          :options="materialGroupOptions('input')"
+                          :disabled="recordBindingEditorDisabled"
+                          @change="changeMaterialGroups('input', $event)"
+                        />
                         <div class="route-flow-graph-designer__record-binding-toolbar">
                           <span>输出物料</span>
                         </div>
-                        <div class="route-flow-graph-designer__output-rule">
+                        <div v-if="!selectedProcessAttributes.outputMaterialGroups" class="route-flow-graph-designer__output-rule">
                           <span>产出完成判定方式</span>
                           <el-radio-group
                             aria-label="产出完成判定方式"
@@ -1534,7 +1541,7 @@
                             <el-radio value="ANY">任一完成</el-radio>
                           </el-radio-group>
                         </div>
-                        <span class="route-flow-graph-designer__selected-detail-note">
+                        <span v-if="!selectedProcessAttributes.outputMaterialGroups" class="route-flow-graph-designer__selected-detail-note">
                           {{ selectedProcessAttributes.outputCompletionMode === 'ANY'
                             ? '按订单生产用料清单选一种规格。只有一种候选物料的应发数量大于零时，才能加入活跃订单。'
                             : '所有输出物料都要完成，按完成比例最低的一项计算进度。' }}
@@ -1588,6 +1595,14 @@
                         <span class="route-flow-graph-designer__selected-detail-note">
                           当前工序完成后产生的批记录物料；一线提交时填写完成数量、损耗数量和批号。
                         </span>
+                        <RouteMaterialGroupEditor
+                          label="输出物料"
+                          :groups="selectedProcessAttributes.outputMaterialGroups"
+                          :options="materialGroupOptions('output')"
+                          :legacy-mode="selectedProcessAttributes.outputCompletionMode"
+                          :disabled="recordBindingEditorDisabled"
+                          @change="changeMaterialGroups('output', $event)"
+                        />
                       </div>
                     </div>
                     <div
@@ -1875,7 +1890,7 @@
       append-to-body
       data-testid="route-process-device-parameter-dialog"
       title="设备参数"
-      width="520px"
+      width="min(680px, 95vw)"
     >
       <el-form
         :model="routeProcessDeviceParameterForm"
@@ -1920,7 +1935,13 @@
           />
         </el-form-item>
         <template v-if="isRouteProcessDeviceParameterNumericForm">
-          <el-form-item label="下限">
+          <el-form-item label="数值校验">
+            <ParameterRangesEditor
+              :parameter="routeProcessDeviceParameterForm"
+              @change="Object.assign(routeProcessDeviceParameterForm, $event)"
+            />
+          </el-form-item>
+          <el-form-item v-if="!routeProcessDeviceParameterForm.validationMode" label="下限">
             <el-input-number
               v-model="routeProcessDeviceParameterForm.lowerLimit"
               :precision="routeProcessDeviceParameterForm.decimalScale ?? undefined"
@@ -1936,7 +1957,7 @@
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item label="上限">
+          <el-form-item v-if="!routeProcessDeviceParameterForm.validationMode" label="上限">
             <el-input-number
               v-model="routeProcessDeviceParameterForm.upperLimit"
               :precision="routeProcessDeviceParameterForm.decimalScale ?? undefined"
@@ -1944,7 +1965,7 @@
               style="width: 100%"
             />
           </el-form-item>
-          <el-form-item label="小数位">
+          <el-form-item v-if="routeProcessDeviceParameterForm.valueType === 'DECIMAL'" label="小数位">
             <el-input-number
               v-model="routeProcessDeviceParameterForm.decimalScale"
               :min="0"
@@ -2187,6 +2208,9 @@ import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import RouteLossReasonBinding from './components/RouteLossReasonBinding.vue'
 import RouteDeviceGroups from './components/RouteDeviceGroups.vue'
 import RouteOverageEditor from './components/RouteOverageEditor.vue'
+import ParameterRangesEditor from '../shared/ParameterRangesEditor.vue'
+import { formatParameterRanges, validateParameterRanges } from '../shared/parameterRanges'
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import RouteCraftBinding from './components/RouteCraftBinding.vue'
 import RouteProcessSopEditor from './components/RouteProcessSopEditor.vue'
 import '@vue-flow/core/dist/style.css'
@@ -2269,6 +2293,7 @@ import {
   type ProRouteFlowFormBindingSaveVO,
   type ProRouteFlowFormBindingVO,
   type ProRouteFlowFormSlotType,
+  type RouteMaterialGroup,
   type ProRouteFlowProcessConfigSaveVO,
   type ProRouteFlowProcessConfigVO,
   type ProRouteFlowRequiredPolicy,
@@ -2283,6 +2308,8 @@ import {
   getTemplatePool,
   type FormTemplateListItemVO
 } from '@/api/form-center/template'
+import RouteMaterialGroupEditor from './RouteMaterialGroupEditor.vue'
+import { copyMaterialGroups, setGroupMembers, validateMaterialGroups } from './routeMaterialGroups'
 import RouteReleaseOwners from './RouteReleaseOwners.vue'
 import type { EdhrProcessFormCandidateSourceType } from '@/api/mes/pro/edhr/processFormPermissionRule'
 import { getSimpleUserList, type UserVO } from '@/api/system/user'
@@ -2554,6 +2581,8 @@ type SelectedProcessAttributes = {
   productionQuantityFactor?: number
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  inputMaterialGroups?: RouteMaterialGroup[]
+  outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   hourlyCapacity?: number
@@ -2866,7 +2895,7 @@ const routeProcessDeviceParameterDialogVisible = ref(false)
 const routeProcessDeviceParameterDialogDevice =
   ref<ProRouteProcessDeviceParameterDeviceVO>()
 const routeProcessDeviceParameterOriginalCode = ref<string>()
-const routeProcessDeviceParameterForm = reactive<{
+const routeProcessDeviceParameterForm = reactive<DeviceParameterRanges & {
   parameterCode: string
   parameterName: string
   unit: string
@@ -3980,6 +4009,7 @@ const formatRouteProcessDeviceParameterDeviceLabel = (
 const formatRouteProcessDeviceParameterValue = (parameter: ProRouteDeviceParameterVO) =>
   [
     parameter.standardText,
+    formatParameterRanges(parameter),
     parameter.unit ? `单位：${parameter.unit}` : '',
     parameter.lowerLimit !== undefined && parameter.lowerLimit !== null
       ? `下限：${parameter.lowerLimit}`
@@ -4020,12 +4050,14 @@ const resetRouteProcessDeviceParameterForm = (
   routeProcessDeviceParameterForm.valueType =
     (parameter?.valueType as ProRouteDeviceParameterValueType | undefined) || 'DECIMAL'
   routeProcessDeviceParameterForm.standardText = parameter?.standardText || ''
+  routeProcessDeviceParameterForm.validationMode = parameter?.validationMode
+  routeProcessDeviceParameterForm.ranges = parameter?.ranges?.map((range) => ({ ...range }))
   routeProcessDeviceParameterForm.lowerLimit = parameter?.lowerLimit ?? undefined
   routeProcessDeviceParameterForm.targetValue = parameter?.targetValue ?? undefined
   routeProcessDeviceParameterForm.upperLimit = parameter?.upperLimit ?? undefined
   routeProcessDeviceParameterForm.optionValuesText = (parameter?.optionValues || []).join('，')
   routeProcessDeviceParameterForm.defaultText = parameter?.defaultText || ''
-  routeProcessDeviceParameterForm.decimalScale = parameter?.decimalScale ?? 3
+  routeProcessDeviceParameterForm.decimalScale = parameter ? parameter.decimalScale ?? undefined : 3
 }
 
 const openRouteProcessDeviceParameterDialog = (
@@ -4052,6 +4084,10 @@ const validateRouteProcessDeviceParameterForm = (
     return reportRouteProcessDeviceParameterFormError(
       '设备参数保存失败：参数编码、参数名称和标准说明不能为空。'
     )
+  }
+  if (isRouteProcessDeviceParameterNumericForm.value) {
+    const error = validateParameterRanges(routeProcessDeviceParameterForm, routeProcessDeviceParameterForm.targetValue)
+    if (error) return reportRouteProcessDeviceParameterFormError(error)
   }
   if (routeProcessDeviceParameterForm.valueType === 'SELECT') {
     const defaultText = routeProcessDeviceParameterForm.defaultText.trim()
@@ -4234,11 +4270,42 @@ const getSelectedRouteProcessMaterialOptions = (kind: RouteProcessMaterialKind):
     .filter((item): item is MdItemVO => Boolean(item))
 }
 
+const materialGroupOptions = (kind: RouteProcessMaterialKind) =>
+  getSelectedRouteProcessMaterialOptions(kind).map((item) => ({
+    id: normalizeRouteProcessMaterialId(item.id),
+    label: formatRouteProcessMaterialOption(item)
+  }))
+
+const changeMaterialGroups = (kind: RouteProcessMaterialKind, groups?: RouteMaterialGroup[]) => {
+  if (recordBindingEditorDisabled.value) return
+  const { draft } = ensureSelectedProcessAttributeDraft()
+  const key = kind === 'input' ? 'inputMaterialGroups' : 'outputMaterialGroups'
+  draft[key] = copyMaterialGroups(groups)
+  selectedProcessAttributes[key] = copyMaterialGroups(groups)
+  if (kind === 'output') {
+    draft.outputCompletionMode = 'ALL'
+    selectedProcessAttributes.outputCompletionMode = 'ALL'
+  }
+  markGraphDraftChanged()
+}
+
 const buildRouteProcessMaterialSummaryValue = (kind: RouteProcessMaterialKind) => {
   const materialOptions = getSelectedRouteProcessMaterialOptions(kind)
-  return materialOptions.length
-    ? materialOptions.map((item) => formatRouteProcessMaterialSummaryLine(item)).join('\n')
-    : '未配置'
+  if (!materialOptions.length) return '未配置'
+  const groups = kind === 'input'
+    ? selectedProcessAttributes.inputMaterialGroups
+    : selectedProcessAttributes.outputMaterialGroups
+  if (!groups) return materialOptions.map(formatRouteProcessMaterialSummaryLine).join('\n')
+  const modes = { ALL: '全部必需', ANY: '组长任选一种', ORDER_LIST: '按订单用料清单', MODEL: '按工单型号' }
+  return materialOptions.map((item) => {
+    const id = normalizeRouteProcessMaterialId(item.id)
+    const index = groups.findIndex((group) => group.materialIds.some((member) => String(member) === id))
+    const material = formatRouteProcessMaterialSummaryLine(item)
+    if (index < 0) return `待分组：${material}`
+    const group = groups[index]
+    const model = group.mode === 'MODEL' ? `（${group.modelByMaterialId?.[id]?.trim() || '型号未填写'}）` : ''
+    return `第${index + 1}组 · ${modes[group.mode]}${model}：${material}`
+  }).join('\n')
 }
 
 const removeRouteProcessMaterial = (kind: RouteProcessMaterialKind, materialId: number | string) => {
@@ -4306,6 +4373,13 @@ const handleRouteProcessMaterialIdsChange = (
   if (recordBindingEditorDisabled.value) return
   const { routeProcessId, draft } = ensureSelectedProcessAttributeDraft()
   const materialIds = normalizeRouteProcessMaterialIds(values)
+  const groupKey = kind === 'input' ? 'inputMaterialGroups' : 'outputMaterialGroups'
+  const groups = draft[groupKey]
+  if (groups) {
+    draft[groupKey] = groups.map((group) => setGroupMembers(group,
+      group.materialIds.map(String).filter((id) => materialIds.includes(id))))
+    selectedProcessAttributes[groupKey] = copyMaterialGroups(draft[groupKey])
+  }
   if (kind === 'input') {
     selectedProcessAttributes.inputMaterialIds = materialIds
     selectedProcessAttributeDrafts[routeProcessId].inputMaterialIds = materialIds
@@ -5880,6 +5954,8 @@ const saveSelectedRouteProcessDeviceParameterRule = async (
       parameterName: parameter.parameterName,
       unit: parameter.unit,
       standardText: parameter.standardText,
+      validationMode: parameter.validationMode,
+      ranges: parameter.ranges,
       lowerLimit: parameter.lowerLimit,
       upperLimit: parameter.upperLimit,
       targetValue: parameter.targetValue,
@@ -6004,6 +6080,8 @@ const submitRouteProcessDeviceParameterRule = async () => {
     unit: routeProcessDeviceParameterForm.unit.trim() || undefined,
     valueType: routeProcessDeviceParameterForm.valueType,
     standardText,
+    validationMode: isRouteProcessDeviceParameterNumericForm.value ? routeProcessDeviceParameterForm.validationMode : undefined,
+    ranges: isRouteProcessDeviceParameterNumericForm.value ? routeProcessDeviceParameterForm.ranges : undefined,
     lowerLimit: isRouteProcessDeviceParameterNumericForm.value
       ? routeProcessDeviceParameterForm.lowerLimit ?? null
       : null,
@@ -6021,7 +6099,7 @@ const submitRouteProcessDeviceParameterRule = async () => {
       routeProcessDeviceParameterForm.valueType === 'SELECT'
         ? routeProcessDeviceParameterForm.defaultText.trim()
         : undefined,
-    decimalScale: isRouteProcessDeviceParameterNumericForm.value
+    decimalScale: routeProcessDeviceParameterForm.valueType === 'DECIMAL'
       ? routeProcessDeviceParameterForm.decimalScale ?? null
       : null
   })
@@ -6153,6 +6231,9 @@ const resetSelectedProcessAttributes = () => {
   selectedProcessAttributes.capacityMode = undefined
   selectedProcessAttributes.productionQuantityFactor = DEFAULT_PRODUCTION_QUANTITY_FACTOR
   selectedProcessAttributes.inputMaterialIds = []
+  selectedProcessAttributes.inputMaterialGroups = undefined
+  selectedProcessAttributes.outputMaterialGroups = undefined
+  selectedProcessAttributes.outputMaterialQuantityFactors = undefined
   selectedProcessAttributes.outputCompletionMode = 'ALL'
   selectedProcessAttributes.outputMaterialIds = []
   selectedProcessAttributes.hourlyCapacity = undefined
@@ -6288,6 +6369,8 @@ const buildSelectedProcessAttributesDraftSnapshot = (draft: SelectedProcessAttri
   productionQuantityFactor: normalizeProductionQuantityFactor(draft.productionQuantityFactor),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+  inputMaterialGroups: copyMaterialGroups(draft.inputMaterialGroups),
+  outputMaterialGroups: copyMaterialGroups(draft.outputMaterialGroups),
   outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
   outputMaterialQuantityFactors: { ...(draft.outputMaterialQuantityFactors || {}) },
   hourlyCapacity: normalizeHourlyCapacity(draft.hourlyCapacity) ?? null,
@@ -6341,6 +6424,8 @@ const serializeSelectedProcessScheduleDraft = (draft: SelectedProcessAttributesD
     legacyBatchRecords: _legacyBatchRecords,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
+    inputMaterialGroups: _inputMaterialGroups,
+    outputMaterialGroups: _outputMaterialGroups,
     outputCompletionMode: _outputCompletionMode,
     outputMaterialQuantityFactors: _outputMaterialQuantityFactors,
     ...scheduleSnapshot
@@ -6353,6 +6438,8 @@ const serializeSelectedProcessRecordBindingDraft = (draft: SelectedProcessAttrib
   return JSON.stringify({
     inputMaterialIds: snapshot.inputMaterialIds,
     outputMaterialIds: snapshot.outputMaterialIds,
+    inputMaterialGroups: snapshot.inputMaterialGroups,
+    outputMaterialGroups: snapshot.outputMaterialGroups,
     outputCompletionMode: snapshot.outputCompletionMode,
     outputMaterialQuantityFactors: snapshot.outputMaterialQuantityFactors,
     legacyBatchRecords: snapshot.legacyBatchRecords,
@@ -6379,6 +6466,8 @@ const hasSelectedProcessScheduleDraftChanged = (draft: SelectedProcessAttributes
     legacyBatchRecords: _legacyBatchRecords,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
+    inputMaterialGroups: _inputMaterialGroups,
+    outputMaterialGroups: _outputMaterialGroups,
     outputCompletionMode: _outputCompletionMode,
     outputMaterialQuantityFactors: _outputMaterialQuantityFactors,
     ...baselineScheduleSnapshot
@@ -6396,6 +6485,8 @@ const hasSelectedProcessRecordBindingDraftChanged = (draft: SelectedProcessAttri
   const baselineRecordBindingSnapshot = {
     inputMaterialIds: baselineSnapshot.inputMaterialIds || [],
     outputMaterialIds: baselineSnapshot.outputMaterialIds || [],
+    inputMaterialGroups: baselineSnapshot.inputMaterialGroups,
+    outputMaterialGroups: baselineSnapshot.outputMaterialGroups,
     outputCompletionMode: baselineSnapshot.outputCompletionMode ?? 'ALL',
     outputMaterialQuantityFactors: baselineSnapshot.outputMaterialQuantityFactors || {},
     legacyBatchRecords: baselineSnapshot.legacyBatchRecords || [],
@@ -6413,6 +6504,8 @@ const cloneSelectedProcessAttributesDraft = (
   ...draft,
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+  inputMaterialGroups: copyMaterialGroups(draft.inputMaterialGroups),
+  outputMaterialGroups: copyMaterialGroups(draft.outputMaterialGroups),
   outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
   outputMaterialQuantityFactors: { ...(draft.outputMaterialQuantityFactors || {}) },
   recordBindings: cloneRecordBindings(draft.recordBindings),
@@ -6430,6 +6523,8 @@ const applySelectedProcessAttributesDraft = (draft: SelectedProcessAttributesDra
   )
   selectedProcessAttributes.inputMaterialIds = normalizeRouteProcessMaterialIds(draft.inputMaterialIds)
   selectedProcessAttributes.outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
+  selectedProcessAttributes.inputMaterialGroups = copyMaterialGroups(draft.inputMaterialGroups)
+  selectedProcessAttributes.outputMaterialGroups = copyMaterialGroups(draft.outputMaterialGroups)
   selectedProcessAttributes.outputCompletionMode = draft.outputCompletionMode ?? 'ALL'
   selectedProcessAttributes.outputMaterialQuantityFactors = { ...(draft.outputMaterialQuantityFactors || {}) }
   selectedProcessAttributes.hourlyCapacity = normalizeHourlyCapacity(draft.hourlyCapacity)
@@ -6463,6 +6558,8 @@ const buildSelectedProcessAttributesDraft = (
   productionQuantityFactor: normalizeProductionQuantityFactor(scheduleRow?.productionQuantityFactor),
   inputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds),
+  inputMaterialGroups: copyMaterialGroups(batchRow?.inputMaterialGroups),
+  outputMaterialGroups: copyMaterialGroups(batchRow?.outputMaterialGroups),
   outputCompletionMode: batchRow?.outputCompletionMode ?? 'ALL',
   outputMaterialQuantityFactors: resolveOutputMaterialFactors(
     normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds), batchRow?.outputMaterialQuantityFactors
@@ -6690,6 +6787,13 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
     throw new Error('保存工序属性失败：缺少目标路线工序。')
   }
   const outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
+  if (draft.inputMaterialGroups) {
+    validateMaterialGroups('输入物料', normalizeRouteProcessMaterialIds(draft.inputMaterialIds), draft.inputMaterialGroups)
+  }
+  if (draft.outputMaterialGroups) {
+    if (draft.outputCompletionMode === 'ANY') throw new Error('分组输出不能同时使用旧版任一完成规则')
+    validateMaterialGroups('输出物料', outputMaterialIds, draft.outputMaterialGroups)
+  }
   if (draft.outputCompletionMode === 'ANY' && outputMaterialIds.length < 2) {
     throw new Error('任一完成至少需要配置两种候选输出物料。')
   }
@@ -6698,6 +6802,8 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
     enabled: true,
     inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
     outputMaterialIds,
+    inputMaterialGroups: draft.inputMaterialGroups && copyMaterialGroups(draft.inputMaterialGroups),
+    outputMaterialGroups: draft.outputMaterialGroups && copyMaterialGroups(draft.outputMaterialGroups),
     outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
     outputMaterialQuantityFactors: resolveOutputMaterialFactors(outputMaterialIds, draft.outputMaterialQuantityFactors),
     batchRecordReports: buildLegacyBatchRecordSaveRows(draft.legacyBatchRecords),
@@ -7261,6 +7367,8 @@ const saveSelectedProcessAttributeDrafts = async () => {
           enabled: true,
           inputMaterialIds: processConfig.inputMaterialIds,
           outputMaterialIds: processConfig.outputMaterialIds,
+          inputMaterialGroups: processConfig.inputMaterialGroups,
+          outputMaterialGroups: processConfig.outputMaterialGroups,
           outputCompletionMode: processConfig.outputCompletionMode,
           outputMaterialQuantityFactors: processConfig.outputMaterialQuantityFactors,
           batchRecordReports: processConfig.batchRecordReports,

@@ -9,11 +9,18 @@ const display = (value: unknown) => value === null || value === undefined || val
 function parameters(value: unknown) {
   if (value === null || value === undefined || value === '') return '—'
   const fields: Record<string, string> = { parameterName: '参数', standardText: '标准', unit: '单位',
+    validationMode: '数值校验', ranges: '型号区间',
     valueType: '类型', lowerLimit: '下限', upperLimit: '上限', decimalScale: '精度',
     defaultValue: '默认值', defaultText: '默认文本', optionValuesJson: '选项' }
   return (JSON.parse(String(value)) as Array<Record<string, unknown>>).map(parameter =>
     Object.entries(fields).filter(([key]) => display(parameter[key]) !== '—')
-      .map(([key, label]) => `${label}：${display(parameter[key])}`).join('，')).join('；') || '无工艺参数'
+      .map(([key, label]) => {
+        const value = parameter[key]
+        if (key === 'validationMode') return `${label}：${value === 'REQUIRED' ? '强制' : '参考'}`
+        if (key === 'ranges' && Array.isArray(value)) return `${label}：` + value.map(r =>
+          `${r.productSpecification || '通用'} ${r.lowerLimit}～${r.upperLimit}`).join('、')
+        return `${label}：${display(value)}`
+      }).join('，')).join('；') || '无工艺参数'
 }
 export function changeDifferences(before: Record<string, unknown>, after: Record<string, unknown>) {
   const format = (key: string, value: unknown) => {

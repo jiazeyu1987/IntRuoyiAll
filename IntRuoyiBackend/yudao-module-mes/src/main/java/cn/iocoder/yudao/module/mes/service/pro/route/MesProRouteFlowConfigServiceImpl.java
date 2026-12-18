@@ -419,6 +419,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     : normalizeRouteProcessMaterialIds(config.getOutputMaterialIds()));
             vo.setOutputMaterialQuantityFactors(config == null
                     ? Collections.emptyMap() : config.getOutputMaterialQuantityFactors());
+            vo.setInputMaterialGroups(config == null ? null : config.getInputMaterialGroups());
+            vo.setOutputMaterialGroups(config == null ? null : config.getOutputMaterialGroups());
             vo.setOutputCompletionMode(config == null ? MesOutputCompletionRule.ALL
                     : MesOutputCompletionRule.mode(config.getOutputCompletionMode(), vo.getOutputMaterialIds().size()));
             if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
@@ -535,6 +537,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         copy.setProductionQuantityFactor(source.getProductionQuantityFactor());
         copy.setInputMaterialIds(source.getInputMaterialIds());
         copy.setOutputMaterialIds(source.getOutputMaterialIds());
+        copy.setInputMaterialGroups(source.getInputMaterialGroups());
+        copy.setOutputMaterialGroups(source.getOutputMaterialGroups());
         copy.setOutputCompletionMode(source.getOutputCompletionMode());
         copy.setOutputMaterialQuantityFactors(source.getOutputMaterialQuantityFactors());
         copy.setBatchRecordReports(source.getBatchRecordReports());
@@ -775,6 +779,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setProductionQuantityFactor(config.getBigDecimal("productionQuantityFactor"));
         reqVO.setInputMaterialIds(parseCandidateSourceIds(config.get("inputMaterialIds")));
         reqVO.setOutputMaterialIds(parseCandidateSourceIds(config.get("outputMaterialIds")));
+        MesRouteMaterialGroups.validateRoute(config);
+        reqVO.setInputMaterialGroups(MesRouteMaterialGroups.read(config, MesRouteMaterialGroups.INPUT));
+        reqVO.setOutputMaterialGroups(MesRouteMaterialGroups.read(config, MesRouteMaterialGroups.OUTPUT));
         reqVO.setOutputCompletionMode(MesOutputCompletionRule.mode(config));
         reqVO.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(reqVO.getOutputMaterialIds(),
                 parseOutputMaterialQuantityFactors(config.get("outputMaterialQuantityFactors"))));
@@ -1106,12 +1113,19 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         rule.put("unit", normalizeRouteDeviceParameterText(saveReqVO.getUnit()));
         rule.put("lowerLimit", saveReqVO.getLowerLimit());
         rule.put("upperLimit", saveReqVO.getUpperLimit());
+        rule.remove("validationMode");
+        rule.remove("ranges");
+        if (saveReqVO.getValidationMode() != null) rule.put("validationMode", saveReqVO.getValidationMode());
+        if (saveReqVO.getRanges() != null) {
+            rule.put("ranges", JSON.parseArray(JSON.toJSONString(saveReqVO.getRanges())));
+        }
         rule.put("defaultValue", saveReqVO.getTargetValue());
         rule.put("valueType", normalizeRouteDeviceParameterText(saveReqVO.getValueType()));
         rule.put("standardText", normalizeRouteDeviceParameterText(saveReqVO.getStandardText()));
         rule.put("optionValuesJson", optionValues.isEmpty() ? null : JSON.toJSONString(optionValues));
         rule.put("defaultText", defaultText);
         rule.put("decimalScale", saveReqVO.getDecimalScale());
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges.validate(rule);
         rule.put("sort", existing == null ? retained.size() + 1 : existing.getInteger("sort"));
         retained.add(rule);
         context.processConfig().put("parameterRules", retained);
@@ -1669,6 +1683,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         } else {
             processConfig.setInputMaterialIds(Collections.emptyList());
             processConfig.setOutputMaterialIds(Collections.emptyList());
+            processConfig.setInputMaterialGroups(null);
+            processConfig.setOutputMaterialGroups(null);
             processConfig.setOutputCompletionMode(null);
             processConfig.setOutputMaterialQuantityFactors(Collections.emptyMap());
             processConfig.setFormBindings(Collections.emptyList());
@@ -2117,6 +2133,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
     }
 
     private void validateRouteProcessMaterialIds(MesProRouteFlowProcessConfigSaveReqVO saveConfig) {
+        MesRouteMaterialGroups.validate(saveConfig.getInputMaterialIds(), saveConfig.getInputMaterialGroups(),
+                saveConfig.getOutputMaterialIds(), saveConfig.getOutputMaterialGroups(), saveConfig.getOutputCompletionMode());
         List<Long> inputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getInputMaterialIds());
         List<Long> outputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getOutputMaterialIds());
         saveConfig.setInputMaterialIds(inputMaterialIds);
@@ -3247,6 +3265,9 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 .setUnit(rule.getString("unit"))
                 .setValueType(rule.getString("valueType"))
                 .setStandardText(rule.getString("standardText"))
+                .setValidationMode(rule.getString("validationMode"))
+                .setRanges(rule.getJSONArray("ranges") == null ? null : rule.getJSONArray("ranges")
+                        .toJavaList(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange.class))
                 .setLowerLimit(rule.getBigDecimal("lowerLimit"))
                 .setTargetValue(rule.getBigDecimal("defaultValue"))
                 .setUpperLimit(rule.getBigDecimal("upperLimit"))

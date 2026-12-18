@@ -5,12 +5,20 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.Collection;
 import java.util.List;
 
 @Mapper
 public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRecordReportDO> {
+
+    @Select("SELECT m.report_id FROM mes_pro_batch_record_report m JOIN jimu_report j ON j.id = m.report_id "
+            + "WHERE m.tenant_id = #{tenantId} AND m.deleted = 0 AND m.batch_record_definition_id = #{definitionId} "
+            + "AND m.batch_record_version_id = #{versionId} AND m.form_slot_type = 'MAIN' ORDER BY m.id FOR UPDATE")
+    List<String> lockMainReportSnapshots(@Param("tenantId") Long tenantId, @Param("definitionId") Long definitionId,
+                                         @Param("versionId") Long versionId);
 
     default MesProBatchRecordReportDO selectBySampleKeyAndRouteKeyAndSourceTableIndex(
             String sampleKey, String routeKey, Integer sourceTableIndex) {

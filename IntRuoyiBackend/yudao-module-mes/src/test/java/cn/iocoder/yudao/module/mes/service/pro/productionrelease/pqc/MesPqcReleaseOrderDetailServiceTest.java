@@ -436,7 +436,8 @@ class MesPqcReleaseOrderDetailServiceTest {
                     .setProcessName("Frozen process").setRequiredQuantity(BigDecimal.ONE)));
             processSnapshot = MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                     .id(40L).activeOrderId(10L).workOrderId(11L).routeId(20L).routeVersionId(21L)
-                    .routeProcessId(30L).processId(31L).build();
+                    .routeProcessId(30L).processId(31L)
+                    .productionConfigSnapshotJson("{\"inputMaterialIds\":[],\"outputMaterialIds\":[]}").build();
             when(processSnapshots.selectByActiveOrderAndProcess(10L, 30L, 31L)).thenReturn(processSnapshot);
             var versions = mock(MesProRouteVersionMapper.class);
             when(versions.selectById(21L)).thenReturn(MesProRouteVersionDO.builder().id(21L).routeId(20L)
@@ -464,6 +465,15 @@ class MesPqcReleaseOrderDetailServiceTest {
         { org.springframework.test.util.ReflectionTestUtils.setField(detail, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(detail, "marketReleaseAccess", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess.class));
         org.springframework.test.util.ReflectionTestUtils.setField(detail, "localSources", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard.class));
+            var lossReader = mock(MesTeamLeaderActiveOrderReleaseLossSourceReader.class);
+            when(lossReader.readOnly(any())).thenReturn(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult()
+                    .setProcessSources(List.of()).setBlockers(List.of(new MesTeamLeaderActiveOrderReleaseBlocker()
+                            .setBlockerType("LOSS_SOURCE_NOT_FORMED").setReason("No approved loss source"))));
+            org.springframework.test.util.ReflectionTestUtils.setField(detail, "formalLossSourceReader", lossReader);
+            org.springframework.test.util.ReflectionTestUtils.setField(detail, "formalLossReceiptMapper",
+                    mock(MesProcessPoolActiveOrderCompletionReceiptMapper.class));
+            org.springframework.test.util.ReflectionTestUtils.setField(detail, "concessionProgressResolver",
+                    mock(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class));
             when(materials.getPage(any())).thenReturn(new PageResult<>(List.of(), 0L));
             service = new MesPqcReleaseOrderDetailService(auth, applications, orders, signatures, users, detail, materials);
         }

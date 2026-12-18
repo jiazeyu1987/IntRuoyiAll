@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
@@ -436,6 +437,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
                 .setUnit(item.getUnit())
                 .setValue(item.getValue())
                 .setTextValue(item.getTextValue())
+                .setValidationMode(item.getValidationMode())
+                .setRanges(item.getRanges())
                 .setLowerLimit(item.getLowerLimit())
                 .setUpperLimit(item.getUpperLimit())
                 .setParameterStatus(item.getParameterStatus())
@@ -760,20 +763,22 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
             throw exception(PRO_FRONTLINE_FEEDBACK_SUBMIT_CONTEXT_REQUIRED,
                     "invalid boolean device parameter=" + parameterCode);
         }
-        String status = "NORMAL";
-        if (!textValueType && reading.getValue() != null) {
-            if (parameter.lowerLimit() != null && reading.getValue().compareTo(parameter.lowerLimit()) < 0) {
-                status = "BELOW_LOWER";
-            } else if (parameter.upperLimit() != null && reading.getValue().compareTo(parameter.upperLimit()) > 0) {
-                status = "ABOVE_UPPER";
-            }
+        if (parameter.ranges() != null && StrUtil.isNotBlank(reading.getTextValue())) {
+            throw exception(PRO_FRONTLINE_FEEDBACK_SUBMIT_CONTEXT_REQUIRED, "数值参数不能同时填写文本：" + parameterCode);
         }
+        String status = textValueType ? "NORMAL" : MesDeviceParameterRanges.status(parameterCode, reading.getValue(),
+                parameter.lowerLimit(), parameter.upperLimit(), parameter.validationMode(), parameter.ranges(),
+                parameter.valueType(), parameter.decimalScale());
         reading.setDeviceId(device.deviceId())
                 .setDeviceCode(device.deviceCode())
                 .setDeviceName(device.deviceName())
                 .setParameterCode(parameter.parameterCode())
                 .setParameterName(parameter.parameterName())
                 .setUnit(parameter.unit())
+                .setValidationMode(parameter.validationMode())
+                .setRanges(parameter.ranges())
+                .setValueType(parameter.ranges() == null ? null : parameter.valueType())
+                .setDecimalScale(parameter.ranges() == null ? null : parameter.decimalScale())
                 .setLowerLimit(parameter.lowerLimit())
                 .setUpperLimit(parameter.upperLimit())
                 .setParameterStatus(status);

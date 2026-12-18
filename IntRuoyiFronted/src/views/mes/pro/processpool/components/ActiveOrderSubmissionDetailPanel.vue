@@ -761,6 +761,7 @@
               <div>
                 <span>累计PQC提交（含待审）</span>
                 <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次（待审 {{ pqcInspectionRecordSummary.pendingCount }} 次）</strong>
+                <small v-if="pqcInspectionRecordSummary.concessionCount">QA 已批准让步 {{ pqcInspectionRecordSummary.concessionCount }} 次</small>
               </div>
               <div>
                 <span>已批准检验项目</span>
@@ -1961,6 +1962,7 @@
             <div>
               <span>累计PQC提交（含待审）</span>
               <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次</strong>
+              <small v-if="pqcInspectionRecordSummary.concessionCount">QA 已批准让步 {{ pqcInspectionRecordSummary.concessionCount }} 次</small>
             </div>
             <div>
               <span>已批准检验项目</span>
@@ -2261,6 +2263,7 @@ import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrde
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
+import { formatParameterRanges, inParameterRanges } from '../../shared/parameterRanges'
 import ReleasedParameterEditor from './ReleasedParameterEditor.vue'
 import ActiveOrderCorrectionHistoryPanel from './ActiveOrderCorrectionHistoryPanel.vue'
 import ActiveOrderReworkSourcePanel from './ActiveOrderReworkSourcePanel.vue'
@@ -3272,6 +3275,7 @@ const formatProductionRecordParameterRange = (
   parameter?: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO
 ) => {
   const unit = parameter?.unit || ''
+  if (parameter?.ranges) return `${formatParameterRanges(parameter)} ${unit}`.trim()
   const lower = formatProductionRecordLimitText(parameter?.lowerLimit, unit)
   const upper = formatProductionRecordLimitText(parameter?.upperLimit, unit)
   if (lower && upper) return `${lower} ~ ${upper}`
@@ -3288,6 +3292,7 @@ const isProductionRecordParameterOutOfRange = (
   if (!latest && parameter.parameterStatus && parameter.parameterStatus !== 'NORMAL') return true
   const value = toNumberOrUndefined(latest?.afterValue ?? parameter.value)
   if (value === undefined) return false
+  if (parameter.ranges) return !inParameterRanges(parameter.ranges, value)
   const lowerLimit = toNumberOrUndefined(parameter.lowerLimit)
   const upperLimit = toNumberOrUndefined(parameter.upperLimit)
   return (
@@ -3825,7 +3830,9 @@ const pqcInspectionRecordSummary = computed(() => {
   const batchQuantity = formatTraceQuantity(props.detail?.workOrderQuantity)
   return {
     submissionCount: submissions.length,
-    pendingCount: submissions.filter(submission => (submission.reviewStatuses ?? []).includes('PENDING')).length,
+    pendingCount: submissions.filter(submission => !submission.qaConcessionClosed &&
+      (submission.reviewStatuses ?? []).includes('PENDING')).length,
+    concessionCount: submissions.filter(submission => submission.qaConcessionClosed).length,
     itemCount: pqcInspectionRecordRows.value.length,
     inspectionQuantityText: inspectionQuantities.length
       ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 件`
@@ -4283,7 +4290,13 @@ const replenishmentMaterials = computed<ActiveOrderDetailReplenishmentMaterialRo
 })
 
 const resolvePqcReviewStatusText = (submission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {
-  const labels = (submission.reviewStatuses ?? []).map(status => status === 'APPROVED' ? '已批准' : status === 'REJECTED' ? '已退回' : status === 'PENDING' ? '待复核' : '复核状态未记录')
+  const labels: string[] = (submission.reviewStatuses ?? []).map(status => {
+    if (status === 'APPROVED') return '已批准'
+    if (status === 'REJECTED') return '已退回'
+    if (status === 'PENDING') return submission.qaConcessionClosed ? '未复核' : '待复核'
+    return '复核状态未记录'
+  })
+  if (submission.qaConcessionClosed) labels.push('QA 已批准让步')
   return labels.length ? [...new Set(labels)].join('、') : '复核状态未记录'
 }
 

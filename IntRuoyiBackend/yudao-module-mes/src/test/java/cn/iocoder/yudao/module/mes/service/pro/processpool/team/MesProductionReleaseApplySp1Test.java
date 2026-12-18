@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
@@ -30,6 +31,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowAuditRec
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerType;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRequiredCandidateResolver;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCandidates;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCodes;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -94,6 +97,7 @@ class MesProductionReleaseApplySp1Test {
 
     @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper reviewMapper;
 
+    @Spy private MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher sourceHasher;
     private MesTeamLeaderActiveOrderReleaseGenerationService generationService;
 
     @BeforeEach
@@ -109,12 +113,14 @@ class MesProductionReleaseApplySp1Test {
         generationService = new MesTeamLeaderActiveOrderReleaseGenerationService(
                 activeOrderMapper, workOrderMapper, processSnapshotMapper, completionMapper,
                 pqcTaskMapper, aggregateDetailMapper, allocationMapper, applicationMapper, workTaskMapper,
-                persistenceService, candidateResolver, new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher(),
+                persistenceService, candidateResolver, sourceHasher,
                 pickListBindingMapper, freezeService);
 
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "packagingAccess", org.mockito.Mockito.mock(MesPackagingLeaderAccess.class));
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "pqcCoverageService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "productionEventMapper", productionEventMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "concessionProgressResolver",
+                new MesPqcConcessionProgressResolver(reviewMapper));
         lenient().when(productionEventMapper.selectProductionSubmitsByIdsForUpdate(List.of(5301L)))
                 .thenReturn(List.of(productionEvent(5301L, ROUTE_PROCESS_ID, PROCESS_ID)));
         lenient().when(activeOrderMapper.selectByIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
@@ -277,6 +283,77 @@ class MesProductionReleaseApplySp1Test {
         var replay = generationService.generate(LEADER_USER_ID, command("ordinary-refresh"));
         assertEquals(7002L, replay.getApplicationId());
         verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+        verify(workTaskMapper, never()).insert(any(MesProEdhrWorkTaskDO.class));
+    }
+
+    @Test
+    void allConcededKeepsOriginalSubmissionAndQaEvidenceWithoutOrdinaryDetails() {
+        var conceded = concededTask();
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(conceded));
+        when(aggregateDetailMapper.selectInitialDetails(ACTIVE_ORDER_ID, false)).thenReturn(List.of());
+
+        var result = generationService.generate(LEADER_USER_ID, command("release-all-conceded"));
+
+        assertEquals(MesReleaseFlowStatus.PQC_RELEASE_PENDING, result.getStatus());
+        assertEquals(WORK_TASK_ID, result.getPqcReleaseWorkTaskId());
+        var source = capturedSource();
+        assertEquals(List.of(conceded), source.inspectionTasks());
+        assertEquals("SUBMITTED", conceded.getTaskStatus());
+        assertTrue(source.inspectionDetails().isEmpty());
+        assertEquals(1, source.pqcConcessions().size());
+        var evidence = source.pqcConcessions().get(0);
+        assertEquals(conceded.getId(), evidence.taskId());
+        assertEquals(conceded.getSubmittedEventId(), evidence.submittedEventId());
+        assertEquals(9301L, evidence.reviewId());
+        assertEquals("电子签名#9501", evidence.qaSignature());
+        assertTrue(evidence.traceSnapshotJson().contains("signed-disposition"));
+    }
+
+    @Test
+    void mixedCorrectionOnlyRequiresOrdinaryDetailsForConfirmedTask() {
+        var tasks = List.of(pqcTask(), concededTask());
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(tasks);
+
+        var result = generationService.generateCorrection(LEADER_USER_ID, command("correction-mixed"), 6999L);
+
+        assertEquals(MesReleaseFlowStatus.PQC_RELEASE_PENDING, result.getStatus());
+        var source = capturedSource();
+        assertEquals(tasks, source.inspectionTasks());
+        assertEquals(1, source.inspectionDetails().size());
+        assertEquals(6101L, source.inspectionDetails().get(0).getPqcTaskId());
+        assertEquals(6102L, source.pqcConcessions().get(0).taskId());
+    }
+
+    @Test
+    void confirmedIncompleteKeepsConcessionButExcludesUnresolvedSubmission() {
+        var conceded = concededTask();
+        var unresolved = pqcTask().setTaskStatus("SUBMITTED");
+        unresolved.setTenantId(TENANT_ID);
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(unresolved, conceded));
+        when(aggregateDetailMapper.selectInitialDetails(ACTIVE_ORDER_ID, false)).thenReturn(List.of());
+
+        var failure = assertThrows(MesReleaseFlowBlockerException.class,
+                () -> generationService.generate(LEADER_USER_ID, command("release-unresolved")));
+        assertBlocker(failure, MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED);
+        verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+
+        generationService.generate(LEADER_USER_ID, command("release-partial-conceded").setConfirmIncompleteProgress(true));
+        var source = capturedSource();
+        assertEquals(List.of(conceded), source.inspectionTasks());
+        assertEquals(conceded.getId(), source.pqcConcessions().get(0).taskId());
+    }
+
+    @Test
+    void concessionDoesNotExcuseMissingOrdinarySamplesEvenWithPartialConfirmation() {
+        var tasks = List.of(concededTask(), pqcTask());
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(tasks);
+        when(aggregateDetailMapper.selectInitialDetails(ACTIVE_ORDER_ID, false)).thenReturn(List.of());
+
+        var failure = assertThrows(MesReleaseFlowBlockerException.class, () -> generationService.generate(
+                LEADER_USER_ID, command("release-missing-ordinary").setConfirmIncompleteProgress(true)));
+
+        assertBlocker(failure, MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED);
+        assertEquals("6101", failure.getFailure().getBlockers().get(0).getObjectId());
         verify(workTaskMapper, never()).insert(any(MesProEdhrWorkTaskDO.class));
     }
 
@@ -632,6 +709,33 @@ class MesProductionReleaseApplySp1Test {
                 .allocatedQuantity(allocatedQuantity)
                 .lifecycleStatus(MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT)
                 .build();
+    }
+
+    private MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input capturedSource() {
+        var captor = ArgumentCaptor.forClass(MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input.class);
+        verify(sourceHasher).hash(captor.capture());
+        return captor.getValue();
+    }
+
+    private MesPqcInspectionTaskDO concededTask() {
+        var order = activeOrder();
+        order.setTenantId(TENANT_ID);
+        when(activeOrderMapper.selectByIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(order);
+        var task = pqcTask().setId(6102L).setQaProcessId(6302L).setSubmittedEventId(6502L).setTaskStatus("SUBMITTED");
+        task.setTenantId(TENANT_ID);
+        var closedAt = LocalDateTime.of(2026, 8, 14, 11, 30);
+        var review = new MesProEdhrNonconformanceReviewDO().setId(9301L).setActiveOrderId(ACTIVE_ORDER_ID)
+                .setWorkOrderId(WORK_ORDER_ID).setSourceType("PQC_SUBMISSION").setSourceId(6502L)
+                .setReviewStatus("closed").setDisposition("concession_release").setClosedAt(closedAt).setUnfrozenAt(closedAt)
+                .setReviewMaterialUrl("/materials/9301").setReviewOpinion("仅限本次提交让步")
+                .setQaUserId(9401L).setQaSignature("电子签名#9501").setTraceSnapshotJson("""
+                        {"reviewId":9301,"sourceType":"PQC_SUBMISSION","sourceId":6502,"disposition":"concession_release",
+                         "qaSignatureSnapshotJson":{"actionType":"QA_DISPOSITION","reviewId":9301,"qaUserId":9401,
+                         "disposition":"concession_release","signatureId":9501,"aggregateHash":"signed-disposition"}}
+                        """);
+        review.setTenantId(TENANT_ID);
+        when(reviewMapper.selectLatestBySourceIds(eq("PQC_SUBMISSION"), any(), eq(TENANT_ID))).thenReturn(List.of(review));
+        return task;
     }
 
     private static MesPqcInspectionTaskDO pqcTask() {

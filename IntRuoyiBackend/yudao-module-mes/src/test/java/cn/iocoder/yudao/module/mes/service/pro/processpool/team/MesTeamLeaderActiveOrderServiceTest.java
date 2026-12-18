@@ -1547,15 +1547,12 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 """);
         stubFormalRouteQaContext(1001L, 448L, routeSnapshot,
                 publishedRegulation(9902L, 928609L, 6001L));
-        when(activeOrderMapper.insert(any(MesProcessPoolActiveOrderDO.class))).thenAnswer(invocation -> {
-            invocation.getArgument(0, MesProcessPoolActiveOrderDO.class).setId(8101L);
-            return 1;
-        });
 
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service.addActiveOrder(activeOrderReq()));
 
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE.getCode(), ex.getCode());
+        verify(activeOrderMapper, never()).insert(any(MesProcessPoolActiveOrderDO.class));
         verify(processSnapshotMapper, never()).insertBatch(any());
         verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
     }
@@ -2075,6 +2072,53 @@ public class MesTeamLeaderActiveOrderServiceTest {
                         .childMaterialId(501L).childMaterialCode("30").requiredQuantity(new BigDecimal("200")).build()));
         when(itemMapper.selectListByIds(List.of(501L,502L))).thenReturn(List.of(
                 MesMdItemDO.builder().id(501L).code("30").build(), MesMdItemDO.builder().id(502L).code("40").build()));
+    }
+
+    @Test
+    void joiningOrderUsesTheDisplayedManualChoiceAndLocksOnlyThisOrdersMaterials() {
+        var workOrder = confirmedWorkOrder().setMaterialSpecification("规格B");
+        stubWorkOrderExists(workOrder);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any())).thenReturn(List.of(workOrder));
+        var route = JSON.parseObject(activeRouteSnapshotJson(2));
+        route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").set(0, JSON.parseObject("""
+                {"routeProcessId":928601,"inputMaterialIds":[11,12,13,501,502],"outputMaterialIds":[21,22,23],
+                 "inputMaterialGroups":[{"mode":"ALL","materialIds":[11]},{"mode":"ANY","materialIds":[12,13]},
+                 {"mode":"ORDER_LIST","materialIds":[501,502]}],
+                 "outputMaterialGroups":[{"mode":"ALL","materialIds":[21]},
+                 {"mode":"MODEL","materialIds":[22,23],"modelByMaterialId":{"22":"规格A","23":"规格B"}}],
+                 "outputMaterialQuantityFactors":{"21":1,"22":2,"23":3}}
+                """));
+        stubFormalRouteQaContext(1001L, 448L,
+                JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, 928609L, 6001L));
+        stubSuccessfulActiveOrderInsert();
+        when(simulationMaterialListMapper.selectListByWorkOrderId(9001L)).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(9001L).sourceBillNo("BOM-1")
+                        .childMaterialId(501L).childMaterialCode("M501").requiredQuantity(BigDecimal.TEN).build()));
+        for (var ids : List.of(List.of(11L, 12L, 13L, 501L, 502L), List.of(21L, 22L, 23L))) {
+            when(itemMapper.selectListByIds(ids)).thenReturn(ids.stream()
+                    .map(id -> MesMdItemDO.builder().id(id).code("M" + id).build()).toList());
+        }
+        when(itemMapper.selectListByIds(List.of(12L, 13L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(12L).code("M12").name("原料甲").build(),
+                MesMdItemDO.builder().id(13L).code("M13").name("原料乙").build()));
+        var choice = service.searchActiveOrderCandidates(3001L, "WO-9").get(0).getMaterialChoices().get(0);
+        assertEquals("M13 原料乙", choice.options().get("13"));
+        assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()));
+        assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()
+                .setMaterialSelections(Map.of(choice.key(), 13L, "old:choice", 12L))));
+        verify(activeOrderMapper, never()).insert(any(MesProcessPoolActiveOrderDO.class));
+        service.addActiveOrder(activeOrderReq().setMaterialSelections(Map.of(choice.key(), 13L)));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(processSnapshotMapper).insertBatch(captor.capture());
+        var frozen = List.copyOf(captor.getValue()).get(0);
+        var config = JSON.parseObject(frozen.getProductionConfigSnapshotJson());
+        cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups.validateSnapshot(config, frozen);
+        assertEquals(List.of(11L, 13L, 501L), config.getJSONArray("inputMaterialIds").toJavaList(Long.class));
+        assertEquals(List.of(21L, 23L), config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+        assertEquals(3, config.getJSONObject("outputMaterialQuantityFactors").getIntValue("23"));
+        assertFalse(config.getJSONObject("outputMaterialQuantityFactors").containsKey("22"));
     }
 
     @Test

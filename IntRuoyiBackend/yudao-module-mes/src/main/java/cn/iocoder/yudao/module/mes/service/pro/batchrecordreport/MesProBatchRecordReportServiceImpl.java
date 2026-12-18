@@ -8,7 +8,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.springframework.transaction.annotation.Isolation;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
@@ -87,6 +90,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordReportService {
 
     private static final String FORM_TEMPLATE_REPORT_PREFIX = "FORMTPL:";
+    private static final String WORD_DRAFT_ONLY = "WORD_DRAFT_ONLY";
     private static final String IMPORT_ACTION_REBUILD_V1 = "REBUILD_V1";
     private static final String IMPORT_ACTION_UPGRADE = "UPGRADE";
     private static final String ROUTE_GOVERNANCE_CREATE_REQUIRED = "CREATE_REQUIRED";
@@ -112,11 +116,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private enum GeneratedReportSource {
         IMPORTED_DOC,
         IMAGE,
+        DRAFT_DOC,
         UPLOADED_DOC
     }
 
     @Resource
     private MesProBatchRecordDocParser docParser;
+    @Resource
+    private SecurityFrameworkService securityFrameworkService;
     @Resource
     private MesProBatchRecordImageParser imageParser;
     @Resource
@@ -409,6 +416,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .orElse(null);
         MesProBatchRecordVersionDO pendingApprovalVersion = findPendingApprovalVersion(definitionVersions);
         boolean pendingApprovalLocked = pendingApprovalVersion != null;
+        boolean draftLocked = definitionVersions.stream().anyMatch(this::isWordDraft);
         boolean currentBatchRecordHasMainReports = false;
         List<VersionResetBlocker> blockers = List.of();
         if (currentVersion != null) {
@@ -418,7 +426,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 currentVersion = null;
             }
         }
-        MesProBatchRecordVersionDO latestVersion = currentVersion == null && !pendingApprovalLocked
+        MesProBatchRecordVersionDO latestVersion = currentVersion == null && !pendingApprovalLocked && !draftLocked
                 ? null : latestBatchRecordVersion(definitionVersions);
         List<String> allowedActions = buildAllowedImportActions(currentVersion, currentBatchRecordHasMainReports,
                 blockers);
@@ -433,7 +441,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         boolean routeRestoreRequired = route != null
                 && Objects.equals(CommonStatusEnum.DISABLE.getStatus(), route.getStatus());
         String routeGovernanceStatus = resolveRouteGovernanceStatus(governedRoutes);
-        boolean importActionLocked = pendingApprovalLocked
+        boolean importActionLocked = pendingApprovalLocked || draftLocked
                 || ROUTE_GOVERNANCE_DUPLICATE_BLOCKED.equals(routeGovernanceStatus)
                 || isRouteCandidateImportLocked(routeCandidateVersion);
         List<String> effectiveAllowedActions = importActionLocked
@@ -916,6 +924,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             }
         }
         ensureNoPendingApprovalImport(definition);
+        if (definition != null && versionMapper.selectListByDefinitionId(definition.getId()).stream().anyMatch(this::isWordDraft)) {
+            throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "已有仅导入草稿，请先独立审批或作废，不能重建或自动提交");
+        }
         if (upgradeImport) {
             validateUpgradeImportAllowed(definition, sourceVersion, expectedSourceVersionId);
         }
@@ -1063,6 +1074,212 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .build();
         updateProjectCodeTotalRecognitionJson(selectedDccProjectCode.getId(), totalRecognitionJson);
         return result.withTotalRecognitionJson(totalRecognitionJson);
+    }
+
+    private boolean isWordDraft(MesProBatchRecordVersionDO version) {
+        return "DRAFT".equals(version.getStatus()) && WORD_DRAFT_ONLY.equals(version.getRemark());
+    }
+
+    private record WordDraftPlan(MesProBatchRecordDraftPreview preview, String name, String projectCode,
+                                 String routeKey, String fileName, String fileHash,
+                                 List<MesProBatchRecordParsedTable> tables,
+                                 MesProBatchRecordDefinitionDO definition, MesProBatchRecordVersionDO current,
+                                 MesProBatchRecordDraftRoute route) {}
+
+    @Override
+    @Transactional(readOnly = true)
+    public MesProBatchRecordDraftPreview previewWordDraft(MultipartFile file, String routeKey, String batchRecordName,
+                                                          Long dccProjectCodeId, Long actorId) {
+        return planWordDraft(file, routeKey, batchRecordName, dccProjectCodeId, actorId, false).preview();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public MesProBatchRecordImportResult importWordDraft(MultipartFile file, String routeKey, String batchRecordName,
+                                                         Long dccProjectCodeId, Long actorId, String snapshotToken) {
+        if (StrUtil.isBlank(snapshotToken)) throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "请先预览 Word 正文");
+        WordDraftPlan plan = planWordDraft(file, routeKey, batchRecordName, dccProjectCodeId, actorId, true);
+        if (!plan.preview().blockers().isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, String.join("；", plan.preview().blockers()));
+        }
+        if (!snapshotToken.equals(plan.preview().snapshotToken())) {
+            throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "文件、项目、批记录或路线配置已变化，请重新预览");
+        }
+        MesProBatchRecordDefinitionDO definition = plan.definition();
+        if (definition == null) {
+            definition = MesProBatchRecordDefinitionDO.builder().batchRecordName(plan.name()).routeKey(plan.routeKey()).build();
+            if (definitionMapper.insert(definition) != 1 || definition.getId() == null) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "无法创建批记录定义");
+            }
+        }
+        var source = plan.current();
+        var version = MesProBatchRecordVersionDO.builder().definitionId(definition.getId())
+                .versionNo(plan.preview().targetVersionNo()).status("DRAFT").remark(WORD_DRAFT_ONLY)
+                .sourceVersionId(source == null ? null : source.getId()).sourceFileName(plan.fileName())
+                .sourceFileSha256(plan.fileHash()).sourceRouteId(source == null ? null : source.getRouteId())
+                .routeId(plan.route() == null ? null : plan.route().route().getId()).build();
+        // 绝不复用同哈希的待审版本，也不移动 current_version_id。
+        if (versionMapper.insert(version) != 1 || version.getId() == null) {
+            throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "新建草稿版本失败");
+        }
+        var saved = saveGeneratedReports(plan.tables(), plan.fileName(), plan.fileHash(),
+                scopeSampleKeyByTenant(buildBatchRecordVersionSampleKey(plan.name(), version.getId())),
+                plan.routeKey(), plan.name(), GeneratedReportSource.DRAFT_DOC, false, "MAIN", definition.getId(),
+                version.getId(), true, plan.name(), plan.projectCode());
+        var binding = plan.route() == null ? null : routeGenerationService.saveDraftBindings(plan.route(),
+                saved.reports(), definition.getId(), version.getId());
+        writeDraftEvidence(plan, version, binding);
+        return MesProBatchRecordImportResult.builder().importedCount(saved.importedCount()).createdCount(saved.createdCount())
+                .batchRecordDefinitionId(definition.getId()).batchRecordVersionId(version.getId())
+                .sourceBatchRecordVersionId(version.getSourceVersionId()).versionNo(version.getVersionNo())
+                .versionStatus(version.getStatus()).routeId(version.getRouteId())
+                .routeCode(binding == null ? null : binding.routeCode()).routeName(plan.preview().routeName())
+                .routeVersionId(binding == null ? null : binding.routeVersionId())
+                .routeVersionNo(binding == null ? null : binding.routeVersionNo())
+                .batchRecordRouteBindingCount(binding == null ? 0 : binding.batchRecordRouteBindingCount())
+                .skippedProductNames(List.of()).reports(saved.reports()).build();
+    }
+
+    private WordDraftPlan planWordDraft(MultipartFile file, String routeKey, String batchRecordName,
+                                        Long projectId, Long actorId, boolean lock) {
+        if (actorId == null || projectId == null) throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "缺少登录人或项目");
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        String key = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
+        if (!MesProBatchRecordRecognitionRouteKeys.isFixedRoute(key)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID, routeKey);
+        }
+        String name = normalizeBatchRecordName(batchRecordName);
+        validateUploadedRouteDoc(file);
+        String fileName = normalizeFileName(file.getOriginalFilename());
+        byte[] bytes = getBytes(file);
+        String hash = sha256(bytes);
+        // 草稿预览、确认和逐工序核对共用 Word 正文解析器，避免识别路线合并信息表后造成原表号错位。
+        // routeKey 只标识已有批记录定义；常规导入的识别路线不变。
+        var tables = parseWordByFileName(bytes, fileName);
+        attachDocumentFrame(tables, extractDocumentFrameByFileName(bytes, fileName));
+        routeGenerationService.validateUploadedWordRoute(tables);
+
+        // 锁顺序：项目（含首次创建）、定义、正式报表、路线及其版本。锁后重读，不信任浏览器传来的版本或工序。
+        if (lock && dccProjectCodeMapper.selectByIdForUpdate(projectId) == null) {
+            throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "项目已删除");
+        }
+        var project = requireSelectedDccProjectCode(projectId, name);
+        String code = requireReportProjectCode(project);
+        var definition = definitionMapper.selectByNameAndRouteKey(name, key);
+        if (lock && definition != null) {
+            definition = definitionMapper.selectByIdForUpdate(definition.getId());
+            if (definition == null || Boolean.TRUE.equals(definition.getDeleted())
+                    || !name.equals(definition.getBatchRecordName()) || !key.equals(definition.getRouteKey())) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "批记录定义已变化");
+            }
+        }
+        List<String> blockers = new ArrayList<>();
+        List<MesProBatchRecordDraftPreview.Change> changes = new ArrayList<>();
+        List<String> snapshot = new ArrayList<>();
+        snapshot.add(JSON.toJSONString(List.of(tenantId, actorId, projectId, code, name, key, fileName, hash)));
+        snapshot.add(definition == null ? null : String.valueOf(definition.getId()));
+        List<MesProBatchRecordVersionDO> versions = definition == null ? List.of()
+                : versionMapper.selectListByDefinitionId(definition.getId());
+        Long currentId = definition == null ? null : definition.getCurrentVersionId();
+        var current = versions.stream().filter(v -> Objects.equals(currentId, v.getId())).findFirst().orElse(null);
+        if (currentId != null && (current == null || !"APPROVED".equals(current.getStatus()))) {
+            blockers.add("当前批记录指针缺失或不是已发布版本，不允许自动重建");
+        }
+        for (var v : versions) {
+            if (List.of("DRAFT", "PRECHECK_PASSED", "PRECHECK_FAILED", "PENDING_APPROVAL").contains(v.getStatus())) {
+                blockers.add("已有未完成版本 " + v.getVersionNo() + "（" + v.getStatus() + "），请先处理");
+            }
+            if ("APPROVED".equals(v.getStatus()) && !Objects.equals(v.getId(), currentId)) {
+                blockers.add("存在非当前的已发布版本，请先核查版本指针");
+            }
+            snapshot.add(v.getId() + ":" + v.getVersionNo() + ":" + v.getStatus());
+        }
+        List<MesProBatchRecordReportDO> reports = List.of();
+        if (current != null) {
+            if (lock) reportMapper.lockMainReportSnapshots(tenantId, definition.getId(), currentId);
+            reports = reportMapper.selectListByDefinitionIdAndVersionId(definition.getId(), currentId).stream()
+                    .filter(r -> "MAIN".equals(r.getFormSlotType())).toList();
+            if (reports.isEmpty()) blockers.add("当前版本缺少主批记录表单，不能当作首次导入");
+            if (reports.stream().anyMatch(r -> !code.equals(r.getProjectCode()))) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "已有批记录项目代码与所选项目不一致");
+            }
+        }
+        MesProBatchRecordDraftDiff.compare(tables, reports, jimuReportGateway, changes, blockers, snapshot);
+        var route = inspectDraftRoute(projectId, tables, changes, blockers, snapshot, lock);
+        if (current != null && current.getRouteId() != null
+                && (route == null || !current.getRouteId().equals(route.route().getId()))) {
+            blockers.add("当前批记录的路线与项目正式绑定不一致，不能自动改绑");
+        }
+        var body = tables.stream().map(MesProBatchRecordDraftPreview.Table::from).toList();
+        String next = nextVersionNo(versions);
+        snapshot.add(next);
+        snapshot.add(JSON.toJSONString(tables));
+        snapshot.add(JSON.toJSONString(changes));
+        String token = blockers.isEmpty() ? sha256(JSON.toJSONBytes(snapshot)) : null;
+        var preview = new MesProBatchRecordDraftPreview(token, current == null ? null : current.getVersionNo(), next,
+                route == null ? null : route.route().getName(), route == null ? null : route.active().getVersionNo(),
+                route == null || route.candidate() == null ? null : route.candidate().getVersionNo(), body, changes, blockers);
+        return new WordDraftPlan(preview, name, code, key, fileName, hash, tables, definition, current, route);
+    }
+
+    private MesProBatchRecordDraftRoute inspectDraftRoute(Long projectId, List<MesProBatchRecordParsedTable> tables,
+            List<MesProBatchRecordDraftPreview.Change> changes, List<String> blockers, List<String> snapshot, boolean lock) {
+        var bindings = routeDccProjectBindingMapper.selectCurrentListByDccProjectCodeId(projectId);
+        if (bindings.isEmpty()) return null; // 首次无正式路线时只存表单草稿，绝不按产品名称推断路线。
+        if (bindings.size() != 1 || bindings.get(0).getRouteId() == null) {
+            blockers.add("DCC 项目没有唯一有效的正式路线绑定，请先核对");
+            return null;
+        }
+        if (!securityFrameworkService.hasPermission("mes:pro-route:version-query")) {
+            throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "无权读取路线版本");
+        }
+        var binding = bindings.get(0);
+        Long routeId = binding.getRouteId();
+        var route = lock ? routeMapper.selectByIdForUpdate(routeId) : routeMapper.selectById(routeId);
+        if (route == null) {
+            blockers.add("正式绑定路线已删除");
+            return null;
+        }
+        if (lock) {
+            var locked = routeDccProjectBindingMapper.selectCurrentByRouteIdForUpdate(routeId);
+            if (locked == null || !Objects.equals(locked.getId(), binding.getId())
+                    || !Objects.equals(locked.getDccProjectCodeId(), projectId)
+                    || !Objects.equals(locked.getVersion(), binding.getVersion())) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "项目路线绑定已变化，请重新预览");
+            }
+            routeVersionMapper.selectListByRouteIdForUpdate(routeId);
+        }
+        var active = routeVersionMapper.selectActiveByRouteId(routeId);
+        var candidate = routeVersionMapper.selectOpenCandidateByRouteId(routeId);
+        String permission = candidate == null ? "mes:pro-route:version-create" : "mes:pro-route:version-update";
+        if (!securityFrameworkService.hasPermission(permission)) {
+            blockers.add(candidate == null ? "缺少路线候选创建权限" : "缺少路线草稿修改权限");
+        }
+        snapshot.add(binding.getId() + ":" + binding.getVersion() + ":" + routeId + ":" + route.getStatus());
+        if (active != null) snapshot.add(active.getId() + ":" + active.getRouteSnapshotSha256());
+        if (candidate != null) snapshot.add(candidate.getId() + ":" + candidate.getRouteSnapshotSha256());
+        return MesProBatchRecordDraftRoute.inspect(route, active, candidate, tables, changes, blockers);
+    }
+
+    private void writeDraftEvidence(WordDraftPlan plan, MesProBatchRecordVersionDO version,
+                                    MesProBatchRecordRouteGenerationResult binding) {
+        JSONObject evidence = new JSONObject(true);
+        evidence.put("snapshotToken", plan.preview().snapshotToken());
+        evidence.put("sourceFileSha256", plan.fileHash());
+        evidence.put("routeVersionId", binding == null ? null : binding.routeVersionId());
+        evidence.put("changes", plan.preview().changes());
+        boolean review = plan.current() != null && (!Objects.equals(plan.current().getSourceFileSha256(), plan.fileHash())
+                || plan.preview().changes().stream().anyMatch(c -> !"UNCHANGED".equals(c.type())));
+        var item = MesProBatchRecordVersionMigrationItemDO.builder().definitionId(version.getDefinitionId())
+                .versionId(version.getId()).sourceVersionId(version.getSourceVersionId()).itemType("TABLE")
+                .diffGroup("TABLE").diffType(WORD_DRAFT_ONLY)
+                .sourceLogicalKey(version.getSourceVersionId() == null ? "FIRST_IMPORT" : "VERSION:" + version.getSourceVersionId())
+                .targetLogicalKey("VERSION:" + version.getId())
+                .ruleType("VERSION_BASELINE").businessOwnerType("DCC_OWNER").confirmed(false)
+                .riskLevel(review ? "CONFIRM_REQUIRED" : "INFO").matchEvidenceJson(evidence.toJSONString())
+                .message(review ? "请核对 Word 正文、字段、签名、权限及逐工序绑定差异后再提交审批" : "仅导入草稿，未提交审批或发布")
+                .build();
+        if (migrationItemMapper.insert(item) != 1) throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "草稿证据保存失败");
     }
 
     private String buildTotalRecognitionJson(String sourceFileName, List<MesProBatchRecordParsedTable> parsedTables) {
@@ -1569,6 +1786,21 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (version == null) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
                     versionId);
+        }
+        if (isWordDraft(version)) {
+            var definition = definitionMapper.selectByIdForUpdate(version.getDefinitionId());
+            if (definition == null || !Objects.equals(definition.getCurrentVersionId(), version.getSourceVersionId())
+                    || !hasVisibleMainReport(definition.getId(), versionId)) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "当前版本已变化或草稿表单已缺失，请重新核对");
+            }
+            if (migrationItemMapper.selectListByVersionId(versionId).stream()
+                    .noneMatch(item -> WORD_DRAFT_ONLY.equals(item.getDiffType()))) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "缺少 Word 草稿预览快照证据");
+            }
+            version.setStatus("PRECHECK_PASSED");
+            if (versionMapper.updateById(version) != 1) {
+                throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "草稿状态已变化");
+            }
         }
         MesProBatchRecordVersionDO submittedVersion = submitPrecheckVersionForApproval(version, actorUserId);
         return approvalResult(submittedVersion, null, null, "SUBMITTED");
@@ -2410,6 +2642,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     parsedTable.getSourceTableIndex(), sha256, reportCode);
             MesProBatchRecordGeneratedReport generatedReport = jimuReportGateway.saveOrUpdateReport(
                     MesProBatchRecordJimuReportSaveReq.builder()
+                            .insertOnly(source == GeneratedReportSource.DRAFT_DOC)
                             .existingReportId(existing == null ? null : existing.getReportId())
                             .categoryId(categoryId)
                             .reportCode(reportCode)
@@ -2435,7 +2668,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 created.setReportName(generatedReport.reportName());
                 created.setReportCategoryId(categoryId);
                 created.setLastImportTime(now);
-                reportMapper.insert(created);
+                int inserted = reportMapper.insert(created);
+                if (source == GeneratedReportSource.DRAFT_DOC && inserted != 1) {
+                    throw exception(PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED, "草稿报表保存失败：" + reportCode);
+                }
                 createdCount++;
             } else {
                 existing.setSampleKey(sampleKey);
@@ -3400,7 +3636,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (source == GeneratedReportSource.IMAGE) {
             return buildImageReportCode(sha256, routeKey, sourceTableIndex);
         }
-        if (source == GeneratedReportSource.UPLOADED_DOC) {
+        if (source == GeneratedReportSource.UPLOADED_DOC || source == GeneratedReportSource.DRAFT_DOC) {
             return buildUploadedDocReportCode(sha256, routeKey, sourceTableIndex, batchRecordVersionId);
         }
         return buildImportedDocReportCode(sha256, routeKey, sourceTableIndex);
@@ -3442,7 +3678,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (source == GeneratedReportSource.IMAGE) {
             return buildImageReportName(routeKey, sourceFileName, parsedTable);
         }
-        if (source == GeneratedReportSource.UPLOADED_DOC) {
+        if (source == GeneratedReportSource.UPLOADED_DOC || source == GeneratedReportSource.DRAFT_DOC) {
             String normalizedFormSlotType = MesProBatchRecordFormSlotType.normalize(formSlotType);
             if (MesProBatchRecordFormSlotType.FORM.getType().equals(normalizedFormSlotType)) {
                 return trimReportName(batchRecordName);

@@ -1,0 +1,373 @@
+package cn.iocoder.yudao.module.mes.service.pro.route;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.*;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalEffectExecutor;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalPolicyResolveService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteVersionCreateReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdProductBomDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.*;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.*;
+import cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import com.alibaba.fastjson.JSON;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
+
+import static cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductMigrationApproval.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** 独立运行：只模拟数据访问、BPM 和发布边界，实际运行预检、草稿状态机和终审执行器。 */
+class MesProRouteProductMigrationTest {
+    private final MesProRouteProductMigrationMapper migrations = mock(MesProRouteProductMigrationMapper.class);
+    private final MesProRouteMapper routes = mock(MesProRouteMapper.class);
+    private final MesProRouteVersionMapper versions = mock(MesProRouteVersionMapper.class);
+    private final MesProRouteProductMapper products = mock(MesProRouteProductMapper.class);
+    private final MesProRouteProductBomMapper boms = mock(MesProRouteProductBomMapper.class);
+    private final MesMdItemMapper items = mock(MesMdItemMapper.class);
+    private final DccProjectAccessService projects = mock(DccProjectAccessService.class);
+    private final BusinessApprovalOrchestrator bpm = mock(BusinessApprovalOrchestrator.class);
+    private final BusinessApprovalPolicyResolveService policies = mock(BusinessApprovalPolicyResolveService.class);
+    private final MesProRouteVersionWorkflowService workflow = mock(MesProRouteVersionWorkflowService.class);
+    private final MesProRouteVersionLifecycleService lifecycle = mock(MesProRouteVersionLifecycleService.class);
+    private final MesProRouteControlledContentAdapter content = mock(MesProRouteControlledContentAdapter.class);
+    private final PermissionApi permissions = mock(PermissionApi.class);
+    private final MesProRouteProductMigrationService service = new MesProRouteProductMigrationService(migrations, routes,
+            versions, products, boms, items, new MesProRouteSnapshotCanonicalizer(), mock(MesProCraftService.class),
+            projects, provider(bpm), policies);
+    private final MesProRouteProductMigrationApproval executor = new MesProRouteProductMigrationApproval(service,
+            versions, products, provider(workflow), provider(lifecycle), content, mock(MesProRouteDeviceIdentitySnapshotService.class), permissions);
+    private final MesMdItemDO item = MesMdItemDO.builder().id(30L).code("P30").specification("M-1").status(0).build();
+    private final MesMdProductBomDO material = MesMdProductBomDO.builder().itemId(30L).bomItemId(40L)
+            .status(0).quantity(BigDecimal.ONE).build();
+    private final MesProRouteProductDO product = MesProRouteProductDO.builder().id(71L).routeId(1L).itemId(30L).quantity(2).build();
+    private final MesProRouteProductBomDO bom = MesProRouteProductBomDO.builder().id(81L).routeId(1L).processId(20L)
+            .productId(30L).itemId(40L).quantity(BigDecimal.ONE).build();
+    private MockedStatic<SecurityFrameworkUtils> login;
+    private MesProRouteProductMigrationDO draft;
+    private BusinessApprovalRequest request;
+    private MesProRouteVersionDO source, target;
+
+    private static <T> ObjectProvider<T> provider(T instance) {
+        return new ObjectProvider<>() {
+            @Override public T getObject() { return instance; }
+        };
+    }
+
+    @BeforeEach
+    void setUp() {
+        TenantContextHolder.setTenantId(9L);
+        login = mockStatic(SecurityFrameworkUtils.class);
+        login.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(5L);
+        source = route(1L, 20L);
+        target = route(2L, 20L);
+        when(items.selectByIdForUpdate(30L)).thenReturn(item);
+        when(items.selectByIdForUpdate(40L)).thenReturn(MesMdItemDO.builder().id(40L).status(0).build());
+        when(migrations.lockWorkOrder(30L)).thenReturn(null);
+        when(migrations.lockActiveOrder(30L)).thenReturn(null);
+        when(migrations.lockSchedule(30L)).thenReturn(null);
+        when(migrations.lockBatch(30L)).thenReturn(null);
+        when(migrations.lockEnabledBom(30L)).thenReturn(List.of(material));
+        when(products.selectListByItemId(30L)).thenReturn(List.of(product));
+        when(products.selectListByRouteId(1L)).thenReturn(List.of(product));
+        when(boms.selectList(1L, null, null)).thenReturn(List.of(bom));
+        when(migrations.insert(any(MesProRouteProductMigrationDO.class))).thenAnswer(invocation -> {
+            draft = invocation.getArgument(0);
+            draft.setId(91L);
+            return 1;
+        });
+        when(migrations.lock(91L)).thenAnswer(invocation -> draft);
+        when(migrations.updateById(any(MesProRouteProductMigrationDO.class))).thenReturn(1);
+        when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.BPM_REQUIRED));
+        when(bpm.submit(any())).thenAnswer(invocation -> {
+            BusinessApprovalContext context = invocation.getArgument(0);
+            executor.precheck(context);
+            request = BusinessApprovalRequest.builder().requestId(101L).tenantId(9L).context(context)
+                    .status(BusinessApprovalRequestStatus.PENDING_BPM).policyMode(BusinessApprovalPolicyMode.BPM_REQUIRED)
+                    .processDefinitionKey(PROCESS).effectExecutorCode(CODE).processInstanceId("bpm-1").build();
+            executor.markPending(context, request);
+            return request;
+        });
+        when(permissions.getUserIdsWithAllPermissions(List.of(6L), "mes:pro-route:version-publish", "bpm:task:update"))
+                .thenReturn(Set.of(6L));
+        when(permissions.getUserIdsWithAllPermissions(List.of(5L), "mes:pro-route:update", "mes:pro-route:version-create",
+                "mes:pro-route:version-submit")).thenReturn(Set.of(5L));
+    }
+
+    @AfterEach
+    void clear() {
+        login.close();
+        TenantContextHolder.clear();
+    }
+
+    private BusinessApprovalPolicyResolution policy(BusinessApprovalPolicyMode mode) {
+        return BusinessApprovalPolicyResolution.from(BusinessApprovalPolicy.builder().mode(mode)
+                .processDefinitionKey(PROCESS).effectExecutorCode(CODE).build());
+    }
+
+    private MesProRouteVersionDO route(long id, long process) {
+        var version = MesProRouteVersionDO.builder().id(id + 10).routeId(id).versionNo("V1").active(true)
+                .lifecycleStatus("ACTIVE").build();
+        String json = """
+                {"routeId":%1$d,"routeCode":"R%1$d","routeName":"流程%1$d","status":0,"configSnapshots":{
+                  "flowGraph":{"nodes":[{"routeProcessId":100,"processId":%2$d,"sort":1,"sopFileUrl":null}],"edges":[]},
+                  "products":%3$s,"productBoms":%4$s,"scheduleConfigs":[],"batchUseConfigs":[],"scheduleUseConfigs":[],
+                  "routeStartProductionLeaders":[{"productionLineId":%1$d,"candidateSourceType":"USER","candidateSourceIds":[607]}],
+                  "productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":100,"processId":%2$d,
+                    "overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}]}}
+                """.formatted(id, process, id == 1 ? "{\"30\":" + JSON.toJSONString(product) + "}" : "[]",
+                id == 1 ? JSON.toJSONString(List.of(bom)) : "[]");
+        MesProRouteVersionSnapshotIdentityWriter.apply(version, json);
+        when(routes.selectByIdForUpdate(id)).thenReturn(MesProRouteDO.builder().id(id).name("流程" + id).code("R" + id)
+                .nodeType("FLOW").status(0).build());
+        when(versions.selectActiveByRouteIdForUpdate(id)).thenReturn(version);
+        when(migrations.lockOpenVersion(id)).thenReturn(null);
+        when(migrations.lockProjectBinding(id)).thenReturn(MesRouteDccProjectBindingDO.builder().id(id + 50)
+                .version(1L).routeId(id).dccProjectCodeId(id + 200).build());
+        return version;
+    }
+
+    private String preview() { return service.preview(30L, 1L, 2L).fingerprint(); }
+
+    private void create() {
+        assertEquals(91L, service.create(30L, 1L, 2L, preview(), "  产线调整  "));
+        when(migrations.lockConflicts(30L, 1L, 2L)).thenReturn(List.of(91L));
+    }
+
+    private void pending() {
+        create();
+        service.submit(91L);
+        assertEquals("PENDING", draft.getStatus());
+        assertEquals(5L, draft.getApplicantId());
+        assertEquals("产线调整", draft.getReason());
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void moveOnlyTheChosenProductAndItsBomWithoutMutatingPublishedSnapshots() {
+        String before = source.getRouteSnapshotJson(), other = target.getRouteSnapshotJson();
+        create();
+        var plan = service.verify(draft, List.of(5L));
+        assertEquals("DRAFT", draft.getStatus());
+        assertEquals(1, draft.getBomCount());
+        assertTrue(plan.source().products().isEmpty());
+        assertTrue(plan.source().boms().isEmpty());
+        assertEquals(2L, plan.target().products().getJSONObject(0).getLong("routeId"));
+        assertFalse(plan.target().products().getJSONObject(0).containsKey("id"));
+        assertEquals(40L, plan.target().boms().getJSONObject(0).getLong("itemId"));
+        assertFalse(plan.target().boms().getJSONObject(0).containsKey("id"));
+        assertEquals(before, source.getRouteSnapshotJson());
+        assertEquals(other, target.getRouteSnapshotJson());
+        verify(versions, never()).updateById(any(MesProRouteVersionDO.class));
+        verifyNoInteractions(workflow, lifecycle, bpm);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {201, 202})
+    void cannotPreviewCreateOrSubmitWithoutEditingEitherProject(long project) {
+        String token = preview();
+        create();
+        doThrow(new SecurityException()).when(projects).assertProjectEditorOrOwner(5L, project);
+        assertThrows(SecurityException.class, this::preview);
+        assertThrows(SecurityException.class, () -> service.create(30L, 1L, 2L, token, "原因"));
+        assertThrows(SecurityException.class, () -> service.submit(91L));
+        assertThrows(SecurityException.class, () -> service.cancel(91L));
+        verify(migrations, times(1)).insert(any(MesProRouteProductMigrationDO.class));
+        assertEquals("DRAFT", draft.getStatus());
+        verifyNoInteractions(bpm, workflow, lifecycle);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"5,201", "5,202", "6,201", "6,202"})
+    void approvalRechecksBothProjectsOfBothUsers(long user, long project) {
+        pending();
+        doThrow(new SecurityException()).when(projects).assertProjectEditorOrOwner(user, project);
+        assertThrows(SecurityException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+        verifyNoInteractions(workflow, lifecycle);
+        assertEquals("PENDING", draft.getStatus());
+    }
+
+    @Test
+    void historyDoesNotLeakTheOtherProject() {
+        create();
+        when(migrations.history(1L)).thenReturn(List.of(draft));
+        when(projects.listReadableProjectIds(5L)).thenReturn(List.of(201L)).thenReturn(List.of(201L, 202L));
+        assertTrue(service.history(1L).isEmpty());
+        assertEquals(List.of(draft), service.history(1L));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"model", "bom", "quantity", "material", "process", "projection", "otherOwner", "candidate",
+            "otherCandidate", "migration", "production", "active", "schedule", "batch", "checksum"})
+    void invalidDataAndUnfinishedBusinessBlockThePreview(String problem) {
+        switch (problem) {
+            case "model" -> item.setSpecification("  ");
+            case "bom" -> when(migrations.lockEnabledBom(30L)).thenReturn(List.of());
+            case "quantity" -> material.setQuantity(BigDecimal.ZERO);
+            case "material" -> when(items.selectByIdForUpdate(40L)).thenReturn(null);
+            case "process" -> route(2, 21);
+            case "projection" -> bom.setQuantity(BigDecimal.TEN);
+            case "otherOwner" -> when(products.selectListByItemId(30L)).thenReturn(List.of(product, product));
+            case "candidate" -> when(migrations.lockOpenVersion(2L)).thenReturn(98L);
+            case "otherCandidate" -> when(products.selectOtherRouteVersionItemIds(1L)).thenReturn(List.of("[30]"));
+            case "migration" -> when(migrations.lockConflicts(30L, 1L, 2L)).thenReturn(List.of(99L));
+            case "production" -> when(migrations.lockWorkOrder(30L)).thenReturn(71L);
+            case "active" -> when(migrations.lockActiveOrder(30L)).thenReturn(72L);
+            case "schedule" -> when(migrations.lockSchedule(30L)).thenReturn(73L);
+            case "batch" -> when(migrations.lockBatch(30L)).thenReturn(74L);
+            case "checksum" -> target.setRouteSnapshotSha256("invalid");
+            default -> fail(problem);
+        }
+        assertThrows(ServiceException.class, this::preview);
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void changedVersionOrBomOrProjectRequiresNewPreviewAndExistingOrderBlocksApproval() {
+        var token = preview();
+        material.setQuantity(BigDecimal.TEN);
+        assertThrows(ServiceException.class, () -> service.create(30L, 1L, 2L, token, "原因"));
+        pending();
+        target.setId(92L);
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+        target.setId(12L);
+        migrations.lockProjectBinding(1L).setVersion(2L);
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+        migrations.lockProjectBinding(1L).setVersion(1L);
+        when(migrations.lockActiveOrder(30L)).thenReturn(71L);
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void targetMustSupportProductModelInBothInputAndOutputGroups() {
+        String groups = """
+                [{"routeProcessId":100,"processId":20,"inputMaterialIds":[40,41],"outputMaterialIds":[30,31],
+                  "inputMaterialGroups":[{"mode":"MODEL","materialIds":[40,41],"modelByMaterialId":{"40":"M-1","41":"M-2"}}],
+                  "outputMaterialGroups":[{"mode":"MODEL","materialIds":[30,31],"modelByMaterialId":{"30":"M-1","31":"M-3"}}]}]
+                """;
+        MesProRouteVersionSnapshotIdentityWriter.apply(target,
+                target.getRouteSnapshotJson().replace("\"batchUseConfigs\":[]", "\"batchUseConfigs\":" + groups));
+        assertNotNull(preview());
+        for (String spec : List.of("M-2", "M-3")) {
+            item.setSpecification(spec);
+            assertTrue(assertThrows(ServiceException.class, this::preview).getMessage().contains(spec));
+        }
+    }
+
+    @Test
+    void targetDeviceParametersMustAlsoCoverTheProductModel() {
+        String rules = """
+                "deviceSelectionGroups":[{"deviceGroupKey":"g","selectionMode":"SINGLE","deviceIds":[80]}],
+                "parameterRules":[{"routeProcessId":100,"processId":20,"deviceId":80,"parameterCode":"P",
+                 "parameterName":"压力","valueType":"INTEGER","validationMode":"REQUIRED","standardText":"按型号",
+                 "ranges":[{"productSpecification":"M-1","lowerLimit":1,"upperLimit":2}]}]
+                """;
+        MesProRouteVersionSnapshotIdentityWriter.apply(target, target.getRouteSnapshotJson()
+                .replace("\"deviceSelectionGroups\":[],\"parameterRules\":[]", rules));
+        assertNotNull(preview());
+        item.setSpecification("M-2");
+        assertTrue(assertThrows(ServiceException.class, this::preview).getMessage().contains("M-2"));
+    }
+
+    @Test
+    void policyAndSubmissionPrecheckMustBothPass() {
+        create();
+        when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.DIRECT));
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+        verifyNoInteractions(bpm);
+        when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.BPM_REQUIRED));
+        item.setSpecification("M-2");
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+        assertEquals("DRAFT", draft.getStatus());
+    }
+
+    @Test
+    void rejectDirectPublishSelfApprovalUnprivilegedAndMismatchedCallbacks() {
+        pending();
+        var context = request.getContext();
+        assertThrows(ServiceException.class, () -> executor.executeDirect(context, request));
+        assertThrows(ServiceException.class, () -> executor.executeApproved(context, request, 5L));
+        assertThrows(ServiceException.class, () -> executor.executeApproved(context, request, 7L));
+        assertThrows(ServiceException.class, () -> executor.executeApproved(context, request.toBuilder().tenantId(8L).build(), 6L));
+        assertThrows(ServiceException.class, () -> executor.executeApproved(context, request.toBuilder().requestId(11L).build(), 6L));
+        assertThrows(ServiceException.class, () -> executor.executeApproved(context.toBuilder().objectVersion("changed").build(), request, 6L));
+        executor.reject(context, request, 6L, "资料有误");
+        assertEquals("REJECTED", draft.getStatus());
+        assertThrows(ServiceException.class, () -> executor.executeApproved(context, request, 6L));
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    private void stubPublication() {
+        when(workflow.createCandidate(any())).thenAnswer(invocation -> {
+            MesProRouteVersionCreateReqVO create = invocation.getArgument(0);
+            return MesProRouteVersionDO.builder().routeId(create.getRouteId()).id(100 + create.getRouteId())
+                    .active(false).lifecycleStatus("DRAFT").sourceRouteVersionId(create.getSourceRouteVersionId()).build();
+        });
+        when(versions.updateById(any(MesProRouteVersionDO.class))).thenReturn(1);
+        when(lifecycle.publishCandidate(anyLong(), eq(6L))).thenAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            if (id == 102L) product.setRouteId(2L);
+            return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
+        });
+    }
+
+    @Test
+    void onlyApprovalPublishesBothCandidatesAndReplayIsRejected() {
+        pending();
+        stubPublication();
+        executor.executeApproved(request.getContext(), request, 6L);
+        var order = inOrder(lifecycle);
+        order.verify(lifecycle).publishCandidate(101L, 6L);
+        order.verify(lifecycle).publishCandidate(102L, 6L);
+        verify(content, times(2)).recordApproved(argThat(version -> "bpm-1".equals(version.getApprovalProcessInstanceId())),
+                eq(6L), anyString());
+        assertEquals("APPLIED", draft.getStatus());
+        assertEquals(101L, draft.getPublishedSourceVersionId());
+        assertEquals(102L, draft.getPublishedTargetVersionId());
+        assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L));
+    }
+
+    @Test
+    void failedSecondPublishRequestsRollbackRatherThanCommittingTheFirst() {
+        pending();
+        stubPublication();
+        doThrow(new IllegalStateException("目标发布失败")).when(lifecycle).publishCandidate(102L, 6L);
+        var manager = mock(PlatformTransactionManager.class);
+        var tx = mock(TransactionStatus.class);
+        when(manager.getTransaction(any())).thenReturn(tx);
+        var interceptor = new TransactionInterceptor();
+        interceptor.setTransactionManager(manager);
+        interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        var factory = new ProxyFactory(executor);
+        factory.addAdvice(interceptor);
+        var proxy = (BusinessApprovalEffectExecutor) factory.getProxy();
+        assertThrows(IllegalStateException.class, () -> proxy.executeApproved(request.getContext(), request, 6L));
+        verify(lifecycle).publishCandidate(101L, 6L);
+        verify(manager).rollback(tx);
+        verify(manager, never()).commit(any());
+        assertEquals("PENDING", draft.getStatus());
+    }
+}

@@ -42,7 +42,7 @@ class ProcessPoolTimelineQueryTest {
         var req = pageReq().setEventType("PQC_INSPECTION").setEventIds(java.util.Set.of(101L));
         org.mockito.Mockito.when(read.selectTimelineCount(org.mockito.ArgumentMatchers.eq(req), org.mockito.ArgumentMatchers.any())).thenReturn(1L);
         org.mockito.Mockito.when(read.selectTimelinePage(org.mockito.ArgumentMatchers.eq(req), org.mockito.ArgumentMatchers.any())).thenReturn(java.util.List.of(first));
-        org.mockito.Mockito.when(read.selectPqcSubmissionGroupPayloadsByGroupIds(java.util.List.of("g")))
+        org.mockito.Mockito.when(read.selectPqcSubmissionGroupPayloadsByGroupIds(java.util.List.of("g"), false))
                 .thenReturn(java.util.List.of(first, second));
         var actual = service(read);
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
@@ -53,7 +53,7 @@ class ProcessPoolTimelineQueryTest {
         assertEquals(2, authorized.getExpectedReviews().size());
         assertEquals(java.util.List.of("REJECTED", "REJECTED"),
                 authorized.getExpectedReviews().stream().map(value -> value.getReviewStatus()).toList());
-        org.mockito.Mockito.when(read.selectPqcSubmissionGroupPayloadsByGroupIds(java.util.List.of("g")))
+        org.mockito.Mockito.when(read.selectPqcSubmissionGroupPayloadsByGroupIds(java.util.List.of("g"), false))
                 .thenReturn(java.util.List.of(second));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> actual.getTimelinePage(req));

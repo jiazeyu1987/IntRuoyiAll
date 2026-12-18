@@ -7,10 +7,12 @@ import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher;
@@ -148,8 +150,17 @@ class MesTeamLeaderReviewSignatureRoundTest {
         correctionDiscovery=mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesSignedReturnCorrectionResolver.class);
         ReflectionTestUtils.setField(target,"returnCorrectionResolver",correctionDiscovery);
         var tasks = mock(MesPqcInspectionTaskMapper.class);
-        when(tasks.selectById(5101L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5101L).activeOrderId(8101L).build());
-        when(tasks.selectById(5102L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8101L).build());
+        var orders = mock(MesProcessPoolActiveOrderMapper.class);
+        when(orders.selectByIdForUpdate(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder().id(8101L)
+                .activeStatus("ACTIVE").businessStatus("PRODUCING").build());
+        ReflectionTestUtils.setField(target, "activeOrderMapper", orders);
+        ReflectionTestUtils.setField(target, "releaseStateService", mock(MesReportAllocationReleaseStateService.class));
+        for (long eventId : List.of(1001L, 1002L)) {
+            var task = MesPqcInspectionTaskDO.builder().id(eventId + 4100L).activeOrderId(8101L).workOrderId(4001L)
+                    .submittedEventId(eventId).taskStatus("SUBMITTED").build();
+            when(tasks.selectById(task.getId())).thenReturn(task);
+            when(tasks.selectInitialByIdForUpdate(task.getId())).thenReturn(task);
+        }
         ReflectionTestUtils.setField(target, "signatureService", transactional(mes));
         ReflectionTestUtils.setField(target, "revisionMapper", revisions);
         ReflectionTestUtils.setField(target, "pqcTaskMapper", tasks);

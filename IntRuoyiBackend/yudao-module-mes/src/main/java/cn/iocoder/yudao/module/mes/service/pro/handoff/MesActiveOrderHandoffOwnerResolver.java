@@ -209,6 +209,7 @@ public class MesActiveOrderHandoffOwnerResolver {
 
     public List<Long> frozenPqcReviewers(MesProProcessPoolEventDO event,MesActiveOrderHandoffTaskDO task) {
         var pqc=pqcTask(event);
+        require(task!=null && Set.of("TODO","DONE").contains(task.getStatus()), "已终止的PQC复核交接不能办理");
         return validateFrozenPqcReviewers(event,task,pqc,id->user(id,"mes:pro-process-pool-team-leader:review"));
     }
 
@@ -218,7 +219,7 @@ public class MesActiveOrderHandoffOwnerResolver {
                 &&Objects.equals(task.getActiveOrderId(),pqc.getActiveOrderId())&&Objects.equals(task.getWorkOrderId(),pqc.getWorkOrderId())
                 &&Objects.equals(task.getRouteProcessId(),pqc.getRouteProcessId())&&Objects.equals(task.getSourceId(),event.getId())
                 &&Set.of("PROCESS_POOL_EVENT",EVENT_SIGNED_REVISION).contains(task.getSourceType())
-                &&Set.of("TODO","DONE").contains(task.getStatus()),"PQC复核任务与原事件不一致");
+                &&Set.of("TODO","DONE","CANCELED").contains(task.getStatus()),"PQC复核任务与原事件不一致");
         var snapshot=JsonUtils.parseTree(task.getResponsibilitySnapshotJson());var handlers=candidates(task.getCandidateUserSnapshot());
         require(snapshot!=null&&snapshot.isObject(),"PQC复核冻结责任快照缺失");
         require("SYSTEM_USER".equals(snapshot.path("identityDomain").asText())

@@ -45,6 +45,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesTeamLeaderA
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterial;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDefectReasonOption;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterialService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.PqcResultValueValidator;
@@ -106,6 +107,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProcessPoolActiveOrderDetailReadMapper detailReadMapper;
     private final MesFrontlineProcessMaterialService processMaterialService;
+    @jakarta.annotation.Resource private MesPqcConcessionProgressResolver concessionProgressResolver;
     private final MesPqcInspectionTaskMapper pqcTaskMapper;
     private final MesPqcProcessInspectionAggregateDetailMapper pqcAggregateDetailMapper;
     private final MesQaInspectionRegulationProcessMapper qaProcessMapper;
@@ -1156,7 +1158,10 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
         List<PqcSubmissionAccumulator> orderedPqcSubmissions = arrangePqcSubmissionDisplayOrder(
                 activeOrder, activeOrderId, pqcSubmissionAccumulators.values());
-        return orderedPqcSubmissions.stream().map(submission -> submission.toDetail(Map.of())).toList();
+        // A disposition is separate from the original PQC result and reviewer signatures.
+        var conceded = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
+        return orderedPqcSubmissions.stream().map(submission -> submission.toDetail(Map.of())
+                .setQaConcessionClosed(conceded.containsAll(submission.pqcTaskIds))).toList();
     }
 
     private static List<PqcSubmissionAccumulator> arrangePqcSubmissionDisplayOrder(
@@ -2090,6 +2095,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setUnit(stringValue(detail.get("unit")))
                     .setValue(bigDecimalValueOrNull(detail.get("value"), activeOrderId))
                     .setTextValue(firstNonBlankString(detail.get("textValue"), detail.get("value")))
+                    .setValidationMode(stringValue(detail.get("validationMode")))
+                    .setRanges(detail.get("ranges") == null ? null : JsonUtils.parseArray(
+                            JsonUtils.toJsonString(detail.get("ranges")), MesDeviceParameterRange.class))
                     .setLowerLimit(bigDecimalValueOrNull(detail.get("lowerLimit"), activeOrderId))
                     .setUpperLimit(bigDecimalValueOrNull(detail.get("upperLimit"), activeOrderId))
                     .setParameterStatus(stringValue(detail.get("parameterStatus"))));

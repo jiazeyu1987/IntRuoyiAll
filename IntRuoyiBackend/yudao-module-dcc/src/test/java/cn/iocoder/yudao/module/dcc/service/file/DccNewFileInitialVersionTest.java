@@ -20,12 +20,12 @@ class DccNewFileInitialVersionTest {
     void newFileUsesSpecifiedValidInitialRevisionAndIteration() {
         assertEquals("A/1", DccWindchillVersionNumber.initialForNewFile("a/1"));
         assertEquals("B/1", DccWindchillVersionNumber.initialForNewFile("B/1"));
-        assertEquals("A/1", DccWindchillVersionNumber.initialForNewFile(null));
-        for (int iteration = 1; iteration <= 9; iteration++) {
+        assertEquals("A/0", DccWindchillVersionNumber.initialForNewFile(null));
+        for (int iteration = 0; iteration <= 9; iteration++) {
             assertEquals("A/" + iteration, DccWindchillVersionNumber.initialForNewFile("a/" + iteration));
         }
         assertEquals("AH/9", DccWindchillVersionNumber.initialForNewFile("ah/9"));
-        for (String invalid : new String[]{"A/0", "A/10", "A/01", "I/1", "O/2", "AI/3", "ao/9", "A/2-1"}) {
+        for (String invalid : new String[]{"A/00", "A/10", "A/01", "I/1", "O/2", "AI/3", "ao/9", "A/2-1"}) {
             assertThrows(IllegalArgumentException.class, () -> DccWindchillVersionNumber.initialForNewFile(invalid), invalid);
         }
         assertThrows(IllegalArgumentException.class, () -> DccWindchillVersionNumber.initialForNewFile("V1.0"));
@@ -41,11 +41,11 @@ class DccNewFileInitialVersionTest {
     @Test
     void versionNumberAdvancesOnlyOnExplicitServerOperation() {
         assertEquals("A/2", DccWindchillVersionNumber.parse("A/1").nextIteration().display());
-        assertEquals("B/1", DccWindchillVersionNumber.parse("A/9").nextRevision().display());
-        assertEquals("AA/1", DccWindchillVersionNumber.parse("Z/2").nextRevision().display());
-        assertEquals("J/1", DccWindchillVersionNumber.parse("H/9").nextIteration().display());
-        assertEquals("P/1", DccWindchillVersionNumber.parse("N/9").nextRevision().display());
-        assertEquals("AJ/1", DccWindchillVersionNumber.parse("AH/9").nextRevision().display());
+        assertEquals("B/0", DccWindchillVersionNumber.parse("A/9").nextRevision().display());
+        assertEquals("AA/0", DccWindchillVersionNumber.parse("Z/2").nextRevision().display());
+        assertEquals("J/0", DccWindchillVersionNumber.parse("H/9").nextIteration().display());
+        assertEquals("P/0", DccWindchillVersionNumber.parse("N/9").nextRevision().display());
+        assertEquals("AJ/0", DccWindchillVersionNumber.parse("AH/9").nextRevision().display());
     }
 
     @Test

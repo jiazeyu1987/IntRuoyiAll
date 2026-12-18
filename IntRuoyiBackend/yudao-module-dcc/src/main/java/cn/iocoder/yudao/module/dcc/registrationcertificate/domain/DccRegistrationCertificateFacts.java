@@ -68,8 +68,6 @@ public class DccRegistrationCertificateFacts {
     }
 
     public void validateCreation() {
-        if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
-            throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
         if ("DOMESTIC".equals(certificateType) && approvalDate != null)
             throw invalidParamException("国内新建注册证不支持批准日期字段");
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");

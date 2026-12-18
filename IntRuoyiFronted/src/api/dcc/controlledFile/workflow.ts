@@ -3393,7 +3393,7 @@ export const createDistributionRecipientSignTask = async (
 
 export const getDistributionAssignableUsers = async (
   id: number | string, distributionId: number | string, recipientId: number | string
-): Promise<Array<{ id: number; name: string }>> => request.get({
+): Promise<Array<{ id: number; name: string; departmentName: string }>> => request.get({
   url: `/dcc/controlled-files/${id}/distributions/${distributionId}/recipients/${recipientId}/assignable-users`
 })
 

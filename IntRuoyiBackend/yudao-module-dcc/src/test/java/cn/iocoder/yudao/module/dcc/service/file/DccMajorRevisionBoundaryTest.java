@@ -13,8 +13,8 @@ class DccMajorRevisionBoundaryTest {
     void confirmedAlphabeticRevisionContinuesWithoutNumericOverflow(String from, String to) {
         var parsed = DccWindchillVersionNumber.parse(from + "/2");
         assertNotNull(parsed);
-        assertEquals(to + "/1", parsed.nextRevision().display());
-        assertEquals(to + "/1", new DccWindchillVersionNumber(to, 1).display());
+        assertEquals(to + "/0", parsed.nextRevision().display());
+        assertEquals(to + "/0", new DccWindchillVersionNumber(to, 0).display());
     }
 
     @Test void configuredAndHistoricalComparisonsAgreeAcrossLetterBoundaries() {
@@ -28,15 +28,15 @@ class DccMajorRevisionBoundaryTest {
             assertTrue(DccControlledFileVersion.parse(ascending.get(i-1))
                     .compareTo(DccControlledFileVersion.parse(ascending.get(i)))<0);
         }
-        assertEquals("AB/1",policy.nextMajor(file("Z/1"),java.util.List.of(file("AA/9"),file("Z/9"))).display());
+        assertEquals("AB/0",policy.nextMajor(file("Z/1"),java.util.List.of(file("AA/9"),file("Z/9"))).display());
         assertEquals("AA/1-11",policy.nextWorking(file("AA/1"),java.util.List.of(file("Z/1-99"),file("AA/1-10"))).display());
     }
 
     @Test void multisegmentConfigurationPreservesIdentityWhileIncrementingLetters() {
         var properties=new DccControlledFileVersionPolicyProperties(); properties.setMajorIdentitySegmentCount(2);
         var policy=new DccControlledFileVersionPolicy(properties);
-        assertEquals("AA/1/1",policy.parse("Z/2/9").nextMajor().display());
-        assertEquals("AA/2/10",policy.parse("AA/2/9").nextMinor().display());
+        assertEquals("AA/0/0",policy.parse("Z/2/9").nextMajor().display());
+        assertEquals("AB/0/0",policy.parse("AA/2/9").nextMinor().display());
         assertEquals("AA/2",policy.parse("AA/2/9").majorIdentity());
     }
 

@@ -21,8 +21,8 @@ class MesDeviationNotifyReadProjectionTest {
         var admin=new NotifyMessagePageReqVO(); var mine=new NotifyMessageMyPageReqVO();
         when(mapper.selectById(13L)).thenReturn(snapshot);
         when(mapper.selectPage(admin)).thenReturn(new PageResult<>(List.of(snapshot),1L));
-        when(mapper.selectPage(mine,42L,2)).thenReturn(new PageResult<>(List.of(snapshot),1L));
-        when(mapper.selectUnreadListByUserIdAndUserType(42L,2,10)).thenReturn(List.of(snapshot));
+        when(mapper.selectPage(mine,42L,2,List.of())).thenReturn(new PageResult<>(List.of(snapshot),1L));
+        when(mapper.selectUnreadListByUserIdAndUserType(42L,2,10,List.of())).thenReturn(List.of(snapshot));
         for(var projected:List.of(service.getNotifyMessage(13L),service.getNotifyMessagePage(admin).getList().get(0),
                 service.getMyMyNotifyMessagePage(mine,42L,2).getList().get(0),service.getUnreadNotifyMessageList(42L,2,10).get(0))) {
             assertEquals("完成偏差调查结果验证",projected.getTemplateParams().get("taskTitle"));
@@ -31,7 +31,7 @@ class MesDeviationNotifyReadProjectionTest {
         assertEquals(Map.of("workTaskId",91L),snapshot.getTemplateParams());
         assertNull(service.getNotifyMessage(999L));
         verify(mapper).selectById(13L); verify(mapper).selectById(999L); verify(mapper).selectPage(admin);
-        verify(mapper).selectPage(mine,42L,2); verify(mapper).selectUnreadListByUserIdAndUserType(42L,2,10);
+        verify(mapper).selectPage(mine,42L,2,List.of()); verify(mapper).selectUnreadListByUserIdAndUserType(42L,2,10,List.of());
         verifyNoMoreInteractions(mapper);
     }
 }

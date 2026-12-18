@@ -10,9 +10,9 @@ import java.util.*;
 /** 工艺仅保存参数定义；设备身份始终属于路线执行配置。 */
 public final class MesProCraftParameters {
     private MesProCraftParameters() {}
-    private static final Set<String> FIELDS = Set.of("parameterCode", "parameterName", "unit",
+    static final Set<String> FIELDS = Set.of("parameterCode", "parameterName", "unit",
             "valueType", "standardText", "lowerLimit", "upperLimit", "defaultValue",
-            "optionValuesJson", "defaultText", "decimalScale", "sort");
+            "optionValuesJson", "defaultText", "decimalScale", "sort", "validationMode", "ranges");
     private static final Set<String> TYPES = Set.of("INTEGER", "DECIMAL", "BOOLEAN", "SELECT", "TEXT_STANDARD");
     private static final MesProRouteSnapshotCanonicalizer CANONICAL = new MesProRouteSnapshotCanonicalizer();
 
@@ -37,6 +37,9 @@ public final class MesProCraftParameters {
                 throw invalid("参数名称、标准说明或类型无效：" + code);
             // 缺少的可空字段统一为 null，保持配置比较稳定。
             for (String field : FIELDS) copy.putIfAbsent(field, null);
+            // 旧工艺指纹不变：没有新区间规则时不要向历史定义加字段。
+            if (copy.get("validationMode") == null) copy.remove("validationMode");
+            if (copy.get("ranges") == null) copy.remove("ranges");
             String options = copy.getString("optionValuesJson");
             if (options != null) copy.put("optionValuesJson", JSON.parseArray(options).toJSONString());
             result.add(copy);

@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesTeamLeaderReviewSignatureContext;
@@ -80,6 +81,10 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     @Resource
     private MesPqcInspectionTaskMapper pqcTaskMapper;
     @Resource
+    private MesProcessPoolActiveOrderMapper activeOrderMapper;
+    @Resource
+    private MesReportAllocationReleaseStateService releaseStateService;
+    @Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService nonconformanceReviewService;
     @Resource
     private cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService handoffService;
@@ -119,23 +124,9 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                 .filter(member -> Objects.equals(reqBO.getEventId(), member.getId()))
                 .findFirst()
                 .orElseThrow(() -> exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, reqBO.getEventId()));
-        if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())) {
-            validateDisplayedContexts(reqBO, members);
-        }
         // Validate the whole group before creating any signature, review or aggregate.
-        List<ReviewContext> contexts = new ArrayList<>();
-        for (MesProProcessPoolEventDO member : members) {
-            contexts.add(prepareReview(reqBO, member));
-        }
-        for (ReviewContext context : contexts) {
-            if (context.existingReview() != null && context.correction() == null) continue;
-            if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(context.event().getEventType())) {
-                var task = resolvePqcInspectionTask(context.event());
-                nonconformanceReviewService.ensurePqcSubmissionNotFrozen(
-                        task.getActiveOrderId(), task.getWorkOrderId(), "PQC组长复核");
-                nonconformanceReviewService.ensureWorkOrderNotFrozen(task.getWorkOrderId(), "PQC组长复核");
-            }
-        }
+        List<ReviewContext> contexts = MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())
+                ? preparePqcReviews(reqBO, event, members) : List.of(prepareReview(reqBO, event));
         Long requestedReviewId = null;
         for (ReviewContext context : contexts) {
             Long reviewId = reviewMember(reqBO, context);
@@ -144,6 +135,48 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
             }
         }
         return requestedReviewId;
+    }
+
+    private List<ReviewContext> preparePqcReviews(MesTeamLeaderSubmissionReviewReqBO request,
+                                                   MesProProcessPoolEventDO event,
+                                                   List<MesProProcessPoolEventDO> members) {
+        // 纠轮会保留提交组号。锁完整组后按正式任务确定本次签名范围，不能按前端勾选或办理人权限裁剪。
+        Long activeOrderId = resolvePqcInspectionTask(event).getActiveOrderId();
+        var order = activeOrderMapper.selectByIdForUpdate(activeOrderId);
+        Map<Long, MesPqcInspectionTaskDO> tasks = new LinkedHashMap<>();
+        for (var member : members) {
+            var task = pqcTaskMapper.selectInitialByIdForUpdate(member.getFeedbackSourceId());
+            if (task != null && "MES_PQC_INSPECTION_TASK".equals(member.getFeedbackSourceType())
+                    && Objects.equals(task.getActiveOrderId(), activeOrderId)
+                    && Objects.equals(task.getSubmittedEventId(), member.getId())
+                    && task.getTaskStatus() != null && !"CANCELLED".equals(task.getTaskStatus())) {
+                tasks.put(member.getId(), task);
+            }
+        }
+        if (!tasks.containsKey(event.getId())) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "PQC任务不属于本次加入的有效首次检验，");
+        }
+        var currentMembers = members.stream().filter(member -> tasks.containsKey(member.getId())).toList();
+        validateDisplayedContexts(request, currentMembers);
+        var contexts = currentMembers.stream().map(member -> prepareReview(request, member)).toList();
+        if (contexts.stream().noneMatch(ReviewContext::requiresWrite)) {
+            return contexts; // 已签名的终态重放只返回原复核编号。
+        }
+        if (order == null || !"ACTIVE".equals(order.getActiveStatus()) || order.getBusinessStatus() == null
+                || "COMPLETED".equals(order.getBusinessStatus()) || "RELEASED".equals(order.getBusinessStatus())
+                || order.getReleaseDecisionId() != null || order.getReleasedAt() != null
+                || releaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(activeOrderId)).contains(activeOrderId)) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "PQC订单已完工、已放行或不再活跃，");
+        }
+        for (ReviewContext context : contexts) {
+            if (context.requiresWrite()) {
+                var task = tasks.get(context.event().getId());
+                nonconformanceReviewService.ensurePqcSubmissionNotFrozen(
+                        task.getActiveOrderId(), task.getWorkOrderId(), "PQC组长复核");
+                nonconformanceReviewService.ensureWorkOrderNotFrozen(task.getWorkOrderId(), "PQC组长复核");
+            }
+        }
+        return contexts;
     }
 
     private void validateDisplayedContexts(MesTeamLeaderSubmissionReviewReqBO request, List<MesProProcessPoolEventDO> members) {
@@ -283,7 +316,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
 
     private Long reviewMember(MesTeamLeaderSubmissionReviewReqBO reqBO, ReviewContext context) {
         MesProProcessPoolEventDO event = context.event();
-        if (context.existingReview() != null && context.correction() == null) {
+        if (!context.requiresWrite()) {
             return context.existingReview().getId();
         }
         String affectedRowsBefore = JsonUtils.toJsonString(affectedStateCollector.capturePqcSubmission(
@@ -320,7 +353,11 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
 
     private record ReviewContext(MesProProcessPoolEventDO event,
                                  MesProcessPoolSubmissionReviewDO existingReview,
-                                 MesProProcessPoolEventRevisionDO correction) { }
+                                 MesProProcessPoolEventRevisionDO correction) {
+        boolean requiresWrite() {
+            return existingReview == null || correction != null;
+        }
+    }
 
     private MesProProcessPoolEventRevisionDO findSignedCorrection(
             MesProProcessPoolEventDO event, MesProcessPoolSubmissionReviewDO previous) {

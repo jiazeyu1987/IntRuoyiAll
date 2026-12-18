@@ -279,6 +279,10 @@ public class DccRegistrationCertificateUploadService {
         String productName = requireProductName(command.productName());
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
         facts.validateCreation();
+        if (!facts.isFda() && (facts.getCertificateStatus() == null
+                || java.util.Set.of("VALID", "EXPIRED").contains(facts.getCertificateStatus()))) {
+            facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
+        }
         if (!"CE".equals(facts.getCertificateType()) && retained.stream().anyMatch(f -> java.util.Set.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(f.getFileKind()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         if ("CE".equals(facts.getCertificateType())) {
             var records = facts.getCeCertificates();

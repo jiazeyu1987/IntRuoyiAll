@@ -71,6 +71,31 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
     }
 
     @Test
+    void requiredIntervalGapCannotBeIntroducedByNumericOrTextCorrection() {
+        var event = eventWithDeviceReadingsButMissingParameterCopies();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(event.getRawPayload());
+        var reading = (com.fasterxml.jackson.databind.node.ObjectNode) payload.path("deviceParameterReadings").get(0);
+        reading.remove(List.of("lowerLimit", "upperLimit"));
+        reading.put("validationMode", "REQUIRED").put("valueType", "DECIMAL");
+        var ranges = reading.putArray("ranges");
+        ranges.addObject().put("lowerLimit", 10).put("upperLimit", 20);
+        ranges.addObject().put("lowerLimit", 30).put("upperLimit", 30);
+        event.setRawPayload(JsonUtils.toJsonString(payload));
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(event);
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        var update = new MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand()
+                .setDeviceId(41L).setParameterCode("pressure").setValue(new BigDecimal("25"));
+        var request = command().setOutputQuantity(new BigDecimal("4")).setLossDetails(List.of())
+                .setDeviceParameterReadings(List.of(update));
+        var error = org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class, () -> service.correct(request));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("强制范围"));
+        update.setValue(null).setTextValue("25");
+        org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class, () -> service.correct(request));
+        verify(revisionService, never()).updateProductionReportRecord(any());
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+    }
+
+    @Test
     void ownReturnReusesSignedBusinessCorrectionAndSchedulesASeparateLeaderReview() {
         var original=event();
         var rejected=cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO

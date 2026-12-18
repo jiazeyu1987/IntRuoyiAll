@@ -323,7 +323,8 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
                 .toList();
         Map<String, List<ProcessPoolTimelineEventReadDO>> eventPayloadsByGroupId = groupIds.isEmpty()
                 ? Map.of()
-                : timelineReadMapper.selectPqcSubmissionGroupPayloadsByGroupIds(groupIds).stream()
+                : timelineReadMapper.selectPqcSubmissionGroupPayloadsByGroupIds(
+                        groupIds, "CURRENT".equals(reqVO.getPqcFormView())).stream()
                 .filter(row -> StrUtil.isNotBlank(row.getPqcSubmissionGroupId()))
                 .collect(Collectors.groupingBy(row -> row.getPqcSubmissionGroupId().trim(),
                         LinkedHashMap::new, Collectors.toList()));

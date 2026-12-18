@@ -2125,13 +2125,16 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="receiptAssignmentDialog.visible" title="指定本部门签收人" width="520px" destroy-on-close>
+    <el-dialog v-model="receiptAssignmentDialog.visible" title="指定签收人" width="min(760px, calc(100vw - 32px))" destroy-on-close>
       <el-alert v-if="receiptAssignmentDialog.inlineError" type="error" :closable="false" show-icon
         :title="receiptAssignmentDialog.inlineError" class="mb-16px" />
+      <p class="text-13px text-[var(--el-text-color-secondary)]">从本部门及下属部门（含小组）选择具体人员；部门名称用于区分人员。</p>
       <el-form-item label="签收人" required>
         <el-select v-model="receiptAssignmentDialog.userIds" multiple filterable class="w-full"
-          :loading="receiptAssignmentDialog.loadingOptions" placeholder="选择一名或多名本部门签收人">
-          <el-option v-for="user in receiptAssignmentDialog.options" :key="user.id" :label="user.name" :value="user.id" />
+          collapse-tags collapse-tags-tooltip :loading="receiptAssignmentDialog.loadingOptions" placeholder="搜索姓名或部门，选择一名或多名人员">
+          <el-option v-for="user in receiptAssignmentDialog.options" :key="user.id" :label="`${user.name}（${user.departmentName}）`" :value="user.id">
+            <div class="flex items-center justify-between gap-20px"><span>{{ user.name }}</span><small class="text-[var(--el-text-color-secondary)]">{{ user.departmentName }}</small></div>
+          </el-option>
         </el-select>
       </el-form-item>
       <template #footer>
@@ -3204,7 +3207,7 @@ const paperDistributionRecoverLoadingId = ref<number>()
 const electronicReceiptLoadingRecipientId = ref<number>()
 const receiptAssignmentDialog = reactive({ visible: false, loadingOptions: false, submitting: false,
   inlineError: '', distributionId: undefined as number | undefined, recipientId: undefined as number | undefined,
-  options: [] as Array<{ id: number; name: string }>, userIds: [] as number[] })
+  options: [] as Array<{ id: number; name: string; departmentName: string }>, userIds: [] as number[] })
 const metadataDialogVisible = ref(false)
 const previewInfoDialogs = reactive({
   approval: false,

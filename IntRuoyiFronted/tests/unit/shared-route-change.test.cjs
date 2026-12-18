@@ -17,13 +17,16 @@ function component(file, api = {}, props = {}, crypto = httpCrypto) {
   assert.deepEqual(template.errors, [])
   const code = ts.transpileModule(script.content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
   const module = { exports: {} }, emitted = [], notices = []
+  const ranges = { exports: {} }
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'src/views/mes/pro/shared/parameterRanges.ts'), 'utf8'),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, ranges)
   const diffModule = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'src/views/mes/pro/shared/changeDifferences.ts'), 'utf8'),
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText,
     { module: diffModule, exports: diffModule.exports })
   const context = { ...vue, module, exports: module.exports, console, Error, crypto,
     useMessage: () => ({ success: value => notices.push(value) }),
-    require: name => name === 'vue' ? vue : name === '@/utils/uuid' ? loadUuid(crypto) : name === './changeDifferences' ? diffModule.exports : { SharedChangeApi: api } }
+    require: name => name === 'vue' ? vue : name === '@/utils/uuid' ? loadUuid(crypto) : name === './changeDifferences' ? diffModule.exports : name === './parameterRanges' ? ranges.exports : { SharedChangeApi: api } }
   vm.runInNewContext(code, context)
   let exposed
   const state = module.exports.default.setup(props, { expose: value => exposed = value, emit: (...args) => emitted.push(args) })
@@ -140,6 +143,23 @@ test('server conflict keeps the dialog open and does not emit success', async ()
   assert.equal(state.loading.value,false)
   assert.equal(emitted.length,0)
 })
+test('same parameter name with different model rules or modes stays separate in the change preview', async () => {
+  const routes = ['REFERENCE', 'REQUIRED', 'REQUIRED'].map((validationMode, i) => ({ routeId: i + 1,
+    nodes: [{ routeProcessId: i + 10, processId: 1, processName: '热合', affectedDeviceIds: [7],
+      productionConfig: { parameterRules: [{ deviceId: 7, parameterName: '温度', standardText: '按型号', validationMode,
+        ranges: [{ productSpecification: i === 2 ? 'B' : 'A', lowerLimit: 0, upperLimit: 0 }] }] } }] }))
+  const { state, exposed } = dialog({ source: async () => ({ fingerprint: 'v1' }), options: async () => [],
+    crafts: async () => [], preview: async () => ({ before: {}, after: {}, routes, blockers: [] }) })
+  await exposed.openReplacement('DEVICE', 1)
+  state.draft.value.targetId = 2
+  await state.targetChanged()
+  const groups = state.parameterGroups.value
+  assert.equal(groups.length, 3)
+  assert.match(groups[0].summary, /参考.*A.*固定 0/)
+  assert.match(groups[1].summary, /强制.*A.*固定 0/)
+  assert.match(groups[2].summary, /强制.*B.*固定 0/)
+})
+
 test('same process and parameter scheme across 1000 routes needs one selection', async () => {
   const routes=Array.from({length:1000},(_,i)=>({routeId:i+1,routeName:'路线'+i,nodes:[{routeProcessId:i+100,processId:1,processName:'热合',affectedDeviceIds:[7],productionConfig:{parameterRules:[{deviceId:7,parameterName:'温度',standardText:'180℃'}]}}]}))
   const calls=[]

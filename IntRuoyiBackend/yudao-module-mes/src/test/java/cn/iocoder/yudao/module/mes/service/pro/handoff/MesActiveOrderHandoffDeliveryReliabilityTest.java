@@ -46,6 +46,7 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
  TenantContextHolder.setTenantId(1L);task=MesActiveOrderHandoffContractTest.review().setTaskType("PRODUCTION_HANDOFF")
  .setSourceType("ACTIVE_ORDER").setSourceId(413L).setRoundId(413L).setRouteProcessId(null).setResponsibilitySnapshotJson("{}")
  .setActionUrl("/mes/pro/feedback/edhr-batch-production-fill?activeOrderId=413&cycleId=413&handoffTaskId=1900000000000000001&roundId=413&handoffType=PRODUCTION_HANDOFF");when(tasks.selectById(task.getId())).thenAnswer(i->task);
+ when(tasks.isCurrentTodo(1L,task.getId())).thenReturn(true);
  }
  Object tx(Object target){var p=new ProxyFactory(target);p.setProxyTargetClass(true);p.addAdvice(new TransactionInterceptor(manager,new AnnotationTransactionAttributeSource()));return p.getProxy();}
  // Closing the JdbcTemplate connection then retires this isolated database. SHUTDOWN closes
@@ -145,6 +146,15 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
   var queued=new ArrayList<Runnable>();ReflectionTestUtils.setField(service,"notificationExecutor",(org.springframework.core.task.TaskExecutor)queued::add);
   commit();task.setStatus("CANCELED");queued.get(0).run();verifyNoInteractions(sender);assertEquals("PENDING",row().getStatus());
  }
+ @Test void completedOrderWithLegacyTodoCannotSendQueuedOrRetriedNotification() {
+  var queued=new ArrayList<Runnable>();
+  ReflectionTestUtils.setField(service,"notificationExecutor",(org.springframework.core.task.TaskExecutor)queued::add);
+  commit();when(tasks.isCurrentTodo(1L,task.getId())).thenReturn(false);
+  queued.get(0).run();var pending=row();assertEquals("PENDING",pending.getStatus());
+  assertFalse(service.notificationDeliveryEnabled(task));
+  assertThrows(RuntimeException.class,()->service.retry(pending.getId(),pending.getRowVersion(),343L,"旧待办重试"));
+  assertEquals(0,row().getAttemptCount());verifyNoInteractions(sender);
+ }
  @Test void receiptLookupIsScopedToOriginalUserTenantTaskAndLiveRows() {
   jdbc.update("INSERT INTO mes_active_order_handoff_delivery(tenant_id,handoff_task_id,user_id,deleted) VALUES (1,101,343,FALSE),(1,102,344,FALSE),(2,103,343,FALSE),(1,104,343,TRUE),(1,105,343,FALSE)");
   assertEquals(Set.of(101L),service.ownReceiptTaskIds(List.of(101L,102L,103L,104L),343L));
@@ -156,8 +166,9 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
   var ownRows=List.of(
     new MesActiveOrderHandoffTaskDO().setId(101L).setTaskType("QA_DECISION_HANDOFF"),
     new MesActiveOrderHandoffTaskDO().setId(102L).setTaskType("PRODUCTION_REVIEW"),
-    new MesActiveOrderHandoffTaskDO().setId(103L).setTaskType("PRODUCTION_HANDOFF").setResponsibilitySnapshotJson("{}"),
+    new MesActiveOrderHandoffTaskDO().setId(103L).setStatus("TODO").setTaskType("PRODUCTION_HANDOFF").setResponsibilitySnapshotJson("{}"),
     new MesActiveOrderHandoffTaskDO().setId(104L).setTaskType("PRODUCTION_HANDOFF").setResponsibilitySnapshotJson("{\"activeOrderJoin\":true}"));
+  when(tasks.isCurrentTodo(1L,103L)).thenReturn(true);
   when(handoff.listOwnTasks(343L)).thenReturn(ownRows);
   var controller=new cn.iocoder.yudao.module.mes.controller.admin.pro.handoff.MesActiveOrderHandoffController();
   ReflectionTestUtils.setField(controller,"handoff",handoff);ReflectionTestUtils.setField(controller,"delivery",service);
@@ -174,7 +185,7 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
  }
  @Test void receiptDeliveryPolicyMatchesAllSupportedHandoffTypes() {
   for(String type:MesActiveOrderHandoffContract.TYPES)
-   assertEquals("PRODUCTION_HANDOFF".equals(type),service.notificationDeliveryEnabled(new MesActiveOrderHandoffTaskDO().setTaskType(type).setResponsibilitySnapshotJson("{}")),type);
+   assertEquals("PRODUCTION_HANDOFF".equals(type),service.notificationDeliveryEnabled(new MesActiveOrderHandoffTaskDO().setId(task.getId()).setStatus("TODO").setTaskType(type).setResponsibilitySnapshotJson("{}")),type);
   assertThrows(RuntimeException.class,()->service.notificationDeliveryEnabled(new MesActiveOrderHandoffTaskDO().setTaskType("UNKNOWN")));
  }
  @org.junit.jupiter.params.ParameterizedTest

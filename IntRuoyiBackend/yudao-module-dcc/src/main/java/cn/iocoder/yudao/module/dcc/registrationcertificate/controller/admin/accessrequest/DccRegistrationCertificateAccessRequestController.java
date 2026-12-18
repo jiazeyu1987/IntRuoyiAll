@@ -45,7 +45,7 @@ public class DccRegistrationCertificateAccessRequestController {
 
     @PostMapping
     @Operation(summary = "提交注册证访问申请")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:access-request:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:access-request:create')")
     @Transactional(rollbackFor = Exception.class)
     public CommonResult<Long> submit(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -61,7 +61,7 @@ public class DccRegistrationCertificateAccessRequestController {
 
     @GetMapping("/{requestId}")
     @Operation(summary = "获取注册证访问申请状态")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:registration-certificate:access-request:create', "
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasAnyPermissions('dcc:registration-certificate:access-request:create', "
             + "'dcc:registration-certificate:access-request:approve')")
     public CommonResult<DccRegistrationCertificateAccessRequestStatusRespVO> getStatus(
             @PathVariable("requestId") @Positive Long requestId) {
@@ -71,7 +71,7 @@ public class DccRegistrationCertificateAccessRequestController {
 
     @PostMapping("/{requestId}/withdraw")
     @Operation(summary = "撤回注册证访问申请")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:access-request:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:access-request:create')")
     public CommonResult<DccRegistrationCertificateApprovalResult> withdraw(
             @PathVariable("requestId") @Positive Long requestId,
             @Valid @RequestBody DccRegistrationCertificateAccessReasonReqVO reqVO) {

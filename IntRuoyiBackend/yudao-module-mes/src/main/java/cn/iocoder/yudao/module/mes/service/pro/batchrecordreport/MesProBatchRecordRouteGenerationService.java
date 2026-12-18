@@ -4,6 +4,9 @@ import java.util.List;
 
 public interface MesProBatchRecordRouteGenerationService {
 
+    MesProBatchRecordRouteGenerationResult saveDraftBindings(MesProBatchRecordDraftRoute plan,
+            List<MesProBatchRecordReportView> reports, Long definitionId, Long versionId);
+
     void validateUploadedWordRoute(List<MesProBatchRecordParsedTable> parsedTables);
 
     MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,

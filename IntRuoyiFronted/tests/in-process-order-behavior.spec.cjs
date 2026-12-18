@@ -42,7 +42,7 @@ test('details opens the active order page with its exact identity, not the batch
     name: 'MesInProcessOrderDetail',
     params: { activeOrderId: '9223372036854775800' }
   }])
-  assert.throws(() => s.openDetail({ id: '' }), /活跃订单记录ID/)
+  assert.throws(() => s.openDetail({ id: '' }), /^Error: 未关联有效的活跃订单$/)
   assert.equal(s.navigations.length, 1)
 })
 
@@ -74,6 +74,13 @@ test('QA terminal state takes priority over older abnormal flags without conceal
 test('list template and scoped layout compile', () => {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename, id: 'test' }).errors, [])
   assert.deepEqual(compileStyle({ source: descriptor.styles[0].content, filename, id: 'data-v-test', scoped: true }).errors, [])
+})
+test('each progress cell uses its own value while row read errors remain visible as status and reason', () => {
+  const progressCell = descriptor.template.content.match(/<span v-if="([^"]*row\[column\.key\][^"]*)" :title="row\.readBlockReason"/)
+  assert.ok(progressCell, 'progress fallback should be controlled by that cell value')
+  assert.match(progressCell[1], /row\[column\.key\] == null/)
+  assert.doesNotMatch(progressCell[1], /readBlocked/)
+  assert.match(descriptor.template.content, /:title="resolveInProcessOrderStatus\(row\)\.reason"/)
 })
 test('combined filters and pagination reach the service unchanged', async () => {
   const s = setup(async () => ({ list: [{ id: '9223372036854775800' }], total: 41 }))

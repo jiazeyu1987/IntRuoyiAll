@@ -2,12 +2,15 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig.MesProRouteDeviceParameterRuleSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamDeviceDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamDeviceMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
@@ -18,8 +21,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -35,6 +42,53 @@ import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteCandidateConfigServiceTest {
+    @Test
+    void saveAndReopenDeviceIntervalsInTheVersionSnapshot() {
+        var draft = nameDraft("DRAFT");
+        var root = JSON.parseObject(draft.getRouteSnapshotJson());
+        root.put("configSnapshots", JSON.parseObject("""
+            {"productionProcessConfigSchemaVersion":1,"flowGraph":{"nodes":[{"routeProcessId":10,"processId":20,"sopFileUrl":null}]},
+             "productionProcessConfigs":[{"routeProcessId":10,"processId":20,"processName":"热合","overagePercent":0,"lossReasons":[],
+               "deviceSelectionGroups":[{"deviceGroupKey":"G","selectionMode":"SINGLE","deviceIds":[31]}],"parameterRules":[]}]}
+            """));
+        draft.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(root));
+        var device = new MesProcessPoolTeamDeviceDO().setId(31L).setEnabled(true).setDeviceStatus("ENABLED").setDeviceCode("D31");
+        when(teamDeviceMapper.selectById(31L)).thenReturn(device);
+        when(teamDeviceMapper.selectBatchIds(Set.of(31L))).thenReturn(List.of(device));
+        when(deviceIdentitySnapshots.require(2002L, Set.of(31L))).thenReturn(Map.of(31L,
+                new MesProRouteDeviceIdentitySnapshotService.Identity(31L, "D31", "热合机")));
+        when(routeVersionMapper.update(any(MesProRouteVersionDO.class), any())).thenAnswer(call -> {
+            MesProRouteVersionDO saved = call.getArgument(0);
+            draft.setRouteSnapshotJson(saved.getRouteSnapshotJson()).setRouteSnapshotSha256(saved.getRouteSnapshotSha256());
+            return 1;
+        });
+        var flow = new MesProRouteFlowConfigServiceImpl();
+        ReflectionTestUtils.setField(flow, "routeCandidateConfigService", service);
+        ReflectionTestUtils.setField(flow, "routeVersionMapper", routeVersionMapper);
+        ReflectionTestUtils.setField(flow, "teamDeviceMapper", teamDeviceMapper);
+        ReflectionTestUtils.setField(flow, "deviceIdentitySnapshots", deviceIdentitySnapshots);
+        var ranges = List.of(new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ONE, "M1"),
+                new MesDeviceParameterRange(BigDecimal.TEN, BigDecimal.TEN, "M1"),
+                new MesDeviceParameterRange(new BigDecimal("-2.5"), BigDecimal.ZERO, "M2"));
+        var save = new MesProRouteDeviceParameterRuleSaveReqVO().setRouteVersionId(2002L).setRouteProcessId(10L)
+                .setExpectedRouteSnapshotSha256("original-hash").setDeviceId(31L).setParameterCode("TEMP")
+                .setParameterName("温度").setValueType("DECIMAL").setStandardText("按型号")
+                .setValidationMode("REQUIRED").setRanges(ranges);
+        assertThrows(ServiceException.class, () -> flow.saveRouteProcessDeviceParameterRule(save.setStandardText(" ")));
+        save.setStandardText("按型号");
+        assertThrows(ServiceException.class, () -> flow.saveRouteProcessDeviceParameterRule(save.setRanges(List.of())));
+        verify(routeVersionMapper, never()).update(any(MesProRouteVersionDO.class), any());
+        var result = flow.saveRouteProcessDeviceParameterRule(save.setRanges(ranges));
+        assertEquals(new MesProRouteSnapshotCanonicalizer().sha256(draft.getRouteSnapshotJson()), result.getRouteSnapshotSha256());
+        draft.setLifecycleStatus("SUPERSEDED");
+        var parameter = flow.getRouteProcessDeviceParameterConfig(2002L, 10L).getDevices().get(0).getParameters().get(0);
+        assertEquals(ranges, parameter.getRanges());
+        assertEquals("REQUIRED", parameter.getValidationMode());
+        assertEquals("temp", parameter.getParameterCode());
+        assertEquals(null, parameter.getLowerLimit());
+        verify(routeVersionMapper).update(any(MesProRouteVersionDO.class), any());
+    }
+
     @Test
     void missingFingerprintReportsRequiredForAllPublicGuardedWrites() {
         for (Runnable write : List.<Runnable>of(

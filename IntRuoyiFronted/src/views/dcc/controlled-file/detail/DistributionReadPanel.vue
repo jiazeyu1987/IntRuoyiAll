@@ -10,14 +10,16 @@
         <p v-if="openedRecorded">本次正文打开记录已保存。</p>
         <el-alert v-if="receiptAcknowledged" title="该文件已签收，无需重复签收。" type="success" :closable="false" show-icon />
         <template v-else-if="identityRole === 'DEPARTMENT_LEADER'">
-          <p>你是本部门负责人。请指定实际阅读并签收此版本的人员；负责人本人不代替签收人签名。</p>
+          <p>请从本部门及下属部门（含小组）选择实际签收人员；名单中的部门用于区分人员。</p>
           <p v-if="signersAssigned">本部门签收人已指定，签收由指定人员完成。</p>
           <el-button v-else type="primary" :disabled="!openedRecorded" @click="openAssignment">指定签收人</el-button>
-          <el-dialog v-model="assignmentVisible" title="指定本部门签收人" width="520px" destroy-on-close>
+          <el-dialog v-model="assignmentVisible" title="指定签收人" width="min(760px, calc(100vw - 32px))" destroy-on-close>
             <el-alert v-if="assignmentError" :title="assignmentError" type="error" :closable="false" show-icon />
             <el-form-item label="签收人" required>
-              <el-select v-model="selectedUserIds" multiple filterable class="w-full" :loading="assignmentLoading" placeholder="选择一名或多名本部门签收人">
-                <el-option v-for="user in assignableUsers" :key="user.id" :label="user.name" :value="user.id" />
+              <el-select v-model="selectedUserIds" multiple filterable collapse-tags collapse-tags-tooltip class="w-full" :loading="assignmentLoading" placeholder="搜索姓名或部门，选择一名或多名人员">
+                <el-option v-for="user in assignableUsers" :key="user.id" :label="`${user.name}（${user.departmentName}）`" :value="user.id">
+                  <div class="receipt-user-option"><span>{{ user.name }}</span><small>{{ user.departmentName }}</small></div>
+                </el-option>
               </el-select>
             </el-form-item>
             <template #footer>
@@ -53,7 +55,7 @@ const identity = ref<DccDistributionReadIdentity>(), error = ref(''), fileName =
 const receiptAcknowledged = ref(false)
 const identityRole = ref<'DEPARTMENT_LEADER' | 'SIGNER'>(), signersAssigned = ref(false)
 const assignmentVisible = ref(false), assignmentLoading = ref(false), assignmentSubmitting = ref(false)
-const assignmentError = ref(''), selectedUserIds = ref<number[]>([]), assignableUsers = ref<Array<{ id: number; name: string }>>([])
+const assignmentError = ref(''), selectedUserIds = ref<number[]>([]), assignableUsers = ref<Array<{ id: number; name: string; departmentName: string }>>([])
 const openedError = ref(''), openedRecorded = ref(false), opening = ref(false)
 let generation = 0
 const previewSource = computed<OnlineFilePreviewSource | null>(() => identity.value && authorized.value
@@ -161,3 +163,7 @@ const confirmPdfOpened = async (event: { source: OnlineFilePreviewSource; metada
 }
 onBeforeUnmount(() => { generation++; authorized.value = false })
 </script>
+<style scoped>
+.receipt-user-option { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.receipt-user-option small { color: var(--el-text-color-secondary); }
+</style>

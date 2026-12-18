@@ -63,12 +63,12 @@ class MesQaInspectionStageRulesTest {
         var processB = new cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationSaveReqVO.InspectionProcess()
             .setProcessName("未启用末检工序").setItems(List.of(b));
         req.setProcesses(List.of(processA,processB));
-        assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(MesQaInspectionRegulationServiceImpl.class,"validateFinalInspectionApplicability",req));
+        assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(MesQaInspectionRegulationServiceImpl.class,"validateFinalInspectionApplicability", req, false));
         a.setFinalInspectionQuantity(null);
-        assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(MesQaInspectionRegulationServiceImpl.class,"validateFinalInspectionApplicability",req));
+        assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(MesQaInspectionRegulationServiceImpl.class,"validateFinalInspectionApplicability", req, false));
         a.setFinalInspectionQuantity(2);
         processA.setItems(List.of(a,b));
-        assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(MesQaInspectionRegulationServiceImpl.class,"validateFinalInspectionApplicability",req));
+        assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(MesQaInspectionRegulationServiceImpl.class,"validateFinalInspectionApplicability", req, false));
     }
 
     private static InspectionTypeRule rule(String key, String type) {

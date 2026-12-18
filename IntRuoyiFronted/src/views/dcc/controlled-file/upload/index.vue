@@ -326,10 +326,10 @@
                     <el-input
                       v-model="formData.versionNo"
                       class="!w-220px"
-                      :placeholder="isExternalReview ? '例如 V1.0' : '例如 A/1、B/9'"
+                      :placeholder="isExternalReview ? '例如 V1.0' : '例如 A/0、AA/0'"
                     />
                     <div v-if="!isExternalReview" class="mt-6px text-12px text-[var(--el-text-color-secondary)]">
-                      格式：修订字母/数字，如 A/1；字母不含 I、O，数字 1～9。
+                      格式：修订字母/数字，如 A/0、AA/0；字母不含 I、O，数字 0～9。
                     </div>
                   </div>
                 </el-form-item>
@@ -1057,11 +1057,11 @@ const submitFieldErrors = reactive({
 })
 
 const DEFAULT_MANUAL_VERSION_NO = 'V1.0'
-const DEFAULT_CONTROLLED_INITIAL_VERSION_NO = 'A/1'
+const DEFAULT_CONTROLLED_INITIAL_VERSION_NO = 'A/0'
 const VERSION_NO_FORMAT_MESSAGE = '版本号格式不正确，请使用 V1.0、V2.0 或 1.0 这类数字版本。'
-const CONTROLLED_INITIAL_VERSION_MESSAGE = '初始版本号格式不正确，请使用 A/1、B/9 等格式，修订字母不能包含 I、O，斜杠后的数字须为 1～9。'
+const CONTROLLED_INITIAL_VERSION_MESSAGE = '初始版本号格式不正确，请使用 A/0、AA/0 等格式，修订字母不能包含 I、O，斜杠后的数字须为 0～9。'
 const VERSION_NO_PATTERN = /^[Vv]?\d+(?:\.\d+)*$/
-const WINDCHILL_VERSION_PATTERN = /^[A-HJ-NP-Z]+(?:\/[1-9])+$/i
+const WINDCHILL_VERSION_PATTERN = /^[A-HJ-NP-Z]+\/[0-9]$/i
 const resolveTodayDate = () => formatToDate(new Date())
 const isVersionNoTextValid = (versionNo?: string | null) => VERSION_NO_PATTERN.test((versionNo || '').trim())
 

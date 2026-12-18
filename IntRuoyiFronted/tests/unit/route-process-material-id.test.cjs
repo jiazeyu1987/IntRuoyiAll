@@ -4,16 +4,21 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 const { test } = require('node:test')
+const groupModule = { exports: {} }
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
+  '../../src/views/mes/pro/route/routeMaterialGroups.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText, groupModule)
 const source = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/route/RouteFlowGraphDesigner.vue'), 'utf8')
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('designer.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['numericValue', 'positiveNumber', 'resolveOutputMaterialFactors', 'handleOutputMaterialFactorChange', 'normalizeRouteProcessMaterialId', 'normalizeRouteProcessMaterialIds', 'mergeRouteProcessMaterialOptions', 'getSelectedRouteProcessMaterialIds', 'handleRouteProcessMaterialSuggestionSelect', 'handleRouteProcessMaterialIdsChange', 'getSelectedRouteProcessMaterialOptions', 'removeRouteProcessMaterial', 'handleOutputCompletionModeChange', 'buildSelectedProcessRecordBindingConfigSaveRow']
+const names = ['formatRouteProcessMaterialSummaryLine', 'buildRouteProcessMaterialSummaryValue', 'changeMaterialGroups', 'numericValue', 'positiveNumber', 'resolveOutputMaterialFactors', 'handleOutputMaterialFactorChange', 'normalizeRouteProcessMaterialId', 'normalizeRouteProcessMaterialIds', 'mergeRouteProcessMaterialOptions', 'getSelectedRouteProcessMaterialIds', 'handleRouteProcessMaterialSuggestionSelect', 'handleRouteProcessMaterialIdsChange', 'getSelectedRouteProcessMaterialOptions', 'removeRouteProcessMaterial', 'handleOutputCompletionModeChange', 'buildSelectedProcessRecordBindingConfigSaveRow']
 const declarations = ast.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
 assert.equal(declarations.length, names.length)
 const code = ts.transpileModule(declarations.map(s => s.getText(ast)).join('\n') + `\nexports.actions = { ${names.join(',')} };`, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
 function page() {
   const draft = {inputMaterialIds:[],outputMaterialIds:[]}
-  const ctx = {exports:{}, selectedProcessAttributes:draft, selectedProcessAttributeDrafts:{p:draft}, routeProcessMaterialOptions:{value:[]}, selectedRouteProcessMaterialOptions:{value:[]}, recordBindingEditorDisabled:{value:false}, routeProcessMaterialSearchKeywords:{input:'',output:''}, ensureSelectedProcessAttributeDraft:()=>({routeProcessId:'p',draft}),markGraphDraftChanged() {}}
+  const ctx = {exports:{}, ...groupModule.exports, selectedProcessAttributes:draft, selectedProcessAttributeDrafts:{p:draft}, routeProcessMaterialOptions:{value:[]}, selectedRouteProcessMaterialOptions:{value:[]}, recordBindingEditorDisabled:{value:false}, routeProcessMaterialSearchKeywords:{input:'',output:''}, ensureSelectedProcessAttributeDraft:()=>({routeProcessId:'p',draft}),markGraphDraftChanged() {}}
   vm.runInNewContext(code,ctx)
   return {ctx, ...ctx.exports.actions}
 }
@@ -90,4 +95,64 @@ test('旧路线仅补缺失项，显式无效值和多余物料不能按 1 放�
     assert.throws(() => p.resolveOutputMaterialFactors(ids, { 9: value }), /必须大于 0/)
   }
   assert.throws(() => p.resolveOutputMaterialFactors(ids, { 10: 1 }), /不匹配/)
+})
+
+test('分组在保存、重开和删料时保留长编号、型号与各自的系数，不修改服务端原对象', () => {
+  const p = page()
+  Object.assign(p.ctx, { buildLegacyBatchRecordSaveRows: () => [], buildFormBindingSaveRows: () => [] })
+  const draft = p.ctx.selectedProcessAttributes
+  draft.routeProcessId = '1001'
+  const ids = ['2118187830180417536', '2118187830180417537']
+  p.handleRouteProcessMaterialIdsChange('input', ['1', '2', '3'])
+  p.handleRouteProcessMaterialIdsChange('output', ids)
+  p.handleOutputMaterialFactorChange(ids[1], 2)
+  p.changeMaterialGroups('input', [{ mode: 'ALL', materialIds: [1] }, { mode: 'ANY', materialIds: [2, 3] }])
+  p.handleOutputCompletionModeChange('ANY')
+  const models = { [ids[0]]: 'A', [ids[1]]: 'B' }
+  p.changeMaterialGroups('output', [{ mode: 'MODEL', materialIds: ids, modelByMaterialId: models }])
+  const save = () => JSON.parse(JSON.stringify(p.buildSelectedProcessRecordBindingConfigSaveRow(draft)))
+  const payload = save()
+  assert.deepEqual(payload.outputMaterialGroups[0].modelByMaterialId, models)
+  assert.equal(payload.outputCompletionMode, 'ALL')
+  assert.equal(payload.outputMaterialQuantityFactors[ids[1]], 2)
+  assert.deepEqual(payload.inputMaterialGroups[1].materialIds, ['2', '3'])
+  p.changeMaterialGroups('output', payload.outputMaterialGroups)
+  p.removeRouteProcessMaterial('output', ids[0])
+  assert.throws(save, /至少需要两种/)
+  assert.equal(draft.outputMaterialGroups[0].modelByMaterialId[ids[0]], undefined)
+  assert.deepEqual(payload.outputMaterialGroups[0].modelByMaterialId, models)
+})
+
+test('两侧分组都拒绝遗漏、重复、歧义型号及非法长编号', () => {
+  const { validateMaterialGroups, copyMaterialGroups } = groupModule.exports
+  for (const label of ['输入', '输出']) {
+    const validate = groups => validateMaterialGroups(label, ['1', '2'], groups)
+    assert.throws(() => validate([{ mode: 'ALL', materialIds: [1] }]), /未分组/)
+    assert.throws(() => validate([{ mode: 'ANY', materialIds: [1, 1] }]), /重复/)
+    assert.throws(() => validate([{ mode: 'MODEL', materialIds: [1, 2], modelByMaterialId: { 1: 'X', 2: ' X ' } }]), /型号/)
+    assert.doesNotThrow(() => validate([{ mode: 'ORDER_LIST', materialIds: ['1', '2'] }]))
+  }
+  assert.throws(() => copyMaterialGroups([{ mode: 'ALL', materialIds: [Number('2118187830180417537')] }]), /安全整数/)
+})
+
+test('只读物料摘要区分必需、任选、按清单和明确型号；取消分组后仍按旧格式显示', () => {
+  const p = page()
+  const ids = ['1', '2', '3', '4', '5', '2118187830180417536', '2118187830180417537']
+  p.mergeRouteProcessMaterialOptions(ids.map((id, i) => ({ id, code: `M${i}`, name: `物料${i}` })))
+  p.handleRouteProcessMaterialIdsChange('input', ids)
+  p.changeMaterialGroups('input', [
+    { mode: 'ALL', materialIds: ids.slice(0, 1) },
+    { mode: 'ANY', materialIds: ids.slice(1, 3) },
+    { mode: 'ORDER_LIST', materialIds: ids.slice(3, 5) },
+    { mode: 'MODEL', materialIds: ids.slice(5), modelByMaterialId: { [ids[5]]: 'A', [ids[6]]: 'B' } }
+  ])
+  const summary = p.buildRouteProcessMaterialSummaryValue('input')
+  assert.match(summary, /第1组 · 全部必需：M0/)
+  assert.match(summary, /第2组 · 组长任选一种：M1/)
+  assert.match(summary, /第3组 · 按订单用料清单：M4/)
+  assert.match(summary, /第4组 · 按工单型号（A）：M5/)
+  assert.match(summary, /第4组 · 按工单型号（B）：M6/)
+  assert.equal(p.buildRouteProcessMaterialSummaryValue('output'), '未配置')
+  p.changeMaterialGroups('input', undefined)
+  assert.equal(p.buildRouteProcessMaterialSummaryValue('input'), ids.map((_, i) => `M${i} 物料${i}`).join('\n'))
 })

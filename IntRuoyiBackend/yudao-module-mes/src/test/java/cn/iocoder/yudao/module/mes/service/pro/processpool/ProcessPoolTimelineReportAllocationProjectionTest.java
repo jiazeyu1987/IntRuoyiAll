@@ -45,7 +45,7 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
 
             @Override
             public List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(
-                    List<String> groupIds) {
+                    List<String> groupIds, boolean currentReview) {
                 return List.of();
             }
 
@@ -165,7 +165,7 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
 
             @Override
             public List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(
-                    List<String> groupIds) {
+                    List<String> groupIds, boolean currentReview) {
                 return List.of();
             }
 
@@ -231,7 +231,7 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
 
             @Override
             public List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(
-                    List<String> groupIds) {
+                    List<String> groupIds, boolean currentReview) {
                 return List.of();
             }
 

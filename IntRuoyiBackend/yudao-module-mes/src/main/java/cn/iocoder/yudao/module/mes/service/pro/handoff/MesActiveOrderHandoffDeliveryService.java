@@ -73,7 +73,9 @@ public class MesActiveOrderHandoffDeliveryService {
         return switch (type) {
             case "NCR_FREEZE_NOTICE", "NCR_DISPOSITION_NOTICE", "QA_DECISION_HANDOFF" ->
                     Boolean.TRUE.equals(task.getNotificationOnly()) && "DONE".equals(task.getStatus());
-            case "PRODUCTION_HANDOFF" -> !JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).has("activeOrderJoin");
+            case "PRODUCTION_HANDOFF" -> "TODO".equals(task.getStatus())
+                    && !JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).has("activeOrderJoin")
+                    && tasks.isCurrentTodo(tenant(),task.getId());
             default -> false;
         };
     }

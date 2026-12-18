@@ -209,7 +209,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 activeOrder.getId(), activeOrder.getWorkOrderId()));
         MesWorkflowDiagnostics.stage("AGGREGATE_APPROVED_PQC");
         processInspectionAggregationService.aggregateApprovedPqcSubmissionsForActiveOrder(activeOrder.getId(),
-                Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
+                Boolean.TRUE.equals(command.getConfirmIncompleteProgress()), progress.getConcessionTaskIds());
         fixedTestCompletionSourceInitializer.prepare(activeOrder.getWorkOrderId(), leaderUserId);
         MesWorkflowDiagnostics.stage("PREPARE_FORMAL_RECORDS");
         MesTeamLeaderActiveOrderCompletionBackfillDraft draft = backfillPort.prepare(leaderUserId, activeOrder, command);

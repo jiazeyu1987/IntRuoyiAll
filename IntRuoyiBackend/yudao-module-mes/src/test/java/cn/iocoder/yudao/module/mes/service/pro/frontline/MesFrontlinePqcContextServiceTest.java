@@ -370,7 +370,6 @@ class MesFrontlinePqcContextServiceTest {
                 gxpAuditService);
         var sampling = new MesPqcSamplingRecalculation();
         org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationItemMapper", regulationItemMapper);
-        org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationMapper", regulationMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationVersionMapper", versionMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationProcessMapper", regulationProcessMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "samplingRecalculation", sampling);
@@ -482,7 +481,7 @@ class MesFrontlinePqcContextServiceTest {
     }
 
     @Test
-    void listActiveOrdersUsesCurrentPatrolStandardWhenFrozenAqlIsMissing() {
+    void listActiveOrdersBlocksModernEvidenceWithMissingFrozenAql() {
         prepareActiveOrderList(routeVersion(PRODUCT_ID));
         var task = pendingTaskForSource(7002L, REGULATION_VERSION_ID, QA_PROCESS_ID, "ID-001",
                 "PATROL", "PATROL", "PATROL");
@@ -490,34 +489,30 @@ class MesFrontlinePqcContextServiceTest {
                 "\"inspectionLevel\":\"I\",\"aql\":null,\"sampleCode\":\"D\",\"nominalSampleSize\":8,"+
                 "\"adjustedSampleCode\":\"D\",\"adjustedSampleSize\":8,\"aqlArrow\":\"NONE\","+
                 "\"inspectionQuantity\":5,\"fullInspection\":false}}");
+        String originalEvidence = task.getInspectionSamplingPlanJson();
         prepareCurrentPatrolStandard();
         when(pqcTaskMapper.selectInitialListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
-        assertFalse(candidate.readBlocked());
-        assertNotNull(candidate.inspectionProgressPercent());
-        var repairedEvidence = JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
-                new com.fasterxml.jackson.core.type.TypeReference<Map<String,
-                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>() { });
-        assertEquals(new BigDecimal("25.00"), repairedEvidence.get("ID-001").aql());
-        assertEquals(100, repairedEvidence.get("ID-001").totalQuantity());
+        assertTrue(candidate.readBlocked());
+        assertNotNull(candidate.readBlockReason());
+        assertNull(candidate.inspectionProgressPercent());
+        assertEquals(originalEvidence, task.getInspectionSamplingPlanJson());
     }
 
     @Test
-    void listActiveOrdersUsesCurrentPatrolStandardWhenSamplingSnapshotIsMissing() {
+    void listActiveOrdersBlocksMissingPatrolSamplingSnapshot() {
         prepareActiveOrderList(routeVersion(PRODUCT_ID));
         var task = pendingTaskForSource(7001L, REGULATION_VERSION_ID, QA_PROCESS_ID, "ID-001",
                 "PATROL", "PATROL", "PATROL");
         task.setInspectionSamplingPlanJson(null);
+        String originalEvidence = task.getInspectionSamplingPlanJson();
         prepareCurrentPatrolStandard();
         when(pqcTaskMapper.selectInitialListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
-        assertFalse(candidate.readBlocked());
-        assertNotNull(candidate.inspectionProgressPercent());
-        var repairedEvidence = JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
-                new com.fasterxml.jackson.core.type.TypeReference<Map<String,
-                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>() { });
-        assertEquals(new BigDecimal("25.00"), repairedEvidence.get("ID-001").aql());
-        assertEquals(100, repairedEvidence.get("ID-001").totalQuantity());
+        assertTrue(candidate.readBlocked());
+        assertNotNull(candidate.readBlockReason());
+        assertNull(candidate.inspectionProgressPercent());
+        assertEquals(originalEvidence, task.getInspectionSamplingPlanJson());
     }
 
     @Test

@@ -48,7 +48,7 @@ public class DccRegistrationCertificateChangeController {
 
     @PostMapping
     @Operation(summary = "提交注册证变更批件")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:change:submit')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:change:submit')")
     @Transactional(rollbackFor = Exception.class)
     public CommonResult<Long> applyChange(
             @PathVariable("certificateId") @Positive Long certificateId,

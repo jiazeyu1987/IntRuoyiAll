@@ -115,11 +115,13 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                 throw sourceMissing(activeOrder, "PQC_TASK");
             }
         });
+        var concessionTaskIds = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
         return new MesTeamLeaderActiveOrderCompletionProgress()
+                .setConcessionTaskIds(concessionTaskIds)
                 .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
                 .setInspectionProgressPercent(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress
                         .calculateInspectionProgressPercent(tasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, tasks).size(),
-                                concessionProgressResolver.completedTaskIds(activeOrder, tasks)));
+                                concessionTaskIds));
     }
 
     private static String key(Long routeProcessId, Long processId) {

@@ -52,7 +52,7 @@
                   column.key === 'inspectionProgressPercent'
                 "
               >
-                <span v-if="row.readBlocked || row[column.key] == null" :title="row.readBlockReason"
+                <span v-if="row[column.key] == null" :title="row.readBlockReason"
                   >无法读取</span
                 >
                 <span v-else>{{ row[column.key] }}%</span>

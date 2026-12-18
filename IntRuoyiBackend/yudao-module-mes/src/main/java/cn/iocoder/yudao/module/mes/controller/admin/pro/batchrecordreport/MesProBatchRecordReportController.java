@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordTotalRecognitionPublishReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordTotalRecognitionPublishRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordDraftPreview;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportPreflightResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
@@ -106,7 +107,30 @@ public class MesProBatchRecordReportController {
         return success(toImportRespVO(batchRecordReportService.recognizeFixedRoute(routeKey)));
     }
 
-    @PostMapping("/recognize-uploaded")
+    @PostMapping(value = "/recognize-uploaded/draft-preview", params = "importMode=DRAFT_ONLY")
+    @Operation(summary = "解析 Word 正文并核对批记录草稿差异（只读）")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:import') and "
+            + "@ss.hasPermission('mes:pro-batch-record-template:query')")
+    public CommonResult<MesProBatchRecordDraftPreview> previewWordDraft(
+            @RequestParam("file") MultipartFile file, @RequestParam("routeKey") String routeKey,
+            @RequestParam("batchRecordName") String batchRecordName, @RequestParam("dccProjectCodeId") Long projectId) {
+        return success(batchRecordReportService.previewWordDraft(file, routeKey, batchRecordName, projectId, getLoginUserId()));
+    }
+
+    @PostMapping(value = "/recognize-uploaded/draft-only", params = {"importMode=DRAFT_ONLY", "!importAction",
+            "!rebuildBatchRecord", "!selectedRouteProductIds", "!selectedProductNames", "!routeUpgradeConfirmed"})
+    @Operation(summary = "仅创建批记录草稿和逐工序绑定候选，不提交审批、不发布")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:import') and "
+            + "@ss.hasPermission('mes:pro-batch-record-template:query')")
+    public CommonResult<BatchRecordReportImportRespVO> importWordDraft(
+            @RequestParam("file") MultipartFile file, @RequestParam("routeKey") String routeKey,
+            @RequestParam("batchRecordName") String batchRecordName, @RequestParam("dccProjectCodeId") Long projectId,
+            @RequestParam("snapshotToken") String snapshotToken) {
+        return success(toImportRespVO(batchRecordReportService.importWordDraft(file, routeKey, batchRecordName,
+                projectId, getLoginUserId(), snapshotToken)));
+    }
+
+    @PostMapping(value = "/recognize-uploaded", params = "!importMode")
     @Operation(summary = "上传电子批记录 DOC 并指定识别路线生成报表")
     @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:import')")
     public CommonResult<BatchRecordReportImportRespVO> recognizeUploadedRoute(

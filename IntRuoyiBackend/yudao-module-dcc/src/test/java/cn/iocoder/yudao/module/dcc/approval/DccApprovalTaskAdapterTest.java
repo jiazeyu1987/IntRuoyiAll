@@ -82,14 +82,29 @@ class DccApprovalTaskAdapterTest {
     private DccProjectProductTaskDelegate projectApplications;
     @Mock
     private DccOfflineTrainingTaskDelegate offlineTraining;
+    @Mock
+    private DccRegistrationCertificateTaskDelegate registrationCertificates;
     @InjectMocks
     private DccApprovalTaskAdapter adapter;
 
     @BeforeEach
     void injectCenterQuery() {
         org.springframework.test.util.ReflectionTestUtils.setField(adapter, "centerQuery", centerQuery);
+        org.springframework.test.util.ReflectionTestUtils.setField(adapter, "registrationCertificates", registrationCertificates);
         org.mockito.Mockito.lenient().when(projectApplications.page(any())).thenReturn(new PageResult<>(List.of(),0L));
         org.mockito.Mockito.lenient().when(offlineTraining.page(any())).thenReturn(new PageResult<>(List.of(),0L));
+        org.mockito.Mockito.lenient().when(registrationCertificates.page(any())).thenReturn(new PageResult<>(List.of(),0L));
+    }
+
+    @Test
+    void registrationTimelineNeverQueriesFlowable() {
+        var context = cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext.of(
+                100L, ApprovalModuleCode.DCC, DccRegistrationCertificateTaskDelegate.SOURCE_TYPE,
+                "10", "10", "DCC-LOCAL:10");
+        var entry = cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry.builder().id("submit-10").build();
+        when(registrationCertificates.timeline(context)).thenReturn(List.of(entry));
+        assertEquals(List.of(entry), adapter.listTimeline(context));
+        org.mockito.Mockito.verifyNoInteractions(bpmTaskService, processInstanceService, controlledFileMapper, centerQuery);
     }
 
     @Test

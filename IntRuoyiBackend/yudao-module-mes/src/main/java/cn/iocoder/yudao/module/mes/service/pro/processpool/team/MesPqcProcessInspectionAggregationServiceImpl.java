@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO;
@@ -24,6 +25,7 @@ import org.springframework.validation.annotation.Validated;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
@@ -78,7 +80,7 @@ public class MesPqcProcessInspectionAggregationServiceImpl
         Long tenantId = requireTenantId(record, eventId);
         MesProProcessPoolEventDO event = eventMapper.selectById(eventId);
         validatePqcEvent(record, event, eventId);
-        MesPqcInspectionTaskDO task = pqcTaskMapper.selectById(event.getFeedbackSourceId());
+        MesPqcInspectionTaskDO task = pqcTaskMapper.selectInitialByIdForUpdate(event.getFeedbackSourceId());
         validatePqcTask(record, event, task, eventId);
         List<MesPqcInspectionPieceDetailDO> pieceDetails = pieceDetailMapper.selectListByTaskId(task.getId());
         validatePieceDetails(record, task, pieceDetails, eventId);
@@ -121,7 +123,7 @@ public class MesPqcProcessInspectionAggregationServiceImpl
         Long tenantId = requireTenantId(record, eventId);
         MesProProcessPoolEventDO event = eventMapper.selectById(eventId);
         validatePqcEvent(record, event, eventId);
-        MesPqcInspectionTaskDO task = pqcTaskMapper.selectById(event.getFeedbackSourceId());
+        MesPqcInspectionTaskDO task = pqcTaskMapper.selectInitialByIdForUpdate(event.getFeedbackSourceId());
         validatePqcTask(record, event, task, eventId);
         if (!MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcInspectionCorrection.confirmedTask");
@@ -166,20 +168,22 @@ public class MesPqcProcessInspectionAggregationServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void aggregateApprovedPqcSubmissionsForActiveOrder(Long activeOrderId, boolean confirmIncompleteProgress) {
+    public void aggregateApprovedPqcSubmissionsForActiveOrder(Long activeOrderId, boolean confirmIncompleteProgress,
+                                                              Set<Long> concessionTaskIds) {
         if (activeOrderId == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcProcessInspectionAggregation.activeOrderId");
         }
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrderId);
         if (tasks != null && confirmIncompleteProgress) {
-            // Explicit partial completion uses the same confirmed evidence set as release generation.
             tasks = tasks.stream().filter(task -> task != null
-                    && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();
+                    && MesPqcInspectionProgress.isCompleted(task, concessionTaskIds)).toList();
         }
         if (tasks == null || tasks.isEmpty()) {
             throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
         for (MesPqcInspectionTaskDO task : tasks) {
+            // QA disposition evidence is frozen separately, never as a PQC leader approval.
+            if (task != null && MesPqcInspectionProgress.isConceded(task, concessionTaskIds)) continue;
             Long eventId = task == null ? null : task.getSubmittedEventId();
             if (eventId == null || !(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
                     || MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus()))) {

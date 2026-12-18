@@ -46,7 +46,7 @@ function harness({ failPublish = false, failRefresh = false } = {}) {
     QcTemplateApi: { getCommonRegulationPublishedVersion: async id => ({ publishedVersionId: id,
       regulationCode: 'PQC-C-001', regulationName: '通用检验规程', versionNo: id === 11 ? 'A/1' : 'A/2' }), saveQaRegulationDraft: async payload => {
       calls.push(structuredClone(payload))
-      return { regulationId: 1, draftVersionId: 30, versionNo: 'B/3', draftRevision: 3, lifecycleStatus: 'DRAFT' }
+      return { regulationId: 1, draftVersionId: 30, versionNo: 'B/3', draftRevision: 3, lifecycleStatus: 'DRAFT', missingFields: [] }
     }, publishQaRegulation: async payload => {
       calls.push(structuredClone(payload))
       if (failPublish) throw Error('server rejected')
@@ -134,6 +134,7 @@ test('save draft submits selected associations and subsequent explicit clearing 
   h.removeCommonRegulationBindingRow(2)
   await h.previewQaRegulationDraft()
   assert.deepEqual(h.calls[2].commonRegulationVersionIds, [])
+  assert.equal(h.messages.filter(message => message.includes('草稿已保存')).length, 3)
   assert.equal(h.context.qaCurrentPublishedVersion.value, null)
 })
 

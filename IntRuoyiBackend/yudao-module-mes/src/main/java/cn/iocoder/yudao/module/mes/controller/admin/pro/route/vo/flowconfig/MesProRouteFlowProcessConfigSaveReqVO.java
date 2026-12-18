@@ -33,6 +33,9 @@ public class MesProRouteFlowProcessConfigSaveReqVO {
     @Schema(description = "当前工序输出物料ID列表，一线报工需要填写完成数量、损耗数量和批号")
     private List<Long> outputMaterialIds;
 
+    private List<MesRouteMaterialGroupVO> inputMaterialGroups;
+    private List<MesRouteMaterialGroupVO> outputMaterialGroups;
+
     @Schema(description = "输出物料数量系数，键为物料ID，值为订单生产数量的倍数")
     private Map<Long, BigDecimal> outputMaterialQuantityFactors;
 

@@ -3,6 +3,7 @@
     <div class="tree-products__header">
       <h3>产品编码</h3>
       <span>{{ draft ? `草稿 ${draft.versionNo} · 添加发布后生效，解绑立即生效` : '点击编码查看产品详情' }}</span>
+      <el-button v-if="canReadMigrations" :disabled="publishing || busy || loading" @click="migration?.open()">迁移单</el-button>
       <el-button v-if="canEdit" type="primary" plain :disabled="publishing || busy || loading || !!error || locked"
         @click="selectorVisible = true"><Icon icon="ep:plus" />添加</el-button>
       <el-input v-model="filter" clearable placeholder="搜索产品编码" aria-label="搜索产品编码">
@@ -11,15 +12,23 @@
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-else>
+      <p v-if="canEdit && canReadMigrations && products.length && (draft || locked)" class="text-13px text-[var(--el-color-warning-dark-2)]">
+        当前路线有未完成版本，暂不能迁移产品。请先处理该版本，不要用“解绑”代替迁移。
+      </p>
       <div v-if="filteredProducts.length" class="tree-products__grid">
         <div v-for="product in filteredProducts" :key="product.itemId" class="tree-products__item">
           <ProductCodeLink :code="product.itemCode" />
+          <el-button v-if="canEdit && canReadMigrations" link type="primary"
+            :disabled="publishing || busy || loading || locked || !!draft || route.status !== 0"
+            :aria-label="`跨路线迁移产品 ${product.itemCode}`" @click="migration?.open(product)">迁移</el-button>
           <el-button v-if="hasPermission(['mes:pro-route:update'])" link type="danger" :disabled="publishing || busy || loading || locked"
             :aria-label="`解绑产品 ${product.itemCode}`" @click="removeProduct(product)">解绑</el-button>
         </div>
       </div>
       <el-empty v-else :description="filter ? '未找到匹配的产品编码' : '未绑定产品'" :image-size="64" />
     </template>
+    <RouteProductMigration v-if="canReadMigrations && route.id != null" ref="migration" :route-id="route.id"
+      :publishing="publishing" :can-edit="canEdit" @busy="setBusy" @changed="emit('changed')" />
     <ProductNumberSelector v-if="route.id != null" :route-id="route.id" v-model="selectorVisible" :linked-item-ids="products.map(product => product.itemId)"
       :submitting="busy || publishing" @confirm="addProducts" />
   </div>
@@ -27,6 +36,7 @@
 
 <script setup lang="ts">
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import RouteProductMigration from './RouteProductMigration.vue'
 import ProductNumberSelector from '@/components/MesProductSelector/ProductNumberSelector.vue'
 import { ProRouteApi, type ProRouteVO, type ProRouteVersionVO } from '@/api/mes/pro/route'
 import { ProRouteProductApi, type ProRouteProductVO } from '@/api/mes/pro/route/product'
@@ -41,6 +51,8 @@ const message = useMessage()
 const products = ref<ProRouteProductVO[]>([]), draft = ref<ProRouteVersionVO>()
 const loading = ref(false), busy = ref(false), error = ref(''), locked = ref(false)
 const selectorVisible = ref(false), filter = ref('')
+const migration = ref<InstanceType<typeof RouteProductMigration>>()
+const canReadMigrations = computed(() => hasPermission(['mes:pro-route:query']) && hasPermission(['mes:pro-route:version-query']))
 const canEdit = computed(() => hasPermission(['mes:pro-route:update']) &&
   hasPermission(['mes:pro-route:version-query']) && hasPermission(['mes:pro-route:version-create']))
 const filteredProducts = computed(() => products.value.filter(product =>
@@ -119,7 +131,7 @@ const removeProduct = async (product: ProRouteProductVO) => {
   setBusy(true)
   let saved = false
   try {
-    await message.delConfirm(`确认将产品“${product.itemCode}”解绑？确认后立即生效，无需审批。`, '解绑产品')
+    await message.delConfirm(`确认将产品“${product.itemCode}”解绑？确认后立即生效，无需审批。若要更换路线，请取消并选择“迁移”；解绑后不能直接添加到其他路线。`, '解绑产品')
     await ProRouteProductApi.unbindRouteProduct(requireRouteId(), product.itemId)
     saved = true
     await loadProducts()

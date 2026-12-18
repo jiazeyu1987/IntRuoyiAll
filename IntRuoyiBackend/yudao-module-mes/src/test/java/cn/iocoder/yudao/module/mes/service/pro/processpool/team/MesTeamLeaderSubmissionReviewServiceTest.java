@@ -6,10 +6,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamLeaderScopeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
@@ -22,6 +24,8 @@ import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffServ
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -29,6 +33,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -56,6 +61,10 @@ class MesTeamLeaderSubmissionReviewServiceTest {
     private MesProcessPoolSubmissionReviewMapper reviewMapper;
     @Mock
     private MesPqcInspectionTaskMapper pqcTaskMapper;
+    @Mock
+    private MesProcessPoolActiveOrderMapper activeOrderMapper;
+    @Mock
+    private MesReportAllocationReleaseStateService releaseStateService;
     @Mock
     private MesPqcProcessInspectionAggregationService processInspectionAggregationService;
     @Mock
@@ -92,9 +101,91 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         // Unit boundary only; the real collector/transaction proof is in MesCompletionAggregationAuditTransactionTest.
         ReflectionTestUtils.setField(service, "affectedStateCollector", affectedStateCollector);
         ReflectionTestUtils.setField(service, "pqcTaskMapper", pqcTaskMapper);
-        lenient().when(pqcTaskMapper.selectById(5101L)).thenReturn(MesPqcInspectionTaskDO.builder()
-                .id(5101L).activeOrderId(8101L).build());
+        ReflectionTestUtils.setField(service, "activeOrderMapper", activeOrderMapper);
+        ReflectionTestUtils.setField(service, "releaseStateService", releaseStateService);
+        lenient().when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(activeOrder());
+        lenient().when(releaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(8101L))).thenReturn(Set.of());
+        stubTask(5101L, 1001L);
         lenient().when(eventMapper.selectById(anyLong())).thenReturn(event());
+    }
+
+    private static MesProcessPoolActiveOrderDO activeOrder() {
+        return MesProcessPoolActiveOrderDO.builder().id(8101L).activeStatus("ACTIVE").businessStatus("PRODUCING").build();
+    }
+
+    private void stubTask(long taskId, long eventId) {
+        var task = MesPqcInspectionTaskDO.builder().id(taskId).activeOrderId(8101L).workOrderId(4001L)
+                .submittedEventId(eventId).taskStatus("SUBMITTED").build();
+        lenient().when(pqcTaskMapper.selectById(taskId)).thenReturn(task);
+        lenient().when(pqcTaskMapper.selectInitialByIdForUpdate(taskId)).thenReturn(task);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"notInitial", "cancelled", "wrongSource", "otherEvent", "closed", "completed",
+            "released", "decision", "releasedAt", "releaseTransaction"})
+    void shouldBlockBothReviewDecisionsBeforeAnyWriteWhenTheDisplayedTaskExpires(String change) {
+        var event = event();
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        var approval = displayed(reviewReq());
+        var rejection = displayed(rejectedReviewReq());
+        switch (change) {
+            case "notInitial" -> when(pqcTaskMapper.selectInitialByIdForUpdate(5101L)).thenReturn(null);
+            case "cancelled" -> pqcTaskMapper.selectInitialByIdForUpdate(5101L).setTaskStatus("CANCELLED");
+            case "wrongSource" -> event.setFeedbackSourceType("OTHER");
+            case "otherEvent" -> pqcTaskMapper.selectInitialByIdForUpdate(5101L).setSubmittedEventId(999L);
+            case "closed" -> activeOrderMapper.selectByIdForUpdate(8101L).setActiveStatus("CLOSED");
+            case "completed" -> activeOrderMapper.selectByIdForUpdate(8101L).setBusinessStatus("COMPLETED");
+            case "released" -> activeOrderMapper.selectByIdForUpdate(8101L).setBusinessStatus("RELEASED");
+            case "decision" -> activeOrderMapper.selectByIdForUpdate(8101L).setReleaseDecisionId(71L);
+            case "releasedAt" -> activeOrderMapper.selectByIdForUpdate(8101L).setReleasedAt(LocalDateTime.of(2026, 9, 1, 8, 0));
+            case "releaseTransaction" -> when(releaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(8101L)))
+                    .thenReturn(Set.of(8101L));
+            default -> throw new IllegalArgumentException(change);
+        }
+        for (var request : List.of(approval, rejection)) {
+            assertContextRejectedWithoutWrite(request);
+        }
+    }
+
+    private void assertContextRejectedWithoutWrite(MesTeamLeaderSubmissionReviewReqBO request) {
+        var failure = assertThrows(ServiceException.class, () -> service.reviewSubmission(request));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED.getCode(), failure.getCode());
+        org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService, affectedStateCollector);
+        verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+        verify(handoffService, never()).reviewed(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APPROVED", "REJECTED"})
+    void movedSiblingDoesNotBlockInitialTaskOrEnterNewSignatureSnapshot(String decision) {
+        prepareSubmissionGroup(false);
+        var request = displayed("APPROVED".equals(decision) ? reviewReq() : rejectedReviewReq());
+        var firstOnly = List.of(request.getExpectedReviews().get(0));
+        when(pqcTaskMapper.selectInitialByIdForUpdate(5102L)).thenReturn(null);
+        // A page opened before the move cannot be signed; a freshly scoped page can.
+        assertContextRejectedWithoutWrite(request);
+        request.setExpectedReviews(firstOnly);
+        assertEquals(7001L, service.reviewSubmission(request));
+        var written = ArgumentCaptor.forClass(MesProcessPoolSubmissionReviewDO.class);
+        verify(reviewMapper).insert(written.capture());
+        assertEquals(1001L, written.getValue().getEventId());
+        assertEquals(JsonUtils.parseTree(JsonUtils.toJsonString(firstOnly)),
+                JsonUtils.parseTree(written.getValue().getReviewSignatureSnapshotJson()).path("expectedReviews"));
+        verify(handoffService, never()).assertCanReviewPqcEvent(1002L, null, 3001L);
+        verify(handoffService, never()).reviewed(org.mockito.ArgumentMatchers.eq(1002L), any());
+        verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmission(org.mockito.ArgumentMatchers.eq(1002L), any());
+        verify(reviewMapper, never()).updateById(any(MesProcessPoolSubmissionReviewDO.class));
+    }
+
+    @Test
+    void shouldRejectOmittedEffectiveSiblingAndHistoricalAnchorEvenWithValidDisplayedSubset() {
+        var second = prepareSubmissionGroup(false);
+        var request = displayed(reviewReq());
+        request.setExpectedReviews(List.of(request.getExpectedReviews().get(0)));
+        assertContextRejectedWithoutWrite(request);
+        when(eventMapper.selectById(1002L)).thenReturn(second);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(5102L)).thenReturn(null);
+        assertContextRejectedWithoutWrite(request.setEventId(1002L));
     }
 
     @Test
@@ -235,6 +326,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
 
     @Test
     void shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate() {
+        activeOrderMapper.selectByIdForUpdate(8101L).setBusinessStatus("COMPLETED");
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
         when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(existingApprovedReview());
 
@@ -524,8 +616,6 @@ class MesTeamLeaderSubmissionReviewServiceTest {
             "REJECTED,pending_review","REJECTED,void","REJECTED,external","APPROVED,open","REJECTED,open"})
     void pqcGroupUsesRealFreezeAuthorityBeforeFirstSignatureOrReview(String decision, String state) {
         prepareSubmissionGroup(false);
-        when(pqcTaskMapper.selectById(5101L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5101L).activeOrderId(8101L).workOrderId(4001L).build());
-        when(pqcTaskMapper.selectById(5102L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8101L).workOrderId(4001L).build());
         var authority = cn.iocoder.yudao.module.mes.service.pro.MesSa09Sa14FreezeFixture.authority(4001L,state);
         if (state.equals("pending_review") || state.equals("void")) {
             var reviews = (cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper)
@@ -562,7 +652,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(first);
         lenient().when(eventMapper.selectPqcReviewGroupForUpdate(any(), any()))
                 .thenReturn(List.of(first, second));
-        lenient().when(pqcTaskMapper.selectById(5102L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8101L).build());
+        stubTask(5102L, 1002L);
         lenient().when(reviewMapper.insert(any(MesProcessPoolSubmissionReviewDO.class))).thenAnswer(invocation -> {
             MesProcessPoolSubmissionReviewDO review = invocation.getArgument(0);
             review.setId(review.getEventId() + 6000L);
@@ -659,6 +749,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         return MesProProcessPoolEventDO.builder()
                 .id(1001L)
                 .eventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION)
+                .feedbackSourceType("MES_PQC_INSPECTION_TASK")
                 .feedbackSourceId(5101L)
                 .actualEmployeeId(actualEmployeeId)
                 .rawPayload("{\"outputQuantity\":10}")

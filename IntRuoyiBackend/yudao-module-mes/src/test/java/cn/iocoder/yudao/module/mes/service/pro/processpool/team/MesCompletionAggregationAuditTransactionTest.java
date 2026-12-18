@@ -256,6 +256,8 @@ public class MesCompletionAggregationAuditTransactionTest {
         inject(review, "signatureService", signatureBoundary);
         inject(review, "revisionMapper", sessions.getMapper(MesProProcessPoolEventRevisionMapper.class));
         inject(review, "pqcTaskMapper", sessions.getMapper(MesPqcInspectionTaskMapper.class));
+        inject(review, "activeOrderMapper", sessions.getMapper(MesProcessPoolActiveOrderMapper.class));
+        inject(review, "releaseStateService", mock(MesReportAllocationReleaseStateService.class));
         inject(review, "gxpAuditService", audit);
         org.springframework.test.util.ReflectionTestUtils.setField(review, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         inject(review, "affectedStateCollector", new MesReleaseAffectedStateCollector(source));
@@ -271,7 +273,7 @@ public class MesCompletionAggregationAuditTransactionTest {
         jdbc.update("UPDATE gxp_audit_policy_operation SET subject_type='ACTIVE_ORDER_COMPLETION',action_type='COMPLETE' "
                 +"WHERE operation_id='mes.active-order.complete'");
         jdbc.update("INSERT INTO " + ORDER + "(id,tenant_id,leader_user_id,work_order_id,route_id,route_version_id,"
-                + "active_status,business_status,version,simulated) VALUES(10,1,20,30,40,41,'ACTIVE','PRODUCING',2,0)");
+                + "active_status,business_status,version,simulated,joined_at) VALUES(10,1,20,30,40,41,'ACTIVE','PRODUCING',2,0,'2026-09-29 08:00:00')");
         jdbc.update("INSERT INTO " + COMPLETION + "(id,tenant_id,work_order_id,route_process_id,process_id,"
                 + "completion_status,backfill_status,backfill_error) VALUES(501,1,30,42,43,'COMPLETED','NOT_REQUIRED','prior-binding-message')");
         seedPendingPqc(1001, 5101, 6001, 6101);
@@ -477,8 +479,8 @@ public class MesCompletionAggregationAuditTransactionTest {
                 + "'MES_PQC_INSPECTION_TASK',?,'MES_PQC_INSPECTION_TASK',?,2001,9001,'{}')", eventId, taskId, taskId);
         jdbc.update("INSERT INTO " + TASK + "(id,tenant_id,active_order_id,work_order_id,route_id,route_version_id,"
                 + "route_process_id,process_id,qa_process_id,regulation_version_id,inspection_type,business_date,shift_code,"
-                + "round_no,actual_inspection_quantity,task_status,submitted_event_id)"
-                + " VALUES(?,1,10,30,40,41,42,43,44,45,'PROCESS','2026-09-29','DAY',1,1,'SUBMITTED',?)", taskId, eventId);
+                + "inspection_group_no,round_no,actual_inspection_quantity,task_status,submitted_event_id)"
+                + " VALUES(?,1,10,30,40,41,42,43,44,45,'PROCESS','2026-09-29','DAY',1,1,1,'SUBMITTED',?)", taskId, eventId);
         jdbc.update("INSERT INTO " + RECORD + "(id,tenant_id,event_id,work_order_id,route_id,route_process_id,process_id,"
                 + "qa_process_id,process_inspection_aggregation_status) VALUES(?,1,?,30,40,42,43,44,'PENDING')", recordId, eventId);
         jdbc.update("INSERT INTO mes_pqc_inspection_piece_detail(id,tenant_id,task_id,sample_no,item_code,item_name,"

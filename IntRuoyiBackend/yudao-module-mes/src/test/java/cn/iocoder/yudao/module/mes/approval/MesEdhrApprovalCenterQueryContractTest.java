@@ -222,8 +222,8 @@ public class MesEdhrApprovalCenterQueryContractTest {
         assertTrue(sql.contains("CAST(task_type AS BINARY) <> CAST('QA_DECISION_HANDOFF' AS BINARY)"));
         assertTrue(sql.contains("CAST(task_type AS BINARY) NOT IN (CAST('PRODUCTION_REVIEW' AS BINARY), CAST('PQC_REVIEW' AS BINARY))"));
         assertTrue(sql.contains("FIND_IN_SET("));
-        assertTrue(sql.contains("ao.tenant_id = mes_active_order_handoff_task.tenant_id"));
-        assertTrue(sql.contains("ao.deleted = 0 AND CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY)"));
+        assertTrue(sql.contains("ao.tenant_id=mes_active_order_handoff_task.tenant_id"));
+        assertTrue(sql.contains("CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY)"));
         assertTrue(sql.contains("CAST(status AS BINARY) = CAST("));
         assertTrue(query.getParamNameValuePairs().containsValue("TODO"));
         assertTrue(sql.contains("LOCATE(CAST("));
@@ -311,12 +311,18 @@ public class MesEdhrApprovalCenterQueryContractTest {
             db.createStatement().execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT, tenant_id BIGINT, deleted INT, active_status VARCHAR)");
             db.createStatement().execute("CREATE TABLE mes_active_order_handoff_task(id BIGINT, tenant_id BIGINT, deleted BOOLEAN, notification_only BOOLEAN, candidate_user_snapshot VARCHAR, completed_by BIGINT, active_order_id BIGINT, status VARCHAR, task_type VARCHAR)");
             db.createStatement().execute("ALTER TABLE mes_pro_process_pool_active_order ADD joined_at TIMESTAMP");
+            db.createStatement().execute("ALTER TABLE mes_pro_process_pool_active_order ADD business_status VARCHAR DEFAULT 'ACTIVE'");
+            db.createStatement().execute("ALTER TABLE mes_pro_process_pool_active_order ADD release_decision_id BIGINT");
+            db.createStatement().execute("ALTER TABLE mes_pro_process_pool_active_order ADD released_at TIMESTAMP");
+            db.createStatement().execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,work_order_id BIGINT,deleted INT,event_type VARCHAR,feedback_source_type VARCHAR,feedback_source_id BIGINT)");
+            db.createStatement().execute("CREATE TABLE mes_pro_process_pool_active_order_release_application(tenant_id BIGINT,active_order_id BIGINT,release_transaction_id BIGINT,deleted INT)");
+            db.createStatement().execute("CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT,tenant_id BIGINT,release_status VARCHAR,deleted INT)");
             db.createStatement().execute("ALTER TABLE mes_pro_process_pool_active_order ADD simulated BOOLEAN");
             db.createStatement().execute("ALTER TABLE mes_pro_process_pool_active_order ADD work_order_id BIGINT");
             db.createStatement().execute("ALTER TABLE mes_active_order_handoff_task ADD source_id BIGINT");
             db.createStatement().execute("ALTER TABLE mes_active_order_handoff_task ADD source_type VARCHAR");
             db.createStatement().execute("ALTER TABLE mes_active_order_handoff_task ADD work_order_id BIGINT");
-            db.createStatement().execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,tenant_id BIGINT,deleted INT,active_order_id BIGINT,work_order_id BIGINT,task_status VARCHAR,inspection_group_no INT,round_no INT,business_date DATE)");
+            db.createStatement().execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,tenant_id BIGINT,deleted INT,active_order_id BIGINT,work_order_id BIGINT,task_status VARCHAR,inspection_group_no INT,round_no INT,business_date DATE,submitted_event_id BIGINT)");
             db.createStatement().execute("INSERT INTO mes_pro_process_pool_active_order(id,tenant_id,deleted,active_status) VALUES (1,1,0,'ACTIVE'),(2,1,0,'SUPERSEDED'),(3,2,0,'ACTIVE'),(4,1,1,'ACTIVE')");
             db.createStatement().execute("INSERT INTO mes_active_order_handoff_task(id,tenant_id,deleted,notification_only,candidate_user_snapshot,completed_by,active_order_id,status,task_type) VALUES"
                     + "(1,1,FALSE,NULL,'12',NULL,1,'TODO','QA_DECISION_HANDOFF'),(2,1,FALSE,FALSE,'12,112',NULL,1,'TODO','PRODUCTION_REVIEW'),"
@@ -331,7 +337,7 @@ public class MesEdhrApprovalCenterQueryContractTest {
             assertEquals(List.of(12L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,true,true,null), "mes_active_order_handoff_task"));
             db.createStatement().execute("UPDATE mes_pro_process_pool_active_order SET work_order_id=274,joined_at='2026-12-16 15:30:00',simulated=FALSE WHERE id=1");
             db.createStatement().execute("INSERT INTO mes_pqc_inspection_task VALUES"
-                    + "(55,1,0,1,274,'PENDING',1,1,'2026-12-16'),(56,1,0,1,274,'PENDING',1,2,'2026-12-16')");
+                    + "(55,1,0,1,274,'PENDING',1,1,'2026-12-16',NULL),(56,1,0,1,274,'PENDING',1,2,'2026-12-16',NULL)");
             db.createStatement().execute("INSERT INTO mes_active_order_handoff_task(id,tenant_id,deleted,notification_only,candidate_user_snapshot,completed_by,active_order_id,status,task_type,source_id,source_type,work_order_id) VALUES"
                     + "(15,1,FALSE,FALSE,'12',NULL,1,'TODO','PQC_HANDOFF',55,'PQC_INSPECTION_TASK',274),"
                     + "(16,1,FALSE,FALSE,'12',NULL,1,'TODO','PQC_HANDOFF',56,'PQC_INSPECTION_TASK',274),"

@@ -1,3 +1,4 @@
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
 import type { MesRouteId } from '@/api/mes/pro/route'
 import type {
@@ -174,6 +175,12 @@ export interface ProRouteFlowFormBindingSaveVO {
   remark?: string | null
 }
 
+export interface RouteMaterialGroup {
+  mode: 'ALL' | 'ANY' | 'ORDER_LIST' | 'MODEL'
+  materialIds: Array<string | number>
+  modelByMaterialId?: Record<string, string>
+}
+
 export interface ProRouteFlowProcessConfigVO {
   routeProcessId: MesRouteId
   sort: number
@@ -187,6 +194,8 @@ export interface ProRouteFlowProcessConfigVO {
   productionQuantityFactor?: number | null
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  inputMaterialGroups?: RouteMaterialGroup[]
+  outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
@@ -212,6 +221,8 @@ export interface ProRouteFlowProcessConfigSaveVO {
   productionQuantityFactor?: number | null
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  inputMaterialGroups?: RouteMaterialGroup[]
+  outputMaterialGroups?: RouteMaterialGroup[]
   outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
@@ -219,7 +230,7 @@ export interface ProRouteFlowProcessConfigSaveVO {
   remark?: string | null
 }
 
-export interface ProRouteDeviceParameterVO {
+export interface ProRouteDeviceParameterVO extends DeviceParameterRanges {
   ruleId?: number | null
   parameterCode: string
   parameterName?: string | null
@@ -260,7 +271,7 @@ export interface ProRouteProcessDeviceParameterConfigVO {
   devices?: ProRouteProcessDeviceParameterDeviceVO[]
 }
 
-export interface ProRouteDeviceParameterRuleSaveVO {
+export interface ProRouteDeviceParameterRuleSaveVO extends DeviceParameterRanges {
   routeVersionId: MesRouteId
   expectedRouteSnapshotSha256: string
   routeProcessId: MesRouteId

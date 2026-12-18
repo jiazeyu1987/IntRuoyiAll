@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDeviceParameterOption;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineTeamDeviceOption;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -16,6 +17,65 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class MesFrontlineDeviceSelectionValidationTest {
+
+    @Test
+    void productionChecksFrozenUnionAndFixedPointPerDeviceInsteadOfClientLimits() {
+        var ranges = List.of(new MesDeviceParameterRange(new BigDecimal("-2"), BigDecimal.ZERO, "A"),
+                new MesDeviceParameterRange(BigDecimal.TEN, BigDecimal.TEN, "A"));
+        for (String mode : List.of("REQUIRED", "REFERENCE")) {
+            var option = new MesFrontlineDeviceParameterOption("power", "功率", "%", null, null, null, "DECIMAL",
+                    "多区间", List.of(), null, 1, mode, ranges);
+            var allowed = List.of(new MesFrontlineTeamDeviceOption(101L, "D1", "设备1", "ENABLED", "G", "MULTIPLE", List.of(option)),
+                    deviceWithDecimalParameter(102L));
+            for (String value : List.of("-2", "-0.5", "0", "10.0")) {
+                var reading = decimalReading(101L, "power", value).setLowerLimit(BigDecimal.TEN).setValidationMode("REFERENCE");
+                var oldReading = decimalReading(102L, "power", value);
+                MesProFrontlineFeedbackSubmitServiceImpl.validateDeviceSelections(null, List.of(selected(101L), selected(102L)),
+                        List.of(reading, oldReading), allowed);
+                assertEquals("NORMAL", reading.getParameterStatus());
+                assertEquals(mode, reading.getValidationMode());
+                assertEquals(ranges, reading.getRanges());
+                assertEquals("BELOW_LOWER", oldReading.getParameterStatus());
+            }
+            var gap = decimalReading(101L, "power", "5").setValidationMode("REFERENCE").setParameterStatus("NORMAL");
+            Runnable submit = () -> MesProFrontlineFeedbackSubmitServiceImpl.validateDeviceSelections(null,
+                    List.of(selected(101L)), List.of(gap), allowed);
+            if ("REQUIRED".equals(mode)) assertThrows(ServiceException.class, submit::run);
+            else {
+                submit.run();
+                assertEquals("OUT_OF_RANGE", gap.getParameterStatus());
+            }
+            gap.setValue(new BigDecimal("10.01"));
+            assertThrows(ServiceException.class, submit::run);
+            gap.setValue(BigDecimal.TEN).setTextValue("5");
+            assertThrows(ServiceException.class, submit::run);
+        }
+    }
+
+    @Test
+    void selectedDevicesCannotUseMissingReadingsOrCrossModelStandardsEvenInReferenceMode() {
+        var zero = new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ZERO, "A");
+        var other = new MesDeviceParameterRange(BigDecimal.TEN, BigDecimal.TEN, "B");
+        for (var ranges : List.of(List.of(zero), List.of(zero, other), List.<MesDeviceParameterRange>of(),
+                List.of(new MesDeviceParameterRange(BigDecimal.ZERO, null, "A")))) {
+            var option = new MesFrontlineDeviceParameterOption("power", "功率", "%", null, null, null, "INTEGER",
+                    "分型号", List.of(), null, 0, "REFERENCE", ranges);
+            var allowed = List.of(new MesFrontlineTeamDeviceOption(101L, "D1", "设备1", "ENABLED", "G", "MULTIPLE", List.of(option)));
+            var reading = decimalReading(101L, "power", "0");
+            Runnable submit = () -> MesProFrontlineFeedbackSubmitServiceImpl.validateDeviceSelections(
+                    null, List.of(selected(101L)), List.of(reading), allowed);
+            if (ranges.equals(List.of(zero))) {
+                submit.run();
+                assertEquals("NORMAL", reading.getParameterStatus());
+                reading.setValue(null);
+                assertThrows(ServiceException.class, submit::run);
+                assertThrows(ServiceException.class, () -> MesProFrontlineFeedbackSubmitServiceImpl.validateDeviceSelections(
+                        null, List.of(selected(101L)), List.of(), allowed));
+            } else {
+                assertThrows(ServiceException.class, submit::run);
+            }
+        }
+    }
 
     @Test
     void shouldAllowMultipleDevicesAndNoSelection() {

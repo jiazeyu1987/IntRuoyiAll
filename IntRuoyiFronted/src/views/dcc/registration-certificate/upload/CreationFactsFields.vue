@@ -9,7 +9,7 @@
             <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = undefined"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
           <select v-else-if="factOptions(field, model.certificateType).length" :id="`creation-${field}`" v-model="model[field]" class="form-control" :aria-required="required(field)">
-            <option :value="undefined">请选择</option><option v-for="option in factOptions(field, model.certificateType)" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
+            <option :value="undefined">请选择</option><option v-for="option in factOptions(field, model.certificateType)" :key="String(option.value)" :value="option.value" :disabled="field === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(String(option.value))">{{ option.label }}{{ field === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(String(option.value)) ? '（由有效期自动判断）' : '' }}</option>
           </select>
           <div v-else-if="field === 'registrationLink'" class="certificate-link-input">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
@@ -31,12 +31,18 @@
   </div></el-config-provider>
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[] }>()
 const required = (field: string) => (field === 'customerName' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
+watch(() => [model.value.certificateType, model.value.expiryDate] as const, ([type, expiryDate]) => {
+  if ((type !== 'DOMESTIC' && type !== 'CE') || !expiryDate || !['VALID', 'EXPIRED', undefined, null].includes(model.value.certificateStatus)) return
+  const today = new Date()
+  const businessDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  model.value.certificateStatus = expiryDate < businessDate ? 'EXPIRED' : 'VALID'
+}, { immediate: true })
 const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[][] }>>(() => {
   const type = model.value.certificateType
   if (props.section === 'supplement') return [{ rows: [['remark']] }]
@@ -45,8 +51,8 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
     if (type === 'CE') return [{ rows: [['productNameEn', 'tradeName'], ['classification', 'certificateHolder']] }]
     return [{ rows: [['productNameEn', 'tradeName'], ['certificateHolder', 'classification'], ['customerHeld'], ...(model.value.customerHeld === true ? [['customerName']] : [])] }]
   }
-  if (type === 'DOMESTIC') return [{ rows: [['certificateNo'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink']] }]
-  if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate'], ['firstObtainedDate', 'registrationLink']] }]
+  if (type === 'DOMESTIC') return [{ rows: [['certificateNo'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink', 'certificateStatus']] }]
+  if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate'], ['firstObtainedDate', 'registrationLink', 'certificateStatus']] }]
   const exempt = model.value.submissionType === 'EXEMPT'
   return [
     { title: '审批信息', subtitle: 'Premarket Clearance / Approval', rows: [exempt ? ['submissionType', 'productCode', 'regulationCode'] : ['submissionType', 'kpNumber', 'productCode', 'regulationCode'], ...(exempt ? [] : [['approvalDate', 'approvalLetterStatus']])] },

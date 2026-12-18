@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -169,8 +171,16 @@ public class MesProFrontlineFeedbackPayloadReqVO {
 
         @Schema(description = "配置上限", example = "40")
         private BigDecimal upperLimit;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String validationMode;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private List<MesDeviceParameterRange> ranges;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String valueType;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private Integer decimalScale;
 
-        @Schema(description = "参数状态：NORMAL/BELOW_LOWER/ABOVE_UPPER", example = "ABOVE_UPPER")
+        @Schema(description = "参数状态：NORMAL/BELOW_LOWER/ABOVE_UPPER/OUT_OF_RANGE", example = "ABOVE_UPPER")
         private String parameterStatus;
     }
 

@@ -30,6 +30,7 @@ class MesHandoffUnifiedPermissionTest {
             for(var e:Map.of("systemEntitlementService",dynamic,"temporaryRoleGrantService",temporary,"roleService",roleService,
                     "menuService",menuService,"userRoleMapper",userRoles,"roleMenuMapper",menuRoles).entrySet())
                 ReflectionTestUtils.setField(realPermissions,e.getKey(),e.getValue());
+            ReflectionTestUtils.setField(realPermissions,"commonMenuService",mock(TenantCommonMenuService.class));
             spring.when(()->SpringUtil.getBean(PermissionServiceImpl.class)).thenReturn(realPermissions);
             ReflectionTestUtils.setField(api,"permissionService",realPermissions);
             var owners=new MesActiveOrderHandoffOwnerResolver();var users=mock(AdminUserMapper.class);

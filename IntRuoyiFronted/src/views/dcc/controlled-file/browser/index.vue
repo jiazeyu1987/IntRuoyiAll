@@ -2239,7 +2239,7 @@ const submitCheckin = async () => {
     if (!isValidBrowserOptionId(updatedFile.id) || !isValidBrowserOptionId(updatedFile.masterId)
       || String(updatedFile.masterId) !== String(masterId)
       || updatedFile.status !== 'WORKING' || !formalVersion || !updatedFile.versionNo
-      || !/^[A-Z]+\/[1-9]\d*-[1-9]\d*$/.test(updatedFile.versionNo)
+      || !/^[A-HJ-NP-Z]+\/[0-9]-[1-9]\d*$/.test(updatedFile.versionNo)
       || updatedFile.versionNo.split('-')[0] !== formalVersion || updatedFile.checkedOutBy || updatedFile.checkedOut !== false) {
       throw new Error('检入已返回，但工作版本、逻辑文件或释放检出状态不一致，请核对正式结果。')
     }

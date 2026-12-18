@@ -32,6 +32,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.ConcessionEvidence;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -57,6 +60,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 @Slf4j
 public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         implements MesTeamLeaderActiveOrderCompletionBackfillPort {
+    @jakarta.annotation.Resource private MesPqcConcessionProgressResolver concessionProgressResolver;
     @jakarta.annotation.Resource private MesPackagingLeaderAccess packagingAccess;
     @jakarta.annotation.Resource private MesActiveOrderReplenishmentQueryService replenishmentQuery;
 
@@ -126,9 +130,11 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
         List<MesPqcProcessInspectionAggregateDetailDO> details = aggregateDetailMapper
                 .selectInitialDetails(activeOrder.getId(), true);
+        Map<Long, ConcessionEvidence> concessions = tasks == null ? Map.of()
+                : concessionProgressResolver.evidenceByTaskId(activeOrder, tasks);
         if (Boolean.TRUE.equals(command.getConfirmIncompleteProgress()) && tasks != null) {
             tasks = tasks.stream().filter(task -> task != null
-                    && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();
+                    && MesPqcInspectionProgress.isCompleted(task, concessions.keySet())).toList();
         }
         List<MesReleaseFlowBlocker> missingSources = new ArrayList<>();
         if (completions == null || completions.isEmpty()) {
@@ -140,7 +146,9 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     MesReleaseFlowBlockerType.PROCESS_INSPECTION_SOURCE_REQUIRED,
                     "缺少正式PQC检验任务", "由PQC岗位核实检验任务来源"));
         }
-        if (details == null || details.isEmpty()) {
+        boolean allConceded = tasks != null && !tasks.isEmpty() && tasks.stream()
+                .allMatch(task -> task != null && MesPqcInspectionProgress.isConceded(task, concessions.keySet()));
+        if (details == null || (details.isEmpty() && !allConceded)) {
             missingSources.add(formalSourceBlocker(activeOrder, "PQC_AGGREGATE_DETAIL",
                     MesReleaseFlowBlockerType.PROCESS_INSPECTION_SOURCE_REQUIRED,
                     "缺少PQC过程检验汇总明细", "由PQC岗位核实检验复核和汇总来源"));
@@ -154,7 +162,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         }
         List<Long> batchSourceIds = new ArrayList<>(
                 validateProductionSources(activeOrder, snapshots, allocations, completions, Boolean.TRUE.equals(command.getConfirmIncompleteProgress())));
-        List<Long> inspectionSourceIds = validateInspectionSources(activeOrder, tasks, details);
+        List<Long> inspectionSourceIds = validateInspectionSources(activeOrder, tasks, details, concessions.keySet());
         Map<String, Object> productionFacts = freezeProductionFacts(activeOrder, snapshots, allocations);
 
         MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(activeOrder.getWorkOrderId());
@@ -181,9 +189,10 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             items.stream().map(MesProcessPoolActiveOrderPickListBindingItemDO::getId)
                     .filter(Objects::nonNull).forEach(batchSourceIds::add);
         }
+        List<ConcessionEvidence> concessionEvidence = List.copyOf(concessions.values());
         String sourceSeed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
-                        snapshots, allocations, completions, tasks, details, productionFacts,
+                        snapshots, allocations, completions, tasks, details, concessionEvidence, productionFacts,
                         replenishmentQuery.readSources(activeOrder.getWorkOrderId()),
                         Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
                         Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
@@ -227,7 +236,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .toList();
         String lossConditionFactsJson = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 JsonUtils.toJsonString(conditions));
-        String signatureSnapshotJson = signatureSnapshot(completions, tasks, details, lossSources);
+        String signatureSnapshotJson = signatureSnapshot(completions, tasks, details, concessionEvidence, lossSources);
         boolean hasActualLoss = conditions.stream().anyMatch(item -> Boolean.TRUE.equals(item.getHasActualLoss()));
         BigDecimal lossQuantity = conditions.stream().map(MesTeamLeaderActiveOrderCompletionLossCondition::getLossQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -566,7 +575,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
 
     private List<Long> validateInspectionSources(MesProcessPoolActiveOrderDO order,
                                                    List<MesPqcInspectionTaskDO> tasks,
-                                                   List<MesPqcProcessInspectionAggregateDetailDO> details) {
+                                                   List<MesPqcProcessInspectionAggregateDetailDO> details,
+                                                   Set<Long> concessionTaskIds) {
         List<Long> ids = new ArrayList<>();
         Set<Long> taskIds = new java.util.LinkedHashSet<>();
         Set<Long> detailIds = new java.util.LinkedHashSet<>();
@@ -583,10 +593,15 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     || !Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(order.getRouteId(), task.getRouteId())
                     || !Objects.equals(order.getRouteVersionId(), task.getRouteVersionId())
-                    || !MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())
+                    || !MesPqcInspectionProgress.isCompleted(task, concessionTaskIds)
                     || task.getActualInspectionQuantity() == null || task.getActualInspectionQuantity() <= 0
                     || task.getSubmittedEventId() == null) {
                 throw sourceMissing(order, "PROCESS_INSPECTION");
+            }
+            // Retain the original submission. Only ordinary approvals have aggregate rows.
+            if (MesPqcInspectionProgress.isConceded(task, concessionTaskIds)) {
+                ids.add(task.getId());
+                continue;
             }
             Map<String, Integer> itemPlan = MesPqcInspectionItemPlan.require(task);
             List<MesPqcProcessInspectionAggregateDetailDO> detailMatches = details.stream()
@@ -813,6 +828,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                                                List<MesProcessPoolOrderProcessCompletionDO> completions,
                                                List<MesPqcInspectionTaskDO> tasks,
                                                List<MesPqcProcessInspectionAggregateDetailDO> details,
+                                               List<ConcessionEvidence> concessions,
                                                Map<String, Object> productionFacts,
                                                List<MesActiveOrderReplenishmentQueryService.Line> replenishments,
                                                boolean confirmIncompleteProgress, boolean confirmNoReplenishmentInfo) {
@@ -843,6 +859,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         seed.put("completions", completionSourceFacts(completions));
         seed.put("pqcTasks", tasks);
         seed.put("pqcDetails", details);
+        if (!concessions.isEmpty()) seed.put("pqcConcessions", concessions);
         return JsonUtils.toJsonString(seed);
     }
 
@@ -850,11 +867,13 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             List<MesProcessPoolOrderProcessCompletionDO> completions,
             List<MesPqcInspectionTaskDO> tasks,
             List<MesPqcProcessInspectionAggregateDetailDO> details,
+            List<ConcessionEvidence> concessions,
             MesTeamLeaderActiveOrderReleaseLossSourceReadResult lossSources) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("productionCompletionSignatures", completions);
         snapshot.put("pqcTaskSignatures", tasks);
         snapshot.put("pqcDetailSignatures", details);
+        if (!concessions.isEmpty()) snapshot.put("pqcConcessions", concessions);
         snapshot.put("lossSignatures", lossSources.getProcessSources());
         return JsonUtils.toJsonString(snapshot);
     }

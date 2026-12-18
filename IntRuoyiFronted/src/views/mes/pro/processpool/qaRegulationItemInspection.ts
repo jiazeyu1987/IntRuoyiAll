@@ -61,9 +61,19 @@ const requireInspectionLevel = (value: string | undefined, itemName: string) => 
 export const resolveQaItemInspectionPayload = (
   item: QaItemInspectionState,
   finalInspectionApplicable: boolean,
-  itemName: string
+  itemName: string,
+  draftOnly = false
 ): QaItemInspectionPayload => {
-  const applicableInspectionTypes: QaItemPersistedInspectionType[] = []
+  const applicableInspectionTypes = resolveQaItemDisplayInspectionTypes(item, finalInspectionApplicable)
+  if (draftOnly) {
+    return {
+      applicableInspectionTypes,
+      firstInspectionQuantity: item.firstInspectionEnabled ? item.firstInspectionQuantity : undefined,
+      finalInspectionQuantity: finalInspectionApplicable ? item.finalInspectionQuantity : undefined,
+      inspectionLevel: item.patrolInspectionEnabled ? item.inspectionLevel : undefined,
+      aql: item.aql
+    }
+  }
   const firstInspectionQuantity = item.firstInspectionEnabled
     ? requireInspectionQuantity(item.firstInspectionQuantity, itemName, '首检')
     : undefined
@@ -71,15 +81,6 @@ export const resolveQaItemInspectionPayload = (
     ? requireInspectionLevel(item.inspectionLevel, itemName)
     : undefined
 
-  if (item.firstInspectionEnabled) {
-    applicableInspectionTypes.push('FIRST')
-  }
-  if (item.patrolInspectionEnabled) {
-    applicableInspectionTypes.push('PATROL')
-  }
-  if (finalInspectionApplicable) {
-    applicableInspectionTypes.push('FINAL')
-  }
   if (applicableInspectionTypes.length === 0) {
     throw new Error(`${itemName}至少需要启用一种检验类型`)
   }

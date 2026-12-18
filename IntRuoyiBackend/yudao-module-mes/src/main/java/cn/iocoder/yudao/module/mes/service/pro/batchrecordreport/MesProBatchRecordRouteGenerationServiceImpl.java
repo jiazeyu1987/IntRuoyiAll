@@ -376,6 +376,32 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         snapshot.put("candidateSource", "EDHR_WORD_IMPORT");
         snapshot.put("batchRecordBindingSnapshotExplicit", true);
 
+        return saveBindingCandidate(route, activeVersion, candidate, snapshot, bindings.size(), false);
+    }
+
+    @Override
+    public MesProBatchRecordRouteGenerationResult saveDraftBindings(MesProBatchRecordDraftRoute plan,
+            List<MesProBatchRecordReportView> reports, Long definitionId, Long versionId) {
+        Map<Integer, MesProBatchRecordReportView> byTable = reports.stream()
+                .filter(report -> MesProBatchRecordDraftRoute.isProcessRecord(report.tableTitle()))
+                .collect(Collectors.toMap(MesProBatchRecordReportView::sourceTableIndex, report -> report));
+        if (plan.bindings().isEmpty() || plan.bindings().size() != byTable.size()
+                || plan.bindings().stream().anyMatch(binding -> !byTable.containsKey(binding.tableIndex())
+                || !binding.tableTitle().equals(byTable.get(binding.tableIndex()).tableTitle()))) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED, "逐工序候选与草稿报表不匹配");
+        }
+        for (var binding : plan.bindings()) {
+            var report = byTable.get(binding.tableIndex());
+            binding.replaceMain(buildFormalBatchRecordReportSnapshot(plan.route().getId(), binding.routeProcessId(),
+                    report, definitionId, versionId, true));
+        }
+        plan.snapshot().put("batchRecordBindingSnapshotExplicit", true);
+        return saveBindingCandidate(plan.route(), plan.active(), plan.candidate(), plan.snapshot(), plan.bindings().size(), true);
+    }
+
+    private MesProBatchRecordRouteGenerationResult saveBindingCandidate(MesProRouteDO route,
+            MesProRouteVersionDO activeVersion, MesProRouteVersionDO candidate, JSONObject snapshot,
+            int bindingCount, boolean draftOnly) {
         if (candidate == null) {
             candidate = MesProRouteVersionDO.builder()
                     .routeId(route.getId())
@@ -390,18 +416,25 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .build();
             MesProRouteVersionSnapshotIdentityWriter.apply(candidate,
                     MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(snapshot));
-            routeVersionMapper.insert(candidate);
+            if (routeVersionMapper.insert(candidate) != 1) {
+                throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED, "创建绑定候选失败");
+            }
             deviceIdentitySnapshots.captureCreated(candidate);
         } else {
             MesProRouteVersionDO update = new MesProRouteVersionDO();
             update.setId(candidate.getId());
             MesProRouteVersionSnapshotIdentityWriter.apply(update,
                     MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(snapshot));
-            update.setChangeSummaryJson(JSON.toJSONString(Map.of(
-                    "source", "EDHR_WORD_IMPORT",
-                    "changeType", "BATCH_RECORD_BINDING_CANDIDATE")));
-            update.setRemark("eDHR Word导入更新逐工序批记录表单绑定，待发布后生效");
-            routeVersionMapper.updateById(update);
+            // 仅导入草稿时只写绑定快照及其摘要，不覆盖既有候选的变更说明和备注。
+            if (!draftOnly) {
+                update.setChangeSummaryJson(JSON.toJSONString(Map.of(
+                        "source", "EDHR_WORD_IMPORT",
+                        "changeType", "BATCH_RECORD_BINDING_CANDIDATE")));
+                update.setRemark("eDHR Word导入更新逐工序批记录表单绑定，待发布后生效");
+            }
+            if (routeVersionMapper.updateById(update) != 1) {
+                throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED, "更新绑定候选失败");
+            }
             candidate.setRouteSnapshotJson(update.getRouteSnapshotJson());
             candidate.setRouteSnapshotSha256(update.getRouteSnapshotSha256());
             candidate.setRouteSnapshotFormatVersion(update.getRouteSnapshotFormatVersion());
@@ -414,8 +447,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .routeName(route.getName())
                 .routeVersionId(candidate.getId())
                 .routeVersionNo(candidate.getVersionNo())
-                .routeProcessCount(bindings.size())
-                .batchRecordRouteBindingCount(bindings.size())
+                .routeProcessCount(bindingCount)
+                .batchRecordRouteBindingCount(bindingCount)
                 .boundProductNameCount(0)
                 .boundProductCodeCount(0)
                 .skippedProductNames(List.of())
@@ -475,7 +508,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             config.put("batchRecordBindingSnapshotExplicit", true);
             config.put("batchRecordReports", new JSONArray(List.of(
                     buildFormalBatchRecordReportSnapshot(routeId, routeProcessId, binding.report(),
-                            batchRecordDefinitionId, batchRecordVersionId))));
+                            batchRecordDefinitionId, batchRecordVersionId, false))));
         }
     }
 
@@ -547,7 +580,16 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                                             Long routeProcessId,
                                                             MesProBatchRecordReportView report,
                                                             Long batchRecordDefinitionId,
-                                                            Long batchRecordVersionId) {
+                                                            Long batchRecordVersionId, boolean draftOnly) {
+        JSONObject snapshot = buildBatchRecordReportFields(routeId, routeProcessId, report,
+                batchRecordDefinitionId, batchRecordVersionId);
+        snapshot.put("permissionScopeId", bindBatchRecordPermissionScope(routeProcessId, report.reportId(), draftOnly));
+        return snapshot;
+    }
+
+    private JSONObject buildBatchRecordReportFields(Long routeId, Long routeProcessId,
+                                                    MesProBatchRecordReportView report,
+                                                    Long batchRecordDefinitionId, Long batchRecordVersionId) {
         if (report == null || StrUtil.isBlank(report.reportId())
                 || !Objects.equals(batchRecordDefinitionId, report.batchRecordDefinitionId())
                 || !Objects.equals(batchRecordVersionId, report.batchRecordVersionId())
@@ -566,7 +608,6 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         result.put("formSlotType", MesProBatchRecordFormSlotType.MAIN.getType());
         result.put("recordCategory", RECORD_CATEGORY_BATCH_RECORD);
         result.put("validationProfile", VALIDATION_PROFILE_CONTROLLED_BATCH);
-        result.put("permissionScopeId", bindBatchRecordPermissionScope(routeProcessId, report.reportId()));
         result.put("recordCategorySnapshotHash", snapshotHash);
         result.put("requiredPolicy", REQUIRED_POLICY_REQUIRED);
         result.put("ownerRoleKey", OWNER_ROLE_PRODUCTION);
@@ -691,7 +732,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             routeFlowProcessConfigMapper.insert(processConfig);
 
             if (binding.report() != null && StrUtil.isNotBlank(binding.report().reportId())) {
-                Long permissionScopeId = bindBatchRecordPermissionScope(routeProcess.getId(), binding.report().reportId());
+                Long permissionScopeId = bindBatchRecordPermissionScope(routeProcess.getId(), binding.report().reportId(), false);
                 batchRecordPermissionScopeIds.put(routeProcess.getId(), permissionScopeId);
                 routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                         .routeFlowProcessConfigId(processConfig.getId())
@@ -1345,7 +1386,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         config.put("batchRecordBindingSnapshotExplicit", true);
         config.put(BATCH_RECORD_REPORTS_KEY, new JSONArray(List.of(
                 buildFormalBatchRecordReportSnapshot(routeId, routeProcessReferenceId, binding.report(),
-                        binding.report().batchRecordDefinitionId(), binding.report().batchRecordVersionId()))));
+                        binding.report().batchRecordDefinitionId(), binding.report().batchRecordVersionId(), false))));
         config.put(FORM_BINDINGS_KEY, new JSONArray());
         return config;
     }
@@ -1533,7 +1574,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
                         "批记录绑定权限范围缺失：" + routeProcess.getId());
             }
-            JSONObject reportSnapshot = buildFormalBatchRecordReportSnapshot(route.getId(), routeProcess.getId(),
+            // 正式绑定入库时已保存权限；生成快照只引用该范围，不再次写权限规则。
+            JSONObject reportSnapshot = buildBatchRecordReportFields(route.getId(), routeProcess.getId(),
                     binding.report(), binding.report().batchRecordDefinitionId(), binding.report().batchRecordVersionId());
             reportSnapshot.put("permissionScopeId", permissionScopeId);
             batchUseConfig.put("batchRecordBindingSnapshotExplicit", true);
@@ -1572,7 +1614,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .toList();
     }
 
-    private Long bindBatchRecordPermissionScope(Long routeProcessId, String batchRecordReportId) {
+    private Long bindBatchRecordPermissionScope(Long routeProcessId, String batchRecordReportId, boolean draftOnly) {
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
         MesProEdhrPermissionScopeDetailResult scope = permissionScopeService.saveRules(
                 new MesProEdhrPermissionScopeSaveCommand()
@@ -1582,7 +1624,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                         .setObjectId(buildBatchRecordPermissionScopeObjectId(routeProcessId, batchRecordReportId))
                         .setActorUserId(actorUserId)
                         .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
-                        .setRules(BATCH_RECORD_BINDING_ABILITIES.stream()
+                        // 草稿使用隔离的空权限范围，导入者不能因此获得生产、审核或签名权限。
+                        .setRules(draftOnly ? List.of() : BATCH_RECORD_BINDING_ABILITIES.stream()
                                 .map(ability -> new MesProEdhrPermissionRuleCommand()
                                         .setSubjectType(PERMISSION_SUBJECT_TYPE_USER)
                                         .setSubjectId(actorUserId)
@@ -1910,7 +1953,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         return process;
     }
 
-    private String normalizeProcessName(MesProBatchRecordParsedTable parsedTable) {
+    static String normalizeProcessName(MesProBatchRecordParsedTable parsedTable) {
         String processName = StrUtil.trim(parsedTable.getTableTitle());
         if (StrUtil.isBlank(processName)) {
             throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,

@@ -45,6 +45,34 @@ class OrderPickMaterialCatalogTest {
         for (long id : List.of(11L,12L)) when(items.selectById(id)).thenReturn(MesMdItemDO.builder().id(id).code("M"+id).name("物料"+id).unitMeasureId(30L).build());
         when(units.selectById(30L)).thenReturn(MesMdUnitMeasureDO.builder().id(30L).name("件").build());
     }
+    @Test void nonSelectedInputCannotBeAddedBackByTheOrderList() {
+        var snapshot = process(1, "[11]", "[]");
+        String json = """
+                {"routeProcessId":1,"processId":101,"inputMaterialIds":[11],"outputMaterialIds":[],
+                 "inputMaterialGroups":[{"mode":"ANY","materialIds":[11,12]}],
+                 "inputGroupMaterialCodes":{"11":"M11","12":"M12"},
+                 "materialGroupWorkOrderId":9,"materialGroupVersionId":20,
+                 "materialGroupSelections":{"20:1:inputMaterialGroups:0":{"materialId":11}}}
+                """;
+        snapshot.setProductionConfigSnapshotJson(json).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(json));
+        when(processes.selectListByActiveOrderId(7L)).thenReturn(List.of(snapshot));
+        when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
+                .productionOrderNo("MO-9").childMaterialCode("M12").childUnitName("件").build()));
+        var other = items.selectById(12L);
+        when(items.selectByCode("M12")).thenReturn(other);
+        assertEquals(List.of(11L), catalog.list(order).stream().map(OrderPickMaterialCatalog.Material::materialId).toList());
+        assertEquals(List.of(11L), catalog.frozenInputs(order).stream().map(OrderPickMaterialCatalog.Material::materialId).toList());
+        assertDoesNotThrow(() -> catalog.validateGroupedIssues(order, () -> java.util.Set.of("M11")));
+        assertThrows(ServiceException.class, () -> catalog.validateGroupedIssues(order, () -> java.util.Set.of()));
+        assertThrows(ServiceException.class, () -> catalog.validateGroupedIssues(order, () -> java.util.Set.of("M11", "M12")));
+        var registrations = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations", registrations);
+        var wip = new OrderPickMaterialCatalog.Material(11L,"M11","半成品",null,"件",List.of());
+        var registration = new OrderMaterialRegistrationService.Selection(1,"MES-BOM-1","MO-9",1L,
+                java.time.LocalDateTime.now(),"流转",List.of(new OrderMaterialRegistrationService.Line(1L,wip,"TRANSFER",null)));
+        when(registrations.latest(order.getTenantId(),7L)).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(registration));
+        assertDoesNotThrow(() -> catalog.validateGroupedIssues(order, () -> java.util.Set.of()));
+    }
     @Test void confirmedManualListOnlyExposesWarehouseMaterialsToPicking() {
         var registrations = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class);
         org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations", registrations);

@@ -148,6 +148,27 @@ class MesInProcessOrderServiceTest {
         assertEquals("未知放行状态：FUTURE",MesInProcessOrderService.statusLabel(value));
     }
 
+    @Test void rowReadErrorPreservesEachIndependentlyAvailableProgressValue() {
+        var request = new MesInProcessOrderPageReqVO();
+        var order = order(1, 10);
+        when(mapper.countCandidates(eq(1L), eq(request), any())).thenReturn(1L);
+        when(mapper.selectCandidates(eq(1L), eq(request), any(), isNull(), isNull(), anyLong(), anyInt()))
+                .thenReturn(List.of(order));
+        var leader = new AdminUserRespDTO(); leader.setId(10L); leader.setNickname("组长");
+        when(users.getUserMap(List.of(10L))).thenReturn(Map.of(10L, leader));
+        when(activeOrders.projectActiveOrders(List.of(order))).thenReturn(List.of(
+                new MesTeamLeaderActiveOrderRow().setId(1L).setLeaderUserId(10L)
+                        .setProductionProgressPercent(new java.math.BigDecimal("37.5"))
+                        .setInspectionProgressPercent(null)
+                        .setReadBlocked(true).setReadBlockReason("检验任务身份缺失")));
+
+        var row = service.page(request).getList().get(0);
+        assertEquals(new java.math.BigDecimal("37.5"), row.getProductionProgressPercent());
+        assertNull(row.getInspectionProgressPercent());
+        assertTrue(row.getReadBlocked());
+        assertEquals("检验任务身份缺失", row.getReadBlockReason());
+    }
+
     @Test void pendingNcrOverridesReleaseAndShowsOnlyAssignedQaReviewers() {
         var request = new MesInProcessOrderPageReqVO();
         var order = order(1,10);

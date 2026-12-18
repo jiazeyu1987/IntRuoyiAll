@@ -451,7 +451,6 @@ import {
   buildPreviewWatermarkBackground,
   buildPreviewWatermarkDetail,
   getPreviewWatermarkBadgeLabel,
-  getProtectedViewerRenderScale,
   getProtectedPdfFitScale,
   resolveViewerErrorMessage,
   shouldBlockPreviewShortcut
@@ -491,6 +490,14 @@ const expanded = ref(false)
 const viewerShellRef = ref<HTMLDivElement>()
 const pdfAvailableWidth = ref(0)
 let pdfResizeObserver: ResizeObserver | null = null
+const pdfOutputPixelRatio = ref(window.devicePixelRatio || 1)
+let pdfRedrawTimer: ReturnType<typeof setTimeout> | undefined
+let pdfPaintQueue: Promise<void> = Promise.resolve()
+const measurePdfWidth = () => {
+  const width = viewerFrameRef.value?.clientWidth || viewerShellRef.value?.clientWidth
+  if (width) pdfAvailableWidth.value = Math.max(1, width - 64)
+  pdfOutputPixelRatio.value = window.devicePixelRatio || 1
+}
 
 const officeViewerRef = ref<InstanceType<typeof OnlyOfficeReadOnlyViewer>>()
 const compactZoomPercent = computed(() => resolvedPreviewKind.value === 'OFFICE'
@@ -1204,6 +1211,7 @@ const destroyPdfArtifacts = async (currentRenderVersion?: number) => {
   if (currentRenderVersion !== undefined && !isCurrentRenderVersion(currentRenderVersion)) {
     return
   }
+  clearTimeout(pdfRedrawTimer)
   const documentToDestroy = pdfDocument.value
   const loadingTaskToDestroy = pdfLoadingTask.value
   // Detach immediately: a newer load must never destroy the same old document twice.
@@ -1313,8 +1321,8 @@ const renderPdfPages = async (
     const viewport = page.getViewport({ scale })
     nextPageEntries.push({
       pageNumber,
-      width: Math.ceil(viewport.width),
-      height: Math.ceil(viewport.height)
+      width: viewport.width,
+      height: viewport.height
     })
     page.cleanup?.()
   }
@@ -1323,60 +1331,112 @@ const renderPdfPages = async (
   if (!isCurrentRenderVersion(currentRenderVersion)) {
     return
   }
-  const outputScale = window.devicePixelRatio || 1
-  for (const pageEntry of pageEntries.value) {
-    if (!isCurrentRenderVersion(currentRenderVersion)) {
-      return
-    }
-    const page = await loadedDocument.getPage(pageEntry.pageNumber)
-    if (!isCurrentRenderVersion(currentRenderVersion)) {
-      page.cleanup?.()
-      return
-    }
-    const canvas = canvasRefMap.get(pageEntry.pageNumber)
-    if (!canvas) {
-      throw new Error(`第 ${pageEntry.pageNumber} 页预览画布未准备好`)
-    }
-    const viewport = page.getViewport({ scale })
-    const renderViewport = page.getViewport({ scale: scale * outputScale })
-    const content = await page.getTextContent()
-    if (!isCurrentRenderVersion(currentRenderVersion)) return
-    let rawText = ''
-    const boxes: typeof pdfTextGeometry.value[number] = []
-    for (const item of content.items) {
-      if (typeof item.str !== 'string') continue
-      const start = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
-      rawText += item.str
-      const end = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
-      if (item.transform && item.width !== undefined && item.height !== undefined && viewport.convertToViewportRectangle) {
-        const [x, y] = item.transform.slice(4)
-        const rect = viewport.convertToViewportRectangle([x, y, x + item.width, y + item.height])
-        boxes.push({ start, end, left: Math.min(rect[0], rect[2]), top: Math.min(rect[1], rect[3]), width: Math.abs(rect[2] - rect[0]), height: Math.abs(rect[3] - rect[1]) })
-      }
-      if (item.hasEOL) rawText += '\n'
-    }
-    pdfTextGeometry.value = { ...pdfTextGeometry.value, [pageEntry.pageNumber]: boxes }
-
-    canvas.width = Math.ceil(renderViewport.width)
-    canvas.height = Math.ceil(renderViewport.height)
-    canvas.style.width = `${Math.ceil(viewport.width)}px`
-    canvas.style.height = `${Math.ceil(viewport.height)}px`
-    const context = canvas.getContext('2d', { alpha: false })
-    if (!context) {
-      throw new Error(`第 ${pageEntry.pageNumber} 页无法创建预览画布`)
-    }
-    await page.render({
-      canvasContext: context,
-      viewport: renderViewport
-    }).promise
-    if (!isCurrentRenderVersion(currentRenderVersion)) {
-      page.cleanup?.()
-      return
-    }
-    // 正式受控章由文件产物承载；页面仅叠加可追溯的预览水印。
-    page.cleanup?.()
-  }
+  // The frame exists only after pageEntries mounts. Measure it before drawing.
+  measurePdfWidth()
+  await paintPdfPages(loadedDocument, currentRenderVersion, scale)
 }
+
+const paintPdfPages = (
+  loadedDocument: ViewerCanvasDocumentProxy,
+  currentRenderVersion: number,
+  scale: number
+) => {
+  const paint = async () => {
+    const outputScale = pdfOutputPixelRatio.value
+    for (const pageEntry of pageEntries.value) {
+      if (!isCurrentRenderVersion(currentRenderVersion)) {
+        return
+      }
+      const page = await loadedDocument.getPage(pageEntry.pageNumber)
+      if (!isCurrentRenderVersion(currentRenderVersion)) {
+        page.cleanup?.()
+        return
+      }
+      const canvas = canvasRefMap.get(pageEntry.pageNumber)
+      if (!canvas) {
+        throw new Error(`第 ${pageEntry.pageNumber} 页预览画布未准备好`)
+      }
+      const viewport = page.getViewport({ scale })
+      // Layout/search coordinates stay in page units; pixels match the final display.
+      const renderViewport = page.getViewport({ scale: scale * getPdfScale(pageEntry) * outputScale })
+      const pixelWidth = Math.ceil(renderViewport.width)
+      const pixelHeight = Math.ceil(renderViewport.height)
+      if (canvas.width === pixelWidth && canvas.height === pixelHeight && canvas.dataset.pdfPainted === String(currentRenderVersion)) {
+        page.cleanup?.()
+        continue
+      }
+      if (!pdfTextGeometry.value[pageEntry.pageNumber]) {
+        const content = await page.getTextContent()
+        if (!isCurrentRenderVersion(currentRenderVersion)) return
+        let rawText = ''
+        const boxes: typeof pdfTextGeometry.value[number] = []
+        for (const item of content.items) {
+          if (typeof item.str !== 'string') continue
+          const start = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
+          rawText += item.str
+          const end = rawText.normalize('NFKC').replace(/\s+/gu, ' ').trimStart().length
+          if (item.transform && item.width !== undefined && item.height !== undefined && viewport.convertToViewportRectangle) {
+            const [x, y] = item.transform.slice(4)
+            const rect = viewport.convertToViewportRectangle([x, y, x + item.width, y + item.height])
+            boxes.push({ start, end, left: Math.min(rect[0], rect[2]), top: Math.min(rect[1], rect[3]), width: Math.abs(rect[2] - rect[0]), height: Math.abs(rect[3] - rect[1]) })
+          }
+          if (item.hasEOL) rawText += '\n'
+        }
+        pdfTextGeometry.value = { ...pdfTextGeometry.value, [pageEntry.pageNumber]: boxes }
+      }
+
+      delete canvas.dataset.pdfPainted
+      canvas.width = pixelWidth
+      canvas.height = pixelHeight
+      canvas.style.width = `${viewport.width}px`
+      canvas.style.height = `${viewport.height}px`
+      const context = canvas.getContext('2d', { alpha: false })
+      if (!context) {
+        throw new Error(`第 ${pageEntry.pageNumber} 页无法创建预览画布`)
+      }
+      await page.render({
+        canvasContext: context,
+        viewport: renderViewport
+      }).promise
+      if (!isCurrentRenderVersion(currentRenderVersion)) {
+        page.cleanup?.()
+        return
+      }
+      canvas.dataset.pdfPainted = String(currentRenderVersion)
+      // 正式受控章由文件产物承载；页面仅叠加可追溯的预览水印。
+      page.cleanup?.()
+    }
+  }
+  // Serialize canvas writes, including resize/zoom requests arriving during a draw.
+  const previous = pdfPaintQueue
+  let releaseQueue!: () => void
+  pdfPaintQueue = new Promise<void>(resolve => { releaseQueue = resolve })
+  return (async () => {
+    await previous
+    try {
+      await paint()
+    } finally {
+      releaseQueue()
+    }
+  })()
+}
+
+watch(viewerFrameRef, measurePdfWidth)
+
+watch([pdfAvailableWidth, viewerZoomPercent, viewerRotationDegrees, pdfOutputPixelRatio, loading], () => {
+  clearTimeout(pdfRedrawTimer)
+  if (loading.value || !pdfDocument.value || resolvedPreviewKind.value !== 'PDF') return
+  const document = pdfDocument.value
+  const generation = renderVersion.value
+  pdfRedrawTimer = setTimeout(() => {
+    if (!isCurrentRenderVersion(generation)) return
+    void paintPdfPages(document, generation, 1).catch(error => {
+      if (!isCurrentRenderVersion(generation)) return
+      errorMessage.value = toChineseErrorMessage(resolveViewerErrorMessage(error, 'PDF 清晰度更新失败'))
+      clearRegisteredPreview()
+    })
+  }, 100)
+})
 
 const loadPdfTextIndex = async (document: ViewerCanvasDocumentProxy, currentRenderVersion: number) => {
   if (!isCurrentRenderVersion(currentRenderVersion)) return
@@ -1470,7 +1530,7 @@ const loadPreview = async () => {
     if (!isCurrentRenderVersion(currentRenderVersion)) {
       return
     }
-    const scale = getProtectedViewerRenderScale(viewerFrameRef.value?.clientWidth)
+    const scale = 1
     currentPdfBytes.value = previewPayload.bytes
     await renderPdfPages(previewPayload.bytes, currentRenderVersion, scale)
     if (isCurrentRenderVersion(currentRenderVersion) && pageEntries.value.length
@@ -1502,14 +1562,11 @@ const handleWindowKeydown = (event: KeyboardEvent) => {
 onMounted(() => {
   previewUnmounted = false
   if (viewerShellRef.value) {
-    const measure = () => {
-      // Reserve both frame and canvas wrapper padding, borders and scrollbar.
-      pdfAvailableWidth.value = Math.max(1, (viewerFrameRef.value?.clientWidth || viewerShellRef.value!.clientWidth) - 64)
-    }
-    pdfResizeObserver = new ResizeObserver(measure)
+    pdfResizeObserver = new ResizeObserver(measurePdfWidth)
     pdfResizeObserver.observe(viewerShellRef.value)
-    measure()
+    measurePdfWidth()
   }
+  window.addEventListener('resize', measurePdfWidth)
   window.addEventListener('keydown', handleWindowKeydown, true)
   window.addEventListener('focus', handleReadingActivityChange)
   window.addEventListener('blur', handleReadingActivityChange)
@@ -1544,6 +1601,8 @@ onBeforeUnmount(() => {
   renderVersion.value += 1
   void resetPreviewState()
   clearRegisteredPreview()
+  clearTimeout(pdfRedrawTimer)
+  window.removeEventListener('resize', measurePdfWidth)
   window.removeEventListener('keydown', handleWindowKeydown, true)
   window.removeEventListener('focus', handleReadingActivityChange)
   window.removeEventListener('blur', handleReadingActivityChange)

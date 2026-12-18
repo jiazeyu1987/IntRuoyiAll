@@ -62,7 +62,7 @@ class MesActiveOrderHandoffInitialScopeServiceTest {
 
     @Test
     void initialInspectionNavigationStillChecksQualifiedActor() {
-        when(tasks.isInitialPqcHandoffSource(1L, 41L)).thenReturn(true);
+        when(tasks.isCurrentTodo(1L, 41L)).thenReturn(true);
         var context = service.navigationContext(41L, 344L);
         assertTrue(context.current());
         assertTrue(context.processable());
@@ -74,7 +74,7 @@ class MesActiveOrderHandoffInitialScopeServiceTest {
     void historicalAppendCannotNavigateThroughControllerAndDoesNotRewriteEvidence() {
         var taskBefore = JsonUtils.toJsonString(task);
         var sourceBefore = JsonUtils.toJsonString(source);
-        when(tasks.isInitialPqcHandoffSource(1L, 41L)).thenReturn(false);
+        when(tasks.isCurrentTodo(1L, 41L)).thenReturn(false);
         var controller = new MesActiveOrderHandoffController();
         ReflectionTestUtils.setField(controller, "handoff", service);
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -84,7 +84,7 @@ class MesActiveOrderHandoffInitialScopeServiceTest {
         }
         assertEquals(taskBefore, JsonUtils.toJsonString(task));
         assertEquals(sourceBefore, JsonUtils.toJsonString(source));
-        verify(tasks).isInitialPqcHandoffSource(1L, 41L);
+        verify(tasks).isCurrentTodo(1L, 41L);
         verifyNoInteractions(owners);
         verify(tasks, never()).close(any(), any(), any(), any(), any(), any(), any());
         verify(tasks, never()).reopen(any(), any(), any());
@@ -99,7 +99,7 @@ class MesActiveOrderHandoffInitialScopeServiceTest {
         source.setTenantId(2L);
         when(inspections.selectById(55L)).thenReturn(source);
         assertThrows(RuntimeException.class, () -> service.navigationContext(41L, 344L));
-        verify(tasks, never()).isInitialPqcHandoffSource(any(), any());
+        verify(tasks, never()).isCurrentTodo(any(), any());
         assertEquals("TODO", task.getStatus());
         assertNull(task.getCompletedAt());
         assertNull(task.getCompletionSourceId());
@@ -132,12 +132,13 @@ class MesActiveOrderHandoffInitialScopeServiceTest {
             assertEquals(before, JsonUtils.toJsonString(task));
         }
         verifyNoInteractions(inspections, owners);
-        verify(tasks, never()).isInitialPqcHandoffSource(any(), any());
+        verify(tasks, never()).isCurrentTodo(any(), any());
     }
 
     @Test
     void returnAndSignedCorrectionKeepTheirOriginalFormalResponsibility() {
         var returned = task("PQC_RETURN", "PROCESS_POOL_EVENT", 176L, 700L);
+        when(tasks.isCurrentTodo(1L, 41L)).thenReturn(true);
         when(tasks.selectById(41L)).thenReturn(returned);
         when(tasks.own(1L, 344L)).thenReturn(List.of(returned));
         assertTrue(service.navigationContext(41L, 344L).processable());
@@ -160,8 +161,23 @@ class MesActiveOrderHandoffInitialScopeServiceTest {
         when(tasks.selectById(41L)).thenReturn(correction);
         assertTrue(service.navigationContext(41L, 344L).processable());
         assertThrows(RuntimeException.class, () -> service.navigationContext(41L, 345L));
-        verify(tasks, never()).isInitialPqcHandoffSource(any(), any());
+        when(tasks.isCurrentTodo(1L, 41L)).thenReturn(false);
+        assertThrows(RuntimeException.class, () -> service.navigationContext(41L, 344L));
+        when(tasks.selectById(41L)).thenReturn(returned);
+        assertThrows(RuntimeException.class, () -> service.navigationContext(41L, 344L));
         verifyNoInteractions(inspections);
+    }
+
+    @Test
+    void completedStillActiveOrderStopsStaleNavigationButKeepsHistoryAsRecorded() {
+        var before = JsonUtils.toJsonString(task);
+        for (String status : List.of("COMPLETED", "RELEASED")) {
+            order.setBusinessStatus(status);
+            assertThrows(RuntimeException.class, () -> service.navigationContext(41L, 344L));
+            assertFalse(service.current(task));
+        }
+        assertEquals(before, JsonUtils.toJsonString(task));
+        verifyNoInteractions(inspections, owners);
     }
 
     private MesActiveOrderHandoffTaskDO task(String type, String sourceType, Long sourceId, Long roundId) {

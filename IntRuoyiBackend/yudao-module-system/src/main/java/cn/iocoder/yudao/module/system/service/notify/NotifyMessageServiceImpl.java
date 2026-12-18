@@ -34,6 +34,14 @@ public class NotifyMessageServiceImpl implements NotifyMessageService {
     @Autowired(required = false)
     private List<NotifyMessageReadEnricher> readEnrichers = List.of();
 
+    private List<NotifyMessageMapper.UnreadFilter> unreadFilters = List.of();
+
+    // system 可独立部署；已加载模块的过滤器必须全部实例化，构造或查询异常直接上抛。
+    @Autowired
+    void configureUnreadFilters(org.springframework.beans.factory.ObjectProvider<NotifyMessageMapper.UnreadFilter> filters) {
+        unreadFilters = filters.orderedStream().toList();
+    }
+
     private NotifyMessageDO readProjection(NotifyMessageDO source) {
         if (source == null) return null;
         NotifyMessageDO result = BeanUtils.toBean(source, NotifyMessageDO.class);
@@ -88,7 +96,7 @@ public class NotifyMessageServiceImpl implements NotifyMessageService {
 
     @Override
     public PageResult<NotifyMessageDO> getMyMyNotifyMessagePage(NotifyMessageMyPageReqVO pageReqVO, Long userId, Integer userType) {
-        PageResult<NotifyMessageDO> page = notifyMessageMapper.selectPage(pageReqVO, userId, userType);
+        PageResult<NotifyMessageDO> page = notifyMessageMapper.selectPage(pageReqVO, userId, userType, unreadFilters);
         return new PageResult<>(readProjections(page.getList()), page.getTotal());
     }
 
@@ -117,7 +125,7 @@ public class NotifyMessageServiceImpl implements NotifyMessageService {
 
     @Override
     public List<NotifyMessageDO> getUnreadNotifyMessageList(Long userId, Integer userType, Integer size) {
-        return readProjections(notifyMessageMapper.selectUnreadListByUserIdAndUserType(userId, userType, size));
+        return readProjections(notifyMessageMapper.selectUnreadListByUserIdAndUserType(userId, userType, size, unreadFilters));
     }
 
     @Override
@@ -128,7 +136,7 @@ public class NotifyMessageServiceImpl implements NotifyMessageService {
 
     @Override
     public Long getUnreadNotifyMessageCount(Long userId, Integer userType) {
-        return notifyMessageMapper.selectUnreadCountByUserIdAndUserType(userId, userType);
+        return notifyMessageMapper.selectUnreadCountByUserIdAndUserType(userId, userType, unreadFilters);
     }
 
     @Override

@@ -187,6 +187,8 @@ public class MesTeamLeaderActiveOrderDetail {
         private String textValue;
         private BigDecimal lowerLimit;
         private BigDecimal upperLimit;
+        private String validationMode;
+        private List<MesDeviceParameterRange> ranges;
         private String parameterStatus;
     }
 
@@ -222,6 +224,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private Integer roundNo;
         private Integer inspectionGroupNo;
         private java.util.List<String> reviewStatuses;
+        private Boolean qaConcessionClosed;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

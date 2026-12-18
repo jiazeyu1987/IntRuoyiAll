@@ -186,7 +186,7 @@ const FILE_NUMBER_CHAIN_CONFLICT_MESSAGE =
 const VERSION_INVALID_ERROR_CODE = 'CONTROLLED_FILE_VERSION_INVALID'
 const VERSION_INVALID_MESSAGE = '版本号格式不正确，请使用 V1.0、V2.0 或 1.0 这类数字版本。'
 const CONTROLLED_INITIAL_VERSION_INVALID_MESSAGE =
-  '初始版本号格式不正确，请使用 A/1、B/9 等格式，修订字母不能包含 I、O，斜杠后的数字须为 1～9。'
+  '初始版本号格式不正确，请使用 A/0、AA/0 等格式，修订字母不能包含 I、O，斜杠后的数字须为 0～9。'
 const PRODUCT_CODE_PATTERN = /^[A-Za-z0-9]{14}$/
 const DRAWING_SOURCE_EXT_PATTERN = /\.(dwg|sldprt|sldasm|slddrw)$/i
 const PRODUCT_BOUND_CATEGORY_PREFIXES = ['DCC_FVM_DHF_', 'DCC_FVM_DMR_']

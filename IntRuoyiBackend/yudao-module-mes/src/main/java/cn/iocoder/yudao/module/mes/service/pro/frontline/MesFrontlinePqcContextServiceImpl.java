@@ -296,22 +296,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             String readBlockReason = null;
             BigDecimal inspectionProgressPercent = null;
             try {
-                MesPqcQaSources.requireVersionIds(activeOrder);
-                var tasks = new ArrayList<>(tasksByActiveOrderId.getOrDefault(activeOrder.getId(), List.of()));
-                applyCurrentStandardSamplingFallback(activeOrder, workOrder, tasks);
-                for (MesPqcInspectionTaskDO task : tasks) {
-                    try {
-                        if ("PATROL".equals(task.getInspectionType())) {
-                            samplingRecalculation.calculate(task, defaultInspectionTotal(workOrder.getQuantity()));
-                        } else {
-                            MesPqcInspectionItemPlan.requireSampling(task);
-                        }
-                    } catch (IllegalArgumentException | IllegalStateException ex) {
-                        var blocked = exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED, activeOrder.getId(), task.getId());
-                        blocked.initCause(ex);
-                        throw blocked;
-                    }
-                }
+                var tasks = tasksByActiveOrderId.getOrDefault(activeOrder.getId(), List.of());
+                validateFrozenSampling(activeOrder, tasks);
                 var effectiveTasks = tasks.stream()
                         .filter(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())).toList();
                 int missing = pqcCoverageService.missingExpectedPqcTaskIdentities(
@@ -421,25 +407,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         return samplingRecalculation.calculate(task, total);
     }
 
-    private void applyCurrentStandardSamplingFallback(MesProcessPoolActiveOrderDO activeOrder,
-                                                       MesProWorkOrderDO workOrder,
-                                                       List<MesPqcInspectionTaskDO> tasks) {
-        long total = defaultInspectionTotal(workOrder.getQuantity());
+    private void validateFrozenSampling(MesProcessPoolActiveOrderDO activeOrder, List<MesPqcInspectionTaskDO> tasks) {
         List<Long> lockedVersionIds = MesPqcQaSources.requireVersionIds(activeOrder);
-        for (MesPqcInspectionTaskDO task : tasks) {
-            if (!samplingRecalculation.requiresCurrentStandardFallback(task)) continue;
-            if (!lockedVersionIds.contains(task.getRegulationVersionId())) {
-                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+        for (var task : tasks) {
+            try {
+                if (samplingRecalculation.usesTableOnePatrolPlan(task)
+                        && !lockedVersionIds.contains(task.getRegulationVersionId())) {
+                    throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+                }
+                samplingRecalculation.validateHistoricalSamplingEvidence(task);
+            } catch (IllegalArgumentException | IllegalStateException ex) {
+                var blocked = exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED, activeOrder.getId(), task.getId());
+                blocked.initCause(ex);
+                throw blocked;
             }
-            Map<String, MesQcSamplingPlan.Evidence> evidence = samplingRecalculation.calculate(task, total);
-            Map<String, Integer> itemPlan = new LinkedHashMap<>(MesPqcInspectionItemPlan.requireItems(task));
-            if (!itemPlan.keySet().equals(evidence.keySet())) {
-                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
-            }
-            evidence.forEach((itemCode, sampling) -> itemPlan.put(itemCode, sampling.inspectionQuantity()));
-            task.setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan));
-            task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(evidence));
-            task.setPlannedInspectionQuantity(itemPlan.values().stream().mapToInt(Integer::intValue).max().orElseThrow());
         }
     }
 
@@ -610,7 +591,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         Map<PqcSourceProcessIdentity, List<MesPqcInspectionTaskDO>> tasksByQaProcess = groupLockedTasksByQaProcess(
                 activeOrderTasks, qaProcessIdsByVersionId);
         requireTasksBackedByLockedQa(activeOrder, qaProcessIdsByVersionId, tasksByQaProcess);
-        applyCurrentStandardSamplingFallback(activeOrder, workOrder, activeOrderTasks);
+        validateFrozenSampling(activeOrder, activeOrderTasks);
         List<MesFrontlineProductionSubmitCandidate> productionSubmitCandidates = List.of();
         List<MesFrontlinePqcProcessRespVO> processes = new ArrayList<>();
         for (MesQaInspectionRegulationPublishedVersionRespVO qaSource : qaSources) {

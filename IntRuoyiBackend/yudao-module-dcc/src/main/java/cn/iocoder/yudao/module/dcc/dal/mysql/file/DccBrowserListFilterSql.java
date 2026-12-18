@@ -33,7 +33,7 @@ public final class DccBrowserListFilterSql {
                 +"WHEN TRIM(sf.version_no)=TRIM(current_active.version_no) THEN '当前执行受控版本' ELSE '受控版本（非当前执行）' END "
                 +"WHEN 'OBSOLETE' THEN '历史已作废' WHEN 'SUPERSEDED' THEN '历史已替换' WHEN 'REJECTED' THEN '历史申请' WHEN 'WITHDRAWN' THEN '历史申请' WHEN 'DRAFT' THEN '草稿版本' "
                 +"WHEN 'PENDING_DOC_CONTROL_REVIEW' THEN '在途版本' WHEN 'PENDING_MATRIX_REVIEW' THEN '在途版本' WHEN 'PENDING_MATRIX_APPROVAL' THEN '在途版本' WHEN 'PENDING_DOC_CONTROL_APPROVAL' THEN '在途版本' WHEN 'PENDING_APPLICANT_REWORK' THEN '在途版本' WHEN 'PENDING_APPLICANT_TRAINING_RECORD' THEN '在途版本' WHEN 'READY_TO_PUBLISH' THEN '在途版本' WHEN 'FINALIZING' THEN '在途版本' WHEN 'TRAINING_IN_PROGRESS' THEN '在途版本' WHEN 'PENDING_MANUAL_DISTRIBUTION' THEN '在途版本' WHEN 'FINALIZATION_FAILED' THEN '在途版本' ELSE '版本属性未记录' END";
-        String version="CASE WHEN sf.version_no IS NULL OR TRIM(sf.version_no)='' THEN '未记录' WHEN TRIM(sf.version_no) REGEXP '^[A-Za-z]+(/[1-9][0-9]*)+-[1-9][0-9]*$' THEN '草稿' ELSE sf.version_no END";
+        String version="CASE WHEN sf.version_no IS NULL OR TRIM(sf.version_no)='' THEN '未记录' WHEN TRIM(sf.version_no) REGEXP '^[A-Za-z]+(/(0|[1-9][0-9]*))+-[1-9][0-9]*$' THEN '草稿' ELSE sf.version_no END";
         String name="COALESCE(NULLIF(sf.title,''),NULLIF(f.file_name,''),'-')";
         String metadata=kind+",' ',"+version+",' ',COALESCE(path.path,'-'),' ',"
                 +"CASE WHEN EXISTS(SELECT 1 FROM infra_file artifact WHERE artifact.id=sf.published_file_id AND artifact.deleted=0) THEN '已生成' ELSE '未生成' END,' ',"
