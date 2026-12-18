@@ -164,7 +164,7 @@ public class MesPqcLeaderActiveTaskServiceImpl implements MesPqcLeaderActiveTask
         if (!Objects.equals(routeVersion.getRouteId(), task.getRouteId())
                 || !Objects.equals(qaVersion.getRegulationId(), regulation.getId())
                 || (MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA.equals(regulation.getOwnerModule())
-                    && (!Objects.equals(task.getRegulationVersionId(), activeOrder.getQaRegulationVersionId())
+                    && (!Objects.equals(task.currentRegulationVersionId(), activeOrder.getQaRegulationVersionId())
                         || !Objects.equals(regulation.getId(), activeOrder.getQaRegulationId())))
                 || regulation.getOwnerModule() == null
                 || !Set.of(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA,
@@ -215,7 +215,7 @@ public class MesPqcLeaderActiveTaskServiceImpl implements MesPqcLeaderActiveTask
         }
         return Objects.equals(task.getWorkOrderId(), activeOrder.getWorkOrderId())
                 && Objects.equals(task.getRouteId(), activeOrder.getRouteId())
-                && Objects.equals(task.getRouteVersionId(), activeOrder.getRouteVersionId());
+                && Objects.equals(task.currentRouteVersionId(), activeOrder.getRouteVersionId());
     }
 
     private static void requireCurrentTaskComplete(

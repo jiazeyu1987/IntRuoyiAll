@@ -443,7 +443,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
                     || !Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(activeOrder.getRouteId(), task.getRouteId())
-                    || !Objects.equals(activeOrder.getRouteVersionId(), task.getRouteVersionId())
+                    || !Objects.equals(activeOrder.getRouteVersionId(), task.currentRouteVersionId())
                     || task.getSubmittedEventId() == null) {
                 throw blocker(MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED, null,
                         "PQC_INSPECTION_TASK", task == null ? null : String.valueOf(task.getId()), null,

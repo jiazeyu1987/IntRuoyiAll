@@ -74,7 +74,7 @@ public class OrderPickMaterialCatalog {
             JSONObject config;
             try { config = JSON.parseObject(json); }
             catch (RuntimeException ex) { throw invalid("工单工序用料配置格式无效"); }
-            if (config == null || !Objects.equals(config.getLong("routeProcessId"), p.getRouteProcessId())
+            if (config == null || !Objects.equals(config.getLong("routeProcessId"), p.publishedNodeId())
                     || !Objects.equals(config.getLong("processId"), p.getProcessId()))
                 throw invalid("工单工序用料配置身份不一致");
             var process = new Process(p.getRouteProcessId(), p.getProcessCodeSnapshot(), p.getProcessNameSnapshot());

@@ -412,7 +412,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         for (var task : tasks) {
             try {
                 if (samplingRecalculation.usesTableOnePatrolPlan(task)
-                        && !lockedVersionIds.contains(task.getRegulationVersionId())) {
+                        && !lockedVersionIds.contains(task.currentRegulationVersionId())) {
                     throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
                 }
                 samplingRecalculation.validateHistoricalSamplingEvidence(task);
@@ -888,8 +888,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         option.setPqcTaskId(task.getId());
         option.setRouteProcessId(task.getRouteProcessId());
         option.setProcessId(task.getProcessId());
-        option.setRegulationVersionId(task.getRegulationVersionId());
-        option.setQaProcessId(task.getQaProcessId());
+        option.setRegulationVersionId(task.currentRegulationVersionId());
+        option.setQaProcessId(task.currentQaProcessId());
         option.setQaItemCode(task.getQaItemCode());
         option.setInspectionRuleKey(task.getInspectionRuleKey());
         option.setTaskStatus(task.getTaskStatus());
@@ -2320,20 +2320,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             if (task == null || !PQC_TASK_STATUSES.contains(task.getTaskStatus())) {
                 throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
             }
-            boolean belongsToLockedQa = task.getRegulationVersionId() != null
-                    && task.getQaProcessId() != null
+            boolean belongsToLockedQa = task.currentRegulationVersionId() != null
+                    && task.currentQaProcessId() != null
                     && lockedQaProcessIdsByVersionId.getOrDefault(
-                    task.getRegulationVersionId(), Set.of()).contains(task.getQaProcessId());
+                    task.currentRegulationVersionId(), Set.of()).contains(task.currentQaProcessId());
             if (PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus()) && !belongsToLockedQa) {
                 continue;
             }
-            if (task.getQaProcessId() == null || task.getRegulationVersionId() == null) {
+            if (task.currentQaProcessId() == null || task.currentRegulationVersionId() == null) {
                 throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
             }
             lockedTasks.add(task);
         }
         return lockedTasks.stream().collect(Collectors.groupingBy(
-                task -> new PqcSourceProcessIdentity(task.getRegulationVersionId(), task.getQaProcessId()),
+                task -> new PqcSourceProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId()),
                 LinkedHashMap::new, Collectors.toList()));
     }
 
@@ -2349,9 +2349,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                     .allMatch(task -> Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                             && Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                             && Objects.equals(activeOrder.getRouteId(), task.getRouteId())
-                            && Objects.equals(activeOrder.getRouteVersionId(), task.getRouteVersionId())
-                            && Objects.equals(sourceProcess.regulationVersionId(), task.getRegulationVersionId())
-                            && Objects.equals(sourceProcess.qaProcessId(), task.getQaProcessId())
+                            && Objects.equals(activeOrder.getRouteVersionId(), task.currentRouteVersionId())
+                            && Objects.equals(sourceProcess.regulationVersionId(), task.currentRegulationVersionId())
+                            && Objects.equals(sourceProcess.qaProcessId(), task.currentQaProcessId())
                             && PQC_TASK_STATUSES.contains(task.getTaskStatus())
                             && task.getRouteProcessId() == null && task.getProcessId() == null
                             && task.getBusinessDate() != null && task.getRoundNo() != null

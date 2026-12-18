@@ -281,7 +281,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
             assertEquals("frontline-session-snapshot-hash-001", command.frontlineSessionSnapshotHash());
             return true;
         }));
-        verify(submitAuthorizationService).authorizeActiveOrder(9001L, 81L, 41L, 21L, 71L, 31L);
+        verify(submitAuthorizationService).authorizeActiveOrder(eq(9001L), eq(81L), eq(41L), eq(21L), eq(71L), eq(31L), any());
         verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, new BigDecimal("100"));
         inOrder.verify(lossReasonValidator).requireSnapshotLossReasons(
                 any(),
@@ -438,7 +438,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
             assertEquals(801L, MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, request).getProcessPoolEventId());
         }
 
-        verify(submitAuthorizationService).authorizeActiveOrder(9001L, 81L, 41L, 21L, 71L, 31L);
+        verify(submitAuthorizationService).authorizeActiveOrder(eq(9001L), eq(81L), eq(41L), eq(21L), eq(71L), eq(31L), any());
         verify(feedbackService).createFrontlineFeedback(argThat(payload ->
                 new BigDecimal("202.500").compareTo(payload.getFeedbackQuantity()) == 0
                         && new BigDecimal("200").compareTo(payload.getQualifiedQuantity()) == 0
@@ -593,7 +593,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
                     .getProcessPoolEventId());
         }
         verify(submitAuthorizationService).authorizeNewSubmission(9102L, "SYSTEM_USER");
-        verify(submitAuthorizationService).authorizeActiveOrder(9001L, 81L, 41L, 21L, 71L, 31L);
+        verify(submitAuthorizationService).authorizeActiveOrder(eq(9001L), eq(81L), eq(41L), eq(21L), eq(71L), eq(31L), any());
         verify(signatureService).record(argThat(s -> java.util.Objects.equals(s.actorId(), 9102L)
                         && java.util.Objects.equals(s.operatorId(), 9001L) && "SYSTEM_USER".equals(s.domain())),
                 any(MesProductionSubmitSignatureContext.class));
@@ -635,7 +635,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
             return true;
         }));
         verify(feedbackService, never()).createFrontlineFeedback(any());
-        verify(submitAuthorizationService, never()).authorizeActiveOrder(any(), any(), any(), any(), any(), any());
+        verify(submitAuthorizationService, never()).authorizeActiveOrder(any(), any(), any(), any(), any(), any(), any());
         verifyNoInteractions(autoCodeRecordService, signatureService);
         verify(submitAuthorizationService, never()).authorizeNewSubmission(any(), any());
         verify(processPoolSubmitEventService, never()).createSubmitEvent(any());

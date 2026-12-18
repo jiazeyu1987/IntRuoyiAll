@@ -592,7 +592,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     || !Objects.equals(order.getId(), task.getActiveOrderId())
                     || !Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(order.getRouteId(), task.getRouteId())
-                    || !Objects.equals(order.getRouteVersionId(), task.getRouteVersionId())
+                    || !Objects.equals(order.getRouteVersionId(), task.currentRouteVersionId())
                     || !MesPqcInspectionProgress.isCompleted(task, concessionTaskIds)
                     || task.getActualInspectionQuantity() == null || task.getActualInspectionQuantity() <= 0
                     || task.getSubmittedEventId() == null) {
@@ -623,7 +623,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                         || !Objects.equals(order.getId(), detail.getActiveOrderId())
                         || !Objects.equals(order.getWorkOrderId(), detail.getWorkOrderId())
                         || !Objects.equals(order.getRouteId(), detail.getRouteId())
-                        || !Objects.equals(order.getRouteVersionId(), detail.getRouteVersionId())
+                        || !Objects.equals(task.getRouteVersionId(), detail.getRouteVersionId())
                         || !Objects.equals(task.getRegulationVersionId(), detail.getRegulationVersionId())
                         || detail.getRouteProcessId() != null || detail.getProcessId() != null
                         || detail.getSourcePqcRecordId() == null

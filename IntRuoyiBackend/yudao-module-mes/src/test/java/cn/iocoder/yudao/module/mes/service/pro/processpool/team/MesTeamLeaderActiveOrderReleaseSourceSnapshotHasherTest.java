@@ -41,6 +41,22 @@ class MesTeamLeaderActiveOrderReleaseSourceSnapshotHasherTest {
     }
 
     @Test
+    void updatedOrderBindsBothPublishedProcessAndInspectionPlanToRelease() {
+        var process = snapshot(1L, 10L);
+        var signed = task(1L, 10L);
+        var source = input(List.of(process), List.of(), List.of(signed), List.of());
+        String original = hasher.hash(source);
+        process.setPublishedRouteProcessId(200L);
+        String updatedRoute = hasher.hash(source);
+        assertNotEquals(original, updatedRoute);
+        signed.setPlanRouteVersionId(20L).setPlanRegulationVersionId(30L).setPlanQaProcessId(40L);
+        String updatedPlan = hasher.hash(source);
+        assertNotEquals(updatedRoute, updatedPlan);
+        signed.setPlanQaProcessId(41L);
+        assertNotEquals(updatedPlan, hasher.hash(source));
+    }
+
+    @Test
     void ordinaryReleaseKeepsOriginalV1DigestWithoutEmptyConcessionField() {
         var ordinary = task(1L, 10L).setInspectionItemPlanJson("{}").setInspectionSamplingPlanJson("{}");
         var source = input(List.of(snapshot(1L, 10L)), List.of(completion(1L, 10L, "hash-1")),

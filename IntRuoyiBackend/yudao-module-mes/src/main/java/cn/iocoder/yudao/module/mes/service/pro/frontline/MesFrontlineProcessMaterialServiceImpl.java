@@ -78,7 +78,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
                 activeOrder, routeId, routeProcessId, processId);
         MesProWorkOrderDO workOrder = requireWorkOrder(activeOrder);
         MesProRouteVersionDO routeVersion = requireRouteVersion(activeOrder);
-        FrozenMaterialIds materialIds = parseFrozenMaterialIds(activeOrder, routeVersion, routeProcessId);
+        FrozenMaterialIds materialIds = parseFrozenMaterialIds(activeOrder, routeVersion, frozenProcess.publishedNodeId());
         JSONObject config;
         try {
             config = JSON.parseObject(frozenProcess.getProductionConfigSnapshotJson());

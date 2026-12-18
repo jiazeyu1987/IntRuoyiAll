@@ -161,6 +161,36 @@ class MesPqcInitialTaskScopeTest {
     }
 
     @Test
+    void updatedPlanExcludesReplacedInspectionsWithoutChangingSignedEvidence() throws Exception {
+        try (var session = newSession(7L); var sql = session.getConnection().createStatement()) {
+            sql.execute("INSERT INTO mes_pro_process_pool_active_order VALUES (1,7,'2026-12-16 10:00:00',0,0,'ACTIVE')");
+            sql.execute("INSERT INTO mes_pqc_inspection_task (id,tenant_id,active_order_id,business_date,"
+                    + "inspection_group_no,round_no,deleted,task_status,route_version_id,regulation_version_id,qa_process_id) VALUES "
+                    + "(1,7,1,'2026-12-16',1,1,0,'CONFIRMED',11,21,31),(2,7,1,'2026-12-16',1,1,0,'CONFIRMED',11,21,32)");
+            sql.execute("INSERT INTO mes_pqc_process_inspection_aggregate_detail "
+                    + "(id,tenant_id,active_order_id,pqc_task_id,deleted) VALUES (1,7,1,1,0),(2,7,1,2,0)");
+            var mapper = session.getMapper(MesPqcInspectionTaskMapper.class);
+            assertEquals(1, mapper.updateById(new MesPqcInspectionTaskDO().setId(1L).setSuperseded(true)));
+            assertEquals(1, mapper.updateById(new MesPqcInspectionTaskDO().setId(2L)
+                    .setPlanRouteVersionId(12L).setPlanRegulationVersionId(22L).setPlanQaProcessId(42L)));
+            assertEquals(Set.of(2L), taskIds(mapper.selectInitialListByActiveOrderId(1L)));
+            assertEquals(Set.of(2L), taskIds(mapper.selectEffectiveListByActiveOrderIdForUpdate(1L)));
+            assertNull(mapper.selectInitialByIdForUpdate(1L));
+            var history = mapper.selectListByActiveOrderId(1L);
+            assertEquals(Set.of(1L, 2L), taskIds(history));
+            assertTrue(history.get(0).getSuperseded());
+            assertEquals("CONFIRMED", history.get(0).getTaskStatus());
+            var kept = history.get(1);
+            assertEquals(List.of(11L, 21L, 32L), List.of(kept.getRouteVersionId(), kept.getRegulationVersionId(), kept.getQaProcessId()));
+            assertEquals(List.of(12L, 22L, 42L), List.of(kept.currentRouteVersionId(), kept.currentRegulationVersionId(), kept.currentQaProcessId()));
+            var details = session.getMapper(MesPqcProcessInspectionAggregateDetailMapper.class);
+            assertEquals(List.of(2L), details.selectInitialDetails(1L, true).stream()
+                    .map(MesPqcProcessInspectionAggregateDetailDO::getPqcTaskId).toList());
+            assertEquals(2, details.selectListByActiveOrderId(1L).size());
+        }
+    }
+
+    @Test
     void simulationMigrationQueuesOnlyAffectedActiveOrdersAndIsIdempotentAcrossTenants() throws Exception {
         try (var session = newSession(7L); var sql = session.getConnection().createStatement()) {
             sql.execute("CREATE TABLE mes_pro_active_order_dirty (tenant_id BIGINT, active_order_id BIGINT, "
@@ -258,6 +288,9 @@ class MesPqcInitialTaskScopeTest {
         return TableInfoHelper.getTableInfo(type).getFieldList().stream()
                 .map(field -> field.getColumn() + switch (field.getColumn()) {
                     case "pqc_task_id", "active_order_id", "tenant_id", "round_no", "inspection_group_no", "deleted" -> " BIGINT";
+                    case "superseded" -> " INT NOT NULL DEFAULT 0";
+                    case "plan_route_version_id", "plan_regulation_version_id", "plan_qa_process_id",
+                         "route_version_id", "regulation_version_id", "qa_process_id" -> " BIGINT";
                     case "business_date" -> " DATE";
                     default -> " VARCHAR(128)";
                 }).collect(Collectors.joining(","));

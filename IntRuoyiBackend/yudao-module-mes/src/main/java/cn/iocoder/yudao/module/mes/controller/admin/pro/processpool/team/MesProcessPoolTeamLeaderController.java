@@ -118,6 +118,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplicationService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplyCommand;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderUpdate;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderSummaryReader;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderVersionUpgradePreview;
@@ -413,6 +414,21 @@ public class MesProcessPoolTeamLeaderController {
             @RequestParam("activeOrderId") Long activeOrderId) {
         return success(toActiveOrderRebuildPreviewRespVO(activeOrderService.previewRebuildActiveOrder(
                 SecurityFrameworkUtils.getLoginUserId(), activeOrderId)));
+    }
+
+    @PostMapping("/active-order/update/preview")
+    @Operation(summary = "预览在制订单更新影响")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<MesActiveOrderUpdate.Preview> previewUpdate(@Valid @RequestBody MesActiveOrderUpdate.Request request) {
+        return success(activeOrderService.previewUpdate(SecurityFrameworkUtils.getLoginUserId(), request));
+    }
+
+    @PostMapping("/active-order/update")
+    @Operation(summary = "原单更新工艺与检验规程")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Boolean> updateActiveOrder(@Valid @RequestBody MesActiveOrderUpdate.Request request) {
+        activeOrderService.updateActiveOrder(SecurityFrameworkUtils.getLoginUserId(), request);
+        return success(true);
     }
 
     @PostMapping("/active-order/recalculate-output-rules")

@@ -192,6 +192,7 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                             .setPickListBindingId(plan.getCommand().getPickListBindingIds().size() == 1
                                     ? plan.getCommand().getPickListBindingIds().get(0) : null)
                             .setDccProjectCodeId(plan.getCommand().getDccProjectCodeId())
+                            .setProcessSnapshot(source.getSnapshot())
                             .setRouteBinding(prepared.getBinding())
                             .setBatchExecutionId(batchExecutionId)
                             .setBatchExecutionTaskId(task.getId()));
@@ -280,7 +281,7 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
             formal = selectVersionedProductionReportBindings(command, snapshot).stream()
                 .filter(binding -> binding != null
                         && Objects.equals(snapshot.getRouteId(), binding.getRouteId())
-                        && Objects.equals(snapshot.getRouteProcessId(), binding.getRouteProcessId())
+                        && Objects.equals(snapshot.publishedNodeId(), binding.getRouteProcessId())
                         && StrUtil.isNotBlank(binding.getBatchRecordReportId())
                         && RECORD_CATEGORY_BATCH_RECORD.equals(binding.getRecordCategory())
                         && !PROCESS_INSPECTION.equals(binding.getFormSlotType())
@@ -349,7 +350,7 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                 throw new IllegalStateException("batchUseConfigs contains non-object");
             }
             Long routeProcessId = processConfig.getLong("routeProcessId");
-            if (!Objects.equals(snapshot.getRouteProcessId(), routeProcessId)) {
+            if (!Objects.equals(snapshot.publishedNodeId(), routeProcessId)) {
                 continue;
             }
             for (JSONObject report : resolveVersionedProductionReportConfigs(processConfig)) {
@@ -569,7 +570,7 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
             try {
                 MesProductionPickListSourceService.ResolvedValue resolved = productionPickListSourceService.resolveValueFromAll(
                         new MesProductionPickListSourceService.ResolveAllCommand(command.getRouteId(),
-                                snapshot.getRouteProcessId(), command.getProductId(), command.getDccProjectCodeId(),
+                                snapshot.publishedNodeId(), command.getProductId(), command.getDccProjectCodeId(),
                                 command.getPickListBindingIds(),
                                 command.getWorkOrder().getCode(), rule.getSourceFieldCode()));
                 if (resolved == null || resolved.pickListId() == null || resolved.pickListItemId() == null
@@ -728,7 +729,7 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
         List<MesProEdhrBatchExecutionTaskDO> matches = tasks == null ? List.of() : tasks.stream()
                 .filter(task -> task != null && task.getId() != null
                         && Objects.equals(batchExecutionId, task.getBatchExecutionId())
-                        && Objects.equals(snapshot.getRouteProcessId(), task.getRouteProcessId())
+                        && Objects.equals(snapshot.publishedNodeId(), task.getRouteProcessId())
                         && Objects.equals(snapshot.getProcessId(), task.getProcessId())
                         && Objects.equals(binding.getBatchRecordReportId(), task.getBatchRecordReportId())
                         && Objects.equals(binding.getBatchRecordDefinitionId(), task.getBatchRecordDefinitionId())

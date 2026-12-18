@@ -382,7 +382,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             }
             st.execute("CREATE TABLE system_users(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,nickname VARCHAR(40),username VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_team_employee_profile(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,display_name VARCHAR(40),employee_name VARCHAR(40))");
-            st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,inspection_type VARCHAR(40),business_date DATE,shift_code VARCHAR(40),round_no INT,inspection_group_no INT,task_status VARCHAR(40),submitted_event_id BIGINT)");
+            st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,superseded INT NOT NULL DEFAULT 0,tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,inspection_type VARCHAR(40),business_date DATE,shift_code VARCHAR(40),round_no INT,inspection_group_no INT,task_status VARCHAR(40),submitted_event_id BIGINT)");
             st.execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,joined_at TIMESTAMP,active_status VARCHAR(40),business_status VARCHAR(40),release_decision_id BIGINT,released_at TIMESTAMP)");
             st.execute("CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,process_code VARCHAR(40),process_name VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_pqc_record(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,inspection_result VARCHAR(40),process_inspection_aggregation_status VARCHAR(40),process_inspection_review_id BIGINT,process_inspection_aggregated_at TIMESTAMP)");

@@ -287,7 +287,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
                 + " work_order_id BIGINT, task_type VARCHAR(64), source_type VARCHAR(64), source_id BIGINT,"
                 + " responsibility_snapshot_json VARCHAR(2000), candidate_user_snapshot VARCHAR(100), status VARCHAR(16),"
                 + " notification_only INT DEFAULT 0, deleted INT DEFAULT 0, due_time TIMESTAMP, reason VARCHAR(2000), create_time TIMESTAMP)");
-        update(db, "CREATE TABLE mes_pqc_inspection_task(id BIGINT, tenant_id BIGINT, active_order_id BIGINT,"
+        update(db, "CREATE TABLE mes_pqc_inspection_task(id BIGINT,superseded INT NOT NULL DEFAULT 0, tenant_id BIGINT, active_order_id BIGINT,"
                 + " work_order_id BIGINT, inspection_group_no INT, round_no INT, business_date DATE, inspection_type VARCHAR(16),"
                 + " task_status VARCHAR(16), qa_process_id BIGINT, regulation_version_id BIGINT, deleted INT DEFAULT 0)");
         update(db, "CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT, regulation_version_id BIGINT, tenant_id BIGINT, deleted INT)");

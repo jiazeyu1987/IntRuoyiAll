@@ -227,7 +227,7 @@ public final class MesRouteMaterialGroups {
         if (!configured(config)) return;
         if (!Objects.equals(snapshot.getRouteVersionId(), config.getLong("materialGroupVersionId"))
                 || !Objects.equals(snapshot.getWorkOrderId(), config.getLong("materialGroupWorkOrderId"))
-                || !Objects.equals(snapshot.getRouteProcessId(), config.getLong("routeProcessId"))
+                || !Objects.equals(snapshot.publishedNodeId(), config.getLong("routeProcessId"))
                 || !Objects.equals(snapshot.getProcessId(), config.getLong("processId"))
                 || !DigestUtil.sha256Hex(snapshot.getProductionConfigSnapshotJson()).equals(snapshot.getProductionConfigSnapshotSha256())) {
             throw invalidParamException("冻结物料分组的身份或校验值不一致");

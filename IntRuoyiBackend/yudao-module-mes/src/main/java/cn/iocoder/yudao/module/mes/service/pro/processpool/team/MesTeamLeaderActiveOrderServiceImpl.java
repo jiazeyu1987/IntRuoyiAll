@@ -1659,6 +1659,323 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return buildRebuildPreview(activeOrder);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesActiveOrderUpdate.Preview previewUpdate(Long leaderUserId, MesActiveOrderUpdate.Request request) {
+        return planOrderUpdate(leaderUserId, request, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateActiveOrder(Long leaderUserId, MesActiveOrderUpdate.Request request) {
+        if (!request.confirmed() || request.reason() == null || request.reason().isBlank()
+                || request.previewHash() == null || request.previewHash().length() != 64) {
+            throw invalidParamException("请先预览，填写原因并确认更新影响");
+        }
+        gxpAuditService.acquireLedgerLock();
+        planOrderUpdate(leaderUserId, request, true);
+    }
+
+    /** 预览和提交走同一套规划。提交持有订单锁，重新核对预览期间的版本、报工和检验变化。 */
+    private MesActiveOrderUpdate.Preview planOrderUpdate(Long leader, MesActiveOrderUpdate.Request request, boolean apply) {
+        var order = requireActiveOrderForMaintenance(leader, request.activeOrderId(), "更新在制订单");
+        if (!STATUS_ACTIVE.equals(order.getBusinessStatus()) || order.getReleaseDecisionId() != null
+                || Boolean.TRUE.equals(order.getSimulated()) || order.getJoinedAt() == null) {
+            throw invalidParamException("仅能更新未完工、未放行的正式在制订单");
+        }
+        if (!Objects.equals(order.getVersion(), request.expectedVersion())) throw invalidParamException("订单已变更，请刷新列表");
+        if (!request.route() && !request.qa()) throw invalidParamException("请选择工艺流程或检验规程");
+        requireNoReleaseApplication(order.getId());
+        var workOrder = workOrderService.validateWorkOrderExists(order.getWorkOrderId());
+        if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen()) || isCancelledWorkOrder(workOrder)
+                || workOrder.getReleaseDecisionId() != null || workOrder.getReleasedAt() != null) {
+            throw invalidParamException("生产工单已冻结、作废或放行，不允许更新");
+        }
+        if (routeMapper.selectByIdForUpdate(order.getRouteId()) == null) throw exception(PRO_ROUTE_NOT_EXISTS);
+        routeStartAuthorizationService.assertCanJoinRoute(leader, order.getRouteId());
+        var routeFrom = routeVersionMapper.selectById(order.getRouteVersionId());
+        var qaFrom = inspectionRegulationVersionMapper.selectById(order.getQaRegulationVersionId());
+        if (routeFrom == null || qaFrom == null || !order.getRouteId().equals(routeFrom.getRouteId())
+                || order.getQaRegulationId() == null || !order.getQaRegulationId().equals(qaFrom.getRegulationId())) {
+            throw invalidParamException("找不到原订单的冻结版本");
+        }
+        var routeSource = request.route() ? requireProductionRouteSourceForAdd(workOrder) : null;
+        var routeTo = request.route() ? routeVersionMapper.selectActiveByRouteIdForUpdate(order.getRouteId()) : routeFrom;
+        if (request.route() && (routeTo == null || !Objects.equals(order.getRouteId(), routeSource.routeId())
+                || !Objects.equals(routeTo.getId(), routeSource.routeVersionId()))) {
+            throw invalidParamException("工单产品当前绑定的工艺路线已更换，不能跨路线更新");
+        }
+        boolean routeChanged = !order.getRouteVersionId().equals(routeTo.getId());
+        var qa = request.qa() ? requireLatestQaSource(order.getRouteId(), workOrder) : null;
+        if (qa != null && (!Objects.equals(order.getDccProjectCodeId(), qa.dccProjectCodeId())
+                || !Objects.equals(order.getQaRegulationId(), qa.regulation().getId()))) {
+            throw invalidParamException("订单所属项目或产品规程已更换，不能跨项目更新");
+        }
+        var frozen = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcQaSources.requireVersionIds(order);
+        var versions = qa == null ? frozen : qa.sources().stream().map(s -> s.version().getId()).toList();
+        boolean qaChanged = !new LinkedHashSet<>(versions).equals(new LinkedHashSet<>(frozen));
+        var qaTo = qa == null ? qaFrom : qa.version();
+        if (apply && qaChanged) {
+            for (var source : qa.sources()) {
+                var locked = inspectionRegulationVersionMapper.selectByIdForUpdate(source.version().getId());
+                if (!isPublishedQaVersion(source.regulation(), locked, source.regulation().getOwnerModule())) {
+                    throw invalidParamException("检验规程已变化，请重新预览");
+                }
+            }
+        }
+        var changes = new ArrayList<MesActiveOrderUpdate.Change>();
+        if (qaChanged) {
+            changes.add(new MesActiveOrderUpdate.Change("检验规程", "更新", "按产品及通用规程核对检验项目："
+                    + qa.sources().stream().map(source -> source.version().getVersionNo()).collect(Collectors.joining("、"))));
+        }
+        var choices = new ArrayList<MesRouteMaterialGroups.Choice>();
+        var targetProcesses = routeChanged ? routeSource.routeProcesses() : List.<MesProScheduleOrderProcessDO>of();
+        if (routeChanged) {
+            if (targetProcesses.isEmpty()) throw invalidParamException("新版工艺没有正式工序");
+            for (var process : targetProcesses) {
+                var config = requireRouteMaterialConfig(routeTo, order, process);
+                choices.addAll(MesRouteMaterialGroups.choices(config, routeTo.getId(), process.getProcessName(), itemMapper::selectListByIds));
+            }
+        }
+        boolean incomplete = choices.stream().anyMatch(choice -> request.materialSelections().get(choice.key()) == null);
+        if (incomplete || (!routeChanged && !qaChanged)) {
+            if (apply) throw invalidParamException("可用版本或物料选择已变化，请重新预览");
+            return new MesActiveOrderUpdate.Preview(routeFrom.getVersionNo(), routeTo.getVersionNo(),
+                    qaFrom.getVersionNo(), qaTo.getVersionNo(), choices, List.of(), null);
+        }
+        var target = new MesProcessPoolActiveOrderDO();
+        org.springframework.beans.BeanUtils.copyProperties(order, target);
+        target.setRouteVersionId(routeTo.getId()).setQaRegulationVersionId(qaTo.getId())
+                .setPqcQaSourceVersionIdsJson(JSON.toJSONString(versions));
+        var originals = processSnapshotMapper.selectListByActiveOrderIdForUpdate(order.getId());
+        requireProgressProcessIdentities(order, originals);
+        var tasks = pqcInspectionTaskMapper.selectInitialListByActiveOrderIdForUpdate(order.getId());
+        var allocations = reportAllocationMapper.selectListByActiveOrderIdForUpdate(order.getId());
+        var eventIds = allocations.stream().map(MesProcessPoolReportAllocationDO::getEventId).distinct().toList();
+        List<MesProProcessPoolEventDO> events = eventIds.isEmpty() ? List.of()
+                : processPoolEventMapper.selectProductionSubmitsByIdsForUpdate(eventIds);
+        var reviewIds = allocations.stream().map(MesProcessPoolReportAllocationDO::getReviewId)
+                .filter(Objects::nonNull).distinct().toList();
+        var approved = MesOutputMaterialProgressCalculator.approvedAllocations(allocations,
+                reviewIds.isEmpty() ? List.of() : submissionReviewMapper.selectListByIdsForUpdate(reviewIds));
+        var snapshots = routeChanged ? buildProcessSnapshots(target, order.getErpFixedQuantitySnapshot(),
+                targetProcesses, workOrder.getMaterialSpecification(), request.materialSelections()) : originals;
+        var recalculate = new ArrayList<MesProcessPoolActiveOrderProcessSnapshotDO>();
+        if (routeChanged) {
+            planProcessChanges(target, originals, snapshots, events, allocations, approved, recalculate, changes);
+            var eventsById = events.stream().collect(Collectors.toMap(MesProProcessPoolEventDO::getId, Function.identity()));
+            var from = calculateActiveOrderProductionProgress(order, routeFrom, originals, allocations, approved, eventsById);
+            var to = calculateActiveOrderProductionProgress(target, routeTo, snapshots, allocations, approved, eventsById);
+            changes.add(0, progressChange("生产进度（已审核）", from.approvedPercent(), to.approvedPercent()));
+            var priorSops = processSops(routeFrom);
+            var updatedSops = processSops(routeTo);
+            for (var row : snapshots) {
+                if (row.getId() == null) continue;
+                var prior = originals.stream().filter(old -> row.getId().equals(old.getId())).findFirst().orElseThrow();
+                if (!Objects.equals(priorSops.get(prior.publishedNodeId()), updatedSops.get(row.publishedNodeId()))) {
+                    changes.add(new MesActiveOrderUpdate.Change(row.getProcessNameSnapshot(), "操作指导书变更",
+                            updatedSops.get(row.publishedNodeId()) == null ? "新版未绑定指导书" : "继续生产前请查看新版指导书"));
+                }
+            }
+        }
+        var inspection = planInspectionChanges(order, target, tasks, frozen, qaChanged ? qa : null);
+        if (qaChanged) {
+            var retired = inspection.patches.stream().filter(row -> Boolean.TRUE.equals(row.getSuperseded()))
+                    .map(MesPqcInspectionTaskDO::getId).collect(Collectors.toSet());
+            var planned = new ArrayList<>(inspection.additions);
+            tasks.stream().filter(row -> !retired.contains(row.getId())).forEach(planned::add);
+            changes.add(progressChange("检验进度", calculateInspectionProgressPercent(tasks,
+                    pqcCoverageService.missingExpectedPqcTaskIdentities(order, tasks).size()),
+                    calculateInspectionProgressPercent(planned, 0)));
+        }
+        changes.addAll(inspection.changes);
+        String before = updateEvidence(order, originals, tasks, allocations);
+        var inputs = new LinkedHashMap<String, Object>();
+        inputs.put("before", before);
+        inputs.put("route", routeTo.getId());
+        inputs.put("qa", versions);
+        inputs.put("approved", approved);
+        inputs.put("config", snapshots.stream().map(MesProcessPoolActiveOrderProcessSnapshotDO::getProductionConfigSnapshotSha256).toList());
+        inputs.put("changes", changes);
+        inputs.put("inspection", inspection.additions);
+        inputs.put("bindings", inspection.patches);
+        var hash = DigestUtil.sha256Hex(JsonUtils.toJsonString(inputs));
+        var preview = new MesActiveOrderUpdate.Preview(routeFrom.getVersionNo(), routeTo.getVersionNo(),
+                qaFrom.getVersionNo(), qaTo.getVersionNo(), choices, changes, hash);
+        if (!apply) return preview;
+        if (!hash.equals(request.previewHash())) throw invalidParamException("版本、报工或检验已变化，请重新预览后确认");
+        if (activeOrderMapper.refreshActiveOrderSnapshot(target) != 1) throw invalidParamException("订单已变化，请刷新");
+        target.setVersion(order.getVersion() + 1);
+        if (qaChanged) freezePqcQaSourceSnapshot(target, qa);
+        if (routeChanged) {
+            for (var snapshot : snapshots) {
+                int written = snapshot.getId() == null ? processSnapshotMapper.insert(snapshot) : processSnapshotMapper.updateById(snapshot);
+                if (written != 1) throw new IllegalStateException("更新工序快照失败：" + snapshot.getProcessNameSnapshot());
+            }
+            for (var changed : recalculate) {
+                orderProcessCompletionService.recalculateApprovedOutput(target, changed, events, approved);
+            }
+        }
+        for (var patch : inspection.patches) {
+            boolean cancelled = "CANCELLED".equals(patch.getTaskStatus());
+            if (cancelled) patch.setCancelledAt(LocalDateTime.now()).setCancelledBy(leader).setCancelReason(request.reason().trim());
+            if (pqcInspectionTaskMapper.updateById(patch) != 1) throw new IllegalStateException("检验任务更新失败：" + patch.getId());
+            if (cancelled) handoffService.cancelPqcHandoff(patch.getId(), leader);
+        }
+        for (var addition : inspection.additions) {
+            if (pqcInspectionTaskMapper.insert(addition) != 1) throw new IllegalStateException("新增检验任务失败：" + addition.getQaItemCode());
+            handoffService.pqcReady(addition.getId(), leader);
+        }
+        var current = pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(order.getId());
+        var missing = pqcCoverageService.missingExpectedPqcTaskIdentities(target, current);
+        if (current.isEmpty() || !missing.isEmpty()) throw invalidParamException("更新后的检验任务不完整：{}", missing);
+        String after = updateEvidence(target, snapshots, current, allocations);
+        TeamMaintenanceAuditSupport.insertAudit(auditMapper, leader, leader, "UPDATE_ACTIVE_ORDER", "ACTIVE_ORDER",
+                order.getId(), "SUCCESS", request.reason().trim(), before, after);
+        appendActiveOrderMaintenanceGxpAudit("mes.active-order.update",
+                "cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderServiceImpl#updateActiveOrder",
+                leader, target, order.getVersion(), before, after, "UPDATE", request.reason().trim());
+        return preview;
+    }
+
+    private static MesActiveOrderUpdate.Change progressChange(String label, BigDecimal before, BigDecimal after) {
+        return new MesActiveOrderUpdate.Change(label, "预计进度", before.stripTrailingZeros().toPlainString()
+                + "% → " + after.stripTrailingZeros().toPlainString() + "%");
+    }
+
+    private String updateEvidence(MesProcessPoolActiveOrderDO order,
+                                  List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots,
+                                  List<MesPqcInspectionTaskDO> tasks, List<MesProcessPoolReportAllocationDO> allocations) {
+        var state = new LinkedHashMap<String, Object>();
+        state.put("order", order);
+        state.put("processSnapshots", snapshots);
+        state.put("inspectionTasks", tasks);
+        state.put("allocations", allocations);
+        state.put("completionRecords", orderProcessCompletionMapper.selectListByWorkOrderIdsForUpdate(List.of(order.getWorkOrderId())));
+        return JsonUtils.toJsonString(state);
+    }
+
+    private MesActiveOrderInspectionUpdate planInspectionChanges(MesProcessPoolActiveOrderDO order,
+            MesProcessPoolActiveOrderDO target, List<MesPqcInspectionTaskDO> tasks, List<Long> frozen, ActiveOrderQaSource qa) {
+        if (tasks.isEmpty()) throw invalidParamException("原单缺少检验计划，不能更新");
+        var ids = tasks.stream().map(MesPqcInspectionTaskDO::getRegulationVersionId).collect(Collectors.toCollection(LinkedHashSet::new));
+        if (qa != null) qa.sources().forEach(source -> ids.add(source.version().getId()));
+        var inspection = new MesActiveOrderInspectionUpdate(inspectionRegulationProcessMapper.selectListByVersionIds(ids),
+                inspectionRegulationItemMapper.selectListByVersionIds(ids));
+        var next = qa == null ? tasks : preparePqcTaskPlan(target, qa).stream()
+                .map(plan -> initialPqcTask(target, plan, target.getJoinedAt().toLocalDate())).toList();
+        inspection.compare(order, target.getRouteVersionId(), Set.copyOf(frozen), tasks, next);
+        var changedIds = inspection.patches.stream().map(MesPqcInspectionTaskDO::getId).collect(Collectors.toSet());
+        for (var task : tasks) {
+            if (changedIds.contains(task.getId()) && PQC_STATUS_PENDING.equals(task.getTaskStatus())
+                    && !pqcPieceDetailMapper.selectListByTaskIdForUpdate(task.getId()).isEmpty()) {
+                throw invalidParamException("检验项目 {} 已有逐件记录，请先完成复核", task.getQaItemCode());
+            }
+        }
+        return inspection;
+    }
+
+    private void planProcessChanges(MesProcessPoolActiveOrderDO target,
+            List<MesProcessPoolActiveOrderProcessSnapshotDO> originals, List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots,
+            List<MesProProcessPoolEventDO> events, List<MesProcessPoolReportAllocationDO> allocations,
+            List<MesProcessPoolReportAllocationDO> approved, List<MesProcessPoolActiveOrderProcessSnapshotDO> recalculate,
+            List<MesActiveOrderUpdate.Change> changes) {
+        requireProgressProcessIdentities(target, snapshots);
+        var remaining = originals.stream().collect(Collectors.toMap(
+                row -> new ProcessIdentity(row.publishedNodeId(), row.getProcessId()), Function.identity()));
+        // 正式发布会重建节点。仅在两版都恰有一个同主档工序时，才可跨节点编号承接实绩。
+        for (var next : snapshots) {
+            var old = remaining.remove(new ProcessIdentity(next.getRouteProcessId(), next.getProcessId()));
+            String name = next.getProcessNameSnapshot();
+            if (old == null) {
+                var matches = originals.stream().filter(row -> row.getProcessId().equals(next.getProcessId())).toList();
+                if (!matches.isEmpty()) {
+                    if (matches.size() != 1 || snapshots.stream().filter(row -> row.getProcessId().equals(next.getProcessId())).count() != 1) {
+                        throw invalidParamException("{}：新旧工序无法唯一对应，不能自动更新", name);
+                    }
+                    old = remaining.remove(new ProcessIdentity(matches.get(0).publishedNodeId(), next.getProcessId()));
+                }
+            }
+            if (old == null) {
+                changes.add(new MesActiveOrderUpdate.Change(name, "新增工序", "从零开始，纳入完工检查"));
+                continue;
+            }
+            if (old.getProductionConfigSnapshotJson() == null || !DigestUtil.sha256Hex(old.getProductionConfigSnapshotJson())
+                    .equals(old.getProductionConfigSnapshotSha256())) throw invalidParamException("{}：原工序快照校验失败", name);
+            if (old.getOutputV1LastEventId() != null) {
+                throw invalidParamException("{}：原报工为旧版物料记录，无法按新版换算，请先核对", name);
+            }
+            next.setId(old.getId()).setPublishedRouteProcessId(next.getRouteProcessId())
+                    .setRouteProcessId(old.getRouteProcessId());
+            var previousConfig = JSON.parseObject(old.getProductionConfigSnapshotJson());
+            var nextConfig = JSON.parseObject(next.getProductionConfigSnapshotJson());
+            retainRecalculatedOutputScope(previousConfig, nextConfig, name);
+            // 同一节点只改 SOP 或顺序时也要使旧的报工页面失效。
+            nextConfig.put("routeVersionId", target.getRouteVersionId());
+            String versionedConfig = JSON.toJSONString(nextConfig, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue);
+            next.setProductionConfigSnapshotJson(versionedConfig).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(versionedConfig));
+            var previousOutputs = previousConfig.getJSONArray("outputMaterialIds");
+            var nextOutputs = nextConfig.getJSONArray("outputMaterialIds");
+            if (previousOutputs == null || nextOutputs == null) throw invalidParamException("{}：缺少产出物料范围", name);
+            if (!Set.copyOf(previousOutputs.toJavaList(Long.class)).equals(Set.copyOf(nextOutputs.toJavaList(Long.class)))
+                    && allocations.stream().anyMatch(row -> Objects.equals(next.getRouteProcessId(), row.getRouteProcessId())
+                    && Objects.equals(next.getProcessId(), row.getProcessId()))) {
+                throw invalidParamException("{}：已有报工且新版产出物料范围不同，不能直接折算", name);
+            }
+            var reported = MesOutputMaterialProgressCalculator.calculateMaximumProcessQuantity(target, next, events, allocations);
+            var progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(target, next, events, approved);
+            if (reported.compareTo(MesProductionQuantityRange.of(next).upper()) > 0) {
+                throw invalidParamException("{}：已报数量超过新版上限，请先核对报工", name);
+            }
+            var before = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(target, old, events, approved);
+            if (before.compareTo(progress) != 0) recalculate.add(next);
+            String action = before.compareTo(progress) == 0 ? "保留报工" : "重算进度";
+            changes.add(new MesActiveOrderUpdate.Change(name, action, "已审核折算量 "
+                    + before.stripTrailingZeros().toPlainString() + " → " + progress.stripTrailingZeros().toPlainString()
+                    + "，后续用新版" + changedConfiguration(previousConfig, nextConfig)));
+        }
+        if (!remaining.isEmpty()) throw invalidParamException("新版移除或替换了工序 {}，不能丢弃原工序及其记录",
+                remaining.values().stream().map(MesProcessPoolActiveOrderProcessSnapshotDO::getProcessNameSnapshot).toList());
+    }
+
+    // “任一完成”重算前的已签报工包含未选规格的零数量行。只在两版候选及选用规格均一致时承接该证据。
+    static void retainRecalculatedOutputScope(JSONObject previous, JSONObject next, String processName) {
+        if (!previous.getBooleanValue("outputRuleRecalculated")) return;
+        var oldIds = previous.getJSONArray("outputMaterialIds");
+        var newIds = next.getJSONArray("outputMaterialIds");
+        if (oldIds == null || newIds == null || !oldIds.toJavaList(Long.class).equals(newIds.toJavaList(Long.class))
+                || !MesOutputCompletionRule.candidates(previous, oldIds.toJavaList(Long.class))
+                .equals(MesOutputCompletionRule.candidates(next, newIds.toJavaList(Long.class)))) {
+            throw invalidParamException("{}：已按任一完成重算，候选或选用规格已变化，请先核对原报工", processName);
+        }
+        next.put("outputRuleRecalculated", true);
+    }
+
+    private static Map<Long, String> processSops(MesProRouteVersionDO version) {
+        var result = new LinkedHashMap<Long, String>();
+        var root = JSON.parseObject(version.getRouteSnapshotJson());
+        var configs = root == null ? null : root.getJSONObject("configSnapshots");
+        var graph = configs == null ? null : configs.getJSONObject("flowGraph");
+        var nodes = graph == null ? null : graph.getJSONArray("nodes");
+        if (nodes == null || nodes.isEmpty()) throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, version.getId());
+        for (int i = 0; i < nodes.size(); i++) {
+            var node = nodes.getJSONObject(i);
+            result.put(node.getLong("routeProcessId"), node.getString("sopFileUrl"));
+        }
+        return result;
+    }
+
+    private static String changedConfiguration(JSONObject previous, JSONObject next) {
+        var labels = new LinkedHashSet<String>();
+        Map.of("inputMaterialIds", "投入物料", "outputMaterialIds", "产出物料",
+                "outputMaterialQuantityFactors", "产出换算", "overagePercent", "超产上限", "lossCoefficient", "损耗系数",
+                "parameterRules", "参数", "deviceSelectionGroups", "设备", "lossReasons", "损耗原因")
+                .forEach((key, label) -> {
+                    if (!Objects.equals(previous.get(key), next.get(key))) labels.add(label);
+                });
+        return labels.isEmpty() ? "" : "；变化：" + labels.stream().sorted().collect(Collectors.joining("、"));
+    }
+
     /** 仅将已发布的“全部完成”改为“任一完成”，不重建订单、不替换已签署报工。 */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -1698,7 +2015,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 throw invalidParamException("{}：原工序快照校验失败", process.getProcessName());
             }
             JSONObject config = JSON.parseObject(original);
-            if (config == null || !Objects.equals(frozen.getRouteProcessId(), config.getLong("routeProcessId"))
+            if (config == null || !Objects.equals(frozen.publishedNodeId(), config.getLong("routeProcessId"))
                     || !Objects.equals(frozen.getProcessId(), config.getLong("processId"))
                     || !Objects.equals(order.getWorkOrderId(), frozen.getWorkOrderId())
                     || !Objects.equals(order.getRouteVersionId(), frozen.getRouteVersionId())) {
@@ -3169,6 +3486,14 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                                                       Long actorUserId, MesProcessPoolActiveOrderDO activeOrder,
                                                       Integer beforeVersion, String beforeJson, String afterJson,
                                                       String transition) {
+        appendActiveOrderMaintenanceGxpAudit(operationId, sourceLocator, actorUserId, activeOrder,
+                beforeVersion, beforeJson, afterJson, transition, null);
+    }
+
+    private void appendActiveOrderMaintenanceGxpAudit(String operationId, String sourceLocator,
+                                                      Long actorUserId, MesProcessPoolActiveOrderDO activeOrder,
+                                                      Integer beforeVersion, String beforeJson, String afterJson,
+                                                      String transition, String userReason) {
         if (beforeVersion == null || activeOrder.getVersion() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrder.version");
         }
@@ -3178,12 +3503,13 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .subjectId("MES_ACTIVE_ORDER:" + activeOrder.getId())
                 .subjectVersion(String.valueOf(nextVersion))
                 .reason(switch (transition) {
+                    case "UPDATE" -> userReason;
                     case "REMOVE" -> "生产组长移除活跃订单";
                     case "OUTPUT_RULES" -> "生产组长按已发布的任一完成规则重算在制订单";
                     case "REBUILD" -> "生产组长重建活跃订单运行快照";
                     default -> throw new IllegalArgumentException("未知活跃订单操作：" + transition);
                 })
-                .reasonSource("SYSTEM")
+                .reasonSource("UPDATE".equals(transition) ? "USER" : "SYSTEM")
                 .beforeState(GxpAuditStateEnvelope.builder()
                         .state("PRESENT")
                         .objectVersion(beforeVersion == null ? null : String.valueOf(beforeVersion))
@@ -3944,7 +4270,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             List<MesProcessPoolReportAllocationDO> approvedAllocations,
             Map<Long, MesProProcessPoolEventDO> productionEventsById) {
         List<ProcessIdentity> processIdentities = resolveFormalProgressProcessIdentities(activeOrder,
-                routeVersion, requireProgressProcessIdentities(activeOrder, snapshots));
+                routeVersion, snapshots);
         Map<ProcessIdentity, BigDecimal> targetQuantityByProcess = progressTargetQuantities(activeOrder, snapshots);
         List<MesProProcessPoolEventDO> productionEvents = allocations.stream()
                 .filter(allocation -> allocation.getAllocatedQuantity().signum() > 0)
@@ -4123,19 +4449,25 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private static List<ProcessIdentity> resolveFormalProgressProcessIdentities(
             MesProcessPoolActiveOrderDO activeOrder,
             MesProRouteVersionDO routeVersion,
-            List<ProcessIdentity> snapshotProcessIdentities) {
+            List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots) {
+        var snapshotProcessIdentities = requireProgressProcessIdentities(activeOrder, snapshots);
         List<ProcessIdentity> routeProcessIdentities = parseRouteSnapshotProcessIdentities(activeOrder,
                 routeVersion);
         if (routeProcessIdentities.isEmpty()) {
             return snapshotProcessIdentities;
         }
-        Set<ProcessIdentity> formalIdentitySet = new LinkedHashSet<>(routeProcessIdentities);
-        boolean snapshotOutsideFormalRoute = snapshotProcessIdentities.stream()
-                .anyMatch(snapshot -> !formalIdentitySet.contains(snapshot));
+        Map<ProcessIdentity, ProcessIdentity> executionIds = new LinkedHashMap<>();
+        for (var row : snapshots) {
+            var published = new ProcessIdentity(row.publishedNodeId(), row.getProcessId());
+            if (executionIds.put(published, new ProcessIdentity(row.getRouteProcessId(), row.getProcessId())) != null) {
+                throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
+            }
+        }
+        boolean snapshotOutsideFormalRoute = !routeProcessIdentities.containsAll(executionIds.keySet());
         if (snapshotOutsideFormalRoute) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
         }
-        return routeProcessIdentities;
+        return routeProcessIdentities.stream().map(id -> executionIds.getOrDefault(id, id)).toList();
     }
 
     private static List<ProcessIdentity> parseRouteSnapshotProcessIdentities(
@@ -4705,29 +5037,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         }
         LocalDate businessDate = activeOrder.getJoinedAt().toLocalDate();
         for (PlannedPqcTask plan : taskPlan) {
-            MesPqcInspectionTaskDO task = MesPqcInspectionTaskDO.builder()
-                    .activeOrderId(activeOrder.getId())
-                    .inspectionGroupNo(1)
-                    .workOrderId(activeOrder.getWorkOrderId())
-                    .routeId(activeOrder.getRouteId())
-                    .routeVersionId(activeOrder.getRouteVersionId())
-                    .dccProjectCodeId(plan.regulation().getDccProjectCodeId())
-                    .qaRegulationId(plan.regulation().getId())
-                    .qaProcessId(plan.qaProcess().getId())
-                    .qaItemCode(plan.qaItemCode())
-                    .regulationVersionId(plan.version().getId())
-                    .qaRegulationVersionNo(plan.version().getVersionNo())
-                    .inspectionType(plan.rule().inspectionType())
-                    .inspectionRuleKey(plan.rule().ruleKey())
-                    .businessDate(businessDate)
-                    .shiftCode(plan.rule().shiftCode())
-                    .roundNo(DEFAULT_ROUND_NO)
-                    .plannedInspectionQuantity(plan.plannedQuantity())
-                    .inspectionItemPlanJson(plan.inspectionItemPlanJson())
-                    .inspectionSamplingPlanJson(plan.inspectionSamplingPlanJson())
-                    .actualInspectionQuantity(0)
-                    .taskStatus(PQC_STATUS_PENDING)
-                    .build();
+            var task = initialPqcTask(activeOrder, plan, businessDate);
             if (pqcInspectionTaskMapper.insert(task) != 1) {
                 throw new IllegalStateException("加入活跃订单时创建PQC检验任务失败：activeOrderId="
                         + activeOrder.getId() + "，regulationVersionId=" + plan.version().getId()
@@ -4735,6 +5045,33 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         + "，inspectionRuleKey=" + plan.rule().ruleKey());
             }
         }
+    }
+
+    private MesPqcInspectionTaskDO initialPqcTask(MesProcessPoolActiveOrderDO activeOrder,
+                                                PlannedPqcTask plan, LocalDate businessDate) {
+        return MesPqcInspectionTaskDO.builder()
+                .activeOrderId(activeOrder.getId())
+                .inspectionGroupNo(1)
+                .workOrderId(activeOrder.getWorkOrderId())
+                .routeId(activeOrder.getRouteId())
+                .routeVersionId(activeOrder.getRouteVersionId())
+                .dccProjectCodeId(plan.regulation().getDccProjectCodeId())
+                .qaRegulationId(plan.regulation().getId())
+                .qaProcessId(plan.qaProcess().getId())
+                .qaItemCode(plan.qaItemCode())
+                .regulationVersionId(plan.version().getId())
+                .qaRegulationVersionNo(plan.version().getVersionNo())
+                .inspectionType(plan.rule().inspectionType())
+                .inspectionRuleKey(plan.rule().ruleKey())
+                .businessDate(businessDate)
+                .shiftCode(plan.rule().shiftCode())
+                .roundNo(DEFAULT_ROUND_NO)
+                .plannedInspectionQuantity(plan.plannedQuantity())
+                .inspectionItemPlanJson(plan.inspectionItemPlanJson())
+                .inspectionSamplingPlanJson(plan.inspectionSamplingPlanJson())
+                .actualInspectionQuantity(0)
+                .taskStatus(PQC_STATUS_PENDING)
+                .build();
     }
 
     private void freezePqcQaSourceSnapshot(MesProcessPoolActiveOrderDO activeOrder,
@@ -4830,7 +5167,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return value != null && value.compareTo(BigDecimal.ZERO) > 0;
     }
 
-    private static String normalizeInspectionType(String inspectionType) {
+    static String normalizeInspectionType(String inspectionType) {
         if (inspectionType == null) {
             return null;
         }

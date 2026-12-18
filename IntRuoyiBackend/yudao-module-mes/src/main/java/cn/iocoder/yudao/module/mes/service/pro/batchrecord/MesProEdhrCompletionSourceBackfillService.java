@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolOrderProcessCompletionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
@@ -210,10 +211,28 @@ public class MesProEdhrCompletionSourceBackfillService {
 
     private void write(Context context, MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task) {
         JsonNode frozen = JsonUtils.parseTree(context.receipt().getFormalSourceSnapshotJson());
+        Long executionNode = task.getRouteProcessId();
+        MesProcessPoolActiveOrderProcessSnapshotDO mapped = null;
+        for (JsonNode node : frozen.path("snapshots")) {
+            if (node.hasNonNull("publishedRouteProcessId")
+                    && Objects.equals(nullableLong(node.get("publishedRouteProcessId")), task.getRouteProcessId())) {
+                var snapshot = JsonUtils.parseObject(node.toString(), MesProcessPoolActiveOrderProcessSnapshotDO.class);
+                if (mapped != null || snapshot.getRouteProcessId() == null
+                        || !Objects.equals(snapshot.getWorkOrderId(), batch.getWorkOrderId())
+                        || !Objects.equals(snapshot.getActiveOrderId(), context.receipt().getActiveOrderId())
+                        || !Objects.equals(snapshot.getRouteVersionId(), batch.getRouteVersionId())
+                        || !Objects.equals(snapshot.getProcessId(), task.getProcessId())) {
+                    throw sourceRequired("冻结工序映射不唯一或不属于当前订单，taskId=" + task.getId());
+                }
+                mapped = snapshot;
+                executionNode = snapshot.getRouteProcessId();
+            }
+        }
+        final Long sourceNode = executionNode;
         List<MesProcessPoolReportAllocationDO> allocations = rows(frozen.path("allocations"),
                 MesProcessPoolReportAllocationDO.class).stream()
                 .filter(row -> Objects.equals(row.getWorkOrderId(), batch.getWorkOrderId())
-                        && Objects.equals(row.getRouteProcessId(), task.getRouteProcessId())
+                        && Objects.equals(row.getRouteProcessId(), sourceNode)
                         && Objects.equals(row.getProcessId(), task.getProcessId()))
                 .sorted(Comparator.comparing(MesProcessPoolReportAllocationDO::getConfirmedAt,
                                 Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -221,7 +240,7 @@ public class MesProEdhrCompletionSourceBackfillService {
         List<MesProcessPoolOrderProcessCompletionDO> completions = rows(frozen.path("completions"),
                 MesProcessPoolOrderProcessCompletionDO.class).stream()
                 .filter(row -> Objects.equals(row.getWorkOrderId(), batch.getWorkOrderId())
-                        && Objects.equals(row.getRouteProcessId(), task.getRouteProcessId())
+                        && Objects.equals(row.getRouteProcessId(), sourceNode)
                         && Objects.equals(row.getProcessId(), task.getProcessId())).toList();
         if (allocations.isEmpty() || completions.size() != 1) {
             throw sourceRequired("冻结来源缺少唯一工序完工及分配，taskId=" + task.getId());
@@ -279,7 +298,7 @@ public class MesProEdhrCompletionSourceBackfillService {
                 new MesTeamLeaderBatchRecordBackfillCommand().setEvent(event).setAllocation(lastAllocations.get(0))
                         .setSourceEvents(events).setAllocations(allocations).setReviews(reviews)
                         .setAggregateHash(context.receipt().getSourceSnapshotHash()).setIdempotencyKey(context.key())
-                        .setWorkOrder(workOrder).setRouteBinding(context.binding()).setMappingRules(context.rules())
+                        .setWorkOrder(workOrder).setProcessSnapshot(mapped).setRouteBinding(context.binding()).setMappingRules(context.rules())
                         .setBatchExecutionId(batch.getId()).setBatchExecutionTaskId(task.getId())
                         .setSourceAuditReasonText(context.reason()).setRequireEmptyTargets(true));
         if (result == null || result.getExecutionId() == null || result.getAuditBatchId() == null) {

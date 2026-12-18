@@ -76,7 +76,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
         Set<ProcessIdentity> snapshotIdentities = new LinkedHashSet<>();
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : processSnapshots) {
             if (snapshot == null || snapshot.getRouteProcessId() == null || snapshot.getProcessId() == null
-                    || !snapshotIdentities.add(new ProcessIdentity(snapshot.getRouteProcessId(),
+                    || !snapshotIdentities.add(new ProcessIdentity(snapshot.publishedNodeId(),
                     snapshot.getProcessId()))) {
                 throw snapshotInvalid(activeOrderId, "逐工序目标快照身份缺失或重复");
             }
@@ -123,7 +123,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
         }
         JSONObject node = parseProcessNodes(activeOrder,
                 parseRouteSnapshot(activeOrder, requireLockedRouteVersion(activeOrder)))
-                .get(new ProcessIdentity(routeProcessId, processId));
+                .get(new ProcessIdentity(process.publishedNodeId(), processId));
         if (node == null || !node.containsKey("sopFileUrl")) {
             throw snapshotInvalid(activeOrderId, "冻结工序缺少 SOP 文件绑定字段");
         }
@@ -210,7 +210,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 || snapshot.getPlannedQuantitySnapshot() == null) {
             throw snapshotInvalid(activeOrder.getId(), "逐工序目标快照身份或数量字段不完整");
         }
-        JSONObject node = nodes.get(new ProcessIdentity(snapshot.getRouteProcessId(), snapshot.getProcessId()));
+        JSONObject node = nodes.get(new ProcessIdentity(snapshot.publishedNodeId(), snapshot.getProcessId()));
         if (node == null) {
             throw snapshotInvalid(activeOrder.getId(), "逐工序目标快照不属于锁定工艺版本");
         }
@@ -234,7 +234,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 normalize(node.getString("workstationName")),
                 cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.frozen(snapshot.getProductionConfigSnapshotJson()),
                 cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityRange.of(snapshot).lower(), progress.quantity(), progress.lossQuantity(),
-                Boolean.TRUE.equals(node.getBoolean("checkFlag")), progress.outputQuantities());
+                Boolean.TRUE.equals(node.getBoolean("checkFlag")), progress.outputQuantities(), snapshot.publishedNodeId());
     }
 
     private record ProcessProgress(BigDecimal quantity, BigDecimal lossQuantity, Map<Long, BigDecimal> outputQuantities) {}

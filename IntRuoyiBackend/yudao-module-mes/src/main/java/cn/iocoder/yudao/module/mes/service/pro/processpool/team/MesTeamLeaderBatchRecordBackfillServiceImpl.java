@@ -251,8 +251,20 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
         MesProRouteFlowProcessBatchRecordDO binding = command.getRouteBinding();
         MesProcessPoolReportAllocationDO allocation = command.getAllocation();
         MesProProcessPoolEventDO event = command.getEvent();
+        var snapshot = command.getProcessSnapshot();
+        if (snapshot != null && snapshot.getPublishedRouteProcessId() != null
+                && (!Objects.equals(snapshot.getActiveOrderId(), allocation.getActiveOrderId())
+                || !Objects.equals(snapshot.getWorkOrderId(), allocation.getWorkOrderId())
+                || !Objects.equals(snapshot.getProcessId(), allocation.getProcessId())
+                || !Objects.equals(snapshot.getRouteId(), binding.getRouteId())
+                || !Objects.equals(snapshot.getRouteProcessId(), allocation.getRouteProcessId())
+                || !Objects.equals(snapshot.getRouteProcessId(), event.getRouteProcessId()))) {
+            throw exception(PRO_PROCESS_POOL_BATCH_RECORD_BINDING_REQUIRED, allocation.getRouteProcessId());
+        }
+        Long formalNode = snapshot != null && snapshot.getPublishedRouteProcessId() != null
+                ? snapshot.publishedNodeId() : allocation.getRouteProcessId();
         if (binding.getRouteProcessId() == null
-                || !Objects.equals(allocation.getRouteProcessId(), binding.getRouteProcessId())
+                || !Objects.equals(formalNode, binding.getRouteProcessId())
                 || !Objects.equals(allocation.getProcessId(), event.getProcessId())
                 || event.getRouteId() != null && binding.getRouteId() != null
                 && !Objects.equals(event.getRouteId(), binding.getRouteId())
@@ -295,7 +307,7 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
                 .setRouteId(binding.getRouteId())
                 .setBatchExecutionId(command.getBatchExecutionId())
                 .setProcessId(allocation.getProcessId())
-                .setRouteProcessId(allocation.getRouteProcessId())
+                .setRouteProcessId(binding.getRouteProcessId())
                 .setTaskId(command.getBatchExecutionTaskId())
                 .setBatchRecordReportId(binding.getBatchRecordReportId())
                 .setInstanceScope(binding.getInstanceScope())
@@ -317,7 +329,7 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
                                           MesProRouteFlowProcessBatchRecordDO binding,
                                           MesProBatchRecordExecutionDO execution) {
         if (!Objects.equals(workOrder.getId(), execution.getWorkOrderId())
-                || !Objects.equals(command.getAllocation().getRouteProcessId(), execution.getRouteProcessId())
+                || !Objects.equals(binding.getRouteProcessId(), execution.getRouteProcessId())
                 || !Objects.equals(binding.getBatchRecordReportId(), execution.getBatchRecordReportId())
                 || !Objects.equals(binding.getBatchRecordDefinitionId(), execution.getBatchRecordDefinitionId())
                 || !Objects.equals(binding.getBatchRecordVersionId(), execution.getBatchRecordVersionId())

@@ -62,6 +62,24 @@ public class MesPqcInspectionTaskDO extends TenantBaseDO {
     private String inspectionSamplingPlanJson;
     private Integer actualInspectionQuantity;
     private String taskStatus;
+    // 已签检验始终保留原始版本。只有核对过且要求相同的项目才能对应到新计划。
+    private Long planRouteVersionId;
+    private Long planRegulationVersionId;
+    private Long planQaProcessId;
+    private Boolean superseded;
+
+    public Long currentRouteVersionId() {
+        return planRouteVersionId == null ? routeVersionId : planRouteVersionId;
+    }
+
+    public Long currentRegulationVersionId() {
+        return planRegulationVersionId == null ? regulationVersionId : planRegulationVersionId;
+    }
+
+    public Long currentQaProcessId() {
+        return planQaProcessId == null ? qaProcessId : planQaProcessId;
+    }
+
     private String cancelReason;
     private Long cancelledBy;
     private java.time.LocalDateTime cancelledAt;

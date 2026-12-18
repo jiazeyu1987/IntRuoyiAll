@@ -192,7 +192,7 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         }
 
         submitAuthorizationService.authorizeNewSubmission(reqVO.getSignatureEmployeeId(), reqVO.getSignatureIdentityDomain());
-        authorizeSelectedActiveOrder(reqVO, loginUserId);
+        authorizeSelectedActiveOrder(reqVO, loginUserId, identityTrace);
         ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrderSnapshot =
                 requireActiveOrderSnapshot(reqVO);
         var quantityDraft = quantityDrafts.requireRetry(reqVO);
@@ -387,10 +387,12 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         }
     }
 
-    private void authorizeSelectedActiveOrder(MesProFrontlineFeedbackSubmitReqVO reqVO, Long loginUserId) {
+    private void authorizeSelectedActiveOrder(MesProFrontlineFeedbackSubmitReqVO reqVO, Long loginUserId,
+                                              MesFrontlineSubmitIdentityTrace identityTrace) {
         MesProFrontlineProcessPoolContextReqVO context = reqVO.getProcessPoolContext();
         submitAuthorizationService.authorizeActiveOrder(loginUserId, context.getActiveOrderId(), context.getWorkOrderId(),
-                context.getRouteId(), context.getRouteProcessId(), context.getProcessId());
+                context.getRouteId(), context.getRouteProcessId(), context.getProcessId(),
+                identityTrace.sessionSnapshot().content().productionSubmitContext());
     }
 
     private MesProFrontlineFeedbackSubmitRespVO toSubmitResp(

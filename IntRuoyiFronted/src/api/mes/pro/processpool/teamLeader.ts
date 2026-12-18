@@ -1337,6 +1337,39 @@ export const moveTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderMoveR
   })
 }
 
+export interface ActiveOrderUpdateScope {
+  activeOrderId: string
+  expectedVersion: number
+  route: boolean
+  qa: boolean
+  materialSelections: Record<string, string>
+}
+
+export interface ActiveOrderUpdatePreview {
+  routeFrom: string
+  routeTo: string
+  qaFrom: string
+  qaTo: string
+  materialChoices: { key: string; label: string; options: Record<string, string> }[]
+  changes: { subject: string; action: string; impact: string }[]
+  previewHash: string | null
+}
+
+export const previewActiveOrderUpdate = (data: ActiveOrderUpdateScope) =>
+  request.post<ActiveOrderUpdatePreview>({
+    url: '/mes/pro/process-pool/team-leader/active-order/update/preview',
+    data,
+    ignoreErrorMessage: true
+  })
+
+export const updateActiveOrder = (
+  data: ActiveOrderUpdateScope & { previewHash: string; reason: string; confirmed: true }
+) => request.post<boolean>({
+  url: '/mes/pro/process-pool/team-leader/active-order/update',
+  data,
+  ignoreErrorMessage: true
+})
+
 export const recalculateTeamLeaderOutputRules = async (activeOrderId: string, expectedVersion: number) => {
   return await request.post<number>({
     url: '/mes/pro/process-pool/team-leader/active-order/recalculate-output-rules',

@@ -109,7 +109,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             if (!Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(activeOrder.getRouteId(), task.getRouteId())
-                    || !Objects.equals(activeOrder.getRouteVersionId(), task.getRouteVersionId())
+                    || !Objects.equals(activeOrder.getRouteVersionId(), task.currentRouteVersionId())
                     || task.getId() == null || task.getQaProcessId() == null || task.getRegulationVersionId() == null
                     || task.getRouteProcessId() != null || task.getProcessId() != null) {
                 throw sourceMissing(activeOrder, "PQC_TASK");

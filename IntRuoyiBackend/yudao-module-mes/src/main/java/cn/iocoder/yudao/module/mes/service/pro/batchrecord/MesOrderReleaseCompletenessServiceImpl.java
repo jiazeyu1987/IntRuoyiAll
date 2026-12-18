@@ -448,7 +448,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         record StageOccurrence(String stage, LocalDate businessDate, int roundNo) {}
         Map<StageOccurrence, Set<String>> itemsByStageOccurrence = new LinkedHashMap<>();
         for (MesPqcInspectionTaskDO task : tasks) {
-            String identity = pqcStageIdentity(task.getRegulationVersionId(), task.getQaProcessId(), task.getInspectionRuleKey());
+            String identity = pqcStageIdentity(task.currentRegulationVersionId(), task.currentQaProcessId(), task.getInspectionRuleKey());
             var expectedStage = expectedStages.get(identity);
             if (expectedStage == null) {
                 missing.add(fullPqcTaskIdentity(task) + " 不属于冻结QA阶段任务集合");
@@ -477,7 +477,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                         missing.add(fullPqcTaskIdentity(task) + " 首检轮次必须为1");
                     } else {
                         firstProcessesByDate.computeIfAbsent(task.getBusinessDate(), ignored -> new LinkedHashSet<>())
-                                .add(pqcProcessIdentity(task.getRegulationVersionId(), task.getQaProcessId()));
+                                .add(pqcProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId()));
                     }
                 }
                 case "PATROL" -> {
@@ -487,7 +487,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                         patrolProcessesByDateAndRound
                                 .computeIfAbsent(task.getBusinessDate(), ignored -> new LinkedHashMap<>())
                                 .computeIfAbsent(task.getRoundNo(), ignored -> new LinkedHashSet<>())
-                                .add(pqcProcessIdentity(task.getRegulationVersionId(), task.getQaProcessId()));
+                                .add(pqcProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId()));
                     }
                 }
                 case "FINAL" -> finalTasksByStage.computeIfAbsent(identity, ignored -> new ArrayList<>()).add(task);
@@ -583,8 +583,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     }
                     String identity = versionId + "|" + process.getId() + "|" + stage.ruleKey();
                     expected.add(identity);
-                    var matches = tasks.stream().filter(task -> Objects.equals(versionId, task.getRegulationVersionId())
-                            && Objects.equals(process.getId(), task.getQaProcessId())
+                    var matches = tasks.stream().filter(task -> Objects.equals(versionId, task.currentRegulationVersionId())
+                            && Objects.equals(process.getId(), task.currentQaProcessId())
                             && Objects.equals(stage.ruleKey(), task.getInspectionRuleKey())
                             && Objects.equals(stage.inspectionType(), task.getInspectionType())
                             && Objects.equals(stage.shiftCode(), task.getShiftCode())
@@ -618,7 +618,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
         }
         for (var task : tasks) {
-            if (!expected.contains(task.getRegulationVersionId() + "|" + task.getQaProcessId() + "|" + task.getInspectionRuleKey())) {
+            if (!expected.contains(task.currentRegulationVersionId() + "|" + task.currentQaProcessId() + "|" + task.getInspectionRuleKey())) {
                 missing.add(fullPqcTaskIdentity(task) + " 不属于冻结QA阶段任务集合");
             }
         }
@@ -651,7 +651,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (task == null || task.getId() == null || task.getActiveOrderId() == null
                 || task.getInspectionGroupNo() == null || task.getInspectionGroupNo() < 1
                 || task.getRouteProcessId() != null || task.getProcessId() != null
-                || task.getRegulationVersionId() == null || task.getQaProcessId() == null
+                || task.currentRegulationVersionId() == null || task.currentQaProcessId() == null
                 || StrUtil.isBlank(task.getInspectionRuleKey())
                 || StrUtil.isBlank(task.getInspectionType()) || task.getBusinessDate() == null
                 || StrUtil.isBlank(task.getShiftCode()) || task.getRoundNo() == null) {

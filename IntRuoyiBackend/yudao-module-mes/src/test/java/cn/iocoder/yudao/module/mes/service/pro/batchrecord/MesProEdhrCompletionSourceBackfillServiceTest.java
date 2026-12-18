@@ -835,6 +835,25 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         verifyNoInteractions(backfill, taskMapper, auditService, singleExecution);
     }
 
+    @Test void updatedOrderMapsOriginalReportToNewBindingWithoutRewritingEvidence() {
+        String route = batch.getRouteSnapshotJson().replace("\"processId\":50", "\"processId\":50,\"sopFileUrl\":null");
+        batch.setRouteSnapshotJson(route);
+        publishedVersion.setRouteSnapshotJson(route);
+        publishedVersion.setRouteSnapshotSha256(canonicalizer.sha256(route));
+        source.put("snapshots", List.of(Map.of("routeProcessId", 14L, "publishedRouteProcessId", 15L,
+                "processId", 50L, "activeOrderId", 437L, "workOrderId", 20L, "routeId", 40L, "routeVersionId", 749L)));
+        event.setRouteProcessId(14L);
+        ((MesProcessPoolReportAllocationDO) ((List<?>) source.get("allocations")).get(0)).setRouteProcessId(14L);
+        ((MesProcessPoolOrderProcessCompletionDO) ((List<?>) source.get("completions")).get(0)).setRouteProcessId(14L);
+        service.materialize(batch, task);
+        var capture = org.mockito.ArgumentCaptor.forClass(MesTeamLeaderBatchRecordBackfillCommand.class);
+        verify(backfill).backfillCompletedProcess(capture.capture());
+        assertEquals(14L, capture.getValue().getEvent().getRouteProcessId());
+        assertEquals(15L, capture.getValue().getRouteBinding().getRouteProcessId());
+        assertEquals(15L, execution.getRouteProcessId());
+        assertEquals(7, persistedItems.size());
+    }
+
     @Test void mapsQualifiedOutputLossTotalAndIndependentProductionIdentitiesThroughRealBackfill() {
         service.materialize(batch, task);
         assertEquals(List.of("10", "2", "12", "342", "341", "341", "342"), persistedItems.stream()

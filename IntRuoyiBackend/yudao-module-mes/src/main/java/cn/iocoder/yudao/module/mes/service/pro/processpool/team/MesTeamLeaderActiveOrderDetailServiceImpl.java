@@ -1230,7 +1230,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 || task == null || task.getRegulationVersionId() == null) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
         }
-        return Objects.equals(activeOrder.getQaRegulationVersionId(), task.getRegulationVersionId());
+        return Objects.equals(activeOrder.getQaRegulationVersionId(), task.currentRegulationVersionId())
+                || (Boolean.TRUE.equals(task.getSuperseded()) && activeOrder.getQaRegulationId() != null
+                    && Objects.equals(activeOrder.getQaRegulationId(), task.getQaRegulationId()));
     }
 
     private static int requireQaProcessSort(PqcSubmissionAccumulator submission, Long activeOrderId) {

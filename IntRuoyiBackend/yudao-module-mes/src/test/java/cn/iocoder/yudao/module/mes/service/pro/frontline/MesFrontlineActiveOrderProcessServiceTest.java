@@ -124,12 +124,12 @@ class MesFrontlineActiveOrderProcessServiceTest {
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
         when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion());
         var snapshot = processSnapshotWithOutputMaterialConfig()
-                .setProductionConfigSnapshotJson("{\"outputMaterialIds\": [9001, 9002]}");
+                .setProductionConfigSnapshotJson("{\"outputMaterialIds\": [9001, 9002],\"outputMaterialQuantityFactors\":{\"9001\":1,\"9002\":1}}");
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(snapshot));
         var allocation = reportAllocation().setAllocatedQuantity(new BigDecimal("5000"));
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(allocation));
         var event = productionSubmitEvent().setReportOutputQuantity(new BigDecimal("5000"))
-                .setRawPayload("{\"lossQuantity\":3,\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000}]}");
+                .setRawPayload("{\"lossQuantity\":3,\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000},{\"materialId\":9002,\"outputQuantity\":0}]}");
         when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(event));
         var first = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
         assertEquals(new BigDecimal("0.000000"), first.submittedQuantity());
@@ -192,6 +192,24 @@ class MesFrontlineActiveOrderProcessServiceTest {
                 () -> service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID));
         assertTrue(exception.getMessage().contains("activeOrderId=" + ACTIVE_ORDER_ID));
         assertTrue(exception.getMessage().contains("冻结编码或名称"));
+    }
+
+    @Test
+    void updatedProcessReadsNewSopAndKeepsOriginalReportedQuantity() {
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
+        var version = routeVersion();
+        version.setRouteSnapshotJson(version.getRouteSnapshotJson().replace("980645", "980999")
+                .replace("\"sort\": 10", "\"sopFileUrl\":\"/files/v2.pdf\",\"sort\": 10"));
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(version);
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                processSnapshotWithOutputMaterialConfig().setPublishedRouteProcessId(980999L)));
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(reportAllocation()));
+        when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(productionSubmitEvent()));
+        var process = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
+        assertEquals(FROZEN_ROUTE_PROCESS_ID, process.routeProcessId());
+        assertEquals(980999L, process.publishedNodeId());
+        assertEquals(new BigDecimal("40.000000"), process.submittedQuantity());
+        assertEquals("/files/v2.pdf", frozenSop());
     }
 
     @Test
@@ -321,7 +339,7 @@ class MesFrontlineActiveOrderProcessServiceTest {
         return processSnapshot()
                 .setProductionConfigSnapshotJson("""
                         {
-                          "outputMaterialIds": [9001]
+                          "outputMaterialIds": [9001], "outputMaterialQuantityFactors": {"9001": 1}
                         }
                         """);
     }
