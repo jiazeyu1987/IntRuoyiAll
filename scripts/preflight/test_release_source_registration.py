@@ -5,6 +5,44 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_route_migration_policy_targets_only_test_a(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261218_mes_route_product_migration_test_a_policy'
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        self.assertEqual(1, entries.count(mid + '.sql'))
+        self.assertNotIn('20261217_mes_route_product_migration_test1_policy.sql', entries)
+        migration = (root / (mid + '.sql')).read_text('utf8')
+        check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        self.assertIn('allowedEnvironments=test;', migration.splitlines()[0])
+        self.assertTrue(check.splitlines()[0].endswith('allowedEnvironments=test'))
+        for sql, count in ((migration, 4), (check, 3)):
+            self.assertEqual(count, sql.count("t.deleted=b'0' AND t.status=0 AND t.name='测试A'"))
+            self.assertNotIn('测试1', sql)
+            for guard in ('INVALID_TENANT_SCOPE', 'BATCH_APPROVAL_NOT_DEPLOYED_OR_INACTIVE',
+                          'POLICY_CONFLICT', 'mes-route-batch-change-approval-v1', 'd.SUSPENSION_STATE_=1'):
+                self.assertIn(guard, sql)
+        self.assertIn('IF ROW_COUNT()<>1 THEN', migration)
+        self.assertIn("SELECT t.id,'MES','MES','ROUTE_PRODUCT_MIGRATION','PUBLISH','DRAFT','BPM_REQUIRED'", migration)
+        self.assertEqual(1, check.count('TARGET_PREFLIGHT_PASS:' + mid))
+
+    def test_frozen_progress_preflight_matches_signed_evidence_and_queue(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261217_mes_test1_frozen_progress'
+        migration = (root / (mid + '.sql')).read_text('utf8')
+        check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        self.assertEqual('-- release-target-preflight: migrationId=' + mid + '; allowedEnvironments=test',
+                         check.splitlines()[0])
+        self.assertIn('dependsOn=20261217_mes_output_v1_event_boundary,', migration)
+        self.assertIn(migration.split('JOIN (\n', 1)[1].split(') verified ON')[0], check)
+        self.assertIn(migration.split('active_order_id, writer)\n')[1].split('ON DUPLICATE KEY')[0], check)
+        self.assertEqual(1, check.count('TARGET_PREFLIGHT_PASS:' + mid))
+        for clause in ("COLUMN_NAME='output_v1_last_event_id'", "IS_NULLABLE <> 'YES'",
+                       "'tenant_id,active_order_id'", "NON_UNIQUE=0 AND INDEX_NAME <> 'PRIMARY'",
+                       "id=186 AND name='测试1'", 'verified) <> 10', 'requested) <> 21'):
+            self.assertIn(clause, check)
+        for reason in ('UNSAFE_QUEUE', 'INVALID_BOUNDARY', 'INVALID_TENANT_SCOPE', 'FROZEN_EVIDENCE_CHANGED'):
+            self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid + ':' + reason, check)
+
     def test_pqc_summary_refresh_preflights(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         for simulated, name in enumerate(('initial', 'simulated_initial')):
