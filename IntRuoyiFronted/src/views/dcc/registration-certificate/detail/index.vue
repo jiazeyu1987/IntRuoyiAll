@@ -1242,7 +1242,8 @@ onBeforeUnmount(() => {
   --el-descriptions-table-border: var(--el-border-color-lighter);
 }
 
-.detail-facts-form :deep(.el-col-12) {
+.detail-facts-form :deep(.el-col-12),
+.detail-facts-form :deep(.el-col-md-12) {
   width: 33.3333%;
 }
 
