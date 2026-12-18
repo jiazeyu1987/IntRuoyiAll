@@ -88,6 +88,8 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private final DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
     private final DccProjectProductTaskDelegate projectApplications;
     private final DccOfflineTrainingTaskDelegate offlineTraining;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateTaskDelegate registrationCertificates;
 
     @jakarta.annotation.Resource
     private DccControlledFileSignatureMapper signatureMapper;
@@ -153,6 +155,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         var headContext=context.withWindow(new cn.iocoder.yudao.module.bpm.approval.service.ApprovalQueryWindow(0,window.limit()==0?0:head));
         PageResult<ApprovalTaskSummary> projects=projectApplications.page(headContext);
         PageResult<ApprovalTaskSummary> training=offlineTraining.page(headContext);
+        PageResult<ApprovalTaskSummary> registrations=registrationCertificates.page(headContext);
         PageResult<ApprovalTaskSummary> files=switch(context.getViewType()) {
             case TODO -> pageTodo(headContext);
             case DONE -> pageDone(headContext);
@@ -160,9 +163,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
             case MY_INITIATED -> new PageResult<>(List.of(), 0L);
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: "+context.getViewType());
         };
-        long total=Math.addExact(files.getTotal(),Math.addExact(projects.getTotal(),training.getTotal()));
+        long total=Math.addExact(registrations.getTotal(),Math.addExact(files.getTotal(),Math.addExact(projects.getTotal(),training.getTotal())));
         List<ApprovalTaskSummary> combined=new ArrayList<>(files.getList());
-        combined.addAll(projects.getList());combined.addAll(training.getList());
+        combined.addAll(projects.getList());combined.addAll(training.getList());combined.addAll(registrations.getList());
         var ordered=cn.iocoder.yudao.module.bpm.approval.service.ApprovalCenterServiceImpl.sortRows(combined,context.getViewType());
         int from=(int)Math.min(window.offset(),ordered.size()),to=(int)Math.min(head,ordered.size());
         return new PageResult<>(ordered.subList(from,to),total);
@@ -170,6 +173,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     @Override
     public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+        if (DccRegistrationCertificateTaskDelegate.SOURCE_TYPE.equals(context.getSourceTaskType())) return registrationCertificates.timeline(context);
         if (DccProjectProductTaskDelegate.supports(context.getSourceTaskType())) return projectApplications.timeline(context);
         boolean trainingTask = cn.iocoder.yudao.module.dcc.service.file.DccOfflineTrainingRecordService.SOURCE_TYPE.equals(context.getSourceTaskType());
         if (!trainingTask) requireSourceTaskType(context.getSourceTaskType());
@@ -414,6 +418,10 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     @Override
     public void review(ApprovalTaskReviewContext context) {
+        if (DccRegistrationCertificateTaskDelegate.SOURCE_TYPE.equals(context.getSourceTaskType())) {
+            registrationCertificates.review(context);
+            return;
+        }
         if (DccProjectProductTaskDelegate.supports(context.getSourceTaskType())) {
             projectApplications.review(context);
             return;

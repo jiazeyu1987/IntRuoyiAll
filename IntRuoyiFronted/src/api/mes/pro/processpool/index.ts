@@ -1,3 +1,4 @@
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
 
 export interface ProcessPoolTimelinePageReqVO {
@@ -51,7 +52,8 @@ export interface ProcessPoolTimelineSelectedDeviceVO {
   inMeteringValidityPeriod?: boolean
 }
 
-export interface ProcessPoolTimelineDeviceParameterReadingVO {
+export interface ProcessPoolTimelineDeviceParameterReadingVO extends DeviceParameterRanges {
+  decimalScale?: number
   deviceId?: number | string
   deviceCode?: string
   deviceName?: string
@@ -65,7 +67,7 @@ export interface ProcessPoolTimelineDeviceParameterReadingVO {
   displayConfig?: Record<string, unknown>
   lowerLimit?: number | string
   upperLimit?: number | string
-  parameterStatus?: 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER'
+  parameterStatus?: 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER' | 'OUT_OF_RANGE'
 }
 
 export interface ProcessPoolTimelineReportAllocationVO {

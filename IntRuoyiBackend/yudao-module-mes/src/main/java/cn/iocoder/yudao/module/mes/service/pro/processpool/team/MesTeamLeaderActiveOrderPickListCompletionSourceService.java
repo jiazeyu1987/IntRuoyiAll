@@ -25,13 +25,16 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
 
     private final MesFormalProductionPickListSourceResolver sourceResolver;
+    private final OrderPickMaterialCatalog materialCatalog;
     private final MesProcessPoolActiveOrderPickListBindingMapper bindingMapper;
     private final MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper;
 
     public MesTeamLeaderActiveOrderPickListCompletionSourceService(
             MesFormalProductionPickListSourceResolver sourceResolver,
             MesProcessPoolActiveOrderPickListBindingMapper bindingMapper,
-            MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper) {
+            MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper,
+            OrderPickMaterialCatalog materialCatalog) {
+        this.materialCatalog = materialCatalog;
         this.sourceResolver = sourceResolver;
         this.bindingMapper = bindingMapper;
         this.bindingItemMapper = bindingItemMapper;
@@ -56,6 +59,21 @@ public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
         Map<Long, MesProcessPoolActiveOrderPickListBindingDO> existingByPickListId = current.stream()
                 .collect(Collectors.toMap(MesProcessPoolActiveOrderPickListBindingDO::getPickListId,
                         binding -> binding));
+        materialCatalog.validateGroupedIssues(activeOrder, () -> {
+            // 已绑定的单据以原冻结明细为准，不能用变更后的 ERP 行替换或补足本单分组。
+            var issued = sources.stream().filter(source -> !existingByPickListId.containsKey(source.header().getId()))
+                    .flatMap(source -> source.items().stream())
+                    .filter(item -> item.getActualQuantity() != null && item.getActualQuantity().signum() > 0)
+                    .map(item -> item.getMaterialNumber().trim()).collect(Collectors.toCollection(java.util.HashSet::new));
+            for (var binding : current) {
+                for (var item : bindingItemMapper.selectListByBindingId(binding.getId())) {
+                    if (item.getActualQuantity() != null && item.getActualQuantity().signum() > 0) {
+                        issued.add(item.getMaterialNumber().trim());
+                    }
+                }
+            }
+            return issued;
+        });
         LocalDateTime boundAt = LocalDateTime.now();
         for (MesFormalProductionPickListSourceResolver.Source source : sources) {
             if (existingByPickListId.containsKey(source.header().getId())) {

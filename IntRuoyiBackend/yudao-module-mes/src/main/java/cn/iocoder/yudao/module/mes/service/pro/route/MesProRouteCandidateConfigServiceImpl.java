@@ -337,6 +337,7 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
         Integer decimalScale = rule.getInteger("decimalScale");
         String defaultText = StrUtil.trim(rule.getString("defaultText"));
         List<String> optionValues = parseParameterOptions(rule);
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges.validate(rule);
         if (!deviceIds.contains(deviceId)
                 || !Objects.equals(config.getLong("routeProcessId"), rule.getLong("routeProcessId"))
                 || !Objects.equals(config.getLong("processId"), rule.getLong("processId"))

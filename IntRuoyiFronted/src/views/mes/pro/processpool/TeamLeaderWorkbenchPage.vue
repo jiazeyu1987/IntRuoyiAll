@@ -2081,6 +2081,22 @@
             {{ activeOrderCandidateError }}
           </div>
         </el-form-item>
+        <el-form-item
+          v-for="group in activeOrderSelectedCandidate?.materialChoices"
+          :key="group.key"
+          label="任选物料"
+          required
+        >
+          <span>{{ group.label }}</span>
+          <el-select
+            v-model="activeOrderMaterialSelections[group.key]"
+            :aria-label="group.label"
+            placeholder="请选择一种物料，加入后锁定"
+            :disabled="maintenanceSubmitting"
+          >
+            <el-option v-for="(label, id) in group.options" :key="id" :label="label" :value="String(id)" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="ERP订单号">
           <el-input
             v-model="activeOrderErpCode"
@@ -3697,6 +3713,8 @@
                           <CorrectionParameterInput
                             :value="parameterRow.value"
                             :value-type="parameterRow.valueType"
+                            :range-description="formatParameterRanges(parameterRow)"
+                            :outside-ranges="!!parameterRow.ranges && !inParameterRanges(parameterRow.ranges, Number(parameterRow.value))"
                             :lower-limit="parameterRow.lowerLimit"
                             :upper-limit="parameterRow.upperLimit"
                             :standard-text="parameterRow.standardText"
@@ -3734,6 +3752,8 @@
           <CorrectionParameterInput
             :value="parameterRow.value"
             :value-type="parameterRow.valueType"
+            :range-description="formatParameterRanges(parameterRow)"
+            :outside-ranges="!!parameterRow.ranges && !inParameterRanges(parameterRow.ranges, Number(parameterRow.value))"
             :lower-limit="parameterRow.lowerLimit"
             :upper-limit="parameterRow.upperLimit"
             :standard-text="parameterRow.standardText"
@@ -4060,6 +4080,8 @@ import {
   correctProcessPoolPqcInspection,
   correctProcessPoolProductionReport
 } from '@/api/mes/pro/processpool/eventRevision'
+import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import CorrectionParameterInput from './CorrectionParameterInput.vue'
 import { MdItemApi } from '@/api/mes/md/item'
 import { formatDateTimeValue, formatDate } from '@/utils/formatTime'
@@ -4250,7 +4272,8 @@ interface ProductionReportCorrectionMaterialRow {
   deviceParameterReadings: ProductionReportCorrectionParameterRow[]
 }
 
-interface ProductionReportCorrectionParameterRow {
+interface ProductionReportCorrectionParameterRow extends DeviceParameterRanges {
+  decimalScale?: number
   deviceId: string
   deviceCode?: string
   deviceName?: string
@@ -4266,7 +4289,7 @@ interface ProductionReportCorrectionParameterRow {
   displayConfig?: Record<string, unknown>
   lowerLimit?: number | string
   upperLimit?: number | string
-  parameterStatus?: 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER'
+  parameterStatus?: 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER' | 'OUT_OF_RANGE'
 }
 
 interface PqcInspectionCorrectionItemRow {
@@ -4410,6 +4433,8 @@ const activeOrderVersionUpgradeReason = ref('')
 const activeOrderVersionUpgradeConfirmRestart = ref(false)
 const activeOrderCandidateOptions = ref<TeamLeaderActiveOrderCandidateRespVO[]>([])
 const activeOrderSelectedCandidate = ref<TeamLeaderActiveOrderCandidateRespVO>()
+const activeOrderMaterialSelections = ref<Record<string, string>>({})
+watch(activeOrderSelectedCandidate, () => { activeOrderMaterialSelections.value = {} }, { flush: 'sync' })
 const activeOrderCandidateKeyword = ref('')
 const activeOrderCandidateLoading = ref(false)
 const activeOrderCandidateError = ref('')
@@ -5223,6 +5248,10 @@ const normalizeCorrectionParameterSubmitValue = (
     return value ? { textValue: value } : undefined
   }
   const value = optionalCorrectionNumber(parameterRow.value)
+  if (value !== undefined && parameterRow.ranges) {
+    const issue = parameterReadingError(parameterRow, value)
+    if (issue) throw new Error(`设备参数“${parameterRow.parameterName || parameterRow.parameterCode}”：${issue}`)
+  }
   return value === undefined ? undefined : { value }
 }
 
@@ -7172,7 +7201,7 @@ const resolvePqcPayloadPair = (row: Pick<ProcessPoolTimelineEventVO, 'originalPa
 const normalizeProductionParameterStatus = (
   value: unknown
 ): ProductionReportCorrectionParameterRow['parameterStatus'] => {
-  return value === 'BELOW_LOWER' || value === 'ABOVE_UPPER' ? value : 'NORMAL'
+  return value === 'BELOW_LOWER' || value === 'ABOVE_UPPER' || value === 'OUT_OF_RANGE' ? value : 'NORMAL'
 }
 
 const requireCorrectionDeviceId = (value: unknown): string => requireExactJavaLong(value, '设备编号')
@@ -7204,6 +7233,9 @@ const toCorrectionParameterRow = (
     valueType,
     optionValues: normalizeCorrectionOptionValues(reading.optionValues ?? reading.optionValuesJson),
     displayConfig: isRecord(reading.displayConfig) ? reading.displayConfig : undefined,
+    validationMode: reading.validationMode as DeviceParameterRanges['validationMode'],
+    ranges: reading.ranges as DeviceParameterRanges['ranges'],
+    decimalScale: reading.decimalScale as number | undefined,
     lowerLimit: reading.lowerLimit as number | string | undefined,
     upperLimit: reading.upperLimit as number | string | undefined,
     parameterStatus: normalizeProductionParameterStatus(reading.parameterStatus)
@@ -7285,8 +7317,8 @@ const mergeCorrectionParameterSnapshot = (
         : parameterRow.value ?? snapshot?.value,
     textValue: parameterRow.textValue || snapshot?.textValue,
     displayConfig: parameterRow.displayConfig || snapshot?.displayConfig,
-    lowerLimit: range?.lowerLimit ?? undefined,
-    upperLimit: range?.upperLimit ?? undefined,
+    lowerLimit: parameterRow.ranges ? undefined : range?.lowerLimit ?? undefined,
+    upperLimit: parameterRow.ranges ? undefined : range?.upperLimit ?? undefined,
     parameterStatus: parameterRow.parameterStatus || snapshot?.parameterStatus || 'NORMAL'
   }
   enriched.originalValue = enriched.value
@@ -8059,6 +8091,7 @@ const resolveProductionParameterItems = (
         const parameterStatus = formatSubmissionText(item.parameterStatus, 'NORMAL')
         const unit = formatSubmissionText(item.unit, '')
         const abnormal =
+          parameterStatus === 'OUT_OF_RANGE' ||
           parameterStatus === 'ABOVE_UPPER' ||
           parameterStatus === 'BELOW_LOWER' ||
           isValueOutOfRange(item.value, item.lowerLimit, item.upperLimit)
@@ -8071,7 +8104,8 @@ const resolveProductionParameterItems = (
             .filter(Boolean)
             .join(' · '),
           valueText: `${formatSubmissionParameterValueText(item)}${unit}`,
-          metaText: formatParameterRangeText(item.lowerLimit, item.upperLimit, unit),
+          metaText: item.ranges ? `${formatParameterRanges(item as DeviceParameterRanges)} ${unit}`.trim()
+            : formatParameterRangeText(item.lowerLimit, item.upperLimit, unit),
           outOfRange: abnormal,
           parameterStatus
         }
@@ -9530,9 +9564,15 @@ const submitAddActiveOrder = async () => {
     const workOrderId = await requireSelectedActiveOrderCandidateWorkOrderId()
     const approvalEvent = approvalInvalidation.captureHandoffSourceSuccess('WORK_ORDER', workOrderId)
     if (!requireWritableHandoff()) return
-    const receipt = await addTeamLeaderActiveOrder({
-      workOrderId
-    })
+    const materialSelections: Record<string, string> = {}
+    for (const choice of activeOrderSelectedCandidate.value.materialChoices ?? []) {
+      const id = activeOrderMaterialSelections.value[choice.key]
+      if (!id || !Object.prototype.hasOwnProperty.call(choice.options, id)) {
+        throw new Error(`${choice.label}请选择一种物料`)
+      }
+      materialSelections[choice.key] = id
+    }
+    const receipt = await addTeamLeaderActiveOrder({ workOrderId, materialSelections })
     writeCompleted = true
     if (receipt.action === 'ADD') approvalInvalidation.publishEdhrSuccess(approvalEvent)
     requirePositiveNumber(receipt.activeOrderId, '活跃订单提交回执未关联订单')

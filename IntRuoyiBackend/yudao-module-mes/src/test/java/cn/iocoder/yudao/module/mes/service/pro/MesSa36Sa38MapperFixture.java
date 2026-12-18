@@ -37,7 +37,7 @@ public final class MesSa36Sa38MapperFixture {
                 var mapping = field.getAnnotation(TableField.class);
                 if (Modifier.isStatic(field.getModifiers()) || mapping != null && !mapping.exist()) continue;
                 String column = mapping != null && !mapping.value().isBlank() ? mapping.value()
-                        : field.getName().replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+                        : field.getName().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase();
                 Class<?> value = field.getType();
                 String sqlType = value == Long.class ? "BIGINT" : value == Integer.class ? "INT"
                         : value == Boolean.class ? "BOOLEAN" : value == BigDecimal.class ? "DECIMAL(24,6)"

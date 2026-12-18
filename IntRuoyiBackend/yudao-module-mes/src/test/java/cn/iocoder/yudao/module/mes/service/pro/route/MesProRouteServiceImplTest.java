@@ -970,6 +970,26 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void copyRouteKeepsBothMaterialGroupRulesWhenProcessIdsChange() {
+        prepareMaterialCopy("""
+                [{"routeProcessId":101,"inputMaterialIds":[11,12],"outputMaterialIds":[21,22],
+                  "inputMaterialGroups":[{"mode":"ORDER_LIST","materialIds":[11,12]}],
+                  "outputMaterialGroups":[{"mode":"MODEL","materialIds":[21,22],"modelByMaterialId":{"21":"X","22":"Y"}}],
+                  "outputMaterialQuantityFactors":{"21":1,"22":2}},
+                 {"routeProcessId":102,"inputMaterialIds":[],"outputMaterialIds":[]},
+                 {"routeProcessId":103,"inputMaterialIds":[],"outputMaterialIds":[]}]
+                """);
+        routeService.copyRoute(10L, "COPY", "副本", 30L);
+        var updates = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(updates.capture());
+        var row = JSON.parseObject(updates.getValue().getRouteSnapshotJson())
+                .getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        assertEquals(201L, row.getLong("routeProcessId"));
+        assertEquals("ORDER_LIST", row.getJSONArray("inputMaterialGroups").getJSONObject(0).getString("mode"));
+        assertEquals("Y", row.getJSONArray("outputMaterialGroups").getJSONObject(0).getJSONObject("modelByMaterialId").getString("22"));
+    }
+
+    @Test
     void copyRoute_preservesMaterialDirectionsEmptyArraysAndHistoricalProcessIdentity() {
         MesProRouteVersionDO source = prepareMaterialCopy("""
                 [{"routeProcessId":91,"inputMaterialIds":[7702,7701],"outputMaterialIds":[],"outputMaterialQuantityFactors":{},

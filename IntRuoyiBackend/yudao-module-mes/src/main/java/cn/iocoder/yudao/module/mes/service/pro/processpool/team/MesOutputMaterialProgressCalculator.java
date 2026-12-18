@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -329,6 +330,7 @@ public final class MesOutputMaterialProgressCalculator {
             }
         }
         List<Long> outputs = List.copyOf(normalized);
+        MesRouteMaterialGroups.validateSnapshot(config, snapshot);
         var candidates = MesOutputCompletionRule.candidates(config, outputs);
         Long outputV1LastEventId = snapshot.getOutputV1LastEventId();
         if (outputV1LastEventId != null

@@ -697,10 +697,13 @@
                   <span>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-frontline-production-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
                 </div>
                 <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product">
-                  <span>{{ productionProductNameLabel }}</span>
+                  <span class="frontline-production-order-summary__text" :title="productionProductNameLabel">{{ productionProductNameLabel }}</span>
+                  <template v-if="selectedActiveOrder.dccProjectCode">
+                    <span class="frontline-production-order-summary__separator" aria-hidden="true">|</span>
+                    <span class="frontline-production-order-summary__text" :title="selectedActiveOrder.dccProjectCode">{{ selectedActiveOrder.dccProjectCode }}</span>
+                  </template>
                   <span class="frontline-production-order-summary__separator" aria-hidden="true">|</span>
-                  <span>订单数量</span>
-                  <span class="frontline-production-order-quantity" data-frontline-production-order-quantity>{{ selectedProductionOrderQuantityLabel }} 件</span>
+                  <span class="frontline-production-order-quantity" data-frontline-production-order-quantity>{{ selectedProductionOrderQuantityLabel }}</span>
                 </div>
               </div>
             </div>
@@ -1190,6 +1193,11 @@
                     data-frontline-device-parameter-range
                   >
                     {{ formatProductionParameterTargetRange(parameter) }}
+                    <strong v-if="parameter.ranges && resolveProductionParameterStatus(
+                      getProductionDeviceParameter(activeProductionDevice.key, parameter.parameterCode), parameter
+                    ) === 'OUT_OF_RANGE'" role="alert">
+                      {{ parameter.validationMode === 'REQUIRED' ? '越界，不能提交' : '超出参考范围，请核对' }}
+                    </strong>
                   </small>
                 </label>
                 <input
@@ -1823,6 +1831,7 @@ v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled=
 import { createSecureUuid } from '@/utils/uuid'
 import { useTagsView } from '@/hooks/web/useTagsView'
 import { useTagsViewStore } from '@/store/modules/tagsView'
+import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
@@ -2716,7 +2725,8 @@ const productionActiveOrderSummaryLabel = computed(() => {
     throw new Error('当前活跃订单缺少正式产品名称，请联系生产组长核对产品资料。')
   }
   const quantityText = formatProductionQuantity(selectedOrder.quantity)
-  return `${workOrderCode}-${productName}(${quantityText})，批次号：${selectedOrder.batchCode || '批次号缺失'}`
+  const productInfo = [productName, selectedOrder.dccProjectCode, quantityText].filter(Boolean).join(' | ')
+  return `${workOrderCode} / ${activeOrderBatchCodeLabel.value}，${productInfo}`
 })
 
 const formatProductionQuantity = (quantity: number) => {
@@ -4978,6 +4988,8 @@ function normalizeProductionParameter(parameter: FrontlineRuntimeDeviceParameter
   if (!Number.isFinite(parsed)) {
     return undefined
   }
+  // 新规则不得把越界实测值截断或四舍五入为合格值。
+  if (parameter.ranges) return parsed
   const normalized = parameter.valueType === 'INTEGER' ? Math.trunc(parsed) : parsed
   const decimalScale = toFiniteProductionParameterNumber(parameter.decimalScale)
   const scaled = parameter.valueType === 'DECIMAL' &&
@@ -5003,6 +5015,7 @@ const formatProductionParameterTargetRange = (parameter: FrontlineRuntimeDeviceP
   if (!isNumericProductionParameter(parameter)) {
     return undefined
   }
+  if (parameter.ranges) return `${formatParameterRanges(parameter)} ${parameter.unit || ''}`.trim()
   const lowerLimit = toFiniteProductionParameterNumber(parameter.lowerLimit)
   const upperLimit = toFiniteProductionParameterNumber(parameter.upperLimit)
   if (lowerLimit === undefined && upperLimit === undefined) {
@@ -5028,10 +5041,11 @@ const resolveProductionParameterStatus = (
   if (!isNumericProductionParameter(parameter)) {
     return 'NORMAL'
   }
-  const numericValue = toFiniteProductionParameterNumber(value)
-  if (numericValue === undefined) {
+  const numericValue = parameter.ranges ? normalizeProductionParameter(parameter, value) : toFiniteProductionParameterNumber(value)
+  if (typeof numericValue !== 'number') {
     return 'NORMAL'
   }
+  if (parameter.ranges) return inParameterRanges(parameter.ranges, numericValue) ? 'NORMAL' : 'OUT_OF_RANGE'
   const lowerLimit = toFiniteProductionParameterNumber(parameter.lowerLimit)
   const upperLimit = toFiniteProductionParameterNumber(parameter.upperLimit)
   if (lowerLimit !== undefined && numericValue < lowerLimit) {
@@ -5113,14 +5127,10 @@ const updateProductionDeviceParameter = (
   event: Event
 ) => {
   const value = (event.target as HTMLInputElement).value.trim()
-  ensureProductionDeviceParameters(deviceKey)[parameterKey] =
-    value === '' ? undefined : normalizeProductionParameter(
-      activeProductionDevice.value?.parameters.find((parameter) => parameter.parameterCode === parameterKey) || {
-        parameterCode: parameterKey,
-        standardText: ''
-      },
-      value
-    )
+  const parameter = activeProductionDevice.value?.parameters.find((item) => item.parameterCode === parameterKey)
+  // 输入中的负号、小数点不能被即时转为数字，否则无法继续输入负数或小数。
+  ensureProductionDeviceParameters(deviceKey)[parameterKey] = value === '' ? undefined
+    : parameter?.ranges ? value : normalizeProductionParameter(parameter || { parameterCode: parameterKey, standardText: '' }, value)
 }
 
 const updateProductionDeviceSelectParameter = (
@@ -8277,6 +8287,9 @@ const handleConfirmPqcSubmit = async () => {
     pqcSignatureDialogVisible.value = false
     resetPqcBatchSignatureState()
     syncPqcSubmissionReceipts(orderId, submitReceipts)
+    if (submitPayloads.some(payload => payload.rawPayload?.inspectionResult === FRONTLINE_PQC_RESULTS.DETECTION_FAILED)) {
+      message.warning('检验已提交，包含不合格结果。如需处置，请联系组长人工发起NCR并上传资料，办理让步放行、作废或返工。')
+    }
     void syncPqcSubmittedInspectionInBackground(orderId, submitReceipts)
     await cleanupPqcReturnQueryAfterSubmit()
     const nextProcess = nextPqcProcess.value
@@ -8726,6 +8739,14 @@ const findMissingProductionDeviceParameters = (
         return [`${scope.materialName || '未记录物料'}：设备未在当前工序快照中`]
       }
       const readings = scope.deviceParameterReadings || []
+      for (const parameter of getProductionSubmittableParameters(device)) {
+        if (!parameter.ranges && !parameter.validationMode) continue
+        const reading = readings.find((item) => String(item.deviceId) === String(device.deviceId) &&
+          item.parameterCode === parameter.parameterCode)
+        if (reading?.value == null) continue // 缺失项由下方统一提示
+        const error = parameterReadingError(parameter, Number(reading.value))
+        if (error) throw new Error(`${formatProductionDeviceValidationLabel(scope, device)}：${parameter.parameterName || parameter.parameterCode}，${error}`)
+      }
       return getProductionSubmittableParameters(device)
         .filter((parameter) => !isTextStandardParameter(parameter))
         .filter((parameter) =>
@@ -8799,8 +8820,8 @@ const buildProductionDeviceParameterReadingsFromDraft = (
             parameterStatus: 'NORMAL'
           }
         }
-        const numericValue = toFiniteProductionParameterNumber(value)
-        if (numericValue === undefined) {
+        const numericValue = parameter.ranges ? normalizeProductionParameter(parameter, value) : toFiniteProductionParameterNumber(value)
+        if (typeof numericValue !== 'number') {
           return undefined
         }
         return {
@@ -8871,6 +8892,8 @@ const buildProductionEquipmentParameterRulesPayloadFromDevices = (
         unit: parameter.unit,
         lowerLimit: parameter.lowerLimit,
         upperLimit: parameter.upperLimit,
+        validationMode: parameter.validationMode,
+        ranges: parameter.ranges,
         valueType: parameter.valueType,
         standardText: parameter.standardText,
         optionValues: parameter.optionValues,

@@ -20,7 +20,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 
 @RestController
 @RequestMapping("/dcc/registration-certificates/attribute-modifications")
-@PreAuthorize("@ss.hasPermission('dcc:registration-certificate:change:submit')")
+@PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:change:submit')")
 public class DccRegistrationCertificateAttributeController {
     @Resource private DccRegistrationCertificateAttributeService attributes;
     @Resource private DccRegistrationCertificateApprovalService approvals;

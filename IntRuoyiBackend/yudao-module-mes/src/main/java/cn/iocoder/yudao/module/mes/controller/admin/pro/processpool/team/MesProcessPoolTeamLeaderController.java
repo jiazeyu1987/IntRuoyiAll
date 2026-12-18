@@ -314,6 +314,7 @@ public class MesProcessPoolTeamLeaderController {
                 MesTeamLeaderActiveOrderAddReqBO.builder()
                 .leaderUserId(SecurityFrameworkUtils.getLoginUserId())
                 .workOrderId(reqVO.getWorkOrderId())
+                .materialSelections(reqVO.getMaterialSelections())
                 .idempotencyKey("ACTIVE_ORDER_ADD:" + SecurityFrameworkUtils.getLoginUserId()
                         + ":" + reqVO.getWorkOrderId())
                 .build());
@@ -1358,6 +1359,8 @@ public class MesProcessPoolTeamLeaderController {
                 .setUnit(parameter.getUnit())
                 .setValue(parameter.getValue())
                 .setTextValue(parameter.getTextValue())
+                .setValidationMode(parameter.getValidationMode())
+                .setRanges(parameter.getRanges())
                 .setLowerLimit(parameter.getLowerLimit())
                 .setUpperLimit(parameter.getUpperLimit())
                 .setParameterStatus(parameter.getParameterStatus());
@@ -1407,6 +1410,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setRoundNo(submission.getRoundNo())
                 .setInspectionGroupNo(submission.getInspectionGroupNo())
                 .setReviewStatuses(submission.getReviewStatuses())
+                .setQaConcessionClosed(submission.getQaConcessionClosed())
                 .setActualInspectionQuantity(submission.getActualInspectionQuantity())
                 .setScrapQuantity(submission.getScrapQuantity())
                 .setSubmittedInspectionQuantity(submission.getSubmittedInspectionQuantity())
@@ -1615,6 +1619,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setWorkOrderCode(candidate.getWorkOrderCode())
                 .setProjectCode(candidate.getProjectCode())
                 .setProductName(candidate.getProductName())
+                .setMaterialChoices(candidate.getMaterialChoices())
                 .setCandidateState(candidate.getCandidateState())
                 .setEligible(candidate.isEligible())
                 .setIneligibleReason(candidate.getIneligibleReason());

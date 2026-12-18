@@ -499,6 +499,8 @@ public class MesFrontlineDeviceAccountController {
                 parameterItem.setParameterCode(parameter.parameterCode());
                 parameterItem.setParameterName(parameter.parameterName());
                 parameterItem.setUnit(parameter.unit());
+                parameterItem.setValidationMode(parameter.validationMode());
+                parameterItem.setRanges(parameter.ranges());
                 parameterItem.setLowerLimit(parameter.lowerLimit());
                 parameterItem.setUpperLimit(parameter.upperLimit());
                 parameterItem.setDefaultValue(parameter.defaultValue());

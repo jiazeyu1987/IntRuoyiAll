@@ -5,6 +5,7 @@ import lombok.Builder;
 @Builder
 public record MesProBatchRecordJimuReportSaveReq(
         String existingReportId,
+        boolean insertOnly,
         String categoryId,
         String reportCode,
         String reportName,

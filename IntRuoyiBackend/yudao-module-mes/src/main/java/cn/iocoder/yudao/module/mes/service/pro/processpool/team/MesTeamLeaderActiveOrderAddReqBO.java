@@ -11,6 +11,7 @@ public class MesTeamLeaderActiveOrderAddReqBO {
 
     private Long leaderUserId;
     private Long workOrderId;
+    private java.util.Map<String, Long> materialSelections;
     private String idempotencyKey;
     private Boolean simulated;
     private String simulationStage;

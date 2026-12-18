@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
@@ -57,6 +58,8 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
 
     @Resource
     private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteProductMigrationMapper migrationMapper;
     @Resource
     private MesProRouteProductBomMapper routeProductBomMapper;
     @Resource
@@ -313,7 +316,14 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         // 1.0 已启用的工艺路线，不允许操作
         routeService.validateRouteNotEnable(updateReqVO.getRouteId());
         // 1.1 校验存在
-        validateRouteProductExists(updateReqVO.getId());
+        MesProRouteProductDO saved = routeProductMapper.selectById(updateReqVO.getId());
+        validateRouteProductExists(saved);
+        if (!Objects.equals(saved.getRouteId(), updateReqVO.getRouteId())) {
+            throw exception(PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
+        }
+        if (!Objects.equals(saved.getItemId(), updateReqVO.getItemId())) {
+            lockAvailableItem(saved.getItemId());
+        }
         // 1.2 校验产品唯一性
         checkOtherRouteBinding(updateReqVO.getRouteId(), updateReqVO.getItemId());
         validateItemUnique(updateReqVO.getId(), updateReqVO.getItemId());
@@ -342,6 +352,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         // 1.2 已启用的工艺路线，不允许操作
         routeService.validateRouteNotEnable(routeProduct.getRouteId());
 
+        lockAvailableItem(routeProduct.getItemId());
         // 2.1 级联删除关联的 BOM
         routeProductBomService.deleteRouteProductBomByRouteIdAndProductId(routeProduct.getRouteId(), routeProduct.getItemId());
         // 2.2 删除产品关联
@@ -373,7 +384,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         if (routeMapper.selectByIdForUpdate(routeId) == null) {
             throw exception(PRO_ROUTE_NOT_EXISTS);
         }
-        itemMapper.selectByIdForUpdate(itemId);
+        lockAvailableItem(itemId);
         List<MesProRouteVersionDO> versions = routeVersionMapper.selectListByRouteIdForUpdate(routeId);
         // 已送审的内容不能在审批期间改写；解绑本身不创建审批。
         for (MesProRouteVersionDO version : versions) {
@@ -409,12 +420,6 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         versionOperateLogService.unbindRouteProduct(routeId, itemId, before);
     }
 
-    private void validateRouteProductExists(Long id) {
-        if (routeProductMapper.selectById(id) == null) {
-            throw exception(PRO_ROUTE_PRODUCT_NOT_EXISTS);
-        }
-    }
-
     private void validateRouteProductExists(MesProRouteProductDO routeProduct) {
         if (routeProduct == null) {
             throw exception(PRO_ROUTE_PRODUCT_NOT_EXISTS);
@@ -432,13 +437,22 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
                 occupied.addAll(JSON.parseArray(ids, Long.class));
             }
         }
+        occupied.addAll(migrationMapper.lastUnboundByOtherRoutes(routeId));
         return occupied;
     }
 
-    private void checkOtherRouteBinding(Long routeId, Long itemId) {
+    private void lockAvailableItem(Long itemId) {
         if (itemMapper.selectByIdForUpdate(itemId) == null) {
             throw exception(MD_ITEM_NOT_EXISTS);
         }
+        if (migrationMapper.lockOpenByItem(itemId) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "产品已有迁移草稿或正在审批，请先处理迁移单");
+        }
+    }
+
+    private void checkOtherRouteBinding(Long routeId, Long itemId) {
+        lockAvailableItem(itemId);
         if (getOtherRouteItemIds(routeId).contains(itemId)) {
             throw exception(PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
         }
@@ -555,80 +569,40 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long saveRouteProductByItem(Long itemId, Long routeId) {
+        if (routeId != null) return bindUnassignedItem(itemId, routeId, null);
+        lockAvailableItem(itemId);
         MesProRouteProductDO existing = routeProductMapper.selectByItemId(itemId);
-        if (routeId == null) {
-            if (existing == null) {
-                return null;
-            }
-            routeService.validateRouteNotEnable(existing.getRouteId());
-            routeProductBomService.deleteRouteProductBomByRouteIdAndProductId(existing.getRouteId(), itemId);
-            routeProductMapper.deleteById(existing.getId());
-            return null;
-        }
-        if (existing == null) {
-            MesProRouteProductDO routeProduct = MesProRouteProductDO.builder()
-                    .routeId(routeId)
-                    .itemId(itemId)
-                    .quantity(1)
-                    .productionTime(BigDecimal.ONE)
-                    .timeUnitType("MINUTE")
-                    .build();
-            routeProductMapper.insert(routeProduct);
-            return routeProduct.getId();
-        }
-        if (Objects.equals(existing.getRouteId(), routeId)) {
-            return existing.getId();
-        }
+        if (existing == null) return null;
         routeService.validateRouteNotEnable(existing.getRouteId());
-        routeService.validateRouteNotEnable(routeId);
         routeProductBomService.deleteRouteProductBomByRouteIdAndProductId(existing.getRouteId(), itemId);
-        MesProRouteProductDO updateObj = BeanUtils.toBean(existing, MesProRouteProductDO.class);
-        updateObj.setRouteId(routeId);
-        routeProductMapper.updateById(updateObj);
-        return updateObj.getId();
+        routeProductMapper.deleteById(existing.getId());
+        return null;
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long saveQaRegulationRouteProductByItem(Long itemId, Long routeId) {
-        return savePublishedRouteProductByItem(itemId, routeId);
-    }
-
-    private Long savePublishedRouteProductByItem(Long itemId, Long routeId) {
-        if (routeId == null) {
-            throw exception(PRO_ROUTE_NOT_EXISTS);
-        }
-        MesProRouteDO route = routeMapper.selectById(routeId);
-        if (route == null) {
-            throw exception(PRO_ROUTE_NOT_EXISTS);
-        }
-        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(routeId);
-        if (activeVersion == null) {
+        if (routeId == null || routeMapper.selectById(routeId) == null) throw exception(PRO_ROUTE_NOT_EXISTS);
+        if (routeVersionMapper.selectActiveByRouteId(routeId) == null) {
             throw exception(PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS, routeId);
         }
+        return bindUnassignedItem(itemId, routeId, "QA 规程手动绑定");
+    }
+
+    // 产品侧和 QA 入口只能首次关联或重复选择原路线，不得删除原 BOM 后直接改线。
+    private Long bindUnassignedItem(Long itemId, Long routeId, String remark) {
+        checkOtherRouteBinding(routeId, itemId);
         MesProRouteProductDO existing = routeProductMapper.selectByItemId(itemId);
-        if (existing == null) {
-            MesProRouteProductDO routeProduct = MesProRouteProductDO.builder()
-                    .routeId(routeId)
-                    .itemId(itemId)
-                    .quantity(1)
-                    .productionTime(BigDecimal.ONE)
-                    .timeUnitType("MINUTE")
-                    .remark("QA 规程手动绑定")
-                    .build();
-            routeProductMapper.insert(routeProduct);
-            return routeProduct.getId();
-        }
-        if (Objects.equals(existing.getRouteId(), routeId)) {
+        if (existing != null) {
+            if (!Objects.equals(existing.getRouteId(), routeId)) throw exception(PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
             return existing.getId();
         }
-        routeProductBomService.deleteRouteProductBomByRouteIdAndProductId(existing.getRouteId(), itemId);
-        MesProRouteProductDO updateObj = BeanUtils.toBean(existing, MesProRouteProductDO.class);
-        updateObj.setRouteId(routeId);
-        routeProductMapper.updateById(updateObj);
-        return updateObj.getId();
+        MesProRouteProductDO product = MesProRouteProductDO.builder().routeId(routeId).itemId(itemId)
+                .quantity(1).productionTime(BigDecimal.ONE).timeUnitType("MINUTE").remark(remark).build();
+        if (routeProductMapper.insert(product) != 1) throw new IllegalStateException("产品关联未保存");
+        return product.getId();
     }
 
     @Override

@@ -1,3 +1,4 @@
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 import type {
@@ -152,12 +153,14 @@ export interface TeamDeviceParameterRuleSaveReqVO {
 }
 
 export interface TeamLeaderActiveOrderAddReqVO {
+  materialSelections?: Record<string, string>
   workOrderId: number | string
 }
 
 export type TeamLeaderActiveOrderCandidateState = 'ADDABLE' | 'REUSABLE' | 'RECOVERABLE' | 'BLOCKED'
 
 export interface TeamLeaderActiveOrderCandidateRespVO {
+  materialChoices?: { key: string; label: string; options: Record<string, string> }[]
   workOrderId: number | string
   workOrderCode: string
   projectCode?: string
@@ -538,7 +541,7 @@ export interface ReleasedParameterEntry {
   signedAt: string | number
 }
 
-export interface TeamLeaderActiveOrderSubmissionDeviceParameterRespVO {
+export interface TeamLeaderActiveOrderSubmissionDeviceParameterRespVO extends DeviceParameterRanges {
   correctionKey?: string
   correctionBlockedReason?: string
   correctionHistory?: ReleasedParameterEntry[]
@@ -696,6 +699,7 @@ export interface TeamLeaderActiveOrderPqcSubmissionDetailRespVO {
   shiftCode?: string
   roundNo?: number
   reviewStatuses?: string[]
+  qaConcessionClosed?: boolean
   inspectionGroupNo?: number
   actualInspectionQuantity?: number
   scrapQuantity?: number

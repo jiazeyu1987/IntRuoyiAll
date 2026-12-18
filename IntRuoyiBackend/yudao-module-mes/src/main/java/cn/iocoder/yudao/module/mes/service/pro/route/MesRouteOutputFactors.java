@@ -33,6 +33,11 @@ public final class MesRouteOutputFactors {
         }
         for (Object raw : batches) {
             if (!(raw instanceof JSONObject batch)) return "工艺流程的工序物料配置格式错误，请核对后重新发布";
+            try {
+                MesRouteMaterialGroups.validateRoute(batch);
+            } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+                return processName(configs, batch.getString("routeProcessId")) + "：" + ex.getMessage();
+            }
             // 与物料无关的批记录配置不参与系数检查。
             if (!batch.containsKey("outputMaterialIds") && !batch.containsKey("outputMaterialQuantityFactors")) continue;
             String issue = materialProblem(batch);

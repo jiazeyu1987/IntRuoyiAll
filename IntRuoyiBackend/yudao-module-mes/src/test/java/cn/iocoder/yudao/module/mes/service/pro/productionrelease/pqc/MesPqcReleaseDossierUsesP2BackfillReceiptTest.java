@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
@@ -16,6 +18,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.ConcessionEvidence;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordWriter;
@@ -30,9 +34,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -57,6 +64,7 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
     @Mock private MesTeamLeaderActiveOrderReleaseLossReportWriter lossReportWriter;
     @Mock private MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher sourceSnapshotHasher;
     @Mock private MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort completionReceiptPort;
+    @Mock private MesPqcConcessionProgressResolver concessionProgressResolver;
 
     private MesPqcReleaseDossierPortImpl port;
 
@@ -67,6 +75,7 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
                 processSnapshotMapper, completionMapper, pqcTaskMapper, aggregateDetailMapper,
                 eventMapper, allocationMapper, reviewMapper, batchRecordWriter, processInspectionWriter,
                 lossReportWriter, sourceSnapshotHasher, completionReceiptPort);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver", concessionProgressResolver);
     }
 
     @AfterEach
@@ -107,6 +116,45 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
         verify(processInspectionWriter, never()).write(any(), any());
         verify(lossReportWriter, never()).plan(any());
         verify(lossReportWriter, never()).write(any(), any());
+    }
+
+    @Test
+    void dossierUsesFrozenPartialScopeAndDetectsChangedConcessionEvidence() {
+        var order = activeOrder();
+        var bindings = List.of(MesProcessPoolActiveOrderPickListBindingDO.builder()
+                .id(601L).pickListId(602L).activeOrderId(10L).build());
+        var conceded = new MesPqcInspectionTaskDO().setId(101L).setActiveOrderId(10L).setWorkOrderId(20L)
+                .setRouteId(30L).setRouteVersionId(31L).setRegulationVersionId(41L).setQaProcessId(42L)
+                .setSubmittedEventId(201L).setTaskStatus("SUBMITTED");
+        var tasks = List.of(conceded, new MesPqcInspectionTaskDO().setId(102L).setTaskStatus("PENDING")
+                .setRegulationVersionId(41L).setQaProcessId(43L));
+        var evidence = new ConcessionEvidence(101L, 201L, 301L, "concession_release", 401L, "电子签名#501",
+                LocalDateTime.of(2026, 8, 14, 11, 30), "{\"reviewOpinion\":\"original\"}");
+        var receipt = p2Receipt().setFormalSourceSnapshotJson(JsonUtils.toJsonString(Map.of(
+                "confirmIncompleteProgress", true, "pqcConcessions", List.of(evidence))));
+        when(activeOrderMapper.selectById(10L)).thenReturn(order);
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(bindings);
+        when(workOrderMapper.selectById(20L)).thenReturn(workOrder());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
+        when(processSnapshotMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(snapshot()));
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(tasks);
+        when(aggregateDetailMapper.selectInitialDetails(10L, false)).thenReturn(List.of());
+        when(completionReceiptPort.getByActiveOrderId(10L, 1L)).thenReturn(receipt);
+        when(concessionProgressResolver.evidenceByTaskId(order, tasks)).thenReturn(Map.of(101L, evidence));
+        when(sourceSnapshotHasher.hash(any())).thenCallRealMethod();
+        String expected = new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher().hash(
+                new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(1L, order, workOrder(), bindings,
+                        List.of(snapshot()), List.of(), List.of(conceded), List.of(), List.of(evidence)));
+        var application = application().setSourceSnapshotHash(expected);
+
+        assertTrue(port.readiness(application, 7101L).isReady());
+        assertEquals(expected, port.plan(application, 7101L).getSourceSnapshotHash());
+        assertEquals("SUBMITTED", conceded.getTaskStatus());
+        var changed = new ConcessionEvidence(101L, 201L, 301L, "concession_release", 401L, "电子签名#501",
+                evidence.closedAt(), "{\"reviewOpinion\":\"changed\"}");
+        when(concessionProgressResolver.evidenceByTaskId(order, tasks)).thenReturn(Map.of(101L, changed));
+        assertFalse(port.readiness(application, 7101L).isReady());
+        verify(processInspectionWriter, never()).plan(any());
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO application() {

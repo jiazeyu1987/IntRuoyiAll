@@ -41,8 +41,18 @@ public interface NotifyMessageMapper extends BaseMapperX<NotifyMessageDO> {
                 .orderByDesc(NotifyMessageDO::getId));
     }
 
-    default PageResult<NotifyMessageDO> selectPage(NotifyMessageMyPageReqVO reqVO, Long userId, Integer userType) {
-        return selectPage(reqVO, ListFilterQueryUtils.apply(reqVO, new LambdaQueryWrapperX<NotifyMessageDO>()
+    /** Module-owned fixed predicates. Apply before count and LIMIT, never rewrite historical messages. */
+    interface UnreadFilter {
+        String sql();
+    }
+
+    default PageResult<NotifyMessageDO> selectPage(NotifyMessageMyPageReqVO reqVO, Long userId, Integer userType,
+                                                   List<UnreadFilter> filters) {
+        var query = new LambdaQueryWrapperX<NotifyMessageDO>();
+        if (Boolean.FALSE.equals(reqVO.getReadStatus())) {
+            filters.forEach(filter -> query.apply(filter.sql()));
+        }
+        return selectPage(reqVO, ListFilterQueryUtils.apply(reqVO, query
                 .eqIfPresent(NotifyMessageDO::getReadStatus, reqVO.getReadStatus())
                 .betweenIfPresent(NotifyMessageDO::getCreateTime, reqVO.getCreateTime())
                 .eq(NotifyMessageDO::getUserId, userId)
@@ -72,8 +82,11 @@ public interface NotifyMessageMapper extends BaseMapperX<NotifyMessageDO> {
                         .eq(NotifyMessageDO::getReadStatus, false));
     }
 
-    default List<NotifyMessageDO> selectUnreadListByUserIdAndUserType(Long userId, Integer userType, Integer size) {
-        return selectList(new QueryWrapperX<NotifyMessageDO>() // 由于要使用 limitN 语句，所以只能用 QueryWrapperX
+    default List<NotifyMessageDO> selectUnreadListByUserIdAndUserType(Long userId, Integer userType, Integer size,
+                                                                      List<UnreadFilter> filters) {
+        var query = new QueryWrapperX<NotifyMessageDO>();
+        filters.forEach(filter -> query.apply(filter.sql()));
+        return selectList(query
                 .eq("user_id", userId)
                 .eq("user_type", userType)
                 .eq("read_status", false)
@@ -94,8 +107,10 @@ public interface NotifyMessageMapper extends BaseMapperX<NotifyMessageDO> {
                 .orderByDesc("id"));
     }
 
-    default Long selectUnreadCountByUserIdAndUserType(Long userId, Integer userType) {
-        return selectCount(new LambdaQueryWrapperX<NotifyMessageDO>()
+    default Long selectUnreadCountByUserIdAndUserType(Long userId, Integer userType, List<UnreadFilter> filters) {
+        var query = new LambdaQueryWrapperX<NotifyMessageDO>();
+        filters.forEach(filter -> query.apply(filter.sql()));
+        return selectCount(query
                 .eq(NotifyMessageDO::getReadStatus, false)
                 .eq(NotifyMessageDO::getUserId, userId)
                 .eq(NotifyMessageDO::getUserType, userType));

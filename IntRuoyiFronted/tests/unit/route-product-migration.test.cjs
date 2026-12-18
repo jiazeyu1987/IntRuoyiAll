@@ -1,0 +1,162 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const test = require('node:test')
+const ts = require('typescript')
+const vue = require('vue')
+const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
+
+const filename = path.resolve(__dirname, '../../src/views/mes/pro/route/RouteProductMigration.vue')
+const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
+const base = '/mes/pro/route-product/migration'
+const product = { routeId: 1, itemId: 30, itemCode: 'P30' }
+const flow = { id: 2, nodeType: 'FLOW', status: 0, activeRouteVersionId: 12 }
+const draft = { id: 91, itemCode: 'P30', sourceLabel: '流程1', targetLabel: '流程2', status: 'DRAFT' }
+
+function setup() {
+  const props = vue.reactive({ routeId: 1, publishing: false, canEdit: true })
+  const state = {
+    posts: [], reads: [], messages: [], events: [], denied: new Set(), routes: [flow], entries: [],
+    expired: false, cancel: false
+  }
+  const api = {
+    async get(options) {
+      state.reads.push(options)
+      return state.entries
+    },
+    async post(options) {
+      state.posts.push(options)
+      switch (options.url) {
+        case `${base}/preview`: return { fingerprint: 'verified', bomCount: 1, specification: 'M1' }
+        case `${base}/create`:
+          if (state.expired) throw Error('预览已过期')
+          state.entries = [draft]
+          return draft.id
+        case `${base}/submit`:
+        case `${base}/cancel`:
+          state.entries = [{ ...draft, status: options.url.endsWith('submit') ? 'PENDING' : 'CANCELLED' }]
+          return true
+        default: throw Error(`非迁移接口 ${options.url}`)
+      }
+    }
+  }
+  const deps = {
+    '@/config/axios': { default: api },
+    '@/api/mes/pro/route/tree': { RouteTreeApi: { list: async () => state.routes } },
+    '@/directives/permission/hasPermi': { hasPermission: perms => !perms.some(key => state.denied.has(key)) },
+    './routeError': { isRouteConfirmCancel: e => e === 'cancel', resolveRouteOperationErrorMessage: e => e.message }
+  }
+  let dispose
+  const out = {}
+  const source = descriptor.scriptSetup.content + `
+    Object.assign(exports, { open, closed, inspect, create, decide, targets, target, preview, resetPreview,
+      entries, reason, error, visible, loading })`
+  const { outputText } = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
+  } })
+  vm.runInNewContext(outputText, {
+    ...vue, exports: out, require: name => deps[name], defineProps: () => props,
+    defineEmits: () => (...args) => state.events.push(args), defineExpose() {},
+    onBeforeUnmount: callback => { dispose = callback },
+    useMessage: () => ({
+      success: text => state.messages.push(text),
+      confirm: async () => { if (state.cancel) throw 'cancel' }
+    })
+  })
+  return { ...out, props, state, dispose }
+}
+
+test('migration dialog compiles and connects selection changes to preview invalidation', () => {
+  const script = compileScript(descriptor, { id: 'migration' })
+  const template = compileTemplate({ source: descriptor.template.content, filename, id: 'migration',
+    compilerOptions: { bindingMetadata: script.bindings } })
+  assert.deepEqual(template.errors, [])
+  assert.match(descriptor.template.content, /@change="resetPreview"/)
+  assert.match(descriptor.template.content, /:disabled="!!route.pendingStatus"/)
+})
+
+test('only other published flows are listed, and opening or inspecting never unbinds', async () => {
+  const h = setup()
+  h.state.routes.push({ ...flow, id: 1 }, { ...flow, id: 3, nodeType: 'GROUP' },
+    { ...flow, id: 4, status: 1 }, { ...flow, id: 5, activeRouteVersionId: null })
+  await h.open(product)
+  assert.deepEqual(Array.from(h.targets.value, row => row.id), [2])
+  assert.equal(h.state.posts.length, 0)
+  h.target.value = 2
+  await h.inspect()
+  assert.deepEqual(JSON.parse(JSON.stringify(h.state.posts)), [
+    { url: `${base}/preview`, data: { itemId: 30, sourceRouteId: 1, targetRouteId: 2 } }
+  ])
+  h.reason.value = '  产线调整  '
+  await h.create()
+  assert.deepEqual(JSON.parse(JSON.stringify(h.state.posts[1])), {
+    url: `${base}/create`, data: { selection: { itemId: 30, sourceRouteId: 1, targetRouteId: 2 },
+      fingerprint: 'verified', reason: '产线调整' }
+  })
+  assert.equal(h.state.posts.length, 2)
+  assert.equal(h.state.reads[0].url, `${base}/list`)
+  assert.equal(h.state.reads[0].params.routeId, 1)
+  assert.equal(h.entries.value[0].status, 'DRAFT')
+  assert.match(h.state.messages[0], /尚未生效/)
+  h.closed()
+  assert.deepEqual(h.state.events, [['busy', true], ['busy', false]])
+})
+
+test('no save without current preview, reason or when server rejects stale fingerprint', async () => {
+  const h = setup()
+  await h.open(product)
+  h.target.value = 2
+  await h.inspect()
+  h.reason.value = '  '
+  await h.create()
+  assert.equal(h.state.posts.length, 1)
+  h.reason.value = '更新产线'
+  await h.inspect()
+  h.resetPreview()
+  await h.create()
+  assert.equal(h.state.posts.length, 2)
+  await h.inspect()
+  h.state.expired = true
+  await h.create()
+  assert.match(h.error.value, /预览已过期/)
+  assert.equal(h.preview.value, undefined)
+  assert.equal(h.state.messages.length, 0)
+  assert.equal(h.loading.value, false)
+})
+
+for (const action of ['submit', 'cancel']) {
+  test(`${action} requires permission, editable draft and explicit confirmation`, async () => {
+    const blocked = setup()
+    blocked.state.denied.add(`mes:pro-route:version-${action}`)
+    await blocked.decide(draft, action)
+    assert.equal(blocked.state.posts.length, 0)
+    const h = setup()
+    await h.open()
+    await h.decide({ ...draft, status: 'PENDING' }, action)
+    h.state.cancel = true
+    await h.decide(draft, action)
+    assert.equal(h.state.posts.length, 0)
+    h.state.cancel = false
+    await h.decide(draft, action)
+    assert.equal(h.state.posts.length, 1)
+    assert.equal(h.state.posts[0].url, `${base}/${action}`)
+    assert.equal(h.state.posts[0].params.id, 91)
+    assert.equal(h.entries.value[0].status, action === 'submit' ? 'PENDING' : 'CANCELLED')
+  })
+}
+
+test('read-only, publishing and destroyed panels cannot start a migration', async () => {
+  const h = setup()
+  h.props.canEdit = false
+  await h.open(product)
+  assert.match(h.error.value, /编辑权限/)
+  h.props.canEdit = true
+  h.props.publishing = true
+  await h.open(product)
+  h.props.publishing = false
+  h.dispose()
+  await h.open(product)
+  assert.equal(h.visible.value, false)
+  assert.equal(h.state.posts.length, 0)
+})

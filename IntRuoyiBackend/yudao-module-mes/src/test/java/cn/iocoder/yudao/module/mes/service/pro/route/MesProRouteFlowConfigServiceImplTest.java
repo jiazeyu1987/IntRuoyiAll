@@ -98,6 +98,8 @@ class MesProRouteFlowConfigServiceImplTest {
     private MesProRouteFlowConfigServiceImpl service;
 
     @Mock
+    private cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService itemService;
+    @Mock
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
@@ -2304,6 +2306,38 @@ class MesProRouteFlowConfigServiceImplTest {
         verify(routeFlowProcessConfigMapper, never()).insert(any(MesProRouteFlowProcessConfigDO.class));
         verify(routeFlowProcessConfigMapper, never()).updateById(any(MesProRouteFlowProcessConfigDO.class));
         verify(routeFlowProcessBatchRecordMapper, never()).insert(any(MesProRouteFlowProcessBatchRecordDO.class));
+    }
+
+    @Test
+    void saveAndReopenMaterialGroupsPreservesBothDirectionsAndExplicitModels() {
+        var version = draftRouteVersion(1002L);
+        when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder().id(10L).code("R").name("工艺").build());
+        when(routeVersionMapper.selectById(1002L)).thenReturn(version);
+        when(itemService.getItemMap(anyCollection())).thenAnswer(invocation -> {
+            java.util.Collection<Long> ids = invocation.getArgument(0);
+            return ids.stream().collect(java.util.stream.Collectors.toMap(id -> id,
+                    id -> cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().id(id).build()));
+        });
+        var row = JSON.parseObject("""
+                {"routeProcessId":100,"enabled":true,"inputMaterialIds":[11,12,13],"outputMaterialIds":[21,22],
+                 "inputMaterialGroups":[{"mode":"ALL","materialIds":[11]},{"mode":"ANY","materialIds":[12,13]}],
+                 "outputMaterialGroups":[{"mode":"MODEL","materialIds":[21,22],"modelByMaterialId":{"21":"A","22":"B"}}]}
+                """, MesProRouteFlowProcessConfigSaveReqVO.class);
+        var req = new MesProRouteFlowConfigSaveReqVO().setRouteId(10L).setRouteVersionId(1002L)
+                .setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType()).setProcessConfigs(List.of(row));
+        service.saveRouteFlowConfig(req);
+        var saved = ArgumentCaptor.forClass(Object.class);
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"), saved.capture());
+        var root = JSON.parseObject(version.getRouteSnapshotJson());
+        root.getJSONObject("configSnapshots").put("batchUseConfigs", saved.getValue());
+        version.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(root));
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        var reopened = service.getRouteFlowProcessConfigList(10L, req.getUseType(), 1002L).get(0);
+        assertEquals(2, reopened.getInputMaterialGroups().size());
+        assertEquals("ANY", reopened.getInputMaterialGroups().get(1).getMode());
+        assertEquals(Map.of("21", "A", "22", "B"), reopened.getOutputMaterialGroups().get(0).getModelByMaterialId());
+        assertEquals(Map.of(21L, BigDecimal.ONE, 22L, BigDecimal.ONE), reopened.getOutputMaterialQuantityFactors());
     }
 
     @Test

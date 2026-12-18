@@ -55,7 +55,7 @@ class MesPqcSamplingRecalculationTest {
   when(regulationProcessMapper.selectById(7001L)).thenReturn(frozenProcess);
   when(regulationItemMapper.selectListByVersionId(9902L)).thenReturn(List.of(frozenItem));
 
-  assertTrue(recalculation.requiresCurrentStandardFallback(task));
+  assertTrue(recalculation.usesTableOnePatrolPlan(task));
   var evidence = recalculation.calculate(task, 1200);
   assertEquals(new BigDecimal("0.4"), evidence.get("A").aql());
   assertEquals(32, evidence.get("A").inspectionQuantity());
@@ -82,7 +82,7 @@ class MesPqcSamplingRecalculationTest {
   var task = MesPqcInspectionTaskDO.builder().inspectionType("PATROL").qaRegulationId(8801L)
     .regulationVersionId(9902L).qaProcessId(7001L).inspectionItemPlanJson("{\"A\":32}")
     .inspectionSamplingPlanJson(legacyJson("A", legacy)).plannedInspectionQuantity(32).build();
-  var frozenVersion = MesQaInspectionRegulationVersionDO.builder().id(9902L).regulationId(8801L).build();
+  var frozenVersion = MesQaInspectionRegulationVersionDO.builder().id(9902L).regulationId(8801L).lifecycleStatus("RETIRED").build();
   var frozenProcess = MesQaInspectionRegulationProcessDO.builder().id(7001L).regulationVersionId(9902L).build();
   var frozenItem = MesQaInspectionRegulationItemDO.builder().regulationVersionId(9902L).qaProcessId(7001L)
     .inspectionType("PATROL").itemCode("A").inspectionLevel("II").aql(new BigDecimal("0.4")).build();
@@ -100,8 +100,8 @@ class MesPqcSamplingRecalculationTest {
   var partial = MesPqcInspectionTaskDO.builder().inspectionType("PATROL")
     .inspectionItemPlanJson("{\"A\":50,\"B\":20}")
     .inspectionSamplingPlanJson("{\"A\":{\"standard\":\"GB/T 2828.1-2012 / ISO 2859-1:1999\",\"totalQuantity\":1200,\"inspectionLevel\":\"I\",\"sampleCode\":\"G\",\"nominalSampleSize\":32,\"inspectionQuantity\":32,\"fullInspection\":false}}").build();
-  assertFalse(recalculation.requiresCurrentStandardFallback(empty));
-  assertFalse(recalculation.requiresCurrentStandardFallback(partial));
+  assertFalse(recalculation.usesTableOnePatrolPlan(empty));
+  assertFalse(recalculation.usesTableOnePatrolPlan(partial));
   assertThrows(RuntimeException.class, () -> recalculation.calculate(empty, 1200));
   assertThrows(RuntimeException.class, () -> recalculation.calculate(partial, 1200));
  }
@@ -109,8 +109,30 @@ class MesPqcSamplingRecalculationTest {
  @Test void modernEvidenceWithInvalidAqlIsRejectedWithoutLegacyRecovery() {
   var task = MesPqcInspectionTaskDO.builder().inspectionType("PATROL").inspectionItemPlanJson("{\"A\":32}")
     .inspectionSamplingPlanJson("{\"A\":{\"standard\":\"GB/T 2828.1-2012 / ISO 2859-1:1999\",\"totalQuantity\":1200,\"inspectionLevel\":\"I\",\"aql\":9.9,\"sampleCode\":\"G\",\"nominalSampleSize\":32,\"inspectionQuantity\":32,\"fullInspection\":false}}").build();
-  assertFalse(recalculation.requiresCurrentStandardFallback(task));
+  assertFalse(recalculation.usesTableOnePatrolPlan(task));
   assertThrows(RuntimeException.class, () -> recalculation.calculate(task, 1200));
+ }
+
+ @Test void historicalFirstInspectionKeepsItsRecordedLotAndTableOneQuantity() {
+  var legacy = new MesQcSamplingPlan.Evidence("GB/T 2828.1-2012 / ISO 2859-1:1999", 826L, "S3", null,
+    "E", 13, null, null, null, 13, false);
+  String original = legacyJson("A", legacy);
+  var task = MesPqcInspectionTaskDO.builder().inspectionType("FIRST").inspectionItemPlanJson("{\"A\":13}")
+    .inspectionSamplingPlanJson(original).plannedInspectionQuantity(13).build();
+  recalculation.validateHistoricalSamplingEvidence(task);
+  assertEquals(original, task.getInspectionSamplingPlanJson());
+  task.setInspectionSamplingPlanJson(original.replace("false", "null"));
+  assertThrows(IllegalArgumentException.class, () -> recalculation.validateHistoricalSamplingEvidence(task));
+ }
+
+ @Test void mixedTableOneLotsAreRejectedEvenIfBothLotsGiveTheSameSampleSize() {
+  var legacy = new MesQcSamplingPlan.Evidence("GB/T 2828.1-2012 / ISO 2859-1:1999", 826L, "S3", null,
+    "E", 13, null, null, null, 13, false);
+  String original = legacyJson("A", legacy);
+  var task = MesPqcInspectionTaskDO.builder().inspectionType("PATROL").inspectionItemPlanJson("{\"A\":13,\"B\":13}")
+    .inspectionSamplingPlanJson(original.substring(0, original.length()-1) + "," +
+      legacyJson("B", legacy).substring(1).replace("826", "827")).plannedInspectionQuantity(13).build();
+  assertThrows(IllegalStateException.class, () -> recalculation.validateHistoricalSamplingEvidence(task));
  }
 
  private static String legacyJson(String itemCode, MesQcSamplingPlan.Evidence evidence) {

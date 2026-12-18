@@ -204,6 +204,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String textValue;
         private BigDecimal lowerLimit;
         private BigDecimal upperLimit;
+        private String validationMode;
+        private List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange> ranges;
         private String parameterStatus;
     }
 
@@ -240,6 +242,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private Integer roundNo;
         private Integer inspectionGroupNo;
         private java.util.List<String> reviewStatuses;
+        private Boolean qaConcessionClosed;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

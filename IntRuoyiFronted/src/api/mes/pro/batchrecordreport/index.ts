@@ -284,7 +284,65 @@ export interface BatchRecordReportCellRulesReqVO {
   assistGridColumnCount?: number
 }
 
+export interface BatchRecordWordDraftPreview {
+  snapshotToken?: string
+  currentVersionNo?: string
+  targetVersionNo: string
+  routeName?: string
+  activeRouteVersionNo?: string
+  candidateVersionNo?: string
+  tables: {
+    index: number
+    title: string
+    rows: { text?: string; rowSpan: number; colSpan: number; fillable: boolean }[][]
+  }[]
+  changes: {
+    item: string
+    before?: string
+    after?: string
+    type: 'ADDED' | 'REMOVED' | 'CHANGED' | 'UNCHANGED'
+  }[]
+  blockers: string[]
+}
+
+export interface BatchRecordWordDraftInput {
+  file: File
+  routeKey: string
+  batchRecordName: string
+  dccProjectCodeId: number | string
+}
+
+const wordDraftData = (input: BatchRecordWordDraftInput) => {
+  const data = new FormData()
+  data.append('importMode', 'DRAFT_ONLY')
+  data.append('file', input.file)
+  data.append('routeKey', input.routeKey)
+  data.append('batchRecordName', input.batchRecordName)
+  data.append('dccProjectCodeId', String(input.dccProjectCodeId))
+  return data
+}
+
 export const BatchRecordReportApi = {
+  previewWordDraft: async (input: BatchRecordWordDraftInput) => {
+    const result = await request.upload<{ data: BatchRecordWordDraftPreview }>({
+      url: '/mes/pro/batch-record-report/recognize-uploaded/draft-preview',
+      data: wordDraftData(input),
+      timeout: WORD_IMPORT_REQUEST_TIMEOUT
+    })
+    return result.data
+  },
+
+  importWordDraft: async (input: BatchRecordWordDraftInput, snapshotToken: string) => {
+    const data = wordDraftData(input)
+    data.append('snapshotToken', snapshotToken)
+    const result = await request.upload<{ data: BatchRecordReportImportResultVO }>({
+      url: '/mes/pro/batch-record-report/recognize-uploaded/draft-only',
+      data,
+      timeout: WORD_IMPORT_REQUEST_TIMEOUT
+    })
+    return result.data
+  },
+
   importTotalRecognitionJson: async (dccProjectCodeId: number, file: File) => {
     const data = new FormData()
     data.append('dccProjectCodeId', String(dccProjectCodeId))

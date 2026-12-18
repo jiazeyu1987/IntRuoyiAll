@@ -16,6 +16,7 @@
         <el-table-column prop="parameterCode" label="编码" /><el-table-column prop="parameterName" label="参数" />
         <el-table-column label="类型"><template #default="{ row }">{{ types[row.valueType] }}</template></el-table-column>
         <el-table-column prop="standardText" label="标准说明" /><el-table-column prop="unit" label="单位" />
+        <el-table-column label="数值校验 / 型号区间" min-width="180"><template #default="{row}">{{ formatParameterRanges(row) }}</template></el-table-column>
         <el-table-column prop="lowerLimit" label="下限" /><el-table-column prop="upperLimit" label="上限" />
         <el-table-column label="默认值"><template #default="{row}">{{ row.defaultValue ?? row.defaultText }}</template></el-table-column>
         <el-table-column label="选项"><template #default="{row}">{{ row.optionValuesJson && JSON.parse(row.optionValuesJson).join('、') }}</template></el-table-column>
@@ -25,6 +26,7 @@
   </el-collapse>
 </template>
 <script setup lang="ts">
+import { formatParameterRanges } from '../shared/parameterRanges'
 import type { CraftRegroupImpact } from '@/api/mes/pro/craft'
 const props = defineProps<{impact: CraftRegroupImpact}>()
 const types: Record<string,string> = {INTEGER:'整数', DECIMAL:'小数', BOOLEAN:'是否', SELECT:'下拉选项', TEXT_STANDARD:'文本标准'}

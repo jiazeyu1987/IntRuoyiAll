@@ -1322,7 +1322,11 @@
     "20261217_mes_output_v1_event_boundary.sql",
     "20261217_mes_pqc_initial_task_summary.sql",
     "20261217_mes_pqc_simulated_initial_task_summary.sql",
+    "20261217_mes_qa_regulation_incomplete_draft.sql",
     "20261217_mes_report_allocation_change_source.sql",
+    "20261217_mes_route_product_migration.sql",
+    "20261217_mes_route_product_migration_policy.sql",
+    "20261217_mes_route_product_migration_test1_policy.sql",
     "20261217_mes_test1_frozen_progress.sql",
     "20261217_system_tenant_clone_template.sql"
   ],

@@ -42,10 +42,27 @@
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
           <div :key="facts.certificateType" class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
-            <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" :title="facts.certificateType === 'FDA' ? '批准信函' : '注册证文件'" required hint="选择文件" :error-message="primaryMaterialError"/>
-            <template v-if="facts.certificateType === 'FDA'"><UploadMaterialSlot v-model="fdaSummaryFiles" prototype title="产品描述文件 · Summary" required hint="上传Summary" :error-message="summaryMaterialError"/><UploadMaterialSlot v-model="fdaLabelingFiles" prototype title="产品描述文件 · Labeling" required hint="上传Labeling" :error-message="labelingMaterialError"/><UploadMaterialSlot v-model="fdaOtherFiles" prototype title="产品描述文件 · 其他文件" hint="按需上传"/></template>
-            <template v-if="facts.certificateType === 'CE'"><UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件 · 产品证明信" hint="按需上传"/><UploadMaterialSlot v-model="ceDocFiles" prototype title="其他上传文件 · DoC" hint="按需上传"/><UploadMaterialSlot v-model="ceIfuFiles" prototype title="其他上传文件 · IFU" hint="按需上传"/><UploadMaterialSlot v-model="ceOtherFiles" prototype title="其他上传文件 · 其他文件" hint="按需上传"/></template>
-            <UploadMaterialSlot v-else-if="facts.certificateType === 'DOMESTIC'" v-model="attachments" prototype title="证件附件" hint="选择多个附件"/>
+            <template v-if="facts.certificateType === 'FDA'">
+              <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" title="批准信函" required hint="选择文件" :error-message="primaryMaterialError"/>
+              <div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows is-columns">
+                <UploadMaterialSlot v-model="fdaSummaryFiles" prototype grouped stacked title="Summary" required hint="选择文件" :error-message="summaryMaterialError"/>
+                <UploadMaterialSlot v-model="fdaLabelingFiles" prototype grouped stacked title="Labeling" required hint="选择文件" :error-message="labelingMaterialError"/>
+                <UploadMaterialSlot v-model="fdaOtherFiles" prototype grouped stacked title="其他文件" hint="选择文件"/>
+              </div></div>
+            </template>
+            <template v-else-if="facts.certificateType === 'CE'">
+              <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" title="证书" required hint="选择文件" :error-message="primaryMaterialError"/>
+              <UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件-产品证明信" hint="选择文件"/>
+              <div class="upload-category"><div class="upload-category__heading">其他上传文件</div><div class="upload-category__rows is-columns">
+                <UploadMaterialSlot v-model="ceDocFiles" prototype grouped stacked title="DoC（符合性声明）" hint="选择文件"/>
+                <UploadMaterialSlot v-model="ceIfuFiles" prototype grouped stacked title="IFU（使用说明书）" hint="选择文件"/>
+                <UploadMaterialSlot v-model="ceOtherFiles" prototype grouped stacked title="其他文件" hint="选择文件"/>
+              </div></div>
+            </template>
+            <template v-else>
+              <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" title="注册证" required hint="选择文件" :error-message="primaryMaterialError"/>
+              <UploadMaterialSlot v-if="facts.certificateType === 'DOMESTIC'" v-model="attachments" prototype title="证件附件" hint="选择文件"/>
+            </template>
           </div>
           <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
         </section>

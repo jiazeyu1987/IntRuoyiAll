@@ -58,7 +58,7 @@ public class DccRegistrationCertificateUploadController {
 
     @GetMapping("/entrusted-enterprises")
     @Operation(summary = "获得注册证上传受托企业候选")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
     public CommonResult<List<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO>> listEntrustedEnterprises(
             @RequestParam(value = "keyword", required = false) String keyword) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
@@ -69,7 +69,7 @@ public class DccRegistrationCertificateUploadController {
 
     @GetMapping("/owner-companies")
     @Operation(summary = "获得注册证上传公司候选")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
     public CommonResult<List<DccRegistrationCertificateUploadCompanyRespVO>> listOwnerCompanies(
             @RequestParam(value = "keyword", required = false) String keyword) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
@@ -81,7 +81,7 @@ public class DccRegistrationCertificateUploadController {
 
     @GetMapping("/project-codes")
     @Operation(summary = "获得注册证上传实际项目代码候选")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
     public CommonResult<List<java.util.Map<String,Object>>> listProjectCodes(
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "sourceRequestId", required = false) Long sourceRequestId,
@@ -104,7 +104,7 @@ public class DccRegistrationCertificateUploadController {
 
     @GetMapping("/project-product")
     @Operation(summary = "读取项目唯一正式绑定的DCC产品")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
     public CommonResult<DccRegistrationCertificateProjectProduct>
             projectProduct(@RequestParam("projectCodeId") Long projectCodeId) {
         return success(uploadService.getProjectProduct(
@@ -125,7 +125,7 @@ public class DccRegistrationCertificateUploadController {
 
     @PostMapping
     @Operation(summary = "提交注册证上传审批")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
     @Transactional(rollbackFor = Exception.class)
     public CommonResult<Long> submit(
             @RequestHeader("Idempotency-Key") String idempotencyKey,

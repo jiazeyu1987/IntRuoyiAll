@@ -109,8 +109,8 @@ class MesSa37ReworkReleaseTransactionTest {
                 mock(MesReportAllocationQuantityFragmentService.class),aggregation,mock(MesProductionReportManagementSummaryService.class));
         progress=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events);
         ReflectionTestUtils.setField(progress,"reviewMapper",reviews);
-        ReflectionTestUtils.setField(progress,"concessionProgressResolver",
-                new MesPqcConcessionProgressResolver(mock(MesProEdhrNonconformanceReviewMapper.class)));
+        var concessionResolver = new MesPqcConcessionProgressResolver(mock(MesProEdhrNonconformanceReviewMapper.class));
+        ReflectionTestUtils.setField(progress,"concessionProgressResolver",concessionResolver);
         var pqcCoverage=mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class);
         when(pqcCoverage.missingExpectedPqcTaskIdentities(any(),any())).thenAnswer(call -> {
             List<MesPqcInspectionTaskDO> actualTasks=call.getArgument(1);
@@ -136,6 +136,7 @@ class MesSa37ReworkReleaseTransactionTest {
         });
         backfill=new MesTeamLeaderActiveOrderCompletionBackfillPortImpl(snapshots,allocations,completions,tasks,details,
                 workOrders,loss,backfills,bindings,bindingItems,events,reviews);
+        ReflectionTestUtils.setField(backfill,"concessionProgressResolver",concessionResolver);
         org.springframework.test.util.ReflectionTestUtils.setField(backfill, "replenishmentQuery", org.mockito.Mockito.mock(MesActiveOrderReplenishmentQueryService.class));
         var completion=new MesTeamLeaderActiveOrderCompletionServiceImpl(orders,receipts,progress,backfill,
                 mock(MesTeamLeaderActiveOrderPickListCompletionSourceService.class),mock(MesActiveOrderTransferTraceService.class),
@@ -183,6 +184,7 @@ class MesSa37ReworkReleaseTransactionTest {
                 details,allocations,applications,db.mapper(MesProEdhrWorkTaskMapper.class),persistence,candidates,
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher(),bindings,mock(MesProEdhrNonconformanceReviewService.class));
         ReflectionTestUtils.setField(generation,"pqcCoverageService",pqcCoverage);
+        ReflectionTestUtils.setField(generation,"concessionProgressResolver",concessionResolver);
         ReflectionTestUtils.setField(generation,"productionEventMapper",events);
         var batchBoundary=mock(MesTeamLeaderActiveOrderCompletionBatchExecutionService.class);
         when(batchBoundary.openOrCreate(anyLong(),anyLong(),anyLong(),anyString())).thenAnswer(call -> {

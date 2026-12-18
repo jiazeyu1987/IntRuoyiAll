@@ -25,6 +25,9 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
               AND %1$s.business_date = DATE(ao.joined_at))
             """;
 
+    // 工作台计数、分页和整组复核使用同一首次任务定义，不以复核轮次代替检验轮次。
+    String INITIAL_REVIEW_TASK_SCOPE_SQL = INITIAL_TASK_SCOPE_SQL.formatted("review_task");
+
     private static LambdaQueryWrapperX<MesPqcInspectionTaskDO> initialTaskQuery() {
         var query = new LambdaQueryWrapperX<MesPqcInspectionTaskDO>();
         query.exists("""

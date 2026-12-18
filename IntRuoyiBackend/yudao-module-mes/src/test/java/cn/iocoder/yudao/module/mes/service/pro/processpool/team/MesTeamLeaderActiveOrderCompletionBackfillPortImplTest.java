@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
@@ -45,6 +48,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     @Mock private MesProcessPoolReportAllocationMapper allocationMapper;
     @Mock private MesProcessPoolOrderProcessCompletionMapper completionMapper;
     @Mock private MesPqcInspectionTaskMapper taskMapper;
+    @Mock private MesProEdhrNonconformanceReviewMapper nonconformanceMapper;
     @Mock private MesPqcProcessInspectionAggregateDetailMapper detailMapper;
     @Mock private MesProWorkOrderMapper workOrderMapper;
     @Mock private MesTeamLeaderActiveOrderReleaseLossSourceReader lossSourceReader;
@@ -65,6 +69,8 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
                 pickListBindingMapper, pickListBindingItemMapper,
                 eventMapper, reviewMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(port, "replenishmentQuery", replenishmentQuery);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver",
+                new MesPqcConcessionProgressResolver(nonconformanceMapper));
         { org.springframework.test.util.ReflectionTestUtils.setField(port, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         var event = new MesProProcessPoolEventDO().setId(401L).setWorkOrderId(30L).setRouteId(40L)
                 .setRouteProcessId(101L).setProcessId(1L).setEventType("PRODUCTION_SUBMIT").setRawPayload("{}")
@@ -228,6 +234,51 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertEquals(BigDecimal.valueOf(9), partial.getConfirmedQuantity());
         assertEquals(BigDecimal.TEN, partial.getTargetQuantity());
         assertEquals(1101L, draft.getBatchRecordId());
+        assertEquals(1102L, draft.getProcessInspectionId());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void signedTaskConcessionFreezesOriginalFailedSubmissionWithoutFakeAggregate(boolean partial, boolean onlyConcession) {
+        var submitted = task(702L, 1).setSubmittedEventId(402L).setTaskStatus("SUBMITTED");
+        submitted.setTenantId(1L);
+        var inspectionTasks = new ArrayList<MesPqcInspectionTaskDO>();
+        inspectionTasks.add(submitted);
+        if (!onlyConcession) inspectionTasks.add(task());
+        if (partial) inspectionTasks.add(task(703L, 1).setTaskStatus("PENDING").setSubmittedEventId(null));
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(inspectionTasks);
+        if (onlyConcession) when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of());
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var now = java.time.LocalDateTime.of(2026, 12, 17, 12, 30);
+        var qa = new MesProEdhrNonconformanceReviewDO().setTenantId(1L).setId(900L)
+                .setActiveOrderId(10L).setWorkOrderId(30L).setSourceType("PQC_SUBMISSION").setSourceId(402L)
+                .setDisposition("concession_release").setReviewStatus("closed").setClosedAt(now).setUnfrozenAt(now)
+                .setQaUserId(50L).setQaSignature("电子签名#60").setReviewOpinion("批准本项让步").setReviewMaterialUrl("/qa/900")
+                .setTraceSnapshotJson("""
+                    {"reviewId":900,"sourceType":"PQC_SUBMISSION","sourceId":402,"disposition":"concession_release",
+                     "reviewOpinion":"批准本项让步","nonconformanceReason":"尺寸偏差",
+                     "qaSignatureSnapshotJson":{"actionType":"QA_DISPOSITION","reviewId":900,"qaUserId":50,
+                     "disposition":"concession_release","signatureId":60,"aggregateHash":"signed-qa-hash"}}
+                    """);
+        when(nonconformanceMapper.selectLatestBySourceIds("PQC_SUBMISSION", java.util.Set.of(402L), 1L))
+                .thenReturn(List.of(qa));
+
+        var draft = port.prepare(20L, order(), command().setConfirmIncompleteProgress(partial));
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        var evidence = source.path("pqcConcessions");
+        assertEquals(1, evidence.size());
+        assertEquals(702L, evidence.get(0).path("taskId").asLong());
+        assertEquals(402L, evidence.get(0).path("submittedEventId").asLong());
+        assertEquals(900L, evidence.get(0).path("reviewId").asLong());
+        assertEquals(qa.getTraceSnapshotJson(), evidence.get(0).path("traceSnapshotJson").asText());
+        assertEquals(evidence, JsonUtils.parseTree(draft.getSignatureSnapshotJson()).path("pqcConcessions"));
+        assertEquals("SUBMITTED", source.path("pqcTasks").get(0).path("taskStatus").asText());
+        assertEquals(onlyConcession ? 1 : 2, source.path("pqcTasks").size());
+        assertEquals(onlyConcession ? 0 : 1, source.path("pqcDetails").size());
+        assertEquals(onlyConcession ? List.of(702L) : List.of(701L, 702L, 801L),
+                JsonUtils.parseArray(draft.getProcessInspectionSourceIdsJson(), Long.class));
+        draft.setMaterializedBy(20L);
+        port.write(draft, 10L);
         assertEquals(1102L, draft.getProcessInspectionId());
     }
 

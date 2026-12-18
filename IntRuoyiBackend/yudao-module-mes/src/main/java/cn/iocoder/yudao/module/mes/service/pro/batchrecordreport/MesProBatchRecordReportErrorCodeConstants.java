@@ -132,6 +132,8 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_081, "电子批记录导入完整性校验失败：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID =
             new ErrorCode(1_040_509_082, "批记录总识别内容完整性校验失败：{}");
+    ErrorCode PRO_BATCH_RECORD_WORD_DRAFT_BLOCKED =
+            new ErrorCode(1_040_509_084, "批记录草稿操作已阻止：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_DELETE_CONTROLLED_FORBIDDEN =
             new ErrorCode(1_040_509_083, "电子批记录报表属于受控批记录版本，不能物理删除，请通过升版或作废审批流程处理：{}");
 }

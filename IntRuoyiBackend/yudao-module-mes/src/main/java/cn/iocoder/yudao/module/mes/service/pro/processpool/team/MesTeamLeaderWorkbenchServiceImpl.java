@@ -67,14 +67,19 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
             throw exception(PRO_PROCESS_POOL_TEAM_SCOPE_REQUIRED, "submissionPage");
         }
         if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC.equals(leaderType)) {
+            boolean history = "HISTORY".equals(reqVO.getPqcFormView());
             Set<Long> reviewEventIds = handoffService.listOwnPqcReviewEventIds(
-                    leaderUserId, null, reqVO.getWorkOrderId(), reqVO.getWorkOrderCode());
+                    leaderUserId, null, reqVO.getWorkOrderId(), reqVO.getWorkOrderCode(), history);
             if (reviewEventIds.isEmpty()) {
                 return PageResult.empty();
             }
             reqVO.setEventIds(reviewEventIds);
             reqVO.setEmployeeUserIds(null);
             reqVO.setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION);
+            // 只有明确请求历史时才走只读历史查询，不能省略视图绕过当前复核范围。
+            if (!history) {
+                reqVO.setPqcFormView("CURRENT");
+            }
         } else if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION.equals(leaderType)) {
             reqVO.setEventIds(null);
             if (!"HISTORY".equals(reqVO.getAllocationView())) {

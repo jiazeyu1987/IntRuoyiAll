@@ -24,7 +24,7 @@
       <el-descriptions v-if="version" :column="2" border>
         <el-descriptions-item label="表单">{{ version.reportName }}</el-descriptions-item>
         <el-descriptions-item label="批记录">{{ version.batchRecordName }}</el-descriptions-item>
-        <el-descriptions-item label="正式版本"
+        <el-descriptions-item label="批记录版本"
           >{{ version.versionNo }}（{{ version.batchRecordVersionId }}）</el-descriptions-item
         >
         <el-descriptions-item label="版本状态">{{
@@ -241,6 +241,7 @@ const diffLabel = (value?: string) =>
       ATTACHMENT_RULE: '附件规则',
       CELL_RULE: '单元格规则',
       FIRST_IMPORT: '首次导入',
+      WORD_DRAFT_ONLY: 'Word 草稿逐项核对',
       TABLE_STRUCTURE_RECONCILED: '表单结构已核对',
       PROCESS_ROUTE_REBOUND: '工艺路线已重绑定',
       FIELD_MAPPING_REVIEWED: '字段映射已核对',
@@ -259,7 +260,11 @@ const diffLabel = (value?: string) =>
     },
     value
   )
+const isWordDraft = () =>
+  version.value?.versionStatus === 'DRAFT' &&
+  diff.value?.items.some((item) => item.diffType === 'WORD_DRAFT_ONLY') === true
 const canConfirmVersion = () =>
+  isWordDraft() ||
   version.value?.versionStatus === 'PRECHECK_FAILED' ||
   version.value?.versionStatus === 'PRECHECK_PASSED'
 const canSelectItem = (item: BatchRecordVersionMigrationItemVO) =>
@@ -300,7 +305,7 @@ const canSubmit = computed(
     !pendingAttempt.value &&
     !errorMessage.value &&
     hasPermission([SUBMIT_PERMISSION]) &&
-    version.value?.versionStatus === 'PRECHECK_PASSED' &&
+    (isWordDraft() || version.value?.versionStatus === 'PRECHECK_PASSED') &&
     diff.value?.approvalReady === true
 )
 
@@ -492,7 +497,9 @@ const submitApproval = async () => {
   try {
     try {
       await ElMessageBox.confirm(
-        `提交正式版本 ${version.value?.versionNo} 审批？`,
+        isWordDraft()
+          ? `提交批记录草稿 ${version.value?.versionNo} 审批？按审批策略，免审时立即生效。路线候选仍需独立发布。`
+          : `提交正式版本 ${version.value?.versionNo} 审批？`,
         '提交版本审批',
         { type: 'warning', confirmButtonText: '提交审批', cancelButtonText: '取消' }
       )
@@ -511,7 +518,9 @@ const submitApproval = async () => {
       !result.versionStatus
     )
       throw new Error('版本审批回执不完整，请刷新核验状态')
-    notice.value = '正式版本审批已提交，批准结果由现有业务审批流程处理。'
+    notice.value = result.versionStatus === 'APPROVED'
+      ? '批记录版本已生效。工艺路线候选仍需独立发布。'
+      : '正式版本审批已提交，批准结果由现有业务审批流程处理。'
     emit('changed')
   } catch (error) {
     if (isCurrent(token)) {

@@ -133,7 +133,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
         when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress().setProductionProgressPercent(BigDecimal.valueOf(production))
-                .setInspectionProgressPercent(BigDecimal.valueOf(inspection)));
+                .setInspectionProgressPercent(BigDecimal.valueOf(inspection)).setConcessionTaskIds(java.util.Set.of(17L)));
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft());
         when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
         when(receiptMapper.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenAnswer(invocation -> {
@@ -158,7 +158,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         assertEquals(1L, receiptCaptor.getValue().getTenantId());
         assertEquals(101L, receiptCaptor.getValue().getBatchRecordId());
         assertEquals(102L, receiptCaptor.getValue().getProcessInspectionId());
-        verify(processInspectionAggregationService).aggregateApprovedPqcSubmissionsForActiveOrder(10L, confirmed);
+        verify(processInspectionAggregationService).aggregateApprovedPqcSubmissionsForActiveOrder(10L, confirmed, java.util.Set.of(17L));
         verify(activeOrderTransferTraceService).recordFormalPickListTracesForActiveOrder(order);
         verify(gxpAuditService).acquireLedgerLock();
         ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
@@ -385,7 +385,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         assertThrows(RuntimeException.class, () -> service.complete(20L, command()));
 
         verify(backfillPort, never()).prepare(anyLong(), any(), any());
-        verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmissionsForActiveOrder(anyLong(), anyBoolean());
+        verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmissionsForActiveOrder(anyLong(), anyBoolean(), any());
         verify(backfillPort, never()).write(any(), anyLong());
         verify(activeOrderMapper, never()).markCompleted(anyLong(), any(), anyLong());
         verify(receiptMapper, never()).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));

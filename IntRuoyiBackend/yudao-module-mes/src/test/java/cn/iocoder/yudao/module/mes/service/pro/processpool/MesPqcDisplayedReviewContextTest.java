@@ -21,9 +21,9 @@ class MesPqcDisplayedReviewContextTest {
     @Test void actualTimelinePageFreezesAllMemberContextsBeforeMergingDisplayBody() {
         var mapper=mock(MesProProcessPoolTimelineReadMapper.class);
         var first=row(101);var second=row(102);var request=new ProcessPoolTimelinePageReqVO().setEventType("PQC_INSPECTION");
-        request.setPageNo(1);request.setPageSize(20);
+        request.setPqcFormView("CURRENT"); request.setPageNo(1);request.setPageSize(20);
         when(mapper.selectTimelineCount(org.mockito.ArgumentMatchers.eq(request), org.mockito.ArgumentMatchers.any())).thenReturn(1L);when(mapper.selectTimelinePage(org.mockito.ArgumentMatchers.eq(request), org.mockito.ArgumentMatchers.any())).thenReturn(List.of(first));
-        when(mapper.selectPqcSubmissionGroupPayloadsByGroupIds(List.of("g"))).thenReturn(List.of(first,second));
+        when(mapper.selectPqcSubmissionGroupPayloadsByGroupIds(List.of("g"), true)).thenReturn(List.of(first,second));
         var result=ProcessPoolTimelineTestSupport.service(mapper).getTimelinePage(request).getList().get(0);
         assertEquals(first.getDisplayedRevisionId(), result.getDisplayedRevisionId());
         assertEquals(first.getDisplayedReviewId(), result.getDisplayedReviewId());
@@ -43,6 +43,6 @@ class MesPqcDisplayedReviewContextTest {
         when(mapper.selectTimelineDetailById(101L)).thenReturn(member);
         var failure=assertThrows(IllegalStateException.class,()->ProcessPoolTimelineTestSupport.service(mapper).getTimelineDetail(101L));
         assertTrue(failure.getMessage().contains("刷新"));
-        verify(mapper,never()).selectPqcSubmissionGroupPayloadsByGroupIds(any());
+        verify(mapper,never()).selectPqcSubmissionGroupPayloadsByGroupIds(any(), anyBoolean());
     }
 }

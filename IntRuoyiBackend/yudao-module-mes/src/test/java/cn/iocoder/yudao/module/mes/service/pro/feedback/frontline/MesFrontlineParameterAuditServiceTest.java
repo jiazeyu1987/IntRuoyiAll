@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
+
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackPayloadReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitReqVO;
@@ -38,6 +40,21 @@ class MesFrontlineParameterAuditServiceTest {
     @BeforeEach
     void setUp() {
         service = new MesFrontlineParameterAuditServiceImpl(snapshotMapper, parameterRuleMapper);
+    }
+
+    @Test
+    void materialAuditRetainsFrozenReferenceWarningAndIntervals() {
+        var ranges = List.of(new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ONE, "A"),
+                new MesDeviceParameterRange(BigDecimal.TEN, BigDecimal.TEN, "A"));
+        stubFrozenSnapshot(frozenRule(501L, "pressure", "10").toBuilder().lowerLimit(null).upperLimit(null)
+                .validationMode("REFERENCE").ranges(ranges).build());
+        var reading = reading(501L, "pressure").setUpperLimit(new BigDecimal("999")).setParameterStatus("NORMAL");
+        var req = request(reading);
+        var result = service.resolveAndApplyMaterial(req, 31L, "成品", req.getFeedbackPayload().getSelectedDevices(), List.of(reading));
+        assertEquals("OUT_OF_RANGE", reading.getParameterStatus());
+        assertEquals("REFERENCE", result.getAuditItems().get(0).getValidationMode());
+        assertEquals(ranges, result.getAuditItems().get(0).getRanges());
+        verify(parameterRuleMapper, never()).selectList(any());
     }
 
     @Test

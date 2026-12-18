@@ -16,13 +16,17 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class MesQaInspectionRegulationPublishedVersionRespVO {
+public class MesQaInspectionRegulationPublishedVersionRespVO implements MesQaInspectionRegulationContent {
 
     private Long dccProjectCodeId;
     private Long regulationId;
     private Long publishedVersionId;
     private String versionNo;
     private Long draftRevision;
+
+    @Schema(description = "草稿待补字段；仅表示内容缺项，不代表已发布或可生产")
+    private List<MesQaInspectionRegulationMissingFieldVO> missingFields;
+
     @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd")
     private LocalDate effectiveDate;
     private LocalDateTime publishedAt;
@@ -57,7 +61,7 @@ public class MesQaInspectionRegulationPublishedVersionRespVO {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
-    public static class InspectionProcess {
+    public static class InspectionProcess implements MesQaInspectionRegulationContent.ProcessContent {
         private Long qaProcessId;
         private String processCode;
         private String processName;
@@ -69,7 +73,7 @@ public class MesQaInspectionRegulationPublishedVersionRespVO {
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
-    public static class InspectionItem {
+    public static class InspectionItem implements MesQaInspectionRegulationContent.ItemContent {
         private Integer itemSort;
         private String itemCode;
         private String itemName;

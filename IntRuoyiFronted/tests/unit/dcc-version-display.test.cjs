@@ -37,7 +37,7 @@ const { buildRevisionCommand } = loadProductionModule('revision/revision-model.t
 const { buildControlledFileViewerPath, buildControlledFileTraceabilityPath } = loadProductionModule('view/presentation.ts')
 
 test('checked-in working iterations show only 草稿 without the formal or minor number', () => {
-  for (const versionNo of ['A/1-1', 'A/1-2', 'B/3-19', 'AA/2-2147483647']) {
+  for (const versionNo of ['A/0-1', 'AA/0-12', 'A/1-1', 'A/1-2', 'B/3-19', 'AA/2-2147483647']) {
     assert.equal(getDccVersionDisplayText(versionNo), '草稿', versionNo)
   }
 })
@@ -57,7 +57,7 @@ test('configured multi-segment working identities and policy-normalized inputs d
 })
 
 test('formal versions and stored historical labels retain their original presentation', () => {
-  for (const versionNo of ['A/1', 'A/2', 'AA/9', 'A/1/2', 'AA/2/3/4', 'V1.0', ' A/1 ']) {
+  for (const versionNo of ['A/0', 'AA/0', 'A/1', 'A/2', 'AA/9', 'A/1/2', 'AA/2/3/4', 'V1.0', ' A/1 ']) {
     assert.equal(getDccVersionDisplayText(versionNo), versionNo)
   }
 })

@@ -17,7 +17,6 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.service.renewal.DccRe
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadService;
 import cn.iocoder.yudao.module.mdm.api.companyscope.MdmCompanyScopeApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
-import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -140,54 +139,30 @@ public class DccRegistrationCertificateApprovalService {
                 || !CommonStatusEnum.isEnable(approverRole.getStatus())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY);
         }
-        List<Long> candidates = REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())
-                ? resolveUploadApprovalCandidates(approverRole.getId(), actorId)
-                : resolveAccessRequestApprovalCandidates(request, approverRole.getId(), actorId);
+        Set<Long> managerIds = permissionApi.getUserRoleIdListByRoleIds(List.of(approverRole.getId()));
+        List<Long> candidates = normalizeCandidates(managerIds, actorId);
         if (candidates.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY);
         }
         String businessKey = BUSINESS_KEY_PREFIX + request.getId();
-        BpmProcessInstanceCreateReqDTO bpmRequest = new BpmProcessInstanceCreateReqDTO();
-        bpmRequest.setProcessDefinitionKey(PROCESS_DEFINITION_KEY);
-        bpmRequest.setBusinessKey(businessKey);
-        bpmRequest.setApprovalAuthority(new cn.iocoder.yudao.module.bpm.api.task.dto.ApprovalProcessAuthorityDTO(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(),"NATIVE_BUSINESS","REGISTRATION_REQUEST",request.getId().toString(),cn.hutool.crypto.digest.DigestUtil.sha256Hex(request.getRequestKey()),"REGISTRATION_CERTIFICATE_SUBMIT",businessKey));
-        bpmRequest.setStartUserSelectAssignees(Map.of(APPROVAL_TASK_DEFINITION_KEY, candidates));
-        Map<String, Object> variables = new LinkedHashMap<>();
-        variables.put("registrationCertificateAccessRequestId", request.getId());
-        variables.put("requestId", request.getId());
-        variables.put("certificateId", request.getCertificateId());
-        variables.put("ownerCompanyId", request.getOwnerCompanyId());
-        variables.put("requestType", request.getRequestType());
-        variables.put("requestKey", request.getRequestKey());
-        if (REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())) {
-            addRegistrationCertificateSummaryVariables(variables, request);
-            bpmRequest.setName(buildRegistrationCertificateApprovalName(variables));
-        } else {
-            addRegistrationCertificateAccessSummaryVariables(variables, request);
-            bpmRequest.setName(buildRegistrationCertificateAccessApprovalName(variables));
-        }
-        bpmRequest.setVariables(variables);
-        String processInstanceId = createNativeProcessInstance(actorId, bpmRequest);
-        if (isBlank(processInstanceId)) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
-        }
+        // This identifier is an internal request reference retained for existing evidence links.
+        // It is never sent to BPM and does not represent a workflow instance.
+        String processInstanceId = "DCC-LOCAL:" + request.getId();
         DccRegistrationCertificateBpmBindingDO binding = DccRegistrationCertificateBpmBindingDO.builder()
-                .requestId(request.getId()).businessKey(businessKey).bpmProcessInstanceId(processInstanceId.trim())
+                .requestId(request.getId()).businessKey(businessKey).bpmProcessInstanceId(processInstanceId)
                 .status(BINDING_RUNNING).createdAt(businessClock.now())
-                .detailJson(JsonUtils.toJsonString(Map.of("candidateUserIds", candidates))).build();
+                .detailJson(JsonUtils.toJsonString(Map.of("candidateUserIds", candidates, "approvalMode", "LOCAL"))).build();
         binding.setTenantId(tenantId);
         try {
             if (bindingMapper.insert(binding) != 1) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
             }
-            request.setBpmProcessInstanceId(processInstanceId.trim());
+            request.setBpmProcessInstanceId(processInstanceId);
             request.setStatus(STATUS_BPM_BOUND);
             if (requestMapper.updateById(request) != 1) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
             }
         } catch (DuplicateKeyException ex) {
-            cancelCreatedProcess(actorId, processInstanceId.trim(),
-                    "注册证访问审批绑定重复", ex);
             DccRegistrationCertificateBpmBindingDO winner = bindingMapper.selectByRequestId(tenantId, request.getId());
             if (winner != null && Objects.equals(winner.getBusinessKey(), businessKey)) {
                 DccRegistrationCertificateAccessRequestDO winnerRequest = requestMapper.selectById(request.getId());
@@ -197,11 +172,42 @@ public class DccRegistrationCertificateApprovalService {
             }
             throw ex;
         } catch (RuntimeException ex) {
-            cancelCreatedProcess(actorId, processInstanceId.trim(),
-                    "注册证访问审批数据保存失败", ex);
             throw ex;
         }
         return result(request, binding, List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<DccRegistrationCertificateAccessRequestDO> listPendingApprovals(Long tenantId, Long actorId) {
+        if (tenantId == null || actorId == null) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
+        }
+        if (!isReviewer(null, actorId)) {
+            return List.of();
+        }
+        return requestMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<DccRegistrationCertificateAccessRequestDO>()
+                .eq(DccRegistrationCertificateAccessRequestDO::getTenantId, tenantId)
+                .eq(DccRegistrationCertificateAccessRequestDO::getStatus, STATUS_BPM_BOUND)
+                .orderByAsc(DccRegistrationCertificateAccessRequestDO::getRequestedAt));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public DccRegistrationCertificateApprovalResult decideLocally(Long tenantId, Long actorId, Long requestId,
+            boolean approved, String reason) {
+        if (requestId == null || requestId <= 0 || !isReviewer(null, actorId)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
+        }
+        if (!approved && isBlank(reason)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_APPROVAL_REJECT_REASON_REQUIRED);
+        }
+        var binding = bindingMapper.selectByRequestId(tenantId, requestId);
+        if (binding == null || !binding.getBpmProcessInstanceId().startsWith("DCC-LOCAL:")) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
+        }
+        String key = "LOCAL:" + requestId + ":" + (approved ? "APPROVE" : "REJECT");
+        var command = new DccRegistrationCertificateApprovalCallbackCommand(binding.getBpmProcessInstanceId(), key,
+                reason, businessClock.now());
+        return approved ? approve(tenantId, actorId, command) : reject(tenantId, actorId, command);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -318,7 +324,7 @@ public class DccRegistrationCertificateApprovalService {
         requireUpdated(requestMapper.updateById(request));
         if (isInitialUploadRequest(request)) productBindings.releasePending(tenantId, request.getCertificateId());
         registrationHandlingTasks.recordWithdrawal(tenantId, actorId, requestId, reason.trim());
-        if (binding != null) {
+        if (binding != null && !binding.getBpmProcessInstanceId().startsWith("DCC-LOCAL:")) {
             bpmProcessInstanceApi.cancelProcessInstance(actorId, binding.getBpmProcessInstanceId(), reason.trim());
         }
         return result(request, binding, List.of());
@@ -435,14 +441,11 @@ public class DccRegistrationCertificateApprovalService {
         Object frozen = readBindingDetail(binding).get("candidateUserIds");
         boolean candidate = frozen instanceof Collection<?> values
                 && values.stream().anyMatch(value -> actorId.toString().equals(String.valueOf(value)));
-        String permission = REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())
-                ? UPLOAD_APPROVAL_PERMISSION : APPROVAL_PERMISSION;
         RoleRespDTO role = roleApi.getRoleByCode(APPROVER_ROLE_CODE);
         Set<Long> members = role == null || role.getId() == null ? Set.of()
                 : permissionApi.getUserRoleIdListByRoleIds(List.of(role.getId()));
         if (!candidate || role == null || role.getId() == null || !CommonStatusEnum.isEnable(role.getStatus())
                 || !APPROVER_ROLE_CODE.equals(role.getCode())
-                || !permissionApi.hasAnyPermissionsInRoles(List.of(role.getId()), permission)
                 || members == null || !members.contains(actorId)
                 || permissionApi.hasAnyRoles(actorId, SUPER_ADMIN_ROLE_CODE)) {
             log.warn("[dcc-cert-approval-identity-denied] tenantId={} userId={} requestId={} reasonCode=APPROVER_IDENTITY_REJECTED candidate={} rolePresent={} roleEnabled={} member={}",
@@ -546,16 +549,13 @@ public class DccRegistrationCertificateApprovalService {
     }
 
     private boolean isReviewer(Long ownerCompanyId, Long actorId) {
-        if (ownerCompanyId == null || actorId == null) {
+        if (actorId == null) {
             return false;
         }
         RoleRespDTO approverRole = roleApi.getRoleByCode(APPROVER_ROLE_CODE);
         if (approverRole == null || approverRole.getId() == null || approverRole.getId() <= 0
                 || !APPROVER_ROLE_CODE.equals(approverRole.getCode())
                 || !CommonStatusEnum.isEnable(approverRole.getStatus())) {
-            return false;
-        }
-        if (!permissionApi.hasAnyPermissionsInRoles(List.of(approverRole.getId()), APPROVAL_PERMISSION)) {
             return false;
         }
         Set<Long> candidates = permissionApi.getUserRoleIdListByRoleIds(List.of(approverRole.getId()));
@@ -607,21 +607,6 @@ public class DccRegistrationCertificateApprovalService {
 
     private static boolean isBlank(String value) {
         return value == null || value.trim().isEmpty();
-    }
-
-    private String createNativeProcessInstance(Long actorId, BpmProcessInstanceCreateReqDTO bpmRequest) {
-        try {
-            return bpmProcessInstanceApi.createProcessInstance(actorId, bpmRequest);
-        } catch (ServiceException exception) {
-            throw exception;
-        } catch (RuntimeException exception) {
-            log.error("[createNativeProcessInstance][tenantId({}) actorId({}) definitionKey({}) businessKey({})]",
-                    cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId(),
-                    actorId, bpmRequest.getProcessDefinitionKey(), bpmRequest.getBusinessKey(), exception);
-            ServiceException mapped = new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
-            mapped.initCause(exception);
-            throw mapped;
-        }
     }
 
     private static boolean isRenewalUploadRequest(DccRegistrationCertificateAccessRequestDO request) {

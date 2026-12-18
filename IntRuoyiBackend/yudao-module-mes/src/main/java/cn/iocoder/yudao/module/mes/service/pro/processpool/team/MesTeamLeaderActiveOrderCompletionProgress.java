@@ -4,6 +4,7 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 import java.math.BigDecimal;
+import java.util.Set;
 
 /** Locked, authoritative progress snapshot used by the completion gate. */
 @Data
@@ -12,6 +13,8 @@ public class MesTeamLeaderActiveOrderCompletionProgress {
 
     private BigDecimal productionProgressPercent;
     private BigDecimal inspectionProgressPercent;
+    /** Only task-level QA decisions verified while reading this locked progress snapshot. */
+    private Set<Long> concessionTaskIds = Set.of();
 
     public boolean isDoubleComplete() {
         return productionProgressPercent != null

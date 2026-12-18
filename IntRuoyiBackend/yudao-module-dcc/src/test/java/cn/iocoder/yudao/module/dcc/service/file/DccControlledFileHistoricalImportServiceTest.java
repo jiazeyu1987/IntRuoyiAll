@@ -100,6 +100,17 @@ class DccControlledFileHistoricalImportServiceTest {
         r.setIdempotencyKey("test-key");
         r.setFile(new MockMultipartFile("file","original-controlled.pdf","application/pdf","%PDF-1.7\ncontrolled".getBytes()));return r;
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"A/0", "B/0", "AA/0", "az/0"})
+    void zeroVersionIsPersistedWithItsFormalIdentity(String version) throws Exception {
+        var r=request();r.setVersionNo(version);
+        var result=service.create(88L,r);var f=saved.get(result.id());
+        assertEquals(version.toUpperCase(java.util.Locale.ROOT),f.getVersionNo());
+        assertEquals(version.split("/")[0].toUpperCase(java.util.Locale.ROOT),f.getRevisionCode());
+        assertEquals(0,f.getIterationNo());
+        assertEquals("ACTIVE",f.getStatus());
+    }
+
     @Test void admitsActualPdfAndKeepsOriginalDatesSeparateFromBusinessUploadTime() throws Exception {
         var r=request();var result=service.create(88L,r);var f=saved.get(result.id());
         assertEquals("ACTIVE",result.status());assertEquals(now,f.getControlledTime());

@@ -45,7 +45,7 @@ public class MesActiveOrderHandoffApprovalProjection {
         require(context.getLoginUserId()!=null,"审批交接查询缺少本人身份");
         var rows=context.isGlobalView()?tasks.selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
                 .eq(MesActiveOrderHandoffTaskDO::getTenantId,tenant())
-                .apply(MesActiveOrderHandoffTaskMapper.visiblePqcHandoffSql())):tasks.own(tenant(),context.getLoginUserId());
+                .apply(MesActiveOrderHandoffTaskMapper.visibleHandoffSql())):tasks.own(tenant(),context.getLoginUserId());
         return rows.stream().filter(t->!Boolean.TRUE.equals(t.getNotificationOnly()))
                 .filter(t->!Set.of("PRODUCTION_REVIEW", "PQC_REVIEW").contains(t.getTaskType()))
                 .filter(t->context.getViewType()==ApprovalTaskViewType.TODO?"TODO".equals(t.getStatus())&&handoff.current(t)

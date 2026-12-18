@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 @Schema(description = "管理后台 - MES QA 检验规程保存 Response VO")
 @Data
 @Builder
@@ -21,6 +23,10 @@ public class MesQaInspectionRegulationSaveRespVO {
     @Schema(description = "版本号")
     private String versionNo;
     private Long draftRevision;
+
+    @Schema(description = "草稿待补字段；仅表示内容缺项，不代表已发布或可生产")
+    private List<MesQaInspectionRegulationMissingFieldVO> missingFields;
+
 
     @Schema(description = "生命周期状态")
     private String lifecycleStatus;

@@ -8,13 +8,16 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.*;
@@ -29,8 +32,12 @@ public class MesPqcConcessionProgressResolver {
     }
 
     public Set<Long> completedTaskIds(MesProcessPoolActiveOrderDO order, List<MesPqcInspectionTaskDO> tasks) {
-        return completedTaskIds(order, tasks,
-                loadReviewLookup(List.of(order), Map.of(order.getId(), tasks)));
+        return evidenceByTaskId(order, tasks).keySet();
+    }
+
+    public Map<Long, ConcessionEvidence> evidenceByTaskId(MesProcessPoolActiveOrderDO order,
+                                                          List<MesPqcInspectionTaskDO> tasks) {
+        return evidenceByTaskId(order, tasks, loadReviewLookup(List.of(order), Map.of(order.getId(), tasks)));
     }
 
     public ReviewLookup loadReviewLookup(Collection<MesProcessPoolActiveOrderDO> orders,
@@ -56,16 +63,27 @@ public class MesPqcConcessionProgressResolver {
 
     public Set<Long> completedTaskIds(MesProcessPoolActiveOrderDO order, List<MesPqcInspectionTaskDO> tasks,
                                       ReviewLookup reviewLookup) {
+        return evidenceByTaskId(order, tasks, reviewLookup).keySet();
+    }
+
+    private Map<Long, ConcessionEvidence> evidenceByTaskId(MesProcessPoolActiveOrderDO order,
+                                                            List<MesPqcInspectionTaskDO> tasks,
+                                                            ReviewLookup reviewLookup) {
         var candidates = candidateTasks(order, tasks);
-        if (candidates.isEmpty()) return Set.of();
+        if (candidates.isEmpty()) return Map.of();
         var latestReviewsBySourceId = reviewLookup.reviewsByTenantAndSourceId()
                 .getOrDefault(order.getTenantId(), Map.of());
-        Set<Long> completed = new HashSet<>();
+        // Stable task order is part of both completion and release source snapshots.
+        Map<Long, ConcessionEvidence> completed = new TreeMap<>();
         for (MesPqcInspectionTaskDO task : candidates) {
             MesProEdhrNonconformanceReviewDO review = latestReviewsBySourceId.get(task.getSubmittedEventId());
-            if (review != null && isValidConcession(order, review)) completed.add(task.getId());
+            if (review != null && isValidConcession(order, review)) {
+                completed.put(task.getId(), new ConcessionEvidence(task.getId(), task.getSubmittedEventId(),
+                        review.getId(), review.getDisposition(), review.getQaUserId(), review.getQaSignature(),
+                        review.getClosedAt(), review.getTraceSnapshotJson()));
+            }
         }
-        return Set.copyOf(completed);
+        return Collections.unmodifiableMap(completed);
     }
 
     private List<MesPqcInspectionTaskDO> candidateTasks(MesProcessPoolActiveOrderDO order,
@@ -107,6 +125,11 @@ public class MesPqcConcessionProgressResolver {
                 && ("电子签名#" + signature.path("signatureId").asLong()).equals(review.getQaSignature())
                 && !signature.path("aggregateHash").asText().isBlank();
     }
+
+    /** The original task stays SUBMITTED. The QA decision, not a synthetic approval, closes it. */
+    public record ConcessionEvidence(Long taskId, Long submittedEventId, Long reviewId, String disposition,
+                                     Long qaUserId, String qaSignature, LocalDateTime closedAt,
+                                     String traceSnapshotJson) {}
 
     public record ReviewLookup(
             Map<Long, Map<Long, MesProEdhrNonconformanceReviewDO>> reviewsByTenantAndSourceId) {

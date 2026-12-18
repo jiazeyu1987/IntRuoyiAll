@@ -62,7 +62,7 @@ class MesActiveOrderHandoffInitialScopeProjectionTest {
     void globalLegacyListUsesSameSourcePredicateAndPersonalListUsesScopedOwnQuery() {
         doAnswer(call -> {
             Wrapper<?> query = call.getArgument(0);
-            assertTrue(query.getSqlSegment().contains(MesActiveOrderHandoffTaskMapper.visiblePqcHandoffSql()));
+            assertTrue(query.getSqlSegment().contains(MesActiveOrderHandoffTaskMapper.visibleHandoffSql()));
             assertTrue(query.getSqlSegment().contains("ao.work_order_id=mes_active_order_handoff_task.work_order_id"));
             return List.of();
         }).when(tasks).selectList(any(Wrapper.class));
@@ -113,7 +113,7 @@ class MesActiveOrderHandoffInitialScopeProjectionTest {
         assertTrue(summary.getAvailableActions().isEmpty());
         assertEquals(before, JsonUtils.toJsonString(row));
         verifyNoInteractions(handoff);
-        verify(tasks, never()).isInitialPqcHandoffSource(any(), any());
+        verify(tasks, never()).isCurrentTodo(any(), any());
     }
 
     private ApprovalTaskQueryContext context(ApprovalTaskViewType view, boolean global) {

@@ -83,7 +83,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     @Test
     void shouldRestrictPqcLeaderManagementPageToPqcInspectionEvents() {
-        when(handoffService.listOwnPqcReviewEventIds(7001L, null, 8101L, "WO-8101")).thenReturn(Set.of(9001L, 9002L));
+        when(handoffService.listOwnPqcReviewEventIds(7001L, null, 8101L, "WO-8101", false)).thenReturn(Set.of(9001L, 9002L));
         when(timelineService.getTimelinePage(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new PageResult<ProcessPoolTimelineEventRespVO>(java.util.List.of(), 0L));
         MesTeamLeaderSubmissionPageReqVO reqVO = new MesTeamLeaderSubmissionPageReqVO()
@@ -97,10 +97,27 @@ class MesTeamLeaderWorkbenchServiceImplTest {
                 ArgumentCaptor.forClass(MesTeamLeaderSubmissionPageReqVO.class);
         verify(timelineService).getTimelinePage(captor.capture());
         assertEquals(Set.of(9001L, 9002L), captor.getValue().getEventIds());
-        verify(handoffService).listOwnPqcReviewEventIds(7001L, null, 8101L, "WO-8101");
+        assertEquals("CURRENT", captor.getValue().getPqcFormView());
+        verify(handoffService).listOwnPqcReviewEventIds(7001L, null, 8101L, "WO-8101", false);
         assertNull(captor.getValue().getEmployeeUserIds());
         assertEquals(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION, captor.getValue().getEventType());
         org.mockito.Mockito.verifyNoInteractions(scopeService);
+    }
+
+    @Test
+    void shouldKeepHistoricalPqcResponsibilitiesForExplicitReadOnlyHistory() {
+        var req = new MesTeamLeaderSubmissionPageReqVO();
+        req.setPqcFormView("HISTORY");
+        req.setSubmissionReviewStatus("APPROVED");
+        when(handoffService.listOwnPqcReviewEventIds(7001L, null, null, null, true)).thenReturn(Set.of(101L));
+        when(timelineService.getTimelinePage(req)).thenReturn(PageResult.empty());
+
+        service.getSubmissionPage(7001L, "PQC", req);
+
+        verify(timelineService).getTimelinePage(req);
+        assertEquals(Set.of(101L), req.getEventIds());
+        assertEquals("HISTORY", req.getPqcFormView());
+        assertEquals("APPROVED", req.getSubmissionReviewStatus());
     }
 
     @Test
@@ -222,7 +239,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     @Test
     void shouldOverrideClientEventScopeAndRetainOnlyOptionalEmployeeFilter() {
-        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any(), any())).thenReturn(Set.of(282242L));
+        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any(), any(), eq(false))).thenReturn(Set.of(282242L));
         when(timelineService.getTimelinePage(org.mockito.ArgumentMatchers.any())).thenReturn(PageResult.empty());
         var req = new MesTeamLeaderSubmissionPageReqVO().setLeaderType("PQC");
         req.setEventIds(Set.of(999L)); req.setEmployeeUserIds(Set.of(888L)); req.setEmployeeUserId(8001L);
@@ -234,7 +251,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     @Test
     void shouldNotQueryTimelineOrDetailWithoutFrozenPqcResponsibility() {
-        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any(), any())).thenReturn(Set.of());
+        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any(), any(), eq(false))).thenReturn(Set.of());
         assertEquals(0L, service.getSubmissionPage(7001L, "PQC", new MesTeamLeaderSubmissionPageReqVO()).getTotal());
         assertThrows(ServiceException.class, () -> service.getSubmissionDetail(7001L, "PQC", 282242L));
         org.mockito.Mockito.verifyNoInteractions(timelineService, scopeService);

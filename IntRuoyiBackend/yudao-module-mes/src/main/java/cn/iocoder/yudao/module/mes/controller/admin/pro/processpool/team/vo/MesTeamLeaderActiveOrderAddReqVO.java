@@ -13,5 +13,6 @@ public class MesTeamLeaderActiveOrderAddReqVO {
     @Schema(description = "生产订单编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "9001")
     @NotNull
     private Long workOrderId;
+    private java.util.Map<String, Long> materialSelections;
 
 }

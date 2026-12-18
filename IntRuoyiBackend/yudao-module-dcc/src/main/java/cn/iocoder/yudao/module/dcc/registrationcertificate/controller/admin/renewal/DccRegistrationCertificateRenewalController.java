@@ -48,7 +48,7 @@ public class DccRegistrationCertificateRenewalController {
 
     @PostMapping
     @Operation(summary = "提交延续注册证审批")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:renewal:upload')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:renewal:upload')")
     @Transactional(rollbackFor = Exception.class)
     public CommonResult<Long> submitForApproval(
             @PathVariable("certificateId") @Positive Long certificateId,

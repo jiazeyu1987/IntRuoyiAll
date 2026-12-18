@@ -44,7 +44,7 @@ public interface DccStorageBrowserMapper {
           FROM segments WHERE rest!=''
         ), version_keys AS (
           SELECT f.*,CASE
-            WHEN normalized_version IS NULL OR NOT (normalized_version REGEXP '^[A-Z]+(/[1-9][0-9]*)+(-[1-9][0-9]*)?$' OR normalized_version REGEXP '^V?[0-9]+([.][0-9]+)*$') THEN '2'
+            WHEN normalized_version IS NULL OR NOT (normalized_version REGEXP '^[A-Z]+(/(0|[1-9][0-9]*))+(-[1-9][0-9]*)?$' OR normalized_version REGEXP '^V?[0-9]+([.][0-9]+)*$') THEN '2'
             WHEN EXISTS (SELECT 1 FROM segments part WHERE part.id=f.id AND part.part REGEXP '^[0-9]+$' AND CAST(part.part AS DECIMAL(65,0))>2147483647) THEN '2'
             WHEN slash_version=1 AND LOCATE('-',normalized_version)>0 AND CAST(SUBSTRING_INDEX(normalized_version,'-',-1) AS DECIMAL(65,0))>2147483647 THEN '2'
             ELSE CONCAT(slash_version,COALESCE((SELECT GROUP_CONCAT(

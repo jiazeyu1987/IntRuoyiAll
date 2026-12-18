@@ -33,6 +33,9 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureR
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowIdempotency;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStage;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.ConcessionEvidence;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRequiredCandidateResolver;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCandidates;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCodes;
@@ -58,7 +61,8 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper productionEventMapper;
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
-
+    @jakarta.annotation.Resource
+    private MesPqcConcessionProgressResolver concessionProgressResolver;
 
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final int MAX_APPLY_REMARK_LENGTH = 500;
@@ -181,7 +185,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
         String sourceSnapshotHash = sourceSnapshotHasher.hash(
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
                         tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,
-                        inspectionEvidence.tasks(), inspectionEvidence.details()));
+                        inspectionEvidence.tasks(), inspectionEvidence.details(), inspectionEvidence.concessions()));
 
         MesProductionReleaseRoleCandidates candidates = candidateResolver.resolveRequiredCandidates(
                 tenantId, MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER);
@@ -416,9 +420,10 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
     private InspectionEvidence requireFormalInspectionCompletions(MesProcessPoolActiveOrderDO activeOrder, boolean confirmIncompleteProgress) {
         List<MesPqcInspectionTaskDO> tasks = list(pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId()));
         List<MesPqcProcessInspectionAggregateDetailDO> details = list(aggregateDetailMapper.selectInitialDetails(activeOrder.getId(), false));
+        Map<Long, ConcessionEvidence> concessions = concessionProgressResolver.evidenceByTaskId(activeOrder, tasks);
         if (confirmIncompleteProgress) {
             tasks = tasks.stream().filter(task -> task != null
-                    && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();
+                    && MesPqcInspectionProgress.isCompleted(task, concessions.keySet())).toList();
         }
         if (tasks.isEmpty()) {
             throw blocker(MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED, null,
@@ -434,7 +439,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
         for (var task : tasks) {
             if (task == null || task.getId() == null || task.getQaProcessId() == null || task.getRegulationVersionId() == null
                     || task.getRouteProcessId() != null || task.getProcessId() != null
-                    || !MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())
+                    || !MesPqcInspectionProgress.isCompleted(task, concessions.keySet())
                     || !Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(activeOrder.getRouteId(), task.getRouteId())
@@ -443,6 +448,10 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
                 throw blocker(MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED, null,
                         "PQC_INSPECTION_TASK", task == null ? null : String.valueOf(task.getId()), null,
                         "整单QA阶段检验尚未完成", "提交并复核全部QA阶段任务");
+            }
+            // 正式让步保留原提交及 QA 处置凭证，不以普通合格汇总代替。
+            if (MesPqcInspectionProgress.isConceded(task, concessions.keySet())) {
+                continue;
             }
             var plan = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
             var taskDetails = details.stream().filter(detail -> Objects.equals(task.getId(), detail.getPqcTaskId())).toList();
@@ -468,7 +477,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
                     "PQC_INSPECTION_TASK", String.valueOf(task.getId()), null,
                     "整单QA阶段检验汇集证据不完整", "复核全部检验项目与抽样明细");
         }
-        return new InspectionEvidence(List.copyOf(tasks), List.copyOf(details));
+        return new InspectionEvidence(List.copyOf(tasks), List.copyOf(details), List.copyOf(concessions.values()));
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO buildApplication(
@@ -641,6 +650,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
     }
 
     private record InspectionEvidence(List<MesPqcInspectionTaskDO> tasks,
-                                      List<MesPqcProcessInspectionAggregateDetailDO> details) {
+                                      List<MesPqcProcessInspectionAggregateDetailDO> details,
+                                      List<ConcessionEvidence> concessions) {
     }
 }

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
@@ -51,10 +52,16 @@ public class OrderPickMaterialCatalog {
         return list(order, true);
     }
 
-    private List<Material> list(MesProcessPoolActiveOrderDO order, boolean frozenOnly) {
+    private record InputScope(Map<Long, List<Process>> inputs, Set<Long> groupedInputs,
+                              Set<Long> groupedCandidates, Map<Long, String> groupedInputCodes) {}
+
+    private InputScope readScope(MesProcessPoolActiveOrderDO order) {
         var snapshots = processes.selectListByActiveOrderId(order.getId());
         if (snapshots.isEmpty()) throw invalid("工单缺少已确定的工序，请先确认工艺路线");
         Map<Long, List<Process>> inputs = new LinkedHashMap<>();
+        Set<Long> groupedCandidates = new HashSet<>();
+        Set<Long> groupedInputs = new LinkedHashSet<>();
+        Map<Long, String> groupedInputCodes = new LinkedHashMap<>();
         for (var p : snapshots) {
             if (!Objects.equals(p.getActiveOrderId(), order.getId())
                     || !Objects.equals(p.getWorkOrderId(), order.getWorkOrderId())
@@ -73,10 +80,53 @@ public class OrderPickMaterialCatalog {
             var process = new Process(p.getRouteProcessId(), p.getProcessCodeSnapshot(), p.getProcessNameSnapshot());
             var inputIds = ids(config, "inputMaterialIds");
             var outputIds = ids(config, "outputMaterialIds");
+            MesRouteMaterialGroups.validateSnapshot(config, p);
+            if (config.get(MesRouteMaterialGroups.INPUT) != null) {
+                groupedInputs.addAll(inputIds);
+                config.getJSONObject(MesRouteMaterialGroups.INPUT_CODES).forEach((id, code) -> {
+                    String existing = groupedInputCodes.putIfAbsent(Long.valueOf(id), code.toString());
+                    if (existing != null && !existing.equals(code)) throw invalid("不同工序冻结的物料编码不一致");
+                });
+            }
+            if (config.get(MesRouteMaterialGroups.OUTPUT) != null) {
+                groupedCandidates.addAll(MesRouteMaterialGroups.candidates(config, MesRouteMaterialGroups.OUTPUT, outputIds));
+            }
             if (inputIds.stream().anyMatch(outputIds::contains)) throw invalid("同一工序的输入输出物料重复");
             for (Long id : inputIds)
                 inputs.computeIfAbsent(id, ignored -> new ArrayList<>()).add(process);
         }
+        groupedCandidates.addAll(groupedInputCodes.keySet());
+        return new InputScope(inputs, groupedInputs, groupedCandidates, groupedInputCodes);
+    }
+
+    /** 分组输入只承认冻结规格的实领记录。明确登记为工序间流转的物料不要求仓库领料。 */
+    void validateGroupedIssues(MesProcessPoolActiveOrderDO order, java.util.function.Supplier<Set<String>> issued) {
+        var scope = readScope(order);
+        if (scope.groupedInputs().isEmpty()) return;
+        Set<String> issuedCodes = issued.get();
+        var registration = OrderMaterialRegistrationService.read(registrations.latest(order.getTenantId(), order.getId()));
+        Set<Long> transfers = new HashSet<>();
+        if (registration != null) {
+            for (var line : registration.rows()) {
+                if ("TRANSFER".equals(line.usage())) transfers.add(line.material().materialId());
+            }
+        }
+        var codes = scope.groupedInputCodes();
+        if (new HashSet<>(codes.values()).size() != codes.size()) throw invalid("冻结输入物料编码不唯一");
+        for (var id : codes.keySet()) {
+            String code = codes.get(id);
+            if (!scope.inputs().containsKey(id) && issuedCodes.contains(code)) {
+                throw invalid("领料含本单未选用的分组物料：" + code);
+            }
+            if (scope.groupedInputs().contains(id) && !transfers.contains(id) && !issuedCodes.contains(code)) {
+                throw invalid("冻结输入物料缺少实领记录，请核对领料或工序间流转登记：" + code);
+            }
+        }
+    }
+
+    private List<Material> list(MesProcessPoolActiveOrderDO order, boolean frozenOnly) {
+        var scope = readScope(order);
+        var inputs = scope.inputs();
         var work = works.selectById(order.getWorkOrderId());
         if (work == null || work.getCode() == null || work.getCode().isBlank())
             throw invalid("工单缺少生产订单编号");
@@ -103,11 +153,15 @@ public class OrderPickMaterialCatalog {
             mergeOrderMaterial(issued, row.getMaterialNumber(), row.getUnitName());
         }
         merged.putAll(issued);
+        // 清单、历史领料和实领记录不能把未选规格重新带回。其他工序确需领用的输入在下方保留。
+        merged.values().removeIf(item -> scope.groupedCandidates().contains(item.materialId()) && !inputs.containsKey(item.materialId()));
         for (var input : inputs.entrySet()) {
             var item = items.selectById(input.getKey());
             if (item == null || item.getCode() == null || item.getCode().isBlank()
                     || item.getName() == null || item.getName().isBlank())
                 throw invalid("工序输入物料主档不完整：" + input.getKey());
+            String frozenCode = scope.groupedInputCodes().get(input.getKey());
+            if (frozenCode != null && !frozenCode.equals(item.getCode().trim())) throw invalid("输入物料编码与冻结记录不一致：" + frozenCode);
             var unit = item.getUnitMeasureId() == null ? null : units.selectById(item.getUnitMeasureId());
             if (unit == null || unit.getName() == null || unit.getName().isBlank())
                 throw invalid("物料缺少计量单位：" + item.getCode());

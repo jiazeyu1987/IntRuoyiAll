@@ -43,6 +43,7 @@
         >
           <template #actions>
             <el-button
+              v-hasPermi="['mes:pro-batch-record-template:import']"
               class="batch-record-form-toolbar__import-button"
               type="primary"
               plain
@@ -283,11 +284,15 @@
     <el-dialog
       v-model="wordImportDialog.visible"
       title="导入 Word"
-      width="520px"
+      :width="isDraftOnly ? 'min(960px, 94vw)' : '520px'"
+      :top="isDraftOnly ? '4vh' : '15vh'"
+      :show-close="!wordImportDialog.confirming"
+      :close-on-click-modal="!wordImportDialog.confirming"
+      :close-on-press-escape="!wordImportDialog.confirming"
       destroy-on-close
       @closed="resetWordImportDialog"
     >
-      <el-form label-width="120px" class="batch-record-word-import-form">
+      <el-form label-width="120px" class="batch-record-word-import-form" :disabled="wordImportDialog.confirming">
         <el-form-item label="导入类型" required>
           <el-radio-group
             v-model="wordImportDialog.selectedFormSlotType"
@@ -296,6 +301,16 @@
             <el-radio-button value="MAIN">批记录</el-radio-button>
             <el-radio-button value="FORM">表单</el-radio-button>
           </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="isMainWordImport" label="导入方式" required>
+          <el-radio-group v-model="wordImportDialog.mode" @change="handleWordImportTypeChange">
+            <el-radio-button value="DRAFT_ONLY">仅导入草稿</el-radio-button>
+            <el-radio-button value="REGULAR">常规导入</el-radio-button>
+          </el-radio-group>
+          <el-alert class="mt-8px" :type="isDraftOnly ? 'info' : 'warning'" :closable="false"
+            :title="isDraftOnly
+              ? '首次也不生效，不覆盖当前版本。只生成逐工序绑定候选，不重建工艺路线。新表单权限需单独配置，批记录审批和路线发布分别办理。'
+              : '常规导入首次可直接生效，升版可自动提交审批；勾选工艺流程会按 Word 重建。'" />
         </el-form-item>
         <el-form-item v-if="isMainWordImport" label="产品名称" required>
           <el-select
@@ -357,7 +372,7 @@
               <el-tag v-else-if="wordImportDialog.preflightErrorMessage" type="danger" effect="plain">
                 预检失败
               </el-tag>
-              <el-tag v-else-if="isMainWordImport && wordImportDialog.preflight" type="success" effect="plain">
+              <el-tag v-else-if="isMainWordImport && (wordImportDialog.preflight || canSaveDraft)" type="success" effect="plain">
                 预检完成
               </el-tag>
               <el-tag v-else type="success" effect="plain">已选择</el-tag>
@@ -372,7 +387,11 @@
             show-icon
           />
         </el-form-item>
-        <el-form-item v-if="isMainWordImport" label="导入内容">
+        <BatchRecordWordDraftPreviewPanel
+          v-if="isDraftOnly && wordImportDialog.draftPreview"
+          :preview="wordImportDialog.draftPreview"
+        />
+        <el-form-item v-else-if="isMainWordImport && !isDraftOnly" label="导入内容">
           <div
             v-loading="wordImportDialog.preflightLoading"
             class="batch-record-word-import-form__preflight"
@@ -498,14 +517,14 @@
       </el-form>
 
       <template #footer>
-        <el-button @click="cancelWordImportDialog">取消</el-button>
+        <el-button :disabled="wordImportDialog.confirming" @click="cancelWordImportDialog">取消</el-button>
         <el-button
           type="primary"
           :loading="wordImportDialog.confirming"
-          :disabled="wordImportDialog.preflightLoading || (isMainWordImport && wordImportDialog.preflight && !hasWordImportAllowedAction)"
+          :disabled="wordImportDialog.preflightLoading || (isDraftOnly ? !canSaveDraft : isMainWordImport && !hasWordImportAllowedAction)"
           @click="confirmWordImportDialog"
         >
-          确定
+          {{ isDraftOnly ? '仅保存草稿' : '确定' }}
         </el-button>
       </template>
     </el-dialog>
@@ -547,6 +566,7 @@ import {
   type BatchRecordReportImportPreflightVO,
   type BatchRecordReportImportRouteProductOptionVO,
   type BatchRecordWordImportAction,
+  type BatchRecordWordDraftPreview,
   type BatchRecordReportVO
 } from '@/api/mes/pro/batchrecordreport'
 import {
@@ -561,6 +581,7 @@ import {
 import DesignerWrapper from '@/views/mes/pro/batchrecord-shared/DesignerWrapper.vue'
 import BatchRecordCellRulesConfirmDialog from '@/views/mes/pro/batchrecordformlist/BatchRecordCellRulesConfirmDialog.vue'
 import BatchRecordVersionReviewDialog from './BatchRecordVersionReviewDialog.vue'
+import BatchRecordWordDraftPreviewPanel from './BatchRecordWordDraftPreview.vue'
 import EdhrExecutionReadonlyForm from '@/views/mes/pro/edhr/components/EdhrExecutionReadonlyForm.vue'
 import type {
   EdhrBatchExecutionReviewFormViewModel,
@@ -635,6 +656,8 @@ const wordImportDialog = reactive({
   formName: '',
   projectOptions: [] as DccProjectCodeRespVO[],
   projectLoading: false,
+  mode: 'DRAFT_ONLY' as 'DRAFT_ONLY' | 'REGULAR',
+  draftPreview: undefined as BatchRecordWordDraftPreview | undefined,
   preflightLoading: false,
   preflightErrorMessage: '',
   preflight: undefined as BatchRecordReportImportPreflightVO | undefined,
@@ -1188,8 +1211,9 @@ const formatNullableDate = (value?: Date | string | number) => formatDateTimeVal
 
 const resolveVersionStatusPresentation = (status?: string): { label: string; type: VersionStatusTagType } => {
   const statusMap: Record<string, { label: string; type: VersionStatusTagType }> = {
-    DRAFT: { label: '审批中', type: 'warning' },
-    PRECHECK_PASSED: { label: '审批中', type: 'warning' },
+    DRAFT: { label: '草稿', type: 'info' },
+    PRECHECK_FAILED: { label: '预检未通过', type: 'danger' },
+    PRECHECK_PASSED: { label: '待提交', type: 'warning' },
     PENDING_APPROVAL: { label: '审批中', type: 'warning' },
     APPROVED: { label: '已发布', type: 'success' },
     REJECTED: { label: '已驳回', type: 'danger' },
@@ -1394,7 +1418,16 @@ const collectWordImportRouteProductUpgradeKeys = (
   return Array.from(routeUpgradeKeys)
 }
 
+const isDraftOnly = computed(() => isMainWordImport.value && wordImportDialog.mode === 'DRAFT_ONLY')
+const canSaveDraft = computed(() => {
+  const preview = wordImportDialog.draftPreview
+  return Boolean(isDraftOnly.value && wordImportDialog.file && preview?.snapshotToken &&
+    preview.tables.length && preview.blockers.length === 0 && !wordImportDialog.preflightLoading)
+})
+let wordPreviewGeneration = 0
 const resetWordImportPreflightState = () => {
+  wordPreviewGeneration++
+  wordImportDialog.draftPreview = undefined
   wordImportDialog.preflightLoading = false
   wordImportDialog.preflightErrorMessage = ''
   wordImportDialog.preflight = undefined
@@ -1433,6 +1466,7 @@ const closeWordImportDialogBeforeMessageBox = async () => {
 }
 
 const clearWordImportState = () => {
+  resetWordImportPreflightState()
   if (wordImportFileInputRef.value) {
     wordImportFileInputRef.value.value = ''
   }
@@ -1504,7 +1538,6 @@ const loadWordImportProjectOptions = async (keyword = '') => {
 
 const handleWordImportTypeChange = async () => {
   clearWordImportState()
-  resetWordImportPreflightState()
   if (isMainWordImport.value && wordImportDialog.visible && wordImportDialog.projectOptions.length === 0) {
     await loadWordImportProjectOptions()
   }
@@ -1515,7 +1548,6 @@ const handleUnifiedFormNameInput = () => {
     return
   }
   clearWordImportState()
-  resetWordImportPreflightState()
 }
 
 const loadWordImportPreflight = async () => {
@@ -1527,9 +1559,21 @@ const loadWordImportPreflight = async () => {
     resetWordImportPreflightState()
     return
   }
+  resetWordImportPreflightState()
+  const generation = wordPreviewGeneration
   wordImportDialog.preflightLoading = true
-  wordImportDialog.preflightErrorMessage = ''
   try {
+    if (isDraftOnly.value) {
+      const preview = await BatchRecordReportApi.previewWordDraft({
+        file, routeKey: resolveWordImportRouteKey(file.name), batchRecordName: selectedProjectName,
+        dccProjectCodeId: selectedDccProjectCodeId
+      })
+      if (generation !== wordPreviewGeneration) return
+      if (!preview?.tables?.length || !Array.isArray(preview.changes) || !Array.isArray(preview.blockers) ||
+        (!preview.blockers.length && !preview.snapshotToken)) throw new Error('Word 草稿预览不完整，请重新选择文件。')
+      wordImportDialog.draftPreview = preview
+      return
+    }
     const productNames = [selectedProjectName]
     const preflight = await BatchRecordReportApi.preflightUploadedRoute(
       resolveWordImportRouteKey(file.name),
@@ -1537,17 +1581,19 @@ const loadWordImportPreflight = async () => {
       selectedDccProjectCodeId,
       productNames
     )
+    if (generation !== wordPreviewGeneration) return
     wordImportDialog.preflight = preflight
     wordImportDialog.selectedAction = preflight.recommendedAction || 'REBUILD_V1'
     wordImportDialog.rebuildBatchRecord = true
     wordImportDialog.selectedRouteProductOptionKeys = []
   } catch (error) {
+    if (generation !== wordPreviewGeneration) return
     const errorMessage = resolveErrorMessage(error, '导入 Word 预检失败，请联系管理员。')
     wordImportDialog.preflight = undefined
     wordImportDialog.preflightErrorMessage = errorMessage
     message.error(errorMessage)
   } finally {
-    wordImportDialog.preflightLoading = false
+    if (generation === wordPreviewGeneration) wordImportDialog.preflightLoading = false
   }
 }
 
@@ -1751,12 +1797,12 @@ const confirmWordImportUpgradeSelections = async (
 }
 
 const openWordImportDialog = async () => {
+  wordImportDialog.mode = 'DRAFT_ONLY'
   wordImportDialog.selectedFormSlotType = DEFAULT_WORD_IMPORT_FORM_SLOT_TYPE
   wordImportDialog.selectedDccProjectCodeId = undefined
   wordImportDialog.formName = ''
   wordImportDialog.projectOptions = []
   clearWordImportState()
-  resetWordImportPreflightState()
   wordImportDialog.visible = true
   await loadWordImportProjectOptions()
 }
@@ -1764,6 +1810,36 @@ const openWordImportDialog = async () => {
 const cancelWordImportDialog = () => {
   wordImportDialog.visible = false
   clearWordImportState()
+}
+
+const saveWordDraft = async (file: File, batchRecordName: string, dccProjectCodeId: number) => {
+  const preview = wordImportDialog.draftPreview
+  if (!canSaveDraft.value || !preview?.snapshotToken || wordImportDialog.confirming) return
+  wordImportDialog.confirming = true
+  wordImporting.value = true
+  try {
+    const result = await BatchRecordReportApi.importWordDraft({
+      file, routeKey: resolveWordImportRouteKey(file.name), batchRecordName, dccProjectCodeId
+    }, preview.snapshotToken)
+    if (!result?.batchRecordVersionId || result.versionStatus !== 'DRAFT' || result.approvalInstanceId ||
+      result.versionNo !== preview.targetVersionNo || result.updatedCount !== 0 ||
+      result.createdCount !== preview.tables.length) {
+      throw new Error('未取得有效的草稿回执，请刷新列表核对版本后再操作。')
+    }
+    wordImportDialog.visible = false
+    clearWordImportState()
+    message.success(`已保存 ${result.versionNo} 草稿，未生效。请在“版本审核 / 迁移审查”单独提交审批。` +
+      (result.routeVersionNo ? `路线候选 ${result.routeVersionNo} 需另行发布。` : ''))
+  } catch (error) {
+    resetWordImportPreflightState()
+    wordImportDialog.preflightErrorMessage = resolveErrorMessage(error, '草稿保存失败，请重新预览。')
+    return
+  } finally {
+    wordImportDialog.confirming = false
+    wordImporting.value = false
+  }
+  queryParams.pageNo = 1
+  await getList()
 }
 
 const confirmWordImportDialog = async () => {
@@ -1795,6 +1871,10 @@ const confirmWordImportDialog = async () => {
   const selectedDccProjectCodeId = selectedProject?.id
   if (!selectedDccProjectCodeId) {
     message.warning('请选择产品名称。')
+    return
+  }
+  if (isDraftOnly.value) {
+    await saveWordDraft(file, batchRecordName, selectedDccProjectCodeId)
     return
   }
   if (!wordImportDialog.preflight) {
@@ -2191,7 +2271,6 @@ watch(
       return
     }
     clearWordImportState()
-    resetWordImportPreflightState()
   }
 )
 

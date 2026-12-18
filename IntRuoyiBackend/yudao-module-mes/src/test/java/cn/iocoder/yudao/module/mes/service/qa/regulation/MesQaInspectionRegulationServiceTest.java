@@ -590,6 +590,225 @@ class MesQaInspectionRegulationServiceTest {
     }
 
     @Test
+    void newProjectCanSaveJustTheNamedItemAndReloadEveryMissingFieldWithoutInventingValues() {
+        var request = validRequest();
+        request.setFinalInspectionApplicable(false);
+        request.getInspectionTypeRules().get(2).setRequired(false).setFixedQuantity(null);
+        var item = new MesQaInspectionRegulationSaveReqVO.InspectionItem()
+                .setItemCode("ID-NEW").setItemName("外观").setItemSort(1);
+        request.getProcesses().get(0).setItems(List.of(item));
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(versionMapper.selectLatestPublishedByRegulationId(REGULATION_ID)).thenReturn(null);
+        doAnswer(call -> {
+            call.<MesQaInspectionRegulationDO>getArgument(0).setId(REGULATION_ID);
+            return 1;
+        }).when(regulationMapper).insert(any(MesQaInspectionRegulationDO.class));
+        doAnswer(call -> {
+            call.<MesQaInspectionRegulationVersionDO>getArgument(0).setId(VERSION_ID);
+            return 1;
+        }).when(versionMapper).insert(any(MesQaInspectionRegulationVersionDO.class));
+        doAnswer(call -> {
+            call.<MesQaInspectionRegulationProcessDO>getArgument(0).setId(QA_PROCESS_ID);
+            return 1;
+        }).when(processMapper).insert(any(MesQaInspectionRegulationProcessDO.class));
+
+        var saved = service.saveDraft(request);
+        assertEquals("DRAFT", saved.getLifecycleStatus());
+        assertEquals(1L, saved.getDraftRevision());
+        assertEquals(List.of("finalInspectionNotApplicableReason", "standardText", "samplingPlanText",
+                        "inspectionMethod", "inspectionTool", "resultType", "critical", "applicableInspectionTypes"),
+                saved.getMissingFields().stream().map(f -> f.field()).toList());
+        saved.getMissingFields().stream().skip(1).forEach(field -> {
+            assertEquals("ID-QA-001", field.processCode());
+            assertEquals("ID-NEW", field.itemCode());
+        });
+        var root = ArgumentCaptor.forClass(MesQaInspectionRegulationDO.class);
+        var version = ArgumentCaptor.forClass(MesQaInspectionRegulationVersionDO.class);
+        var row = ArgumentCaptor.forClass(MesQaInspectionRegulationItemDO.class);
+        verify(regulationMapper).insert(root.capture());
+        verify(versionMapper).insert(version.capture());
+        verify(itemMapper).insert(row.capture());
+        var snapshot = com.alibaba.fastjson.JSON.parseObject(version.getValue().getSnapshotJson(),
+                MesQaInspectionRegulationSaveReqVO.class);
+        assertEquals(List.of(), snapshot.getProcesses().get(0).getItems().get(0).getApplicableInspectionTypes());
+        assertNull(root.getValue().getCurrentVersionId());
+        assertNull(row.getValue().getInspectionType());
+        assertNull(row.getValue().getEquipmentRequired());
+        assertNull(row.getValue().getResultType());
+        assertNull(row.getValue().getCritical());
+        when(regulationMapper.selectByDccProjectCodeId(DCC_PROJECT_ID)).thenReturn(root.getValue());
+        when(versionMapper.selectLatestDraftByRegulationId(REGULATION_ID)).thenReturn(version.getValue());
+        when(versionMapper.selectById(VERSION_ID)).thenReturn(version.getValue());
+        when(processMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(qaProcess()));
+        when(itemMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(row.getValue()));
+        var loaded = service.getCurrent(DCC_PROJECT_ID);
+        assertEquals(saved.getMissingFields(), loaded.getMissingFields());
+        assertEquals(saved.getMissingFields(), service.getPublishedVersion(DCC_PROJECT_ID, VERSION_ID).getMissingFields());
+        var loadedItem = loaded.getProcesses().get(0).getItems().get(0);
+        assertTrue(loadedItem.getApplicableInspectionTypes().isEmpty());
+        assertNull(loadedItem.getInspectionMethod());
+        assertNull(loadedItem.getInspectionTool());
+        assertNull(loadedItem.getStandardText());
+        assertNull(loadedItem.getSamplingPlanText());
+        assertNull(loadedItem.getCritical());
+        assertNull(loadedItem.getResultType());
+        assertThrows(ServiceException.class, () -> service.getPublishedVersion(DCC_PROJECT_ID, null));
+        assertThrows(ServiceException.class, () -> service.publish(request));
+        verify(versionMapper, never()).updateById(any(MesQaInspectionRegulationVersionDO.class));
+    }
+
+    @Test
+    void routeRecordCanAddThreePartialItemsToNewAndExistingProcessesInOneDraft() {
+        var request = validRequest().setRegulationId(REGULATION_ID).setEffectiveDate(null);
+        var existing = request.getProcesses().get(0);
+        var original = existing.getItems().get(0);
+        var added = new MesQaInspectionRegulationSaveReqVO.InspectionProcess()
+                .setProcessCode("PQC-P-" + java.util.UUID.randomUUID()).setProcessName("精洗").setSort(2);
+        var patrol = recordItem(added, 1, "外观", List.of("PATROL"), null, "目测");
+        var first = recordItem(added, 2, "尺寸", List.of("FIRST"), 3, null);
+        var both = recordItem(existing, 2, "接头 / 扭力", List.of("FIRST", "PATROL"), 5, "扭力扳手");
+        added.setItems(List.of(patrol, first));
+        existing.setItems(List.of(original, both));
+        request.setProcesses(List.of(existing, added));
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(regulationMapper.selectById(REGULATION_ID)).thenReturn(publishedRegulation());
+        doAnswer(call -> {
+            call.<MesQaInspectionRegulationVersionDO>getArgument(0).setId(VERSION_ID + 1);
+            return 1;
+        }).when(versionMapper).insert(any(MesQaInspectionRegulationVersionDO.class));
+        doAnswer(call -> {
+            var process = call.<MesQaInspectionRegulationProcessDO>getArgument(0);
+            process.setId(QA_PROCESS_ID + process.getSort());
+            return 1;
+        }).when(processMapper).insert(any(MesQaInspectionRegulationProcessDO.class));
+
+        var saved = service.saveDraft(request);
+        assertEquals("DRAFT", saved.getLifecycleStatus());
+        assertEquals(VERSION_ID + 1, saved.getDraftVersionId());
+        assertEquals(3, saved.getMissingFields().stream().map(f -> f.itemCode()).distinct().count());
+        var rows = ArgumentCaptor.forClass(MesQaInspectionRegulationItemDO.class);
+        verify(itemMapper, org.mockito.Mockito.times(7)).insert(rows.capture());
+        for (var item : List.of(patrol, first, both)) {
+            var fields = saved.getMissingFields().stream().filter(f -> item.getItemCode().equals(f.itemCode()))
+                    .map(f -> f.field()).toList();
+            assertTrue(fields.containsAll(List.of("standardText", "samplingPlanText", "inspectionMethod", "resultType", "critical")));
+            assertEquals(item == both, fields.contains("finalInspectionQuantity"));
+            assertEquals(item == first, fields.contains("inspectionTool"));
+            assertEquals(item != first, fields.contains("aql"));
+            var inserted = rows.getAllValues().stream().filter(row -> item.getItemCode().equals(row.getItemCode())).toList();
+            assertEquals(item.getApplicableInspectionTypes(), inserted.stream().map(MesQaInspectionRegulationItemDO::getInspectionType).toList());
+            for (var row : inserted) {
+                assertEquals(item.getSourceOriginalItem(), row.getSourceOriginalItem());
+                assertEquals(item.getSourceOriginalExcerpt(), row.getSourceOriginalExcerpt());
+                assertEquals(item.getSourceNote(), row.getSourceNote());
+                assertEquals(item.getInspectionTool(), row.getInspectionTool());
+                assertEquals("FIRST".equals(row.getInspectionType()) ? item.getFirstInspectionQuantity() : null, row.getFirstInspectionQuantity());
+                assertNull(row.getEquipmentRequired());
+                assertNull(row.getStandardText());
+                assertNull(row.getSamplingPlanText());
+                assertNull(row.getInspectionMethod());
+                assertNull(row.getResultType());
+                assertNull(row.getCritical());
+            }
+        }
+        assertThrows(ServiceException.class, () -> service.publish(request));
+        verify(regulationMapper, never()).updateById(any(MesQaInspectionRegulationDO.class));
+        verify(versionMapper, never()).updateById(any(MesQaInspectionRegulationVersionDO.class));
+    }
+
+    private static MesQaInspectionRegulationSaveReqVO.InspectionItem recordItem(
+            MesQaInspectionRegulationSaveReqVO.InspectionProcess process, int sort, String name,
+            List<String> types, Integer first, String tool) {
+        return new MesQaInspectionRegulationSaveReqVO.InspectionItem()
+                .setItemCode("PQC-" + java.util.UUID.randomUUID()).setItemName(name).setItemSort(sort)
+                .setApplicableInspectionTypes(types).setFirstInspectionQuantity(first).setInspectionTool(tool)
+                .setSourceOriginalItem(process.getProcessName() + " / " + name)
+                .setSourceOriginalExcerpt("检验项目原文：" + name).setSourceNote("检验记录 表1·分表1·第" + sort + "行");
+    }
+
+    @Test
+    void unfinishedSamplingAndNumericBoundsStaySeparateAndNeverReplacePublishedContent() {
+        var request = validRequest();
+        var item = request.getProcesses().get(0).getItems().get(0);
+        item.setStandardText("  ").setInspectionMethod(null).setSamplingPlanText(null).setResultType("NUMERIC")
+                .setStandardLowerLimit(BigDecimal.ZERO).setFirstInspectionQuantity(null)
+                .setInspectionLevel(null).setAql(null).setFinalInspectionQuantity(null);
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(regulationMapper.selectByDccProjectCodeId(DCC_PROJECT_ID, "MES_QA")).thenReturn(publishedRegulation());
+        var saved = service.saveDraft(request);
+        assertEquals(List.of("standardText", "samplingPlanText", "inspectionMethod", "standardUpperLimit",
+                        "firstInspectionQuantity", "inspectionLevel", "aql", "finalInspectionQuantity"),
+                saved.getMissingFields().stream().map(field -> field.field()).toList());
+        item.setFinalInspectionQuantity(3);
+        var failure = assertThrows(ServiceException.class, () -> service.publish(request));
+        assertEquals(QA_INSPECTION_REGULATION_ITEM_INVALID.getCode(), failure.getCode());
+        assertTrue(failure.getMessage().contains("ID-QA-001/ID-001-WASH-APP"));
+        assertTrue(failure.getMessage().contains("巡检 AQL"));
+        verify(regulationMapper, never()).updateById(any(MesQaInspectionRegulationDO.class));
+        verify(versionMapper, never()).updateById(any(MesQaInspectionRegulationVersionDO.class));
+        verify(itemMapper, never()).deletePhysicallyByVersionId(any(Long.class));
+        verify(commonRegulationProductBindingMapper, never()).insert(any(MesQaCommonRegulationProductBindingDO.class));
+    }
+
+    @Test
+    void completingTheSameDraftRequiresItsRevisionAndOnlyThenAllowsPublication() {
+        var request = validRequest();
+        var original = validRequest();
+        original.getProcesses().get(0).getItems().get(0).setStandardText(null).setInspectionMethod(null);
+        var draft = publishedVersion().setLifecycleStatus("DRAFT").setVersionNo("G/1")
+                .setDraftRevision(4L).setPublishedAt(null).setSnapshotJson(com.alibaba.fastjson.JSON.toJSONString(original));
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(regulationMapper.selectByDccProjectCodeId(DCC_PROJECT_ID, "MES_QA")).thenReturn(publishedRegulation());
+        when(versionMapper.selectByRegulationIdAndVersionNoForUpdate(REGULATION_ID, "G/1")).thenReturn(draft);
+        when(processMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(qaProcess()));
+        when(itemMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(
+                item("FIRST", 5, null), item("PATROL", null, new BigDecimal("0.4")), item("FINAL", 3, null)));
+        request.setExpectedDraftRevision(3L);
+        assertThrows(ServiceException.class, () -> service.publish(request));
+        verify(itemMapper, never()).deletePhysicallyByVersionId(any(Long.class));
+        request.setExpectedDraftRevision(4L);
+        var published = service.publish(request);
+        assertEquals("PUBLISHED", published.getLifecycleStatus());
+        assertEquals(VERSION_ID, published.getPublishedVersionId());
+        assertEquals(5L, published.getDraftRevision());
+        assertTrue(published.getMissingFields().isEmpty());
+        verify(itemMapper).deletePhysicallyByVersionId(VERSION_ID);
+        verify(itemMapper, org.mockito.Mockito.times(3)).insert(any(MesQaInspectionRegulationItemDO.class));
+    }
+
+    @Test
+    void draftStillRejectsInvalidValuesDuplicateIdentitiesAndIncompleteCommonDocuments() {
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        var request = validRequest();
+        var item = request.getProcesses().get(0).getItems().get(0);
+        item.setStandardText(null).setAql(new BigDecimal("0.002"));
+        assertThrows(ServiceException.class, () -> service.saveDraft(request));
+        item.setAql(null).setFirstInspectionQuantity(0);
+        assertThrows(ServiceException.class, () -> service.saveDraft(request));
+        item.setFirstInspectionQuantity(null);
+        request.getProcesses().get(0).setItems(List.of(item, item));
+        assertThrows(ServiceException.class, () -> service.saveDraft(request));
+        request.getProcesses().get(0).setItems(List.of(item));
+        request.setOwnerModule("MES_QA_COMMON");
+        assertThrows(ServiceException.class, () -> service.saveDraft(request));
+        verifyNoInteractions(regulationMapper, processMapper, itemMapper);
+    }
+
+    @Test
+    void productionRejectsMissingFrozenContentButHistoryStillShowsTheExactVersion() {
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(regulationMapper.selectByDccProjectCodeId(DCC_PROJECT_ID)).thenReturn(publishedRegulation());
+        when(regulationMapper.selectById(REGULATION_ID)).thenReturn(publishedRegulation());
+        when(versionMapper.selectById(VERSION_ID)).thenReturn(publishedVersion());
+        when(processMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(qaProcess()));
+        when(itemMapper.selectListByVersionId(VERSION_ID)).thenReturn(List.of(item("FIRST", 5, null).setStandardText(null)));
+        assertThrows(ServiceException.class, () -> service.getPublishedVersion(DCC_PROJECT_ID, null));
+        assertThrows(ServiceException.class, () -> service.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, VERSION_ID));
+        assertNull(service.getPublishedVersion(DCC_PROJECT_ID, VERSION_ID)
+                .getProcesses().get(0).getItems().get(0).getStandardText());
+    }
+
+    @Test
     void saveDraft_persistsDccRootQaProcessAndExpandedInspectionRows() {
         MesQaInspectionRegulationSaveReqVO reqVO = validRequest();
         when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());

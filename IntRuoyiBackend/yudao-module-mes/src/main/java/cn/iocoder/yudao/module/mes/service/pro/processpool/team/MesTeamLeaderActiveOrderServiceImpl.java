@@ -101,6 +101,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteOutputFactors;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteProjectProductInvariant;
@@ -480,6 +481,22 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             }
             DccProjectCodeDO project = projectId == null ? null : dccProjectCodeMapper.selectById(projectId);
             candidate.setProjectCode(project == null ? null : project.getProjectCode());
+            if (candidate.isEligible() && !CANDIDATE_STATE_REUSABLE.equals(candidate.getCandidateState())) {
+                var source = resolveProductionRouteSource(workOrder, context).source();
+                var version = context.activeRouteVersionsByRouteId().get(source.routeId()).get(0);
+                var configs = readRouteProcessConfigs(workOrder, version).getJSONArray("batchUseConfigs");
+                Map<Long, String> names = source.routeProcesses().stream().collect(Collectors.toMap(
+                        MesProScheduleOrderProcessDO::getRouteProcessId, MesProScheduleOrderProcessDO::getProcessName));
+                List<MesRouteMaterialGroups.Choice> choices = new ArrayList<>();
+                for (Object value : configs) {
+                    JSONObject config = (JSONObject) value;
+                    String name = names.get(config.getLong("routeProcessId"));
+                    if (name != null && MesRouteMaterialGroups.configured(config)) {
+                        choices.addAll(MesRouteMaterialGroups.choices(config, version.getId(), name, itemMapper::selectListByIds));
+                    }
+                }
+                candidate.setMaterialChoices(choices);
+            }
         }
         return candidates;
     }
@@ -1063,6 +1080,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .simulationRunId(Boolean.TRUE.equals(reqBO.getSimulated()) ? reqBO.getSimulationRunId() : null)
                 .version(0)
                 .build();
+        // 先解析全部工序；缺少选择、清单歧义或型号不匹配时，不产生订单或工序写入。
+        var plannedSnapshots = buildProcessSnapshots(activeOrder, erpFixedQuantity, routeSource.routeProcesses(),
+                workOrder.getMaterialSpecification(), reqBO.getMaterialSelections());
         List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, qaSource);
         try {
             MesWorkflowDiagnostics.stage("PERSIST_ACTIVE_ORDER");
@@ -1082,7 +1102,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             }
             throw ex;
         }
-        insertProcessSnapshots(activeOrder, erpFixedQuantity, routeSource.routeProcesses());
+        plannedSnapshots.forEach(snapshot -> snapshot.setActiveOrderId(activeOrder.getId()));
+        insertProcessSnapshots(plannedSnapshots);
         freezePqcQaSourceSnapshot(activeOrder, qaSource);
         if (!Boolean.TRUE.equals(activeOrder.getSimulated())) {
             insertInitialPqcInspectionTasks(activeOrder, pqcTaskPlan);
@@ -1421,6 +1442,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .setOrderSourceType(sourceWorkOrder.getOrderSourceType())
                 .setOrderSourceCode(buildSimulationCopySourceCode(sourceWorkOrder.getCode(), simulationRunId))
                 .setProductId(sourceWorkOrder.getProductId())
+                .setMaterialSpecification(sourceWorkOrder.getMaterialSpecification())
                 .setQuantity(sourceWorkOrder.getQuantity())
                 .setQuantityProduced(BigDecimal.ZERO)
                 .setQuantityChanged(BigDecimal.ZERO)
@@ -1683,6 +1705,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 throw invalidParamException("{}：原工序快照与订单不一致", process.getProcessName());
             }
             if (MesOutputCompletionRule.ANY.equals(config.getString(MesOutputCompletionRule.MODE))) continue;
+            if (config.get(MesRouteMaterialGroups.OUTPUT) != null) {
+                throw invalidParamException("{}已按组冻结产出，不可套用旧版任一完成规则", process.getProcessName());
+            }
             requireUnchangedOutputMaterials(order, process, config, rule);
             selectOrderOutput(order, config, published.getId(), frozen.getProcessNameSnapshot());
             config.put("outputRuleRecalculated", true);
@@ -1758,8 +1783,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         String beforeSnapshot = activeOrderMaintenanceSnapshot(activeOrder);
         ActiveOrderRebuildCleanupSummary cleanupSummary = cleanupActiveOrderRuntimeHistory(activeOrder, preview);
         ActiveOrderRebuildSnapshotSource snapshotSource = refreshActiveOrderSnapshot(activeOrder);
-        insertProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
-                snapshotSource.routeSource().routeProcesses());
+        insertProcessSnapshots(buildProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
+                snapshotSource.routeSource().routeProcesses(), snapshotSource.productSpecification(), Map.of()));
         preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
         freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource());
         int rebuiltPqcTaskCount = 0;
@@ -2191,7 +2216,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         BigDecimal erpFixedQuantity = activeOrderQuantitySnapshot(workOrder);
         ActiveOrderRouteSource routeSource = requireProductionRouteSourceForAdd(workOrder);
         ActiveOrderQaSource qaSource = requireLatestQaSource(routeSource.routeId(), workOrder);
-        return new ActiveOrderRebuildSnapshotSource(erpFixedQuantity, routeSource, qaSource);
+        return new ActiveOrderRebuildSnapshotSource(erpFixedQuantity, routeSource, qaSource, workOrder.getMaterialSpecification());
     }
 
     private ActiveOrderRebuildSnapshotSource refreshActiveOrderSnapshot(
@@ -3088,7 +3113,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                     .simulationRunId(removed.getSimulationRunId())
                     .version(removed.getVersion() == null ? null : removed.getVersion() + 1)
                     .build();
-            rebuildRecoveredActiveOrder(reactivated, snapshotSource);
+            rebuildRecoveredActiveOrder(reactivated, snapshotSource, reqBO.getMaterialSelections());
             if (!Boolean.TRUE.equals(reactivated.getSimulated())) {
                 handoffService.productionReady(reactivated.getId(), reqBO.getLeaderUserId());
             }
@@ -3224,14 +3249,15 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     }
 
     private ActiveOrderRebuildSnapshotSource rebuildRecoveredActiveOrder(
-            MesProcessPoolActiveOrderDO activeOrder, ActiveOrderRebuildSnapshotSource snapshotSource) {
+            MesProcessPoolActiveOrderDO activeOrder, ActiveOrderRebuildSnapshotSource snapshotSource,
+            Map<String, Long> selections) {
         cleanupActiveOrderRuntimeHistory(activeOrder,
                 MesTeamLeaderActiveOrderRebuildPreview.builder()
                         .activeOrderId(activeOrder.getId())
                         .build());
         refreshActiveOrderSnapshot(activeOrder, snapshotSource);
-        insertProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
-                snapshotSource.routeSource().routeProcesses());
+        insertProcessSnapshots(buildProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
+                snapshotSource.routeSource().routeProcesses(), snapshotSource.productSpecification(), selections));
         List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
         freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource());
         if (!Boolean.TRUE.equals(activeOrder.getSimulated())) {
@@ -4268,7 +4294,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         MesProcessPoolActiveOrderDO preview = MesProcessPoolActiveOrderDO.builder()
                 .workOrderId(workOrder.getId()).routeId(routeId).routeVersionId(routeVersionId)
                 .erpFixedQuantitySnapshot(quantity).build();
-        source.routeProcesses().forEach(process -> toProcessSnapshot(preview, process, quantity));
+        buildProcessSnapshots(preview, quantity, source.routeProcesses(), workOrder.getMaterialSpecification(), Map.of());
         preparePqcTaskPlan(preview, qa);
     }
 
@@ -4315,11 +4341,18 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return new ActiveOrderRouteSource(routeVersion.getRouteId(), routeVersion.getId(), routeProcesses);
     }
 
-    private void insertProcessSnapshots(MesProcessPoolActiveOrderDO activeOrder, BigDecimal erpFixedQuantity,
-                                        List<MesProScheduleOrderProcessDO> enabledProcesses) {
+    private List<MesProcessPoolActiveOrderProcessSnapshotDO> buildProcessSnapshots(
+            MesProcessPoolActiveOrderDO activeOrder, BigDecimal erpFixedQuantity,
+            List<MesProScheduleOrderProcessDO> enabledProcesses, String productSpecification, Map<String, Long> selections) {
+        Map<String, Long> pending = selections == null ? new LinkedHashMap<>() : new LinkedHashMap<>(selections);
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = enabledProcesses.stream()
-                .map(process -> toProcessSnapshot(activeOrder, process, erpFixedQuantity))
+                .map(process -> toProcessSnapshot(activeOrder, process, erpFixedQuantity, productSpecification, pending))
                 .toList();
+        if (!pending.isEmpty()) throw invalidParamException("物料选择与当前工艺版本不符，请重新选择订单和物料");
+        return snapshots;
+    }
+
+    private void insertProcessSnapshots(List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots) {
         MesWorkflowDiagnostics.stage("FREEZE_PROCESS_SNAPSHOTS");
         if (!Boolean.TRUE.equals(processSnapshotMapper.insertBatch(snapshots))) {
             throw new IllegalStateException("Failed to insert active order process snapshots");
@@ -4905,7 +4938,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private MesProcessPoolActiveOrderProcessSnapshotDO toProcessSnapshot(MesProcessPoolActiveOrderDO activeOrder,
                                                                          MesProScheduleOrderProcessDO process,
-                                                                         BigDecimal erpFixedQuantity) {
+                                                                         BigDecimal erpFixedQuantity,
+                                                                         String productSpecification,
+                                                                         Map<String, Long> pending) {
         if (process == null || process.getRouteProcessId() == null || process.getProcessId() == null) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
         }
@@ -4923,7 +4958,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         String processCode = requireSnapshotText(process.getProcessCode(), activeOrder.getId());
         String processName = requireSnapshotText(process.getProcessName(), activeOrder.getId());
         ProductionProcessConfigSnapshot productionConfigSnapshot = resolveProductionProcessConfigSnapshot(
-                activeOrder, process);
+                activeOrder, process, productSpecification, pending);
         return MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                 .activeOrderId(activeOrder.getId())
                 .workOrderId(activeOrder.getWorkOrderId())
@@ -4966,16 +5001,15 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private ProductionProcessConfigSnapshot resolveProductionProcessConfigSnapshot(
             MesProcessPoolActiveOrderDO activeOrder,
-            MesProScheduleOrderProcessDO process) {
+            MesProScheduleOrderProcessDO process, String productSpecification, Map<String, Long> pending) {
         MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(activeOrder.getRouteVersionId());
         JSONObject routeProductionConfig = requireRouteProductionProcessConfig(routeVersion, activeOrder, process);
         JSONObject routeMaterials = requireRouteMaterialConfig(routeVersion, activeOrder, process);
         String inputMaterialIdsJson = requireMaterialIds(activeOrder, routeMaterials.getJSONArray("inputMaterialIds"));
         String lossReasonsJson = canonicalProductionArray(routeProductionConfig.getJSONArray("lossReasons"));
-        String parameterJson = MesDeviceParameterSnapshotCodec.canonicalizeSnapshotRules(
-                JsonUtils.parseArray(routeProductionConfig.getJSONArray("parameterRules").toJSONString(),
-                        MesDeviceParameterSnapshotRule.class),
-                process.getRouteProcessId(), process.getProcessId());
+        String parameterJson = MesDeviceParameterSnapshotCodec.freezeForOrder(
+                routeProductionConfig.getJSONArray("parameterRules").toJSONString(),
+                process.getRouteProcessId(), process.getProcessId(), productSpecification);
         String deviceJson = canonicalProductionArray(routeProductionConfig.getJSONArray("deviceSelectionGroups"));
         String outputMaterialIdsJson = requireMaterialIds(activeOrder, routeMaterials.getJSONArray("outputMaterialIds"));
         JSONObject snapshot = new JSONObject(true);
@@ -4988,6 +5022,11 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         snapshot.put("outputMaterialIds", JSON.parseArray(outputMaterialIdsJson));
         snapshot.put("outputMaterialQuantityFactors",
                 MesRouteOutputFactors.requireForFreeze(routeMaterials, process.getProcessName()));
+        if (MesRouteMaterialGroups.configured(routeMaterials)) {
+            MesRouteMaterialGroups.freeze(routeMaterials, snapshot, routeVersion.getId(), activeOrder.getWorkOrderId(),
+                    process.getProcessName(), pending, productSpecification, itemMapper::selectListByIds,
+                    () -> simulationMaterialListMapper.selectListByWorkOrderId(activeOrder.getWorkOrderId()));
+        }
         if (MesOutputCompletionRule.ANY.equals(MesOutputCompletionRule.mode(routeMaterials))) {
             selectOrderOutput(activeOrder, snapshot, routeVersion.getId(), process.getProcessName());
         }
@@ -5245,7 +5284,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private record ActiveOrderRebuildSnapshotSource(BigDecimal erpFixedQuantity,
                                                     ActiveOrderRouteSource routeSource,
-                                                    ActiveOrderQaSource qaSource) {
+                                                    ActiveOrderQaSource qaSource,
+                                                    String productSpecification) {
     }
 
     private record RouteSourceResolution(ActiveOrderRouteSource source, String ineligibleReason,

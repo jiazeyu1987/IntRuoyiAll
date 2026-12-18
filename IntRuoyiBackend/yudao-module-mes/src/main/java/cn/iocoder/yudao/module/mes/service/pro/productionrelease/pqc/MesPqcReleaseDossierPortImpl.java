@@ -29,6 +29,9 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerE
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerType;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureRespVO;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStage;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordWriteResult;
@@ -70,6 +73,8 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
     private final MesTeamLeaderActiveOrderReleaseLossReportWriter lossReportWriter;
     private final MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher sourceSnapshotHasher;
     private final MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort completionReceiptPort;
+    @jakarta.annotation.Resource
+    private MesPqcConcessionProgressResolver concessionProgressResolver;
 
     public MesPqcReleaseDossierPortImpl(
             MesProcessPoolActiveOrderMapper activeOrderMapper,
@@ -155,16 +160,23 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails = list(
                 aggregateDetailMapper.selectInitialDetails(application.getActiveOrderId(), false));
         requireApplicationSources(application, tenantId, activeOrder, workOrder, snapshots);
+        MesFlow6CompletionBackfillReceipt completionBackfillReceipt =
+                requireCompletionBackfillDossier(application, tenantId);
+        var concessions = concessionProgressResolver.evidenceByTaskId(activeOrder, inspectionTasks);
+        // 与申请生成一致，只采用完工回执中冻结的不足进度确认。
+        if (MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(completionBackfillReceipt.getFormalSourceSnapshotJson()).path("confirmIncompleteProgress").asBoolean(false)) {
+            inspectionTasks = inspectionTasks.stream().filter(task -> task != null
+                    && MesPqcInspectionProgress.isCompleted(task, concessions.keySet())).toList();
+        }
         String currentSourceHash = sourceSnapshotHasher.hash(
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
                         tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,
-                        inspectionTasks, inspectionDetails));
+                        inspectionTasks, inspectionDetails, List.copyOf(concessions.values())));
         if (!Objects.equals(application.getSourceSnapshotHash(), currentSourceHash)) {
             throw blocker(MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED, application, null,
                     "authoritative production or inspection sources changed after SP-1");
         }
-        MesFlow6CompletionBackfillReceipt completionBackfillReceipt =
-                requireCompletionBackfillDossier(application, tenantId);
         return new MesPqcReleaseDossierPlan()
                 .setSourceSnapshotHash(currentSourceHash)
                 .setCompletionBackfillDossier(true)
@@ -194,7 +206,8 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         String currentSourceHash = sourceSnapshotHasher.hash(
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
                         tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,
-                        inspectionTasks, inspectionDetails));
+                        inspectionTasks, inspectionDetails,
+                        List.copyOf(concessionProgressResolver.evidenceByTaskId(activeOrder, inspectionTasks).values())));
         MesProcessPoolActiveOrderReleaseApplicationDO application =
                 new MesProcessPoolActiveOrderReleaseApplicationDO()
                         .setActiveOrderId(activeOrder.getId())

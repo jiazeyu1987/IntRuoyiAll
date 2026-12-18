@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -63,6 +65,10 @@ public class MesProFrontlineFeedbackSubmitRespVO {
         private String textValue;
         private BigDecimal lowerLimit;
         private BigDecimal upperLimit;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private String validationMode;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        private List<MesDeviceParameterRange> ranges;
         private String parameterStatus;
         private String resolutionStatus;
         private String reasonCode;

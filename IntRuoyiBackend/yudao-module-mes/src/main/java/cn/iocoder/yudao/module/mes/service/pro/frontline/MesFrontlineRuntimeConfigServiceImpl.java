@@ -563,7 +563,8 @@ public class MesFrontlineRuntimeConfigServiceImpl implements MesFrontlineRuntime
                                         rule.getLowerLimit(), rule.getUpperLimit(),
                                         resolveParameterDefaultValue(rule), rule.getValueType(),
                                         rule.getStandardText(), parseOptionValues(rule.getOptionValuesJson()),
-                                        rule.getDefaultText(), rule.getDecimalScale()),
+                                        rule.getDefaultText(), rule.getDecimalScale(),
+                                        rule.getValidationMode(), rule.getRanges()),
                                 Collectors.toList())));
     }
 
