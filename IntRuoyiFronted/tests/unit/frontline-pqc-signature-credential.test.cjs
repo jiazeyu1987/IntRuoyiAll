@@ -11,6 +11,7 @@ function harness(getSignatureSettings) {
   const errors = []
   let current = true
   const deps = {
+    deviceState: { selectedProcess: undefined }, findPqcMissingInspectionCell: () => undefined, pqcMissingInspectionCell: ref(), pqcRowSignatureTaskId: ref(), pqcBatchSignatureTaskIds: ref([]),
     pqcPostSubmitRefreshing: ref(false),
     getSignatureSettings, payloadLoading: ref(false), hasReturnNotification: ref(false),
     isInitialHandoffBlocked: ref(false), pqcSubmitResultUncertain: ref(false), isPqcMode: ref(true),

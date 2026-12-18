@@ -6,7 +6,7 @@ const ts = require('typescript')
 
 function setup() {
   const source = fs.readFileSync('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', 'utf8')
-  const fragment = source.slice(source.indexOf('const getPqcPlannedQuantityForItem'), source.indexOf('const activePqcItemQuantity'))
+  const fragment = source.slice(source.indexOf('const getPqcPlannedQuantityForItem'), source.indexOf('const getPqcItemQuantity ='))
   const task = { pqcTaskId: 1, inspectionItems: [{ itemCode: 'I', plannedInspectionQuantity: 50 },
     { itemCode: 'S3', plannedInspectionQuantity: 13 }] }
   const drafts = { 1: { inspectionQuantity: 50 }, 2: { inspectionQuantity: 50 } }

@@ -24,9 +24,10 @@ assert.match(
 assert.match(selectBlock, /\ballow-create\b/, '下拉参数必须保留手动输入能力。')
 assert.match(selectBlock, /parameter\.optionValues/, '下拉参数必须继续使用正式参数选项。')
 
-const styleStart = component.indexOf('.frontline-production-device-param {')
-assert.ok(styleStart >= 0, '必须保留设备参数控件样式块。')
-const styleBlock = component.slice(styleStart)
+const styleBlock = fs.readFileSync(
+  path.join(root, 'src/views/mes/pro/feedback/frontlineFixedTemplate.scss'),
+  'utf8'
+)
 
 assert.match(
   styleBlock,
@@ -48,10 +49,19 @@ assert.match(
   /\.frontline-production-device-param-select\s*\{[\s\S]*:deep\(\.el-select__input\)[\s\S]*height:\s*auto[\s\S]*border:\s*0[\s\S]*background:\s*transparent/,
   '下拉参数内部搜索输入不能继承设备参数通用 input 的 72px 边框样式。'
 )
-assert.match(
-  styleBlock,
-  /\.frontline-production-device-param-select\s*\{[\s\S]*:deep\(\.el-select__placeholder\)[\s\S]*font-size:\s*32px/,
-  '下拉参数展示文字字号必须与大号参数输入节奏一致。'
-)
+assert.match(styleBlock, /\.frontline-production-device-param\s*\{[^{}]*--device-param-value-font-size:\s*21px;/)
+for (const selector of [
+  ':deep(.el-select__placeholder)',
+  ':deep(.el-select__input)',
+  '.frontline-production-device-current .frontline-production-device-param select'
+]) {
+  const start = styleBlock.indexOf(`${selector} {`)
+  assert.ok(start >= 0, `缺少工艺参数样式：${selector}`)
+  assert.match(
+    styleBlock.slice(start, styleBlock.indexOf('}', start)),
+    /font-size:\s*var\(--device-param-value-font-size\);/,
+    `${selector} 应与其他工艺参数值共用字号。`
+  )
+}
 
 console.log('PASS: frontline device select style static contract')

@@ -180,7 +180,7 @@ test('unsafe Long or invalid requested page rejects before transport', async () 
       1,
       20
     ),
-    /精度/
+    /关联信息无法准确识别/
   )
   await assert.rejects(api.getProjectReferenceUsagePage(context, 0, 20), /分页/)
   await assert.rejects(api.getProjectReferenceUsagePage(context, 1, 201), /分页/)

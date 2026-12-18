@@ -30,7 +30,7 @@ assert.match(
 )
 assert.match(
   page,
-  /data-edhr-batch-record-test-mapping-list[\s\S]*@click="openCreateRowDialog\('batchRecordMapping'\)"[\s\S]*data-user-table-key="mes\.pro\.edhrBatchRecordTest\.batchRecordMapping"[\s\S]*:data="pagedBatchRecordMappingRows"[\s\S]*openDescriptionEditor\('batchRecordMapping', row\)[\s\S]*handleDeleteRow\('batchRecordMapping', row\)/,
+  /data-edhr-batch-record-test-mapping-list[\s\S]*@click="openCreateRowDialog\('batchRecordMapping'\)"[\s\S]*data-user-table-key="mes\.pro\.edhrBatchRecordTest\.batchRecordMapping"[\s\S]*:data="resolveRows\(pagedBatchRecordMappingRows\)"[\s\S]*openDescriptionEditor\('batchRecordMapping', row\)[\s\S]*handleDeleteRow\('batchRecordMapping', row\)/,
   '批记录映射列表必须接入新增、表格、修改和删除的正式共享能力。'
 )
 
@@ -120,7 +120,7 @@ for (const text of requiredBusinessTexts) {
 }
 
 const mappingRowsBlock = page.match(
-  /const\s+batchRecordMappingRows\s*=\s*ref<BatchRecordTestRow\[]>\(\[([\s\S]*?)\n\]\)\n\nconst defaultBatchRecordTestRows/
+  /const\s+batchRecordMappingRows\s*=\s*ref<BatchRecordTestRow\[]>\(\[([\s\S]*?)\r?\n\]\)\s+const defaultBatchRecordTestRows/
 )?.[1]
 assert.ok(mappingRowsBlock, '必须能隔离读取批记录映射固定数据块。')
 assert.doesNotMatch(

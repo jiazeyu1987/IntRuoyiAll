@@ -450,16 +450,11 @@ assert.match(
   /analysisMode:\s*'CODE_READONLY'/,
   '生产组长测试项必须创建或更新为 CODE_READONLY。'
 )
-assert.match(
-  page,
-  /methodText:[\s\S]*从业务逻辑角度判断当前实现方向[\s\S]*不做完整实现审计/,
-  '批记录测试方法必须要求从业务逻辑角度判断实现方向，不做完整实现审计。'
-)
-assert.match(
-  page,
-  /expectedText:[\s\S]*页面文案、路由、按钮、字段、状态、API 命名、权限命名和测试名称[\s\S]*主业务流程、核心对象、用户动作和后续上下文/,
-  '批记录测试目标必须按主业务流程、核心对象、用户动作和后续上下文判断方向是否一致。'
-)
+assert.match(page, /function buildCodeReadonlyAnalysisPrompt\(description: string\)[\s\S]*?分析\$\{description\}在当前系统里是否已经实现,是否过度限制/)
+for (const field of ['methodText', 'expectedText']) {
+  assert.ok(page.includes(`${field}: buildCodeReadonlyAnalysisPrompt(definition.description)`),
+    `${field} 必须将当前职责描述传给同一个只读分析方法。`)
+}
 assert.doesNotMatch(
   page,
   /PASS 仅在每个关键义务都有实时只读代码证据支持|只有完整职责描述均有代码级设计证据时才通过/,

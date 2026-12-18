@@ -267,6 +267,22 @@ class ErpTenantCopyTest {
         assertEquals(1L, jdbc.queryForObject("SELECT status FROM mes_pro_work_order WHERE tenant_id=3", Long.class));
     }
 
+    @Test void selectiveCloneOnlyCopiesRequestedTablesAndChecksEmptyTableSchema() {
+        var selected = TenantCloneScope.tables(TenantCloneScope.validate(List.of("MATERIALS")));
+        var engine = new ErpTenantCopyEngine(jdbc,selected);
+        engine.validateSchema();
+        seedSales();
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(
+                new DataSourceTransactionManager(jdbc.getDataSource()));
+        transaction.executeWithoutResult(status -> assertEquals(engine.counts(2),engine.copy(2,3,"9")));
+        assertEquals(1,count("erp_product",3));
+        assertEquals(id("erp_product_unit",3),jdbc.queryForObject("SELECT unit_id FROM erp_product WHERE tenant_id=3",Long.class));
+        assertEquals(0,count("erp_customer",3));
+        assertEquals(0,count("erp_sale_order",3));
+        jdbc.execute("ALTER TABLE mes_md_item ADD COLUMN new_owner_id BIGINT");
+        assertThrows(IllegalStateException.class,engine::validateSchema);
+    }
+
     private void seedSales() {
         jdbc.update("INSERT INTO erp_product_unit(id,tenant_id,name) VALUES(10,2,'unit')");
         jdbc.update("INSERT INTO erp_product_category(id,tenant_id,parent_id) VALUES(20,2,0)");

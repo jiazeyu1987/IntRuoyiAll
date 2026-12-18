@@ -133,7 +133,7 @@ for (const token of [
   'RRM_FRONTEND_URL',
   'RRM_BACKEND_URL',
   'RRM_TENANT',
-  'RRM_LOCAL_BASELINE_TENANT_AUTHORIZATION',
+  'RRM_CONFLICTING_ORDER_CODE',
   'RRM_PRODUCTION_EMPLOYEE_USERNAME',
   'RRM_PRODUCTION_LEADER_USERNAME',
   'RRM_QA_USERNAME',
@@ -217,7 +217,7 @@ for (const token of [
   '20260802_mes_process_pool_active_order_authority.sql',
   'ACTIVE_ORDER_PROCESS_SNAPSHOT_SQL',
   '20260802_mes_process_pool_active_order_process_snapshot.sql',
-  'USER_APPROVED_YUDAO_SOURCE_20260802',
+  '测试1',
   'processPoolMapper.selectActiveList',
   'selectActiveByWorkOrderRouteProcess',
   'buildSourceNotIntegratedItem',
@@ -248,8 +248,7 @@ for (const token of [
   'acceptanceCoverage',
   'phaseEvidence',
   'performActiveOrderJoin',
-  'RRM_TRANSFER_IDS',
-  'parsePositiveIntegerList',
+  'openOrderCandidate',
   'verifyActiveOrderConflictRouteFailure',
   'activeOrderConflictRouteRejected',
   'verifyPqcActiveOrderReadOnly',
@@ -347,7 +346,7 @@ for (const token of [
   '/mes/pro/feedback/edhr-batch-production-fill',
   '/mes/pro/feedback/frontline/submit',
   '/mes/pro/feedback/edhr-batch-pqc-fill',
-  '/mes/pro/feedback/frontline/device-account/pqc/active-orders',
+  'data-pqc-order-option',
   '/mes/pro/feedback/frontline/device-account/pqc/active-order/processes',
   '/mes/pro/feedback/frontline/device-account/pqc/personnel',
   '/mes/pro/feedback/frontline/device-account/pqc/switch-employee',
@@ -361,8 +360,8 @@ for (const token of [
 
 assert.match(
   source,
-  /async function verifyPqcLeaderSubmissionDetailTraceability[\s\S]*\/mes\/pro\/process-pool\/team-leader\/submission\/detail[\s\S]*originalPayloadJson[\s\S]*pqcPieceValues[\s\S]*data-team-leader-structured-detail[\s\S]*data-pqc-submission-log[\s\S]*signatureId/,
-  'real E2E must prove AC-D33 with the real PQC leader detail drawer, team-leader detail API, original payload, piece details, and signature snapshot.'
+  /async function verifyPqcLeaderSubmissionDetailTraceability[\s\S]*detail\.electronicSignatureId[\s\S]*formalSubmission\.signatureId[\s\S]*originalPayloadJson[\s\S]*pqcPieceValues[\s\S]*data-pqc-leader-detail-tab[\s\S]*data-team-leader-structured-detail[\s\S]*data-pqc-leader-detail-sample-values/,
+  'AC-D33 must match the signature on the formal event and show samples in the detail tab.'
 )
 assert.match(
   source,
@@ -386,8 +385,8 @@ assert.match(
 )
 assert.match(
   source,
-  /async function completePqcPieceDetailsForSubmission[\s\S]*selectFirstFormalPqcOption\([\s\S]*data-pqc-equipment-select[\s\S]*selectFirstFormalPqcOption\([\s\S]*data-pqc-equipment-number-select/,
-  'real E2E must select formal equipment and equipment number for every PQC inspection item.'
+  /async function completePqcPieceDetailsForSubmission[\s\S]*selectFirstFormalPqcOption\(row\.locator\('\[data-pqc-equipment-select\]'\), item\.equipmentIds\)[\s\S]*data-pqc-no-equipment/,
+  'Choose a regulation equipment id on this row or verify the explicit visual-inspection label.'
 )
 assert.match(
   source,
@@ -505,55 +504,38 @@ assert.match(
   /transferTraceActiveOrderId:\s*Number\(envValue\('RRM_TRANSFER_TRACE_ACTIVE_ORDER_ID'\)\)/,
   'real E2E must read an existing activeOrderId for transfer-trace read-only verification.'
 )
-assert.match(
-  source,
-  /RRM_TRANSFER_IDS[\s\S]*function parsePositiveIntegerList[\s\S]*transferIds:\s*parsePositiveIntegerList\(envValue\('RRM_TRANSFER_IDS'\)\)[\s\S]*key:\s*'RRM_TRANSFER_IDS'/,
-  'real E2E must parse formal transferIds for active-order joining and conflict-route rejection.'
-)
-assert.match(
-  source,
-  /performActiveOrderJoin[\s\S]*getByRole\('button',\s*\{\s*name:\s*'新增活跃订单'\s*\}\)\.click\(\)[\s\S]*data-team-leader-active-order-add-dialog[\s\S]*fillFormItem\(dialog,\s*'生产订单ID',\s*config\.workOrderId\)[\s\S]*fillFormItem\(dialog,\s*'路线ID',\s*config\.routeId\)[\s\S]*fillFormItem\(dialog,\s*'路线版本ID',\s*config\.routeVersionId\)[\s\S]*fillFormItem\(dialog,\s*'调拨单ID列表',\s*config\.transferIds\.join\(','\)\)[\s\S]*Object\.keys\(addPayload\)\.sort\(\)[\s\S]*\['routeId',\s*'routeVersionId',\s*'transferIds',\s*'workOrderId'\]/,
-  'real E2E must submit formal workOrderId, routeId, routeVersionId, and transferIds when joining an active order.'
-)
-const activeOrderDialogActionsSource = source.match(
-  /async function performActiveOrderJoin[\s\S]*?(?=async function verifyActiveOrderTransferTraceReadOnly)/
-)
-assert.ok(activeOrderDialogActionsSource, 'Active-order dialog action functions must exist.')
-assert.doesNotMatch(
-  activeOrderDialogActionsSource[0],
-  /fillFormItemForAction\(dialog,\s*'加入活跃订单'/,
-  'Active-order dialog actions must not infer an el-form ancestor from the footer action button.'
-)
-assert.match(
-  activeOrderDialogActionsSource[0],
-  /verifyActiveOrderConflictRouteFailure[\s\S]*const conflictingRouteId = Number\(config\.routeId\) \+ 1[\s\S]*fillFormItem\(dialog,\s*'路线ID',\s*conflictingRouteId\)[\s\S]*assert\.notEqual\(addBody\?\.code,\s*0[\s\S]*activeOrderConflictRouteRejected/,
-  'Active-order dialog actions must prove a conflicting route is rejected by the backend without replacing the legal activeOrderId.'
-)
-assert.match(
-  activeOrderDialogActionsSource[0],
-  /fillFormItem\(dialog,\s*'生产订单ID',\s*config\.workOrderId\)[\s\S]*fillFormItem\(dialog,\s*'路线ID',\s*config\.routeId\)[\s\S]*fillFormItem\(dialog,\s*'路线版本ID',\s*config\.routeVersionId\)[\s\S]*fillFormItem\(dialog,\s*'调拨单ID列表',\s*config\.transferIds\.join\(','\)\)[\s\S]*assert\.deepEqual\(addPayload\.transferIds,\s*config\.transferIds/,
-  'Active-order join must fill and submit the formal route/version/transfer inputs.'
-)
-assert.match(
-  source,
-  /async function performActiveOrderJoin\(page,\s*config\)[\s\S]*const refreshedRows = Array\.isArray\(listBody\.data\) \? listBody\.data : \[\][\s\S]*const rows = refreshedRows\.some\([\s\S]*\?\s*refreshedRows\s*:\s*await reloadActiveOrderRows\(page\)[\s\S]*rows\.some\(\(row\) => Number\(row\.id\) === Number\(activeOrderId\) && Number\(row\.workOrderId\) === Number\(config\.workOrderId\)\)/,
-  'real E2E active-order join must re-read the final active-order list before asserting the returned activeOrderId.'
-)
-assert.match(
-  source,
-  /verifyPqcRegulationItemsRendered[\s\S]*visibleStandardTexts[\s\S]*data-pqc-standard-button[\s\S]*visibleMethodTexts[\s\S]*data-pqc-method-button[\s\S]*visibleMethodText\.includes\(method\)[\s\S]*visibleStandardText\.includes\(standard\)[\s\S]*visibleMetaText\.includes\(resultTypeLabel\)/,
-  'real E2E must verify PQC method, standard, and result type from their actual visible page surfaces.'
-)
-assert.match(
-  frontlineFixedTemplatePanelSource,
-  /data-pqc-piece-open-button[\s\S]*openPqcPieceInspection\(activePqcTabItem\.key\)/,
-  'PQC page must expose a stable visible button for opening piece-detail inspection.'
-)
-assert.match(
-  source,
-  /verifyPqcPieceDetailQuantityPrepared[\s\S]*page\.locator\('\[data-pqc-piece-open-button\]'\)[\s\S]*completePqcPieceDetailsForSubmission[\s\S]*data-pqc-inspection-tab[\s\S]*activePanel\.locator\('\[data-pqc-piece-open-button\]'\)/,
-  'real E2E must open PQC piece-detail modals through the visible piece-detail button across QA item tabs.'
-)
+const matrix = require(realFlowPath)
+const acceptance = matrix.loadAcceptanceMatrix()
+assert.equal(acceptance.length, 62)
+const matrixBlockers = matrix.collectMatrixBlockers(acceptance)
+assert.match(source, /config\.tenant !== '测试1'/)
+assert.doesNotMatch(source, /RRM_LOCAL_BASELINE_TENANT_AUTHORIZATION|RRM_TRANSFER_IDS/)
+assert.match(source, /collectMatrixBlockers\(loadAcceptanceMatrix\(\)\)[\s\S]*if \(!blockers.length\) blockers.push\(\.\.\.await collectRuntimeBlockers/)
+if (/\bfetch\s*\(/.test(source)) {
+  assert.ok(matrixBlockers.some((row) => row.key === 'legacyDirectRequests'), 'Non-UI probes must block real execution.')
+}
+const join = source.slice(source.indexOf('async function openOrderCandidate'), source.indexOf('function extractAdmissionDiffRows'))
+assert.match(join, /data-team-leader-open-active-order-dialog[\s\S]*data-team-leader-active-order-candidate-option[\s\S]*ADDABLE[\s\S]*option\.click\(\)[\s\S]*data-team-leader-active-order-add-submit/)
+assert.match(join, /requireJoinedActiveOrder\(config, addBody\.data, addPayload, listBody\.data\)/)
+assert.doesNotMatch(join, /fillFormItem|reloadActiveOrderRows|fetchWithPageAuth/)
+assert.match(source, /verifyActiveOrderConflictRouteFailure[\s\S]*config\.conflictingOrderCode[\s\S]*'BLOCKED'[\s\S]*data-team-leader-active-order-blocked-reason[\s\S]*isDisabled\(\)[\s\S]*writes\.length, 0/)
+const config = { workOrderId: 42, productionOrderCode: 'RRM-42', routeId: 7, routeVersionId: 2 }
+const receipt = { action: 'ADD', activeOrderId: 61 }
+const row = { id: 61, workOrderId: 42, workOrderCode: 'RRM-42', routeId: 7, routeVersionId: 2 }
+const payload = { workOrderId: 42 }
+assert.equal(matrix.requireJoinedActiveOrder(config, receipt, payload, [row]), 61)
+for (const invalid of [[], [row, row], [{ ...row, id: 62 }], [{ ...row, routeId: 8 }], [{ ...row, routeVersionId: 3 }]]) {
+  assert.throws(() => matrix.requireJoinedActiveOrder(config, receipt, payload, invalid))
+}
+for (const forbidden of ['routeId', 'routeVersionId', 'transferIds']) {
+  assert.throws(() => matrix.requireJoinedActiveOrder(config, receipt, { ...payload, [forbidden]: 1 }, [row]))
+}
+assert.throws(() => matrix.requireJoinedActiveOrder(config, { ...receipt, action: 'REUSE' }, payload, [row]))
+assert.match(source, /verifyPqcRegulationItemsRendered[\s\S]*pqcTaskOptions[\s\S]*data-pqc-facts-button[\s\S]*data-pqc-method-detail-text[\s\S]*item\.inspectionMethod[\s\S]*data-pqc-standard-detail-text[\s\S]*item\.standardText/)
+assert.match(frontlineFixedTemplatePanelSource, /data-pqc-facts-button[\s\S]*openPqcInspectionRowFacts\(row\)/)
+assert.match(frontlineFixedTemplatePanelSource, /data-pqc-row-result-detail[\s\S]*openPqcInspectionRowResultDetail\(row\)/)
+assert.match(source, /completePqcPieceDetailsForSubmission[\s\S]*pqcInspectionRow\(page, item\.rowKey\)[\s\S]*data-pqc-row-result-detail[\s\S]*data-pqc-result-detail-dialog[\s\S]*samples.count\(\), item.quantity/)
+assert.doesNotMatch(source, /data-pqc-piece-open-button|data-pqc-piece-modal|data-pqc-standard-button|data-pqc-method-button/)
 assert.match(
   source,
   /async function waitForPqcInspectionQuantityHydrated\(page,\s*quantityInput,\s*plannedQuantities[\s\S]*plannedQuantities\.includes\(uiQuantity\)[\s\S]*async function verifyQaRegulationPublishedVersionReadOnly/,
@@ -588,16 +570,10 @@ assert.match(
   /data-team-leader-correction-event-id/,
   'PQC correction buttons must expose a stable event-id selector for AC-D30 rejected correction verification.'
 )
-assert.match(
-  teamLeaderSource,
-  /data-pqc-submission-signature-id/,
-  'PQC detail drawer must visibly render the submitted signature id for AC-D33 traceability.'
-)
-assert.match(
-  teamLeaderSource,
-  /data-pqc-process-inspection-aggregation/,
-  'PQC team leader page must render process-inspection aggregation status visibly.'
-)
+assert.doesNotMatch(teamLeaderSource, /data-pqc-submission-signature-id|data-pqc-process-inspection-aggregation/,
+  'PQC internal signature IDs and aggregation metadata must not be displayed.')
+assert.match(teamLeaderSource, /data-pqc-leader-detail-tab[\s\S]*detail\.actualEmployeeUserName[\s\S]*data-pqc-leader-detail-sample-values/)
+assert.match(source, /reviewedRow\.processInspectionAggregationStatus[\s\S]*reviewedRow\.processInspectionReviewId[\s\S]*reviewedRow\.processInspectionAggregatedAt/)
 const teamLeaderTransferTraceApiSource = teamLeaderApiSource.match(
   /export interface TeamLeaderActiveOrderTransferTraceRespVO[\s\S]*?export interface TeamLeaderReportAllocationLine/
 )
@@ -651,7 +627,7 @@ assert.match(
 )
 assert.match(
   teamLeaderSource,
-  /await addTeamLeaderActiveOrder\(\{\s*workOrderId:\s*await\s+requireSelectedActiveOrderCandidateWorkOrderId\(\)\s*\}\)/,
+  /const workOrderId = await requireSelectedActiveOrderCandidateWorkOrderId\(\)[\s\S]*await addTeamLeaderActiveOrder\(\{\s*workOrderId\s*\}\)[\s\S]*receipt\.activeOrderId/,
   'team leader workbench must submit only the candidate-verified workOrderId for active-order joining.'
 )
 assert.doesNotMatch(
@@ -659,34 +635,12 @@ assert.doesNotMatch(
   /data-team-leader-active-order-route-id|data-team-leader-active-order-route-version-id|data-team-leader-active-order-transfer-ids|activeOrderForm\.(routeId|routeVersionId|transferIdsText)|parsePositiveIntegerList/,
   'team leader workbench must not expose route/version/transfer inputs in active-order joining.'
 )
-const teamLeaderTransferTraceViewSource = teamLeaderSource.match(
-  /data-team-leader-active-order-transfer-trace[\s\S]*?<\/el-table>/
-)
-assert.ok(
-  teamLeaderTransferTraceViewSource,
-  'team leader workbench must visibly render a read-only active-order transfer trace table.'
-)
-for (const token of [
-  'activeOrderTransferTraceRows',
-  'sourceType',
-  'sourceObjectCode',
-  'sourceStatus',
-  'quantity',
-  'materialStockId',
-  'batchId',
-  'idempotencyKey'
-]) {
-  assert.match(
-    teamLeaderTransferTraceViewSource[0],
-    new RegExp(token),
-    `team leader workbench transfer trace table must render ${token}.`
-  )
-}
-assert.match(
-  teamLeaderSource,
-  /getTeamLeaderActiveOrderTransferTrace[\s\S]*Promise\.all[\s\S]*activeOrderOptions\.value\.map/,
-  'team leader workbench must load trace rows from active-order ids returned by the formal active-order list.'
-)
+assert.doesNotMatch(teamLeaderSource, /data-team-leader-active-order-transfer-trace|getTeamLeaderActiveOrderTransferTrace|activeOrderTransferTraceRows/,
+  'The retired trace table must not be loaded on the active order tab.')
+assert.deepEqual(matrixBlockers.find((item) => item.key === 'activeOrderTransferTraceEntry')?.acceptanceIds,
+  ['AC-M02', 'AC-M05', 'AC-M07', 'AC-M08'], 'Missing transfer UI must block every affected real acceptance item.')
+assert.match(activeOrderTransferTraceActionSource[0], /E2E_TRANSFER_TRACE_ENTRY[\s\S]*page\.waitForResponse/)
+assert.doesNotMatch(activeOrderTransferTraceActionSource[0], /fetchWithPageAuth|loadActiveOrderTransferTraceViaAuth/)
 
 const forbiddenSuccessPattern = new RegExp(['mo' + 'ck', 'placeholder suc' + 'cess', 'default suc' + 'cess'].join('|'), 'i')
 assert.doesNotMatch(source, forbiddenSuccessPattern, 'real E2E must not contain fake success paths.')
@@ -886,11 +840,13 @@ assert.match(
   /function buildM6ConcurrencyPerformanceGateEvidence[\s\S]*observedConcurrencyAcceptanceIds[\s\S]*observedActionKeys[\s\S]*observedConcurrencyAcceptanceIds/,
   'M6 concurrency gate evidence must list observed CONC acceptance ids instead of reporting only AC-M04 after later CONC actions have passed.'
 )
-assert.match(
-  source,
-  /function collectM6ConcurrencyProofs[\s\S]*AC-M04[\s\S]*shouldReturnExistingActiveOrderWhenConcurrentInsertHitsUniqueKey[\s\S]*AC-D29[\s\S]*shouldRejectPqcInspectionWhenPendingTaskWasConsumedConcurrently[\s\S]*AC-D34[\s\S]*shouldRejectDuplicateTerminalReviewForSameSubmission[\s\S]*AC-D37[\s\S]*shouldRejectConcurrentDuplicateAggregationWhenPendingWasConsumed/,
-  'M6 concurrency gate must collect per-AC service-level proof instead of relying only on observed real actions.'
-)
+const concurrentIds = acceptance.filter((row) => row.layers.includes('CONC')).map((row) => row.ac)
+assert.ok(concurrentIds.includes('AC-D29') && concurrentIds.includes('AC-M04'))
+const concurrentProofs = matrix.collectM6ConcurrencyProofs(concurrentIds)
+assert.deepEqual(concurrentProofs.missingAcceptanceIds, [])
+assert.deepEqual(matrix.collectM6ConcurrencyProofs(['AC-UNKNOWN']).missingAcceptanceIds, ['AC-UNKNOWN'])
+assert.equal(matrix.hasJavaTest('    void one() {\n    }\n    void two() {\n        check();\n    }', 'one', /check\(/), false,
+  'A later method must not make an empty proof pass.')
 assert.match(
   source,
   /ACTIVE_ORDER_TRANSFER_TRACE_SERVICE_TEST[\s\S]*MesActiveOrderTransferTraceServiceTest\.java[\s\S]*function collectM6ConcurrencyProofs[\s\S]*transferTraceServiceTestSource[\s\S]*AC-M07[\s\S]*shouldReturnExistingTransferTraceWhenConcurrentInsertHitsUniqueKey[\s\S]*DuplicateKeyException[\s\S]*selectByIdempotencyKey/,
@@ -901,16 +857,13 @@ assert.match(
   /shouldReturnExistingTransferTraceWhenConcurrentInsertHitsUniqueKey[\s\S]*DuplicateKeyException[\s\S]*uk_mes_pp_active_order_transfer_trace[\s\S]*selectByIdempotencyKey/,
   'AC-M07 transfer-trace service test must prove unique-key race handling reloads the existing trace by idempotency key.'
 )
-assert.match(
-  teamLeaderOrderProcessCompletionServiceTestSource,
-  /shouldPreventOverTargetProgressWhenConcurrentAllocationAlreadyConsumedRemainingQuantity[\s\S]*never\(\)\)\.backfillCompletedProcess/,
-  'AC-M18 order-process completion service test must prove over-target concurrent progress never reaches batch-record backfill.'
-)
-assert.match(
-  source,
-  /AC-M18[\s\S]*never\\\(\\\)\\\)\\\.backfillCompletedProcess[\s\S]*shouldPreventOverTargetProgress/,
-  'M6 AC-M18 concurrency proof must recognize Mockito verify(..., never()).backfillCompletedProcess syntax.'
-)
+assert.match(teamLeaderOrderProcessCompletionServiceTestSource,
+  /shouldCompleteConfirmedQuantityAboveReferenceCeiling[\s\S]*assertAmount\("221", saved\.getValue\(\)\.getConfirmedQuantity\(\)\)/)
+assert.match(teamLeaderOrderProcessCompletionServiceTestSource,
+  /shouldResetHistoricalBackfillStateToSourceFactsOnRepeatedProcessConfirmation[\s\S]*selectByWorkOrderAndProcessForUpdate[\s\S]*BACKFILL_STATUS_NOT_REQUIRED/)
+if (acceptance.find((row) => row.ac === 'AC-M18').failureAssertion.includes('超目标')) {
+  assert.ok(matrixBlockers.some((item) => item.key === 'orderProgressOveragePolicy'))
+}
 assert.match(
   source,
   /TEAM_LEADER_BATCH_RECORD_BACKFILL_SERVICE_TEST[\s\S]*MesTeamLeaderBatchRecordBackfillServiceTest\.java[\s\S]*function collectM6ConcurrencyProofs[\s\S]*batchRecordBackfillServiceTestSource[\s\S]*AC-M19[\s\S]*shouldBackfillCompletedProcessOnlyOnceWhenConcurrentAuditAlreadyApplied/,
@@ -918,7 +871,7 @@ assert.match(
 )
 assert.match(
   teamLeaderBatchRecordBackfillServiceTestSource,
-  /shouldBackfillCompletedProcessOnlyOnceWhenConcurrentAuditAlreadyApplied[\s\S]*PROCESS_POOL_REPORT_BACKFILL_AGG:9001:5001:6001:agg-single-1001-7101[\s\S]*times\(2\)[\s\S]*saveSystemCellLinkChanges/,
+  /shouldBackfillCompletedProcessOnlyOnceWhenConcurrentAuditAlreadyApplied[\s\S]*times\(2\)[\s\S]*saveSystemCellLinkChanges[\s\S]*assertFieldAuditIdempotencyKey\(firstIdempotencyKey\)[\s\S]*assertEquals\(firstIdempotencyKey, auditCaptor\.getAllValues\(\)\.get\(1\)\.getIdempotencyKey/,
   'AC-M19 batch-record backfill service test must prove repeated/concurrent backfill uses the same idempotency key and delegates duplicate suppression to field audit.'
 )
 assert.match(
@@ -928,8 +881,8 @@ assert.match(
 )
 assert.match(
   edhrReleaseServiceTestSource,
-  /shouldRejectConcurrentReleaseTerminalWhenPrecheckWasConsumedUnderForUpdateLock[\s\S]*STATUS_PRECHECK_PASSED[\s\S]*STATUS_RELEASED[\s\S]*selectByIdForUpdate[\s\S]*PRO_EDHR_RELEASE_PRECHECK_REQUIRED[\s\S]*assertEquals\(1,\s*batchSignatureMapper\.selectListByBatchExecutionId/,
-  'AC-M23 eDHR release service test must prove a consumed precheck cannot create another terminal release signature or event after the locked reread.'
+  /shouldRejectConcurrentReleaseTerminalWhenPrecheckWasConsumedUnderForUpdateLock[\s\S]*STATUS_PRECHECK_PASSED[\s\S]*STATUS_PENDING_APPROVAL[\s\S]*selectByIdForUpdate[\s\S]*PRO_EDHR_RELEASE_PRECHECK_REQUIRED[\s\S]*assertEquals\(0,\s*batchSignatureMapper\.selectListByBatchExecutionId/,
+  'Submitting a precheck enters approval; replay cannot create a terminal batch signature.'
 )
 assert.match(
   source,
@@ -946,11 +899,9 @@ assert.match(
   /missingConcurrencyAcceptanceIds[\s\S]*provedConcurrencyAcceptanceIds[\s\S]*concurrencyProofs/,
   'M6 concurrency gate evidence must include proved and missing CONC AC lists plus the raw proof flags.'
 )
-assert.match(
-  source,
-  /function collectM6PerformanceProofs[\s\S]*shouldUseCountAndPageQueriesWithoutDetailLookupsForDailyCloseSubmissionSummary[\s\S]*shouldPreparePqcPieceDetailContextWithBulkQueriesOnly[\s\S]*idx_mes_pp_event_timeline_acd32/,
-  'M6 performance gate must collect backend query-count and index proof instead of relying only on page observations.'
-)
+const performanceProofs = matrix.collectM6PerformanceProofs()
+assert.equal(performanceProofs.pqcLockedSnapshotAndDetailsPerSignedTask, true)
+assert.equal(performanceProofs.complete, true, JSON.stringify(performanceProofs))
 assert.match(
   source,
   /function hasCompleteM6PerformanceGateEvidence[\s\S]*dailyClosePerformanceReadOnly[\s\S]*pqcPieceDetailQuantityPrepared[\s\S]*pqcLeaderSubmissionFilterPaginationConsistent/,
@@ -995,22 +946,10 @@ assert.match(
   /const gateEvidence = buildM6ConcurrencyPerformanceGateEvidence\(acceptanceMatrix,\s*actionEvidence\)[\s\S]*const acceptanceCoverage = buildAcceptanceCoverage\(acceptanceMatrix,\s*phaseEvidence,\s*actionEvidence,\s*gateEvidence\)/,
   'Full real E2E must build gate evidence before coverage so the ledger consumes the final M6 gate decisions.'
 )
-const pqcPieceDetailPerformanceActionSource = source.match(/async function verifyPqcPieceDetailQuantityPrepared[\s\S]*?async function fillVisiblePqcPieceModalValues/)
-assert.ok(pqcPieceDetailPerformanceActionSource, 'M6 PQC piece-detail performance evidence action must exist before modal helper functions.')
-const pqcPieceModalFillSource = source.match(
-  /async function fillVisiblePqcPieceModalValues\(modal\)[\s\S]*?(?=\nasync function completePqcPieceDetailsForSubmission)/
-)
-assert.ok(pqcPieceModalFillSource, 'PQC piece modal fill helper must exist.')
-assert.match(
-  pqcPieceModalFillSource[0],
-  /\.frontline-pqc-piece-row button\.pass/,
-  'PQC piece modal helper must click only the explicit pass button for an all-pass fixture.'
-)
-assert.doesNotMatch(
-  pqcPieceModalFillSource[0],
-  /hasText:\s*'合格'/,
-  'PQC piece modal helper must not use substring text matching that also selects 不合格.'
-)
+const pqcPieceDetailPerformanceActionSource = source.match(/async function verifyPqcPieceDetailQuantityPrepared[\s\S]*?function resolveCurrentUserId/)
+assert.ok(pqcPieceDetailPerformanceActionSource)
+assert.match(pqcPieceDetailPerformanceActionSource[0], /item\.resultType === 'BOOLEAN'[\s\S]*checked: true[\s\S]*values\.length === item\.quantity[\s\S]*data-pqc-result-detail-input[\s\S]*data-pqc-result-detail-save/)
+assert.doesNotMatch(pqcPieceDetailPerformanceActionSource[0], /hasText:\s*'合格'|\.fill\('1'\)/)
 assert.match(
   pqcPieceDetailPerformanceActionSource[0],
   /createPqcPieceDetailRequestBudgetTracker/,
@@ -1033,13 +972,13 @@ assert.match(
 )
 assert.match(
   activeOrderServiceTestSource,
-  /shouldListActiveOrdersWithSingleActiveOrderQueryForDailyClosePerformance[\s\S]*selectActiveList\(\)[\s\S]*never\(\)\)\.selectListByScheduleOrderId[\s\S]*never\(\)\)\.insertBatch/,
-  'M6 daily-close performance gate must prove active-order card reads do not load or rebuild per-process snapshots.'
+  /shouldListActiveOrdersWithFormalRouteDisplayFieldsUsingBatchQueries[\s\S]*verify\(activeOrderMapper\)\.selectActiveListByLeader[\s\S]*verify\(routeMapper\)\.selectBatchIds[\s\S]*never\(\)\)\.selectListByScheduleOrderId[\s\S]*never\(\)\)\.insertBatch/,
+  'Active-order cards must use team-scoped batch reads without rebuilding snapshots.'
 )
 assert.match(
   frontlinePqcContextServiceTestSource,
-  /shouldPreparePqcPieceDetailContextWithBulkQueriesOnly[\s\S]*selectListByRouteId\(ROUTE_ID\)[\s\S]*selectListByActiveOrderId\(ACTIVE_ORDER_ID\)[\s\S]*selectListByVersionId\(REGULATION_VERSION_ID\)[\s\S]*never\(\)\)\.selectPendingByActiveOrderProcess[\s\S]*never\(\)\)\.selectById/,
-  'M6 AC-D27 performance gate must prove PQC piece-detail context preparation uses bulk route/task/regulation reads and no per-process or per-piece task detail queries.'
+  /listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection[\s\S]*pqcTaskMapper\.selectListByActiveOrderId[\s\S]*verify\(regulationService\)\.getLockedVersionForOrder[\s\S]*verify\(regulationItemMapper, never\(\)\)\.selectListByVersionId/,
+  'PQC context must use the order task list and locked QA version rather than rereading each regulation item.'
 )
 const pqcLeaderSubmissionPerformanceActionSource = source.match(/async function verifyPqcLeaderSubmissionFilterPaginationConsistency[\s\S]*?function parseOriginalPayloadJson/)
 assert.ok(pqcLeaderSubmissionPerformanceActionSource, 'M6 PQC leader submission performance evidence action must exist before detail helpers.')
@@ -1083,12 +1022,12 @@ assert.ok(
 assert.match(
   source,
   /routeProcessIds:\s*\[[\s\S]*RRM_ROUTE_PROCESS_ID_1[\s\S]*RRM_ROUTE_PROCESS_ID_2[\s\S]*\][\s\S]*primaryRouteProcessId:\s*Number\(envValue\('RRM_ROUTE_PROCESS_ID_1'\)\)/,
-  'RRM config must retain both route process IDs and a primary route process ID so PQC prerequisite production submit is tied to the same formal route context.'
+  'RRM config must retain both route process IDs and a primary route process ID so production submit is tied to the same formal route context.'
 )
 assert.match(
   source,
   /const\s+PRODUCTION_FILL_ROUTE\s*=\s*'\/mes\/pro\/feedback\/edhr-batch-production-fill'[\s\S]*const\s+FRONTLINE_SUBMIT_ENDPOINT\s*=\s*'\/mes\/pro\/feedback\/frontline\/submit'/,
-  'RRM real E2E must define the formal production fill route and production submit endpoint before PQC submission.'
+  'RRM real E2E must define the formal production fill route and production submit endpoint independently of PQC submission.'
 )
 assert.match(
   source,
@@ -1097,8 +1036,8 @@ assert.match(
 )
 assert.match(
   frontlineFixedTemplatePanelSource,
-  /const\s+findInitialProcess[\s\S]*context\.routeProcessId[\s\S]*context\.processId[\s\S]*handleSelectProcess\(initialProcess\)/,
-  'frontline production/PQC fixed template page must initialize the selected process from route query before falling back to the first process.'
+  /const findInitialProcess[\s\S]*isPqcMode\.value[\s\S]*findFirstPqcProcessForInspectionRule[\s\S]*requestedIdentity\.routeProcessId[\s\S]*requestedIdentity\.processId[\s\S]*handleSelectProcess\(initialProcess, requireExactProcessIdentity\)/,
+  'PQC selects by inspection rule; production matches the exact requested process identity.'
 )
 assert.match(
   frontlineFixedTemplatePanelSource,
@@ -1107,19 +1046,11 @@ assert.match(
 )
 assert.match(
   source,
-  /async function readFrontlineProductionSubmitState[\s\S]*submitButton\.isDisabled[\s\S]*statusText[\s\S]*async function waitForFrontlineProductionSubmitReady[\s\S]*submitFrontlineProductionForPqcPrereq[\s\S]*waitForFrontlineProductionSubmitReady/,
-  'PQC prerequisite production source event E2E must wait for the production page to finish process/employee/template hydration before declaring the submit button disabled.'
+  /async function readFrontlineProductionSubmitState[\s\S]*submitButton\.isDisabled[\s\S]*statusText[\s\S]*async function waitForFrontlineProductionSubmitReady[\s\S]*submitFrontlineProduction[\s\S]*waitForFrontlineProductionSubmitReady/,
+  'Production submission E2E must wait for the production page to finish process/employee/template hydration before declaring the submit button disabled.'
 )
-assert.match(
-  source,
-  /async function preparePqcFormalSubmissionContext[\s\S]*buildProductionFillUrl[\s\S]*submitFrontlineProductionForPqcPrereq[\s\S]*processPoolEventId/,
-  'PQC formal submission must create and capture a fresh processPoolEventId through the real production submit path.'
-)
-assert.match(
-  source,
-  /function buildPqcFillUrl[\s\S]*productionSubmitEventId[\s\S]*processPoolEventId[\s\S]*routeProcessId[\s\S]*processId/,
-  'PQC fill URL must carry the fresh production event and the exact route-process identity instead of relying on historical or default process state.'
-)
+assert.match(source, /async function verifyProductionSubmission[\s\S]*buildProductionFillUrl[\s\S]*submitFrontlineProduction[\s\S]*processPoolEventId: submission.processPoolEventId/)
+assert.match(source, /const productionEvidence = await verifyProductionSubmission\([\s\S]*key: 'productionSubmitted'/)
 assert.match(
   source,
   /async function clickPqcEmployeeOptionAndWaitForSwitch[\s\S]*for \(let attempt = 1; attempt <= 3; attempt \+= 1\)[\s\S]*targetOption\.click\(\{ timeout: 10000 \}\)[\s\S]*pqcSwitchEmployeeResponseError/,
@@ -1140,36 +1071,20 @@ assert.match(
   /async function switchPqcActualEmployeeToUser[\s\S]*isPqcEmployeeCardAlreadySelected[\s\S]*clickPqcEmployeeOptionAndWaitForSwitch/,
   'PQC actual-employee restoration must accept route-hydrated selection and otherwise use the stable employee-picker helper.'
 )
-assert.match(
-  source,
-  /function buildPqcFillUrl\(config,\s*context,\s*employeeEvidence,\s*signatureId\)[\s\S]*appendQueryValue\(query,\s*'signatureId',\s*signatureId\)/,
-  'PQC fill URL must carry the fresh unused signatureId through route query so the real page hydrates pqcSignatureId without a hidden test-only input.'
-)
-assert.match(
-  pqcFormalSubmissionSource[0],
-  /preparePqcFormalSubmissionContext[\s\S]*buildPqcFillUrl[\s\S]*page\.goto/,
-  'verifyPqcFormalSubmissionCreatesEvent must prepare the formal production submit context and reopen PQC with productionSubmitEventId before clicking submit.'
-)
-assert.match(
-  pqcFormalSubmissionSource[0],
-  /resolveUnusedPqcSignatureId[\s\S]*const\s+signatureId\s*=\s*signatureResolution\.signatureId[\s\S]*buildPqcFillUrl\(config,\s*formalSubmissionContext,\s*employeeEvidence,\s*signatureId\)[\s\S]*waitForPqcSubmitReady/,
-  'PQC formal submission must resolve the unused signature before navigation, pass it through URL query, and wait for submit readiness instead of editing a removed control.'
-)
-assert.match(
-  pqcFormalSubmissionSource[0],
-  /validationResponsePromise[\s\S]*frontline-template\/payload\/validate[\s\S]*pqcSubmitResponseError[\s\S]*E2E_PQC_TEMPLATE_VALIDATION[\s\S]*validationResponseCode[\s\S]*postClickState[\s\S]*postClickMessages/,
-  'PQC formal submission must capture template payload validation when submit is not emitted, instead of reporting an opaque missing submit response.'
-)
-assert.doesNotMatch(
-  pqcFormalSubmissionSource[0],
-  /#frontlinePqcSignatureId/,
-  'PQC formal submission E2E must not wait for the removed #frontlinePqcSignatureId input; signature context is route-query driven.'
-)
-assert.match(
-  frontlineFixedTemplatePanelSource,
-  /pqcSignatureId\.value\s*=\s*firstRouteQueryNumber\(\['signatureId'\]\)\s*\?\?\s*pqcSignatureId\.value/,
-  'frontline PQC page must hydrate pqcSignatureId from the signatureId route query.'
-)
+assert.doesNotMatch(pqcFormalSubmissionSource[0], /productionSubmitEventId|processPoolEventId|verifyProductionSubmission|buildProductionFillUrl|page\.goto/)
+assert.match(pqcFormalSubmissionSource[0], /requirePqcSubmitIdentity\(submitResponse.request\(\).postDataJSON\(\), regulationEvidence, employeeEvidence\)/)
+assert.ok(matrixBlockers.some((row) => row.key === 'legacySignaturePool'))
+assert.doesNotMatch(pqcFormalSubmissionSource[0], /resolveUnusedPqcSignatureId|signatureIdQuery|#frontlinePqcSignatureId/)
+assert.match(source, /async function signPqcTask[\s\S]*data-pqc-row-signature[\s\S]*data-pqc-signature-dialog[\s\S]*RRM_PQC_SIGNATURE_PIN[\s\S]*RRM_PQC_SIGNATURE_PASSWORD[\s\S]*data-pqc-submit-confirm-accept/)
+assert.match(pqcFormalSubmissionSource[0], /signPqcTask\(page, regulationEvidence\)[\s\S]*isBusinessSuccess\(submitBody\)[\s\S]*requirePqcReceipt\(submitBody.data, regulationEvidence.pqcTaskId\)[\s\S]*assert.equal\(Number\(submittedRow.id\), eventId/)
+assert.doesNotMatch(frontlineFixedTemplatePanelSource, /firstRouteQueryNumber\(\['signatureId'\]\)/)
+assert.match(frontlineFixedTemplatePanelSource, /data-pqc-row-signature[\s\S]*data-pqc-signature-password[\s\S]*signaturePassword: pqcSignaturePassword.value/)
+const pqcReceipt = { pqcTaskId: 7, pqcEventId: 8, signatureId: 9, pqcRecordId: 10 }
+assert.deepEqual(matrix.requirePqcReceipt(pqcReceipt, 7), { submittedTaskId: 7, eventId: 8, signatureId: 9, recordId: 10 })
+assert.throws(() => matrix.requirePqcReceipt(pqcReceipt, 8))
+for (const key of Object.keys(pqcReceipt)) {
+  assert.throws(() => matrix.requirePqcReceipt({ ...pqcReceipt, [key]: undefined }, 7))
+}
 assert.doesNotMatch(
   source,
   /RRM_PROCESS_POOL_EVENT_ID|RRM_PRODUCTION_SUBMIT_EVENT_ID/,
@@ -1185,12 +1100,9 @@ assert.doesNotMatch(
   /pageSize:\s*20[\s\S]*submittedRow\s*=\s*submissionPage\.list\.find/,
   'PQC formal submission E2E must not prove event creation by checking only the first 20 leader submission rows.'
 )
-const pqcProcessesLoader = source.match(/async function loadPqcProcessesViaAuth[\s\S]*?function buildPqcProcessSourceBlocker/)
-assert.ok(pqcProcessesLoader, 'real E2E script must keep buildPqcProcessSourceBlocker directly after the PQC process loader for static inspection.')
-assert.doesNotMatch(
-  pqcProcessesLoader[0],
-  /async function loadPqcProcessesViaAuth[\s\S]*assert\.equal\(result\.body\?\.code,\s*0/,
-  'PQC process source API business failures must become structured E2E_PQC_TASK_SOURCE blockers so later M6 gates can continue.'
-)
+const pqcProcessesLoader = source.match(/async function selectPqcOrder[\s\S]*?function buildPqcProcessSourceBlocker/)
+assert.ok(pqcProcessesLoader)
+assert.match(pqcProcessesLoader[0], /data-pqc-order-search-input[\s\S]*page.waitForResponse[\s\S]*activeOrderId[\s\S]*data-pqc-order-option[\s\S]*buildPqcProcessSourceBlocker/)
+assert.doesNotMatch(pqcProcessesLoader[0], /fetchWithPageAuth|window\.fetch/)
 
 console.log('PASS role-requirement-matrix preflight static contract')

@@ -52,6 +52,7 @@ public class MesProcessPoolActiveOrderProcessSnapshotDO extends TenantBaseDO {
     private String productionConfigSnapshotSha256;
     private String productionConfigMigrationSource;
     private LocalDateTime productionConfigMigratedAt;
+    private Long outputV1LastEventId;
     private Boolean simulated;
     private String simulationStage;
     private String simulationRunId;

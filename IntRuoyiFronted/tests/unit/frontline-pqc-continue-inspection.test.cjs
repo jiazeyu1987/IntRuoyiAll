@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('typescript')
-const { ref, reactive, computed } = require('vue')
+const { ref } = require('vue')
 const { parse } = require('vue/compiler-sfc')
 
 const source = fs.readFileSync('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', 'utf8')
@@ -23,73 +23,17 @@ const task = (id, qaProcessId, businessDate, inspectionRuleKey) => ({
   businessDate,
   inspectionRuleKey,
   roundNo: 1,
-  taskStatus: 'PENDING'
+  taskStatus: 'PENDING',
+  inspectionItems: [{ itemCode: 'A' }]
 })
-const process = (qaProcessId, tasks = []) => ({ qaProcessId, regulationVersionId: 20, pqcTaskOptions: tasks })
-
-function createHarness(refreshedProcesses) {
-  const date = '2026-12-14'
-  const selectedPqcDailyProcessIds = ref(new Set([31, 32]))
-  const calls = []
-  const errors = []
-  const deviceState = reactive({ selectedActiveOrder: { activeOrderId: 7 }, processOptions: [] })
-  const deps = {
-    deviceState,
-    selectedPqcDailyProcessIds,
-    selectedPqcBusinessDate: ref(date),
-    selectedPqcPatrolRound: ref(undefined),
-    isPqcProcessNavigationBlocked: ref(false),
-    pqcPatrolRoundCreating: ref(false),
-    currentLoginUserId: ref(8),
-    allSwitchablePqcProcessOptions: computed(() => deviceState.processOptions),
-    selectedPqcDailyProcesses: computed(() => deps.allSwitchablePqcProcessOptions.value
-      .filter(value => selectedPqcDailyProcessIds.value.has(value.qaProcessId))
-      .map(value => ({ ...value, pqcTaskOptions: value.pqcTaskOptions.filter(option =>
-        option.businessDate === date || option.inspectionRuleKey === 'FINAL') }))),
-    persistCurrentPqcTaskDraft: () => calls.push('persist'),
-    ProFeedbackApi: {
-      createFrontlinePqcDailySelection: async request => { calls.push(request); return 4 },
-      getPqcProcesses: async () => refreshedProcesses
-    },
-    invalidateFrontlinePqcProcessCacheForActiveOrder: () => calls.push('invalidate'),
-    selectPqcInspectionRule: async ruleKey => calls.push(['select', ruleKey]),
-    showFrontlineError: error => errors.push(String(error)),
-    resolveErrorMessage: error => error.message
-  }
-  return { ...deps, deps, calls, errors, create: load([
-    'createPqcDailyInspectionTasks', 'setPqcDailyProcessSelectionFromTasks'
-  ], deps).createPqcDailyInspectionTasks }
-}
-
-test('daily task creation sends the selected date and processes, then opens first inspection', async () => {
-  const date = '2026-12-14'
-  const h = createHarness([
-    process(31, [task(311, 31, date, 'FIRST'), task(312, 31, date, 'PATROL')]),
-    process(32, [task(321, 32, date, 'FIRST'), task(322, 32, date, 'PATROL')])
-  ])
-  await h.create()
-  assert.deepEqual(h.errors, [])
-  assert.deepEqual(h.calls, [
-    'persist',
-    { activeOrderId: 7, businessDate: date, qaProcessIds: [31, 32] },
-    'invalidate',
-    ['select', 'FIRST']
-  ])
-  assert.equal(h.deps.pqcPatrolRoundCreating.value, false)
-  assert.deepEqual(h.errors, [])
+const process = (qaProcessId, tasks = []) => ({
+  qaProcessId, regulationVersionId: 20, pqcTaskOptions: tasks,
+  inspectionTypeRules: [{ key: 'FIRST', required: true }, { key: 'PATROL', required: true }],
+  inspectionItems: [{ itemCode: 'A', applicableInspectionTypes: ['FIRST', 'PATROL'] }]
 })
 
-test('a successful write with incomplete refreshed tasks reports the saved selection', async () => {
-  const date = '2026-12-14'
-  const h = createHarness([process(31, [task(311, 31, date, 'FIRST')])])
-  await h.create()
-  assert.deepEqual(h.calls.slice(0, 3), [
-    'persist',
-    { activeOrderId: 7, businessDate: date, qaProcessIds: [31, 32] },
-    'invalidate'
-  ])
-  assert.match(h.errors[0], /已创建 4 条首检和巡检记录.*任务缺失/)
-  assert.equal(h.deps.pqcPatrolRoundCreating.value, false)
+test('the fill page has no entry point for creating additional inspection tasks', () => {
+  assert.doesNotMatch(script, /createFrontlinePqcDailySelection|createFrontlinePqcFinalInspection|createFrontlinePqcPatrolRound/)
 })
 
 test('opening a date derives only that day’s selected process set', () => {
@@ -106,4 +50,14 @@ test('opening a date derives only that day’s selected process set', () => {
   assert.deepEqual([...selectedPqcDailyProcessIds.value], [31])
   setPqcDailyProcessSelectionFromTasks('2026-12-13')
   assert.deepEqual([...selectedPqcDailyProcessIds.value], [31, 32])
+})
+
+test('an explicit return or handoff can still select its original date and round', () => {
+  const extra = { ...task(313, 31, '2026-12-15', 'PATROL'), roundNo: 3 }
+  const original = task(312, 31, '2026-12-14', 'PATROL')
+  const { getPqcTaskOptionsByRule } = load(['getBrowsablePqcTaskOptions', 'getPqcTaskOptionsForInspectionItem', 'getPqcTaskOptionsByRule'], {
+    selectedPqcBusinessDate: ref(extra.businessDate), selectedPqcPatrolRound: ref(3),
+    pqcTaskOptionIncludesItem: () => true, resolveFrontlinePqcTaskInvalidFields: () => []
+  })
+  assert.deepEqual(getPqcTaskOptionsByRule(process(31, [original, extra]), 'PATROL'), [extra])
 })

@@ -17,7 +17,7 @@ assert.ok(
 )
 assert.match(
   resetDraftHandler,
-  /productionDraft\.outputQuantity\s*=\s*undefined/,
+  /submittedProductionQuantity\.value\s*=\s*undefined/,
   'the next production submission must start without the previous output quantity.'
 )
 assert.match(
@@ -27,8 +27,8 @@ assert.match(
 )
 assert.match(
   resetDraftHandler,
-  /delete deviceParameterDraft\[deviceKey\]/,
-  'the next production submission must start without the previous device readings.'
+  /resetProductionMaterialDrafts\(\)/,
+  'the next submission must rebuild drafts per material, keeping product-specific device settings.'
 )
 assert.match(
   resetDraftHandler,
@@ -75,7 +75,7 @@ assert.strictEqual(
   1,
   'one confirmation must continue to invoke the transactional endpoint exactly once.'
 )
-const submitRequestIndex = submitHandler.indexOf('await ProFeedbackApi.frontlineSubmit(formalPayload)')
+const submitRequestIndex = submitHandler.indexOf('await ProFeedbackApi.frontlineSubmit(formalPayload, { isRequestContextCurrent: isCurrent')
 const resetDraftIndex = submitHandler.indexOf('resetProductionSubmissionDraft()')
 assert.ok(submitRequestIndex >= 0, 'the formal endpoint must be awaited before starting another session.')
 assert.ok(
@@ -95,7 +95,7 @@ assert.doesNotMatch(
 )
 
 const submitButton = panel.match(
-  /<button\s+class="frontline-production-submit-button submit-btn"[\s\S]*?<\/button>/
+  /<button\s+v-else\s+class="frontline-production-submit-button submit-btn"[\s\S]*?<\/button>/
 )?.[0]
 assert.ok(submitButton, 'production submit button must exist.')
 assert.doesNotMatch(

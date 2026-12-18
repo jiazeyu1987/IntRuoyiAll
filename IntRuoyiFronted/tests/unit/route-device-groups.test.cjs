@@ -6,6 +6,7 @@ const test = require('node:test')
 const vue = require('vue')
 const compiler = require('vue/compiler-sfc')
 const ts = require('typescript')
+const exactJavaLong = require('../helpers/load-source-module.cjs')('src/utils/exactJavaLong.ts')
 const filename = path.resolve(
   __dirname,
   '../../src/views/mes/pro/route/components/RouteDeviceGroups.vue'
@@ -73,7 +74,13 @@ function setup(overrides = {}) {
       ...vue,
       module,
       exports: module.exports,
-      require: (id) => (id === 'vue' ? vue : { ProRouteApi: api, ProRouteFlowConfigApi: api }),
+      require: (id) => {
+        if (id === 'vue') return vue
+        if (id === '@/utils/exactJavaLong') return exactJavaLong
+        if (id === '@/api/mes/pro/route') return { ProRouteApi: api }
+        if (id === '@/api/mes/pro/route/flowconfig') return { ProRouteFlowConfigApi: api }
+        throw new Error(`Unexpected dependency: ${id}`)
+      },
       useMessage: () => ({ success() {} })
     }
   )
@@ -183,4 +190,51 @@ test('工艺删除最后一项参数预览给出具体提示并阻止请求', as
   await context.saveOrPreview()
   assert.equal(context.editorError.value, '工艺至少保留一项参数')
   assert.equal(context.saving.value, false)
+})
+
+test('设备组按完整的长编号核对参数并原样保存，不合并相邻编号', async () => {
+  const t = setup()
+  await flush()
+  const wash = '2123000000000000133'
+  const dry = '2123000000000000134'
+  t.state.add()
+  t.state.groups[0].deviceIds = [wash, dry]
+  t.props.snapshot.productionProcessConfigs[0].parameterRules = [
+    { deviceId: wash, parameterCode: 'P001' },
+    { deviceId: dry, parameterCode: 'P002' }
+  ]
+  await t.state.save()
+  assert.equal(t.writes.length, 1)
+  const saved = t.writes[0].productionProcessConfigs[0].deviceSelectionGroups[0]
+  assert.deepEqual(saved.deviceIds, [wash, dry])
+  t.state.groups[0].deviceIds = [wash]
+  await t.state.save()
+  assert.match(t.state.error, /P002.*引用的设备未加入本工序设备组/)
+  assert.equal(t.writes.length, 1)
+  t.stop()
+})
+
+test('同一设备的数字和文本编号不能重复分组；不安全的数字编号不得保存', async () => {
+  const t = setup()
+  await flush()
+  t.state.add()
+  t.state.groups[0].deviceIds = [501, '501']
+  await t.state.save()
+  assert.match(t.state.error, /设备不能重复分组/)
+  t.state.groups[0].deviceIds = [Number.MAX_SAFE_INTEGER + 1]
+  await t.state.save()
+  assert.match(t.state.error, /设备编号/)
+  t.state.groups[0].deviceIds = ['9223372036854775808']
+  await t.state.save()
+  assert.match(t.state.error, /设备编号/)
+  t.state.groups[0].deviceIds = ['501']
+  assert.equal(t.state.selectedDeviceId(t.state.groups[0], 501), '501')
+  t.props.snapshot.productionProcessConfigs[0].parameterRules = [{ deviceId: Number.MAX_SAFE_INTEGER + 1 }]
+  await t.state.save()
+  assert.match(t.state.error, /参数引用的设备编号/)
+  assert.equal(t.writes.length, 0)
+  t.props.snapshot.productionProcessConfigs[0].parameterRules = [{ deviceId: 501 }]
+  await t.state.save()
+  assert.equal(t.writes.length, 1)
+  t.stop()
 })

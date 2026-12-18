@@ -142,12 +142,18 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 new MesProcessPoolActiveOrderDO().setId(invocation.getArgument(0)).setWorkOrderId(3001L)
                         .setLeaderUserId(3002L).setRouteId(4001L).setRouteVersionId(4002L)
                         .setQaRegulationVersionId(5001L).setErpFixedQuantitySnapshot(java.math.BigDecimal.TEN)
+                        .setJoinedAt(java.time.LocalDateTime.of(2026, 10, 1, 8, 0))
                         .setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED").setVersion(1));
         lenient().when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(any())).thenReturn(List.of(
                 new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO()
                         .setActiveOrderId(8101L).setWorkOrderId(3001L)));
-        lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(any())).thenReturn(List.of(
-                new MesPqcInspectionTaskDO().setActiveOrderId(8101L).setWorkOrderId(3001L)));
+        lenient().when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIdForUpdate(any())).thenReturn(List.of(
+                new MesPqcInspectionTaskDO().setActiveOrderId(8101L).setWorkOrderId(3001L)
+                        .setBusinessDate(java.time.LocalDate.of(2026, 10, 1)).setInspectionGroupNo(1).setRoundNo(1)
+                        .setInspectionItemPlanJson("{\"ITEM-1\":1}"),
+                new MesPqcInspectionTaskDO().setActiveOrderId(8101L).setWorkOrderId(3001L)
+                        .setBusinessDate(java.time.LocalDate.of(2026, 10, 1)).setInspectionGroupNo(1).setRoundNo(1)
+                        .setInspectionItemPlanJson("{\"ITEM-2\":1}")));
         lenient().when(activeOrderMapper.retireForRework(any(), any(), any())).thenReturn(1);
         var persistedCycle = new java.util.concurrent.atomic.AtomicReference<MesProcessPoolActiveOrderDO>();
         lenient().when(activeOrderMapper.insert(any(MesProcessPoolActiveOrderDO.class))).thenAnswer(invocation -> {
@@ -2067,6 +2073,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         }
         verify(activeOrderMapper, org.mockito.Mockito.atLeastOnce()).selectByIdForUpdate(8201L);
         verify(processSnapshotMapper).selectListByActiveOrderIdForUpdate(8201L);
+        verify(pqcInspectionTaskMapper).selectInitialListByActiveOrderIdForUpdate(8101L);
         verify(pqcInspectionTaskMapper).selectListByActiveOrderIdForUpdate(8201L);
     }
 
@@ -2202,11 +2209,12 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                     .setId(4100L + i).setActiveOrderId(8101L).setWorkOrderId(3001L)
                     .setRouteProcessId(5100L + i).setProductionConfigSnapshotJson("frozen-config-" + i));
             sourceTasks.add(new MesPqcInspectionTaskDO().setId(6100L + i).setActiveOrderId(8101L).setWorkOrderId(3001L)
+                    .setBusinessDate(source.getJoinedAt().toLocalDate()).setInspectionGroupNo(1).setRoundNo(1)
                     .setRouteProcessId(5100L + i).setTaskStatus("CONFIRMED").setActualInspectionQuantity(10)
                     .setSubmittedEventId(7100L + i).setSubmittedContentHash("previous-inspection-" + i));
         }
         lenient().when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(sourceSnapshots);
-        lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(sourceTasks);
+        lenient().when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIdForUpdate(8101L)).thenReturn(sourceTasks);
         lenient().when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8201L)).thenReturn(copiedSnapshots);
         lenient().when(pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(8201L)).thenReturn(copiedTasks);
         lenient().when(processSnapshotMapper.insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO.class)))

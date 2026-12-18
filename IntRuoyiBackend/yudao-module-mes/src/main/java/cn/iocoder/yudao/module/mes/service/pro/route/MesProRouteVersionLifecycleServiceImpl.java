@@ -83,6 +83,7 @@ public class MesProRouteVersionLifecycleServiceImpl implements MesProRouteVersio
                 || !MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson())) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidate.getId());
         }
+        MesRouteOutputFactors.requireForPublish(candidate.getRouteSnapshotJson());
         // 目录模板不承担生产执行；实际流程仍须绑定负责该流程的生产组长。
         if (!routeTrees.getObject().isGroup(candidate.getRouteId())) {
             MesProRouteVersionSnapshotValidator.requireProductionLeaderAssignments(candidate.getRouteSnapshotJson());

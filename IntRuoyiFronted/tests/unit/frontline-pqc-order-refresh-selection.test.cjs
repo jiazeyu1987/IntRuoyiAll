@@ -1,22 +1,32 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),path=require('node:path')
 const source=fs.readFileSync(path.resolve(__dirname,'../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),'utf8')
 const block=source.slice(source.indexOf('const refreshPqcActiveOrdersAndEnsureSelection ='),source.indexOf('const initializePqcReturnedSelection ='))
-test('PQC unavailable selected order stops; later focus does not silently select another order',async()=>{
-const state={selectedActiveOrder:{activeOrderId:1}},chosen=[],errors=[]
-const code=ts.transpileModule(block,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
-const run=Function('deviceState','loadFrontlinePqcActiveOrders','handleSelectActiveOrder','showFrontlineError',`let initialHandoffEpoch=1,frontlinePagePath='/pqc',route={path:'/pqc',query:{}},hasReturnNotification={value:false},isPqcMode={value:true},pqcActiveOrderRefreshPromise,pqcAutomaticOrderSelectionAttempted=false,hasInitialHandoffQuery={value:false};${code};return refreshPqcActiveOrdersAndEnsureSelection`)(state,async()=>{state.selectedActiveOrder=undefined;return [{activeOrderId:2}]},async o=>chosen.push(o),e=>errors.push(e))
-await run();await run();assert.equal(chosen.length,0);assert.equal(errors.length,1)
-})
-
 const refreshCode=ts.transpileModule(block,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
-const makeRefresh=(state,orders,chosen)=>Function('deviceState','loadFrontlinePqcActiveOrders','handleSelectActiveOrder','ProFeedbackApi',`let initialHandoffEpoch=1,frontlinePagePath='/pqc',route={path:'/pqc',query:{}},hasReturnNotification={value:false},isPqcMode={value:true},pqcActiveOrderRefreshPromise,pqcAutomaticOrderSelectionAttempted=false,hasInitialHandoffQuery={value:false},payloadLoading={value:false},pqcActionInProgress={value:false},currentLoginUserId={value:1};const isFrontlinePqcProcess=()=>false;${refreshCode};return refreshPqcActiveOrdersAndEnsureSelection`)(state,async()=>orders,async o=>{chosen.push(o);state.selectedActiveOrder=o},{getPqcProcesses:async()=>[]})
-test('PQC first entry selects the first available order once',async()=>{
- const state={},chosen=[],order={activeOrderId:2};const run=makeRefresh(state,[{activeOrderId:1,readBlocked:true},order],chosen)
+function makeRefresh(state, orders, chosen, lastId, errors = []) {
+ const bindings = {
+  deviceState:state, initialHandoffEpoch:1, frontlinePagePath:'/pqc', route:{path:'/pqc',query:{}},
+  hasReturnNotification:{value:false}, isPqcMode:{value:true}, hasInitialHandoffQuery:{value:false},
+  pqcActiveOrderRefreshPromise:undefined, pqcAutomaticOrderSelectionAttempted:false,
+  payloadLoading:{value:false}, pqcActionInProgress:{value:false}, currentLoginUserId:{value:1},
+  pqcPatrolRoundCreating:{value:false}, pqcAppendDialog:{value:undefined}, selectedPqcBusinessDate:{value:''},
+  selectInitialPqcTaskScope(){}, isFrontlinePqcProcess:()=>false, readLastSelectedPqcActiveOrderId:()=>lastId,
+  loadFrontlinePqcActiveOrders:orders, handleSelectActiveOrder:async o=>{chosen.push(o);state.selectedActiveOrder=o},
+  ProFeedbackApi:{getPqcProcesses:async()=>[]}, showFrontlineError:error=>errors.push(error)
+ }
+ return Function(...Object.keys(bindings),refreshCode+';return refreshPqcActiveOrdersAndEnsureSelection')(...Object.values(bindings))
+}
+test('PQC unavailable selected order stops; later focus does not silently select another order',async()=>{
+ const state={selectedActiveOrder:{activeOrderId:1}},chosen=[],errors=[]
+ const run=makeRefresh(state,async()=>{state.selectedActiveOrder=undefined;return [{activeOrderId:2}]},chosen,2,errors)
+ await run();await run();assert.equal(chosen.length,0);assert.equal(errors.length,1)
+})
+test('PQC first entry restores the remembered available order once',async()=>{
+ const state={},chosen=[],order={activeOrderId:2};const run=makeRefresh(state,async()=>[{activeOrderId:1},order],chosen,2)
  await run();await run();assert.deepEqual(chosen,[order]);assert.equal(state.selectedActiveOrder,order)
 })
 test('PQC refresh retains an available selected order instead of selecting the first order',async()=>{
  const selected={activeOrderId:2},state={selectedActiveOrder:selected},chosen=[]
- await makeRefresh(state,[{activeOrderId:1},selected],chosen)();assert.equal(state.selectedActiveOrder,selected);assert.deepEqual(chosen,[])
+ await makeRefresh(state,async()=>[{activeOrderId:1},selected],chosen,1)();assert.equal(state.selectedActiveOrder,selected);assert.deepEqual(chosen,[])
 })
 const contextFile=path.resolve(__dirname,'../../src/views/mes/pro/feedback/frontlineDeviceEmployeeContext.ts')
 const ast=ts.createSourceFile(contextFile,fs.readFileSync(contextFile,'utf8'),ts.ScriptTarget.Latest,true)

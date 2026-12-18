@@ -17,13 +17,18 @@ function load(names, deps) {
   return new Function(...Object.keys(deps), code)(...Object.values(deps))
 }
 
-const makeProcess = (qaProcessId, tasks = []) => ({ qaProcessId, regulationVersionId: 9, pqcTaskOptions: tasks })
+const makeProcess = (qaProcessId, tasks = [], types = ['FIRST', 'PATROL']) => ({
+  qaProcessId, regulationVersionId: 9, pqcTaskOptions: tasks,
+  inspectionTypeRules: types.map(key => ({ key, required: true })),
+  inspectionItems: [{ itemCode: 'A', applicableInspectionTypes: types }],
+  finalInspectionApplicable: types.includes('FINAL')
+})
 const makeTask = (qaProcessId, businessDate, inspectionRuleKey) => ({
   pqcTaskId: qaProcessId * 100 + (inspectionRuleKey === 'FIRST' ? 1 : 2),
-  qaProcessId,
+  qaProcessId, inspectionGroupNo: 1,
   businessDate,
-  inspectionRuleKey,
-  roundNo: 1
+  inspectionRuleKey, inspectionType: inspectionRuleKey,
+  inspectionItems: [{ itemCode: 'A' }], taskStatus: 'PENDING', roundNo: 1
 })
 
 test('date selection contains only processes with first or patrol work on that date', () => {
@@ -44,54 +49,6 @@ test('date selection contains only processes with first or patrol work on that d
   assert.deepEqual([...selectedPqcDailyProcessIds.value], [1, 2])
 })
 
-test('daily selection submits the chosen date and processes, then opens the first inspection', async () => {
-  const businessDate = '2026-12-14'
-  const processA = makeProcess(11)
-  const processB = makeProcess(12)
-  const selectedPqcDailyProcessIds = ref(new Set([11, 12]))
-  const calls = []
-  const errors = []
-  const deviceState = reactive({ selectedActiveOrder: { activeOrderId: 50 }, processOptions: [] })
-  const deps = {
-    deviceState,
-    selectedPqcDailyProcessIds,
-    selectedPqcDailyProcesses: computed(() => deps.allSwitchablePqcProcessOptions.value
-      .filter(process => selectedPqcDailyProcessIds.value.has(process.qaProcessId))
-      .map(process => ({ ...process, pqcTaskOptions: process.pqcTaskOptions.filter(task =>
-        task.businessDate === businessDate || task.inspectionRuleKey === 'FINAL') }))),
-    selectedPqcBusinessDate: ref(businessDate),
-    selectedPqcPatrolRound: ref(undefined),
-    isPqcProcessNavigationBlocked: ref(false),
-    pqcPatrolRoundCreating: ref(false),
-    currentLoginUserId: ref(7),
-    allSwitchablePqcProcessOptions: computed(() => deviceState.processOptions),
-    persistCurrentPqcTaskDraft: () => calls.push('persist'),
-    ProFeedbackApi: {
-      createFrontlinePqcDailySelection: async request => { calls.push(request); return 4 },
-      getPqcProcesses: async () => [
-        { ...processA, pqcTaskOptions: [makeTask(11, businessDate, 'FIRST'), makeTask(11, businessDate, 'PATROL')] },
-        { ...processB, pqcTaskOptions: [makeTask(12, businessDate, 'FIRST'), makeTask(12, businessDate, 'PATROL')] }
-      ]
-    },
-    invalidateFrontlinePqcProcessCacheForActiveOrder: () => calls.push('invalidate'),
-    selectPqcInspectionRule: async rule => calls.push(['select', rule]),
-    showFrontlineError: error => errors.push(String(error)),
-    resolveErrorMessage: error => error.message
-  }
-  const { createPqcDailyInspectionTasks } = load(['createPqcDailyInspectionTasks', 'setPqcDailyProcessSelectionFromTasks'], deps)
-  await createPqcDailyInspectionTasks()
-
-  assert.deepEqual(errors, [])
-  assert.deepEqual(calls, [
-    'persist',
-    { activeOrderId: 50, businessDate, qaProcessIds: [11, 12] },
-    'invalidate',
-    ['select', 'FIRST']
-  ])
-  assert.equal(deps.pqcPatrolRoundCreating.value, false)
-  assert.deepEqual(errors, [])
-})
-
 test('reset clears drafts only for submitted tasks, or all when no task ids are supplied', () => {
   const statements = ast.statements.filter(statement => ts.isVariableStatement(statement) &&
     statement.declarationList.declarations.some(declaration =>
@@ -105,6 +62,8 @@ test('reset clears drafts only for submitted tasks, or all when no task ids are 
   const touched = new Set([11, 21])
   const deps = {
     pqcTaskDrafts: drafts,
+    pqcEmptyInspectionQuantities: new Set(),
+    pqcNumericDraftValues: {}, pqcNumericEntryConfirmed: {}, pqcChoiceEditingStateKeys: {},
     pqcPieceValues: pieces,
     pqcItemSelections: equipment,
     pqcTouchedTaskIds: touched,
@@ -123,4 +82,151 @@ test('reset clears drafts only for submitted tasks, or all when no task ids are 
   assert.deepEqual(drafts, {})
   assert.deepEqual(pieces, {})
   assert.deepEqual(equipment, {})
+})
+
+function orderHarness(processes) {
+  const order = { activeOrderId: 50 }
+  const deviceState = reactive({ processOptions: [] })
+  const errors = [], clearedTaskIds = []
+  const deps = {
+    ref, computed, deviceState, context: {}, initialHandoffEpoch: 1, activeOrderSelectionRequestId: 0,
+    route: reactive({ path: '/pqc', query: {} }), frontlinePagePath: '/pqc',
+    isPqcMode: ref(true), hasReturnNotification: ref(false), hasInitialHandoffQuery: ref(false),
+    pqcActiveOrderRefreshPromise: undefined, pqcAutomaticOrderSelectionAttempted: false,
+    pqcSubmitResultUncertain: ref(false), pqcSignatureDialogVisible: ref(false), pqcSignaturePassword: ref(''),
+    pqcActionInProgress: ref(false), payloadLoading: ref(false), activeOrderSelectionLoading: ref(false),
+    pqcPatrolRoundCreating: ref(false), isPqcProcessNavigationBlocked: ref(false),
+    pqcBatchSelectionMode: ref(false), pqcBatchSignatureValidating: ref(false),
+    employeeTemplateCode: ref(), payloadPreview: ref(), activePqcTaskOption: ref(), activePqcTaskOptionId: ref(),
+    currentLoginUserId: ref(7), confirmPqcPageLeave: () => true,
+    clearFrontlineError() {}, showFrontlineError: error => errors.push(String(error)),
+    clearPqcExecutionSelection() {}, applyActiveOrderToContext() {}, closePicker() {},
+    clearPqcLocalTaskData: ids => clearedTaskIds.push(...ids),
+    rememberSelectedPqcActiveOrder() {}, readLastSelectedPqcActiveOrderId: () => order.activeOrderId,
+    loadFrontlinePqcActiveOrders: async () => [order],
+    invalidateFrontlinePqcProcessCacheForActiveOrder() {},
+    selectFrontlinePqcActiveOrder: async (state, chosen) => { state.selectedActiveOrder = chosen; return processes },
+    ProFeedbackApi: { getPqcProcesses: async () => processes },
+    handleSelectProcess: async process => { deviceState.selectedProcess = process },
+    isFrontlinePqcProcess: process => Boolean(process?.qaProcessId),
+    toDateTimeValue: value => value && new Date(value), resolveFrontlinePqcTaskInvalidFields: () => [],
+    mapPqcInspectionItem: item => item, getPqcRowApproval: () => undefined,
+  }
+  const handlers = load([
+    'PQC_INSPECTION_RULE_ORDER', 'PQC_INSPECTION_RULE_TYPES', 'selectedPqcBusinessDate',
+    'selectedPqcDailyProcessIds', 'selectedPqcInspectionRuleKey', 'selectedPqcPatrolRound',
+    'switchableProcessOptions', 'allSwitchablePqcProcessOptions', 'withPqcTaskOptions',
+    'selectedPqcDailyProcesses', 'isPqcFinalProcess', 'pqcFinalEligibleProcesses',
+    'setPqcDailyProcessSelectionFromTasks',
+    'selectInitialPqcTaskScope',
+    'pqcTaskOptionIncludesItem', 'getBrowsablePqcTaskOptions', 'getPqcTaskOptionsForInspectionItem',
+    'getPqcTaskOptionsByRule', 'hasBrowsablePqcTaskForRule', 'findFirstPqcInspectionRuleKey',
+    'findFirstPqcProcessForInspectionRule', 'findInitialProcess', 'pqcRouteInspectionRows',
+    'handleSelectActiveOrder', 'refreshPqcActiveOrdersAndEnsureSelection', 'isPqcSpecificTaskEntry',
+  ], deps)
+  return { ...deps, ...handlers, order, errors, clearedTaskIds }
+}
+
+test('restoring, refreshing and reopening show all initial tasks without an order admission date', async () => {
+  const date = '2026-12-15'
+  const first = { ...makeTask(1, date, 'FIRST'), taskStatus: 'CONFIRMED' }
+  const patrol = { ...makeTask(1, date, 'PATROL'), taskStatus: 'SUBMITTED' }
+  const final = { ...makeTask(1, date, 'FINAL'), pqcTaskId: 103, taskStatus: 'CONFIRMED' }
+  const h = orderHarness([makeProcess(1, [
+    { ...makeTask(1, date, 'PATROL'), pqcTaskId: 105, roundNo: 2 },
+    { ...makeTask(1, '2026-12-16', 'FIRST'), pqcTaskId: 106, inspectionGroupNo: 2 },
+    first, patrol, final
+  ], ['FIRST', 'PATROL', 'FINAL']), makeProcess(2, [makeTask(2, date, 'PATROL')])])
+  for (const open of [h.refreshPqcActiveOrdersAndEnsureSelection, h.refreshPqcActiveOrdersAndEnsureSelection,
+      () => h.handleSelectActiveOrder(h.order)]) {
+    await open()
+    assert.deepEqual(h.errors, [])
+    assert.equal(h.selectedPqcBusinessDate.value, date)
+    assert.equal(h.selectedPqcPatrolRound.value, 1)
+    assert.deepEqual(h.pqcRouteInspectionRows.value.map(row => row.taskOption.pqcTaskId), [101, 102, 103, 202])
+    assert.equal(h.deviceState.processOptions[0].taskSummary.totalCount, 3)
+    assert.equal(h.deviceState.processOptions[0].taskSummary.pendingCount, 0)
+  }
+})
+
+test('a later patrol round never replaces the initial draft on refresh', async () => {
+  const first = makeTask(1, '2026-12-15', 'PATROL')
+  const h = orderHarness([makeProcess(1, [first], ['PATROL'])])
+  await h.handleSelectActiveOrder(h.order)
+  const second = { ...first, pqcTaskId: 103, roundNo: 2 }
+  h.ProFeedbackApi.getPqcProcesses = async () => [makeProcess(1, [first, second], ['PATROL'])]
+  h.activePqcTaskOption.value = first
+  await h.refreshPqcActiveOrdersAndEnsureSelection()
+  assert.deepEqual(h.clearedTaskIds, [])
+  assert.deepEqual(h.deviceState.selectedProcess.pqcTaskOptions.map(task => task.pqcTaskId), [102])
+  assert.deepEqual(h.deviceState.processOptions[0].pqcTaskOptions.map(task => task.pqcTaskId), [102])
+  assert.deepEqual(h.errors, [])
+})
+
+test('initial task date comes from the task even if the first process is empty', async () => {
+  const h = orderHarness([makeProcess(1), makeProcess(2, [makeTask(2, '2026-12-16', 'PATROL')])])
+  await h.handleSelectActiveOrder(h.order)
+  assert.deepEqual(h.errors, [])
+  assert.equal(h.selectedPqcBusinessDate.value, '2026-12-16')
+  assert.deepEqual(h.pqcRouteInspectionRows.value.map(row => row.taskOption.pqcTaskId), [202])
+})
+
+test('opening and refreshing isolate the original order-wide batch when later inspections reused group 1 round 1', async () => {
+  const original = '2026-12-12'
+  const later = '2026-12-16'
+  const start = Date.parse('2026-12-12T00:48:13+08:00')
+  const added = Date.parse('2026-12-16T19:58:19+08:00')
+  const h = orderHarness([
+    makeProcess(1, [
+      { ...makeTask(1, later, 'FIRST'), pqcTaskId: 110, taskStatus: 'SUBMITTED', createTime: added },
+      { ...makeTask(1, original, 'FIRST'), createTime: start + 1000 },
+      { ...makeTask(1, original, 'PATROL'), createTime: start },
+      { ...makeTask(1, original, 'PATROL'), pqcTaskId: 111, roundNo: 2, createTime: added + 1000 }
+    ]),
+    makeProcess(2, [{ ...makeTask(2, later, 'PATROL'), taskStatus: 'CONFIRMED', createTime: added }]),
+    makeProcess(3, [{ ...makeTask(3, original, 'PATROL'), createTime: start + 2000 }])
+  ])
+  for (const open of [() => h.handleSelectActiveOrder(h.order), h.refreshPqcActiveOrdersAndEnsureSelection]) {
+    await open()
+    assert.deepEqual(h.errors, [])
+    assert.equal(h.selectedPqcBusinessDate.value, original)
+    assert.deepEqual(h.pqcRouteInspectionRows.value.map(row => row.taskOption.pqcTaskId), [101, 102, 302])
+    assert.deepEqual(h.deviceState.processOptions.map(p => p.taskSummary.totalCount), [2, 0, 1])
+    assert.deepEqual([...h.selectedPqcDailyProcessIds.value], [1, 3])
+  }
+})
+
+test('a backdated pending task cannot replace the first created batch even when it is complete', async () => {
+  const h = orderHarness([makeProcess(1, [
+    { ...makeTask(1, '2026-12-10', 'FIRST'), pqcTaskId: 110, createTime: '2026-12-16T12:00:00+08:00' },
+    { ...makeTask(1, '2026-12-12', 'FIRST'), taskStatus: 'CONFIRMED', createTime: '2026-12-12T12:00:00+08:00' }
+  ])])
+  await h.handleSelectActiveOrder(h.order)
+  assert.deepEqual(h.errors, [])
+  assert.deepEqual(h.pqcRouteInspectionRows.value.map(row => row.taskOption.pqcTaskId), [101])
+  assert.equal(h.deviceState.processOptions[0].taskSummary.pendingCount, 0)
+})
+
+test('multiple dates with missing or ambiguous creation times cannot select an arbitrary batch', async () => {
+  for (const createTime of [undefined, 1234]) {
+    const h = orderHarness([makeProcess(1, [
+      { ...makeTask(1, '2026-12-15', 'FIRST'), createTime: 1234 },
+      { ...makeTask(1, '2026-12-16', 'PATROL'), createTime }
+    ])])
+    await h.handleSelectActiveOrder(h.order)
+    assert.match(h.errors[0], /无法区分初始任务|无法确定初始任务/)
+    assert.deepEqual(h.pqcRouteInspectionRows.value, [])
+  }
+})
+
+test('missing initial tasks is reported without selecting another group or round', async () => {
+  const task = makeTask(1, '2026-12-16', 'PATROL')
+  for (const processes of [[], [makeProcess(1)], [makeProcess(1, [{ ...task, roundNo: 2 }])],
+      [makeProcess(1, [{ ...task, inspectionGroupNo: 2 }])]]) {
+    const h = orderHarness(processes)
+    await h.handleSelectActiveOrder(h.order)
+    assert.match(h.errors[0], /没有初始检验任务/)
+    assert.deepEqual(h.pqcRouteInspectionRows.value, [])
+    assert.equal(h.deviceState.selectedProcess, undefined)
+  }
 })

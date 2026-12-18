@@ -86,7 +86,7 @@ assert.match(
 )
 assert.match(
   contextSource,
-  /getFrontlineRuntimeConfig\(\{[\s\S]*activeOrderId:\s*process\.activeOrderId[\s\S]*routeProcessId:\s*process\.routeProcessId/,
+  /const activeOrderId = requireFrontlineProcessActiveOrderId\(process\)[\s\S]*getFrontlineRuntimeConfig\(\{\s*activeOrderId,[\s\S]*routeProcessId:\s*process\.routeProcessId/,
   'Runtime-config requests must carry the selected active order identity.'
 )
 assert.match(

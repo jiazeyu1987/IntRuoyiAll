@@ -98,7 +98,9 @@ class MesFrontlineRuntimeConfigProcessScopeTest {
     }
 
     private static MesFrontlineProcessMaterial frozenMaterial() {
-        return new MesFrontlineProcessMaterial(501L, "OUTPUT-501", "冻结输出物料", null, BigDecimal.ONE);
+        return new MesFrontlineProcessMaterial(501L, "OUTPUT-501", "冻结输出物料", null,
+                MesFrontlineProcessMaterial.ROLE_OUTPUT, BigDecimal.ONE, List.of(), null, null, null,
+                List.of(), List.of(), List.of(), null, BigDecimal.ONE, BigDecimal.TEN);
     }
 
     private static String readSource(String relative) throws Exception {

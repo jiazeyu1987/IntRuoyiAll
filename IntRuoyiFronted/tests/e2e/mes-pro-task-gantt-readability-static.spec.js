@@ -111,12 +111,12 @@ assert.equal(unscheduled.readabilityMissingScheduleReason, '缺少结束时间')
 assert.equal(unscheduled.end_date, undefined)
 assert.throws(
   () => getGanttWorkOrderProcessLabel({ id: '303_no_code', type: 'task', process: 'welding' }),
-  /missing workOrderCode/,
+  /生产甘特图任务缺少工单编号：303_no_code/,
   'gantt display must fail fast when API omits workOrderCode'
 )
 assert.throws(
   () => getGanttWorkOrderProcessLabel({ id: '303_no_process', type: 'task', workOrderCode: 'MO-001' }),
-  /missing process/,
+  /生产甘特图任务缺少工序：303_no_process/,
   'task display must fail fast when API omits process'
 )
 
@@ -206,7 +206,7 @@ assert.match(component, /collapseAllProjects/, 'gantt must expose a batch collap
 assert.match(component, /expandAllProjects/, 'gantt must expose a batch expand method')
 assert.match(
   component,
-  /defineExpose\(\{\s*loadData,\s*collapseAllProjects,\s*expandAllProjects\s*\}\)/,
+  /defineExpose\(\{\s*loadData,\s*collapseAllProjects,\s*expandAllProjects,\s*locateDate,\s*locateSelectedFirstTask\s*\}\)/,
   'parent page must be able to call loadData, collapseAllProjects and expandAllProjects'
 )
 assert.match(component, /GANTT_ORDER_COLOR_PALETTE/, 'gantt must define a stable work-order color palette')
@@ -384,13 +384,13 @@ assert.match(
 )
 assert.match(
   taskController,
-  /resolveLatestAppliedReplanScheduleOrderIds/,
-  'current gantt API must use the latest successful replan scope after page refresh'
+  /scopeOrders\.stream\(\)\.filter\(this::isCurrentGanttScheduleOrder\)/,
+  'current gantt API must restrict the scope to current schedule orders after page refresh'
 )
 assert.match(
   taskController,
-  /latestAppliedReplanScheduleOrderIds\.contains\(entry\.getKey\(\)\)/,
-  'current gantt API must narrow active schedule orders to the latest applied replan selection'
+  /selectListByScheduleOrderIds\(activeScheduleOrderMap.keySet\(\)\)[\s\S]*activeScheduleOrderMap.containsKey\(taskExt.getScheduleOrderId\(\)\)/,
+  'current gantt API must check task membership against the scoped orders'
 )
 assert.match(
   taskController,
@@ -414,7 +414,7 @@ assert.match(
 )
 assert.match(
   autoScheduleService,
-  /\.setWorkOrderCode\(workOrderCode\)/,
+  /step\.toGanttDataRespVO\([\s\S]*workOrder.getCode\(\)\)\)/,
   'schedule preview task rows must inherit workOrderCode'
 )
 

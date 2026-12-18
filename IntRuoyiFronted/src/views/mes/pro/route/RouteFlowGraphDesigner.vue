@@ -1522,6 +1522,23 @@
                         <div class="route-flow-graph-designer__record-binding-toolbar">
                           <span>输出物料</span>
                         </div>
+                        <div class="route-flow-graph-designer__output-rule">
+                          <span>产出完成判定方式</span>
+                          <el-radio-group
+                            aria-label="产出完成判定方式"
+                            :model-value="selectedProcessAttributes.outputCompletionMode"
+                            :disabled="recordBindingEditorDisabled"
+                            @change="handleOutputCompletionModeChange"
+                          >
+                            <el-radio value="ALL">全部完成</el-radio>
+                            <el-radio value="ANY">任一完成</el-radio>
+                          </el-radio-group>
+                        </div>
+                        <span class="route-flow-graph-designer__selected-detail-note">
+                          {{ selectedProcessAttributes.outputCompletionMode === 'ANY'
+                            ? '按订单生产用料清单选一种规格。只有一种候选物料的应发数量大于零时，才能加入活跃订单。'
+                            : '所有输出物料都要完成，按完成比例最低的一项计算进度。' }}
+                        </span>
                         <div
                           v-if="getSelectedRouteProcessMaterialOptions('output').length"
                           class="route-flow-graph-designer__frontline-report-material-selected"
@@ -2537,6 +2554,7 @@ type SelectedProcessAttributes = {
   productionQuantityFactor?: number
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   hourlyCapacity?: number
   shiftHours?: number
@@ -3729,6 +3747,18 @@ const normalizeRouteProcessMaterialId = (value: number | string) => {
 const normalizeRouteProcessMaterialIds = (values?: Array<number | string> | null) =>
   Array.from(new Set((values || []).map(normalizeRouteProcessMaterialId)))
 
+const resolveOutputMaterialFactors = (ids: string[], configured?: Record<string, number>) => {
+  const factors = { ...configured }
+  if (Object.keys(factors).some((id) => !ids.includes(id))) {
+    throw new Error('输出系数与输出物料不匹配')
+  }
+  for (const id of ids) {
+    if (!(id in factors)) factors[id] = 1
+    if (!positiveNumber(factors[id])) throw new Error(`输出物料 ${id} 的数量系数必须大于 0`)
+  }
+  return factors
+}
+
 const formatRouteProcessMaterialOption = (item: MdItemVO) =>
   [item.code, item.name, item.specification].filter(Boolean).join(' / ')
 
@@ -4281,15 +4311,27 @@ const handleRouteProcessMaterialIdsChange = (
     selectedProcessAttributeDrafts[routeProcessId].inputMaterialIds = materialIds
     draft.inputMaterialIds = materialIds
   } else {
+    const retained = { ...draft.outputMaterialQuantityFactors }
+    for (const id of normalizeRouteProcessMaterialIds(draft.outputMaterialIds)) {
+      if (!materialIds.includes(id)) delete retained[id]
+    }
+    const factors = resolveOutputMaterialFactors(materialIds, retained)
     selectedProcessAttributes.outputMaterialIds = materialIds
     selectedProcessAttributeDrafts[routeProcessId].outputMaterialIds = materialIds
     draft.outputMaterialIds = materialIds
-    const factors = { ...(draft.outputMaterialQuantityFactors || {}) }
-    Object.keys(factors).forEach((id) => { if (!materialIds.some((value) => String(value) === id)) delete factors[id] })
     draft.outputMaterialQuantityFactors = factors
     selectedProcessAttributes.outputMaterialQuantityFactors = factors
     selectedProcessAttributeDrafts[routeProcessId].outputMaterialQuantityFactors = factors
   }
+  markGraphDraftChanged()
+}
+
+const handleOutputCompletionModeChange = (value: string | number | boolean) => {
+  if (recordBindingEditorDisabled.value) return
+  if (value !== 'ALL' && value !== 'ANY') throw new Error('未知的产出完成判定方式')
+  const { draft } = ensureSelectedProcessAttributeDraft()
+  draft.outputCompletionMode = value
+  selectedProcessAttributes.outputCompletionMode = value
   markGraphDraftChanged()
 }
 
@@ -6111,6 +6153,7 @@ const resetSelectedProcessAttributes = () => {
   selectedProcessAttributes.capacityMode = undefined
   selectedProcessAttributes.productionQuantityFactor = DEFAULT_PRODUCTION_QUANTITY_FACTOR
   selectedProcessAttributes.inputMaterialIds = []
+  selectedProcessAttributes.outputCompletionMode = 'ALL'
   selectedProcessAttributes.outputMaterialIds = []
   selectedProcessAttributes.hourlyCapacity = undefined
   selectedProcessAttributes.shiftHours = undefined
@@ -6245,6 +6288,7 @@ const buildSelectedProcessAttributesDraftSnapshot = (draft: SelectedProcessAttri
   productionQuantityFactor: normalizeProductionQuantityFactor(draft.productionQuantityFactor),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+  outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
   outputMaterialQuantityFactors: { ...(draft.outputMaterialQuantityFactors || {}) },
   hourlyCapacity: normalizeHourlyCapacity(draft.hourlyCapacity) ?? null,
   shiftHours: numericValue(draft.shiftHours) ?? null,
@@ -6297,6 +6341,7 @@ const serializeSelectedProcessScheduleDraft = (draft: SelectedProcessAttributesD
     legacyBatchRecords: _legacyBatchRecords,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
+    outputCompletionMode: _outputCompletionMode,
     outputMaterialQuantityFactors: _outputMaterialQuantityFactors,
     ...scheduleSnapshot
   } = buildSelectedProcessAttributesDraftSnapshot(draft)
@@ -6308,6 +6353,7 @@ const serializeSelectedProcessRecordBindingDraft = (draft: SelectedProcessAttrib
   return JSON.stringify({
     inputMaterialIds: snapshot.inputMaterialIds,
     outputMaterialIds: snapshot.outputMaterialIds,
+    outputCompletionMode: snapshot.outputCompletionMode,
     outputMaterialQuantityFactors: snapshot.outputMaterialQuantityFactors,
     legacyBatchRecords: snapshot.legacyBatchRecords,
     recordBindings: snapshot.recordBindings
@@ -6333,6 +6379,7 @@ const hasSelectedProcessScheduleDraftChanged = (draft: SelectedProcessAttributes
     legacyBatchRecords: _legacyBatchRecords,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
+    outputCompletionMode: _outputCompletionMode,
     outputMaterialQuantityFactors: _outputMaterialQuantityFactors,
     ...baselineScheduleSnapshot
   } = baselineSnapshot
@@ -6349,6 +6396,7 @@ const hasSelectedProcessRecordBindingDraftChanged = (draft: SelectedProcessAttri
   const baselineRecordBindingSnapshot = {
     inputMaterialIds: baselineSnapshot.inputMaterialIds || [],
     outputMaterialIds: baselineSnapshot.outputMaterialIds || [],
+    outputCompletionMode: baselineSnapshot.outputCompletionMode ?? 'ALL',
     outputMaterialQuantityFactors: baselineSnapshot.outputMaterialQuantityFactors || {},
     legacyBatchRecords: baselineSnapshot.legacyBatchRecords || [],
     recordBindings: baselineSnapshot.recordBindings || []
@@ -6365,6 +6413,7 @@ const cloneSelectedProcessAttributesDraft = (
   ...draft,
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+  outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
   outputMaterialQuantityFactors: { ...(draft.outputMaterialQuantityFactors || {}) },
   recordBindings: cloneRecordBindings(draft.recordBindings),
   legacyBatchRecords: cloneLegacyBatchRecords(draft.legacyBatchRecords)
@@ -6381,6 +6430,7 @@ const applySelectedProcessAttributesDraft = (draft: SelectedProcessAttributesDra
   )
   selectedProcessAttributes.inputMaterialIds = normalizeRouteProcessMaterialIds(draft.inputMaterialIds)
   selectedProcessAttributes.outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
+  selectedProcessAttributes.outputCompletionMode = draft.outputCompletionMode ?? 'ALL'
   selectedProcessAttributes.outputMaterialQuantityFactors = { ...(draft.outputMaterialQuantityFactors || {}) }
   selectedProcessAttributes.hourlyCapacity = normalizeHourlyCapacity(draft.hourlyCapacity)
   selectedProcessAttributes.shiftHours = numericValue(draft.shiftHours)
@@ -6413,7 +6463,10 @@ const buildSelectedProcessAttributesDraft = (
   productionQuantityFactor: normalizeProductionQuantityFactor(scheduleRow?.productionQuantityFactor),
   inputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds),
-  outputMaterialQuantityFactors: { ...(batchRow?.outputMaterialQuantityFactors || {}) },
+  outputCompletionMode: batchRow?.outputCompletionMode ?? 'ALL',
+  outputMaterialQuantityFactors: resolveOutputMaterialFactors(
+    normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds), batchRow?.outputMaterialQuantityFactors
+  ),
   hourlyCapacity: normalizeHourlyCapacity(routeScheduleConfig?.hourlyCapacity),
   shiftHours: numericValue(routeScheduleConfig?.shiftHours ?? routeProcess?.shiftHours),
   infiniteDurationQuantityFactor: numericValue(routeScheduleConfig?.infiniteDurationQuantityFactor),
@@ -6636,18 +6689,17 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
   if (!draft.routeProcessId) {
     throw new Error('保存工序属性失败：缺少目标路线工序。')
   }
+  const outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
+  if (draft.outputCompletionMode === 'ANY' && outputMaterialIds.length < 2) {
+    throw new Error('任一完成至少需要配置两种候选输出物料。')
+  }
   return {
     routeProcessId: draft.routeProcessId,
     enabled: true,
     inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
-    outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
-    outputMaterialQuantityFactors: normalizeRouteProcessMaterialIds(draft.outputMaterialIds).length
-      ? Object.fromEntries(normalizeRouteProcessMaterialIds(draft.outputMaterialIds).map((id) => {
-          const factor = draft.outputMaterialQuantityFactors?.[String(id)]
-          if (!positiveNumber(factor)) throw new Error(`输出物料 ${id} 的数量系数必须大于 0`)
-          return [String(id), factor]
-        }))
-      : {},
+    outputMaterialIds,
+    outputCompletionMode: draft.outputCompletionMode ?? 'ALL',
+    outputMaterialQuantityFactors: resolveOutputMaterialFactors(outputMaterialIds, draft.outputMaterialQuantityFactors),
     batchRecordReports: buildLegacyBatchRecordSaveRows(draft.legacyBatchRecords),
     formBindings: buildFormBindingSaveRows(draft.recordBindings),
     remark: draft.remark || null
@@ -7209,6 +7261,7 @@ const saveSelectedProcessAttributeDrafts = async () => {
           enabled: true,
           inputMaterialIds: processConfig.inputMaterialIds,
           outputMaterialIds: processConfig.outputMaterialIds,
+          outputCompletionMode: processConfig.outputCompletionMode,
           outputMaterialQuantityFactors: processConfig.outputMaterialQuantityFactors,
           batchRecordReports: processConfig.batchRecordReports,
           formBindings: processConfig.formBindings,
@@ -11850,5 +11903,11 @@ defineExpose({
 :deep(.vue-flow__edge.selected .vue-flow__edge-path) {
   stroke: #f56c6c;
   stroke-width: 3;
+}
+.route-flow-graph-designer__output-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
 }
 </style>

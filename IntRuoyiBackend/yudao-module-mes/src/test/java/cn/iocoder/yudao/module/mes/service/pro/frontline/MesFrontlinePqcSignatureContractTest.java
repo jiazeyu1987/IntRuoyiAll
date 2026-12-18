@@ -45,7 +45,6 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParamet
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceSelectionSnapshotCodec;
 import cn.iocoder.yudao.module.mes.service.qa.regulation.MesQaInspectionRegulationService;
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
-import cn.iocoder.yudao.module.signature.service.ElectronicSignatureQueryServiceImpl;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
@@ -79,7 +78,7 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
     @Resource private MesProProcessPoolQuantityFragmentMapper persistedFragments;
     @Resource private ElectronicSignatureRecordMapper signatureRecords;
     @Resource private org.springframework.transaction.PlatformTransactionManager transactionManager;
-    private ElectronicSignatureQueryServiceImpl actualQuery;
+    private MesSignaturePersistenceFixture signatures;
     private static final long WORK_ORDER_ID = 1001L;
     private static final long ROUTE_ID = 2001L;
     private static final long ROUTE_VERSION_ID = 3001L;
@@ -117,6 +116,7 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
 
     @BeforeEach
     void setUp() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
         activeOrderMapper = mock(MesProcessPoolActiveOrderMapper.class);
         processPoolEventMapper = persistedEvents;
         processSnapshotMapper = mock(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
@@ -154,7 +154,14 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
                 pieceDetailMapper, itemService, scopeMapper,
                 adminUserApi, eventService, pqcRecordMapper, signatureService, nonconformanceReviewService,
                 gxpAuditService);
-        { org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
+        ReflectionTestUtils.setField(service, "handoffService", mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class));
+        ReflectionTestUtils.setField(service, "roundReleaseStateService",
+                mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
     }
 
 
@@ -167,7 +174,7 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         LocalDateTime submitTime = LocalDateTime.of(2026, 8, 19, 15, 30);
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, submitTime);
         var pendingInspection = pendingTask(pqcTaskId, "FIRST", "FIRST", "FIRST");
-        when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pendingInspection);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(pqcTaskId)).thenReturn(pendingInspection);
         when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
             MesPqcInspectionTaskDO saved = call.getArgument(0);
             assertEquals(pqcTaskId, saved.getId());
@@ -231,9 +238,10 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
             assertEquals(loginUserId, identity.getLong("operatorId"));
             assertEquals(signer, identity.getLong("signerId"));
             assertEquals("SYSTEM_USER", identity.getString("domain"));
-            assertEquals("VALID", actualQuery.verifyEvidence(record.getId()).verificationStatus());
+            assertEquals("VALID", signatures.query.verifyEvidence(record.getId()).verificationStatus());
             var detailService = mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchActiveOrderDetailService.class);
-            var reader = new MesActiveOrderSignatureEvidenceService(null, null, detailService, actualQuery, persistedEvents, null, null, null, null, null, null, null, null, null);
+            var reader = new MesActiveOrderSignatureEvidenceService(null, null, detailService, signatures.query, persistedEvents, null, null, null, null, null, null, null, null, null);
+            ReflectionTestUtils.setField(reader, "verifiedSignatureFacts", signatures.verifiedFacts);
             var detail = new MesTeamLeaderActiveOrderDetail().setActiveOrderId(ACTIVE_ORDER_ID)
                     .setPqcSubmissions(List.of(new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
                             .setPqcTaskIds(List.of(pqcTaskId)).setSubmittedEventIds(List.of(event.getId()))
@@ -263,22 +271,9 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
     }
 
     private MesProBatchRecordExecutionSignatureService actualSignatureService() {
-        var fixture = new MesSignaturePersistenceFixture(signatureRecords, adminUserApi, transactionManager);
-        var writer = fixture.writer;
-        actualQuery = fixture.query;
-        var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
-        when(provider.identityDomain()).thenReturn("SYSTEM_USER");
-        when(provider.credentialType(anyLong())).thenReturn("PASSWORD");
-        ReflectionTestUtils.setField(writer, "authenticationProviders", List.of(provider));
-        var auditUsers = mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
-        when(auditUsers.selectGxpAuditActor(eq(1L), anyLong())).thenAnswer(inv -> {
-            var actor = new AdminUserDO().setId(inv.getArgument(1))
-                    .setUsername("user-" + inv.getArgument(1)).setNickname("员工" + inv.getArgument(1)).setStatus(0);
-            actor.setTenantId(1L);
-            return actor;
-        });
-        ReflectionTestUtils.setField(ReflectionTestUtils.getField(writer, "gxpAuditService"),
-                "adminUserMapper", auditUsers);
+        signatures = new MesSignaturePersistenceFixture(signatureRecords, adminUserApi, transactionManager);
+        signatures.registerAuditActor(1L, 3001L, "user-3001", "员工3001");
+        var writer = signatures.writer;
         var directory = mock(AdminUserService.class);
         when(directory.getUser(anyLong())).thenAnswer(inv -> new AdminUserDO().setId(inv.getArgument(0))
                 .setUsername("user-"+inv.getArgument(0)).setNickname("员工"+inv.getArgument(0)).setStatus(0));

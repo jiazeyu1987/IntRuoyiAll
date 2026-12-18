@@ -388,10 +388,10 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                             missing.add("inspectionGroupNo=" + groupNo + " " + reason)));
             return missing;
         }
-        return missingExpectedPqcTaskIdentitiesByProductionDate(activeOrder, tasks, ruleData);
+        return missingExpectedInitialPqcTaskIdentities(activeOrder, tasks, ruleData);
     }
 
-    private List<String> missingExpectedPqcTaskIdentitiesByProductionDate(MesProcessPoolActiveOrderDO activeOrder,
+    private List<String> missingExpectedInitialPqcTaskIdentities(MesProcessPoolActiveOrderDO activeOrder,
                                                                            List<MesPqcInspectionTaskDO> tasks,
                                                                            MesPqcQaRuleData ruleData) {
         List<String> missing = new ArrayList<>();
@@ -403,6 +403,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         Map<String, cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.Stage> expectedStages =
                 new LinkedHashMap<>();
         Map<String, Set<String>> expectedItemsByStage = new LinkedHashMap<>();
+        Set<String> requiredProcesses = new LinkedHashSet<>();
         for (Long versionId : versions) {
             var version = ruleData.versionsById().get(versionId);
             List<cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.Stage> stages;
@@ -430,6 +431,9 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     String identity = pqcStageIdentity(versionId, process.getId(), stage.ruleKey());
                     expectedStages.put(identity, stage);
                     expectedItemsByStage.put(identity, stageItems);
+                    if (!"FINAL".equals(stage.inspectionType())) {
+                        requiredProcesses.add(pqcProcessIdentity(versionId, process.getId()));
+                    }
                 }
             }
         }
@@ -494,19 +498,17 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 missing.add(occurrence + " 检验项目覆盖不完整，expected=" + expectedItems + ", actual=" + entry.getValue());
             }
         }
-        // Some frozen QA processes only have patrol items. A daily selection is the union of both stages.
+        // 以加入时冻结的规程为准，不能因为整道工序的任务缺失就将其从应检范围移除。
         Set<LocalDate> dates = new LinkedHashSet<>(firstProcessesByDate.keySet());
         dates.addAll(patrolProcessesByDateAndRound.keySet());
-        if (dates.isEmpty() && expectedStages.values().stream().anyMatch(stage -> !"FINAL".equals(stage.inspectionType()))) {
-            missing.add("尚未按日期选择实际生产工序并创建首检和巡检任务");
+        if (dates.isEmpty() && !requiredProcesses.isEmpty()) {
+            missing.add("缺少加入活跃订单时生成的首检或巡检任务");
         }
         for (LocalDate date : dates) {
             Set<String> first = firstProcessesByDate.getOrDefault(date, Set.of());
             var patrolRounds = patrolProcessesByDateAndRound.getOrDefault(date, Map.of());
-            Set<String> selected = new LinkedHashSet<>(first);
-            patrolRounds.values().forEach(selected::addAll);
             int maxRound = patrolRounds.keySet().stream().mapToInt(Integer::intValue).max().orElse(1);
-            for (String process : selected) {
+            for (String process : requiredProcesses) {
                 if (expectedStages.containsKey(process + "|FIRST") && !first.contains(process)) {
                     missing.add("businessDate=" + date + ", " + process + " 缺少当天首检任务");
                 }
@@ -811,35 +813,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (!pqcSamplingRecalculation.requiresCurrentStandardFallback(task)) {
             return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
         }
-        long totalQuantity = resolvePqcSamplingTotal(activeOrder, task);
-        Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence> evidence =
-                pqcSamplingRecalculation.calculate(task, totalQuantity);
-        return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task, evidence);
-    }
-
-    private long resolvePqcSamplingTotal(MesProcessPoolActiveOrderDO activeOrder, MesPqcInspectionTaskDO task) {
-        if (StrUtil.isNotBlank(task.getInspectionSamplingPlanJson())) {
-            Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence> existing =
-                    cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
-                            new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String,
-                                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>() { });
-            if (existing != null && !existing.isEmpty()) {
-                Set<Long> totals = existing.values().stream().filter(Objects::nonNull)
-                        .map(cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence::totalQuantity)
-                        .filter(total -> total > 0).collect(Collectors.toCollection(LinkedHashSet::new));
-                if (totals.size() > 1) throw new IllegalStateException("PQC巡检项目的抽样批量不一致");
-                if (totals.size() == 1) return totals.iterator().next();
-            }
-        }
-        BigDecimal snapshot = activeOrder == null ? null : activeOrder.getErpFixedQuantitySnapshot();
-        if (snapshot == null) throw new IllegalStateException("当前活跃订单缺少可用于AQL兜底的工单数量");
-        try {
-            long total = snapshot.longValueExact();
-            if (total <= 0) throw new ArithmeticException("工单数量必须为正数");
-            return total;
-        } catch (ArithmeticException ex) {
-            throw new IllegalStateException("当前活跃订单的工单数量无效，无法按对应检验规程AQL计算", ex);
-        }
+        pqcSamplingRecalculation.validateHistoricalSamplingEvidence(task);
+        return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
     }
 
     private String invalidAggregateDetailsReason(MesPqcInspectionTaskDO task, MesProProcessPoolPqcRecordDO record,

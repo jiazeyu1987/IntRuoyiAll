@@ -10,8 +10,8 @@ const source = fs
 const reportMarker = 'data-team-leader-report-workbench'
 const reportStart = source.indexOf(reportMarker)
 assert.ok(reportStart >= 0, 'submission workbench must keep report marker.')
-const tableStart = source.indexOf('<el-table', reportStart)
-const tableEnd = source.indexOf('</el-table>', tableStart)
+const tableStart = source.indexOf(':data="resolveRows(submissionTableRows)"', reportStart)
+const tableEnd = source.indexOf('</UnifiedListTemplate>', tableStart)
 assert.ok(tableStart > reportStart && tableEnd > tableStart, 'submission table block must be locatable.')
 const tableBlock = source.slice(tableStart, tableEnd)
 const extractConstArray = (constName) => {
@@ -46,25 +46,16 @@ for (const removedKey of [
   )
 }
 
-for (const [key, label, marker] of [
-  ['workOrder', '生产订单', 'data-pqc-leader-work-order'],
-  ['inspectionItems', '检验项', 'data-pqc-leader-inspection-items'],
-  ['equipmentNumber', '设备编号', 'data-pqc-leader-equipment-number'],
-  ['acceptanceStandard', '接收标准', 'data-pqc-leader-acceptance-standard'],
-  ['inspectionMethod', '检验方法', 'data-pqc-leader-inspection-method'],
-  ['inspectionJudgement', '检验判定', 'data-pqc-leader-inspection-judgement']
+for (const [key, label] of [
+  ['workOrder', '生产订单'], ['pqcResult', '检验结果'], ['inspectionTask', '检验类型/轮次'],
+  ['completionQuantity', '检验数量'], ['lossQuantity', '损耗数量']
 ]) {
-  assert.match(
-    pqcDefaultColumnsBlock,
-    new RegExp(`\\{ key: '${key}', label: '${label}'`),
-    `submission default columns must include structured PQC key ${key}.`
-  )
-  assert.match(
-    tableBlock,
-    new RegExp(marker),
-    `PQC leader list must expose structured marker ${marker}.`
-  )
+  assert.ok(pqcDefaultColumnsBlock.includes(`key: '${key}', label: '${label}'`))
 }
+for (const field of ['work-order', 'result', 'inspection-items', 'equipment-number', 'acceptance-standard', 'inspection-method', 'inspection-judgement']) {
+  assert.ok(tableBlock.includes(`data-pqc-leader-${field}`), `missing PQC row field: ${field}`)
+}
+assert.match(source, /data-pqc-leader-item-snapshot-table[\s\S]*data-pqc-leader-detail-sample-values[\s\S]*formatPqcSnapshotSampleValues\(row\)/)
 assert.doesNotMatch(
   defaultColumnsBlock,
   /key:\s*'pieceSampleValues'|label:\s*'逐件\/样本值'/,
@@ -79,11 +70,10 @@ assert.doesNotMatch(
 for (const keptKey of [
   'completionQuantity',
   'lossQuantity',
-  'lossBreakdown',
   'product',
   'inspectionTask',
-  'equipmentSnapshot',
-  'parameterSnapshot'
+  'reportQuantity',
+  'reportLossQuantity'
 ]) {
   assert.match(
     defaultColumnsBlock,
@@ -98,7 +88,7 @@ for (const resolver of [
   'resolvePqcAcceptanceStandardItems',
   'resolvePqcInspectionMethodItems',
   'resolvePqcInspectionJudgementItems',
-  'resolvePqcPieceSampleItems'
+  'formatPqcSnapshotSampleValues'
 ]) {
   assert.match(source, new RegExp(`const ${resolver}\\s*=`), `missing structured PQC resolver ${resolver}.`)
 }
@@ -138,8 +128,8 @@ assert.doesNotMatch(
 
 assert.match(
   source,
-  /readSubmissionPayloadValue\(rootPayload, \['inspectionQuantity', 'actualInspectionQuantity'\]\)/,
-  'PQC list must read inspection quantity using the same frontline form field names.'
+  /const resolveSubmissionCompletionQuantity =[\s\S]*?if \(row.pqcLine\) return row.pqcLine.item \? formatPqcItemQuantity\(row.pqcLine.item\)/,
+  'PQC管理按项目读取实际检验数量，不能把整次任务数量当作项目数量。'
 )
 assert.match(
   source,
@@ -148,7 +138,7 @@ assert.match(
 )
 assert.match(
   source,
-  /label:\s*'不良\/损耗'/,
+  /key: 'pqc-loss',\s*label: '损耗数量'/,
   'PQC loss breakdown must use a fixed business label without reading defect descriptions.'
 )
 assert.doesNotMatch(

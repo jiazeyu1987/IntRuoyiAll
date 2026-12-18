@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
@@ -77,29 +78,30 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         MesProWorkOrderDO workOrder = requireWorkOrder(activeOrder);
         MesProRouteVersionDO routeVersion = requireRouteVersion(activeOrder);
         FrozenMaterialIds materialIds = parseFrozenMaterialIds(activeOrder, routeVersion, routeProcessId);
-        List<Long> allIds = new ArrayList<>(materialIds.inputIds());
-        allIds.addAll(materialIds.outputIds());
-        Map<Long, MesMdItemDO> items = requireMaterialMasters(allIds);
-        List<MesFrontlineProcessMaterial> result = new ArrayList<>();
-        result.addAll(toMaterials(materialIds.inputIds(), items, workOrder.getId(),
-                MesFrontlineProcessMaterial.ROLE_INPUT));
-        result.addAll(toMaterials(materialIds.outputIds(), items, workOrder.getId(),
-                MesFrontlineProcessMaterial.ROLE_OUTPUT));
         JSONObject config;
         try {
             config = JSON.parseObject(frozenProcess.getProductionConfigSnapshotJson());
         } catch (RuntimeException ex) {
             throw invalid("冻结工序生产物料配置无效");
         }
-        if (config == null
-                || !new LinkedHashSet<>(parseFrozenConfigMaterialIds(config.get("inputMaterialIds"), "输入"))
+        if (config == null) throw invalid("冻结工序生产物料配置无效");
+        List<Long> effectiveOutputs = parseFrozenConfigMaterialIds(config.get("outputMaterialIds"), "输出");
+        if (!new LinkedHashSet<>(parseFrozenConfigMaterialIds(config.get("inputMaterialIds"), "输入"))
                 .equals(new LinkedHashSet<>(materialIds.inputIds()))
-                || !new LinkedHashSet<>(parseFrozenConfigMaterialIds(config.get("outputMaterialIds"), "输出"))
+                || !MesOutputCompletionRule.candidates(config, effectiveOutputs)
                 .equals(new LinkedHashSet<>(materialIds.outputIds()))) {
             throw invalid("冻结工序生产物料与工艺路线物料不一致");
         }
-        JSONObject factors = config == null ? null : config.getJSONObject("outputMaterialQuantityFactors");
-        Set<String> expected = materialIds.outputIds().stream().map(String::valueOf)
+        List<Long> allIds = new ArrayList<>(materialIds.inputIds());
+        allIds.addAll(effectiveOutputs);
+        Map<Long, MesMdItemDO> items = requireMaterialMasters(allIds);
+        List<MesFrontlineProcessMaterial> result = new ArrayList<>();
+        result.addAll(toMaterials(materialIds.inputIds(), items, workOrder.getId(),
+                MesFrontlineProcessMaterial.ROLE_INPUT));
+        result.addAll(toMaterials(effectiveOutputs, items, workOrder.getId(),
+                MesFrontlineProcessMaterial.ROLE_OUTPUT));
+        JSONObject factors = config.getJSONObject("outputMaterialQuantityFactors");
+        Set<String> expected = effectiveOutputs.stream().map(String::valueOf)
                 .collect(java.util.stream.Collectors.toSet());
         if ((!expected.isEmpty() && factors == null)
                 || (factors != null && !expected.equals(factors.keySet()))) {

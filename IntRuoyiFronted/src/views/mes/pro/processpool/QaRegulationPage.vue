@@ -1560,6 +1560,15 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   @change="saveQaItemsColumnConfig"
                 />
                 <el-button
+                  v-if="selectedQaRegulationVersionStatus === 'DRAFT'"
+                  v-hasPermi="['mes:qc-template:update']"
+                  :disabled="!canAdjustQaOrder"
+                  data-qa-regulation-adjust-order
+                  @click="openQaOrderDialog"
+                >
+                  调整顺序
+                </el-button>
+                <el-button
                   type="primary"
                   plain
                   :disabled="!selectedDccProjectCode"
@@ -2054,6 +2063,50 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
         </el-card>
       </ContentWrap>
     </template>
+
+    <el-dialog
+      v-model="qaOrderVisible"
+      title="调整工序和检验项目顺序"
+      width="min(760px, 94vw)"
+      top="6vh"
+      destroy-on-close
+      :close-on-click-modal="false"
+      @closed="qaOrderGroups = []"
+    >
+      <p>这里显示全部工序，不受列表筛选和分页影响。移动工序时，其检验项目会一起移动。</p>
+      <div class="qa-order-list">
+        <section v-for="(group, index) in qaOrderGroups" :key="group.code">
+          <div class="qa-order-row qa-order-row--process">
+            <strong>{{ index + 1 }}. {{ group.name }}（{{ group.code }}）</strong>
+            <el-button
+              link type="primary" :disabled="index === 0"
+              @click="moveQaOrderEntry(qaOrderGroups, index, -1)"
+            >工序上移</el-button>
+            <el-button
+              link type="primary" :disabled="index === qaOrderGroups.length - 1"
+              @click="moveQaOrderEntry(qaOrderGroups, index, 1)"
+            >工序下移</el-button>
+          </div>
+          <div v-for="(item, i) in group.items" :key="i" class="qa-order-row">
+            <span>{{ index + 1 }}.{{ i + 1 }} {{ item.itemName }}（{{ item.itemCode }}）</span>
+            <el-button
+              link type="primary" :disabled="i === 0"
+              @click="moveQaOrderEntry(group.items, i, -1)"
+            >项目上移</el-button>
+            <el-button
+              link type="primary" :disabled="i === group.items.length - 1"
+              @click="moveQaOrderEntry(group.items, i, 1)"
+            >项目下移</el-button>
+          </div>
+        </section>
+      </div>
+      <template #footer>
+        <el-button @click="qaOrderVisible = false">取消</el-button>
+        <el-button type="primary" :disabled="!canAdjustQaOrder" @click="applyQaOrder">
+          应用到草稿
+        </el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="commonRegulationSetDialogVisible"
@@ -4618,7 +4671,8 @@ const buildQaRegulationSaveItem = (
   }
 }
 
-const buildQaRegulationProcesses = (): QaInspectionRegulationSaveProcessVO[] => {
+// 排序和保存共用分组规则。只新建分组数组，保留原行对象及其设备编辑状态。
+const groupQaRegulationItems = () => {
   const groups = new Map<
     string,
     { code: string; name: string; sort: number; items: QaRegulationItem[] }
@@ -4642,14 +4696,64 @@ const buildQaRegulationProcesses = (): QaInspectionRegulationSaveProcessVO[] => 
   if (groups.size === 0) {
     throw new Error('至少需要一个 QA 工序和检验项目')
   }
-  return Array.from(groups.values())
-    .sort((left, right) => left.sort - right.sort)
-    .map((group, processIndex) => ({
-      processCode: group.code,
-      processName: group.name,
-      sort: processIndex + 1,
-      items: group.items.map((item, itemIndex) => buildQaRegulationSaveItem(item, itemIndex + 1))
-    }))
+  return Array.from(groups.values()).sort((left, right) => left.sort - right.sort)
+}
+
+const buildQaRegulationProcesses = (): QaInspectionRegulationSaveProcessVO[] =>
+  groupQaRegulationItems().map((group, processIndex) => ({
+    processCode: group.code,
+    processName: group.name,
+    sort: processIndex + 1,
+    items: group.items.map((item, itemIndex) => buildQaRegulationSaveItem(item, itemIndex + 1))
+  }))
+
+const qaOrderVisible = ref(false)
+const qaOrderGroups = ref<ReturnType<typeof groupQaRegulationItems>>([])
+const canAdjustQaOrder = computed(() =>
+  Boolean(selectedDccProjectCode.value) &&
+  hasPermission(['mes:qc-template:update']) &&
+  qaRegulationDraft.lifecycleStatus === 'DRAFT' &&
+  selectedQaRegulationVersionStatus.value === 'DRAFT' &&
+  selectedQaRegulationVersionId.value === loadedQaVersionId.value &&
+  qaRegulationItems.value.length > 1 &&
+  !qaCurrentConfigurationLoading.value && !qaCurrentConfigurationLoadError.value &&
+  !qaRegulationVersionOptionsLoading.value && !qaRegulationVersionOptionsLoadError.value &&
+  !qaRegulationSaving.value && !qaRegulationPublishing.value &&
+  !qaRegulationResetting.value && !qaEquipmentAutoSaving.value
+)
+watch([qaRegulationItems, canAdjustQaOrder], () => {
+  qaOrderVisible.value = false
+})
+
+const openQaOrderDialog = () => {
+  if (!canAdjustQaOrder.value) return
+  try {
+    qaOrderGroups.value = groupQaRegulationItems()
+    qaOrderVisible.value = true
+  } catch (error) {
+    ElMessage.warning(resolveDccProjectCodeErrorMessage(error))
+  }
+}
+
+const moveQaOrderEntry = (entries: unknown[], index: number, offset: -1 | 1) => {
+  const target = index + offset
+  if (index < 0 || index >= entries.length || target < 0 || target >= entries.length) return
+  const [entry] = entries.splice(index, 1)
+  entries.splice(target, 0, entry)
+}
+
+const applyQaOrder = () => {
+  if (!qaOrderVisible.value || !canAdjustQaOrder.value) return
+  qaRegulationItems.value = qaOrderGroups.value.flatMap((group, processIndex) =>
+    group.items.map((item, itemIndex) => {
+      item.processSort = processIndex + 1
+      item.itemSort = itemIndex + 1
+      return item
+    })
+  )
+  qaItemsQuery.pageNo = 1
+  qaOrderVisible.value = false
+  ElMessage.info('顺序已调整，请点击“保存草稿”保留修改。')
 }
 
 const buildCommonRegulationItemEquipmentOptions = (
@@ -5717,6 +5821,25 @@ const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
   min-width: 120px;
   height: 44px;
   font-size: 16px;
+}
+
+.qa-order-list {
+  max-height: 55vh;
+  overflow-y: auto;
+  border: 1px solid var(--el-border-color-lighter);
+}
+
+.qa-order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  padding: 8px 12px 8px 28px;
+  overflow-wrap: anywhere;
+}
+
+.qa-order-row--process {
+  padding-left: 12px;
+  background: var(--el-fill-color-light);
 }
 
 .qa-regulation-page__card-head {

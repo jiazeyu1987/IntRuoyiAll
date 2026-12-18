@@ -39,7 +39,7 @@ assert.match(
 )
 
 assert.match(
-  panel,
+  fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/frontlineFixedTemplate.scss'), 'utf8'),
   /\.frontline-production-device-card\.active \.device-tab-selection::after[\s\S]*content: '✓'/,
   'active device selection indicator must render a visible check mark.'
 )

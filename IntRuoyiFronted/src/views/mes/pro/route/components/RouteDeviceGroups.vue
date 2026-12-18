@@ -38,11 +38,11 @@
               <el-option
                 v-for="device in options"
                 :key="device.deviceId"
-                :value="device.deviceId"
+                :value="selectedDeviceId(group, device.deviceId) ?? device.deviceId"
                 :label="device.deviceCode + ' / ' + device.deviceName"
                 :disabled="
                   groups.some(
-                    (other) => other !== group && other.deviceIds.includes(device.deviceId)
+                    (other) => other !== group && selectedDeviceId(other, device.deviceId) !== undefined
                   )
                 "
               />
@@ -70,7 +70,8 @@
   </section>
 </template>
 <script setup lang="ts">
-import { ProRouteApi, type ProRouteProductionProcessConfigSnapshotVO } from '@/api/mes/pro/route'
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
+import { ProRouteApi, type MesRouteId, type ProRouteProductionProcessConfigSnapshotVO } from '@/api/mes/pro/route'
 import {
   ProRouteFlowConfigApi,
   type ProRouteProcessDeviceParameterDeviceVO
@@ -86,8 +87,11 @@ const emit = defineEmits<{ saved: [snapshot: ProRouteProductionProcessConfigSnap
 interface DeviceGroup extends Record<string, unknown> {
   deviceGroupKey: string
   selectionMode: string
-  deviceIds: number[]
+  deviceIds: MesRouteId[]
 }
+// 设备选项和快照可能分别使用数字和文本；选中值保留快照原始类型。
+const selectedDeviceId = (group: DeviceGroup, id: MesRouteId) =>
+  group.deviceIds.find((selected) => String(selected) === String(id))
 const config = computed(() =>
   props.snapshot.productionProcessConfigs.find(
     (c) => String(c.routeProcessId) === String(props.routeProcessId)
@@ -129,28 +133,33 @@ async function load() {
 async function save() {
   if (props.disabled || saving.value || !config.value || !loaded.value) return
   error.value = ''
-  const keys = groups.value.map((g) => g.deviceGroupKey.trim())
-  const ids = groups.value.flatMap((g) => g.deviceIds)
-  if (
-    keys.some((key) => !key) ||
-    new Set(keys).size !== keys.length ||
-    groups.value.some((g) => !g.deviceIds.length) ||
-    new Set(ids).size !== ids.length
-  ) {
-    error.value = '请填写不重复的设备组名称，并为每组选择设备；设备不能重复分组。'
-    return
-  }
-  const missingRule = config.value.parameterRules?.find((r) => !ids.includes(Number(r.deviceId)))
-  if (missingRule) {
-    const parameterName = missingRule.parameterName || missingRule.parameterCode
-    const codeSuffix = missingRule.parameterCode && parameterName !== missingRule.parameterCode
-      ? `（${missingRule.parameterCode}）` : ''
-    error.value = `参数“${parameterName}”${codeSuffix}引用的设备未加入本工序设备组，请先处理参数及工艺关联。`
-    return
-  }
   saving.value = true
   let written = false
   try {
+    const keys = groups.value.map((g) => g.deviceGroupKey.trim())
+    const ids = groups.value.flatMap((g) => g.deviceIds)
+    const deviceKeys = new Set(ids.map((id) => requireExactJavaLong(id, '设备编号')))
+    if (
+      keys.some((key) => !key) ||
+      new Set(keys).size !== keys.length ||
+      groups.value.some((g) => !g.deviceIds.length) ||
+      deviceKeys.size !== ids.length
+    ) {
+      error.value = '请填写不重复的设备组名称，并为每组选择设备；设备不能重复分组。'
+      return
+    }
+    const missingRule = config.value.parameterRules?.find(
+      (rule) => !deviceKeys.has(requireExactJavaLong(rule.deviceId, '参数引用的设备编号'))
+    )
+    if (missingRule) {
+      const parameterName = missingRule.parameterName || missingRule.parameterCode
+      const codeSuffix =
+        missingRule.parameterCode && parameterName !== missingRule.parameterCode
+          ? `（${missingRule.parameterCode}）`
+          : ''
+      error.value = `参数“${parameterName}”${codeSuffix}引用的设备未加入本工序设备组，请先处理参数及工艺关联。`
+      return
+    }
     await ProRouteApi.saveRouteProductionProcessConfig({
       routeVersionId: props.routeVersionId,
       expectedRouteSnapshotSha256: props.snapshot.routeSnapshotSha256,

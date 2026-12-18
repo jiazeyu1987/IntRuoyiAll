@@ -36,6 +36,8 @@ class ErpKingdeeConfigServiceImplTest {
 
     @Mock
     private TenantConfigService tenantConfigService;
+    @Mock
+    private cn.iocoder.yudao.module.infra.dal.mysql.config.ConfigMapper platformConfigMapper;
 
     @Mock
     private ErpKingdeeSourceLock sourceLock;
@@ -72,6 +74,17 @@ class ErpKingdeeConfigServiceImplTest {
     @org.junit.jupiter.api.AfterEach
     void clearTenant() {
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+    }
+
+    @Test
+    void newTenantPreviewChecksTheActualPlatformTemplateNotTheOperatorConnection() {
+        var request = buildSaveReqVO();
+        when(platformConfigMapper.selectByKey(ErpKingdeeConfigServiceImpl.ACTIVE_CONNECTION_CONFIG_KEY))
+                .thenReturn(config(2L,ErpKingdeeConfigServiceImpl.ACTIVE_CONNECTION_CONFIG_KEY,"TEST"));
+        when(platformConfigMapper.selectByKey(ErpKingdeeConfigServiceImpl.CONFIG_KEY)).thenReturn(savedTestConfig());
+        assertDoesNotThrow(() -> kingdeeConfigService.validateNewTenantSource(request.getBaseUrl(),request.getAcctId()));
+        assertThrows(IllegalStateException.class, () -> kingdeeConfigService.validateNewTenantSource(request.getBaseUrl(),"other-account"));
+        verify(tenantConfigService,never()).getConfigByKey(any());
     }
 
     @Test

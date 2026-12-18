@@ -11,7 +11,7 @@ const read = (relativePath) => {
 
 const page = read('src/views/mes/pro/edhr/FormFillLogPage.vue')
 const api = read('src/api/mes/pro/edhr/formFillLog.ts')
-const route = read('src/router/modules/remaining.ts')
+const menu = read('../IntRuoyiBackend/sql/mysql/20261026_edhr_root_menu_business_order.sql')
 const quickFilterHook = read('src/hooks/web/useTableQuickFilter.ts')
 const pageWithoutVueComments = page.replace(/<!--[\s\S]*?-->/g, '')
 
@@ -27,7 +27,7 @@ const templateMatch = pageWithoutVueComments.match(/<UnifiedListTemplate[\s\S]*?
 assert.ok(templateMatch, '表单填写日志列表必须使用 UnifiedListTemplate')
 assert.match(templateMatch[0], /table-key="mes\.pro\.edhr\.formFillLog\.main"/, '必须使用稳定 table-key')
 assert.match(templateMatch[0], /@pagination="getList"/, '分页必须通过标准列表模板触发查询')
-assert.match(route, /title:\s*'表单日志'/, '前端路由标题必须显示为表单日志')
+assert.ok(menu.includes("'表单日志', 'mes/pro/edhr/FormFillLogPage', 900220, '/mes/pro/feedback/edhr-form-fill-log'"), '动态菜单必须绑定表单日志页及正式地址')
 
 const tableSlot = pageWithoutVueComments.match(/<template\s+#table(?:\s*=\s*"[^"]*")?\s*>[\s\S]*?<\/template>/)
 assert.ok(tableSlot, '标准列表模板必须提供 table slot')

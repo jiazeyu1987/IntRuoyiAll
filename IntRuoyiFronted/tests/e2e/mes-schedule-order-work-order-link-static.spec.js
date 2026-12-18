@@ -59,15 +59,15 @@ assert(
   '来源生产订单号列必须绑定 erpWorkOrderCode 字段。'
 )
 assert(
-  sourceWorkOrderColumnSource.includes('v-if="row.erpWorkOrderCode"'),
-  '来源生产订单号列必须仅在 erpWorkOrderCode 存在时显示可点击入口。'
+  sourceWorkOrderColumnSource.includes(`v-if="row.erpWorkOrderCode && checkPermi(['mes:pro-work-order:query'])"`),
+  '来源生产订单号列必须仅在有查询权限且 erpWorkOrderCode 存在时显示可点击入口。'
 )
 assert(
   sourceWorkOrderColumnSource.includes('@click="openWorkOrder(row)"'),
   '来源生产订单号列必须点击调用 openWorkOrder(row)。'
 )
 assert(
-  sourceWorkOrderColumnSource.includes('{{ row.erpWorkOrderCode }}'),
+  sourceWorkOrderColumnSource.includes('{{ getScheduleOrderSourceCodeText(row) }}'),
   '来源生产订单号列必须显示 erpWorkOrderCode。'
 )
 assert(

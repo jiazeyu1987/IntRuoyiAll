@@ -71,8 +71,8 @@ assert.match(
 )
 assert.match(
   panel,
-  /请填写全部输出物料的完成数量，未产出请填 0/,
-  'production submit must require every configured output material explicitly.'
+  /outputQuantity: productionMaterialOutputQuantity\(materialDraft\)/,
+  'production submit must include the normalized quantity for each material.'
 )
 assert.match(
   panel,
@@ -81,8 +81,8 @@ assert.match(
 )
 assert.match(panel, /configuredProductionMaterials\.length === 0[\s\S]*本次报工生产数量/,
   'manual process quantity must only be shown when the process has no output materials.')
-assert.match(panel, /每个输出物料都要填写，未产出请填 0/,
-  'the form must explain that every output material accepts explicit zero.')
+assert.doesNotMatch(panel, /未填写的产出数量按|工序数量按各物料产出数量|损耗和设备对应物料/,
+  'the output list must not display calculation or material context notes.')
 assert.match(
   panel,
   /materialDetails,\s*\n\s*feedbackPayload:/,

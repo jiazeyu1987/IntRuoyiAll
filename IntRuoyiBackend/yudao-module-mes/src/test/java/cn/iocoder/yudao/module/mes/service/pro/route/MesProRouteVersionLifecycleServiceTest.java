@@ -501,6 +501,23 @@ class MesProRouteVersionLifecycleServiceTest {
     }
 
     @Test
+    void publishRejectsInvalidOutputFactorsBeforeAnyProjectionOrStatusChange() {
+        var snapshot = com.alibaba.fastjson.JSON.parseObject(validSnapshotJson(9004L, "RT-9004", "Route"));
+        snapshot.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").add(
+                com.alibaba.fastjson.JSON.parseObject("{\"routeProcessId\":10,\"outputMaterialIds\":[8,9],"
+                        + "\"outputMaterialQuantityFactors\":{\"8\":0}}"));
+        var candidate = MesProRouteVersionDO.builder().id(1006L).routeId(9004L).active(false)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH)
+                .routeSnapshotJson(snapshot.toJSONString()).build();
+        when(routeVersionMapper.selectById(1006L)).thenReturn(candidate);
+
+        var error = assertThrows(ServiceException.class, () -> lifecycleService.publishCandidate(1006L, 606L));
+        assertTrue(error.getMessage().contains("输出物料系数必须大于 0"));
+        org.mockito.Mockito.verifyNoInteractions(publishProjectionService, deviceIdentitySnapshots);
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
+    }
+
+    @Test
     void publishCandidate_shouldRejectMissingProductionLeaderBeforeAnyProjectionOrStatusChange() {
         var snapshot = com.alibaba.fastjson.JSON.parseObject(validSnapshotJson(9004L, "RT-9004", "Route"));
         snapshot.getJSONObject("configSnapshots").put("routeStartProductionLeaders", new com.alibaba.fastjson.JSONArray());

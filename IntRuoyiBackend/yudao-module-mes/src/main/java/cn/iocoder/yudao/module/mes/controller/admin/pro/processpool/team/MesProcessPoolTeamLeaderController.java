@@ -119,6 +119,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplyCommand;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderSummaryReader;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderVersionUpgradePreview;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderVersionUpgradeService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderVersionUpgradeSubmitCommand;
@@ -172,6 +173,8 @@ public class MesProcessPoolTeamLeaderController {
     private final MesTeamLeaderSubmissionReviewService submissionReviewService;
     private final MesWorkOrderAbnormalReportService abnormalReportService;
     private final MesDefectReasonCatalogService defectReasonCatalogService;
+    @jakarta.annotation.Resource
+    private ActiveOrderSummaryReader orderSummaries;
     private final MesTeamLeaderActiveOrderService activeOrderService;
     private final MesTeamLeaderActiveOrderVersionUpgradeService activeOrderVersionUpgradeService;
     private final MesTeamLeaderActiveOrderDetailService activeOrderDetailService;
@@ -411,6 +414,15 @@ public class MesProcessPoolTeamLeaderController {
                 SecurityFrameworkUtils.getLoginUserId(), activeOrderId)));
     }
 
+    @PostMapping("/active-order/recalculate-output-rules")
+    @Operation(summary = "按当前生效路线的任一完成规则重算在制订单，保留原报工和复核")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Integer> recalculateOutputRules(@RequestParam("activeOrderId") Long activeOrderId,
+                                                        @RequestParam("expectedVersion") Integer expectedVersion) {
+        return success(activeOrderService.recalculateOutputRules(SecurityFrameworkUtils.getLoginUserId(),
+                activeOrderId, expectedVersion));
+    }
+
     @PostMapping("/active-order/rebuild")
     @Operation(summary = "重建生产组长活跃订单生产和 PQC 快照")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
@@ -601,9 +613,20 @@ public class MesProcessPoolTeamLeaderController {
     @Operation(summary = "查询生产组长活跃订单")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
     public CommonResult<List<MesTeamLeaderActiveOrderRespVO>> getActiveOrderList() {
-        return success(activeOrderService.listActiveOrders(SecurityFrameworkUtils.getLoginUserId()).stream()
+        return success(orderSummaries.leaderList(SecurityFrameworkUtils.getLoginUserId()).stream()
                 .map(MesProcessPoolTeamLeaderController::toActiveOrderRespVO)
                 .toList());
+    }
+
+    @GetMapping("/active-order/page")
+    @Operation(summary = "分页查询生产组长活跃订单，可按交接任务定位指定订单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
+    public CommonResult<PageResult<MesTeamLeaderActiveOrderRespVO>> getActiveOrderPage(
+            @jakarta.validation.Valid cn.iocoder.yudao.framework.common.pojo.PageParam page,
+            @RequestParam(value = "activeOrderId", required = false) @jakarta.validation.constraints.Positive Long activeOrderId) {
+        var rows = orderSummaries.leaderPage(SecurityFrameworkUtils.getLoginUserId(), page, activeOrderId);
+        return success(new PageResult<>(rows.getList().stream()
+                .map(MesProcessPoolTeamLeaderController::toActiveOrderRespVO).toList(), rows.getTotal()));
     }
 
     @GetMapping("/active-order/voided-page")

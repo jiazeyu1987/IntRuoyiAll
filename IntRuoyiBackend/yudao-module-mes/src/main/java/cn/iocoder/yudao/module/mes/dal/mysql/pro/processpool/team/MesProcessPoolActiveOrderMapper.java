@@ -16,6 +16,9 @@ import java.util.Objects;
 
 @Mapper
 public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessPoolActiveOrderDO> {
+    @Update("UPDATE mes_pro_process_pool_active_order SET version=version+1 WHERE id=#{id} AND version=#{version} AND deleted=0")
+    int advanceOutputRuleVersion(@Param("id") Long id, @Param("version") Integer version);
+
     @Update("UPDATE mes_pro_process_pool_active_order SET pick_source_referenced=1 WHERE id=#{id} AND deleted=0")
     int markPickReferenced(@Param("id") Long id);
 

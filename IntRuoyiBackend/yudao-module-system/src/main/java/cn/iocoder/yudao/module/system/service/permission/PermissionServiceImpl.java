@@ -16,6 +16,7 @@ import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.datapermission.core.annotation.DataPermission;
+import cn.iocoder.yudao.framework.datapermission.core.rule.dept.DeptDataPermissionRule;
 import cn.iocoder.yudao.framework.common.biz.system.permission.dto.DeptDataPermissionRespDTO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
@@ -540,6 +541,43 @@ public class PermissionServiceImpl implements PermissionService {
             throw new IllegalStateException("Tenant administrator initialization subject mismatch");
         }
         applyUserRole(command, userId, Set.of(roleId), true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
+    // 平台操作人不属于目标部门。仅在克隆初始化时排除部门过滤，仍按目标租户和用户加锁并校验授权。
+    @DataPermission(excludeRules = DeptDataPermissionRule.class)
+    public void initializeClonedUserRoles(Long tenantId, Long userId, Set<Long> roleIds, String reason, String idempotencyKey) {
+        requireTenantAdministration(tenantId, "system:tenant:update");
+        var actor = SecurityFrameworkUtils.getLoginUser();
+        TenantUtils.execute(actor.getTenantId(), () -> {
+            // hasAnyRoles also accepts temporary grants. A cross-tenant clone requires a permanent assignment.
+            RoleDO admin = roleMapper.selectOne(new LambdaQueryWrapperX<RoleDO>()
+                    .eq(RoleDO::getTenantId, actor.getTenantId()).eq(RoleDO::getCode, RoleCodeEnum.SUPER_ADMIN.getCode())
+                    .eq(RoleDO::getStatus, CommonStatusEnum.ENABLE.getStatus()));
+            if (admin == null || userRoleMapper.selectCount(new LambdaQueryWrapperX<UserRoleDO>()
+                    .eq(UserRoleDO::getTenantId, actor.getTenantId()).eq(UserRoleDO::getUserId, actor.getId())
+                    .eq(UserRoleDO::getRoleId, admin.getId())) == 0) {
+                throw new org.springframework.security.access.AccessDeniedException("仅平台超级管理员可克隆用户授权");
+            }
+        });
+        var command = permissionCommandProtocol.beginTenantAdministration("system.permission.user-role.assign", userId,
+                reason, idempotencyKey, permissionSetState("userId", userId, "roleIds", roleIds),
+                tenantId, "system:tenant:update");
+        if (command.replayed()) return;
+        AdminUserDO user = adminUserMapper.selectPermissionSubjectForUpdate(tenantId, userId);
+        if (user == null || !CommonStatusEnum.DISABLE.getStatus().equals(user.getStatus())
+                || !"RESET_REQUIRED".equals(user.getPasswordCredentialStatus())
+                || !userRoleMapper.selectPermissionRowsForUpdate(tenantId, userId).isEmpty()) {
+            throw new IllegalStateException("克隆授权仅限尚未分配角色的停用新账号");
+        }
+        for (Long id : roleIds) {
+            if (RoleCodeEnum.isAdminRole(requirePermissionRole(tenantId, id).getCode())) {
+                throw new IllegalStateException("不能通过克隆授予管理员角色");
+            }
+        }
+        applyUserRole(command, userId, roleIds, false);
     }
 
     private void requireTenantAdministration(Long tenantId, String permission) {

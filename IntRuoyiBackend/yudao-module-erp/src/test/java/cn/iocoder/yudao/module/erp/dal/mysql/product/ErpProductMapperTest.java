@@ -8,6 +8,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Set;
 
 import static java.util.stream.Collectors.toSet;
@@ -40,11 +41,14 @@ class ErpProductMapperTest extends BaseDbUnitTest {
         ErpProductDO existing = buildProduct("旧物料", "CLEAR-SPEC");
         existing.setPurchasePrice(new BigDecimal("123.45"));
         productMapper.insert(existing);
+        LocalDateTime sourceCreateTime = LocalDateTime.of(2025, 3, 14, 9, 26, 53);
         assertEquals(1, productMapper.updateErpMaterialSnapshot(new ErpProductDO()
-                .setId(existing.getId()).setName("新物料").setCategoryId(1L).setUnitId(1L).setStatus(0).setStandard(null)));
+                .setId(existing.getId()).setName("新物料").setCategoryId(1L).setUnitId(1L).setStatus(0)
+                .setStandard(null).setSourceCreateTime(sourceCreateTime)));
         ErpProductDO actual = productMapper.selectById(existing.getId());
         org.junit.jupiter.api.Assertions.assertNull(actual.getStandard());
         assertEquals("新物料", actual.getName());
+        assertEquals(sourceCreateTime, actual.getSourceCreateTime());
         assertEquals("备注", actual.getRemark());
         assertEquals(0, actual.getPurchasePrice().compareTo(new BigDecimal("123.45")));
     }

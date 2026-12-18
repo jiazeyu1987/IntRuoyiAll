@@ -84,7 +84,7 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
         when(completionMapper.selectListByWorkOrderIds(List.of(20L))).thenReturn(List.of());
         when(pqcTaskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(List.of());
-        when(aggregateDetailMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        when(aggregateDetailMapper.selectInitialDetails(10L, false)).thenReturn(List.of());
         when(sourceSnapshotHasher.hash(any())).thenReturn("application-source-hash");
         var receipt = p2Receipt();
         if (hasLoss) receipt.setHasActualLoss(true).setLossQuantity(new BigDecimal("2.5"))

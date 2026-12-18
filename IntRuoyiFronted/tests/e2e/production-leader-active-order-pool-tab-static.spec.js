@@ -63,35 +63,14 @@ assert.equal(
   productionModuleTabStripCount,
   'Every retained production module tab strip must expose 活跃订单池 after removing the team configuration tab.'
 )
-const responsibleRouteSummaryCount = (source.match(/data-production-leader-responsible-routes/g) || []).length
-const standaloneResponsibleRouteSummaryCount = (
-  source.match(
-    /<ContentWrap\s+v-if="!showPqcModuleTabs && !showProductionModuleTabs"[\s\S]*?data-production-leader-responsible-routes/
-  ) || []
-).length
-assert.equal(
-  standaloneResponsibleRouteSummaryCount,
-  1,
-  'The generic team-leader workbench mode must keep one standalone responsible route summary.'
-)
-assert.equal(
-  responsibleRouteSummaryCount,
-  productionModuleTabStripCount + standaloneResponsibleRouteSummaryCount,
-  'Every production module tab strip plus the generic workbench mode must show the responsible route names.'
-)
-assert.match(
-  source,
-  /const\s+productionResponsibleRouteNames\s*=\s*computed\([\s\S]*responsibleRouteRows\.value[\s\S]*row\.routeName[\s\S]*seen\.add\(routeName\)[\s\S]*return routeNames/,
-  'Production responsible route names must be derived from the formal responsible-routes API rows and de-duplicated by routeName.'
-)
-assert.doesNotMatch(
-  source.match(/const\s+productionResponsibleRouteNames\s*=\s*computed\([\s\S]*?return routeNames[\s\S]*?\n\}\)/)?.[0] || '',
-  /processConfigRows|formBindings|activeOrderOptions|routeCode|routeId/,
-  'The responsible route header must not infer names from maintenance scope, form slots, active orders, route codes, or route IDs.'
-)
-
+// Route names now belong to the order row, not a shared responsibility summary.
 const activeOrderBlock = sliceContentWrapByMarker('data-team-leader-active-order-pool-tab')
-const activeOrderDialogBlock = sliceDialogByMarker('data-team-leader-active-order-add-dialog')
+assert.match(activeOrderBlock, /label="路线名称" prop="routeName"/)
+assert.doesNotMatch(activeOrderBlock, /data-production-leader-responsible-routes|productionResponsibleRouteNames/)
+assert.match(activeOrderBlock, /v-if="row.readBlocked" data-active-order-read-error>[\s\S]*?row.readBlockReason/)
+assert.match(activeOrderBlock, /:disabled="row.readBlocked"\s+data-team-leader-active-order-detail/)
+assert.match(activeOrderBlock, /data-team-leader-active-order-production-progress[\s\S]*?row.productionProgressPercent/)
+assert.match(activeOrderBlock, /data-team-leader-active-order-inspection-progress[\s\S]*?row.inspectionProgressPercent/)
 const activeOrderAddReqBlock = sliceInterfaceBlock(apiSource, 'TeamLeaderActiveOrderAddReqVO')
 assert.match(
   activeOrderBlock,
@@ -115,15 +94,15 @@ assert.match(
 )
 assert.match(
   activeOrderBlock,
-  /<template\s+#actions>[\s\S]*data-team-leader-open-active-order-dialog[\s\S]*新增活跃订单/,
-  'The standard list actions area must provide the 新增活跃订单 button.'
+  /<template #actions v-if="!handoffReadOnly">[\s\S]*?v-hasPermi="\['mes:pro-process-pool-team-leader:maintain'\]"[^>]*data-team-leader-open-active-order-dialog\s+@click="openActiveOrderDialog"[\s\S]*?新增\s*<\/el-button>/,
+  'The active order add action must require maintenance permission and a writable handoff.'
 )
 assert.match(
   activeOrderBlock,
-  /:data="pagedActiveOrderRows"[\s\S]*data-team-leader-active-order-list/,
+  /:data="resolveRows\(activeOrderOptions\)"[\s\S]*data-team-leader-active-order-list/,
   'The standard list must render all active-order rows through client-side pagination.'
 )
-for (const label of ['活跃池ID', '生产订单号', '路线名称', '版本号', 'ERP生产数量', '加入时间', '操作']) {
+for (const label of ['生产订单号', '批次号', '产品名称', '路线名称', 'ERP生产数量', '生产进度', '加入时间', '操作']) {
   assert.match(activeOrderBlock, new RegExp(`label="${label}"`), `The active-order list must show ${label}.`)
 }
 assert.doesNotMatch(
@@ -176,12 +155,12 @@ assert.match(
 )
 assert.match(
   source,
-  /const\s+resolveActiveOrderCandidateByKeyword\s*=\s*async\s*\(\)\s*=>[\s\S]*activeOrderCandidateKeyword\.value[\s\S]*searchTeamLeaderActiveOrderCandidates\(keyword\)[\s\S]*return findActiveOrderCandidateByCode\(keyword\)[\s\S]*const\s+requireSelectedActiveOrderCandidateWorkOrderId\s*=\s*async\s*\(\)\s*=>[\s\S]*await resolveActiveOrderCandidateByKeyword\(\)[\s\S]*throw new Error\('请选择订单号\/产品候选'\)[\s\S]*return requirePositiveNumber\(selectedCandidate\.workOrderId,\s*'请选择订单号\/产品候选'\)/,
+  /const resolveActiveOrderCandidateByKeyword = async[\s\S]*?searchTeamLeaderActiveOrderCandidates\(keyword\)[\s\S]*?return findActiveOrderCandidateByCode\(keyword\)[\s\S]*?const requireSelectedActiveOrderCandidateWorkOrderId = async[\s\S]*?await resolveActiveOrderCandidateByKeyword\(\)[\s\S]*?if \(!selectedCandidate\.eligible\) \{\s*throw new Error[\s\S]*?const selectedId = parsePositiveRouteQueryId\(selectedCandidate\.workOrderId\)\s+if \(!selectedId\) throw new Error\('请选择订单号\/产品候选'\)\s+return selectedId/,
   'The dialog submit action must resolve exact typed order/product text to a real candidate or block before sending workOrderId.'
 )
 assert.match(
   source,
-  /const\s+workOrderId\s*=\s*await\s+requireSelectedActiveOrderCandidateWorkOrderId\(\)[\s\S]*const\s+receipt\s*=\s*await\s+addTeamLeaderActiveOrder\(\{\s*workOrderId\s*\}\)/,
+  /const workOrderId = await requireSelectedActiveOrderCandidateWorkOrderId\(\)[\s\S]*?if \(!requireWritableHandoff\(\)\) return\s+const receipt = await addTeamLeaderActiveOrder\(\{\s*workOrderId\s*\}\)/,
   'The dialog submit action must call the add API with only the candidate-verified workOrderId.'
 )
 assert.doesNotMatch(
@@ -194,11 +173,9 @@ assert.match(
   /const\s+handleRemoveActiveOrder\s*=\s*async\s*\(row:\s*TeamLeaderActiveOrderRespVO\)[\s\S]*removeTeamLeaderActiveOrder\(\{[\s\S]*activeOrderId:/,
   'Each active-order list row must retain the formal remove action.'
 )
-assert.match(
-  activeOrderBlock,
-  /data-team-leader-remove-active-order[\s\S]*@click="handleRemoveActiveOrder\(row\)"[\s\S]*>\s*移除\s*<\/el-button>[\s\S]*data-team-leader-report-active-order-abnormal[\s\S]*@click="openAbnormalDialog\(row\)"[\s\S]*>\s*异常\s*<\/el-button>[\s\S]*data-team-leader-active-order-release-apply[\s\S]*@click="submitActiveOrderReleaseApplication\(row\)"[\s\S]*>\s*完工\s*<\/el-button>/,
-  'Each active-order row must expose 移除, 异常, and 完工 labels while retaining the formal actions.'
-)
+assert.match(activeOrderBlock, /data-team-leader-report-active-order-abnormal\s+@click="openAbnormalDialog\(row\)"\s*>\s*异常/)
+assert.match(activeOrderBlock, /v-hasPermi="\['mes:pro-process-pool-team-leader:release-apply'\]"\s+data-team-leader-active-order-release-apply\s+@click="submitActiveOrderReleaseApplication\(row\)"\s*>\s*完工/)
+assert.match(activeOrderBlock, /<el-dropdown-item\s+:disabled="\s*!isOwnedActiveOrder\(row\)[^>]*data-team-leader-remove-active-order\s+@click="handleRemoveActiveOrder\(row\)"[\s\S]*?移除\s*<\/el-dropdown-item>/)
 assert.match(
   activeOrderBlock,
   /'team-leader-workbench__abnormal-work-order-id': row\.abnormal[\s\S]*data-team-leader-abnormal-report-dialog/,
@@ -237,7 +214,7 @@ assert.match(
 )
 assert.match(
   activeOrderAddReqBlock,
-  /export interface TeamLeaderActiveOrderAddReqVO\s*\{\s*workOrderId:\s*number\s*\}/,
+  /export interface TeamLeaderActiveOrderAddReqVO\s*\{\s*workOrderId:\s*number \| string\s*\}/,
   'The active-order add request type must contain only workOrderId.'
 )
 assert.doesNotMatch(
