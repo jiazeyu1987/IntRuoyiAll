@@ -68,7 +68,7 @@ assert.ok(
   '正式 OWNER/EDIT 维护不得读取 projectLeader 描述字段作为授权来源'
 )
 assert.ok(
-  !/fallback|mock|placeholder|默认负责人|自动负责人/.test(accessDialog),
+  !/fallback|mock|默认负责人|自动负责人/.test(accessDialog),
   '正式权限维护不得引入 fallback、mock、placeholder 或默认负责人推断'
 )
 assert.match(

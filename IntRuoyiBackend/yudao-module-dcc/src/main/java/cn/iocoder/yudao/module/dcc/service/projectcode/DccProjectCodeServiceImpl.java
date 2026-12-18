@@ -388,7 +388,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         if (total == 0) return new PageResult<>(List.of(), 0L);
         long offset = PageParam.PAGE_SIZE_NONE.equals(request.getPageSize()) ? 0L
                 : ((long) request.getPageNo() - 1L) * request.getPageSize();
-        return new PageResult<>(projectCodeMapper.selectDisplayPage(tenantId, request, filter, offset), total);
+        return new PageResult<>(projectCodeMapper.selectDisplayPage(tenantId, request, filter, offset, userId), total);
     }
 
     private List<Long> resolveAssignedProjectCodeScope(Long userId) {

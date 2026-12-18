@@ -34,9 +34,9 @@
         <el-table-column label="修改前"><template #default="{row}">{{ display(row.before, row.field) }}</template></el-table-column>
         <el-table-column label="修改后"><template #default="{row}">{{ display(row.after, row.field) }}</template></el-table-column>
       </el-table>
-      <el-form v-if="facts" class="mt-16px" label-width="140px"><FactsFields :model-value="facts" readonly /></el-form>
+      <el-form v-if="facts" class="mt-16px approval-readonly-fields" label-width="140px" inert><FactsFields :model-value="facts" readonly approval-readonly :approval-operation="detail.submission?.operation" /></el-form>
       <el-descriptions v-if="draft" :column="2" border>
-        <el-descriptions-item v-for="(label, key) in draftLabels" :key="key" :label="label">{{ display(draft[key], key) }}</el-descriptions-item>
+        <el-descriptions-item v-for="(label, key) in visibleDraftLabels" :key="key" :label="label">{{ display(draft[key], key) }}</el-descriptions-item>
       </el-descriptions>
       <el-table v-if="detail.changes.length" :data="detail.changes" border class="mt-16px">
         <el-table-column label="变更事项" width="130"><template #default="{row}">{{ formatRegistrationCertificateChangeType(row.itemType) }}</template></el-table-column>
@@ -58,6 +58,7 @@
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
+import { approvalSnapshotFields } from './fields'
 import { parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames } from '../shared/state'
@@ -93,6 +94,11 @@ const modifiedSnapshotRows = computed(() => {
 })
 const statusLabels: Record<string,string> = {SUBMITTED:'已提交',BPM_BOUND:'审批中',APPROVED:'已批准',REJECTED:'已驳回',WITHDRAWN:'已撤回'}
 const draftLabels: Record<string,string> = {productName:'产品中文名称',registrantName:'注册人',modelSpecification:'型号规格',structureComposition:'结构组成',intendedUse:'适用范围',technicalRequirements:'技术要求',residenceAddress:'住所',productionAddress:'生产地址',selfProduction:'自产',entrustedProduction:'委托生产',entrustedEnterprisesJson:'受托企业'}
+const visibleDraftLabels = computed(() => {
+  const operation = detail.value?.submission?.operation
+  if (!facts.value || !['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE'].includes(operation)) return draftLabels
+  return Object.fromEntries(approvalSnapshotFields(facts.value, operation, draft.value?.entrustedProduction).map(field => [field, draftLabels[field]]))
+})
 const fileLabels: Record<string,string> = {REGISTRATION_CERTIFICATE:'注册证',CHANGE_APPROVAL:'变更批件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述（历史）',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',RENEWAL_ACCEPTANCE_RECEIPT:'续证受理回执',RENEWAL_SUPPLEMENT_NOTICE:'续证补充回执'}
 const nestedLabels: Record<string,string> = {draft:'本次完整信息',factsJson:'注册证信息',ceCertificates:'证书Rev.记录',revision:'Rev.',issueDate:'签发日期'}
 const display = (value: any, key = '', type: CertificateType = facts.value?.certificateType || 'DOMESTIC'): string => {
@@ -142,4 +148,7 @@ watch(() => [props.requestId, props.processInstanceId], async () => {
   } finally { if (current === sequence) loading.value = false }
 }, {immediate:true})
 </script>
-<style scoped>.value-text {white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<style scoped>
+.value-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-readonly-fields { pointer-events: none; }
+</style>

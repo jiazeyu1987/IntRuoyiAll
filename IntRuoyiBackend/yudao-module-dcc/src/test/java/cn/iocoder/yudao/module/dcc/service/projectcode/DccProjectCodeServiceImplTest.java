@@ -166,7 +166,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 project.setAssociatedFileCount(rs.getLong("associated_file_count"));
                 return project;
             }, sql.values());
-        }).when(projectCodeMapper).selectDisplayPage(any(), any(), any(), anyLong());
+        }).when(projectCodeMapper).selectDisplayPage(any(), any(), any(), anyLong(), any());
         when(registrationCertificateFileAssociationService.countAssociatedFilesByProjectCodeIds(any()))
                 .thenReturn(Map.of());
         when(registrationCertificateFileAssociationService.listAssociatedRows(any(), any(), any()))

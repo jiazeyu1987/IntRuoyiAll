@@ -333,7 +333,8 @@ function createEmptyRecipients(): RegistrationCertificateThresholdRecipientUserI
 }
 
 function formatUserLabel(user: UserVO) {
-  return user.deptName ? `${user.nickname}（${user.deptName}）` : user.nickname
+  const identity = [user.nickname, user.username].filter(Boolean).join(' / ')
+  return user.deptName ? `${identity}（${user.deptName}）` : identity
 }
 
 function formatRecipientLabel(userId: number) {

@@ -39,6 +39,19 @@ function isBusinessOk(payload) {
   return payload && (payload.code === 0 || payload.code === 200)
 }
 
+function getExpiredFlags(payload) {
+  return Array.isArray(payload.data?.list) ? payload.data.list.map((item) => item.expired) : []
+}
+
+function expectExpiredLast(flags, label) {
+  expect(flags.length, `${label} response must contain visible rows`).toBeGreaterThan(0)
+  expect(flags.every((expired) => typeof expired === 'boolean'), `${label} response must expose expiry state`).toBe(true)
+  const firstExpired = flags.indexOf(true)
+  if (firstExpired >= 0) {
+    expect(flags.slice(firstExpired).every(Boolean), `${label} must keep every expired certificate after valid certificates`).toBe(true)
+  }
+}
+
 async function readJsonResponse(response) {
   try {
     return await response.json()
@@ -121,6 +134,7 @@ async function waitForSortedPage(page, sortOrder) {
     status: response.status(),
     code: payload.code,
     total: Number(payload.data?.total || 0),
+    expiredFlags: getExpiredFlags(payload),
     certificateNos: Array.isArray(payload.data?.list)
       ? payload.data.list.map((item) => String(item.certificateNo || ''))
       : []
@@ -165,6 +179,11 @@ test.describe('registration certificate list table sort', () => {
       await page.goto(`${config.baseUrl}/mdm/registration-certificate`, { waitUntil: 'commit' })
       const initialPayload = await readJsonResponse(await initialPagePromise)
       expect(isBusinessOk(initialPayload), `initial page business code ${initialPayload.code}`).toBe(true)
+      evidence.defaultPage = {
+        total: Number(initialPayload.data?.total || 0),
+        expiredFlags: getExpiredFlags(initialPayload)
+      }
+      expectExpiredLast(evidence.defaultPage.expiredFlags, 'default list')
 
       const currentTab = page.locator('[data-testid="registration-certificate-current-tab"]')
       await expect(currentTab).toBeVisible({ timeout: 60000 })
@@ -179,10 +198,12 @@ test.describe('registration certificate list table sort', () => {
       const ascPromise = waitForSortedPage(page, 'asc')
       await certificateNoHeader.click()
       evidence.asc = await ascPromise
+      expectExpiredLast(evidence.asc.expiredFlags, 'ascending sort')
 
       const descPromise = waitForSortedPage(page, 'desc')
       await certificateNoHeader.click()
       evidence.desc = await descPromise
+      expectExpiredLast(evidence.desc.expiredFlags, 'descending sort')
 
       expect(evidence.asc.certificateNos.length, 'ascending sort response must contain visible rows').toBeGreaterThan(0)
       expect(evidence.desc.certificateNos.length, 'descending sort response must contain visible rows').toBeGreaterThan(0)
