@@ -25,8 +25,8 @@
     <div v-else class="registration-certificate-detail">
       <div class="detail-title">
         <div>
-          <h2>{{ detail.certificateNo }}</h2>
-          <p>{{ detail.ownerCompanyName }} / {{ detail.productName }}</p>
+          <h2>{{ detail.productName }}</h2>
+          <p><el-tag type="info" size="small">{{ certificateTypeLabel }}</el-tag><span class="heading-number">{{ certificateFacts?.certificateType === 'FDA' ? 'K/P号' : '证件编号' }}：{{ displayText(detail.certificateNo) }}</span></p>
         </div>
         <el-tag
           :type="
@@ -67,171 +67,32 @@
         :closable="false"
         :title="attachmentActionError"
       />
-      <el-tabs
-        v-model="activeTab"
-        class="detail-tabs"
-        data-testid="registration-certificate-detail-tabs"
-      >
-        <el-tab-pane label="基本资料" name="basic">
-          <el-tabs
-            v-model="activeBasicTab"
-            type="card"
-            class="basic-detail-tabs"
-            data-testid="registration-certificate-basic-tabs"
-          >
-            <el-tab-pane label="证件信息" name="certificate">
-              <el-card shadow="never" class="detail-card">
-                <template #header>证件信息</template>
-                <HistoricalApprovalDateSupplement
-                  :detail="detail"
-                  @saved="loadDetail"
-                  @preview="openAttachmentPreview"
-                />
-                <el-descriptions :column="detailDescriptionColumns" border class="mb-16px">
-                  <el-descriptions-item v-if="hasFactValue(detail.classification)" label="分类">{{
-                    displayText(detail.classification)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item
-                    v-if="parseFacts(detail.factsJson).certificateType === 'DOMESTIC' && hasFactValue(detail.firstObtainedDate)"
-                    label="首次获证日"
-                    >{{
-                      formatRegistrationCertificateDate(detail.firstObtainedDate)
-                    }}</el-descriptions-item
-                  >
-                  <el-descriptions-item
-                    v-if="parseFacts(detail.factsJson).certificateType === 'FDA' && hasFactValue(detail.approvalDate)"
-                    label="批准日"
-                    >{{
-                      formatRegistrationCertificateDate(detail.approvalDate)
-                    }}</el-descriptions-item
-                  >
-                  <el-descriptions-item
-                    v-if="parseFacts(detail.factsJson).certificateType === 'DOMESTIC' && hasFactValue(detail.effectiveDate)"
-                    label="生效日"
-                    >{{
-                      formatRegistrationCertificateDate(detail.effectiveDate)
-                    }}</el-descriptions-item
-                  >
-                  <el-descriptions-item
-                    v-if="parseFacts(detail.factsJson).certificateType !== 'FDA' && hasFactValue(detail.expiryDate)"
-                    :label="detail.status === 'OLD' ? '原有效期至' : '有效期至'"
-                    >{{ formatRegistrationCertificateDate(detail.expiryDate) }}</el-descriptions-item
-                  >
-                  <el-descriptions-item v-if="hasFactValue(detail.projectCode)" label="项目代码">{{
-                    displayText(detail.projectCode)
-                  }}</el-descriptions-item>
-                </el-descriptions>
-                <el-form label-width="140px" class="detail-facts-form"
-                  ><FactsFields
-                    :model-value="parseFacts(detail.factsJson)"
-                    :visual-state="detail.visualState"
-                    :historical-record="detail.status === 'OLD'"
-                    :hidden-fields="summaryFactFields"
-                    hide-empty
-                    hide-notes
-                    readonly
-                /></el-form>
-              <ProductBindings v-if="certificateFacts?.ownProduct && !hasFactValue(certificateFacts?.projectProducts)"
-                :products="parseFacts(detail.factsJson).projectProducts ?? []"
-              />
-              </el-card>
-            </el-tab-pane>
-            <el-tab-pane v-if="visibleBasicTabs.includes('production')" label="产品与生产信息" name="production">
-              <el-card shadow="never" class="detail-card">
-                <template #header>产品与生产信息</template>
-                <el-descriptions :column="detailDescriptionColumns" border>
-                  <el-descriptions-item v-if="hasFactValue(detail.registrantName)" label="注册人">{{
-                    displayText(detail.registrantName)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.selfProduction) || hasFactValue(detail.entrustedProduction)" label="生产方式">
-                    <span v-if="hasFactValue(detail.selfProduction)">自产：{{ detail.selfProduction ? '是' : '否' }}</span>
-                    <span v-if="hasFactValue(detail.entrustedProduction)" class="ml-12px">委托：{{ detail.entrustedProduction ? '是' : '否' }}</span>
-                  </el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.modelSpecification)" label="型号规格">{{
-                    displayText(detail.modelSpecification)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.structureComposition)" label="结构组成">{{
-                    displayText(detail.structureComposition)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.intendedUse)" label="适用范围">{{
-                    displayText(detail.intendedUse)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.technicalRequirements)" label="技术要求">{{
-                    displayText(detail.technicalRequirements)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.residenceAddress)" label="住所">{{
-                    displayText(detail.residenceAddress)
-                  }}</el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.productionAddress)" label="生产地址">{{
-                    displayText(detail.productionAddress)
-                  }}</el-descriptions-item>
-                </el-descriptions>
-              </el-card>
-            </el-tab-pane>
-            <el-tab-pane v-if="visibleBasicTabs.includes('products')" label="关联产品" name="products">
-              <ProductBindings
-                :products="parseFacts(detail.factsJson).projectProducts ?? []"
-              />
-            </el-tab-pane>
-            <el-tab-pane v-if="visibleBasicTabs.includes('enterprises')" label="受托生产企业" name="enterprises">
-              <el-card class="detail-card" shadow="never">
-                <template #header>受托生产企业</template>
-                <div class="detail-enterprise-names">
-                  {{ formatEntrustedEnterpriseNames(detail.entrustedEnterprisesJson) }}
-                </div>
-              </el-card>
-            </el-tab-pane>
-            <el-tab-pane v-if="visibleBasicTabs.includes('notes')" label="补充说明" name="notes">
-              <el-card shadow="never" class="detail-card">
-                <template #header>补充说明</template>
-                <el-descriptions :column="1" border>
-                  <el-descriptions-item v-if="hasFactValue(detail.remark)" label="备注"
-                    ><div class="detail-remark">{{
-                      displayText(detail.remark)
-                    }}</div></el-descriptions-item
-                  >
-                  <el-descriptions-item v-if="hasFactValue(certificateFacts?.changeDescription)" label="变更描述"
-                    ><div class="detail-remark">{{
-                      displayText(parseFacts(detail.factsJson).changeDescription)
-                    }}</div></el-descriptions-item
-                  >
-                  <el-descriptions-item v-if="hasFactValue(certificateFacts?.otherContentDescription)" label="其他内容说明"
-                    ><div class="detail-remark">{{
-                      displayText(parseFacts(detail.factsJson).otherContentDescription)
-                    }}</div></el-descriptions-item
-                  >
-                </el-descriptions>
-              </el-card>
-            </el-tab-pane>
-            <el-tab-pane v-if="visibleBasicTabs.includes('filing')" label="建档信息" name="filing">
-              <el-card shadow="never" class="detail-card">
-                <template #header>建档信息</template>
-                <el-descriptions :column="detailDescriptionColumns" border>
-                  <el-descriptions-item v-if="hasFactValue(detail.uploadOperatorName)" label="上传人">
-                    {{ displayOperationName(detail.uploadOperatorName) }}
-                  </el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.uploadedAt)" label="上传时间（北京时间）">
-                    {{ formatRegistrationCertificateDateTime(detail.uploadedAt, '缺少正式记录') }}
-                  </el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.uploadApproverName)" label="上传审批人">
-                    {{ displayOperationName(detail.uploadApproverName) }}
-                  </el-descriptions-item>
-                  <el-descriptions-item v-if="hasFactValue(detail.uploadApprovedAt)" label="首次正式建档时间（北京时间）">
-                    {{
-                      formatRegistrationCertificateDateTime(detail.uploadApprovedAt, '缺少正式记录')
-                    }}
-                  </el-descriptions-item>
-                </el-descriptions>
-              </el-card>
-            </el-tab-pane>
-          </el-tabs>
-        </el-tab-pane>
-        <el-tab-pane v-if="visibleMainTabs.includes('files')" :label="`证件与附件（${attachmentCount}）`" name="files">
+      <div class="certificate-summary">
+        <div><span>注册证类型</span><strong>{{ certificateTypeLabel }}</strong></div>
+        <div><span>数据所属公司</span><strong>{{ displayText(detail.ownerCompanyName) }}</strong></div>
+        <div><span>{{ certificateFacts?.certificateType === 'FDA' ? '批准日期' : '首次获证日期' }}</span><strong>{{ formatRegistrationCertificateDate(certificateFacts?.certificateType === 'FDA' ? detail.approvalDate : detail.firstObtainedDate) }}</strong></div>
+        <div><span>{{ certificateFacts?.certificateType === 'FDA' ? '工厂登记状态' : detail.status === 'OLD' ? '原有效期至' : '有效期至' }}</span><strong>{{ certificateFacts?.certificateType === 'FDA' ? factoryStatusLabel : formatRegistrationCertificateDate(detail.expiryDate) }}</strong></div>
+      </div>
+      <el-tabs v-model="activeTab" class="detail-navigation" data-testid="registration-certificate-detail-tabs">
+        <el-tab-pane label="证件详情" name="basic" />
+        <el-tab-pane v-if="visibleMainTabs.includes('files')" :label="`证件与附件（${attachmentCount}）`" name="files" />
+        <el-tab-pane v-if="visibleMainTabs.includes('changes')" :label="`变更记录（${changeHistory.length}）`" name="changes" />
+        <el-tab-pane v-if="visibleMainTabs.includes('renewals')" :label="`延续记录（${renewalHistory.length}）`" name="renewals" />
+        <el-tab-pane v-if="visibleMainTabs.includes('approvals')" label="审批记录" name="approvals" />
+      </el-tabs>
+      <div class="detail-workspace" :class="{ 'has-aside': activeTab === 'basic' || previewDialogVisible, 'preview-expanded': previewExpanded && previewDialogVisible }">
+      <div class="detail-tabs detail-scroll">
+        <section v-show="activeTab === 'basic'">
+          <DetailFacts :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
+        </section>
+        <section v-show="activeTab === 'files'">
           <div class="detail-tab-content">
             <el-card v-if="attachmentCount || evidenceError" shadow="never" class="detail-card">
               <template #header>证件与附件</template>
-              <el-descriptions v-if="detail.registrationFileId && detail.registrationFileName" :column="1" border>
-                <el-descriptions-item label="注册证文件">
+              <p class="material-scope">正式关联材料来自所查证件；历次变更和延续文件按原业务记录保留。</p>
+              <div class="file-filters"><el-input v-model="fileQuery" clearable placeholder="搜索文件名称或材料类型" aria-label="搜索证件材料" /><el-select v-model="fileKindFilter" aria-label="筛选材料类型"><el-option label="全部材料类型" value="" /><el-option v-for="kind in materialKinds" :key="kind" :label="kind" :value="kind" /></el-select></div>
+              <el-descriptions v-if="detail.registrationFileId && detail.registrationFileName && matchesMaterial(detail.registrationFileName, mainFileLabel)" :column="1" border>
+                <el-descriptions-item :label="mainFileLabel">
                   <div
                     v-if="detail.registrationFileId && detail.registrationFileName"
                     class="detail-attachment"
@@ -278,9 +139,10 @@
                 :closable="false"
                 class="mt-12px"
               />
-              <el-table v-if="otherAttachments.length" :data="otherAttachments" border class="mt-12px" empty-text="暂无其他附件">
+              <el-table v-if="otherAttachments.length" :data="filteredOtherAttachments" border class="mt-12px" empty-text="暂无其他附件">
                 <el-table-column prop="originalName" label="文件" min-width="220" />
                 <el-table-column prop="materialLabel" label="材料类型" min-width="150" />
+                <el-table-column label="关联来源" min-width="180"><template #default="{ row }"><el-tag :type="isSelectedVersionFile(row.id) ? 'success' : 'info'">{{ isSelectedVersionFile(row.id) ? detail.status === 'OLD' ? '所查历史证件关联' : '所查证件正式关联' : '历次业务记录材料' }}</el-tag></template></el-table-column>
                 <el-table-column label="操作" width="180">
                   <template #default="{ row }">
                     <el-button
@@ -318,8 +180,8 @@
               :initial-download-business-file-id="routeDownloadFileId"
             />
           </div>
-        </el-tab-pane>
-        <el-tab-pane v-if="visibleMainTabs.includes('approvals')" :label="`审批申请（${approvalCount}） / 字段快照（${snapshotCount}）`" name="approvals">
+        </section>
+        <section v-show="activeTab === 'approvals'">
           <EvidencePanel
             :certificate-id="detail.certificateId"
             :version-id="detail.versionId"
@@ -334,10 +196,10 @@
             @preview="openAttachmentPreview"
             @download="downloadAttachment"
           />
-        </el-tab-pane>
-        <el-tab-pane v-if="visibleMainTabs.includes('renewals')" :label="`延续记录（${renewalHistory.length}）`" name="renewals">
+        </section>
+        <section v-show="activeTab === 'renewals'">
           <el-card
-            class="detail-card"
+            class="detail-card history-records"
             data-testid="registration-certificate-renewal-history"
             shadow="never"
           >
@@ -462,11 +324,11 @@
               </el-collapse-item>
             </el-collapse>
           </el-card>
-        </el-tab-pane>
-        <el-tab-pane v-if="visibleMainTabs.includes('changes')" :label="`变更记录（${changeHistory.length}）`" name="changes">
+        </section>
+        <section v-show="activeTab === 'changes'">
           <div class="detail-tab-content">
             <el-card
-              class="detail-card"
+              class="detail-card history-records"
               v-if="changeHistory.length" data-testid="registration-certificate-change-history"
               shadow="never"
             >
@@ -487,7 +349,7 @@
                   <template #title
                     ><div class="change-history__heading">
                       <div>
-                        <strong>{{ formatChangeStatus(item.changeStatus, item.eventType) }}</strong>
+                        <strong>变更申请</strong>
                         <span class="change-history__muted">
                           提交时间（北京时间）：{{
                             formatRegistrationCertificateDateTime(
@@ -529,33 +391,16 @@
                   </dl>
                   <div class="change-history__section-label">变更内容</div>
                   <div class="change-history__items">
-                    <div
-                      v-for="changeItem in item.items"
-                      :key="changeItem.itemType"
-                      class="change-history__value"
-                    >
-                      <strong>{{
-                        formatRegistrationCertificateChangeType(changeItem.itemType)
-                      }}</strong>
-                      <div class="change-history__snapshot">
-                        <strong>变更前</strong>
-                        <div>{{
-                          formatRegistrationCertificateChangeValue(
-                            changeItem.itemType,
-                            changeItem.beforeValueJson
-                          )
-                        }}</div>
-                      </div>
-                      <div class="change-history__snapshot">
-                        <strong>变更后</strong>
-                        <div>{{
-                          formatRegistrationCertificateChangeValue(
-                            changeItem.itemType,
-                            changeItem.afterValueJson
-                          )
-                        }}</div>
-                      </div>
-                    </div>
+                    <table class="change-comparison">
+                      <thead><tr><th scope="col">变更项目</th><th scope="col">变更前</th><th scope="col">变更后</th></tr></thead>
+                      <tbody>
+                        <tr v-for="changeItem in item.items" :key="changeItem.itemType">
+                          <th scope="row">{{ formatRegistrationCertificateChangeType(changeItem.itemType) }}</th>
+                          <td>{{ formatRegistrationCertificateChangeValue(changeItem.itemType, changeItem.beforeValueJson) }}</td>
+                          <td>{{ formatRegistrationCertificateChangeValue(changeItem.itemType, changeItem.afterValueJson) }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
                   <div class="change-history__file">
                     <Icon icon="lucide:file-text" />
@@ -596,38 +441,54 @@
                 </el-collapse-item>
               </el-collapse>
             </el-card>
-            <ChangeConfirmationsPanel :certificate-id="detail.certificateId" @state-changed="confirmationState = $event" />
+            <ChangeConfirmationsPanel class="change-confirmations" :certificate-id="detail.certificateId" @state-changed="confirmationState = $event" />
           </div>
-        </el-tab-pane>
-      </el-tabs>
+        </section>
+      </div>
+      <aside v-if="activeTab === 'basic' || previewDialogVisible" class="detail-sidebar">
+        <section v-if="previewDialogVisible" class="material-preview">
+          <div class="sidebar-heading"><strong>材料预览</strong><div><el-button link @click="previewExpanded = !previewExpanded">{{ previewExpanded ? '还原宽度' : '扩大预览' }}</el-button><el-button link aria-label="关闭材料预览" @click="closePreview">关闭</el-button></div></div>
+          <div class="preview-filename">{{ selectedPreviewTitle }}</div>
+          <el-select :model-value="selectedPreviewFileId" aria-label="切换预览材料" class="preview-selector" @change="selectPreviewFile">
+            <el-option v-for="file in previewFiles" :key="String(file.id)" :value="String(file.id)" :label="file.materialLabel + ' · ' + file.originalName" />
+          </el-select>
+          <ProtectedPdfViewer v-if="selectedPreviewSource" :key="selectedPreviewFileId" :preview-source="selectedPreviewSource" title="附件在线查看" />
+          <div class="preview-navigation"><el-button :disabled="previewFileIndex <= 0" @click="stepPreview(-1)">上一份</el-button><el-button v-if="canDirectDownload(selectedPreviewFileId)" :disabled="!!downloadingBusinessFileId" :loading="isAttachmentDownloading(selectedPreviewFileId)" @click="downloadAttachment(selectedPreviewFileId)">下载</el-button><el-button :disabled="previewFileIndex < 0 || previewFileIndex >= previewFiles.length - 1" @click="stepPreview(1)">下一份</el-button></div>
+        </section>
+        <template v-else>
+          <section class="core-materials">
+            <div class="sidebar-heading"><strong>{{ detail.status === 'OLD' ? '所查历史证件材料' : '核心证件材料' }}</strong><div><el-tag type="info">{{ coreFiles.length }} 份</el-tag><el-button link type="primary" @click="activeTab = 'files'">全部材料</el-button></div></div>
+            <p class="material-scope">按所查证件的正式关联展示，历史记录可在对应页签中核对。</p>
+            <el-alert v-if="evidenceError" :title="evidenceError" type="error" :closable="false" />
+            <el-skeleton v-else-if="!evidenceLoaded" :rows="3" animated />
+            <el-empty v-else-if="!coreFiles.length" description="未提供核心证件材料" :image-size="48" />
+            <div v-for="group in coreMaterialGroups" :key="group.label" class="core-material-group">
+              <div class="material-group-label"><span>{{ group.label }}</span><span>{{ group.files.length }} 份</span></div>
+              <div v-for="file in group.files" :key="String(file.id)" class="core-file">
+                <Icon icon="lucide:file-text" :size="24" />
+                <div class="core-file-content"><strong>{{ file.originalName }}</strong><div v-if="file.boundAt" class="material-label">归档时间 {{ formatRegistrationCertificateDateTime(file.boundAt) }}</div><div class="core-file-actions"><el-button link type="primary" @click="openAttachmentPreview(file.id, file.originalName)">在线查看</el-button><el-button v-if="canDirectDownload(file.id)" link type="primary" :disabled="!!downloadingBusinessFileId" :loading="isAttachmentDownloading(file.id)" @click="downloadAttachment(file.id)">下载</el-button></div></div>
+              </div>
+            </div>
+            <el-button class="all-materials" link type="primary" @click="activeTab = 'files'">查看全部证件与附件（{{ attachmentCount }}）</el-button>
+          </section>
+          <section class="core-materials records-shortcuts"><div class="sidebar-heading"><strong>业务记录</strong></div><el-button v-if="visibleMainTabs.includes('changes')" text @click="activeTab = 'changes'">变更记录 · {{ changeHistory.length }}</el-button><el-button v-if="visibleMainTabs.includes('renewals')" text @click="activeTab = 'renewals'">延续记录 · {{ renewalHistory.length }}</el-button><el-button text @click="activeTab = 'approvals'">审批申请 · {{ approvalCount }} / 字段快照 · {{ snapshotCount }}</el-button></section>
+        </template>
+      </aside>
+      </div>
     </div>
 
-    <Dialog
-      v-model="previewDialogVisible"
-      :title="selectedPreviewTitle || '注册证附件在线查看'"
-      width="min(1120px, 94vw)"
-      destroy-on-close
-    >
-      <ProtectedPdfViewer
-        v-if="selectedPreviewSource"
-        :preview-source="selectedPreviewSource"
-        title="附件在线查看"
-      />
-      <el-empty v-else description="暂无可在线查看的附件" />
-    </Dialog>
+
   </ContentWrap>
 </template>
 
 <script setup lang="ts">
-import HistoricalApprovalDateSupplement from './HistoricalApprovalDateSupplement.vue'
-import ProductBindings from '../components/ProductBindings.vue'
-import FactsFields from '../shared/FactsFields.vue'
+import DetailFacts from './DetailFacts.vue'
 import EvidencePanel from '../history/EvidencePanel.vue'
-import { parseFacts, hasFactValue } from '../shared/facts'
+import { parseFacts } from '../shared/facts'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
-import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import {
@@ -652,7 +513,6 @@ import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import RegistrationCertificateActionPanel from '../workflow/ActionPanel.vue'
 import {
   displayText,
-  formatEntrustedEnterpriseNames,
   formatRegistrationCertificateDate,
   formatRegistrationCertificateReminder,
   formatRegistrationCertificateStatus,
@@ -670,7 +530,6 @@ const props = defineProps<{
 const route = useRoute()
 // Keep-alive instances must only load for the route that owns this instance.
 const detailPagePath = route.path
-const message = useMessage()
 const userStore = useUserStore()
 const canDownloadRegistrationFiles = computed(() =>
   checkPermi(['dcc:registration-certificate:access-request:create', 'dcc:registration-certificate:access-request:approve'])
@@ -713,27 +572,18 @@ const selectedPreviewTitle = ref('')
 const downloadingBusinessFileId = ref('')
 const downloadAuthorizedFileIds = ref<Set<string>>(new Set())
 const evidenceFileIds = ref<Array<number | string>>([])
-const summaryFactFields = computed(() => {
-  if (!detail.value) return []
-  const type = parseFacts(detail.value.factsJson).certificateType
-  return [
-    'classification',
-    'expiryDate',
-    ...(type === 'DOMESTIC'
-      ? ['firstObtainedDate', 'effectiveDate']
-      : type === 'FDA'
-        ? ['approvalDate']
-        : [])
-  ]
-})
 type EvidenceAttachment = {
   id: number | string
   originalName: string
   fileKind: string
   materialLabel: string
+  boundAt?: string | number
 }
 const activeTab = ref('basic')
-const activeBasicTab = ref('certificate')
+const fileQuery = ref('')
+const fileKindFilter = ref('')
+const previewExpanded = ref(false)
+const selectedPreviewFileId = ref('')
 const approvalCount = ref(0)
 const evidenceAttachments = ref<EvidenceAttachment[]>([])
 const evidenceError = ref('')
@@ -741,18 +591,6 @@ const evidenceLoaded = ref(false)
 const snapshotCount = ref(0)
 const confirmationState = ref({ loading: true, count: 0, error: '' })
 const certificateFacts = computed(() => detail.value ? parseFacts(detail.value.factsJson) : undefined)
-const visibleBasicTabs = computed(() => {
-  if (!detail.value || !certificateFacts.value) return ['certificate']
-  const data = detail.value
-  const facts = certificateFacts.value
-  const tabs = ['certificate']
-  if (['registrantName','selfProduction','entrustedProduction','modelSpecification','structureComposition','intendedUse','technicalRequirements','residenceAddress','productionAddress'].some(key => hasFactValue(data[key]))) tabs.push('production')
-  if (facts.ownProduct && hasFactValue(facts.projectProducts)) tabs.push('products')
-  if (hasFactValue(formatEntrustedEnterpriseNames(data.entrustedEnterprisesJson, ''))) tabs.push('enterprises')
-  if ([data.remark, facts.changeDescription, facts.otherContentDescription].some(hasFactValue)) tabs.push('notes')
-  if ([data.uploadOperatorName, data.uploadedAt, data.uploadApproverName, data.uploadApprovedAt].some(hasFactValue)) tabs.push('filing')
-  return tabs
-})
 const handleEvidenceError = (error: string) => {
   evidenceError.value = error
   if (error) evidenceLoaded.value = true
@@ -790,13 +628,16 @@ const otherAttachments = computed(() => {
     return true
   })
 })
+const materialKinds = computed(() => [...new Set([mainFileLabel.value, ...otherAttachments.value.map(file => file.materialLabel)])])
+const matchesMaterial = (name: string, label: string) => (!fileKindFilter.value || fileKindFilter.value === label) && (name + ' ' + label).toLowerCase().includes(fileQuery.value.trim().toLowerCase())
+const filteredOtherAttachments = computed(() => otherAttachments.value.filter(file => matchesMaterial(file.originalName, file.materialLabel)))
+const isSelectedVersionFile = (id: number | string) => String(id) === String(detail.value?.registrationFileId) || evidenceAttachments.value.some(file => String(file.id) === String(id))
 const attachmentCount = computed(
   () => otherAttachments.value.length + (detail.value?.registrationFileId ? 1 : 0)
 )
 watch(
   [routeCertificateId, accessRequestId, detailVersionId, viewMode, routeDownloadFileId],
   () => {
-    activeBasicTab.value = 'certificate'
     activeTab.value =
       viewMode.value === 'access-request' || routeDownloadFileId.value ? 'files' : 'basic'
   },
@@ -813,10 +654,6 @@ const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
 const canDirectDownload = (businessFileId: number | string) =>
   canDownloadRegistrationFiles.value && downloadAuthorizedFileIds.value.has(String(businessFileId))
 const attachmentActionError = ref('')
-const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWidth)
-const detailDescriptionColumns = computed(() =>
-  viewportWidth.value <= 720 ? 1 : viewportWidth.value >= 1440 ? 3 : 2
-)
 const isHistoryItemForCurrentDetailVersion = (item: DccRegistrationCertificateHistoryItemVO) =>
   !isOldRegistrationCertificateDetail.value
   || !detail.value?.versionId
@@ -855,10 +692,8 @@ const visibleMainTabs = computed(() => {
   if (changeHistory.value.length || confirmationState.value.loading || confirmationState.value.error || confirmationState.value.count) tabs.push('changes')
   return tabs
 })
-watch([visibleMainTabs, visibleBasicTabs, loading], ([mainTabs, basicTabs]) => {
-  if (!detail.value || loading.value) return
-  if (!mainTabs.includes(activeTab.value)) activeTab.value = 'basic'
-  if (!basicTabs.includes(activeBasicTab.value)) activeBasicTab.value = 'certificate'
+watch([visibleMainTabs, loading], ([mainTabs]) => {
+  if (detail.value && !loading.value && !mainTabs.includes(activeTab.value)) activeTab.value = 'basic'
 }, { flush: 'post' })
 
 const formatBooleanChoice = (value?: boolean) => {
@@ -901,9 +736,35 @@ const getChangeStatusTagType = (status?: string, eventType?: string) => {
   return 'info'
 }
 
+const certificateTypeLabel = computed(() => certificateFacts.value?.certificateType === 'DOMESTIC' ? '国内（NMPA）' : certificateFacts.value?.certificateType ?? '')
+const mainFileLabel = computed(() => certificateFacts.value?.certificateType === 'FDA' ? '批准信函' : certificateFacts.value?.certificateType === 'CE' ? 'CE证书' : '注册证文件')
+const factoryStatusLabel = computed(() => ({ ACTIVE: 'Active 激活', INACTIVE: 'Inactive 非激活' }[certificateFacts.value?.factoryRegistrationStatus] ?? '未记录'))
+const coreFiles = computed<EvidenceAttachment[]>(() => {
+  const files = evidenceAttachments.value.filter(file => !['CHANGE_APPROVAL', 'REGISTRATION_CERTIFICATE', 'RENEWAL_ACCEPTANCE_RECEIPT', 'RENEWAL_SUPPLEMENT_NOTICE'].includes(file.fileKind))
+  if (detail.value?.registrationFileId && detail.value.registrationFileName) files.unshift({ id: detail.value.registrationFileId, originalName: detail.value.registrationFileName, fileKind: 'REGISTRATION_CERTIFICATE', materialLabel: mainFileLabel.value })
+  const seen = new Set<string>()
+  return files.filter(file => { const key = String(file.id); if (seen.has(key)) return false; seen.add(key); return true })
+})
+const coreMaterialGroups = computed(() => {
+  const groups = new Map<string, EvidenceAttachment[]>()
+  coreFiles.value.forEach(file => { const files = groups.get(file.materialLabel) ?? []; files.push(file); groups.set(file.materialLabel, files) })
+  return [...groups.entries()].map(([label, files]) => ({ label, files }))
+})
+const previewFiles = computed(() => {
+  const files = [...coreFiles.value, ...otherAttachments.value]
+  if (selectedPreviewFileId.value && !files.some(file => String(file.id) === selectedPreviewFileId.value)) files.unshift({ id: selectedPreviewFileId.value, originalName: selectedPreviewTitle.value, fileKind: '', materialLabel: '所选历史材料' })
+  const seen = new Set<string>()
+  return files.filter(file => { const key = String(file.id); if (seen.has(key)) return false; seen.add(key); return true })
+})
+const previewFileIndex = computed(() => previewFiles.value.findIndex(file => String(file.id) === selectedPreviewFileId.value))
+const closePreview = () => { previewDialogVisible.value = false; selectedPreviewSource.value = null; selectedPreviewFileId.value = ''; previewExpanded.value = false }
+const selectPreviewFile = (id: string) => { const file = previewFiles.value.find(file => String(file.id) === id); if (file) openAttachmentPreview(file.id, file.originalName) }
+const stepPreview = (offset: number) => { const file = previewFiles.value[previewFileIndex.value + offset]; if (file) openAttachmentPreview(file.id, file.originalName) }
+
 const openAttachmentPreview = (businessFileId: number | string, fileName: string) => {
   attachmentActionError.value = ''
   selectedPreviewSource.value = buildDccRegistrationCertificatePreviewSource(businessFileId)
+  selectedPreviewFileId.value = String(businessFileId)
   selectedPreviewTitle.value = fileName
   previewDialogVisible.value = true
 }
@@ -996,7 +857,7 @@ const downloadableFiles = computed<DownloadableFileOption[]>(() => {
     files.push({
       businessFileId: detail.value.registrationFileId,
       fileKind: 'REGISTRATION_CERTIFICATE',
-      label: detail.value.status === 'OLD' ? '失效注册证文件' : '注册证文件'
+      label: (detail.value.status === 'OLD' ? '历史' : '') + mainFileLabel.value
     })
   }
   let changeApprovalFileIndex = 0
@@ -1082,8 +943,7 @@ const loadDetail = async () => {
   confirmationState.value = { loading: true, count: 0, error: '' }
   loadError.value = ''
   loading.value = false
-  previewDialogVisible.value = false
-  selectedPreviewSource.value = null
+  closePreview()
   downloadAuthorizedFileIds.value = new Set()
   routeIdentityError.value = ''
   accessRequestCertificateId.value = ''
@@ -1118,17 +978,8 @@ onActivated(() => {
   if (!loading.value) void loadDetail()
 })
 
-const updateViewportWidth = () => {
-  viewportWidth.value = window.innerWidth
-}
-
-onMounted(() => {
-  window.addEventListener('resize', updateViewportWidth)
-})
-
 onBeforeUnmount(() => {
   ++detailLoadVersion
-  window.removeEventListener('resize', updateViewportWidth)
 })
 </script>
 
@@ -1330,191 +1181,33 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
-.renewal-history__item {
-  padding: 4px 0 8px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.renewal-history__item + .renewal-history__item {
-  padding-top: 8px;
-}
-
-.renewal-history__item:last-child {
-  padding-bottom: 4px;
-  border-bottom: 0;
-}
-
-.renewal-history__version {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.renewal-history__version strong {
-  color: var(--el-text-color-primary);
-  font-size: 16px;
-}
-
-.renewal-history__version span,
-.renewal-history__section-label,
-.renewal-history__parameters dt,
-.renewal-history__audit dt,
-.renewal-history__file-label {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-
-.renewal-history__missing {
-  color: var(--el-color-danger) !important;
-}
-
-.renewal-history__section-label {
-  margin: 8px 0;
-}
-
-.renewal-history__parameters,
-.renewal-history__audit {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px 16px;
-  margin: 0;
-}
-
-.renewal-history__parameters div,
-.renewal-history__audit div {
-  min-width: 0;
-}
-
-.renewal-history__parameters dt,
-.renewal-history__parameters dd,
-.renewal-history__audit dt,
-.renewal-history__audit dd {
-  margin: 0;
-}
-
-.renewal-history__parameters dd,
-.renewal-history__audit dd {
-  margin-top: 4px;
-  color: var(--el-text-color-primary);
-  line-height: 22px;
-  overflow-wrap: anywhere;
-}
-
-.renewal-history__file {
-  min-height: 36px;
-  gap: 8px;
-  padding: 8px 12px;
-  margin-top: 8px;
-  background: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
-}
-
-.renewal-history__file-name {
-  min-width: 0;
-  color: var(--el-text-color-primary);
-  overflow-wrap: anywhere;
-}
-
-.change-history {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.change-history__item {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.change-history__item:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.change-history__heading,
-.change-history__heading > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.change-history__heading {
-  justify-content: space-between;
-}
-
-.change-history__muted,
-.change-history__section-label,
-.change-history__facts dt {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-}
-
-.change-history__facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px 16px;
-  margin: 8px 0 0;
-}
-
-.change-history__facts div,
-.change-history__facts dt,
-.change-history__facts dd {
-  min-width: 0;
-  margin: 0;
-}
-
-.change-history__facts dd {
-  margin-top: 4px;
-  overflow-wrap: anywhere;
-}
-
-.change-history__section-label {
-  margin: 8px 0;
-}
-
-.change-history__items {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.change-history__value {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
-}
-
-.change-history__snapshot,
-.change-history__file-name {
-  overflow-wrap: anywhere;
-}
-
-.change-history__snapshot > div {
-  white-space: pre-wrap;
-}
-
-.change-history__file {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-height: 36px;
-  padding: 8px 12px;
-  margin-top: 8px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
-}
-
-.change-history__file-name {
-  flex: 1 1 320px;
-  min-width: 0;
-  color: var(--el-text-color-primary);
-}
+.history-records :deep(.el-card__header),
+.change-confirmations :deep(.el-card__header) { padding: 9px 12px; background: var(--el-fill-color-light); }
+.history-records .detail-card__header > span:first-child,
+.change-confirmations :deep(.el-card__header) { border-left: 3px solid var(--el-color-primary); padding-left: 8px; }
+.history-records :deep(.el-card__body) { padding: 0 12px; }
+.history-records :deep(.el-collapse) { border-top: 0; }
+.history-records :deep(.el-collapse-item__header) { min-height: 52px; height: auto; line-height: 1.6; padding: 10px 0; }
+.history-records :deep(.el-collapse-item__content) { padding: 0 0 14px; }
+.renewal-history__heading,.change-history__heading { width: 100%; justify-content: space-between; gap: 12px; }
+.renewal-history__version,.change-history__heading,.change-history__heading > div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.renewal-history__version strong,.change-history__heading strong { font-size: 13px; color: var(--el-text-color-primary); }
+.renewal-history__version span,.change-history__muted { color: var(--el-text-color-secondary); font-size: 12px; font-weight: normal; }
+.renewal-history__section-label,.change-history__section-label { margin: 12px 0 8px; color: var(--el-text-color-primary); font-weight: 600; font-size: 13px; }
+.renewal-history__parameters,.renewal-history__audit,.change-history__facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 0; border-top: 1px solid var(--el-border-color-lighter); }
+.renewal-history__parameters > div,.renewal-history__audit > div,.change-history__facts > div { display: grid; grid-template-columns: minmax(120px,32%) minmax(0,1fr); gap: 10px; min-width: 0; padding: 9px 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.renewal-history__parameters dt,.renewal-history__audit dt,.change-history__facts dt { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+.renewal-history__parameters dd,.renewal-history__audit dd,.change-history__facts dd { margin: 0; min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.change-history__items { overflow-x: auto; }
+.change-comparison { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.change-comparison th,.change-comparison td { border: 1px solid var(--el-border-color-lighter); padding: 9px 12px; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; }
+.change-comparison th { background: var(--el-fill-color-light); font-weight: 500; }
+.change-comparison th:first-child { width: 18%; }
+.renewal-history__file,.change-history__file { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; margin-top: 12px; background: var(--el-fill-color-lighter); border: 1px solid var(--el-border-color-lighter); border-radius: 3px; }
+.renewal-history__file-label,.change-history__file > span:first-of-type { color: var(--el-text-color-secondary); }
+.renewal-history__file-name,.change-history__file-name { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.change-confirmations { margin-top: 0; }
+@media(max-width:900px) { .renewal-history__parameters,.renewal-history__audit,.change-history__facts { grid-template-columns: 1fr; } .change-comparison { min-width: 560px; } }
 
 .change-history__file-actions,
 .renewal-history__file-actions,
@@ -1616,4 +1309,54 @@ onBeforeUnmount(() => {
     flex-direction: column;
   }
 }
+
+.certificate-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 14px 0; border-top: 1px solid var(--el-border-color-lighter); gap: 16px; }
+.certificate-summary > div { border-left: 1px solid var(--el-border-color-lighter); padding-left: 16px; min-width: 0; }
+.certificate-summary > div:first-child { border: 0; padding-left: 0; }
+.certificate-summary span,.material-label,.material-scope { color: var(--el-text-color-secondary); font-size: 12px; }
+.certificate-summary strong { display: block; margin-top: 5px; font-size: 15px; overflow-wrap: anywhere; }
+.detail-title h2 { font-size: 22px; }
+.detail-workspace { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
+.detail-workspace.has-aside { grid-template-columns: minmax(0,1.7fr) minmax(300px,1fr); }
+.detail-workspace.preview-expanded { grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); }
+.detail-sidebar { min-width: 0; min-height: 0; overflow: auto; }
+.core-materials,.material-preview { border: 1px solid var(--el-border-color-lighter); border-radius: 4px; background: var(--el-bg-color); margin-bottom: 12px; overflow: hidden; }
+.sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; background: var(--el-fill-color-light); border-bottom: 1px solid var(--el-border-color-lighter); }
+.sidebar-heading > strong { border-left: 3px solid var(--el-color-primary); padding-left: 8px; }
+.material-scope { padding: 0 12px; line-height: 1.6; }
+.core-file { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.core-file > .el-icon { color: var(--el-color-primary); flex: none; }
+.core-file-content { min-width: 0; flex: 1; }
+.core-file-content strong { display: block; font-weight: 500; overflow-wrap: anywhere; margin: 4px 0; }
+.core-file-actions { display: flex; gap: 8px; }
+.all-materials { display: flex; margin: 8px auto; }
+.records-shortcuts > .el-button { display: flex; margin: 4px 8px; }
+.material-preview { height: 100%; min-height: 400px; display: flex; flex-direction: column; }
+.preview-filename { padding: 10px 12px 0; overflow-wrap: anywhere; }
+.preview-selector { margin: 8px 12px; width: calc(100% - 24px); }
+.material-preview > :deep(.protected-viewer-shell) { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.preview-navigation { display: flex; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--el-border-color-lighter); }
+@media(max-width: 1100px) { .detail-workspace.has-aside { grid-template-columns: minmax(0,1.4fr) minmax(280px,1fr); } }
+@media(max-width: 800px) { .detail-workspace.has-aside,.detail-workspace.preview-expanded { grid-template-columns: minmax(0,1fr); } .detail-sidebar { position: static; padding-top: 0; } .certificate-summary { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+
+.registration-detail-page { background: var(--el-fill-color-lighter); border: 0; }
+.registration-detail-page :deep(> .el-card__body) { padding: 0; }
+.registration-certificate-detail { height: calc(100dvh - 135px); min-height: 520px; gap: 0; }
+.detail-title { background: var(--el-bg-color); padding: 16px 20px 10px; align-items: center; }
+.detail-title p { display: flex; gap: 12px; align-items: center; }
+.heading-number { font-size: 13px; color: var(--el-text-color-regular); }
+.certificate-summary { background: var(--el-bg-color); margin: 0; padding: 12px 20px 14px; }
+.detail-navigation { flex: none; background: var(--el-bg-color); padding: 0 20px; }
+.detail-navigation :deep(.el-tabs__header) { margin: 0; }
+.detail-navigation :deep(.el-tabs__item) { height: 44px; font-size: 13px; }
+.detail-navigation :deep(.el-tabs__content) { display: none; }
+.detail-workspace { flex: 1; min-height: 0; align-items: stretch; padding: 12px; overflow: hidden; }
+.detail-scroll { overflow: auto; min-height: 0; scrollbar-width: thin; padding-right: 2px; }
+.file-filters { display: flex; gap: 10px; padding: 0 0 12px; }
+.file-filters > .el-input { flex: 1; }
+.file-filters > .el-select { width: 210px; }
+.detail-sidebar { scrollbar-width: thin; }
+@media(max-width:800px) { .registration-certificate-detail { height: auto; } .detail-workspace { overflow: visible; } .detail-scroll { overflow: visible; } .material-preview { height: 70vh; } }
+.material-group-label { display: flex; justify-content: space-between; padding: 6px 12px; color: var(--el-text-color-secondary); font-size: 12px; background: var(--el-fill-color-lighter); }
 </style>
