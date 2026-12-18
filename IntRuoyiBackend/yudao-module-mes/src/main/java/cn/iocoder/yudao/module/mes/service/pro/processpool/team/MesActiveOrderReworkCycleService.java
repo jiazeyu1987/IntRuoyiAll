@@ -46,11 +46,14 @@ public class MesActiveOrderReworkCycleService {
         }
         if (source.getRouteId() == null || source.getRouteVersionId() == null
                 || source.getQaRegulationVersionId() == null || source.getLeaderUserId() == null
-                || source.getVersion() == null || source.getErpFixedQuantitySnapshot() == null) {
+                || source.getVersion() == null || source.getErpFixedQuantitySnapshot() == null
+                || source.getJoinedAt() == null) {
             throw new IllegalStateException("REWORK_FROZEN_ORDER_CONTEXT_REQUIRED");
         }
         var snapshots = snapshotMapper.selectListByActiveOrderIdForUpdate(sourceActiveOrderId);
-        var tasks = taskMapper.selectListByActiveOrderIdForUpdate(sourceActiveOrderId);
+        // Include cancelled initial tasks: cancellation belongs to the old execution, not its frozen plan.
+        // The mapper owns the initial date/round/group scope; never infer it from task status or earliest date.
+        var tasks = taskMapper.selectInitialListByActiveOrderIdForUpdate(sourceActiveOrderId);
         if (snapshots == null || snapshots.isEmpty() || tasks == null || tasks.isEmpty()) {
             throw new IllegalStateException("REWORK_FROZEN_PROCESS_AND_PQC_PLAN_REQUIRED");
         }
@@ -81,6 +84,8 @@ public class MesActiveOrderReworkCycleService {
             task.clean();
             task.setId(null).setActiveOrderId(next.getId()).setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
                     .setBusinessDate(at.toLocalDate()).setActualInspectionQuantity(0)
+                    .setDraftInspectionItemQuantityJson(null)
+                    .setCancelReason(null).setCancelledBy(null).setCancelledAt(null)
                     .setSubmittedContentHash(null).setSubmittedEventId(null);
             if (taskMapper.insert(task) != 1) {
                 throw new IllegalStateException("REWORK_PQC_PLAN_INSERT_FAILED");

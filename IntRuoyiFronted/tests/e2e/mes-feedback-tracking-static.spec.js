@@ -26,7 +26,6 @@ for (const token of [
   'route.query.importRecordId',
   'isCancelError',
   'resolveErrorMessage',
-  '删除报工失败，请检查后端接口。',
   'feedbackId',
   'attributionStatus',
   'importQueryParams.feedbackId',
@@ -77,7 +76,11 @@ assert(!feedbackFormSource.includes('catch {\n  }'), '报工表单不得吞掉�
 assert(!pageSource.includes('>去审批<'), '归属完成后的下一步不得用“去审批”误导非审批人。')
 assert(!pageSource.includes('label="审核人"'), '正式报工列表用户侧称呼必须统一为“当前审批人”。')
 assert(!feedbackFormSource.includes('label="审核人"'), '报工表单用户侧称呼必须统一为“当前审批人”。')
-assert(!pageSource.includes('label="工段长"'), '待归属列表不得恢复旧称呼“工段长”。')
+const attribution = pageSource.match(/<ContentWrap v-else>([\s\S]*?)<\/ContentWrap>/)
+assert.ok(attribution, '待归属列表必须存在。')
+assert.doesNotMatch(attribution[1], /label="工段长"/, '待归属列表不得恢复旧称呼“工段长”。')
+assert.match(pageSource, /v-hasPermi="\['mes:pro-feedback:query'\]"[^>]*@click="traceDetailRef\?\.open\(row.id\)">只读详情/)
+assert.doesNotMatch(pageSource, /deleteFeedback\(|handleDelete\(/, '正式报工追踪只读，不得暴露旧删除操作。')
 assert(!pageSource.includes('lastAttributionResult'), '待归属页不应继续依赖顶部归属结果卡。')
 assert(!pageSource.includes('进度已在归属时回写'), '归属页旧文案必须移除，避免误导草稿保存即回写。')
 assert(
@@ -99,7 +102,7 @@ assert(
   '导入报工弹窗不得显示顶部导入类型切换、导入说明和底部格式提示，页面默认使用“李萍报工单”。'
 )
 assert(
-  importFormSource.includes("import { read, utils } from 'xlsx'"),
+  importFormSource.includes("const { read, utils } = await import('xlsx')"),
   '导入报工弹窗必须读取 Excel 表头，避免李萍报工单误走第三方导入接口。'
 )
 assert(
@@ -140,7 +143,7 @@ assert(
     && importFormSource.includes('direct-import-result__detail-panel')
     && importFormSource.includes('groupedDirectWorkOrders')
     && importFormSource.includes('selectedWorkOrderCode')
-    && importFormSource.includes('selectedWorkOrderDetails'),
+    && importFormSource.includes('selectedWorkOrderRows'),
   '李萍报工单导入结果必须使用左侧生产订单分组、右侧工序明细的双栏结构。'
 )
 assert(
@@ -150,10 +153,10 @@ assert(
   '导入结果左侧必须按生产订单渲染可点击卡片。'
 )
 assert(
-  /:data="selectedWorkOrderDetails"[\s\S]*?label="工序 \/ 产线"[\s\S]*?label="产品"[\s\S]*?label="本次完成 \/ 已报工变化"[\s\S]*?label="进度增加 \/ 报工单号"/.test(
+  /:data="selectedWorkOrderRows"[\s\S]*?label="工序 \/ 产线"[\s\S]*?label="产品"[\s\S]*?label="本次完成 \/ 已报工变化"[\s\S]*?label="进度增加 \/ 来源行"/.test(
     importFormSource
   ),
-  '导入结果右侧必须用紧凑组合列展示当前生产订单的工序、产线、产品、完成数量、已报工变化、进度和报工单号。'
+  '导入结果右侧必须用紧凑组合列展示当前生产订单的工序、产线、产品、完成数量、已报工变化、进度和来源行。'
 )
 assert(
   importFormSource.includes('width="min(96vw, 1280px)"')

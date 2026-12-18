@@ -67,6 +67,52 @@ class ReleaseSourceRegistrationTest(unittest.TestCase):
         self.assertNotIn('MULTIPLE_CERTIFICATES',check)
         self.assertNotIn('RELATION_CERTIFICATE_MISMATCH',check)
 
+    def test_source_timestamps_and_report_correction_use_forward_migrations(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        catalog = json.loads((root / 'release-sources.json').read_text(encoding='utf-8'))
+        # Packaged CRLF bytes from the published versions, before the in-place edits.
+        released = {
+            '20260512_erp_base_schema.sql': '92fbb071c7f96a241213b6aa2e09c4138acfbe8be9151069cba696252dc5e4bb',
+            '20260613_mes_kingdee_production_material_list.sql': '8fb5ab8719fd6691ef6484c26b3495fcedb2098766e305abd310317861ba7284',
+            '20260809_mes_process_pool_report_shared_allocation.sql': '8d7e0822ce5595918fa6252e9d8247ac7c33adfefab45b33d085d483a5790a37',
+        }
+        for name, checksum in released.items():
+            packaged = (root / name).read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+            self.assertEqual(checksum, hashlib.sha256(packaged).hexdigest(), name)
+
+        timestamps = '20261215_erp_mes_sync_source_create_time.sql'
+        audit = '20261217_mes_report_allocation_change_source.sql'
+        for name in (timestamps, audit, '20261216_mes_pqc_stage_item_identity.sql',
+                     '20261216_mes_pqc_task_draft_quantities.sql', '20261217_system_tenant_clone_template.sql'):
+            self.assertEqual(1, catalog['migrations'].count(name), name)
+        ddl = (root / timestamps).read_text(encoding='utf-8')
+        for table in ('erp_product', 'mes_kingdee_production_material_list'):
+            self.assertRegex(ddl, rf'ALTER TABLE `{table}`\s+ADD COLUMN `source_create_time` datetime DEFAULT NULL')
+        change = (root / audit).read_text(encoding='utf-8')
+        self.assertIn('dependsOn=20260809_mes_process_pool_report_shared_allocation;', change.splitlines()[0])
+        self.assertIn('ALTER TABLE `mes_pro_process_pool_report_allocation_adjustment_audit`', change)
+        self.assertIn('MODIFY COLUMN `change_source` varchar(32) NOT NULL', change)
+        self.assertIn('QUANTITY_CORRECTION/REPORT_CORRECTION', change)
+
+    def test_required_target_preflights_ship_with_registered_migrations(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        catalog = json.loads((root / 'release-sources.json').read_text(encoding='utf-8'))
+        required = set()
+        for name in catalog['migrations']:
+            with (root / name).open(encoding='utf-8-sig') as migration:
+                header = migration.readline()
+            if 'requiresTargetPreflight=true' not in header:
+                continue
+            migration_id = Path(name).stem
+            required.add(migration_id)
+            with self.subTest(migration=migration_id):
+                check = root / 'target-preflight' / (migration_id + '.preflight.sql')
+                self.assertTrue(check.is_file(), f'Missing target preflight: {check.name}')
+                sql = check.read_text(encoding='utf-8-sig')
+                self.assertIn('migrationId=' + migration_id + ';', sql.splitlines()[0])
+                self.assertEqual(1, sql.count('TARGET_PREFLIGHT_PASS:' + migration_id))
+        self.assertIn('20261215_mes_erp_work_order_create_time', required)
+
     def test_every_forward_sql_has_one_explicit_disposition(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         catalog = json.loads((root / 'release-sources.json').read_text(encoding='utf-8'))

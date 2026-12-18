@@ -19,8 +19,19 @@ class MesOrderQaStageReleaseCoverageTest {
         assertEquals(List.of(), missing);
     }
     @Test
-    void deletingAnEntireQaProcessCannotMakeRemainingTasksPass() {
+    void selectedProcessRequiresEveryPatrolRound() {
         var tasks = tasks();
+        tasks.removeIf(task -> Long.valueOf(7).equals(task.getQaProcessId()) && "PATROL".equals(task.getInspectionType()));
+        List<String> missing = ReflectionTestUtils.invokeMethod(service(), "missingExpectedPqcTaskIdentities", order(), tasks);
+        assertNotNull(missing);
+        assertEquals(2, missing.size(), missing.toString());
+        assertTrue(missing.stream().allMatch(value -> value.contains("10|7") && value.contains("缺少该轮巡检任务")));
+    }
+    @Test
+    void deletingAnEntireQaProcessCannotMakeRemainingLegacyGroupTasksPass() {
+        var tasks = tasks();
+        // Signed historical groups require all frozen processes, unlike daily process selection.
+        tasks.forEach(task -> task.setInspectionGroupNo(2));
         tasks.removeIf(task -> Long.valueOf(7).equals(task.getQaProcessId()));
         List<String> missing = ReflectionTestUtils.invokeMethod(service(), "missingExpectedPqcTaskIdentities", order(), tasks);
         assertNotNull(missing);
@@ -29,27 +40,29 @@ class MesOrderQaStageReleaseCoverageTest {
     }
     private MesOrderReleaseCompletenessServiceImpl service() {
         var service = new MesOrderReleaseCompletenessServiceImpl();
+        ReflectionTestUtils.setField(service, "pqcSamplingRecalculation",
+                new cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation());
         var versions = mock(MesQaInspectionRegulationVersionMapper.class);
         var processes = mock(MesQaInspectionRegulationProcessMapper.class);
         var items = mock(MesQaInspectionRegulationItemMapper.class);
         ReflectionTestUtils.setField(service, "regulationVersionMapper", versions);
         ReflectionTestUtils.setField(service, "qaProcessMapper", processes);
         ReflectionTestUtils.setField(service, "qaItemMapper", items);
-        when(versions.selectById(10L)).thenReturn(MesQaInspectionRegulationVersionDO.builder().id(10L)
+        when(versions.selectBatchIds(Set.of(10L))).thenReturn(List.of(MesQaInspectionRegulationVersionDO.builder().id(10L)
                 .finalInspectionApplicable(false).finalInspectionNotApplicableReason("无末检")
                 .inspectionTypeRulesJson("""
                     [{"key":"FIRST","inspectionType":"FIRST","required":true},
                      {"key":"PATROL","inspectionType":"PATROL","required":true},
                      {"key":"FINAL","inspectionType":"FINAL","required":false}]
-                    """).build());
-        when(processes.selectListByVersionIds(List.of(10L))).thenReturn(java.util.stream.LongStream.rangeClosed(1, 7)
+                    """).build()));
+        when(processes.selectListByVersionIds(Set.of(10L))).thenReturn(java.util.stream.LongStream.rangeClosed(1, 7)
                 .mapToObj(id -> MesQaInspectionRegulationProcessDO.builder().id(id).regulationVersionId(10L).build()).toList());
         List<MesQaInspectionRegulationItemDO> rows = new ArrayList<>();
         for (long id = 1; id <= 7; id++) for (String type : List.of("FIRST", "PATROL")) {
             rows.add(MesQaInspectionRegulationItemDO.builder().qaProcessId(id).regulationVersionId(10L)
                     .itemCode("A").inspectionType(type).build());
         }
-        when(items.selectListByVersionId(10L)).thenReturn(rows);
+        when(items.selectListByVersionIds(Set.of(10L))).thenReturn(rows);
         return service;
     }
     private MesProcessPoolActiveOrderDO order() {

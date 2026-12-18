@@ -187,6 +187,7 @@ export interface ProRouteFlowProcessConfigVO {
   productionQuantityFactor?: number | null
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingVO[]
@@ -211,6 +212,7 @@ export interface ProRouteFlowProcessConfigSaveVO {
   productionQuantityFactor?: number | null
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingSaveVO[]
@@ -233,7 +235,7 @@ export interface ProRouteDeviceParameterVO {
 }
 
 export interface ProRouteProcessDeviceParameterDeviceVO {
-  deviceId: number
+  deviceId: MesRouteId
   deviceCode?: string | null
   deviceName?: string | null
   deviceStatus?: string | null
@@ -262,7 +264,7 @@ export interface ProRouteDeviceParameterRuleSaveVO {
   routeVersionId: MesRouteId
   expectedRouteSnapshotSha256: string
   routeProcessId: MesRouteId
-  deviceId: number
+  deviceId: MesRouteId
   parameterCode: string
   originalParameterCode?: string | null
   parameterName?: string | null
@@ -281,7 +283,7 @@ export interface ProRouteDeviceParameterRuleDeleteVO {
   routeVersionId: MesRouteId
   expectedRouteSnapshotSha256: string
   routeProcessId: MesRouteId
-  deviceId: number
+  deviceId: MesRouteId
   parameterCode: string
 }
 

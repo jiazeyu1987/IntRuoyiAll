@@ -24,7 +24,7 @@ class MesProductionQuantityCapacityTest {
                 .setRouteProcessId(3L).setProcessId(4L).setErpFixedQuantitySnapshot(new BigDecimal("1000"))
                 .setProductionQuantityFactorSnapshot(new BigDecimal("1.1"))
                 .setPlannedQuantitySnapshot(new BigDecimal("1100.000000"))
-                .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[11,12]}");
+                .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[11,12],\"outputMaterialQuantityFactors\":{\"11\":1,\"12\":2}}");
     }
 
     private MesProFrontlineFeedbackSubmitReqVO request(String productionQuantity, String material11, String material12) {
@@ -60,7 +60,7 @@ class MesProductionQuantityCapacityTest {
         assertFalse(capacity.exceeded());
         assertEquals(0, capacity.projected().compareTo(new BigDecimal("1100")));
     }
-    @Test void outputMaterialQuantityDoesNotChangeProductionQuantityCapacity() {
+    @Test void materialQuantitiesAreConvertedByTheirFrozenFactorsBeforeCapacityCheck() {
         previous("1000", "1000", "1099.99");
         var capacity = service.evaluate(request("0.02", "0", "0.02"));
         assertFalse(capacity.exceeded());
@@ -79,7 +79,7 @@ class MesProductionQuantityCapacityTest {
                 .setProductionQuantityFactorSnapshot(new BigDecimal("2.5")));
         assertEquals(range, independent);
         var configured = MesProductionQuantityRange.of(snapshot()
-                .setProductionConfigSnapshotJson("{\"lossCoefficient\":1.2,\"outputMaterialIds\":[11,12]}"));
+                .setProductionConfigSnapshotJson("{\"lossCoefficient\":1.2,\"outputMaterialIds\":[11,12],\"outputMaterialQuantityFactors\":{\"11\":1,\"12\":2}}"));
         assertEquals(new BigDecimal("1200.000000"), configured.upper());
         assertThrows(IllegalArgumentException.class, () -> MesProductionQuantityRange.of(snapshot()
                 .setProductionConfigSnapshotJson("{\"lossCoefficient\":0.9}")));

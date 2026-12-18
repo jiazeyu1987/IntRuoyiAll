@@ -68,6 +68,24 @@ class MesProRouteFullFlowReadinessServiceTest {
                         .setCandidateSourceType("USERS").setCandidateSourceIds(List.of(101L))).toList());
     }
 
+    @Test void invalidOutputFactorsIdentifyTheProcessInReadinessCheck() {
+        validConfiguration();
+        var root = JSON.parseObject(snapshots.resolveVersion(20L).routeSnapshotJson());
+        var config = root.getJSONObject("configSnapshots");
+        config.getJSONObject("flowGraph").getJSONArray("nodes").getJSONObject(0).put("processName", "清洗工序");
+        var batch = config.getJSONArray("batchUseConfigs").getJSONObject(0);
+        batch.put("outputMaterialIds", JSON.parseArray("[8,9]"));
+        batch.put("outputMaterialQuantityFactors", JSON.parseObject("{\"9\":0}"));
+        when(snapshots.resolveVersion(20L)).thenReturn(new MesProRouteVersionSnapshotResolver.ResolvedRouteVersionSnapshot(
+                10L, 20L, root.toJSONString(), "hash"));
+        var result = service.check(10L, 20L, 101L);
+        assertEquals("BLOCKED", result.overallStatus());
+        assertTrue(result.items().stream().anyMatch(item -> item.name().equals("输出物料系数")
+                && item.status().equals("BLOCKED") && item.detail().contains("清洗工序：输出物料系数必须大于 0")));
+        assertTrue(result.items().stream().anyMatch(item -> item.name().equals("逐工序生产配置、设备与工艺")
+                && item.status().equals("PASS")));
+    }
+
     @Test void disabledModeIsAVisibleFindingWithoutInvokingMutationGuard() {
         validConfiguration();
         when(mode.isEnabledFor(101L)).thenReturn(false);

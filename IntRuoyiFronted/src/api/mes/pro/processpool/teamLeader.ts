@@ -17,6 +17,13 @@ export type DeviceParameterValueType =
 
 const STAGE1_SIMULATION_REQUEST_TIMEOUT = 120000
 
+export const verifyProductionLeaderEntry = (signaturePassword: string) =>
+  request.post<boolean>({
+    url: '/mes/pro/process-pool/team-leader/production-entry/verify',
+    data: { signaturePassword },
+    ignoreErrorMessage: true
+  })
+
 export interface TeamLeaderSubmissionPageReqVO extends ProcessPoolTimelinePageReqVO {
   listFilters?: string
   leaderType: TeamLeaderType
@@ -1168,6 +1175,18 @@ export const getTeamLeaderResponsibleRouteList = async () => {
   })
 }
 
+export const getTeamLeaderActiveOrderPage = async (
+  params: { pageNo: number; pageSize: number; activeOrderId?: string },
+  options: TeamLeaderActiveOrderListRequestOptions = {}
+) => {
+  return await request.get<PageResult<TeamLeaderActiveOrderRespVO[]>>({
+    url: '/mes/pro/process-pool/team-leader/active-order/page',
+    params,
+    ignoreErrorMessage: options.ignoreErrorMessage,
+    isRequestContextCurrent: options.isRequestContextCurrent
+  })
+}
+
 export const getTeamLeaderActiveOrderList = async (
   options: TeamLeaderActiveOrderListRequestOptions = {}
 ) => {
@@ -1311,6 +1330,14 @@ export const moveTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderMoveR
   return await request.put<boolean>({
     url: '/mes/pro/process-pool/team-leader/active-order/move',
     data
+  })
+}
+
+export const recalculateTeamLeaderOutputRules = async (activeOrderId: string, expectedVersion: number) => {
+  return await request.post<number>({
+    url: '/mes/pro/process-pool/team-leader/active-order/recalculate-output-rules',
+    params: { activeOrderId, expectedVersion },
+    ignoreErrorMessage: true
   })
 }
 

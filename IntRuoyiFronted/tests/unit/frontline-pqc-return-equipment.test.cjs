@@ -9,7 +9,7 @@ const { parse } = require('vue/compiler-sfc')
 const root = path.resolve(__dirname, '../..')
 const panel = parse(fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
 const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = ['getPqcItemSelection', 'getPqcItemSelectionKey', 'hydrateReturnedPqcTask', 'hasPqcEquipmentOptions', 'isPqcCustomEquipmentSelection', 'returnToPqcEquipmentOptions',
+const names = ['isPqcEquipmentSelectionReadonly', 'FRONTLINE_VISUAL_INSPECTION_LABEL', 'FRONTLINE_VISUAL_INSPECTION_VALUE', 'getPqcItemSelection', 'getPqcItemSelectionKey', 'hydrateReturnedPqcTask', 'hasPqcEquipmentOptions', 'isPqcCustomEquipmentSelection', 'returnToPqcEquipmentOptions',
   'updatePqcItemSelectedEquipment', 'assertPqcItemEquipmentSelection', 'buildPqcItemResultsPayload']
 const statements = ast.statements.filter(statement =>
   ts.isFunctionDeclaration(statement) ? names.includes(statement.name.text) :
@@ -27,7 +27,7 @@ function harness() {
     pqc: { actualInspectionQuantity: 2, scrapQuantity: 0, items: [
       { itemCode: 'A', selectedEquipmentNumber: '原手填设备', sampleValues: ['2', '3'] }
     ] } }
-  const task = { returnedSubmission: returned, inspectionItems: [item] }
+  const task = { taskStatus: 'PENDING', returnedSubmission: returned, inspectionItems: [item] }
   let touched = 0
   const deps = { pqcSelectedTaskReadonly: ref(false), payloadLoading: ref(false), pqcSubmitResultUncertain: ref(false),
     activePqcTaskOption: ref(task), pqcTaskInspectionItemMap: ref({ A: item }),
@@ -49,16 +49,16 @@ function findElement(node, marker) {
 const button = findElement(panel.template.ast, 'data-pqc-custom-equipment-return')
 assert.ok(button)
 const disabled = button.props.find(prop => prop.type === 7 && prop.name === 'bind' && prop.arg.content === 'disabled').exp.content
-const buttonDisabled = new Function('pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResultUncertain',
-  'activePqcTaskOption', `return ${disabled}`)
+const buttonDisabled = new Function('isPqcEquipmentSelectionReadonly', 'pqcSubmitResultUncertain',
+  'row', `return ${disabled}`)
 
 test('owner returned custom equipment can return to configured options and sign the changed equipment', async () => {
   const h = harness()
-  assert.equal(buttonDisabled(false, false, false, h.task), false)
+  assert.equal(buttonDisabled(h.isPqcEquipmentSelectionReadonly, false, { taskOption: h.task }), false)
   assert.equal(h.isPqcCustomEquipmentSelection('A'), true)
   h.returnToPqcEquipmentOptions('A')
   assert.equal(h.isPqcCustomEquipmentSelection('A'), false)
-  assert.deepEqual(h.selection, { selectedEquipmentId: undefined, selectedEquipmentNumber: undefined })
+  assert.deepEqual(h.selection, { equipmentSelectionExplicit: true, selectedEquipmentId: undefined, selectedEquipmentNumber: undefined })
   h.updatePqcItemSelectedEquipment('A', { target: { value: '25' } })
   const itemResults = h.buildPqcItemResultsPayload(h.task)
   assert.deepEqual(itemResults, [{ itemCode: 'A', selectedEquipmentId: 25,
@@ -105,8 +105,9 @@ for (const state of ['pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResu
   test(`${state} prevents changing equipment; request waiting preserves the control appearance`, () => {
     const h = harness()
     h[state].value = true
-    assert.equal(buttonDisabled(h.pqcSelectedTaskReadonly.value, h.payloadLoading.value,
-      h.pqcSubmitResultUncertain.value, h.task), state !== 'payloadLoading')
+    if (state === 'pqcSelectedTaskReadonly') h.task.taskStatus = 'SUBMITTED'
+    assert.equal(buttonDisabled(h.isPqcEquipmentSelectionReadonly, h.pqcSubmitResultUncertain.value,
+      { taskOption: h.task }), state !== 'payloadLoading')
     h.returnToPqcEquipmentOptions('A')
     h.updatePqcItemSelectedEquipment('A', { target: { value: '25' } })
     assert.deepEqual(h.selection, { selectedEquipmentId: undefined, selectedEquipmentNumber: '原手填设备' })
@@ -117,7 +118,7 @@ for (const state of ['pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResu
 test('an equipment outside the current project options cannot replace the original equipment', () => {
   const h = harness()
   assert.throws(() => h.updatePqcItemSelectedEquipment('A', { target: { value: '999' } }), /不存在于当前 QA 版本/)
-  assert.deepEqual(h.selection, { selectedEquipmentId: undefined, selectedEquipmentNumber: '原手填设备' })
+  assert.deepEqual(h.selection, { equipmentSelectionExplicit: true, selectedEquipmentId: undefined, selectedEquipmentNumber: '原手填设备' })
   h.selection.selectedEquipmentId = 25
   h.selection.selectedEquipmentNumber = 'not-configured'
   assert.throws(() => h.buildPqcItemResultsPayload(h.task), /设备编号不属于所选检验设备/)

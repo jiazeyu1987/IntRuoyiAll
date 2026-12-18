@@ -127,7 +127,7 @@ public class MesActiveOrderHandoffService {
         for (Long receiver : candidates(receivers))
             create(order,"PRODUCTION_HANDOFF","ACTIVE_ORDER",activeOrderId,receiver,receiver.toString(),actor,false,
                     "当轮正式人员责任已确认，请接手生产",null,false,null,atOrderJoin);
-        for (var pqc : pqcTasks.selectListByActiveOrderId(activeOrderId))
+        for (var pqc : pqcTasks.selectInitialListByActiveOrderId(activeOrderId))
             if ("PENDING".equals(pqc.getTaskStatus())) preparePqcHandoff(pqc.getId(),actor,atOrderJoin);
     }
 
@@ -717,6 +717,8 @@ public class MesActiveOrderHandoffService {
             var pqc=pqcTasks.selectById(task.getSourceId());
             var order=orders.selectById(task.getActiveOrderId());pqcRouteProcess(pqc,order);
             require("PENDING".equals(pqc.getTaskStatus()),"原PQC检验已提交或撤销，请刷新个人任务");
+            require(tasks.isInitialPqcHandoffSource(tenant(),task.getId()),
+                    "原PQC检验不属于当前工单加入日第1组第1轮的待接手任务，禁止导航");
             owners.qualifiedPqcSubmitter(actor);
         }
         boolean closedDone=!isCurrent&&"DONE".equals(task.getStatus())

@@ -96,7 +96,7 @@ assert.match(
 )
 assert.match(
   frontlineContextSource,
-  /StrUtil\.isBlank\(item\.getInspectionTool\(\)\)[\s\S]*inspectionItem\.inspectionTool[\s\S]*StrUtil\.isBlank\(item\.getSamplingPlanText\(\)\)[\s\S]*inspectionItem\.samplingPlanText/,
+  /StrUtil\.isBlank\(item\.getSamplingPlanText\(\)\)[\s\S]*inspectionItem\.samplingPlanText[\s\S]*StrUtil\.isBlank\(item\.getInspectionTool\(\)\) && CollUtil\.isNotEmpty\(equipmentOptions\)[\s\S]*inspectionItem\.inspectionTool/,
   'Runtime loading must identify the exact missing published QA display field.'
 )
 assert.match(

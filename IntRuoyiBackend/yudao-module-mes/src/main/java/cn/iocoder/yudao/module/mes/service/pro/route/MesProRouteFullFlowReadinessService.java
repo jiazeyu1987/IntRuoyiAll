@@ -73,6 +73,11 @@ public class MesProRouteFullFlowReadinessService {
         }
         if (configs != null) {
             JSONObject config = configs;
+            inspect(items, "一线生产", "输出物料系数", "在工艺流程中点击“修改”，选中提示的工序，在“输出物料”中逐项填写大于 0 的输出系数，保存并发布新版本", () -> {
+                String outputProblem = MesRouteOutputFactors.problem(config);
+                require(outputProblem == null, outputProblem);
+                return "各项输出物料的系数校验通过";
+            });
             inspect(items, "一线生产", "逐工序生产配置、设备与工艺", "在工艺流程中点击“修改”，选中有问题的工序，补齐生产参数、设备和工艺关联；保存并发布后重新检测", () -> {
                 productionConfigs.validateProductionReadiness(version.getId(), config);
                 return "各工序的生产配置完整，所选设备可用且未重复，工艺关联正确";

@@ -15,6 +15,9 @@ public interface ErpKingdeeConfigService {
 
     ErpKingdeeProperties getEffectiveProperties();
 
+    /** Check the same platform template that a new tenant will receive, without creating a tenant. */
+    void validateNewTenantSource(String sourceUrl, String sourceAccount);
+
     ErpKingdeeActiveConnectionRespVO getActiveConnection();
 
     ErpKingdeeActiveConnectionRespVO updateActiveConnection(

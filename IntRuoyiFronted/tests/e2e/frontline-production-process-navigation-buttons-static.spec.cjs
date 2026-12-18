@@ -7,7 +7,9 @@ const panelPath = path.join(
   frontendRoot,
   'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
 )
-const source = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
+const panel = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
+assert.match(panel, /@use "\.\/frontlineFixedTemplate\.scss";/)
+const source = panel + '\n' + fs.readFileSync(path.join(path.dirname(panelPath), 'frontlineFixedTemplate.scss'), 'utf8')
 
 const extractFunctionBlock = (name) => {
   const start = source.indexOf('const ' + name + ' =')

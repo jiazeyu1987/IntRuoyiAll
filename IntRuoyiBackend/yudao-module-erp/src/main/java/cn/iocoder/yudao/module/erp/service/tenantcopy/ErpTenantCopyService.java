@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.tenantcopy;
 
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
@@ -73,13 +74,7 @@ public class ErpTenantCopyService {
     }
 
     private Result execute(long source, long target, boolean copy) {
-        var from = inTenant(source, () -> configService.getEffectiveProperties());
-        var to = inTenant(target, () -> configService.getEffectiveProperties());
-        from.validateBaseConfig();
-        to.validateBaseConfig();
-        if (!Objects.equals(from.getBaseUrl(), to.getBaseUrl()) || !Objects.equals(from.getAcctId(), to.getAcctId()))
-            throw new IllegalStateException("来源与目标必须配置相同的ERP地址和账套；请先在目标租户配置自己的连接");
-        requireEmptyTarget(target, copy);
+        validateTarget(source, target, copy);
         var tables = ErpTenantCopyCatalog.tables();
         var engine = new ErpTenantCopyEngine(jdbc, tables);
         Map<String, Long> counts = engine.counts(source);
@@ -93,6 +88,16 @@ public class ErpTenantCopyService {
         for (var table : tables) results.add(new TableCount(table.table(), table.label(), counts.get(table.table())));
         return new Result(source, target, tenantService.getTenant(source).getName(), tenantService.getTenant(target).getName(),
             results, counts.values().stream().mapToLong(Long::longValue).sum(), copy);
+    }
+
+    void validateTarget(long source, long target, boolean copy) {
+        var from = inTenant(source, () -> configService.getEffectiveProperties());
+        var to = inTenant(target, () -> configService.getEffectiveProperties());
+        from.validateBaseConfig();
+        to.validateBaseConfig();
+        if (!Objects.equals(from.getBaseUrl(), to.getBaseUrl()) || !Objects.equals(from.getAcctId(), to.getAcctId()))
+            throw new ErpOperationRejectedException("来源与目标必须配置相同的ERP地址和账套；请先在目标租户配置自己的连接");
+        requireEmptyTarget(target, copy);
     }
 
     private void requireEmptyTarget(long target, boolean copy) {
@@ -110,11 +115,11 @@ public class ErpTenantCopyService {
             // InnoDB next-key locks also stop manual writes racing the empty-target check.
             // Some ERP history tables use composite keys and have no id column.
             if (!jdbc.queryForList("SELECT 1 FROM " + table + " WHERE tenant_id=? LIMIT 1" + (copy ? " FOR UPDATE" : ""), target).isEmpty())
-                throw new IllegalStateException("目标租户已有数据或同步历史，不能复制: " + table);
+                throw new ErpOperationRejectedException("目标租户已有数据或同步历史，不能复制: " + table);
         }
     }
 
-    private static <T> T inTenant(long tenant, Supplier<T> action) {
+    static <T> T inTenant(long tenant, Supplier<T> action) {
         Long previous = TenantContextHolder.getTenantId();
         boolean ignored = TenantContextHolder.isIgnore();
         try {

@@ -38,7 +38,9 @@ class DccCategoryApprovalSourceModeTest {
         try(var rows=new H2Categories()) {
             var service=service(rows);
             for(String expected:List.of("PUBLIC_MATRIX","APPLICATION_CUSTOM")) {
-                var id=service.createCategory(request(expected));var saved=service.getCategory(id);
+                var create = request(expected);
+                create.setCode("CATEGORY_" + expected);
+                var id=service.createCategory(create);var saved=service.getCategory(id);
                 assertEquals(expected,mode(saved));assertEquals(6L,saved.getFileTypeTaxonomyId());assertEquals("OUTPUT",saved.getLifecycleStage());
             }
             assertEquals(2,service.getCategoryList().size());assertEquals(2,rows.size());assertEquals(0,rows.publicMatrixCount());

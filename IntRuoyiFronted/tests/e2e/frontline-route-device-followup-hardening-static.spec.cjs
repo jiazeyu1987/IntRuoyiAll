@@ -42,7 +42,7 @@ const pieceValuesBlock = extractBlock(
 )
 assert.match(
   pieceValuesBlock,
-  /const ensurePqcPieceValuesForTask = \([\s\S]*taskOption\.inspectionItems\.map\(mapPqcInspectionItem\)[\s\S]*\.find\(\(candidate\) => candidate\.key === itemKey\)/,
+  /const ensurePqcPieceValuesForTask = \([\s\S]*taskOption\.inspectionItems\.map\(mapPqcInspectionItem\)[\s\S]*\.find\(candidate => candidate\.key === itemKey\)/,
   '逐件结果数组必须读取目标 PQC 任务自己的冻结检验项。'
 )
 assert.doesNotMatch(pieceValuesBlock, /pqcInspectionItemMap\.value/)
@@ -60,8 +60,8 @@ assert.match(
 assert.doesNotMatch(resultBlock, /pqcInspectionItemMap\.value/)
 assert.match(
   panel,
-  /const openPqcFactsDialog = \(itemKey[\s\S]*pqcTaskInspectionItemMap\.value\[itemKey\]/,
-  '检验规程详情必须显示当前任务冻结的检验项。'
+  /const openPqcInspectionRowFacts = \(row:[\s\S]*row\.taskOption\?\.inspectionItems\.find\(item => item\.itemCode === row\.item\.key\)[\s\S]*mapPqcInspectionItem\(snapshot\)/,
+  '检验规程详情必须显示点击行所属任务冻结的检验项。'
 )
 
 assert.match(
@@ -92,8 +92,8 @@ assert.match(
 )
 assert.match(
   panel,
-  /const invalidCompletionMaterials = materialDetails\.filter[\s\S]*outputQuantity <= 0/,
-  '填写为零的输出物料必须在前端阻止正式报工。'
+  /if \(!detail\) throw new Error\(`缺少输出物料明细[\s\S]*assertProductionWholeQuantity\(detail.outputQuantity, `\$\{material.materialName\}完成数量`, true\)/,
+  '提交不能漏掉输出物料明细，每行数量必须为非负整数。'
 )
 
 assert.match(

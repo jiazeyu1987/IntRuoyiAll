@@ -39,16 +39,18 @@ for (const endpoint of [
   '/mes/pro/process-pool/team-leader/employee-profile/create',
   '/mes/pro/process-pool/team-leader/team-device/create',
   '/mes/pro/process-pool/team-leader/team-device/status/update',
-  '/mes/pro/process-pool/team-leader/process-config/list',
-  '/mes/pro/process-pool/team-leader/process-config/device-binding/save',
-  '/mes/pro/process-pool/team-leader/process-config/device-parameter-rule/save',
   '/mes/pro/process-pool/team-leader/process-defect-reason/save',
   '/mes/pro/process-pool/team-leader/submission/approve'
 ]) {
   assert(api.includes(endpoint), `缺少班组长专用接口: ${endpoint}`)
 }
 
-assert(!/leaderUserId\??:/.test(api), '前端请求类型不得接受 leaderUserId，必须由后端从登录态注入。')
+for (const [, type, fields] of api.matchAll(/export interface (\w+ReqVO)\s*\{([\s\S]*?)\n\}/g)) {
+  assert.doesNotMatch(fields, /\bleaderUserId\??:/, `${type} 不得由客户端指定组长`)
+}
+for (const config of ['工序配置', '设备映射', '设备参数标准']) {
+  assert.ok(api.includes(`throw new Error('${config}已迁移到工艺路线候选版本维护')`))
+}
 assert(api.includes('leaderType'), '班组长看板必须显式传递 PRODUCTION/PQC 类型。')
 
 for (const apiName of [
@@ -59,7 +61,7 @@ for (const apiName of [
   'getTeamLeaderActiveOrderList',
   'addTeamLeaderActiveOrder',
   'removeTeamLeaderActiveOrder',
-  'createTeamEmployeeProfile',
+  'createTemporaryTeamEmployee',
   'createTeamDevice',
   'updateTeamDeviceStatus',
   'getTeamLeaderProcessConfigList',
@@ -125,15 +127,15 @@ assert(submitAbnormalStart >= 0, '必须保留异常上报提交函数。')
 const submitAbnormalEnd = page.indexOf('const resetActiveOrderForm', submitAbnormalStart)
 assert(submitAbnormalEnd > submitAbnormalStart, '异常上报提交函数必须在活跃订单表单函数前结束。')
 const submitAbnormalBlock = page.slice(submitAbnormalStart, submitAbnormalEnd)
-const realtimeRefreshIndex = submitAbnormalBlock.indexOf('await loadActiveOrders()')
+const realtimeRefreshIndex = submitAbnormalBlock.indexOf('await findCurrentActiveOrder(activeOrderId)')
 const abnormalSubmitApiIndex = submitAbnormalBlock.indexOf('await markAndReportWorkOrderAbnormal')
 assert(
   realtimeRefreshIndex >= 0 && abnormalSubmitApiIndex > realtimeRefreshIndex,
-  '异常上报提交前必须先刷新实时活跃订单列表。'
+  '异常上报提交前必须单独核验目标工单，不受当前页限制。'
 )
 assert(
-  submitAbnormalBlock.includes('activeOrderOptions.value.find') &&
-    submitAbnormalBlock.includes('Number(order.id) === activeOrderId'),
+  page.includes('getTeamLeaderActiveOrderPage({ pageNo: 1, pageSize: 1, activeOrderId }') &&
+    page.includes('page.list.find(row => String(row.id) === activeOrderId)'),
   '异常上报提交前必须从实时活跃订单列表确认当前活跃订单存在。'
 )
 assert(
@@ -150,7 +152,7 @@ assert(page.includes('leaderType?: TeamLeaderType'), '工作台组件必须允�
 assert(page.includes('showLeaderTypeTabs?: boolean'), '工作台组件必须允许包装页关闭内部组长类型切换。')
 assert(page.includes('showLeaderTypeTabs: false'), '工作台组件默认不得显示内部生产/PQC 切换页签。')
 assert(
-  /v-if="showLeaderTypeTabs"[\s\S]*data-team-leader-type-tabs/.test(page),
+  /v-if="showLeaderTypeTabs && !handoffReadOnly"[\s\S]*data-team-leader-type-tabs/.test(page),
   '内部生产/PQC 切换页签只能在显式 showLeaderTypeTabs=true 时显示。'
 )
 assert(!page.includes('data-team-leader-pqc-placeholder'), 'PQC 组长页签不能停留在占位内容。')
@@ -215,7 +217,7 @@ for (const field of [
   assert(page.includes(field), `组长检查列表必须展示复核日志字段: ${field}`)
 }
 assert(page.includes('正确') && page.includes('不正确'), '组长复核必须按正确/不正确表达，不得只用通过/退回。')
-assert(page.includes('data-team-leader-review-log'), '组长检查列表必须提供稳定选择器展示复核判定日志。')
+assert.match(page, /label="处理结果"[\s\S]*label="处理说明"[\s\S]*row.submissionReviewRemark/)
 assert(
   eventRevisionApi.includes('/mes/pro/process-pool/event-revision/correct-production-report') &&
     page.includes('correctProcessPoolProductionReport'),
@@ -231,14 +233,10 @@ assert(
   !reviewSubmissionCall.includes('afterPayload'),
   '复核判定接口不得携带修正 payload，修改必须走 event-revision 正式日志链路。'
 )
-assert(
-  page.includes('data-pqc-submission-log') &&
-    page.includes('PQC提交日志') &&
-    page.includes('originalPayloadJson'),
-  'PQC 检验员提交必须在组长详情中展示提交日志、事件编号、提交时间和原始 payload。'
-)
+assert.match(page, /data-team-leader-structured-detail[\s\S]*服务端提交时间[\s\S]*data-pqc-leader-item-snapshot-table/)
+assert.match(page, /parsePqcOriginalPayload\(row.originalPayloadJson\)/)
 assert(page.includes('lowerLimit') && page.includes('targetValue') && page.includes('upperLimit'), '工序配置参数标准必须包含下限、目标值和上限字段。')
-assert(!page.includes('ignoreErrorMessage: true'), '班组长页面不得静默隐藏后端错误。')
+assert.match(page, /await getTeamLeaderActiveOrderPage\([\s\S]*?catch \(error\) \{\s*if \(!isCurrent\(\)\) return\s*activeOrderOptions.value = \[\]\s*activeOrderTotal.value = 0\s*throw error/, '当前请求读取失败必须清空旧订单并向上抛出错误。')
 
 assert(!routes.includes("path: 'pro/process-pool/team-leader'"), '旧班组长工作台路由必须移除。')
 assert(!routes.includes("name: 'MesProProcessPoolTeamLeader'"), '旧班组长工作台页面身份必须移除。')

@@ -158,7 +158,11 @@ class DccAttachmentDownloadTest {
         assertFalse(permissions.hasCategoryPermission(2L,99L,DccFileCategoryPermissionActionEnum.OBSOLETE));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->download(true));
         verifyNoInteractions(storage);
-        DccArchiveAccessService archive=port("archiveAccess");when(archive.canDownload(99L,file,700L)).thenReturn(true);
+        DccArchiveAccessService archive=port("archiveAccess");
+        when(archive.canRead(99L,file)).thenReturn(true);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->download(true));
+        verifyNoInteractions(storage);
+        when(archive.canDownload(99L,file,700L)).thenReturn(true);
         var result=download(true);assertEquals("notes.json",result.fileName());assertArrayEquals("{\"ok\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8),result.bytes());
     }
     @Test void pendingStateNeverReturnsAttachment() {

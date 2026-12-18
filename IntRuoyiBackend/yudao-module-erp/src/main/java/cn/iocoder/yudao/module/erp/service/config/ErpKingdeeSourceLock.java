@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.config;
 
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import lombok.RequiredArgsConstructor;
 import org.redisson.api.RedissonClient;
@@ -15,7 +16,7 @@ public class ErpKingdeeSourceLock {
     private final RedissonClient redisson;
     public RLock acquire() {
         RLock lock = redisson.getLock("erp:kingdee:source:" + TenantContextHolder.getRequiredTenantId());
-        if (!lock.tryLock()) throw new IllegalStateException("金蝶同步或连接修改正在进行，请完成后重试");
+        if (!lock.tryLock()) throw new ErpOperationRejectedException("金蝶同步或连接修改正在进行，请完成后重试");
         return lock;
     }
     public void releaseAfterTransaction(RLock lock) {

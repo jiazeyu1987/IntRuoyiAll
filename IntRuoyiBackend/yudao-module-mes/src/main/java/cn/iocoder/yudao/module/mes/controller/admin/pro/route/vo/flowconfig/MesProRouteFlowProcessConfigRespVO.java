@@ -47,6 +47,9 @@ public class MesProRouteFlowProcessConfigRespVO {
     @Schema(description = "输出物料数量系数，键为物料ID，值为订单生产数量的倍数")
     private Map<Long, BigDecimal> outputMaterialQuantityFactors;
 
+    @Schema(description = "产出完成判定：ALL 全部完成，ANY 按生产用料清单选用一种")
+    private String outputCompletionMode;
+
     @Schema(description = "用途内批记录报表列表")
     private List<MesProRouteFlowBatchRecordRespVO> batchRecordReports;
 

@@ -522,7 +522,7 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
                         .erpFixedQuantitySnapshot(frozenTarget.erpFixedQuantity())
                         .productionQuantityFactorSnapshot(frozenTarget.productionQuantityFactor())
                         .plannedQuantitySnapshot(frozenTarget.plannedQuantity())
-                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}")
+                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}")
                         .build());
         when(eventMapper.selectProductionSubmitsByWorkOrderAndRouteForUpdate(workOrderId, triggerEvent.getRouteId()))
                 .thenReturn(productionEventsForSingleOutput(workOrderId, routeProcessId, processId,
@@ -663,7 +663,7 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
                 .processId(6001L)
                 .erpFixedQuantitySnapshot(new BigDecimal(plannedQuantity)).productionQuantityFactorSnapshot(BigDecimal.ONE)
                 .plannedQuantitySnapshot(new BigDecimal(plannedQuantity))
-                .productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}")
+                .productionConfigSnapshotJson("{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}")
                 .build();
     }
 

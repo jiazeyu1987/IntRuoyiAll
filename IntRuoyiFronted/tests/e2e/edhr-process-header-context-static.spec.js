@@ -15,27 +15,12 @@ const detailPath = path.join(
 
 const detail = fs.readFileSync(detailPath, 'utf8')
 
-const reviewHeaderStart = detail.indexOf('<div class="edhr-batch-detail__process-header">')
-const pendingListStart = detail.indexOf(
-  '<div v-if="pendingTaskEntries.length" class="edhr-batch-detail__pending-task-list"',
-  reviewHeaderStart
-)
-assert.notEqual(reviewHeaderStart, -1, '工序列表必须保留顶部上下文容器。')
-assert.notEqual(pendingListStart, -1, '工序列表必须保留待处理工序列表。')
-
-const processHeaderBlock = detail.slice(reviewHeaderStart, pendingListStart)
-for (const requiredToken of [
-  'edhr-batch-detail__process-context',
-  'detail?.workOrderCode',
-  'resolveCurrentBatchRecordNo()',
-  '<span :title="detail?.workOrderCode || \'\'">{{ detail?.workOrderCode || \'--\' }}</span>',
-  '<span :title="resolveCurrentBatchRecordNo()">{{ resolveCurrentBatchRecordNo() }}</span>'
-]) {
-  assert.ok(
-    processHeaderBlock.includes(requiredToken),
-    `工序列表顶部绿色位置必须展示当前批记录上下文：${requiredToken}`
-  )
-}
+const headerStart = detail.indexOf('class="edhr-batch-detail__preview-context"')
+const actionsStart = detail.indexOf('class="edhr-batch-detail__preview-actions"', headerStart)
+assert.ok(headerStart >= 0 && actionsStart > headerStart, '当前正式批记录上下文必须在操作区前。')
+const processHeaderBlock = detail.slice(headerStart, actionsStart)
+assert.match(processHeaderBlock, /<WorkOrderCodeLink :code="detail\?\.workOrderCode" :work-order-id="detail\?\.workOrderId" empty-text="--"/)
+assert.match(processHeaderBlock, /:title="resolveCurrentBatchRecordNo\(\)">\{\{\s*resolveCurrentBatchRecordNo\(\)\s*\}\}/)
 
 for (const forbiddenToken of ['生产订单：', '批记录号：']) {
   assert.ok(!processHeaderBlock.includes(forbiddenToken), `工序列表顶部上下文不得显示标签文案：${forbiddenToken}`)

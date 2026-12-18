@@ -141,7 +141,7 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void invalidFrozenAqlUsesTheAqlFromItsBoundInspectionRegulation() {
+    void invalidFrozenAqlBlocksReleaseWithoutReplacingEvidence() {
         var order = activeOrder(batch()).setErpFixedQuantitySnapshot(BigDecimal.ONE);
         var tasks = completeInspectionGroup(1);
         var patrol = tasks.stream().filter(task -> "PATROL".equals(task.getInspectionType())).findFirst().orElseThrow();
@@ -149,15 +149,13 @@ class MesOrderReleaseCompletenessServiceTest {
                 "GB/T 2828.1-2012", 1L, "I", new BigDecimal("9.9"), null, null, null, null, "NONE", 1, true);
         patrol.setInspectionSamplingPlanJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
                 java.util.Map.of("QA-ITEM-A", invalidAqlEvidence)));
-        var fallback = cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(
-                BigDecimal.ONE, "I", new BigDecimal("0.4"));
-        when(pqcSamplingRecalculation.requiresCurrentStandardFallback(any()))
-                .thenAnswer(invocation -> invocation.getArgument(0) == patrol);
-        when(pqcSamplingRecalculation.calculate(patrol, 1L)).thenReturn(java.util.Map.of("QA-ITEM-A", fallback));
-
+        String originalEvidence = patrol.getInspectionSamplingPlanJson();
         var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
 
-        assertTrue(missing.isEmpty(), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("taskId=" + patrol.getId())
+                && reason.contains("AQL") && reason.contains("9.9")), missing.toString());
+        assertEquals(originalEvidence, patrol.getInspectionSamplingPlanJson());
+        verify(pqcSamplingRecalculation, never()).calculate(any(), org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test
@@ -193,9 +191,9 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void emptyInspectionTasksRequireDailySelectionAndApplicableFinalInspection() {
+    void emptyInspectionTasksRequireInitialTasksAndApplicableFinalInspection() {
         var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), List.of());
-        assertTrue(missing.stream().anyMatch(reason -> reason.contains("按日期选择实际生产工序")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("加入活跃订单时生成")), missing.toString());
         assertTrue(missing.stream().anyMatch(reason -> reason.contains("末检")), missing.toString());
         assertFalse(missing.stream().anyMatch(reason -> reason.contains("FIRST") || reason.contains("PATROL")), missing.toString());
     }
@@ -261,7 +259,7 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void dailyCoverageAllowsDifferentSelectedProcessesAndRoundCountsByDate() {
+    void initialCoverageRequiresEveryFrozenProcessEvenWhenAnotherDateIsComplete() {
         var order = activeOrder(batch());
         var processOne = MesQaInspectionRegulationProcessDO.builder()
                 .id(7001L).regulationVersionId(9902L).build();
@@ -287,10 +285,11 @@ class MesOrderReleaseCompletenessServiceTest {
                 confirmedPqcTask(109L, "FINAL", "FINAL", 9902L, 7001L, "QA-ITEM-A", "FINAL"),
                 confirmedPqcTask(110L, "FINAL", "FINAL", 9902L, 7002L, "QA-ITEM-A", "FINAL")));
 
-        assertTrue(service.missingExpectedPqcTaskIdentities(order, tasks).isEmpty());
-        tasks.removeIf(task -> Objects.equals(108L, task.getId()));
         var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
-        assertTrue(missing.stream().anyMatch(reason -> reason.contains("roundNo=2") && reason.contains("7002")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains(firstDate.toString())
+                && reason.contains("7002") && reason.contains("首检")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains(firstDate.toString())
+                && reason.contains("7002") && reason.contains("巡检")), missing.toString());
     }
 
     private static ArrayList<MesPqcInspectionTaskDO> completeInspectionGroup(int group) {

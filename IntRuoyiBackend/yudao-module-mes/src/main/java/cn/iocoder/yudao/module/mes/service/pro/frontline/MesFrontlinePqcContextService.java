@@ -9,6 +9,9 @@ import java.time.LocalDate;
 public interface MesFrontlinePqcContextService {
     List<MesFrontlineActiveOrderCandidate> listActiveOrders();
 
+    List<MesFrontlineActiveOrderCandidate> projectActiveOrders(
+            List<cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO> orders);
+
     void cancelPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo);
 
     void restorePatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo);
@@ -19,14 +22,6 @@ public interface MesFrontlinePqcContextService {
     java.util.Map<String, Integer> savePatrolInspectionItemQuantityDraft(Long loginUserId, Long activeOrderId,
                                                                           Long pqcTaskId, String itemCode,
                                                                           Integer quantity);
-
-    void createFinalInspection(Long loginUserId, Long activeOrderId);
-
-    Integer createPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate,
-                              Integer expectedPreviousRoundNo);
-
-    int createDailyInspectionTasks(Long loginUserId, Long activeOrderId, LocalDate businessDate,
-                                   List<Long> qaProcessIds);
 
     List<MesFrontlinePqcProcessRespVO> listProcessesByActiveOrder(Long activeOrderId);
 

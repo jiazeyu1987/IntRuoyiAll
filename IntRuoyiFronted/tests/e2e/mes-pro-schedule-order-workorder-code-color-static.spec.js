@@ -7,11 +7,11 @@ const pagePath = path.join(root, 'src/views/mes/pro/scheduleorder/index.vue')
 const source = fs.readFileSync(pagePath, 'utf8')
 
 for (const token of [
-  ':class="getScheduleWorkOrderCodeClass(row)"',
-  ':class="getAdmissionWorkOrderCodeClass(row)"',
+  'getScheduleOrderSourceCodeText(row)',
+  'getAdmissionWorkOrderCodeClass(row)',
   'MesProWorkOrderStatusEnum',
   'SCHEDULE_ORDER_STATUS_FINISHED = 3',
-  'getScheduleWorkOrderCodeClass',
+  'getScheduleOrderSourceCodeText',
   'getAdmissionWorkOrderCodeClass',
   'schedule-order-pool__work-order-code--scheduled',
   'schedule-order-pool__work-order-code--unscheduled',
@@ -22,12 +22,12 @@ for (const token of [
 
 const finishedIndex = source.indexOf('row.workOrderStatus === MesProWorkOrderStatusEnum.FINISHED')
 const admittedIndex = source.indexOf('isAdmissionRowAdmitted(row)')
-const scheduleClassIndex = source.indexOf('const getScheduleWorkOrderCodeClass')
-const scheduleClassSource = source.slice(scheduleClassIndex, source.indexOf('const getDiffStatusText'))
+const scheduleClassIndex = source.indexOf('const getScheduleOrderSourceCodeText')
+const scheduleClassSource = source.slice(scheduleClassIndex, source.indexOf('const getScheduleOrderProductCodeClass'))
 
 assert.ok(
-  scheduleClassSource.includes('row.status === SCHEDULE_ORDER_STATUS_FINISHED'),
-  '主排产工单列表必须按排产工单状态 3 判断已完成，不能误用生产订单 FINISHED=2'
+  scheduleClassSource.includes('Number(row.status) === SCHEDULE_ORDER_STATUS_FINISHED ? \'(已完成)\''),
+  '主列表来源单号必须按排产工单状态 3 显示完成后缀，不能误用生产订单 FINISHED=2'
 )
 assert.ok(
   !scheduleClassSource.includes('MesProWorkOrderStatusEnum.FINISHED'),

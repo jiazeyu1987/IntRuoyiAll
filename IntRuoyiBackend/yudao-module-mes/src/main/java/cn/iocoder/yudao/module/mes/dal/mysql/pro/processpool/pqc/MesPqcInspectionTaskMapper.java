@@ -17,18 +17,46 @@ import java.util.Set;
 @Mapper
 public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspectionTaskDO> {
 
-    // Include logically deleted groups so a deleted tab number is never reused.
-    @org.apache.ibatis.annotations.Select("SELECT COALESCE(MAX(inspection_group_no), 0) FROM mes_pqc_inspection_task WHERE active_order_id = #{activeOrderId}")
-    int selectLastInspectionGroupNo(@Param("activeOrderId") Long activeOrderId);
+    // 正式、模拟订单均在加入时生成第 1 组、第 1 轮，业务日期取加入日。
+    // 历史补录可能倒填日期，不能按日期排序猜测；历史追溯仍使用未限定批次的查询。
+    String INITIAL_TASK_SCOPE_SQL = """
+            (%1$s.inspection_group_no = 1
+              AND %1$s.round_no = 1
+              AND %1$s.business_date = DATE(ao.joined_at))
+            """;
+
+    private static LambdaQueryWrapperX<MesPqcInspectionTaskDO> initialTaskQuery() {
+        var query = new LambdaQueryWrapperX<MesPqcInspectionTaskDO>();
+        query.exists("""
+                SELECT 1 FROM mes_pro_process_pool_active_order ao
+                WHERE ao.id = mes_pqc_inspection_task.active_order_id
+                  AND ao.tenant_id = mes_pqc_inspection_task.tenant_id AND ao.deleted = 0
+                  AND """ + INITIAL_TASK_SCOPE_SQL.formatted("mes_pqc_inspection_task"));
+        return query;
+    }
+
+    default List<MesPqcInspectionTaskDO> selectInitialListByActiveOrderId(Long activeOrderId) {
+        return selectList(initialTaskQuery().eq(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderId)
+                .orderByAsc(MesPqcInspectionTaskDO::getInspectionType, MesPqcInspectionTaskDO::getId));
+    }
+
+    default List<MesPqcInspectionTaskDO> selectInitialListByActiveOrderIdForUpdate(Long activeOrderId) {
+        return selectList(initialTaskQuery().eq(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderId)
+                .orderByAsc(MesPqcInspectionTaskDO::getId).last("FOR UPDATE"));
+    }
 
     default List<MesPqcInspectionTaskDO> selectEffectiveListByActiveOrderId(Long activeOrderId) {
-        return selectListByActiveOrderId(activeOrderId).stream()
+        return selectInitialListByActiveOrderId(activeOrderId).stream()
                 .filter(task -> !"CANCELLED".equals(task.getTaskStatus())).toList();
     }
 
     default List<MesPqcInspectionTaskDO> selectEffectiveListByActiveOrderIdForUpdate(Long activeOrderId) {
-        return selectListByActiveOrderIdForUpdate(activeOrderId).stream()
+        return selectInitialListByActiveOrderIdForUpdate(activeOrderId).stream()
                 .filter(task -> !"CANCELLED".equals(task.getTaskStatus())).toList();
+    }
+
+    default MesPqcInspectionTaskDO selectInitialByIdForUpdate(Long id) {
+        return selectOne(initialTaskQuery().eq(MesPqcInspectionTaskDO::getId, id).last("FOR UPDATE"));
     }
 
     default MesPqcInspectionTaskDO selectByIdForUpdate(Long id) {
@@ -42,7 +70,7 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
 
     default MesPqcInspectionTaskDO selectPendingByActiveOrderProcess(Long activeOrderId, Long routeProcessId,
                                                                      Long processId) {
-        return selectOne(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+        return selectOne(initialTaskQuery()
                 .eq(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderId)
                 .eq(MesPqcInspectionTaskDO::getRouteProcessId, routeProcessId)
                 .eq(MesPqcInspectionTaskDO::getProcessId, processId)
@@ -62,11 +90,11 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
                 .orderByAsc(MesPqcInspectionTaskDO::getId));
     }
 
-    default List<MesPqcInspectionTaskDO> selectListByActiveOrderIds(Collection<Long> activeOrderIds) {
+    default List<MesPqcInspectionTaskDO> selectInitialListByActiveOrderIds(Collection<Long> activeOrderIds) {
         if (activeOrderIds == null || activeOrderIds.isEmpty()) {
             return List.of();
         }
-        return selectList(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+        return selectList(initialTaskQuery()
                 .in(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderIds)
                 .orderByAsc(MesPqcInspectionTaskDO::getActiveOrderId)
                 .orderByAsc(MesPqcInspectionTaskDO::getBusinessDate)
@@ -91,7 +119,7 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
                 || taskStatuses == null || taskStatuses.isEmpty()) {
             return List.of();
         }
-        return selectList(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+        return selectList(initialTaskQuery()
                 .in(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderIds)
                 .in(MesPqcInspectionTaskDO::getTaskStatus, taskStatuses)
                 .orderByAsc(MesPqcInspectionTaskDO::getBusinessDate)
@@ -104,7 +132,7 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
         if (activeOrderIds == null || activeOrderIds.isEmpty()) {
             return Set.of();
         }
-        return selectList(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+        return selectList(initialTaskQuery()
                 .in(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderIds)
                 .eq(MesPqcInspectionTaskDO::getTaskStatus, taskStatus))
                 .stream()
@@ -156,7 +184,7 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
 
     default MesPqcInspectionTaskDO selectPendingByQaOverlayIdentity(Long activeOrderId, Long regulationVersionId,
                                                                     Long qaProcessId, String inspectionRuleKey) {
-        return selectOne(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+        return selectOne(initialTaskQuery()
                 .eq(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderId)
                 .eq(MesPqcInspectionTaskDO::getRegulationVersionId, regulationVersionId)
                 .eq(MesPqcInspectionTaskDO::getQaProcessId, qaProcessId)
@@ -171,7 +199,7 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
     }
 
     default MesPqcInspectionTaskDO selectLatestSubmittedForWorkOrder(Long workOrderId) {
-        return selectOne(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+        return selectOne(initialTaskQuery()
                 .eq(MesPqcInspectionTaskDO::getWorkOrderId, workOrderId)
                 .isNotNull(MesPqcInspectionTaskDO::getSubmittedEventId)
                 .orderByDesc(MesPqcInspectionTaskDO::getSubmittedEventId)

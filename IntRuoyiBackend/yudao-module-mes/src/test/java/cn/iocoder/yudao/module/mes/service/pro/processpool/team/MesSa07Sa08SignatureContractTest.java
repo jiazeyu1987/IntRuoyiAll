@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
@@ -24,6 +25,7 @@ import org.springframework.test.context.jdbc.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import static cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_COMMAND_INVALID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -76,7 +78,7 @@ class MesSa07Sa08SignatureContractTest extends BaseDbUnitTest {
                 .workOrderId(10L).routeId(20L).routeProcessId(40L).processId(30L).eventType("PRODUCTION_SUBMIT")
                 .eventIdempotencyKey("source-submission").actualEmployeeId(7L).signatureUserId(7L)
                 .deviceAccountId(99L).workstationId(90L).templateType("PRODUCTION").feedbackSourceType("TEST").feedbackSourceId(1L)
-                .signatureId(signed.signatureId()).rawPayload("{\"activeOrderId\":100,\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}").build());
+                .signatureId(signed.signatureId()).rawPayload("{\"activeOrderId\":100,\"outputQuantity\":1,\"lossQuantity\":0,\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}").build());
         // BaseDbUnitTest does not install the production tenant SQL interceptor.
         jdbc.update("UPDATE mes_pro_process_pool_event SET tenant_id=1 WHERE id=?", eventId);
         var event = events.selectById(eventId);
@@ -101,7 +103,7 @@ class MesSa07Sa08SignatureContractTest extends BaseDbUnitTest {
         var display = reader.read(signed.signatureId(), eventId, 101L, "PRODUCTION_SUBMIT");
         assertEquals("Frozen signer B", display.getSignerName());
         var applications = mock(MesProcessPoolActiveOrderReleaseApplicationMapper.class);
-        var detailService = MesSignatureDetailFixture.detail(jdbc, orders, events, signatures.query, binding,
+        var detailService = MesSignatureDetailFixture.detail(jdbc, orders, events, signatures, binding,
                 applications, mock(MesProEdhrReleaseTransactionMapper.class), mock(MesProEdhrOperationAuditEventMapper.class));
         var batchService = mock(MesProEdhrBatchExecutionService.class);
         when(batchService.get(800L)).thenReturn(new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO()
@@ -143,18 +145,25 @@ class MesSa07Sa08SignatureContractTest extends BaseDbUnitTest {
         var originalEvidence = signatures.query.getById(signed.signatureId());
         for (String invalid : List.of("actor","operator","domain","source","tenant","hash")) {
             event.setActualEmployeeId(7L).setSignatureUserId(7L).setDeviceAccountId(99L)
-                    .setRawPayload("{\"activeOrderId\":100,\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}");
+                    .setRawPayload("{\"activeOrderId\":100,\"outputQuantity\":1,\"lossQuantity\":0,\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}");
             event.setTenantId(1L);
             switch (invalid) {
                 case "actor" -> event.setActualEmployeeId(8L).setSignatureUserId(8L);
                 case "operator" -> event.setDeviceAccountId(98L);
-                case "domain" -> event.setRawPayload("{\"activeOrderId\":100,\"signatureIdentityDomain\":\"SYSTEM_USER\"}");
-                case "source" -> event.setRawPayload("{\"activeOrderId\":999,\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}");
+                case "domain" -> event.setRawPayload("{\"activeOrderId\":100,\"outputQuantity\":1,\"lossQuantity\":0,\"signatureIdentityDomain\":\"SYSTEM_USER\"}");
+                case "source" -> event.setRawPayload("{\"activeOrderId\":999,\"outputQuantity\":1,\"lossQuantity\":0,\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}");
                 case "tenant" -> event.setTenantId(2L);
                 case "hash" -> records.updateById(ElectronicSignatureRecordDO.builder().id(signed.signatureId()).evidenceHash("b".repeat(64)).build());
             }
             events.updateById(event);
-            assertThrows(IllegalStateException.class, () -> reader.read(signed.signatureId(),eventId,101L,"PRODUCTION_SUBMIT"),invalid);
+            if ("hash".equals(invalid)) {
+                var error = assertThrows(ServiceException.class,
+                        () -> reader.read(signed.signatureId(), eventId, 101L, "PRODUCTION_SUBMIT"), invalid);
+                assertEquals(ESIGN_COMMAND_INVALID.getCode(), error.getCode());
+            } else {
+                assertThrows(IllegalStateException.class,
+                        () -> reader.read(signed.signatureId(), eventId, 101L, "PRODUCTION_SUBMIT"), invalid);
+            }
             assertThrows(RuntimeException.class, () -> evidenceReader.getTeam(99L,101L,signed.signatureId()),invalid);
             assertThrows(RuntimeException.class, () -> evidenceReader.getPqc(99L,701L,signed.signatureId()),invalid);
             assertThrows(RuntimeException.class, () -> evidenceReader.getBatch(800L,null,signed.signatureId()),invalid);
@@ -216,7 +225,7 @@ class MesSa07Sa08SignatureContractTest extends BaseDbUnitTest {
         when(tasks.selectById(2001L)).thenReturn(task);
         when(batches.selectById(901L)).thenReturn(batch);
         var details = mock(MesProEdhrBatchActiveOrderDetailService.class);
-        when(details.getDetail(901L)).thenReturn(new MesTeamLeaderActiveOrderDetail().setActiveOrderId(801L)
+        when(details.getSignatureDetail(901L, signed.getUnifiedSignatureId())).thenReturn(new MesTeamLeaderActiveOrderDetail().setActiveOrderId(801L)
                 .setOperationFacts(List.of(new MesTeamLeaderActiveOrderDetail.OperationFact()
                         .setOperationType("BATCH_RECORD_RELEASE_APPROVED").setSignatureId(signed.getUnifiedSignatureId())
                         .setActorUserId(99L).setActorName("Manager"))));

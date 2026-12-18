@@ -36,11 +36,13 @@ class GxpAuditPolicyStrictLoaderTest {
     @Test
     void packagedApprovalOpinionBundleRemainsDraftAndLimitsDecisionPolicyToApprovedOperations() {
         var bundle = new GxpAuditPolicyBundleLoader().load();
-        assertEquals("20261027-approval-opinion-optional", bundle.policyVersion());
+        assertEquals("20261217-mes-output-rules", bundle.policyVersion());
         assertEquals("DRAFT", bundle.status());
         var expected = java.util.Set.of("signature.record.create", "APPROVAL_CENTER_REVIEW_COMMIT",
                 "dcc.project-product.review", "dcc.project-product.approve", "dcc.project-product.complete",
                 "dcc.project-product.write-failed", "dcc.controlled-file.delayed-effective-confirm");
+        assertTrue(bundle.policyNode().path("operations").findValuesAsText("operationId")
+                .contains("mes.active-order.output-rules"));
         var actual = new java.util.HashSet<String>();
         for (var operation : bundle.policyNode().path("operations")) {
             if ("APPROVAL_DECISION".equals(operation.path("reasonPolicy").asText())) {

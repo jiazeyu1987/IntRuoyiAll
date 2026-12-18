@@ -26,7 +26,7 @@ class MesFrontlinePqcPatrolRoundTest {
     private MesFrontlinePqcContextServiceImpl service;
     private MesProcessPoolActiveOrderDO order;
     private final List<MesPqcInspectionTaskDO> tasks = new ArrayList<>();
-    private final List<MesPqcInspectionTaskDO> dailySelectionTasks = new ArrayList<>();
+    private final List<MesPqcInspectionTaskDO> initialTasks = new ArrayList<>();
     private java.time.LocalDate businessDate;
     @SuppressWarnings("unchecked")
     private <T> T dependency(Class<T> type) { return (T) dependencies.get(type); }
@@ -35,7 +35,7 @@ class MesFrontlinePqcPatrolRoundTest {
     void setup() throws Exception {
         businessDate = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
         tasks.clear();
-        dailySelectionTasks.clear();
+        initialTasks.clear();
         var constructor = MesFrontlinePqcContextServiceImpl.class.getConstructors()[0];
         Object[] args = Arrays.stream(constructor.getParameterTypes()).map(type -> {
             Object dependency = mock(type); dependencies.put(type, dependency); return dependency;
@@ -59,25 +59,34 @@ class MesFrontlinePqcPatrolRoundTest {
                 .status(cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).build());
         when(dependency(MesProWorkOrderMapper.class).selectByIdForUpdate(2L)).thenAnswer(
                 call -> dependency(MesProWorkOrderMapper.class).selectById(2L));
-        when(dependency(MesPqcInspectionTaskMapper.class).selectListByActiveOrderIdForUpdate(1L)).thenAnswer(call -> {
-            List<MesPqcInspectionTaskDO> existing = new ArrayList<>(dailySelectionTasks);
+        when(dependency(MesPqcInspectionTaskMapper.class).selectInitialListByActiveOrderIdForUpdate(1L)).thenAnswer(call -> {
+            List<MesPqcInspectionTaskDO> existing = new ArrayList<>(initialTasks);
             existing.addAll(tasks);
             return existing;
         });
         when(dependency(MesQaInspectionRegulationVersionMapper.class).selectById(anyLong()))
                 .thenReturn(MesQaInspectionRegulationVersionDO.builder().versionNo("V1").build());
         doReturn(List.of(process(100L, 101L), process(200L, 201L))).when(service).buildProcesses(eq(order), anyList());
-        when(dependency(MesPqcInspectionTaskMapper.class).insert(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
-            MesPqcInspectionTaskDO task = call.getArgument(0); task.setId(1000L + tasks.size()); tasks.add(task); return 1;
-        });
     }
 
-    private int createPatrolRound(int expectedPreviousRoundNo) {
-        if (dailySelectionTasks.isEmpty()) seedDailySelection(List.of(101L, 201L));
-        return service.createPatrolRound(10L, 1L, businessDate, expectedPreviousRoundNo);
+    private void seedInitialPatrol() {
+        for (var process : List.of(101L, 201L)) {
+            for (var code : List.of("ratio", "fixed")) {
+                var evidence = cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(
+                        BigDecimal.valueOf(101), "S3", new BigDecimal("2.5"));
+                tasks.add(MesPqcInspectionTaskDO.builder().id(1000L + tasks.size())
+                        .activeOrderId(1L).workOrderId(2L).regulationVersionId(process - 1).qaProcessId(process)
+                        .inspectionRuleKey("PATROL").inspectionType("PATROL").shiftCode("PATROL")
+                        .businessDate(businessDate).roundNo(1).qaItemCode(code)
+                        .plannedInspectionQuantity(evidence.inspectionQuantity())
+                        .inspectionSamplingPlanJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(Map.of(code, evidence)))
+                        .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(Map.of(code, evidence.inspectionQuantity())))
+                        .taskStatus("PENDING").build());
+            }
+        }
     }
 
-    private void seedDailySelection(List<Long> qaProcessIds) {
+    private void seedInitialTasks(List<Long> qaProcessIds) {
         for (long qaProcessId : qaProcessIds) {
             long versionId = qaProcessId == 101L ? 100L : 200L;
             for (String type : List.of("FIRST", "PATROL")) {
@@ -89,7 +98,7 @@ class MesFrontlinePqcPatrolRoundTest {
                                         BigDecimal.valueOf(101), "I", new BigDecimal("1.5")),
                                 "fixed", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(
                                         BigDecimal.valueOf(101), "S3", new BigDecimal("2.5"))));
-                dailySelectionTasks.add(MesPqcInspectionTaskDO.builder().id(900L + dailySelectionTasks.size())
+                initialTasks.add(MesPqcInspectionTaskDO.builder().id(900L + initialTasks.size())
                         .activeOrderId(1L).workOrderId(2L).regulationVersionId(versionId).qaProcessId(qaProcessId)
                         .inspectionRuleKey(type).inspectionType(type).shiftCode(type).businessDate(businessDate)
                         .roundNo(1).plannedInspectionQuantity(itemPlan.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
@@ -100,125 +109,13 @@ class MesFrontlinePqcPatrolRoundTest {
     }
 
     private List<MesPqcInspectionTaskDO> allTasks() {
-        List<MesPqcInspectionTaskDO> result = new ArrayList<>(dailySelectionTasks);
+        List<MesPqcInspectionTaskDO> result = new ArrayList<>(initialTasks);
         result.addAll(tasks);
         return result;
     }
 
     @Test
-    void inspectorSelectsDifferentProcessSetsPerDayAndGetsFirstAndPatrolTasks() {
-        var firstDate = businessDate.minusDays(1);
-        assertEquals(4, service.createDailyInspectionTasks(10L, 1L, firstDate, List.of(101L)));
-        assertEquals(4, service.createDailyInspectionTasks(10L, 1L, businessDate, List.of(201L)));
-        assertEquals(0, service.createDailyInspectionTasks(10L, 1L, firstDate, List.of(101L)));
-        assertEquals(8, tasks.size());
-        assertEquals(Set.of("FIRST", "PATROL"), tasks.stream().filter(task -> task.getQaProcessId().equals(101L))
-                .filter(task -> task.getBusinessDate().equals(firstDate)).map(MesPqcInspectionTaskDO::getInspectionRuleKey)
-                .collect(java.util.stream.Collectors.toSet()));
-        assertEquals(Set.of("FIRST", "PATROL"), tasks.stream().filter(task -> task.getQaProcessId().equals(201L))
-                .filter(task -> task.getBusinessDate().equals(businessDate))
-                .map(MesPqcInspectionTaskDO::getInspectionRuleKey).collect(java.util.stream.Collectors.toSet()));
-        assertTrue(tasks.stream().allMatch(task -> task.getTaskStatus().equals("PENDING") && task.getRoundNo() == 1));
-        assertTrue(tasks.stream().filter(task -> task.getInspectionRuleKey().equals("PATROL"))
-                .allMatch(task -> !MesPqcInspectionItemPlan.requireSampling(task).isEmpty()));
-    }
-
-    @Test
-    void patrolOnlyProcessIsIncludedInNextRoundWithoutRequiringFirstInspection() {
-        var patrolOnly = process(100L, 101L);
-        patrolOnly.getInspectionItems().forEach(item -> item.setApplicableInspectionTypes(List.of("PATROL")));
-        doReturn(List.of(patrolOnly)).when(service).buildProcesses(eq(order), anyList());
-        seedDailySelection(List.of(101L));
-        dailySelectionTasks.removeIf(task -> "FIRST".equals(task.getInspectionType()));
-        assertEquals(2, createPatrolRound(1));
-        assertEquals(Set.of("ratio", "fixed"), tasks.stream().map(MesPqcInspectionTaskDO::getQaItemCode)
-                .collect(java.util.stream.Collectors.toSet()));
-        assertTrue(tasks.stream().allMatch(task -> task.getRoundNo() == 2 && "PATROL".equals(task.getInspectionType())));
-    }
-
-    @Test
-    void erpFinishedWorkOrderStillAllowsPatrolRoundForOpenActiveOrder() {
-        var workOrder = MesProWorkOrderDO.builder().id(2L).productId(5L)
-                .quantity(new BigDecimal("101")).status(2).build();
-        doReturn(workOrder).when(dependency(MesProWorkOrderMapper.class)).selectByIdForUpdate(2L);
-        when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(workOrder);
-        assertEquals(2, createPatrolRound(1));
-        assertEquals(4, tasks.size());
-    }
-
-    @Test
-    void createsExactlyRequestedRoundsAcrossAllProcessesAndRejectsDuplicateRequest() {
-        assertEquals(2, createPatrolRound(1));
-        assertEquals(4, tasks.size());
-        assertEquals(3, createPatrolRound(2));
-        assertEquals(4, createPatrolRound(3));
-        assertEquals(12, tasks.size());
-        cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcWriterContractEvidence.record("patrol-round", tasks);
-        assertThrows(ServiceException.class, () -> createPatrolRound(3));
-        assertEquals(12, tasks.size());
-        assertEquals(Set.of(2,3,4), tasks.stream().map(MesPqcInspectionTaskDO::getRoundNo).collect(java.util.stream.Collectors.toSet()));
-        verify(dependency(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog.class), times(3))
-                .record(eq(10L), eq(1L), eq("PQC_PATROL_CREATE"), anyMap());
-        for (var task : tasks) {
-            assertEquals("PATROL", task.getInspectionRuleKey()); assertEquals("PATROL", task.getShiftCode());
-            assertEquals("PENDING", task.getTaskStatus());
-            String item = task.getQaItemCode();
-            assertEquals(Map.of(item, Map.of("ratio", 8, "fixed", 5).get(item)), MesPqcInspectionItemPlan.require(task));
-            assertEquals(Map.of("ratio", "D", "fixed", "C").get(item),
-                    MesPqcInspectionItemPlan.requireSampling(task).get(item).sampleCode());
-            assertNull(task.getRouteProcessId()); assertNull(task.getProcessId());
-        }
-        var inOrder = inOrder(dependency(MesProcessPoolActiveOrderMapper.class), dependency(MesPqcInspectionTaskMapper.class));
-        inOrder.verify(dependency(MesProcessPoolActiveOrderMapper.class)).selectByIdForUpdate(1L);
-        inOrder.verify(dependency(MesPqcInspectionTaskMapper.class)).selectListByActiveOrderIdForUpdate(1L);
-    }
-
-    @Test
-    void nextPatrolUsesWorkOrderQuantityAcrossProcesses() {
-        var latest = MesPqcInspectionTaskDO.builder().qaProcessId(999L).actualInspectionQuantity(1).build();
-        when(dependency(MesPqcInspectionTaskMapper.class).selectLatestSubmittedForWorkOrder(2L)).thenReturn(latest);
-        createPatrolRound(1);
-        assertEquals(4, tasks.size());
-        tasks.forEach(task -> MesPqcInspectionItemPlan.requireSampling(task).values().forEach(rule -> {
-            assertEquals(101L, rule.totalQuantity());
-        }));
-        tasks.forEach(task -> assertEquals(Map.of(task.getQaItemCode(),
-                Map.of("ratio", 8, "fixed", 5).get(task.getQaItemCode())), MesPqcInspectionItemPlan.require(task)));
-        verify(dependency(MesPqcInspectionTaskMapper.class), never()).selectLatestSubmittedForWorkOrder(anyLong());
-    }
-
-    @Test
-    void missingMatrixLevelCannotUseFirstInspectionQuantity() {
-        var process = process(100L, 101L);
-        seedDailySelection(List.of(101L));
-        process.getInspectionItems().get(0).setInspectionLevel(null);
-        process.getInspectionItems().get(0).setFirstInspectionQuantity(12);
-        doReturn(List.of(process)).when(service).buildProcesses(eq(order), anyList());
-        var error = assertThrows(ServiceException.class, () -> createPatrolRound(1));
-        assertTrue(error.getMessage().contains("检验水平"));
-        assertTrue(tasks.isEmpty());
-    }
-
-    @Test
-    void acceptsRoundsBeyondTwoAndKeepsNumbersAcrossBusinessDates() {
-        tasks.add(MesPqcInspectionTaskDO.builder().businessDate(businessDate).inspectionType("PATROL").roundNo(11).build());
-        assertEquals(12, createPatrolRound(11));
-        assertTrue(tasks.stream().filter(task -> task.getRoundNo() == 12).count() > 0);
-    }
-
-    @Test
-    void rejectsReleasedOrdersAndAbsentPatrolDefinitions() {
-        order.setReleaseDecisionId(99L);
-        assertThrows(ServiceException.class, () -> createPatrolRound(1));
-        assertTrue(tasks.isEmpty());
-        order.setReleaseDecisionId(null);
-        doReturn(List.of()).when(service).buildProcesses(eq(order), anyList());
-        assertThrows(ServiceException.class, () -> createPatrolRound(1));
-        assertTrue(tasks.isEmpty());
-    }
-
-    @Test
-    void requiresFrozenSourcesBeforePatrolCreationWithoutDerivingThemFromExistingTasks() {
+    void requiresFrozenSourcesWithoutDerivingThemFromExistingTasks() {
         assertEquals(List.of(100L,200L), MesPqcQaSources.requireVersionIds(order));
         order.setPqcQaSourceVersionIdsJson(null);
         ServiceException missing = assertThrows(ServiceException.class, () -> MesPqcQaSources.requireVersionIds(order));
@@ -232,10 +129,8 @@ class MesFrontlinePqcPatrolRoundTest {
     }
 
     @Test
-    void releaseCoverageIncludesEveryCreatedRoundAndEveryFrozenSource() {
-        createPatrolRound(1);
-        createPatrolRound(2);
-        createPatrolRound(3);
+    void initialCoverageRequiresEveryFrozenSource() {
+        seedInitialTasks(List.of(101L, 201L));
         var completeness = new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessServiceImpl();
         var processMapper = mock(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper.class);
         var itemMapper = mock(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationItemMapper.class);
@@ -263,15 +158,12 @@ class MesFrontlinePqcPatrolRoundTest {
         List<String> complete = org.springframework.test.util.ReflectionTestUtils.invokeMethod(completeness,
                 "missingExpectedPqcTaskIdentities", order, allTasks());
         assertEquals(List.of(), complete);
-        tasks.remove(tasks.size()-1);
-        List<String> missing = org.springframework.test.util.ReflectionTestUtils.invokeMethod(completeness,
-                "missingExpectedPqcTaskIdentities", order, allTasks());
-        assertTrue(missing.stream().anyMatch(reason -> reason.contains("检验项目覆盖不完整")), missing.toString());
-        tasks.removeIf(task -> task.getRoundNo() == 4 && task.getQaProcessId() == 201L);
-        var missingRound = completeness.missingExpectedPqcTaskIdentities(order, allTasks());
-        assertTrue(missingRound.stream().anyMatch(reason -> reason.contains("缺少该轮巡检任务")), missingRound.toString());
+        initialTasks.removeIf(task -> task.getQaProcessId() == 201L);
+        var missing = completeness.missingExpectedPqcTaskIdentities(order, allTasks());
+        assertEquals(2, missing.size(), missing.toString());
+        assertTrue(missing.stream().allMatch(reason -> reason.contains("200|201")), missing.toString());
         tasks.clear();
-        dailySelectionTasks.clear();
+        initialTasks.clear();
         List<String> absent = org.springframework.test.util.ReflectionTestUtils.invokeMethod(completeness,
                 "missingExpectedPqcTaskIdentities", order, tasks);
         assertEquals(1, absent.size());
@@ -340,7 +232,7 @@ class MesFrontlinePqcPatrolRoundTest {
             }
         }
         // Batch reads must not be used to infer a missing or invalid frozen QA source.
-        verify(dependency(MesPqcInspectionTaskMapper.class), times(4)).selectListByActiveOrderIds(Set.of(6L, 1L));
+        verify(dependency(MesPqcInspectionTaskMapper.class), times(4)).selectInitialListByActiveOrderIds(Set.of(6L, 1L));
     }
 
     @Test
@@ -348,13 +240,6 @@ class MesFrontlinePqcPatrolRoundTest {
         when(dependency(MesProcessPoolActiveOrderMapper.class).selectActiveList()).thenThrow(new IllegalStateException("database unavailable"));
         var failure = assertThrows(IllegalStateException.class, service::listActiveOrders);
         assertEquals("database unavailable", failure.getMessage());
-    }
-
-    @Test
-    void rejectsCorruptPatrolRoundBeforeAllocatingNewTasks() {
-        tasks.add(MesPqcInspectionTaskDO.builder().businessDate(businessDate).inspectionType("PATROL").roundNo(null).build());
-        assertThrows(ServiceException.class, () -> createPatrolRound(1));
-        assertEquals(1, tasks.size());
     }
 
     @Test
@@ -375,8 +260,8 @@ class MesFrontlinePqcPatrolRoundTest {
     }
 
     @Test
-    void cancelsOnlyEmptyRoundsAndNeverReusesTheirNumber() {
-        createPatrolRound(1);
+    void cancelsOnlyEmptyInitialPatrol() {
+        seedInitialPatrol();
         var mapper = dependency(MesPqcInspectionTaskMapper.class);
         when(mapper.updateById(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
             MesPqcInspectionTaskDO update = call.getArgument(0);
@@ -385,27 +270,24 @@ class MesFrontlinePqcPatrolRoundTest {
                 .setCancelledBy(update.getCancelledBy()).setCancelledAt(update.getCancelledAt());
             return 1;
         });
-        service.cancelPatrolRound(10L, 1L, businessDate, 2);
+        service.cancelPatrolRound(10L, 1L, businessDate, 1);
         assertTrue(tasks.stream().allMatch(t -> "CANCELLED".equals(t.getTaskStatus())
-                && "确认撤销第 2 轮巡检".equals(t.getCancelReason()) && Long.valueOf(10).equals(t.getCancelledBy()) && t.getCancelledAt() != null));
-        assertEquals(3, createPatrolRound(2));
-        var third = tasks.stream().filter(task -> task.getRoundNo() == 3).toList();
-        third.get(0).setTaskStatus("SUBMITTED").setSubmittedEventId(91L);
-        assertThrows(ServiceException.class, () -> service.cancelPatrolRound(10L, 1L, businessDate, 3));
-        assertEquals("PENDING", third.get(1).getTaskStatus());
+                && "确认撤销第 1 轮巡检".equals(t.getCancelReason()) && Long.valueOf(10).equals(t.getCancelledBy()) && t.getCancelledAt() != null));
+        tasks.forEach(task -> task.setTaskStatus("PENDING"));
+        tasks.get(0).setTaskStatus("SUBMITTED").setSubmittedEventId(91L);
+        assertThrows(ServiceException.class, () -> service.cancelPatrolRound(10L, 1L, businessDate, 1));
+        assertEquals("PENDING", tasks.get(1).getTaskStatus());
         verify(mapper, times(4)).updateById(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
     void restoresOriginalTasksWithoutChangingNumbersPlansOrCancellationAudit() {
-        createPatrolRound(1);
-        createPatrolRound(2);
+        seedInitialPatrol();
         var cancelledAt = java.time.LocalDateTime.of(2026, 11, 5, 9, 30);
         var createdAt = cancelledAt.minusMinutes(10);
-        var second = tasks.stream().filter(task -> task.getRoundNo() == 2).toList();
-        second.forEach(task -> {
+        tasks.forEach(task -> {
             task.setTaskStatus("CANCELLED").setCancelledAt(cancelledAt).setCancelledBy(10L)
-                    .setCancelReason("确认撤销第 2 轮巡检");
+                    .setCancelReason("确认撤销第 1 轮巡检");
             task.setCreateTime(createdAt);
         });
         var originalIds = tasks.stream().map(MesPqcInspectionTaskDO::getId).toList();
@@ -420,16 +302,16 @@ class MesFrontlinePqcPatrolRoundTest {
                     .setTaskStatus(update.getTaskStatus());
             return 1;
         });
-        service.restorePatrolRound(10L, 1L, businessDate, 2);
+        service.restorePatrolRound(10L, 1L, businessDate, 1);
         assertEquals(originalIds, tasks.stream().map(MesPqcInspectionTaskDO::getId).toList());
         assertEquals(plans, tasks.stream().map(MesPqcInspectionTaskDO::getInspectionItemPlanJson).toList());
         assertTrue(tasks.stream().allMatch(task -> "PENDING".equals(task.getTaskStatus())));
-        assertTrue(second.stream().allMatch(task -> createdAt.equals(task.getCreateTime())
+        assertTrue(tasks.stream().allMatch(task -> createdAt.equals(task.getCreateTime())
                 && cancelledAt.equals(task.getCancelledAt()) && Long.valueOf(10).equals(task.getCancelledBy())
-                && "确认撤销第 2 轮巡检".equals(task.getCancelReason())));
+                && "确认撤销第 1 轮巡检".equals(task.getCancelReason())));
         verify(mapper, times(4)).updateById(any(MesPqcInspectionTaskDO.class));
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
-        assertEquals(4, createPatrolRound(3));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
+        verify(mapper, never()).insert(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
@@ -437,82 +319,50 @@ class MesFrontlinePqcPatrolRoundTest {
         assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, null));
         assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 0));
         assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
-        createPatrolRound(1);
+        seedInitialPatrol();
         tasks.get(0).setTaskStatus("CANCELLED");
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         tasks.get(1).setTaskStatus("CANCELLED").setSubmittedEventId(99L);
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         tasks.get(1).setSubmittedEventId(null).setSubmittedContentHash("submitted");
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         tasks.get(1).setSubmittedContentHash(null).setActualInspectionQuantity(1);
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         verify(dependency(MesPqcInspectionTaskMapper.class), never()).updateById(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
     void refusesRestoreWhenPiecesExistOrOrderSnapshotNoLongerContainsTheRound() {
-        createPatrolRound(1);
+        seedInitialPatrol();
         tasks.forEach(task -> task.setTaskStatus("CANCELLED"));
         var pieceMapper = dependency(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionPieceDetailMapper.class);
         when(pieceMapper.selectListByTaskIdForUpdate(tasks.get(1).getId())).thenReturn(List.of(
                 new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionPieceDetailDO()));
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         when(pieceMapper.selectListByTaskIdForUpdate(tasks.get(1).getId())).thenReturn(List.of());
         doReturn(List.of(process(100L, 101L))).when(service).buildProcesses(eq(order), anyList());
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         assertTrue(tasks.stream().allMatch(task -> "CANCELLED".equals(task.getTaskStatus())));
         verify(dependency(MesPqcInspectionTaskMapper.class), never()).updateById(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
     void restoreRespectsReleaseAndNonconformanceLocks() {
-        createPatrolRound(1);
+        seedInitialPatrol();
         tasks.forEach(task -> task.setTaskStatus("CANCELLED"));
         order.setReleaseDecisionId(99L);
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         order.setReleaseDecisionId(null);
         var release = (cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService)
                 org.springframework.test.util.ReflectionTestUtils.getField(service, "roundReleaseStateService");
         when(release.isReleaseApplicationLockedForUpdate(1L)).thenReturn(true);
-        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(ServiceException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         when(release.isReleaseApplicationLockedForUpdate(1L)).thenReturn(false);
         doThrow(new IllegalStateException("订单冻结")).when(dependency(
                 cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.class))
                 .ensurePqcSubmissionNotFrozen(1L, 2L, "恢复巡检轮次");
-        assertThrows(IllegalStateException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 2));
+        assertThrows(IllegalStateException.class, () -> service.restorePatrolRound(10L, 1L, businessDate, 1));
         verify(dependency(MesPqcInspectionTaskMapper.class), never()).updateById(any(MesPqcInspectionTaskDO.class));
-    }
-
-    @Test
-    void finalCreationIncludesOnlyEnabledProcessesAndUsesTheirOwnQuantity() {
-        var enabled = process(100L, 101L);
-        enabled.setFinalInspectionApplicable(true);
-        var finalRule = new MesFrontlinePqcProcessRespVO.QaInspectionTypeRule();
-        finalRule.setKey("FINAL"); finalRule.setRequired(true);
-        enabled.setInspectionTypeRules(List.of(finalRule));
-        enabled.getInspectionItems().forEach(item -> {
-            item.setApplicableInspectionTypes(List.of("PATROL", "FINAL")); item.setFinalInspectionQuantity(3);
-        });
-        doReturn(List.of(enabled, process(200L,201L))).when(service).buildProcesses(eq(order), anyList());
-        service.createFinalInspection(10L, 1L);
-        assertEquals(2, tasks.size());
-        assertEquals(Set.of("ratio", "fixed"), tasks.stream().map(MesPqcInspectionTaskDO::getQaItemCode)
-                .collect(java.util.stream.Collectors.toSet()));
-        for (var task : tasks) {
-            assertEquals(101L, task.getQaProcessId());
-            assertEquals("FINAL", task.getInspectionType());
-            assertEquals(Map.of(task.getQaItemCode(), 3), MesPqcInspectionItemPlan.require(task));
-        }
-        cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcWriterContractEvidence.record("final-inspection", tasks);
-        service.createFinalInspection(10L, 1L);
-        assertEquals(2, tasks.size());
-        verify(dependency(MesPqcInspectionTaskMapper.class), times(2)).insert(any(MesPqcInspectionTaskDO.class));
-    }
-
-    @Test
-    void finalCreationFailsWhenNoProcessEnabled() {
-        assertThrows(ServiceException.class, () -> service.createFinalInspection(10L, 1L));
-        assertTrue(tasks.isEmpty());
     }
 
     @Test

@@ -4,22 +4,22 @@ const assert = require('node:assert/strict')
 
 const workOrderPagePath = path.resolve(process.cwd(), 'src/views/mes/pro/workorder/index.vue')
 const source = fs.readFileSync(workOrderPagePath, 'utf8')
-const formStart = source.indexOf('<el-form')
-const formEnd = source.indexOf('</el-form>', formStart)
+const formStart = source.indexOf('<UnifiedListTemplate')
+const formEnd = source.indexOf('<template #table', formStart)
 
 assert.notEqual(formStart, -1, '生产订单页面必须保留查询表单。')
 assert.notEqual(formEnd, -1, '生产订单查询表单必须正常闭合。')
 
 const formSource = source.slice(formStart, formEnd)
-const quickFilterStart = formSource.indexOf('<TableQuickFilter')
-const actionsStart = formSource.indexOf('class="work-order-query-actions"')
+const quickFilterStart = formSource.indexOf(':filter-definitions="workOrderQuickFilterDefinitions"')
+const actionsStart = formSource.indexOf('<template #actions>')
 assert.notEqual(quickFilterStart, -1, '生产订单查询区必须保留快速过滤组件。')
 assert.notEqual(actionsStart, -1, '生产订单查询区必须保留业务操作区。')
 
 const removedRedBoxLabels = ['快速过滤', '工单编号', '产品名称', '产品编码', '需求日期']
 for (const label of removedRedBoxLabels) {
   assert.equal(
-    formSource.includes(`label="${label}"`),
+    formSource.includes(` label="${label}"`),
     false,
     `生产订单查询区必须删除红框内的 ${label} 显式表单标签。`
   )
@@ -62,7 +62,7 @@ for (const key of ['code', 'productName', 'productCode', 'requestDate']) {
   )
 }
 
-const keptBusinessControls = ['handleExport', 'handleSyncKingdeeWorkOrders', 'UserTableColumnSettings']
+const keptBusinessControls = ['handleExport', 'SyncByCodeButton', 'RecentFullSyncButton', ':columns="workOrderColumns"']
 for (const control of keptBusinessControls) {
   assert(
     formSource.includes(control),

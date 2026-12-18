@@ -19,7 +19,7 @@ const tabs = [
   { ruleKey: 'FINAL', type: 'FINAL', label: '末检', submittedCount: 0, totalCount: 8 }
 ]
 
-test('PQC fill page shows date and process inspection selection beside the form', () => {
+test('PQC fill page has one initial inspection set and no date, round or append controls', () => {
   const filename = path.join(sourceDir, 'FrontlineFixedTemplatePanel.vue')
   const parsed = compiler.parse(fs.readFileSync(filename, 'utf8'), { filename })
   assert.deepEqual(parsed.errors, [])
@@ -32,12 +32,14 @@ test('PQC fill page shows date and process inspection selection beside the form'
   })
   assert.deepEqual(template.errors, [])
   const content = parsed.descriptor.template.content
-  assert.match(content, /frontline-pqc-sidebar[\s\S]*frontline-pqc-fill-panel[\s\S]*数量填写[\s\S]*frontline-pqc-rule-panel[\s\S]*data-pqc-inspection-progress[\s\S]*data-pqc-daily-record[\s\S]*data-pqc-current-selection[\s\S]*<FrontlinePqcInspectionTypeSelector/)
-  assert.doesNotMatch(content, /<FrontlinePqcCompletionSummary/)
-  assert.doesNotMatch(content.slice(0, content.indexOf('</header>')), /FrontlinePqcCompletionSummary/)
-  assert.match(parsed.descriptor.template.content, /data-pqc-inspection-quantity/)
-  assert.match(parsed.descriptor.template.content, /data-pqc-scrap-quantity/)
-  assert.match(parsed.descriptor.template.content, /data-pqc-submit-open-signature/)
+  const toolbar = content.match(/<header[^>]*data-pqc-page-toolbar[\s\S]*?<\/header>/)[0]
+  assert.match(toolbar, /data-pqc-order-summary-card[\s\S]*data-pqc-production-order-quantity[\s\S]*data-pqc-batch-pass[\s\S]*data-pqc-batch-signature-submit/)
+  assert.doesNotMatch(toolbar, /任务日期|巡检轮次|追加检验|<el-select/)
+  assert.doesNotMatch(content, /pqcAppendDialog|data-pqc-confirm-append|data-pqc-append-inspection/)
+  assert.doesNotMatch(content, /@(?:click|change)="createPqc|<FrontlinePqcCompletionSummary/)
+  assert.match(content, /data-pqc-row-inspection-quantity/)
+  assert.match(content, /data-pqc-row-scrap-quantity/)
+  assert.match(content, /data-pqc-row-signature/)
   const pageEntry = fs.readFileSync('src/views/mes/pro/edhr-batch/BatchPqcFillPage.vue', 'utf8')
   assert.match(pageEntry, /<FrontlineFixedTemplatePanel v-else mode="pqc"\s*\/>/)
   assert.doesNotMatch(pageEntry, /Workspace|InspectionPage|isAssignedTask/)

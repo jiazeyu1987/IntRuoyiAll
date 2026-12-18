@@ -25,7 +25,7 @@ for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量', '
   assert.match(source, new RegExp(`label="${label}"`), `检查列表缺少“${label}”列。`)
 }
 
-assert.ok(inspectionTable.includes('label="\u68\u9a8c\u65b9\u5f0f"') &&
+assert.ok(inspectionTable.includes('label="检验方式"') &&
   inspectionTable.includes('<span>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>') &&
   !inspectionTable.includes('data-pqc-row-activate') &&
   !inspectionTable.includes('@click="activatePqcInspectionRow(row)"'))
@@ -39,11 +39,15 @@ const resultColumn = source.slice(resultStart, resultEnd)
 assert.match(resultColumn, /data-pqc-bulk-pass/)
 assert.match(resultColumn, /data-pqc-bulk-fail/)
 assert.match(resultColumn, /FrontlinePqcNumericEntry/)
-assert.match(resultColumn, /@update:model-value="updatePqcItemPieceValues\(row\.item\.key, \$event, row\.taskOption\)"/)
+assert.match(resultColumn, /@update:model-value="updatePqcNumericDraftValues\(row\.item\.key, \$event, row\.taskOption\)"/)
+assert.match(resultColumn, /data-pqc-numeric-confirm/)
+assert.match(resultColumn, /v-if="row.taskOption && row.isApplicable && !isPqcInspectionRowEditable\(row\) && row.taskOption.taskStatus !== 'CANCELLED'"[^>]*data-pqc-row-result-detail[^>]*@click="openPqcInspectionRowResultDetail\(row\)"/,
+  '已签名的适用行应可打开只读详情，取消的任务不显示入口。')
+assert.match(source, /updatePqcItemPieceValues\(itemKey, draftValues, taskOption\)/)
 assert.doesNotMatch(source, /data-pqc-piece-modal/)
 assert.match(source, /data-pqc-no-equipment>目测<\/span>/)
 assert.match(source, /data-pqc-item-judgement/)
-assert.ok(source.includes("data-pqc-item-result-summary>{{ row.taskOption ? getPqcInspectionRowResultSummary(row) : '' }}"), '未创建检验任务时检验结果应保持空白。')
+assert.match(resultColumn, /v-if="getPqcInspectionRowResultSummary\(row\)"\s+data-pqc-item-result-summary\s*>\{\{ getPqcInspectionRowResultSummary\(row\) \}\}/)
 assert.match(source, /row.taskOption?.taskStatus === 'SUBMITTED' || row.taskOption?.taskStatus === 'CONFIRMED'[\s\S]*row.taskOption.submittedByName[\s\S]*row.taskOption.submittedAt/)
 assert.doesNotMatch(inspectionTable, /label="复核员 \/ 日期"/)
 
@@ -53,7 +57,8 @@ const exactSamples = source.slice(exactSamplesStart, exactSamplesEnd)
 assert.match(exactSamples, /values\.length !== quantity/)
 assert.match(exactSamples, /findIndex\(value => !value\)/)
 assert.match(exactSamples, /isPqcNumericValue\(value, item\.standardPrecision\)/)
-assert.match(source, /data-pqc-submit-open-signature/)
+assert.match(inspectionTable, /data-pqc-row-signature/)
+assert.match(source, /data-pqc-batch-signature-submit/)
 assert.match(source, /data-pqc-signature-dialog/)
 
 console.log('PASS: eDHR frontline PQC inspection form contract')

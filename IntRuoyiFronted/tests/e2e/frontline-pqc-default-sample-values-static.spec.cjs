@@ -36,8 +36,8 @@ const exactValuesBlock = blockBetween(
 assert.match(exactValuesBlock, /const missingIndex = normalizedValues\.findIndex\(value => !value\)/)
 assert.match(exactValuesBlock, /isPqcNumericValue\(value, item\.standardPrecision\)/)
 
-assert.match(panel, /data-pqc-bulk-pass[\s\S]*>统一合格<\/el-button>/)
-assert.match(panel, /data-pqc-bulk-fail[\s\S]*>统一不合格<\/el-button>/)
+assert.match(panel, /data-pqc-bulk-pass[\s\S]*>合格<\/el-button>/)
+assert.match(panel, /data-pqc-bulk-fail[\s\S]*>不合格<\/el-button>/)
 assert.match(panel, /const getPqcItemJudgement = \([\s\S]*item: PqcInspectionItem,[\s\S]*taskOption: PqcTaskOptionSnapshot \| undefined = activePqcTaskOption\.value[\s\S]*\) =>/)
 assert.match(panel, /values\.length !== quantity \|\| values\.some\(value => !value\)/)
 

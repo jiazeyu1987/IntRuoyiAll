@@ -16,7 +16,7 @@ const code = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
   `\nreturn {${names.join(',')}}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
 function harness() {
-  const deps = { pqcPostSubmitRefreshing: ref(false), computed, isPqcMode: ref(true), frontlineInitializing: ref(false),
+  const deps = { pqcPatrolQuantitySavingKeys: reactive(new Set()), activeOrderSelectionLoading: ref(false), pqcPostSubmitRefreshing: ref(false), computed, isPqcMode: ref(true), frontlineInitializing: ref(false),
     pqcSamplingPreviewPending: ref(false), pqcPatrolRoundCreating: ref(false), payloadLoading: ref(false),
     pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false),
     previousPqcProcess: ref({ id: 1 }), nextPqcProcess: ref({ id: 3 }),
@@ -26,7 +26,7 @@ function harness() {
 }
 
 for (const flag of ['frontlineInitializing', 'pqcSamplingPreviewPending', 'pqcPatrolRoundCreating', 'payloadLoading',
-  'loadingActiveOrders', 'loadingProcesses', 'loadingEmployees', 'loadingTemplate']) {
+  'activeOrderSelectionLoading', 'loadingActiveOrders', 'loadingProcesses', 'loadingEmployees', 'loadingTemplate']) {
   test(`${flag}: blocks navigation during waiting without dimming available arrows`, () => {
     const h = harness()
     const set = value => flag in h ? h[flag].value = value : h.deviceState[flag] = value
@@ -63,7 +63,17 @@ test('missing adjacent processes and uncertain submissions retain their disabled
   assert.equal(h.isPqcProcessNextDisabled.value, true)
 })
 
-test('group controls keep their appearance during process loading while the workspace blocks input', () => {
+test('patrol quantity writes lock the workspace until the last item is saved', () => {
+  const h = harness()
+  h.pqcPatrolQuantitySavingKeys.add('item1').add('item2')
+  assert.equal(h.isPqcWorkspaceLocked.value, true)
+  h.pqcPatrolQuantitySavingKeys.delete('item1')
+  assert.equal(h.isPqcWorkspaceLocked.value, true)
+  h.pqcPatrolQuantitySavingKeys.delete('item2')
+  assert.equal(h.isPqcWorkspaceLocked.value, false)
+})
+
+test('order controls keep their appearance during process loading while the workspace blocks input', () => {
   const { parse } = require('vue/compiler-sfc')
   const template = parse(source).descriptor.template.ast
   function binding(node, matches, name) {
@@ -74,7 +84,7 @@ test('group controls keep their appearance during process loading while the work
     }
   }
   const disabled = new Function('isPqcNavigationUnavailable', 'deviceState',
-    `return ${binding(template, node => node.tag === 'FrontlinePqcGroupTabs', 'disabled')}`)
+    `return ${binding(template, node => node.props?.some(p => p.name === 'data-pqc-order-summary-card'), 'disabled')}`)
   const inert = new Function('isPqcWorkspaceLocked',
     `return ${binding(template, node => node.props?.some(p => p.name === 'class' &&
       p.value?.content === 'frontline-pqc-workspace'), 'inert')}`)
@@ -88,7 +98,7 @@ test('group controls keep their appearance during process loading while the work
     }
   }
   h.deviceState.selectedActiveOrder = undefined
-  assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), true)
+  assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), false)
   h.deviceState.selectedActiveOrder = { activeOrderId: 7 }
   h.pqcSubmitResultUncertain.value = true
   assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), true)

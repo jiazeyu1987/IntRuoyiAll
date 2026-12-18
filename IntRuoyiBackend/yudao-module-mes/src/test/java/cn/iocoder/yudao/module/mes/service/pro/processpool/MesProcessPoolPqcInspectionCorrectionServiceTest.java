@@ -992,9 +992,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext();
         context.registerBean("permissionApi", cn.iocoder.yudao.module.system.api.permission.PermissionApi.class, () -> mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class));
         context.registerBean("baselineGuard", MesCorrectionBaselineGuard.class, () -> mock(MesCorrectionBaselineGuard.class));
-        context.registerBean("samplingRecalculation",
-                cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation.class,
-                () -> fixture.samplingRecalculation);
+        context.getBeanFactory().registerSingleton("samplingRecalculation", fixture.samplingRecalculation);
         context.registerBean("gxpAuditService",
                 cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class, () -> audit);
         // The completed reader already has its explicit creation-audit port above.
@@ -1831,7 +1829,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                     releaseStateService, aggregationService, nonconformanceReviewService);
             when(samplingRecalculation.calculate(any(), anyLong())).thenAnswer(invocation -> {
                 long total = invocation.getArgument(1);
-                return Map.of("QA-001", MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), "II", new BigDecimal("0.4")));
+                return Map.of("QA-001", MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), "II", new BigDecimal("6.5")));
             });
             ReflectionTestUtils.setField(service, "samplingRecalculation", samplingRecalculation);
             ReflectionTestUtils.setField(service, "baselineGuard", mock(MesCorrectionBaselineGuard.class));

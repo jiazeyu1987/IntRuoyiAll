@@ -32,7 +32,7 @@ class MesLocalTestRunDefinitionMapperTest {
       "mes_md_item(id BIGINT, tenant_id BIGINT, deleted INT, product_master_id BIGINT, code VARCHAR(64), name VARCHAR(64), status INT)",
       "mes_pro_route_product(tenant_id BIGINT, deleted INT, route_id BIGINT, item_id BIGINT)",
       "mes_pro_route(id BIGINT, tenant_id BIGINT, deleted INT, status INT)",
-      "mes_pro_route_version(id BIGINT, route_id BIGINT, tenant_id BIGINT, deleted INT, active INT, lifecycle_status VARCHAR(32))",
+      "mes_pro_route_version(id BIGINT, route_id BIGINT, tenant_id BIGINT, deleted INT, active INT, lifecycle_status VARCHAR(32), route_snapshot_json VARCHAR(4000))",
       "mes_pro_route_dcc_project_binding(route_id BIGINT, tenant_id BIGINT, deleted INT, dcc_project_code_id BIGINT)"
     };
     for (String table : tables) jdbc.execute("CREATE TABLE " + table);
@@ -44,7 +44,7 @@ class MesLocalTestRunDefinitionMapperTest {
     jdbc.update("INSERT INTO mes_md_item VALUES(10,1,0,99,'PP-A','Approved A',0)");
     jdbc.update("INSERT INTO mes_pro_route_product VALUES(1,0,50,10)");
     jdbc.update("INSERT INTO mes_pro_route VALUES(50,1,0,0)");
-    jdbc.update("INSERT INTO mes_pro_route_version VALUES(51,50,1,0,1,'ACTIVE')");
+    jdbc.update("INSERT INTO mes_pro_route_version VALUES(51,50,1,0,1,'ACTIVE','{}')");
     jdbc.update("INSERT INTO mes_pro_route_dcc_project_binding VALUES(50,1,0,2)");
     var config = new Configuration();
     config.setEnvironment(new Environment("test", new SpringManagedTransactionFactory(), ds));
@@ -95,15 +95,18 @@ class MesLocalTestRunDefinitionMapperTest {
 
   @Test
   void routeRequiresExactTenantProjectItemAndActiveVersion() {
-    assertEquals(1, mapper.countExactActiveRoute(1L, 2L, 10L));
-    assertEquals(0, mapper.countExactActiveRoute(2L, 2L, 10L));
-    assertEquals(0, mapper.countExactActiveRoute(1L, 3L, 10L));
-    assertEquals(0, mapper.countExactActiveRoute(1L, 2L, 11L));
+    var versions = mapper.selectExactActiveRoutes(1L, 2L, 10L);
+    assertEquals(1, versions.size());
+    assertEquals(51L, versions.get(0).getId());
+    assertEquals("{}", versions.get(0).getRouteSnapshotJson());
+    assertEquals(0, mapper.selectExactActiveRoutes(2L, 2L, 10L).size());
+    assertEquals(0, mapper.selectExactActiveRoutes(1L, 3L, 10L).size());
+    assertEquals(0, mapper.selectExactActiveRoutes(1L, 2L, 11L).size());
     jdbc.update("UPDATE mes_pro_route_version SET active=0");
-    assertEquals(0, mapper.countExactActiveRoute(1L, 2L, 10L));
+    assertEquals(0, mapper.selectExactActiveRoutes(1L, 2L, 10L).size());
     assertEquals(10L, mapper.selectApproved(1L).get(0).mesProductId());
     jdbc.update("UPDATE mes_pro_route_version SET active=1,lifecycle_status='DRAFT'");
-    assertEquals(0, mapper.countExactActiveRoute(1L, 2L, 10L));
+    assertEquals(0, mapper.selectExactActiveRoutes(1L, 2L, 10L).size());
   }
 
   @Test
@@ -111,8 +114,8 @@ class MesLocalTestRunDefinitionMapperTest {
     jdbc.update("INSERT INTO mes_pro_route VALUES(60,1,0,0)");
     jdbc.update("INSERT INTO mes_pro_route_product VALUES(1,0,60,10)");
     jdbc.update("INSERT INTO mes_pro_route_dcc_project_binding VALUES(60,1,0,3)");
-    assertEquals(0, mapper.countExactActiveRoute(1L, 2L, 10L));
+    assertEquals(0, mapper.selectExactActiveRoutes(1L, 2L, 10L).size());
     jdbc.update("UPDATE mes_pro_route SET deleted=1 WHERE id=60");
-    assertEquals(1, mapper.countExactActiveRoute(1L, 2L, 10L));
+    assertEquals(1, mapper.selectExactActiveRoutes(1L, 2L, 10L).size());
   }
 }

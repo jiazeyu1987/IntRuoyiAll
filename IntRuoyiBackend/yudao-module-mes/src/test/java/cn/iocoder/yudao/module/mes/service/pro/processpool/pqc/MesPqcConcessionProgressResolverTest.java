@@ -26,19 +26,19 @@ class MesPqcConcessionProgressResolverTest {
         var tasks = new ArrayList<MesPqcInspectionTaskDO>();
         for (long id = 1; id <= 15; id++) tasks.add(task().setId(id).setTaskStatus("CONFIRMED"));
         tasks.add(task());
-        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", List.of(100L), 186L)).thenReturn(List.of(review()));
+        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L)).thenReturn(List.of(review()));
         assertEquals(new BigDecimal("93.750000"), calculateInspectionProgressPercent(tasks, 0));
         assertEquals(new BigDecimal("100.000000"), calculateInspectionProgressPercent(tasks, 0,
                 resolver.completedTaskIds(order(), tasks)));
         assertEquals("SUBMITTED", tasks.get(15).getTaskStatus());
-        verify(mapper).selectLatestBySourceIds("PQC_SUBMISSION", List.of(100L), 186L);
+        verify(mapper).selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L);
         verifyNoMoreInteractions(mapper);
     }
 
     @Test
     void uncoveredTaskAndMissingStageStillReduceProgress() {
         var tasks = List.of(task(), task().setId(17L).setSubmittedEventId(101L));
-        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", List.of(100L, 101L), 186L)).thenReturn(List.of(review()));
+        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L, 101L), 186L)).thenReturn(List.of(review()));
         var covered = resolver.completedTaskIds(order(), tasks);
         assertEquals(Set.of(16L), covered);
         assertEquals(new BigDecimal("50.000000"), calculateInspectionProgressPercent(tasks, 0, covered));
@@ -80,7 +80,7 @@ class MesPqcConcessionProgressResolverTest {
 
     @Test
     void latestPendingReviewDoesNotReuseEarlierConcession() {
-        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", List.of(100L), 186L))
+        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L))
                 .thenReturn(List.of(review().setId(2L).setReviewStatus("pending_review")));
         assertTrue(resolver.completedTaskIds(order(), List.of(task())).isEmpty());
     }
@@ -98,7 +98,7 @@ class MesPqcConcessionProgressResolverTest {
 
     @Test
     void malformedEvidenceFailsInsteadOfHidingCorruption() {
-        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", List.of(100L), 186L))
+        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L))
                 .thenReturn(List.of(review().setTraceSnapshotJson("{invalid")));
         assertThrows(RuntimeException.class, () -> resolver.completedTaskIds(order(), List.of(task())));
     }
@@ -106,7 +106,7 @@ class MesPqcConcessionProgressResolverTest {
     private void assertInvalid(List<Consumer<MesProEdhrNonconformanceReviewDO>> changes) {
         for (var change : changes) {
             var review = review(); change.accept(review);
-            when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", List.of(100L), 186L)).thenReturn(List.of(review));
+            when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L)).thenReturn(List.of(review));
             assertTrue(resolver.completedTaskIds(order(), List.of(task())).isEmpty());
         }
     }

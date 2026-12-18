@@ -583,6 +583,26 @@ class MesProRouteVersionWorkflowServiceTest {
     }
 
     @Test
+    void invalidFactorsBlockSubmissionButMissingFactorsUseOne() {
+        var candidate = draftCandidate(activeVersion());
+        var snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        var batch = JSON.parseObject("{\"routeProcessId\":10,\"outputMaterialIds\":[8,9],"
+                + "\"outputMaterialQuantityFactors\":{\"8\":0}}");
+        snapshot.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").add(batch);
+        candidate.setRouteSnapshotJson(snapshot.toJSONString());
+        when(routeVersionMapper.selectById(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectByIdForUpdate(candidate.getId())).thenReturn(candidate);
+        when(routeVersionMapper.selectActiveByRouteId(candidate.getRouteId())).thenReturn(activeVersion());
+        var blockers = service.getPublishBlockers(candidate.getId());
+        assertFalse(blockers.getPublishable());
+        assertTrue(blockers.getBlockers().stream().anyMatch(message -> message.contains("输出物料系数必须大于 0")));
+        assertThrows(ServiceException.class, () -> service.submitCandidate(candidate.getId()));
+        batch.remove("outputMaterialQuantityFactors");
+        candidate.setRouteSnapshotJson(snapshot.toJSONString());
+        assertTrue(service.getPublishBlockers(candidate.getId()).getPublishable());
+    }
+
+    @Test
     void getPublishBlockers_shouldExposeDriftAndSnapshotProblems() {
         MesProRouteVersionDO candidate = draftCandidate(activeVersion());
         candidate.setSourceRouteVersionId(1111L);

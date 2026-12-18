@@ -43,8 +43,10 @@ for (const clientSourceField of ['deviceAccountId', 'deviceId', 'workstationId']
 }
 
 const payloadBuilder = panel.match(
-  /const buildPqcInspectionSubmitPayload = \([\s\S]*?\n\}\n\n/
+  /const buildPqcInspectionSubmitPayloadForTask = \([\s\S]*?\r?\n\}\r?\n/
 )?.[0] || ''
+assert.ok(payloadBuilder, 'PQC per-task payload builder is missing')
+assert.ok(submitInterface, 'PQC submit contract is missing')
 assert.doesNotMatch(
   payloadBuilder,
   /productionSubmitEventId\s*:/,
@@ -62,7 +64,7 @@ for (const clientInference of [
   assert.doesNotMatch(
     payloadBuilder,
     clientInference,
-    'PQC payload builder must use the production event root instead of inferring source device context.'
+    'PQC must not infer server-owned device context on the client.'
   )
 }
 
@@ -74,68 +76,28 @@ for (const serverOwnedField of ['deviceAccountId', 'deviceId', 'workstationId'])
   )
 }
 
-assert.match(
-  service,
-  /resolveUniqueProductionSubmitEvent\(activeOrder,\s*task\)/
-)
-assert.match(
-  service,
-  /MesProProcessPoolEventDO\.EVENT_TYPE_PRODUCTION_SUBMIT/
-)
-assert.match(service, /command\.setProductionSubmitEventId\(productionSubmit\.eventId\(\)\)/)
+const taskContext = service.match(/private Long applyPqcTaskContext\([\s\S]*?\r?\n    \}/)?.[0]
+const identity = service.match(/private Long validatePqcTaskSubmissionIdentity\([\s\S]*?\r?\n    \}/)?.[0]
+assert.match(taskContext, /command\.setDeviceAccountId\(loginUserId\)/)
+assert.match(taskContext, /validatePqcTaskSubmissionIdentity\(command, task, loginUserId\)/)
+assert.match(identity, /!versionLockedByOrder \|\| !regulationMatchesOrder[\s\S]*throw exception\(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH/)
+assert.match(identity, /regulationItemBelongsToTask\(task, item\)[\s\S]*if \(!hasTaskItems\)[\s\S]*throw exception\(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH/)
+assert.match(identity, /command\.setProductionSubmitEventId\(null\)/)
+assert.doesNotMatch(identity, /resolveUniqueProductionSubmitEvent|EVENT_TYPE_PRODUCTION_SUBMIT/)
+assert.match(payloadBuilder, /activeOrderId: process.activeOrderId[\s\S]*pqcTaskId: taskOption.pqcTaskId[\s\S]*regulationVersionId: taskOption.regulationVersionId[\s\S]*qaProcessId: taskOption.qaProcessId[\s\S]*actualEmployeeId: employee.userId/)
+assert.match(realFlow, /async function selectFirstFormalPqcOption[\s\S]*option:not\(\[value=""\]\)[\s\S]*equipmentIds.includes\(id\)[\s\S]*selectOption\(value\)/)
+assert.match(realFlow, /selectFirstFormalPqcOption\(row.locator\('\[data-pqc-equipment-select\]'\), item.equipmentIds\)/)
+assert.doesNotMatch(realFlow, /data-pqc-equipment-number-select/)
 
-assert.match(
-  realFlow,
-  /function buildPqcFillUrl[\s\S]*appendQueryValue\(query,\s*'routeProcessId',\s*context\.routeProcessId\)[\s\S]*appendQueryValue\(query,\s*'processId',\s*context\.processId\)/,
-  'PQC fill URL must keep the exact route process and process from the production submit event context.'
-)
-assert.match(
-  realFlow,
-  /async function selectFirstFormalPqcOption[\s\S]*option:not\(\[value=""\]\)[\s\S]*selectOption/,
-  'PQC real E2E must select a non-placeholder formal option from each required project-level select.'
-)
-assert.match(
-  realFlow,
-  /async function completePqcPieceDetailsForSubmission[\s\S]*selectFirstFormalPqcOption\([\s\S]*data-pqc-equipment-select[\s\S]*selectFirstFormalPqcOption\([\s\S]*data-pqc-equipment-number-select/,
-  'PQC real E2E must select project-level equipment and equipment number before formal submission.'
-)
-assert.match(
-  realFlow,
-  /function collectConfiguredProductionSignatureIds[\s\S]*productionExtra\\d\+[\s\S]*function resolveNextProductionSignatureId/,
-  'Repeated production-source preparation must use a dedicated configured production signature pool.'
-)
-assert.match(
-  realFlow,
-  /const reservedProductionSignatureIds = new Set\(\)[\s\S]*reservedProductionSignatureIds\.add\(signatureId\)/,
-  'Production signature allocation must reserve each selected ID for the remainder of the current real E2E run.'
-)
-const productionContextResolver = realFlow.match(
-  /async function resolveProductionSubmitContextForPqcPrereq[\s\S]*?(?=\nasync function preparePqcFormalSubmissionContext)/
-)?.[0] || ''
-assert.match(
-  productionContextResolver,
-  /actionEvidence\.find\(\(item\)\s*=>\s*item\.key === 'pqcRegulationItemsRendered'[\s\S]*item\.status === 'PASS'\)/,
-  'Production source preparation must read the exact pending PQC process frozen by pqcRegulationItemsRendered.'
-)
-assert.match(
-  productionContextResolver,
-  /loadProductionProcessForPqcPrereq\(page,\s*config,\s*regulationEvidence\)/,
-  'Production source preparation must resolve runtime context from the frozen PQC process identity.'
-)
-assert.doesNotMatch(
-  productionContextResolver,
-  /config\.primaryRouteProcessId/,
-  'Production source preparation must not fall back to the configured primary route process.'
-)
-assert.match(
-  productionContextResolver,
-  /resolveNextProductionSignatureId\(config,\s*'productionEmployee'\)/,
-  'Each production source event must request the next configured production signature ID.'
-)
-assert.doesNotMatch(
-  productionContextResolver,
-  /requireSignatureId\(config,\s*'productionEmployee'\)/,
-  'Production source preparation must not reuse one fixed signature ID across multiple events.'
-)
-
-console.log('PASS: PQC submission inherits device context from the exact production submit event')
+const { requirePqcSubmitIdentity } = require('./role-requirement-matrix-real-flow.e2e.js')
+const regulation = { activeOrderId: 5, pqcTaskId: 7, selectedRegulationVersionId: 12, qaProcessId: 19 }
+const employee = { actualEmployeeId: 13 }
+const payload = { activeOrderId: 5, pqcTaskId: 7, regulationVersionId: 12, qaProcessId: 19,
+  actualEmployeeId: 13, signaturePassword: 'test-only' }
+requirePqcSubmitIdentity(payload, regulation, employee)
+for (const field of ['activeOrderId', 'pqcTaskId', 'regulationVersionId', 'qaProcessId', 'actualEmployeeId',
+  'deviceAccountId', 'deviceId', 'workstationId', 'productionSubmitEventId', 'processPoolEventId', 'signatureId']) {
+  assert.throws(() => requirePqcSubmitIdentity({ ...payload, [field]: 999 }, regulation, employee), new RegExp(field))
+}
+assert.throws(() => requirePqcSubmitIdentity({ ...payload, signaturePassword: '' }, regulation, employee), /签名/)
+console.log('PASS: PQC signing uses the locked task and server-owned device account without a production event')
