@@ -203,8 +203,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     PqcSignaturePurpose.READ_PROJECTION);
             LOGGER.info("Active order detail read succeeded: activeOrderId={}, tenantId={}, processCount={}, "
                             + "pqcSubmissionCount={}, operationFactCount={}",
-                    activeOrderId, activeOrder.getTenantId(), detail.getProcesses().size(),
-                    detail.getPqcSubmissions().size(), detail.getOperationFacts().size());
+                    activeOrderId, activeOrder.getTenantId(), detail.getProcesses() == null ? null : detail.getProcesses().size(),
+                    detail.getPqcSubmissions() == null ? null : detail.getPqcSubmissions().size(),
+                    detail.getOperationFacts() == null ? null : detail.getOperationFacts().size());
             return detail;
         } catch (RuntimeException ex) {
             LOGGER.error("Active order detail read failed: activeOrderId={}, tenantId={}, workOrderId={}, "
