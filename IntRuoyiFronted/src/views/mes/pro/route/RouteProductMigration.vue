@@ -13,7 +13,7 @@
         <el-input v-model="reason" maxlength="300" show-word-limit />
       </el-form-item>
       <template v-if="correction">
-        <p>{{ correction.sourceLabel }} · 共 {{ correction.checks.length }} 项。{{ correction.fingerprint ? '保存后仍需提交整单审批。' : '存在阻塞，未保存任何一项。' }}</p>
+        <p>{{ correction.sourceLabel }} · 共 {{ correction.checks.length }} 项。{{ correction.fingerprint ? '保存草稿后，请在迁移单中发布整批。' : '存在阻塞，未保存任何一项。' }}</p>
         <el-table :data="correction.checks" max-height="280" row-key="itemCode">
           <el-table-column prop="itemCode" label="物料编码" min-width="160" />
           <el-table-column prop="specification" label="型号" />
@@ -42,11 +42,11 @@
         <div>{{ preview.sourceLabel }} → {{ preview.targetLabel }}</div>
         <div>未发现未结束订单或冲突版本。送审和生效时会再次检查。</div>
       </el-alert>
-      <p>保存草稿不会解绑。提交后须由另一位有发布权限的审批人通过，两条路线才会同时生效。历史订单保留原版本。</p>
+      <p>保存草稿不会解绑。关闭审批时发布立即生效，开启审批时需审批通过后生效。历史订单保留原版本。</p>
     </el-form>
     <template v-else>
       <el-button v-if="canEdit" type="primary" plain :disabled="loading || publishing" @click="beginCorrection">批量纠正归属（无 BOM）</el-button>
-      <p>未结束的迁移单排在前面。同一纠正单的产品一起审批、一起生效。审批中的迁移请在审批中心处理。</p>
+      <p>未结束的迁移单排在前面。同一纠正单的产品整批发布、一起生效。审批中的迁移请在审批中心处理。</p>
       <el-table v-loading="loading" :data="entries" row-key="id" max-height="420" empty-text="暂无产品迁移单">
         <el-table-column label="产品 / 型号" min-width="145">
           <template #default="{ row }">{{ row.itemCode }}<br />{{ row.specification }}<br />BOM {{ row.bomCount }} 行</template>
@@ -64,7 +64,7 @@
         <el-table-column v-if="maySubmit || mayCancel" label="操作" width="146">
           <template #default="{ row }">
             <template v-if="row.status === 'DRAFT' && isHead(row)">
-              <el-button v-if="maySubmit" type="primary" link :disabled="loading || publishing" @click="decide(row, 'submit')">提交审批</el-button>
+              <el-button v-if="maySubmit" type="primary" link :disabled="loading || publishing" @click="decide(row, 'submit')">发布</el-button>
               <el-button v-if="mayCancel" type="danger" link :disabled="loading || publishing" @click="decide(row, 'cancel')">作废</el-button>
             </template>
           </template>
@@ -207,13 +207,17 @@ const saveCorrection = () => run(async () => {
 })
 const decide = (row: Entry, action: 'submit' | 'cancel') => run(async () => {
   if (!isHead(row) || row.status !== 'DRAFT' || !(action === 'submit' ? maySubmit.value : mayCancel.value)) throw new Error('当前不能操作此迁移单')
-  const label = action === 'submit' ? '提交审批' : '作废'
+  const label = action === 'submit' ? '发布' : '作废'
   const scope = row.correctionId == null ? `${row.itemCode}：${row.sourceLabel} → ${row.targetLabel}`
     : `整批纠正共 ${entries.value.filter(entry => entry.correctionId === row.correctionId).length} 项，所有明细一起处理`
-  await message.confirm(`${scope}，确认${label}？`, `${label} #${row.id}`)
+  const notice = action === 'submit' ? '。关闭审批时立即生效，开启审批时提交审批。历史订单不变。' : '。'
+  await message.confirm(`${scope}${notice}确认${label}？`, `${label} #${row.id}`)
   if (disposed || props.publishing) throw new Error('流程状态已变化，请重新打开迁移单')
-  await request.post({ url: `${base}/${action}`, params: { id: row.id } })
-  message.success(action === 'submit' ? '已提交审批，流程暂未变更' : '迁移草稿已作废')
+  const result = await request.post({ url: `${base}/${action}`, params: { id: row.id } })
+  if (action === 'cancel') message.success('迁移草稿已作废')
+  else if (result === 'APPLIED') message.success('产品迁移已发布生效')
+  else if (result === 'PENDING') message.success('已提交审批，流程暂未变更')
+  else throw new Error('未确认迁移发布结果，请刷新迁移单核对状态')
   await loadEntries()
 })
 defineExpose({ open })
