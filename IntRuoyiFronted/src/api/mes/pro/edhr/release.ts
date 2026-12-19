@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import type { ReleaseOrderException } from '@/api/mes/pro/productionRelease'
 
 export type EdhrReleaseStatus =
   | 'PRECHECK_REQUIRED'
@@ -8,7 +9,7 @@ export type EdhrReleaseStatus =
   | 'RELEASED'
   | 'REJECTED'
   | 'WITHDRAWN'
-export type EdhrReleaseCheckResult = 'PASS' | 'FAIL' | 'BLOCKER' | 'NOT_APPLICABLE'
+export type EdhrReleaseCheckResult = 'PASS' | 'WARNING' | 'FAIL' | 'BLOCKER' | 'NOT_APPLICABLE'
 export type EdhrReleaseCheckItemStatus = 'OPEN' | 'SUPERSEDED' | 'RESOLVED'
 export type EdhrReleaseEventType = 'PRECHECK' | 'SUBMIT' | 'APPROVE' | 'REJECT' | 'WITHDRAW'
 
@@ -27,6 +28,7 @@ export interface EdhrReleasePageReqVO extends PageParam {
 }
 
 export interface EdhrReleaseRowVO {
+  orderExceptions?: ReleaseOrderException[]
   signedDossierManifestJson?: string
   releaseTransactionId?: string
   releaseCode?: string

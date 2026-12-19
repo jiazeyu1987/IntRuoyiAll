@@ -61,6 +61,26 @@
     }
   },
   "$defs": {
+    "checkItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "result", "evidenceRefs"],
+      "properties": {
+        "code": {
+          "enum": ["DHR_COMPLETENESS", "INSPECTION_RESULT", "DEVIATION_CLOSED", "REWORK_CLOSED", "SCRAP_RECORDED", "INVENTORY_CONSISTENCY"]
+        },
+        "result": { "enum": ["PASS", "WARNING", "FAIL", "BLOCKER", "NOT_APPLICABLE"] },
+        "evidenceRefs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/checkEvidenceRef" },
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "if": { "properties": { "result": { "const": "WARNING" } } },
+      "then": { "properties": { "code": { "enum": ["DHR_COMPLETENESS", "DEVIATION_CLOSED", "INVENTORY_CONSISTENCY"] } } }
+    },
     "precheck": {
       "type": "object",
       "additionalProperties": false,

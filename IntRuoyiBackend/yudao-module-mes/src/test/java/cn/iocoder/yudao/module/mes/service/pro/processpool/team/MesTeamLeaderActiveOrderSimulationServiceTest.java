@@ -62,6 +62,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -157,6 +158,23 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         BigDecimal complete = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,
                 "calculateInspectionProgressPercent", order, java.util.Set.of(), List.of(confirmed, cancelled));
         assertEquals(0, new BigDecimal("100").compareTo(complete));
+    }
+
+    @Test
+    void simulationRejectsItemCodeOutsideFrozenPlanBeforeWriting() {
+        var order = activeOrder();
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
+        when(routeVersionMapper.selectById(448L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(448L).routeId(922119L).build());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(processSnapshot(5001L, 6001L)));
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(pqcTask("PENDING").setQaItemCode("FIRST-002")));
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.simulateActiveOrderCompletion(3001L, 8101L));
+        assertTrue(error.getMessage().contains("PQC 任务身份不完整"), error.getMessage());
+        verify(feedbackMapper, never()).insert(any(MesProFeedbackDO.class));
+        verify(pqcPieceDetailMapper, never()).insertBatch(any(List.class));
     }
 
     @Test
@@ -359,6 +377,14 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         verify(processPoolEventService).createEvent(eventCaptor.capture());
         com.fasterxml.jackson.databind.JsonNode payload = cn.iocoder.yudao.framework.common.util.json.JsonUtils
                 .parseTree(eventCaptor.getValue().getRawPayload());
+        var source = payload.required("activeOrderProcess");
+        assertEquals(order.getId().longValue(), source.required("activeOrderId").longValue());
+        assertEquals(snapshot.getId().longValue(), source.required("activeOrderProcessSnapshotId").longValue());
+        assertEquals(snapshot.getRouteProcessId().longValue(), source.required("routeProcessId").longValue());
+        assertEquals(snapshot.getProcessId().longValue(), source.required("processId").longValue());
+        assertFalse(payload.required("hasActualLoss").booleanValue());
+        assertTrue(payload.required("zeroLossConfirmed").booleanValue());
+        assertEquals("NO_LOSS", payload.required("lossDecision").textValue());
         assertTrue(payload.has("lossQuantity"), "Formal completion requires an explicit top-level loss source");
         assertTrue(payload.get("lossQuantity").isNumber());
         assertEquals(0, BigDecimal.ZERO.compareTo(payload.get("lossQuantity").decimalValue()));
@@ -379,7 +405,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 processSnapshot(5002L, 6002L));
         snapshots.get(0).setProductionConfigSnapshotJson("{\"routeProcessId\":5001,\"processId\":6001,\"inputMaterialIds\":[1001],\"outputMaterialIds\":[1002],\"outputMaterialQuantityFactors\":{\"1002\":1}}");
         snapshots.get(1).setProductionConfigSnapshotJson("{\"routeProcessId\":5002,\"processId\":6002,\"inputMaterialIds\":[1002],\"outputMaterialIds\":[1003],\"outputMaterialQuantityFactors\":{\"1003\":1}}");
-        MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
+        MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
+                .setQaItemCode("FIRST-001");
         MesPqcInspectionTaskDO secondProcessPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
                 .setId(8302L)
                 .setQaProcessId(19903L);
@@ -451,6 +478,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
             return 1;
         });
         when(inspectionRegulationItemMapper.selectListByVersionId(9902L)).thenReturn(List.of(inspectionItem(),
+                inspectionItem().setId(990203L).setItemCode("FIRST-002"),
                 inspectionItem().setId(990202L).setQaProcessId(19903L)));
         givenQaVersionDcc(9902L, 8802L, 6601L);
         when(pqcItemEquipmentConfigService.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
@@ -559,6 +587,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         for (var request : pqcCaptor.getAllValues()) {
             var payload = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(request.getRawPayload());
             assertEquals(1, payload.path("inspectionItemPlan").path("FIRST-001").asInt());
+            assertEquals(1, payload.path("inspectionItemPlan").size());
             assertTrue(payload.path("inspectionSamplingPlan").isObject());
         }
         assertTrue(pqcCaptor.getAllValues().stream().allMatch(request ->
@@ -626,7 +655,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         MesProcessPoolActiveOrderDO activeOrder = activeOrder();
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = List.of(processSnapshot(5001L, 6001L));
         snapshots.get(0).setProductionConfigSnapshotJson("{\"routeProcessId\":5001,\"processId\":6001,\"inputMaterialIds\":[],\"outputMaterialIds\":[1002],\"outputMaterialQuantityFactors\":{\"1002\":1}}");
-        MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
+        MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
+                .setQaItemCode("FIRST-001");
         List<MesProcessPoolReportAllocationDO> completedAllocations =
                 List.of(allocation(7001L, 5001L, 6001L));
 
@@ -858,6 +888,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
 
     private static MesProcessPoolActiveOrderProcessSnapshotDO processSnapshot(Long routeProcessId, Long processId) {
         return MesProcessPoolActiveOrderProcessSnapshotDO.builder()
+                .id(100000L + routeProcessId)
                 .activeOrderId(8101L)
                 .workOrderId(9001L)
                 .routeId(922119L)

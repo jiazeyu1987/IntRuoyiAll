@@ -36,7 +36,7 @@ class MesProductionQuantityCompletionTest {
         var allocations=mock(MesProcessPoolReportAllocationMapper.class);
         var tasks=mock(MesPqcInspectionTaskMapper.class);
         var events=mock(MesProProcessPoolEventMapper.class);
-        var port=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events);
+        var port=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         var reviews=mock(MesProcessPoolSubmissionReviewMapper.class);
         ReflectionTestUtils.setField(port,"reviewMapper",reviews);
         when(reviews.selectListByIdsForUpdate(List.of(1401L))).thenReturn(List.of(

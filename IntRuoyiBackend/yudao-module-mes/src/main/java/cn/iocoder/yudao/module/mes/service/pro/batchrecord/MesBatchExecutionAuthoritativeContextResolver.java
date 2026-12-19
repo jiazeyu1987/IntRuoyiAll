@@ -1,27 +1,21 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.core.util.StrUtil;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
-import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-
-import cn.hutool.crypto.digest.DigestUtil;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ENTRY_CREDENTIAL_REQUIRED;
@@ -90,6 +84,21 @@ public class MesBatchExecutionAuthoritativeContextResolver {
         }
         List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings = resolvePickListBindings(receipt, tenantId);
         List<MesBatchExecutionPickListSource> pickListSources = toPickListSources(pickListBindings);
+        List<MesOrderException> exceptions = MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
+        if (!MesProEdhrBatchTraceFormalSourceResolver.matchesFrozenSources(receipt, pickListSources, exceptions)) {
+            throw exception(PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED);
+        }
+        if (pickListSources.isEmpty() && (!"ACTIVE_ORDER_COMPLETION".equals(request.getEntryType())
+                || request.getPickListBindingId() != null || request.getPickListId() != null
+                || request.getBatchPickListRelationId() != null || request.getBindingVersion() != null
+                || request.getPickListHeaderSnapshotHash() != null || request.getPickListLineSnapshotHash() != null
+                || (request.getPickListSources() != null && !request.getPickListSources().isEmpty())
+                || (request.getSourceEvidence() != null && request.getSourceEvidence().stream().anyMatch(item ->
+                        item == null || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE.equals(item.getSourceType())
+                                || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE.equals(item.getSourceType()))))) {
+            throw exception(PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED);
+        }
+        List<MesBatchExecutionSourceEvidence> evidence = traceEvidence(receipt, pickListBindings, exceptions);
         MesProcessPoolActiveOrderPickListBindingDO singlePickListBinding =
                 pickListBindings.size() == 1 ? pickListBindings.iterator().next() : null;
         MesCompletionBackfillReceipt canonicalReceipt = new MesCompletionBackfillReceipt()
@@ -106,7 +115,7 @@ public class MesBatchExecutionAuthoritativeContextResolver {
                 .setIdempotencyKey(receipt.getRequestIdempotencyKey())
                 .setPayloadHash(receipt.getPayloadHash())
                 .setAuditEventId("ACTIVE_ORDER_COMPLETION_RECEIPT:" + receipt.getReceiptId())
-                .setReceiptVersion("1").setProductionProgress(100).setInspectionProgress(100)
+                .setReceiptVersion("1")
                 .setInspectionBackfillStatus(receipt.getProcessInspectionStatus())
                 .setProductionBackfillStatus(receipt.getBatchRecordStatus())
                 .setLossBackfillStatus(Boolean.TRUE.equals(receipt.getHasActualLoss())
@@ -117,7 +126,8 @@ public class MesBatchExecutionAuthoritativeContextResolver {
                 .setLossRecordId(receipt.getLossRecordId()).setLossReportStatus(receipt.getLossReportStatus())
                 .setLossDecision(Boolean.TRUE.equals(receipt.getHasActualLoss()) ? "ACTUAL_LOSS" : "NO_LOSS")
                 .setSourceVersion(String.valueOf(receipt.getCompletionVersion()))
-                .setSourceBundleHash(traceSourceBundleHash(traceEvidence(receipt, pickListBindings)))
+                .setSourceBundleHash(traceSourceBundleHash(evidence))
+                .setOrderExceptions(exceptions)
                 .setPickListBindingId(singlePickListBinding == null ? null : singlePickListBinding.getId())
                 .setPickListId(singlePickListBinding == null ? null : singlePickListBinding.getPickListId())
                 .setPickListSources(pickListSources)
@@ -128,7 +138,7 @@ public class MesBatchExecutionAuthoritativeContextResolver {
                         : singlePickListBinding.getSourceSnapshotHash())
                 .setPickListLineSnapshotHash(singlePickListBinding == null ? null
                         : singlePickListBinding.getSourceSnapshotHash())
-                .setSourceEvidence(traceEvidence(receipt, pickListBindings));
+                .setSourceEvidence(evidence);
         MesBatchExecutionProvisionCommand canonical = new MesBatchExecutionProvisionCommand()
                 .setEntryType(request.getEntryType()).setEntryBusinessId(request.getEntryBusinessId())
                 .setSourceCredentialType(ACTIVE_RECEIPT_TYPE).setSourceCredentialId(String.valueOf(receipt.getReceiptId()))
@@ -145,7 +155,7 @@ public class MesBatchExecutionAuthoritativeContextResolver {
                 .setSourceVersion(canonicalReceipt.getSourceVersion()).setSourceBundleHash(canonicalReceipt.getSourceBundleHash())
                 .setPickListBindingId(canonicalReceipt.getPickListBindingId())
                 .setPickListId(canonicalReceipt.getPickListId())
-                .setPickListSources(toPickListSources(pickListBindings))
+                .setPickListSources(pickListSources).setOrderExceptions(exceptions)
                 .setBindingVersion(canonicalReceipt.getBindingVersion())
                 .setBatchPickListRelationId(canonicalReceipt.getBatchPickListRelationId())
                 .setPickListHeaderSnapshotHash(canonicalReceipt.getPickListHeaderSnapshotHash())
@@ -179,7 +189,7 @@ public class MesBatchExecutionAuthoritativeContextResolver {
         }
         List<MesProcessPoolActiveOrderPickListBindingDO> bindings =
                 pickListBindingMapper.selectListByActiveOrderId(receipt.getActiveOrderId());
-        if (bindings == null || bindings.isEmpty()) {
+        if (bindings == null) {
             throw exception(PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED);
         }
         for (MesProcessPoolActiveOrderPickListBindingDO binding : bindings) {
@@ -198,9 +208,6 @@ public class MesBatchExecutionAuthoritativeContextResolver {
 
     private List<MesBatchExecutionPickListSource> toPickListSources(
             List<MesProcessPoolActiveOrderPickListBindingDO> bindings) {
-        if (bindings == null || bindings.isEmpty()) {
-            throw exception(PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED);
-        }
         return bindings.stream()
                 .map(binding -> new MesBatchExecutionPickListSource()
                         .setPickListBindingId(binding.getId())
@@ -233,9 +240,10 @@ public class MesBatchExecutionAuthoritativeContextResolver {
 
     private List<MesBatchExecutionSourceEvidence> traceEvidence(
             MesFlow6CompletionBackfillReceipt receipt,
-            List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings) {
+            List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings, List<MesOrderException> exceptions) {
         List<MesBatchExecutionSourceEvidence> evidence = new ArrayList<>();
-        evidence.add(simpleEvidence("ACTIVE_ORDER", receipt.getActiveOrderId(), receipt.getSourceSnapshotHash(), "BOUND"));
+        evidence.add(simpleEvidence("ACTIVE_ORDER", receipt.getActiveOrderId(), receipt.getSourceSnapshotHash(),
+                "BOUND", exceptions));
         evidence.add(simpleEvidence("WORK_ORDER", receipt.getWorkOrderId(), receipt.getSourceSnapshotHash(), "BOUND"));
         for (MesProcessPoolActiveOrderPickListBindingDO binding : pickListBindings) {
             evidence.add(simpleEvidence("MATERIAL_ISSUE", binding.getPickListId(),
@@ -264,10 +272,20 @@ public class MesBatchExecutionAuthoritativeContextResolver {
 
     private MesBatchExecutionSourceEvidence simpleEvidence(String type, Long id, String witnessHash,
                                                             String relationStatus) {
+        return simpleEvidence(type, id, witnessHash, relationStatus, List.of());
+    }
+
+    private MesBatchExecutionSourceEvidence simpleEvidence(String type, Long id, String witnessHash,
+                                                            String relationStatus, List<MesOrderException> exceptions) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("sourceType", type);
         snapshot.put("sourceId", id);
         snapshot.put("witnessHash", witnessHash);
+        if (!exceptions.isEmpty()) {
+            // The active-order link is content-hashed, unlike the external receipt witness.
+            snapshot.put("orderExceptions", exceptions.stream()
+                    .map(item -> Map.of("code", item.code(), "message", item.message())).toList());
+        }
         String snapshotJson = JSON.toJSONString(snapshot);
         String calculatedHash = MesProEdhrBatchTraceSourceHash.calculate(type, snapshotJson);
         boolean materialSource = "MATERIAL_ISSUE".equals(type) || "MATERIAL_ISSUE_LINE".equals(type);

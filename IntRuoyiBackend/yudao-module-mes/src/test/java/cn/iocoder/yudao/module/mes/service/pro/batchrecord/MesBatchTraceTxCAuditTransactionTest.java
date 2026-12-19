@@ -11,7 +11,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.*;
+import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.*;
+import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.service.gxpaudit.*;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
@@ -84,6 +86,9 @@ class MesBatchTraceTxCAuditTransactionTest {
     private SqlSessionTemplate session;
     private AnnotationConfigApplicationContext context;
     private MesProEdhrBatchTraceTxCProducer producer;
+    private MesProEdhrBatchTraceabilityServiceImpl trace;
+    private final MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort receiptPort =
+            mock(MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort.class);
     private final List<String> tables = new ArrayList<>();
     private final List<String> statements = new ArrayList<>();
     private MappingObserver observer;
@@ -101,7 +106,9 @@ class MesBatchTraceTxCAuditTransactionTest {
                 MesProEdhrBatchExecutionOriginDO.class, MesProEdhrBatchExecutionTraceLinkDO.class,
                 MesProEdhrBatchExecutionTraceManifestDO.class, MesProEdhrBatchTraceOutboxEventDO.class,
                 GxpAuditEventDO.class, GxpAuditEventRelationDO.class, GxpAuditLedgerSequenceDO.class,
-                GxpAuditPolicyActivationDO.class, GxpAuditPolicyOperationDO.class)) createTable(row);
+                GxpAuditPolicyActivationDO.class, GxpAuditPolicyOperationDO.class, AdminUserDO.class)) createTable(row);
+        jdbc.update("INSERT INTO system_users(id,tenant_id,status,username,nickname) "
+                + "VALUES(71,1,0,'txc-current-fixture','Tx-C fixture')");
         jdbc.execute("CREATE TABLE parent_marker(id BIGINT PRIMARY KEY)");
         var config = new MybatisConfiguration();
         config.setMapUnderscoreToCamelCase(true);
@@ -112,7 +119,7 @@ class MesBatchTraceTxCAuditTransactionTest {
                 MesProEdhrBatchExecutionOriginMapper.class, MesProEdhrBatchExecutionTraceLinkMapper.class,
                 MesProEdhrBatchExecutionTraceManifestMapper.class, MesProEdhrBatchTraceOutboxEventMapper.class,
                 GxpAuditEventMapper.class, GxpAuditEventRelationMapper.class, GxpAuditLedgerSequenceMapper.class,
-                GxpAuditPolicyActivationMapper.class, GxpAuditPolicyOperationMapper.class);
+                GxpAuditPolicyActivationMapper.class, GxpAuditPolicyOperationMapper.class, AdminUserMapper.class);
         mappers.forEach(config::addMapper);
         var factory = new MybatisSqlSessionFactoryBean();
         factory.setDataSource(dataSource);
@@ -120,16 +127,16 @@ class MesBatchTraceTxCAuditTransactionTest {
         session = new SqlSessionTemplate(Objects.requireNonNull(factory.getObject()));
         transactions = new CountingTransactions(dataSource);
         var writer = new GxpAuditServiceImpl();
+        ReflectionTestUtils.setField(writer, "adminUserMapper", mapper(AdminUserMapper.class));
         ReflectionTestUtils.setField(writer, "auditEventMapper", mapper(GxpAuditEventMapper.class));
         ReflectionTestUtils.setField(writer, "eventRelationMapper", mapper(GxpAuditEventRelationMapper.class));
         ReflectionTestUtils.setField(writer, "ledgerSequenceMapper", mapper(GxpAuditLedgerSequenceMapper.class));
         ReflectionTestUtils.setField(writer, "policyActivationMapper", mapper(GxpAuditPolicyActivationMapper.class));
         ReflectionTestUtils.setField(writer, "policyOperationMapper", mapper(GxpAuditPolicyOperationMapper.class));
-        var trace = new MesProEdhrBatchTraceabilityServiceImpl(mapper(MesProEdhrBatchExecutionMapper.class),
+        trace = new MesProEdhrBatchTraceabilityServiceImpl(mapper(MesProEdhrBatchExecutionMapper.class),
                 mapper(MesProEdhrBatchExecutionOriginMapper.class), mapper(MesProEdhrBatchExecutionTraceLinkMapper.class),
                 mapper(MesProEdhrBatchExecutionTraceManifestMapper.class));
-        var receiptPort = mock(MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort.class);
-        seedCurrentWitnesses(receiptPort);
+        ReflectionTestUtils.setField(trace, "marketReleaseAccess", mock(MesMarketReleaseAccess.class));
         context = new AnnotationConfigApplicationContext();
         context.registerBean("transactionalEventListenerFactory", TransactionalEventListenerFactory.class);
         for (Class<?> type : mappers) registerMapper(type);
@@ -176,6 +183,7 @@ class MesBatchTraceTxCAuditTransactionTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void afterCommitUsesIndependentCommitAndActualBeforeAfterAndCurrentActor(boolean authenticated) {
+        seedCurrentWitnesses(false);
         actor(1L, authenticated);
         JsonNode before = domainState();
         var parentId = new AtomicReference<String>();
@@ -197,6 +205,7 @@ class MesBatchTraceTxCAuditTransactionTest {
         assertNotEquals(parentId.get(), audit.getTransactionId());
         assertEquals(authenticated ? 71L : -1L, audit.getActorId());
         assertEquals(authenticated ? "txc-current-fixture" : "SYSTEM_ACTOR", audit.getActorUsername());
+        assertEquals(authenticated ? "Tx-C fixture" : "SYSTEM_ACTOR", audit.getActorDisplayName());
         assertEquals(1L, audit.getTenantId());
         assertEquals("SYSTEM", audit.getReasonSource());
         assertEquals("SERVICE_METHOD", audit.getSourceType());
@@ -211,6 +220,7 @@ class MesBatchTraceTxCAuditTransactionTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void failureRetainsExistingRetryableOrBlockedStateInOwnAuditedTransaction(boolean retryable) {
+        seedCurrentWitnesses(false);
         JsonNode before = domainState();
         MesProEdhrBatchTraceTxCCommand command = command();
         if (retryable) command.setExpectedSourceSnapshotHash("different-current-witness");
@@ -239,6 +249,7 @@ class MesBatchTraceTxCAuditTransactionTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void auditRelationFailureRollsBackAndEscapesWithoutBusinessFailureRewrite(boolean businessFailure) {
+        seedCurrentWitnesses(false);
         expectedFailureState = businessFailure;
         jdbc.execute("CREATE TRIGGER fail_txc_audit BEFORE INSERT ON gxp_audit_event_relation"
                 + " FOR EACH ROW CALL '" + AuditRelationFailure.class.getName() + "'");
@@ -256,6 +267,7 @@ class MesBatchTraceTxCAuditTransactionTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void sameRequestReplayHasZeroDuplicateAppendOrStateChange(boolean businessFailure) {
+        seedCurrentWitnesses(false);
         var command = command();
         if (businessFailure) command.setExpectedSourceSnapshotHash("different-current-witness");
         producer.produce(command);
@@ -270,6 +282,7 @@ class MesBatchTraceTxCAuditTransactionTest {
 
     @Test
     void actorTenantMismatchRejectsBeforeBusinessWrite() {
+        seedCurrentWitnesses(false);
         actor(2L, true);
         TenantContextHolder.setTenantId(1L);
         var before = allRows();
@@ -280,6 +293,7 @@ class MesBatchTraceTxCAuditTransactionTest {
 
     @Test
     void eventTenantMismatchRejectsBeforeBusinessWrite() {
+        seedCurrentWitnesses(false);
         actor(2L, true);
         var before = allRows();
         assertThrows(RuntimeException.class, () ->
@@ -290,6 +304,7 @@ class MesBatchTraceTxCAuditTransactionTest {
 
     @Test
     void foreignTenantCannotReplayAnotherTenantsMatchingOutbox() {
+        seedCurrentWitnesses(false);
         producer.produce(command());
         assertEquals(1, count(OUTBOX));
         actor(2L, true);
@@ -300,6 +315,7 @@ class MesBatchTraceTxCAuditTransactionTest {
 
     @Test
     void failureCommitAndTransactionIdentitySurviveParentRollback() {
+        seedCurrentWitnesses(false);
         JsonNode before = domainState();
         var parentId = new AtomicReference<String>();
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
@@ -318,10 +334,49 @@ class MesBatchTraceTxCAuditTransactionTest {
         assertEquals(2, transactions.rollbacks, "Failed success attempt and parent both roll back");
     }
 
-    private void seedCurrentWitnesses(MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort receiptPort) {
+    @Test
+    void explicitMissingPickListSurvivesTxCCaptureAndReadWithoutMaterialLinks() {
+        seedCurrentWitnesses(true);
+        assertEquals("TRACE_CAPTURED", producer.produce(command()).getStatus());
+        var result = trace.getTraceability(9001L);
+        assertEquals("PICK_LIST_MISSING", result.getOrigins().get(0).getRelationReason());
+        assertNull(result.getOrigins().get(0).getPickListId());
+        assertTrue(result.getTraceLinks().stream().noneMatch(link -> link.getLinkType().startsWith("MATERIAL_ISSUE")));
+        var active = result.getTraceLinks().stream().filter(link -> "ACTIVE_ORDER".equals(link.getLinkType()))
+                .findFirst().orElseThrow();
+        assertEquals("未领料", JSON.parseObject(active.getSnapshotJson()).getJSONArray("orderExceptions")
+                .getJSONObject(0).getString("message"));
+        assertTrue(producer.produce(command()).getIdempotent());
+        assertEquals(1, count(ORIGIN));
+        assertEquals(1, count(MANIFEST));
+        var origins = mapper(MesProEdhrBatchExecutionOriginMapper.class).selectListByBatchExecutionId(9001L);
+        var links = mapper(MesProEdhrBatchExecutionTraceLinkMapper.class).selectListByBatchExecutionId(9001L);
+        var manifests = mapper(MesProEdhrBatchExecutionTraceManifestMapper.class).selectListByBatchExecutionId(9001L);
+        origins.get(0).setRelationReason(null);
+        assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
+        origins.get(0).setRelationReason("PICK_LIST_MISSING");
+        origins.get(0).setCompletionBackfillReceiptHash("unrelated-receipt");
+        assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
+    }
+
+    @Test
+    void realBindingAddedAfterMissingReceiptBlocksTxCBeforeCapture() {
+        seedCurrentWitnesses(true);
+        jdbc.update("INSERT INTO mes_pro_process_pool_active_order_pick_list_binding(id,tenant_id,active_order_id,"
+                + "work_order_id,pick_list_id,binding_status,binding_version,source_snapshot_hash)"
+                + " VALUES(4201,1,8101,3001,4101,'BOUND',1,'changed')");
+        assertEquals("TRACE_MAPPING_BLOCKED", producer.produce(command()).getStatus());
+        assertEquals("FLOW1_BINDING_REQUIRED", status(PROVISION, "error_code"));
+        assertEquals(0, count(ORIGIN));
+        assertEquals(0, count(LINK));
+    }
+
+    private void seedCurrentWitnesses(boolean missing) {
         List<MesProEdhrBatchTraceSource> sources = new ArrayList<>();
         List<String> types = new ArrayList<>(MesProEdhrBatchTraceabilityValidator.requiredLinkTypesFor("ACTIVE_ORDER_COMPLETION"));
         types.add("NO_LOSS_CONFIRMED");
+        List<Map<String, String>> exceptions = List.of(Map.of("code", "PICK_LIST_MISSING", "message", "未领料"));
+        if (missing) types.removeAll(List.of("MATERIAL_ISSUE", "MATERIAL_ISSUE_LINE"));
         Collections.sort(types);
         for (String type : types) {
             long id = switch (type) {
@@ -345,9 +400,15 @@ class MesBatchTraceTxCAuditTransactionTest {
                     .setRelationStatus(type.equals("NO_LOSS_CONFIRMED") ? "NO_LOSS_CONFIRMED" : "BOUND"));
         }
         sourceHash = source(sources, "BATCH_PROVISION_RECEIPT").getSnapshotHash();
+        if (missing) {
+            String activeJson = JSON.toJSONString(Map.of("sourceType", "ACTIVE_ORDER", "sourceId", 8101L,
+                    "witnessHash", sourceHash, "orderExceptions", exceptions));
+            source(sources, "ACTIVE_ORDER").setSnapshotJson(activeJson)
+                    .setSnapshotHash(MesProEdhrBatchTraceSourceHash.calculate("ACTIVE_ORDER", activeJson));
+        }
         bundleHash = new MesProEdhrBatchTraceabilityValidator().calculateSourceBundleHash(sources);
         String receiptHash = source(sources, "COMPLETION_BACKFILL_RECEIPT").getSnapshotHash();
-        String bindingHash = source(sources, "MATERIAL_ISSUE").getSnapshotHash();
+        String bindingHash = missing ? null : source(sources, "MATERIAL_ISSUE").getSnapshotHash();
         JSONArray evidence = new JSONArray();
         for (var item : sources) {
             JSONObject json = new JSONObject(true);
@@ -369,6 +430,7 @@ class MesBatchTraceTxCAuditTransactionTest {
         metadata.put("sourceBundleHash", bundleHash);
         metadata.put("sourceVersion", "1");
         metadata.put("sourceCredentialId", "5001");
+        metadata.put("sourceCredentialType", "CompletionBackfillReceipt");
         metadata.put("completionTransactionId", "current-completion");
         metadata.put("completionVersion", 1);
         metadata.put("completionBackfillReceiptId", 5001L);
@@ -376,22 +438,29 @@ class MesBatchTraceTxCAuditTransactionTest {
         metadata.put("batchProvisionReceiptId", 7001L);
         metadata.put("batchProvisionStatus", "BATCH_PROVISIONING");
         metadata.put("hasActualLoss", false);
-        metadata.put("pickListSources", List.of(Map.of("pickListBindingId", 4201L, "pickListId", 4101L,
-                "bindingVersion", 1, "sourceSnapshotHash", bindingHash)));
+        if (missing) metadata.put("orderExceptions", exceptions);
+        List<MesBatchExecutionPickListSource> picks = missing ? List.of() : List.of(new MesBatchExecutionPickListSource()
+                .setPickListBindingId(4201L).setPickListId(4101L).setBindingVersion(1L).setSourceSnapshotHash(bindingHash));
+        metadata.put("pickListSources", picks);
+        metadata.put("activeOrderPickListBindingCount", picks.size());
         metadata.put("sourceEvidence", evidence);
         jdbc.update("INSERT INTO " + BATCH + "(id,tenant_id,provisioning_status,status) VALUES(9001,1,'BATCH_PROVISIONING',10)");
         jdbc.update("INSERT INTO " + PROVISION + "(id,tenant_id,batch_execution_id,status,source_snapshot_hash,"
                 + "source_bundle_hash,attempt_count) VALUES(7001,1,9001,'BATCH_PROVISIONING',?,?,0)", sourceHash, bundleHash);
         jdbc.update("INSERT INTO mes_pro_edhr_operation_audit_event(id,batch_execution_id,operation_type,result_status,"
                 + "metadata_json,audit_hash) VALUES(6001,9001,'OPEN','SUCCESS',?,'current-parent-fact')", metadata.toJSONString());
-        jdbc.update("INSERT INTO mes_pro_process_pool_active_order_pick_list_binding(id,tenant_id,active_order_id,"
-                + "work_order_id,pick_list_id,binding_status,binding_version,source_snapshot_hash)"
-                + " VALUES(4201,1,8101,3001,4101,'BOUND',1,?)", bindingHash);
-        jdbc.update("INSERT INTO mes_pro_process_pool_active_order_pick_list_binding_item(id,tenant_id,binding_id,"
-                + "item_snapshot_hash) VALUES(4301,1,4201,'current-line')");
+        if (!missing) {
+            jdbc.update("INSERT INTO mes_pro_process_pool_active_order_pick_list_binding(id,tenant_id,active_order_id,"
+                    + "work_order_id,pick_list_id,binding_status,binding_version,source_snapshot_hash)"
+                    + " VALUES(4201,1,8101,3001,4101,'BOUND',1,?)", bindingHash);
+            jdbc.update("INSERT INTO mes_pro_process_pool_active_order_pick_list_binding_item(id,tenant_id,binding_id,"
+                    + "item_snapshot_hash) VALUES(4301,1,4201,'current-line')");
+        }
         when(receiptPort.getByReceiptId(5001L, 1L)).thenReturn(new MesFlow6CompletionBackfillReceipt()
                 .setReceiptId(5001L).setTenantId(1L).setWorkOrderId(3001L).setActiveOrderId(8101L)
                 .setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
+                .setPickListSources(picks).setFormalSourceSnapshotJson(missing ? JSON.toJSONString(Map.of(
+                        "orderExceptions", exceptions, "pickListBindings", List.of(), "pickListBindingItems", Map.of())) : "{}")
                 .setSourceSnapshotHash(sourceHash).setReceiptHash(receiptHash).setHasActualLoss(false));
     }
 
@@ -422,7 +491,7 @@ class MesBatchTraceTxCAuditTransactionTest {
             user.setId(71L);
             user.setTenantId(tenant);
             user.setUserType(2);
-            user.setInfo(Map.of("username", "txc-current-fixture", LoginUser.INFO_KEY_NICKNAME, "Tx-C fixture"));
+            user.setInfo(Map.of(LoginUser.INFO_KEY_NICKNAME, "stale-session-nickname"));
             SecurityContextHolder.getContext().setAuthentication(
                     new UsernamePasswordAuthenticationToken(user, null, List.of()));
         }

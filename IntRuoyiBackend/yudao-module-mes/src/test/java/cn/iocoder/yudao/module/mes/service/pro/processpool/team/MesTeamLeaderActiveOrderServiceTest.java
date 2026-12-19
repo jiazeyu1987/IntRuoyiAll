@@ -1582,13 +1582,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(pqcInspectionTaskMapper, never()).selectByQaIdentity(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
-    @Test
-    void shouldResolveCommonRegulationBindingByProjectWithoutShowroomMaster() {
-        stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("10")));
-        JSONObject routeSnapshot = JSON.parseObject(activeRouteSnapshotJson(1));
-        routeSnapshot.getJSONObject("configSnapshots").put("productionProcessConfigSchemaVersion", 1);
-        stubFormalRouteQaContext(1001L, 448L, JSON.toJSONString(routeSnapshot, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
-                publishedRegulation(9902L, null, null));
+    private void stubCommonPackagingSetWithRetiredMember() {
         when(commonRegulationProductBindingMapper.selectEnabledByProjectId(147L)).thenReturn(
                 MesQaCommonRegulationProductBindingDO.builder()
                         .productDccProjectCodeId(147L)
@@ -1650,6 +1644,16 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 pqcItem(9912L, 19912L, "FIRST", 5, null)));
         when(inspectionRegulationItemMapper.selectListByVersionId(9922L)).thenReturn(List.of(
                 pqcItem(9922L, 19922L, "PATROL", null, new BigDecimal("0.4"))));
+    }
+
+    @Test
+    void shouldResolveCommonRegulationBindingByProjectWithoutShowroomMaster() {
+        stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("10")));
+        JSONObject routeSnapshot = JSON.parseObject(activeRouteSnapshotJson(1));
+        routeSnapshot.getJSONObject("configSnapshots").put("productionProcessConfigSchemaVersion", 1);
+        stubFormalRouteQaContext(1001L, 448L, JSON.toJSONString(routeSnapshot, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, null, null));
+        stubCommonPackagingSetWithRetiredMember();
         stubSuccessfulActiveOrderInsert();
 
         service.addActiveOrder(activeOrderReq());
@@ -2350,8 +2354,9 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertEquals("新增工序", audit.getValue().getReason());
     }
 
-    @Test
-    void updateOnlyQaReplacesPendingTasksAndTheirHandoffsInOriginalOrder() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void updateOnlyQaReplacesPendingTasksAndTheirHandoffsInOriginalOrder(boolean withPackagingSet) {
         var order = existingActiveOrder(8101L, "ACTIVE", 7).setPqcQaSourceVersionIdsJson("[9902]");
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
         stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("200")));
@@ -2363,13 +2368,37 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(inspectionRegulationItemMapper.selectListByVersionId(9903L)).thenReturn(defaultPqcItems(9903L));
         var items = new java.util.ArrayList<>(defaultPqcItems(9902L));
         items.addAll(defaultPqcItems(9903L));
+        if (withPackagingSet) {
+            stubCommonPackagingSetWithRetiredMember();
+            var packaging = inspectionRegulationVersionMapper.selectById(9912L);
+            var retiredMember = inspectionRegulationVersionMapper.selectById(9922L);
+            when(inspectionRegulationVersionMapper.selectByIdForUpdate(9912L)).thenReturn(packaging);
+            var invalidMember = MesQaInspectionRegulationVersionDO.builder()
+                    .id(9922L).regulationId(9921L).lifecycleStatus("DRAFT").build();
+            when(inspectionRegulationVersionMapper.selectByIdForUpdate(9922L)).thenReturn(invalidMember, retiredMember);
+            var processes = new java.util.ArrayList<>(List.of(qaProcess(9902L), qaProcess(9903L)));
+            for (long id : List.of(9912L, 9922L)) {
+                processes.addAll(inspectionRegulationProcessMapper.selectListByVersionIds(List.of(id)));
+                items.addAll(inspectionRegulationItemMapper.selectListByVersionId(id));
+            }
+            when(inspectionRegulationProcessMapper.selectListByVersionIds(new LinkedHashSet<>(
+                    List.of(9902L, 9903L, 9912L, 9922L)))).thenReturn(processes);
+        }
         when(inspectionRegulationItemMapper.selectListByVersionIds(any())).thenReturn(items);
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(frozenProcessSnapshot()));
         when(pqcInspectionTaskMapper.selectInitialListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(updateTask(9902L)));
         var preview = service.previewUpdate(3001L, new MesActiveOrderUpdate.Request(8101L, 7, false, true,
                 Map.of(), null, null, false));
         assertEquals("QA-2", preview.qaTo());
-        assertEquals(2, preview.changes().stream().filter(change -> "新增检验".equals(change.action())).count());
+        assertEquals(withPackagingSet ? 4 : 2, preview.changes().stream().filter(change -> "新增检验".equals(change.action())).count());
+        var confirm = new MesActiveOrderUpdate.Request(8101L, 7, false, true,
+                Map.of(), preview.previewHash(), "修订抽样", true);
+        if (withPackagingSet) {
+            var changed = assertThrows(ServiceException.class, () -> service.updateActiveOrder(3001L, confirm));
+            assertTrue(changed.getMessage().contains("检验规程已变化"));
+            verify(activeOrderMapper, never()).refreshActiveOrderSnapshot(any());
+            verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        }
         when(activeOrderMapper.refreshActiveOrderSnapshot(any())).thenReturn(1);
         when(pqcInspectionTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         var inserted = new java.util.ArrayList<MesPqcInspectionTaskDO>();
@@ -2378,13 +2407,12 @@ public class MesTeamLeaderActiveOrderServiceTest {
             return 1;
         });
         when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(inserted);
-        service.updateActiveOrder(3001L, new MesActiveOrderUpdate.Request(8101L, 7, false, true,
-                Map.of(), preview.previewHash(), "修订抽样", true));
-        assertEquals(3, inserted.size());
+        service.updateActiveOrder(3001L, confirm);
+        assertEquals(withPackagingSet ? List.of(9903L, 9903L, 9903L, 9912L, 9922L) : List.of(9903L, 9903L, 9903L),
+                inserted.stream().map(MesPqcInspectionTaskDO::getRegulationVersionId).sorted().toList());
         for (var task : inserted) {
             assertEquals(8101L, task.getActiveOrderId());
             assertEquals(448L, task.getRouteVersionId());
-            assertEquals(9903L, task.getRegulationVersionId());
             assertEquals(order.getJoinedAt().toLocalDate(), task.getBusinessDate());
             verify(handoffService).pqcReady(task.getId(), 3001L);
         }

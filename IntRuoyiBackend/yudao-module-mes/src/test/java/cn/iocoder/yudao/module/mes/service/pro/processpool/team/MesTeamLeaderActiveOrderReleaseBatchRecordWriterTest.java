@@ -245,6 +245,66 @@ class MesTeamLeaderActiveOrderReleaseBatchRecordWriterTest {
                 captor.getAllValues().get(1).getIdempotencyKey());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void missingPickListCarriesReceiptAndOnlyAuditsRealWrites(boolean mixed) {
+        mockRouteVersionSnapshot(binding());
+        when(reportMapper.selectByReportId("BR-FORM-A")).thenReturn(report());
+        var pick = pickRule(2L, "material.3201.lotNumber");
+        var rules = mixed ? List.of(rule(1L, "outputQuantity"), pick) : List.of(pick);
+        when(ruleMapper.selectEnabledListByScopeAndTargetReport("ROUTE_VERSION", 401L, "BR-FORM-A")).thenReturn(rules);
+        when(batchTaskMapper.selectListByBatchExecutionId(BATCH_EXECUTION_ID)).thenReturn(List.of(batchTask()));
+        var backfill = new MesTeamLeaderBatchRecordBackfillResult().setExecutionId(9901L)
+                .setAppliedFieldCount(mixed ? 1 : 0);
+        if (mixed) backfill.setAuditBatchId(9911L).setFieldAuditHeadHash("audit-after");
+        when(backfillService.backfillCompletedProcess(any())).thenReturn(backfill);
+        var cmd = missingPickCommand();
+        var plan = writer.plan(cmd);
+        assertTrue(plan.getBlockers().isEmpty());
+        var written = writer.write(plan, BATCH_EXECUTION_ID);
+        assertEquals(List.of(9901L), written.getBatchRecordExecutionIds());
+        assertEquals(mixed ? List.of(9911L) : List.of(), written.getFieldAuditIds());
+        assertEquals(mixed ? List.of("audit-after") : List.of(), written.getFieldAuditHeadHashes());
+        assertTrue(written.getSourceObjectIds().contains(8803L));
+        assertTrue(written.getSourceValueHashes().contains("missing-pick-receipt"));
+        var captor = ArgumentCaptor.forClass(MesTeamLeaderBatchRecordBackfillCommand.class);
+        verify(backfillService).backfillCompletedProcess(captor.capture());
+        assertEquals(rules, captor.getValue().getMappingRules());
+        assertEquals(cmd.getCompletionReceipt(), captor.getValue().getCompletionReceipt());
+        org.junit.jupiter.api.Assertions.assertNull(captor.getValue().getPickListBindingId());
+        verify(productionPickListSourceService, never()).resolveValueFromAll(any());
+
+        // A mixed write cannot lose its audit; an empty write cannot invent one.
+        backfill.setAuditBatchId(mixed ? null : 9911L);
+        assertThrows(ServiceException.class, () -> writer.write(plan, BATCH_EXECUTION_ID));
+        cmd.getCompletionReceipt().setReceiptHash("changed");
+        assertThrows(ServiceException.class, () -> writer.write(plan, BATCH_EXECUTION_ID));
+        verify(backfillService, times(2)).backfillCompletedProcess(any());
+    }
+
+    @Test
+    void missingPickListRequiresMatchedAndUnambiguousReceipt() {
+        var cmd = missingPickCommand();
+        cmd.getCompletionReceipt().setWorkOrderId(999L);
+        assertThrows(ServiceException.class, () -> writer.plan(cmd));
+        cmd.getCompletionReceipt().setWorkOrderId(WORK_ORDER_ID).setPickListBindingId(8801L);
+        assertThrows(ServiceException.class, () -> writer.plan(cmd));
+        assertThrows(ServiceException.class, () -> writer.plan(command().setPickListBindingIds(List.of())));
+        verify(backfillService, never()).backfillCompletedProcess(any());
+    }
+
+    private static MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand missingPickCommand() {
+        return command().setPickListBindingIds(List.of()).setCompletionReceipt(new MesFlow6CompletionBackfillReceipt()
+                .setReceiptId(8803L).setReceiptHash("missing-pick-receipt").setTenantId(1L)
+                .setActiveOrderId(ACTIVE_ORDER_ID).setWorkOrderId(WORK_ORDER_ID).setRouteId(ROUTE_ID)
+                .setRouteVersionId(ROUTE_VERSION_ID).setBatchCode("BATCH-9001")
+                .setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
+                .setPickListSources(List.of()).setFormalSourceSnapshotJson("""
+                        {"pickListBindings":[],"pickListBindingItems":{},
+                         "orderExceptions":[{"code":"PICK_LIST_MISSING","message":"无领料"}]}
+                        """));
+    }
+
     @Test
     void shouldPreflightProductionPickListMappingsBeforeAnyBatchRecordWrite() {
         mockRouteVersionSnapshot(binding());

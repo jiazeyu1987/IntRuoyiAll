@@ -141,6 +141,7 @@ export interface ProcessPoolTimelineEventVO {
   activeOrderId?: number
   batchExecutionId?: number
   released?: boolean
+  productionReportLocked?: boolean
   pqcTaskId?: number
   inspectionType?: string
   pqcBusinessDate?: string

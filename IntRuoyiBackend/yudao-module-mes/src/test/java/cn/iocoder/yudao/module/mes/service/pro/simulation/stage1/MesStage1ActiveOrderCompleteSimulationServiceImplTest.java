@@ -228,6 +228,19 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
         assertEquals("STAGE1_BATCH_EXECUTION_SIDE_EFFECT", error.getMessage());
     }
 
+    @Test
+    void sameProcessItemsMustBeConfirmedIndependently() {
+        var first = confirmedPqcTask().setQaItemCode("A").setInspectionItemPlanJson("{\"A\":1}");
+        var second = confirmedPqcTask().setId(6102L).setQaItemCode("B").setInspectionItemPlanJson("{\"B\":1}")
+                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
+        BigDecimal progress = ReflectionTestUtils.invokeMethod(service, "calculateStage1InspectionProgressPercent",
+                328L, List.of(first, second));
+        assertEquals(0, BigDecimal.valueOf(50).compareTo(progress));
+        second.setInspectionItemPlanJson("{\"A\":1}");
+        assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(service,
+                "calculateStage1InspectionProgressPercent", 328L, List.of(first, second)));
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContextHolder.clear();

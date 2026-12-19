@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -53,6 +54,12 @@ public class MesProEdhrBatchTraceabilityValidator {
             MesProEdhrBatchTraceLinkType.BATCH_PROVISION_RECEIPT);
 
     public MesProEdhrBatchTraceValidationResult validate(MesProEdhrBatchTraceCaptureCommand command) {
+        return validate(command, null);
+    }
+
+    MesProEdhrBatchTraceValidationResult validate(MesProEdhrBatchTraceCaptureCommand command,
+                                                   MesProEdhrBatchTraceFormalSourceResolver.ActiveSources verified) {
+        boolean missingPickList = verified != null && verified.missingPickList();
         if (command == null || command.getBatchExecutionId() == null
                 || command.getBatchProvisionReceiptId() == null
                 || !PROVISION_STATUSES.contains(command.getBatchProvisionStatus())) {
@@ -73,13 +80,18 @@ public class MesProEdhrBatchTraceabilityValidator {
             return MesProEdhrBatchTraceValidationResult.blocked(ENTRY_SCENARIO_MISMATCH,
                     "release-decision-must-be-appended-after-capture");
         }
+        if (verified != null && (!isActiveOrderEntryType(command.getEntryType())
+                || !verified.matches(command))) {
+            return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_CONFLICT, "verified-pick-list");
+        }
         if (isActiveOrderEntryType(command.getEntryType())) {
             if (command.getActiveOrderId() == null || command.getWorkOrderId() == null
                     || command.getCompletionTransactionId() == null
                     || command.getCompletionVersion() == null || command.getCompletionVersion() <= 0
                     || command.getCompletionBackfillReceiptId() == null
                     || isBlank(command.getCompletionBackfillReceiptHash())
-                    || !hasValidPickListSources(command.getPickListSources())
+                    || (missingPickList ? !hasExplicitlyEmptyPickList(command)
+                            : !hasValidPickListSources(command.getPickListSources()))
                     || command.getHasActualLoss() == null || isBlank(command.getSourceSnapshotHash())) {
                 return MesProEdhrBatchTraceValidationResult.blocked(ACTIVE_ORDER_SOURCE_REQUIRED, "active-order");
             }
@@ -103,7 +115,12 @@ public class MesProEdhrBatchTraceabilityValidator {
         if (!calculateSourceBundleHash(command.getSources()).equalsIgnoreCase(command.getSourceBundleHash())) {
             return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_CONFLICT, "source-bundle-hash");
         }
-        MesProEdhrBatchTraceValidationResult coverageResult = validateFormalCoverage(command);
+        if (isActiveOrderEntryType(command.getEntryType()) && command.getSources().stream()
+                .filter(source -> MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(source.getLinkType()))
+                .anyMatch(source -> missingPickList != MesOrderException.hasMissingPickList(source.getSnapshotJson()))) {
+            return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_CONFLICT, "pick-list-exception");
+        }
+        MesProEdhrBatchTraceValidationResult coverageResult = validateFormalCoverage(command, missingPickList);
         if (!coverageResult.valid()) {
             return coverageResult;
         }
@@ -173,6 +190,13 @@ public class MesProEdhrBatchTraceabilityValidator {
         return MesProEdhrBatchTraceValidationResult.ok();
     }
 
+    private boolean hasExplicitlyEmptyPickList(MesProEdhrBatchTraceCaptureCommand command) {
+        return MesProEdhrBatchTraceEntryType.ACTIVE_ORDER_COMPLETION.equals(command.getEntryType())
+                && command.getPickListSources() != null && command.getPickListSources().isEmpty()
+                && command.getPickListBindingId() == null && command.getPickListId() == null
+                && command.getPickListBindingVersion() == null;
+    }
+
     private boolean hasValidPickListSources(List<MesBatchExecutionPickListSource> sources) {
         if (sources == null || sources.isEmpty()) {
             return false;
@@ -229,11 +253,11 @@ public class MesProEdhrBatchTraceabilityValidator {
     }
 
     private MesProEdhrBatchTraceValidationResult validateFormalCoverage(
-            MesProEdhrBatchTraceCaptureCommand command) {
+            MesProEdhrBatchTraceCaptureCommand command, boolean missingPickList) {
         Set<String> linkTypes = command.getSources().stream()
                 .map(MesProEdhrBatchTraceSource::getLinkType)
                 .collect(Collectors.toSet());
-        if (!linkTypes.containsAll(requiredLinkTypesFor(command.getEntryType()))) {
+        if (!linkTypes.containsAll(requiredLinkTypesFor(command.getEntryType(), missingPickList))) {
                 return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_REQUIRED,
                         "formal-sources");
         }
@@ -271,6 +295,16 @@ public class MesProEdhrBatchTraceabilityValidator {
     }
 
     static Set<String> requiredLinkTypesFor(String entryType) {
+        return requiredLinkTypesFor(entryType, false);
+    }
+
+    static Set<String> requiredLinkTypesFor(String entryType, boolean missingPickList) {
+        if (missingPickList && MesProEdhrBatchTraceEntryType.ACTIVE_ORDER_COMPLETION.equals(entryType)) {
+            Set<String> required = new HashSet<>(ACTIVE_ORDER_REQUIRED_LINK_TYPES);
+            required.remove(MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE);
+            required.remove(MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE);
+            return required;
+        }
         if (isActiveOrderEntryType(entryType)) {
             return ACTIVE_ORDER_REQUIRED_LINK_TYPES;
         }

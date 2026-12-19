@@ -97,6 +97,7 @@ class MesProductionReleaseApplySp1Test {
 
     @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper reviewMapper;
 
+    @Mock private MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort completionReceiptPort;
     @Spy private MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher sourceHasher;
     private MesTeamLeaderActiveOrderReleaseGenerationService generationService;
 
@@ -116,6 +117,7 @@ class MesProductionReleaseApplySp1Test {
                 persistenceService, candidateResolver, sourceHasher,
                 pickListBindingMapper, freezeService);
 
+        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "completionReceiptPort", completionReceiptPort);
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "packagingAccess", org.mockito.Mockito.mock(MesPackagingLeaderAccess.class));
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "pqcCoverageService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "productionEventMapper", productionEventMapper);
@@ -256,6 +258,61 @@ class MesProductionReleaseApplySp1Test {
                         auditCaptor.getValue().getEventType()),
                 () -> assertEquals(APPLICATION_ID, auditCaptor.getValue().getApplicationId()),
                 () -> assertEquals(WORK_TASK_ID, auditCaptor.getValue().getWorkTaskId()));
+    }
+
+    @Test
+    void explicitlyMissingPickListIsKeptEmptyInApplicationSource() {
+        when(pickListBindingMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
+        when(completionReceiptPort.getByActiveOrderId(ACTIVE_ORDER_ID, TENANT_ID))
+                .thenReturn(emptyPickReceipt("PICK_LIST_MISSING"));
+        var result = generationService.generate(LEADER_USER_ID, command("missing-pick"));
+        assertNotNull(result.getApplicationId());
+        assertTrue(capturedSource().pickListBindings().isEmpty());
+    }
+
+    @Test
+    void otherExceptionsAndAnotherOrdersReceiptCannotWaivePickList() {
+        when(pickListBindingMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
+        when(completionReceiptPort.getByActiveOrderId(ACTIVE_ORDER_ID, TENANT_ID)).thenReturn(
+                emptyPickReceipt("PRODUCTION_INCOMPLETE"), emptyPickReceipt("PICK_LIST_MISSING").setActiveOrderId(777L));
+        for (String key : List.of("other-issue", "wrong-order")) {
+            var failure = assertThrows(MesReleaseFlowBlockerException.class,
+                    () -> generationService.generate(LEADER_USER_ID, command(key)));
+            assertBlocker(failure, MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED);
+        }
+        verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+    }
+
+    @Test
+    void nullOrBrokenPickBindingCannotBeTreatedAsAnEmptyList() {
+        var broken = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO();
+        when(pickListBindingMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(null).thenReturn(List.of(broken));
+        for (String key : List.of("null-list", "broken-row")) {
+            var failure = assertThrows(MesReleaseFlowBlockerException.class,
+                    () -> generationService.generate(LEADER_USER_ID, command(key)));
+            assertBlocker(failure, MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED);
+        }
+        verify(completionReceiptPort, never()).getByActiveOrderId(ACTIVE_ORDER_ID, TENANT_ID);
+    }
+
+    private static MesFlow6CompletionBackfillReceipt emptyPickReceipt(String code) {
+        return new MesFlow6CompletionBackfillReceipt().setReceiptId(8811L).setReceiptHash("frozen")
+                .setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
+                .setTenantId(TENANT_ID).setActiveOrderId(ACTIVE_ORDER_ID).setWorkOrderId(WORK_ORDER_ID)
+                .setRouteId(ROUTE_ID).setRouteVersionId(ROUTE_VERSION_ID).setBatchCode("BATCH-001")
+                .setPickListSources(List.of()).setFormalSourceSnapshotJson("""
+                        {"pickListBindings":[],"pickListBindingItems":{},"orderExceptions":[{"code":"%s","message":"异常"}]}
+                        """.formatted(code));
+    }
+
+    @Test
+    void correctionCannotReuseOriginalIncompleteConfirmationInsteadOfInspection() {
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID))
+                .thenReturn(List.of(pqcTask().setTaskStatus("PENDING")));
+        var failure = assertThrows(MesReleaseFlowBlockerException.class, () -> generationService.generateCorrection(
+                LEADER_USER_ID, command("correction-incomplete").setConfirmIncompleteProgress(true), 6999L));
+        assertBlocker(failure, MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED);
+        verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
     }
 
     @Test

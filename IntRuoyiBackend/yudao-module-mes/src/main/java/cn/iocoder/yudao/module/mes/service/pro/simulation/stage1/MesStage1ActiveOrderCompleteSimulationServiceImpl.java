@@ -83,6 +83,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.wm.warehouse.MesWmWarehouseMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.MesWmProductIssueStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderSimulationResult;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionPickListSourceResolver;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderSimulationService;
@@ -1510,7 +1511,7 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
                 || task.getProcessId() != null
                 || task.getRegulationVersionId() == null
                 || task.getQaProcessId() == null
-                || !blank(task.getQaItemCode())
+                || !MesPqcInspectionItemPlan.matchesTaskItem(task)
                 || blank(task.getInspectionRuleKey())
                 || blank(task.getInspectionType())
                 || task.getBusinessDate() == null
@@ -2147,12 +2148,13 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
                                          LocalDateTime sourceModifyTime, Map<String, Object> trace) {
     }
 
-    private record PqcStage1ProgressIdentity(Long regulationVersionId, Long qaProcessId,
+    private record PqcStage1ProgressIdentity(Long regulationVersionId, Long qaProcessId, String qaItemCode,
                                              String inspectionRuleKey, String inspectionType,
                                              LocalDate businessDate, String shiftCode, Integer roundNo) {
 
         private static PqcStage1ProgressIdentity of(MesPqcInspectionTaskDO task) {
             return new PqcStage1ProgressIdentity(task.getRegulationVersionId(), task.getQaProcessId(),
+                    task.getQaItemCode() == null ? "" : task.getQaItemCode().trim(),
                     task.getInspectionRuleKey().trim(),
                     normalizeStage1PqcInspectionType(task.getInspectionType()), task.getBusinessDate(),
                     task.getShiftCode().trim(), task.getRoundNo());

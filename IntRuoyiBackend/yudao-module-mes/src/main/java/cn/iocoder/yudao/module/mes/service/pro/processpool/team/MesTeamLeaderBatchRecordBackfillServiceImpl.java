@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExec
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrCompletionSourceBackfillService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.MesProductionPickListSourceService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.MesProductionPickListSourceServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.DecimalNode;
@@ -107,8 +108,22 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
             throw exception(PRO_PROCESS_POOL_BATCH_RECORD_FIELD_MAPPING_REQUIRED,
                     allocation.getRouteProcessId(), binding.getBatchRecordReportId(), "*");
         }
+        List<MesProBatchRecordCellLinkRuleDO> writableRules = rules;
+        if (command.getPickListBindingId() == null && rules.stream().anyMatch(this::isPickListRule)) {
+            var receipt = command.getCompletionReceipt();
+            if (!MesTeamLeaderBatchRecordBackfillCommand.hasMissingPickList(receipt)
+                    || !Objects.equals(receipt.getActiveOrderId(), allocation.getActiveOrderId())
+                    || !Objects.equals(receipt.getWorkOrderId(), workOrder.getId())
+                    || !Objects.equals(receipt.getRouteId(), binding.getRouteId())) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "batchRecordBackfill.pickListBindingId");
+            }
+            // Keep the complete mapping for identity and target checks; omit only unavailable values.
+            rules.stream().filter(this::isPickListRule).forEach(rule ->
+                    MesProductionPickListSourceServiceImpl.validateSourceFieldCode(rule.getSourceFieldCode()));
+            writableRules = rules.stream().filter(rule -> !isPickListRule(rule)).toList();
+        }
         Map<String, MesProductionPickListSourceService.ResolvedValue> pickListValues =
-                resolvePickListValues(command, workOrder, binding, rules);
+                resolvePickListValues(command, workOrder, binding, writableRules);
         String aggregateHash = aggregateHash(command, sourceEvents, allocations);
         String idempotencyKey = idempotencyKey(command, event, allocation, aggregateHash, pickListValues);
 
@@ -136,8 +151,15 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
         validateExecutionContext(command, workOrder, binding, execution);
         Map<String, SnapshotField> fields = snapshotFields(execution.getExecutionSnapshotJson());
         Map<String, JsonNode> currentValues = currentValues(execution.getCellValuesJson());
+        if (writableRules.size() != rules.size()) {
+            for (var rule : rules) {
+                if (isPickListRule(rule)) {
+                    valueType(rule, requireTargetField(binding, rule, fields));
+                }
+            }
+        }
         if (command.isRequireEmptyTargets()) {
-            for (MesProBatchRecordCellLinkRuleDO rule : rules) {
+            for (MesProBatchRecordCellLinkRuleDO rule : writableRules) {
                 JsonNode current = currentValues.get(cellKey(rule.getTargetRowIndex(), rule.getTargetColumnIndex()));
                 if (current != null && !current.isNull() && !current.isMissingNode()
                         && !(current.isTextual() && current.textValue().isBlank())) {
@@ -149,8 +171,11 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
         }
         Map<Long, MesProProcessPoolEventDO> sourceEventMap = sourceEventMap(sourceEvents);
         Map<Long, MesProcessPoolSubmissionReviewDO> reviewMap = reviewMap(reviews);
+        if (writableRules.isEmpty()) {
+            return new MesTeamLeaderBatchRecordBackfillResult().setExecutionId(execution.getId()).setAppliedFieldCount(0);
+        }
         Map<Long, JsonNode> payloadCache = new LinkedHashMap<>();
-        List<MesProBatchRecordExecutionFieldAuditChange> changes = rules.stream()
+        List<MesProBatchRecordExecutionFieldAuditChange> changes = writableRules.stream()
                 .map(rule -> toChange(event, allocations, binding, rule, fields, currentValues, sourceEventMap,
                         reviewMap, payloadCache, pickListValues))
                 .toList();
@@ -343,6 +368,17 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
         }
     }
 
+    private SnapshotField requireTargetField(MesProRouteFlowProcessBatchRecordDO binding,
+                                             MesProBatchRecordCellLinkRuleDO rule,
+                                             Map<String, SnapshotField> fields) {
+        SnapshotField field = fields.get(cellKey(rule.getTargetRowIndex(), rule.getTargetColumnIndex()));
+        if (field == null) {
+            throw exception(PRO_PROCESS_POOL_BATCH_RECORD_FIELD_MAPPING_REQUIRED,
+                    binding.getRouteProcessId(), binding.getBatchRecordReportId(), rule.getTargetCellKey());
+        }
+        return field;
+    }
+
     private MesProBatchRecordExecutionFieldAuditChange toChange(
             MesProProcessPoolEventDO event,
             List<MesProcessPoolReportAllocationDO> allocations,
@@ -359,11 +395,7 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
             throw exception(PRO_PROCESS_POOL_BATCH_RECORD_FIELD_MAPPING_REQUIRED,
                     binding.getRouteProcessId(), binding.getBatchRecordReportId(), rule.getSourceFieldCode());
         }
-        SnapshotField field = fields.get(cellKey(rule.getTargetRowIndex(), rule.getTargetColumnIndex()));
-        if (field == null) {
-            throw exception(PRO_PROCESS_POOL_BATCH_RECORD_FIELD_MAPPING_REQUIRED,
-                    binding.getRouteProcessId(), binding.getBatchRecordReportId(), rule.getTargetCellKey());
-        }
+        SnapshotField field = requireTargetField(binding, rule, fields);
         Object value;
         if (SOURCE_TYPE_PRODUCTION_PICK_LIST.equals(sourceType)) {
             MesProductionPickListSourceService.ResolvedValue resolved = pickListValues.get(rule.getSourceFieldCode());
@@ -558,18 +590,18 @@ public class MesTeamLeaderBatchRecordBackfillServiceImpl implements MesTeamLeade
         }
     }
 
+    private boolean isPickListRule(MesProBatchRecordCellLinkRuleDO rule) {
+        return SOURCE_TYPE_PRODUCTION_PICK_LIST.equals(StrUtil.trim(rule.getSourceType()));
+    }
+
     private Map<String, MesProductionPickListSourceService.ResolvedValue> resolvePickListValues(
             MesTeamLeaderBatchRecordBackfillCommand command,
             MesProWorkOrderDO workOrder,
             MesProRouteFlowProcessBatchRecordDO binding,
             List<MesProBatchRecordCellLinkRuleDO> rules) {
-        if (command.getPickListBindingId() == null && rules.stream().anyMatch(rule ->
-                SOURCE_TYPE_PRODUCTION_PICK_LIST.equals(StrUtil.trim(rule.getSourceType())))) {
-            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "batchRecordBackfill.pickListBindingId");
-        }
         Map<String, MesProductionPickListSourceService.ResolvedValue> result = new LinkedHashMap<>();
         for (MesProBatchRecordCellLinkRuleDO rule : rules) {
-            if (!SOURCE_TYPE_PRODUCTION_PICK_LIST.equals(StrUtil.trim(rule.getSourceType()))) {
+            if (!isPickListRule(rule)) {
                 continue;
             }
             Long dccProjectCodeId = requireDccProjectCodeId(command);

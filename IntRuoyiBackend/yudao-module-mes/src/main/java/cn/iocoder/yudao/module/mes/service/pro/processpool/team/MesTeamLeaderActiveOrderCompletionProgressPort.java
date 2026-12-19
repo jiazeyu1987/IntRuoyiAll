@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 /** Reads production and PQC progress from locked formal sources. */
 public interface MesTeamLeaderActiveOrderCompletionProgressPort {
 
+    MesTeamLeaderActiveOrderCompletionProgress preview(Long leaderUserId, MesProcessPoolActiveOrderDO activeOrder);
+
     MesTeamLeaderActiveOrderCompletionProgress read(Long leaderUserId,
                                                      MesProcessPoolActiveOrderDO activeOrder);
 }

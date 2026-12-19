@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Setter;
 import lombok.experimental.Accessors;
 
 import java.util.List;
@@ -25,6 +28,10 @@ public class MesBatchExecutionProvisionCommand {
     private Long pickListBindingId;
     private Long pickListId;
     private List<MesBatchExecutionPickListSource> pickListSources;
+    private List<MesOrderException> orderExceptions;
+    /** 仅在服务端解析正式回执后由组长完工入口设置，不从请求字段映射。 */
+    @Setter(AccessLevel.PACKAGE)
+    private transient boolean trustedActiveOrderCompletion;
     private Long bindingVersion;
     private Long batchPickListRelationId;
     private String sourceSnapshotHash;

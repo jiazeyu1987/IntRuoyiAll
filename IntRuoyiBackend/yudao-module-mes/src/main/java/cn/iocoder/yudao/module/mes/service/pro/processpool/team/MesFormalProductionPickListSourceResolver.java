@@ -7,15 +7,17 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeP
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListItemMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING;
@@ -43,23 +45,95 @@ public class MesFormalProductionPickListSourceResolver {
         this.pickListItemMapper = pickListItemMapper;
     }
 
-    public Resolution resolveSelected(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order) {
+    public Resolution resolveSelected(MesProcessPoolActiveOrderDO order) {
         return resolveSelected(order, false);
     }
 
-    public Resolution resolveSelectedForCompletion(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order) {
+    public Resolution resolveSelectedForCompletion(MesProcessPoolActiveOrderDO order) {
         return resolveSelected(order, true);
     }
 
-    private Resolution resolveSelected(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order,
+    private Resolution resolveSelected(MesProcessPoolActiveOrderDO order,
                                        boolean syncMissing) {
         var selected = OrderPickSelection.read(order.getPickSelectionJson());
         if (!OrderPickSelection.manual(selected)) return resolve(order.getWorkOrderId(), false, syncMissing);
-        var work = workOrderMapper.selectById(order.getWorkOrderId());
+        return manualResolution(workOrderMapper.selectById(order.getWorkOrderId()), selected);
+    }
+
+    private Resolution manualResolution(MesProWorkOrderDO work, OrderPickSelection selected) {
         if (work == null || !Objects.equals(work.getCode(), selected.productionOrderNo())) throw invalid("手工领料工单身份不一致");
         localSources.validate(work, true);
         var source = selected.source();
         return new Resolution(work, work.getCode(), List.of(source), source.hash());
+    }
+
+    record CompletionSources(String productionOrderNo, List<Source> sources, List<MesOrderException> exceptions) {}
+
+    /** 仅活跃订单完工按单诊断。预览不访问远端，手工登记与本地测试仍走原身份校验。 */
+    CompletionSources inspectForCompletion(MesProcessPoolActiveOrderDO order, boolean syncMissing) {
+        var selected = OrderPickSelection.read(order.getPickSelectionJson());
+        var work = workOrderMapper.selectById(order.getWorkOrderId());
+        if (work == null || !Objects.equals(work.getId(), order.getWorkOrderId())
+                || !Objects.equals(work.getTenantId(), order.getTenantId()) || StrUtil.isBlank(work.getCode())
+                || selected != null && !work.getCode().equals(selected.productionOrderNo())) {
+            throw invalid("WORK_ORDER_IDENTITY_INVALID:" + order.getWorkOrderId());
+        }
+        if (OrderPickSelection.manual(selected)) {
+            var manual = manualResolution(work, selected);
+            return new CompletionSources(manual.productionOrderNo(), manual.sources(), List.of());
+        }
+        boolean localTest = localSources.validate(work, true);
+        String number = work.getCode().trim();
+        var items = pickListItemMapper.selectListByProductionOrderNo(number);
+        if (items.isEmpty() && localTest) throw invalid("LOCAL_TEST_RUN:PICK_ITEMS_REQUIRED");
+        var grouped = groupByPickList(number, items);
+        if (grouped.isEmpty() && syncMissing) {
+            int imported = pickListSyncService.syncByProductionOrderNo(number);
+            if (imported == 0) return new CompletionSources(number, List.of(), List.of());
+            grouped = groupByPickList(number, pickListItemMapper.selectListByProductionOrderNo(number));
+            if (grouped.size() != imported) {
+                throw new IllegalStateException("ERP领料同步结果与本地明细不一致：" + number);
+            }
+        }
+        List<Source> sources = new ArrayList<>();
+        List<MesOrderException> issues = new ArrayList<>();
+        for (var entry : grouped.entrySet()) {
+            Long id = entry.getKey();
+            var header = completionHeader(work.getTenantId(), id, entry.getValue(), localTest);
+            var ordered = orderedItems(number, id, entry.getValue(), localTest);
+            if (!localTest && !"C".equalsIgnoreCase(header.getDocumentStatus())) {
+                issues.add(new MesOrderException("PICK_LIST_UNAPPROVED",
+                        "领料单" + header.getSourceBillNo() + "未审核，不新增绑定"));
+            } else if (ordered.stream().anyMatch(item -> StrUtil.isBlank(item.getMaterialNumber()))) {
+                issues.add(new MesOrderException("PICK_LIST_MATERIAL_MISSING",
+                        "领料单" + header.getSourceBillNo() + "缺少物料编码，不新增绑定"));
+            } else {
+                sources.add(new Source(header, ordered, snapshotHash(header, ordered)));
+            }
+        }
+        return new CompletionSources(number, List.copyOf(sources), List.copyOf(issues));
+    }
+
+    // 即使未审核，也不能把串单、跨租户或测试来源混入当作普通业务提示。
+    private ErpKingdeeProductionPickListDO completionHeader(Long tenantId, Long id,
+            List<ErpKingdeeProductionPickListItemDO> items, boolean localTest) {
+        var header = pickListMapper.selectById(id);
+        if (header == null || !id.equals(header.getId()) || !Objects.equals(tenantId, header.getTenantId())
+                || StrUtil.isBlank(header.getSourceFid()) || StrUtil.isBlank(header.getSourceBillNo())
+                || localTest != MesLocalTestRunSourceGuard.SOURCE.equals(header.getSourceFormId())) {
+            throw invalid("FORMAL_PICK_LIST_IDENTITY_INVALID:" + id);
+        }
+        for (var item : items) {
+            if (!Objects.equals(tenantId, item.getTenantId()) || !header.getSourceFid().equals(item.getSourceFid())
+                    || !Objects.equals(header.getSourceFormId(), item.getSourceFormId())
+                    || item.getSourceBillNo() != null && !header.getSourceBillNo().equals(item.getSourceBillNo())) {
+                throw invalid("FORMAL_PICK_LIST_ITEM_IDENTITY_INVALID:" + id);
+            }
+        }
+        if (localTest && !MesLocalTestRunSourceGuard.STATUS.equals(header.getDocumentStatus())) {
+            throw invalid("LOCAL_TEST_RUN:PICK_HEADER_MISMATCH");
+        }
+        return header;
     }
 
     public Resolution resolve(Long workOrderId) {
@@ -96,18 +170,21 @@ public class MesFormalProductionPickListSourceResolver {
             throw new ServiceException(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(),
                     "当前系统缺少生产订单(" + productionOrderNo + ")对应的领料单,请在确保ERP里存在然后在系统里进行同步");
         }
-        if (discovered.stream().anyMatch(item -> item == null || item.getProductionPickListId() == null)) {
-            throw invalid("PICK_LIST_ID_REQUIRED:" + productionOrderNo);
-        }
-        Map<Long, List<ErpKingdeeProductionPickListItemDO>> grouped = discovered.stream()
-                .collect(Collectors.groupingBy(ErpKingdeeProductionPickListItemDO::getProductionPickListId,
-                        LinkedHashMap::new, Collectors.toList()));
-        List<Source> sources = grouped.entrySet().stream().sorted(Map.Entry.comparingByKey())
+        List<Source> sources = groupByPickList(productionOrderNo, discovered).entrySet().stream()
                 .map(entry -> validateSource(productionOrderNo, entry.getKey(), entry.getValue(), localTest))
                 .toList();
         String resolutionHash = DigestUtil.sha256Hex(productionOrderNo + "|" + sources.stream()
                 .map(Source::hash).collect(Collectors.joining("|")));
         return new Resolution(workOrder, productionOrderNo, sources, resolutionHash);
+    }
+
+    private Map<Long, List<ErpKingdeeProductionPickListItemDO>> groupByPickList(
+            String productionOrderNo, List<ErpKingdeeProductionPickListItemDO> discovered) {
+        if (discovered.stream().anyMatch(item -> item == null || item.getProductionPickListId() == null)) {
+            throw invalid("PICK_LIST_ID_REQUIRED:" + productionOrderNo);
+        }
+        return discovered.stream().collect(Collectors.groupingBy(
+                ErpKingdeeProductionPickListItemDO::getProductionPickListId, TreeMap::new, Collectors.toList()));
     }
 
     private Source validateSource(String productionOrderNo, Long pickListId,
@@ -121,11 +198,20 @@ public class MesFormalProductionPickListSourceResolver {
                 || items == null || items.isEmpty()) {
             throw invalid("FORMAL_PICK_LIST_HEADER_OR_STATUS_INVALID:" + pickListId);
         }
+        if (items.stream().anyMatch(item -> StrUtil.isBlank(item.getMaterialNumber()))) {
+            throw invalid("FORMAL_PICK_LIST_ITEM_INVALID:" + pickListId);
+        }
+        var ordered = orderedItems(productionOrderNo, pickListId, items, localTest);
+        return new Source(header, ordered, snapshotHash(header, ordered));
+    }
+
+    private List<ErpKingdeeProductionPickListItemDO> orderedItems(String productionOrderNo, Long pickListId,
+            List<ErpKingdeeProductionPickListItemDO> items, boolean localTest) {
         if (items.stream().anyMatch(item -> item.getId() == null
                 || !Objects.equals(item.getProductionPickListId(), pickListId)
                 || !Objects.equals(StrUtil.trim(item.getProductionOrderNo()), productionOrderNo)
                 || StrUtil.isBlank(item.getSourceFid()) || StrUtil.isBlank(item.getSourceEntryId())
-                || StrUtil.isBlank(item.getSourceLineKey()) || StrUtil.isBlank(item.getMaterialNumber())
+                || StrUtil.isBlank(item.getSourceLineKey())
                 || !localTest && MesLocalTestRunSourceGuard.SOURCE.equals(item.getSourceFormId()))) {
             throw invalid("FORMAL_PICK_LIST_ITEM_INVALID:" + pickListId);
         }
@@ -136,7 +222,7 @@ public class MesFormalProductionPickListSourceResolver {
                 .distinct().count() != ordered.size()) {
             throw invalid("FORMAL_PICK_LIST_ITEM_ID_DUPLICATED:" + pickListId);
         }
-        return new Source(header, ordered, snapshotHash(header, ordered));
+        return ordered;
     }
 
     public static String snapshotHash(ErpKingdeeProductionPickListDO header,

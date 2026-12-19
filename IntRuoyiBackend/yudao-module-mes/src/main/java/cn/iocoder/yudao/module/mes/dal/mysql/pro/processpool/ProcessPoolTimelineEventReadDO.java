@@ -52,6 +52,7 @@ public class ProcessPoolTimelineEventReadDO {
     private Long activeOrderId;
     private Long batchExecutionId;
     private Boolean released;
+    private Boolean productionReportLocked;
     private Long pqcTaskId;
     private String inspectionType;
     private LocalDate pqcBusinessDate;

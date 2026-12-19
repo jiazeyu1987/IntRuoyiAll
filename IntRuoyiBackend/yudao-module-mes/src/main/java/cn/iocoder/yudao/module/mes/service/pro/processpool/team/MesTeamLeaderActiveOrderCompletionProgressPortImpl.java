@@ -21,7 +21,7 @@ import java.util.Objects;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING;
 
-/** Reads the dual completion gate from the locked production/PQC source tables. */
+/** Preview reads the same production/PQC facts as submission; only submission locks them. */
 @Service
 public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
         implements MesTeamLeaderActiveOrderCompletionProgressPort {
@@ -41,12 +41,14 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
     private final MesProcessPoolReportAllocationMapper allocationMapper;
     private final MesPqcInspectionTaskMapper pqcTaskMapper;
     private final MesProProcessPoolEventMapper eventMapper;
+    private final MesOrderExceptionInspector inspector;
 
     public MesTeamLeaderActiveOrderCompletionProgressPortImpl(
             MesProcessPoolActiveOrderProcessSnapshotMapper snapshotMapper,
             MesProcessPoolReportAllocationMapper allocationMapper,
             MesPqcInspectionTaskMapper pqcTaskMapper,
-            MesProProcessPoolEventMapper eventMapper) {
+            MesProProcessPoolEventMapper eventMapper, MesOrderExceptionInspector inspector) {
+        this.inspector = inspector;
         this.snapshotMapper = snapshotMapper;
         this.allocationMapper = allocationMapper;
         this.pqcTaskMapper = pqcTaskMapper;
@@ -56,19 +58,33 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
     @Override
     public MesTeamLeaderActiveOrderCompletionProgress read(Long leaderUserId,
                                                             MesProcessPoolActiveOrderDO activeOrder) {
+        return evaluate(leaderUserId, activeOrder, true);
+    }
+
+    @Override
+    public MesTeamLeaderActiveOrderCompletionProgress preview(Long leaderUserId, MesProcessPoolActiveOrderDO activeOrder) {
+        return evaluate(leaderUserId, activeOrder, false);
+    }
+
+    private MesTeamLeaderActiveOrderCompletionProgress evaluate(Long leaderUserId,
+            MesProcessPoolActiveOrderDO activeOrder, boolean lock) {
         if (activeOrder == null || !(Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder))) {
             throw sourceMissing(activeOrder, "ACTIVE_ORDER_OWNER");
         }
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots =
-                snapshotMapper.selectListByActiveOrderIdForUpdate(activeOrder.getId());
+                lock ? snapshotMapper.selectListByActiveOrderIdForUpdate(activeOrder.getId())
+                        : snapshotMapper.selectListByActiveOrderId(activeOrder.getId());
         List<MesProcessPoolReportAllocationDO> allocations =
-                allocationMapper.selectListByActiveOrderIdForUpdate(activeOrder.getId());
-        List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
+                lock ? allocationMapper.selectListByActiveOrderIdForUpdate(activeOrder.getId())
+                        : allocationMapper.selectListByActiveOrderIds(List.of(activeOrder.getId()));
+        List<MesPqcInspectionTaskDO> tasks = lock ? pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId())
+                        : pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId());
         if (snapshots == null || snapshots.isEmpty() || tasks == null || tasks.isEmpty()) {
             throw sourceMissing(activeOrder, "PRODUCTION_OR_PQC_SNAPSHOT");
         }
 
-        for (MesProcessPoolReportAllocationDO allocation : allocations == null ? List.<MesProcessPoolReportAllocationDO>of() : allocations) {
+        if (allocations == null) throw sourceMissing(activeOrder, "REPORT_ALLOCATION");
+        for (MesProcessPoolReportAllocationDO allocation : allocations) {
             if (allocation == null || !Objects.equals(activeOrder.getId(), allocation.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), allocation.getWorkOrderId())
                     || allocation.getRouteProcessId() == null || allocation.getProcessId() == null
@@ -77,16 +93,28 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                 throw sourceMissing(activeOrder, "REPORT_ALLOCATION");
             }
         }
-        List<Long> sourceEventIds = (allocations == null ? List.<MesProcessPoolReportAllocationDO>of() : allocations)
+        List<Long> sourceEventIds = allocations
                 .stream().filter(allocation -> allocation.getAllocatedQuantity().signum() > 0)
                 .map(MesProcessPoolReportAllocationDO::getEventId).filter(Objects::nonNull).distinct().toList();
         List<MesProProcessPoolEventDO> productionEvents = sourceEventIds.isEmpty() ? List.of()
-                : eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds);
+                : lock ? eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds)
+                        : eventMapper.selectProductionSubmitsByIds(sourceEventIds);
         List<Long> reviewIds = allocations.stream().map(MesProcessPoolReportAllocationDO::getReviewId)
                 .filter(Objects::nonNull).distinct().toList();
         List<MesProcessPoolReportAllocationDO> approvedAllocations =
                 MesOutputMaterialProgressCalculator.approvedAllocations(allocations,
-                        reviewIds.isEmpty() ? List.of() : reviewMapper.selectListByIdsForUpdate(reviewIds));
+                        reviewIds.isEmpty() ? List.of() : lock ? reviewMapper.selectListByIdsForUpdate(reviewIds)
+                        : reviewMapper.selectByIds(reviewIds));
+        var issues = new java.util.ArrayList<>(inspector.inspect(activeOrder));
+        var approvedIds = approvedAllocations.stream().map(MesProcessPoolReportAllocationDO::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        for (var row : allocations) {
+            if (row.getAllocatedQuantity().signum() > 0 && !approvedIds.contains(row.getId())) {
+                issues.add(new MesOrderException("REPORT_UNAPPROVED", "报工事件 " + row.getEventId()
+                        + " 分配数量 " + row.getAllocatedQuantity().stripTrailingZeros().toPlainString()
+                        + " 未取得有效复核，不计入批准产量。"));
+            }
+        }
         Map<String, MesProcessPoolActiveOrderProcessSnapshotDO> snapshotsByProcess = new HashMap<>();
         List<BigDecimal> processRatios = new java.util.ArrayList<>();
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : snapshots) {
@@ -102,6 +130,11 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                     MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder, snapshot,
                             productionEvents, approvedAllocations);
             var range = MesProductionQuantityRange.of(snapshot);
+            if (conservativeProgress.compareTo(range.upper()) > 0) {
+                issues.add(new MesOrderException("PRODUCTION_OVER_LIMIT", "工序 " + snapshot.getProcessNameSnapshot()
+                        + " 复核产量 " + conservativeProgress.stripTrailingZeros().toPlainString()
+                        + " 超过冻结上限 " + range.upper().stripTrailingZeros().toPlainString() + "。"));
+            }
             processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(conservativeProgress, range.lower()));
         }
 
@@ -117,6 +150,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
         });
         var concessionTaskIds = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
         return new MesTeamLeaderActiveOrderCompletionProgress()
+                .setOrderExceptions(List.copyOf(issues))
                 .setConcessionTaskIds(concessionTaskIds)
                 .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
                 .setInspectionProgressPercent(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress

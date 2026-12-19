@@ -24,6 +24,12 @@ public class MesTeamLeaderActiveOrderCompletionBatchExecutionService {
     private static final String ENTRY_TYPE = "ACTIVE_ORDER_COMPLETION";
     private static final String SOURCE_CREDENTIAL_TYPE = "CompletionBackfillReceipt";
 
+    /** 只由组长完工入口构造。HTTP 请求即使填写相同的 entryType，也不是此命令。 */
+    public static final class CompletionBatchCommand extends EdhrBatchExecutionOpenOrCreateReqVO {
+        private CompletionBatchCommand() {
+        }
+    }
+
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort completionReceiptPort;
@@ -50,6 +56,7 @@ public class MesTeamLeaderActiveOrderCompletionBatchExecutionService {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null || !Objects.equals(activeOrder.getId(), activeOrderId)
+                || !tenantId.equals(activeOrder.getTenantId())
                 || !(Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder))
                 || activeOrder.getWorkOrderId() == null) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING,
@@ -58,15 +65,21 @@ public class MesTeamLeaderActiveOrderCompletionBatchExecutionService {
         MesFlow6CompletionBackfillReceipt receipt =
                 completionReceiptPort.getByReceiptId(completionReceiptId, tenantId);
         if (receipt == null || !Objects.equals(receipt.getReceiptId(), completionReceiptId)
+                || !tenantId.equals(receipt.getTenantId())
                 || !Objects.equals(receipt.getActiveOrderId(), activeOrderId)
-                || !Objects.equals(receipt.getWorkOrderId(), activeOrder.getWorkOrderId())) {
+                || !Objects.equals(receipt.getWorkOrderId(), activeOrder.getWorkOrderId())
+                || receipt.getRouteId() == null || !receipt.getRouteId().equals(activeOrder.getRouteId())
+                || receipt.getRouteVersionId() == null || !receipt.getRouteVersionId().equals(activeOrder.getRouteVersionId())
+                || StrUtil.isBlank(receipt.getReceiptHash()) || StrUtil.isBlank(receipt.getSourceSnapshotHash())) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING,
                     activeOrderId, "正式P2完工回执与当前活跃订单不一致");
         }
         MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(receipt.getWorkOrderId());
-        if (workOrder == null || !Objects.equals(workOrder.getId(), receipt.getWorkOrderId())) {
+        if (workOrder == null || !Objects.equals(workOrder.getId(), receipt.getWorkOrderId())
+                || !tenantId.equals(workOrder.getTenantId()) || StrUtil.isBlank(receipt.getBatchCode())
+                || !receipt.getBatchCode().equals(workOrder.getBatchCode())) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING,
-                    activeOrderId, "P2批次执行缺少生产工单");
+                    activeOrderId, "P2批次执行缺少生产工单或工单批号与完工回执不一致");
         }
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(
                 buildOpenRequest(tenantId, activeOrderId, workOrder, receipt));
@@ -81,7 +94,7 @@ public class MesTeamLeaderActiveOrderCompletionBatchExecutionService {
             Long tenantId, Long activeOrderId, MesProWorkOrderDO workOrder,
             MesFlow6CompletionBackfillReceipt receipt) {
         String receiptId = String.valueOf(receipt.getReceiptId());
-        return new EdhrBatchExecutionOpenOrCreateReqVO()
+        return new CompletionBatchCommand()
                 .setWorkOrderId(receipt.getWorkOrderId())
                 .setWorkOrderCode(workOrder.getCode())
                 .setTenantId(tenantId)

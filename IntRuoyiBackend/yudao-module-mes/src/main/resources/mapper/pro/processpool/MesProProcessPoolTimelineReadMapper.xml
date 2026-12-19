@@ -50,6 +50,15 @@
         END
     </sql>
 
+    <!-- 退回后可能不再有 CURRENT 分配，此时由原始提交的活跃订单确定周期，不按工单号跨周期匹配。 -->
+    <sql id="ProductionReportOrderId">
+        CASE WHEN current_line.id IS NOT NULL THEN current_line.active_order_id
+             WHEN JSON_VALID(submitted.raw_payload) THEN
+                 CASE WHEN JSON_TYPE(JSON_EXTRACT(submitted.raw_payload, '$.activeOrderId')) IN ('INTEGER', 'UNSIGNED INTEGER')
+                      THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(submitted.raw_payload, '$.activeOrderId')) AS DECIMAL(20, 0)) END
+        END
+    </sql>
+
     <sql id="TimelineColumns">
         pool_event.id AS id,
         pool_event.event_type AS eventType,
@@ -119,6 +128,21 @@
               AND release_application.active_order_id = pqc_task.active_order_id
               AND release_application.deleted = 0
         ) THEN TRUE ELSE FALSE END AS released,
+        CASE WHEN pool_event.event_type = 'PRODUCTION_SUBMIT' AND EXISTS (
+            SELECT 1
+            FROM mes_pro_process_pool_event submitted
+            LEFT JOIN mes_pro_process_pool_report_allocation current_line
+              ON current_line.tenant_id = submitted.tenant_id AND current_line.event_id = submitted.id
+             AND current_line.deleted = 0 AND current_line.lifecycle_status = 'CURRENT'
+            LEFT JOIN mes_pro_process_pool_active_order_completion_receipt receipt
+              ON receipt.tenant_id = submitted.tenant_id AND receipt.deleted = 0
+             AND receipt.active_order_id = <include refid="ProductionReportOrderId"/>
+            LEFT JOIN mes_pro_process_pool_active_order_release_application application
+              ON application.tenant_id = submitted.tenant_id AND application.deleted = 0
+             AND application.active_order_id = <include refid="ProductionReportOrderId"/>
+            WHERE submitted.tenant_id = pool_event.tenant_id AND submitted.id = pool_event.id
+              AND (receipt.active_order_id IS NOT NULL OR application.active_order_id IS NOT NULL)
+        ) THEN TRUE ELSE FALSE END AS productionReportLocked,
         pqc_task.id AS pqcTaskId,
         pqc_task.inspection_type AS inspectionType,
         pqc_task.business_date AS pqcBusinessDate,

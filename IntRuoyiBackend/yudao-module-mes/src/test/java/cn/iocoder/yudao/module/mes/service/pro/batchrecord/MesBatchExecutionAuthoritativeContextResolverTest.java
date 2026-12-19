@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6Completi
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import com.alibaba.fastjson.JSON;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
@@ -61,6 +63,7 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
         MesFlow6CompletionBackfillReceipt receipt = validActiveReceipt(78L, 11L, 21L, "B-78", "source-78");
         MesProcessPoolActiveOrderPickListBindingDO binding = binding(11L, 21L)
                 .setId(8802L).setPickListId(9902L).setSourceSnapshotHash("pick-source-78");
+        receipt.setPickListSources(List.of(frozen(binding)));
         when(completionPort.getByReceiptId(78L, 1L)).thenReturn(receipt);
         when(pickListBindingMapper.selectListByActiveOrderId(11L)).thenReturn(List.of(binding));
 
@@ -69,6 +72,9 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
                 .setSourceCredentialType("CompletionBackfillReceipt").setSourceCredentialId("78")
                 .setSourceSnapshotHash("source-78"), 1L);
 
+        var canonical = resolved.getProvisionCommand().getCompletionBackfillReceipt();
+        assertNull(canonical.getProductionProgress(), "Backfill success does not establish production progress");
+        assertNull(canonical.getInspectionProgress(), "Backfill success does not establish inspection progress");
         assertEquals(8802L, resolved.getProvisionCommand().getPickListBindingId());
         assertEquals(9902L, resolved.getProvisionCommand().getPickListId());
         assertEquals(1L, resolved.getProvisionCommand().getBindingVersion());
@@ -87,6 +93,47 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
                         .setSourceCredentialType("CompletionBackfillReceipt")
                         .setSourceSnapshotHash("source-79"), 1L));
         assertEquals(PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED.getCode(), error.getCode());
+    }
+
+    @Test
+    void missingPickListComesOnlyFromTheFrozenReceiptAndProducesNoMaterialLinks() {
+        var receipt = validActiveReceipt(79L, 12L, 22L, "B-79", "source-79")
+                .setPickListSources(List.of()).setFormalSourceSnapshotJson("""
+                        {"orderExceptions":[{"code":"PICK_LIST_MISSING","message":"未绑定领料单"}],
+                         "pickListBindings":[],"pickListBindingItems":{}}
+                        """);
+        when(completionPort.getByReceiptId(79L, 1L)).thenReturn(receipt);
+        when(pickListBindingMapper.selectListByActiveOrderId(12L)).thenReturn(List.of());
+        var request = new MesBatchExecutionProvisionCommand().setEntryType("ACTIVE_ORDER_COMPLETION")
+                .setSourceCredentialId("79");
+        var result = resolver.resolve(request, 1L).getProvisionCommand();
+        assertEquals(List.of(new MesOrderException("PICK_LIST_MISSING", "未绑定领料单")), result.getOrderExceptions());
+        assertEquals(result.getOrderExceptions(), result.getCompletionBackfillReceipt().getOrderExceptions());
+        assertEquals(List.of(), result.getPickListSources());
+        assertTrue(result.getSourceEvidence().stream().noneMatch(e -> e.getSourceType().startsWith("MATERIAL_ISSUE")));
+        var active = result.getSourceEvidence().stream().filter(e -> "ACTIVE_ORDER".equals(e.getSourceType()))
+                .findFirst().orElseThrow();
+        assertEquals(result.getOrderExceptions(), MesOrderException.fromSnapshot(active.getSnapshotJson()));
+        assertEquals(MesProEdhrBatchTraceSourceHash.calculate("ACTIVE_ORDER", active.getSnapshotJson()),
+                active.getSourceSnapshotHash());
+        assertThrows(ServiceException.class, () -> resolver.resolve(request.setPickListId(5L), 1L));
+        request.setPickListId(null);
+        when(pickListBindingMapper.selectListByActiveOrderId(12L)).thenReturn(List.of(binding(12L, 22L)));
+        assertThrows(ServiceException.class, () -> resolver.resolve(request, 1L));
+    }
+
+    @Test
+    void clientExceptionCannotAuthorizeAnEmptyReceiptOrMutatedBinding() {
+        var receipt = validActiveReceipt(79L, 12L, 22L, "B-79", "source-79").setPickListSources(List.of());
+        when(completionPort.getByReceiptId(79L, 1L)).thenReturn(receipt);
+        when(pickListBindingMapper.selectListByActiveOrderId(12L)).thenReturn(List.of());
+        var request = new MesBatchExecutionProvisionCommand().setEntryType("ACTIVE_ORDER_COMPLETION")
+                .setSourceCredentialId("79").setOrderExceptions(List.of(new MesOrderException("PICK_LIST_MISSING", "fake")));
+        assertThrows(ServiceException.class, () -> resolver.resolve(request, 1L));
+        receipt.setPickListSources(List.of(frozen(binding(12L, 22L))));
+        when(pickListBindingMapper.selectListByActiveOrderId(12L))
+                .thenReturn(List.of(binding(12L, 22L).setBindingVersion(2)));
+        assertThrows(ServiceException.class, () -> resolver.resolve(request, 1L));
     }
 
     @Test
@@ -110,6 +157,7 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
         MesFlow6CompletionBackfillReceipt receipt = validActiveReceipt(80L, 13L, 23L, "B-80", "source-80");
         MesProcessPoolActiveOrderPickListBindingDO first = binding(13L, 23L).setId(8803L).setPickListId(9903L);
         MesProcessPoolActiveOrderPickListBindingDO second = binding(13L, 23L).setId(8804L).setPickListId(9904L);
+        receipt.setPickListSources(List.of(frozen(second), frozen(first)));
         when(completionPort.getByReceiptId(80L, 1L)).thenReturn(receipt);
         when(pickListBindingMapper.selectListByActiveOrderId(13L)).thenReturn(List.of(first, second));
 
@@ -127,6 +175,7 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
         MesFlow6CompletionBackfillReceipt receipt = validActiveReceipt(81L, 14L, 24L, "B-81", "source-81");
         MesProcessPoolActiveOrderPickListBindingDO binding = binding(14L, 24L)
                 .setId(8805L).setPickListId(9905L).setSourceSnapshotHash("pick-source-81");
+        receipt.setPickListSources(List.of(frozen(binding)));
         when(completionPort.getByReceiptId(81L, 1L)).thenReturn(receipt);
         when(pickListBindingMapper.selectListByActiveOrderId(14L)).thenReturn(List.of(binding));
 
@@ -219,6 +268,7 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
                                                                   Long workOrderId, String batchCode,
                                                                   String sourceHash) {
         return new MesFlow6CompletionBackfillReceipt()
+                .setFormalSourceSnapshotJson("{}").setPickListSources(List.of(frozen(binding(activeOrderId, workOrderId))))
                 .setReceiptId(receiptId).setTenantId(1L).setActiveOrderId(activeOrderId).setWorkOrderId(workOrderId)
                 .setBatchCode(batchCode).setRouteId(30L).setRouteVersionId(31L)
                 .setRequestIdempotencyKey("idem-" + receiptId).setSourceSnapshotHash(sourceHash)
@@ -250,6 +300,12 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
                         .setSourceObjectType("WORK_ORDER").setSourceObjectId("20")
                         .setSnapshotJson("{\"workOrderId\":20}")
                         .setRelationStatus("BOUND")));
+    }
+
+    private MesBatchExecutionPickListSource frozen(MesProcessPoolActiveOrderPickListBindingDO binding) {
+        return new MesBatchExecutionPickListSource().setPickListBindingId(binding.getId())
+                .setPickListId(binding.getPickListId()).setBindingVersion(binding.getBindingVersion().longValue())
+                .setSourceSnapshotHash(binding.getSourceSnapshotHash());
     }
 
     private MesProcessPoolActiveOrderPickListBindingDO binding(Long activeOrderId, Long workOrderId) {

@@ -327,11 +327,52 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void productionReportLockUsesCurrentCyclesWithoutChangingHistoryOrRelease() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            for (long id : List.of(101L, 102L, 103L, 104L)) event(db, 1, id, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET event_type='PRODUCTION_SUBMIT',work_order_id=20,report_management_status='PENDING_RELEASE',report_output_quantity=1");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET raw_payload='{\"activeOrderId\":2134219677844803584}' WHERE id=104");
+                st.executeUpdate("""
+                        INSERT INTO mes_pro_process_pool_report_allocation(id,tenant_id,event_id,active_order_id,lifecycle_status,deleted) VALUES
+                        (1,1,101,10,'CURRENT',0),(2,1,101,11,'CURRENT',0),(3,1,102,12,'CURRENT',0),
+                        (4,1,103,10,'CURRENT',0),(5,1,103,11,'SUPERSEDED',0),(6,1,103,12,'CURRENT',1),
+                        (7,2,103,11,'CURRENT',0),(8,1,104,10,'SUPERSEDED',0)
+                        """);
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_completion_receipt VALUES(1,11,0),(2,10,0),(1,10,1),(1,2134219677844803584,0)");
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_release_application(tenant_id,active_order_id,deleted) VALUES(1,12,0),(1,10,1),(2,10,0)");
+            }
+            review(db, 1, 204, 104, "REJECTED");
+            for (String view : List.of("WORKBENCH", "HISTORY")) {
+                var params = productionRequest(null);
+                ((ProcessPoolTimelinePageReqVO) params.get("reqVO")).setAllocationView(view);
+                var sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
+                var locks = new java.util.HashMap<Long, Boolean>();
+                try (var st = db.prepareStatement(tenantSql(sql))) {
+                    bind(st, sql, params);
+                    try (var rows = st.executeQuery()) {
+                        while (rows.next()) {
+                            long id = rows.getLong("id");
+                            assertFalse(locks.containsKey(id));
+                            locks.put(id, rows.getBoolean("productionReportLocked"));
+                            assertFalse(rows.wasNull());
+                            assertFalse(rows.getBoolean("released"));
+                            if (id == 104L) assertEquals("REJECTED", rows.getString("submissionReviewStatus"));
+                        }
+                    }
+                }
+                assertEquals("WORKBENCH".equals(view) ? Map.of(101L, true, 102L, true, 103L, false)
+                        : Map.of(101L, true, 102L, true, 103L, false, 104L, true), locks);
+            }
+        }
+    }
+
+    @Test
     void scopedAllocationTotalsStillIncludeOtherReportsForSameOrderProcess() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
             try (var st = db.createStatement()) {
-                st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,tenant_id BIGINT,event_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL,lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
                 st.execute("CREATE TABLE mes_pro_process_pool_active_order_process_snapshot(tenant_id BIGINT,active_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,planned_quantity_snapshot DECIMAL,erp_fixed_quantity_snapshot DECIMAL,production_config_snapshot_json VARCHAR,deleted INT DEFAULT 0)");
                 st.executeUpdate("INSERT INTO mes_pro_process_pool_report_allocation(id,tenant_id,event_id,active_order_id,work_order_id,route_process_id,process_id,allocated_quantity,lifecycle_status) VALUES(1,1,101,10,20,30,40,60,'CURRENT'),(2,1,102,10,20,30,40,50,'CURRENT'),(3,1,103,10,20,31,40,900,'CURRENT'),(4,1,104,10,20,30,40,900,'SUPERSEDED'),(5,2,101,10,20,30,40,900,'CURRENT')");
                 st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_process_snapshot(tenant_id,active_order_id,route_process_id,process_id,planned_quantity_snapshot,erp_fixed_quantity_snapshot,production_config_snapshot_json) VALUES(1,10,30,40,900,100,'{\"lossCoefficient\":1}')");
@@ -440,6 +481,8 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             st.execute("CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,process_code VARCHAR(40),process_name VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_pqc_record(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,inspection_result VARCHAR(40),process_inspection_aggregation_status VARCHAR(40),process_inspection_review_id BIGINT,process_inspection_aggregated_at TIMESTAMP)");
             st.execute("CREATE TABLE mes_pro_edhr_batch_execution(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,work_order_id BIGINT,route_id BIGINT,batch_code VARCHAR(40),status INT,attempt_no INT)");
+            st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,tenant_id BIGINT,event_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL,lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
+            st.execute("CREATE TABLE mes_pro_process_pool_active_order_completion_receipt(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0)");
             st.execute("CREATE TABLE mes_pro_process_pool_active_order_release_application(tenant_id BIGINT,active_order_id BIGINT,deleted INT DEFAULT 0,release_transaction_id BIGINT)");
             st.execute("CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,release_status VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_review_copy(id BIGINT,tenant_id BIGINT,event_id BIGINT,deleted INT DEFAULT 0,review_status VARCHAR(40))");

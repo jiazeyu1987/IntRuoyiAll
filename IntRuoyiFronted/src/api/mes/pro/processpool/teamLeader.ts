@@ -932,6 +932,12 @@ export interface TeamLeaderActiveOrderRespVO {
   stage1GeneratedWorkOrderCode?: string
 }
 
+export interface TeamLeaderActiveOrderCompletionExceptionsRespVO {
+  orderExceptions: Array<{ code: string; message: string }>
+  completedAt?: string | number
+  completedBy?: number
+}
+
 export interface TeamLeaderActiveOrderReleaseApplyReqVO {
   activeOrderId: number | string
   idempotencyKey: string
@@ -1322,6 +1328,28 @@ export const deleteActiveOrderDossierFile = async (data: ActiveOrderDossierFileD
     data,
     ignoreErrorMessage: true
   })
+}
+
+export const getTeamLeaderActiveOrderCompletionExceptions = async (
+  activeOrderId: number | string,
+  options?: { isRequestContextCurrent?: () => boolean }
+) => {
+  const result = await request.get<TeamLeaderActiveOrderCompletionExceptionsRespVO>({
+    url: '/mes/pro/process-pool/team-leader/active-order/completion-exceptions',
+    params: { activeOrderId },
+    isRequestContextCurrent: options?.isRequestContextCurrent,
+    ignoreErrorMessage: true
+  })
+  if (
+    !Array.isArray(result?.orderExceptions) ||
+    result.orderExceptions.some(item =>
+      typeof item?.code !== 'string' || !item.code.trim() ||
+      typeof item.message !== 'string' || !item.message.trim()
+    )
+  ) {
+    throw new Error('完工异常清单缺失或格式错误')
+  }
+  return result
 }
 
 export const applyTeamLeaderActiveOrderRelease = async (

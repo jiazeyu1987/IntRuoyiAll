@@ -156,6 +156,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderExceptionView;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -595,6 +596,14 @@ public class MesProcessPoolTeamLeaderController {
                 .setReleaseReceiptId(result.getReleaseReceiptId())
                 .setReleaseSnapshot(result.getReleaseSnapshot())
                 .setTraceabilitySnapshot(result.getTraceabilitySnapshot()));
+    }
+
+    @GetMapping("/active-order/completion-exceptions")
+    @Operation(summary = "查看订单完工异常，已完工订单读取原回执")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:query', 'mes:pro-process-pool-team-leader:maintain', 'mes:pro-process-pool-team-leader:release-apply')")
+    public CommonResult<MesOrderExceptionView> completionExceptions(
+            @RequestParam("activeOrderId") @jakarta.validation.constraints.Positive Long activeOrderId) {
+        return success(activeOrderCompletionService.completionExceptions(SecurityFrameworkUtils.getLoginUserId(), activeOrderId));
     }
 
     @PostMapping("/active-order/complete")

@@ -171,6 +171,10 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                         .filter(item -> "PRODUCTION".equals(item.getLeaderType()))
                         .max(Comparator.comparing(MesProcessPoolSubmissionReviewDO::getId)).orElse(null);
                 if (allocation == null && (review == null || !"APPROVED".equals(review.getReviewStatus()))) continue;
+                // Exclude only the pending extra report identified by the locked completion check.
+                // A reviewed event or an already-signed loss can never be removed via this flag.
+                if (allocation != null && allocation.getReviewId() == null && review == null
+                        && command.getPendingEventIds().contains(event.getId())) continue;
                 // Same effective revision ordering as MesProProcessPoolEventRevisionMapper.
                 var revisions = revisionMapper.selectList(new LambdaQueryWrapperX<MesProProcessPoolEventRevisionDO>()
                         .eq(MesProProcessPoolEventRevisionDO::getTenantId, command.getTenantId())

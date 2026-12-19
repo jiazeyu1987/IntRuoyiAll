@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.vo;
 
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -21,6 +22,7 @@ public class MesPqcProductionReleaseDecisionRespVO {
     private String decision;
     private String status;
     private String rejectReason;
+    private List<MesOrderException> orderExceptions;
     // Read-only identity from the persisted formal decision; historical absence is preserved.
     private String decisionIdempotencyKey;
     private String decisionPayloadHash;

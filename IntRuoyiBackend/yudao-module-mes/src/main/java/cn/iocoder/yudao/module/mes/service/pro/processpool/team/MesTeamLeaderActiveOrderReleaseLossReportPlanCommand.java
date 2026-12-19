@@ -18,5 +18,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportPlanCommand {
     private Long productId;
     private String batchCode;
     private String sourceSnapshotHash;
+    /** Additional unreviewed reports already recorded as exceptions, never formal loss evidence. */
+    private java.util.Set<Long> pendingEventIds = java.util.Set.of();
     private List<MesProcessPoolActiveOrderProcessSnapshotDO> processSnapshots;
 }

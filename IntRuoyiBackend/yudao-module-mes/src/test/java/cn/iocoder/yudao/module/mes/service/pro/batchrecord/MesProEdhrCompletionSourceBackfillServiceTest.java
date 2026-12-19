@@ -775,6 +775,96 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         verifyNoInteractions(backfill);
     }
 
+    private void freezeMissingPickList() {
+        receipt.setPickListSources(List.of());
+        source.put("pickListBindings", List.of());
+        source.put("pickListBindingItems", Map.of());
+        source.put("orderExceptions", List.of(Map.of("code", "PICK_LIST_MISSING", "message", "未找到领料单")));
+    }
+
+    @Test void missingPickListLeavesOnlyItsCellUntouchedAndReplaysOnlyActualValues() {
+        freezeMissingPickList();
+        rules.get(2).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("material.3201.actualQuantity");
+        execution.setCellValuesJson("""
+                [{"rowIndex":2,"columnIndex":0,"value":99}]
+                """);
+        service.materialize(batch, task);
+        service.materialize(batch, task);
+        assertEquals(List.of("10", "2", "342", "341", "341", "342"), persistedItems.stream()
+                .map(MesProBatchRecordExecutionFieldAuditItemDO::getNewValueJson).toList());
+        var preview = service.preview(batch, task);
+        assertEquals("APPLIED", preview.evidence().getStatus());
+        assertEquals(6, preview.evidence().getAppliedFieldCount());
+        assertTrue(preview.evidence().getMessage().contains("领料字段未回填"));
+        JsonUtils.parseTree(preview.cellValuesJson()).forEach(cell -> assertNotEquals(2, cell.path("rowIndex").asInt()));
+        verify(auditService, times(1)).saveSystemCellLinkChanges(any());
+        verifyNoInteractions(pickLists);
+        persistedItems.get(0).setRowIndex(2);
+        assertThrows(ServiceException.class, () -> service.preview(batch, task));
+    }
+
+    @Test void onlyMissingPickListDoesNotCreateAnAuditOrClaimApplied() {
+        freezeMissingPickList();
+        rules.subList(1, rules.size()).clear();
+        rules.get(0).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("materialCode.TUFULTAwMQ.actualQuantity");
+        service.materialize(batch, task);
+        var preview = service.preview(batch, task);
+        assertEquals("PENDING", preview.evidence().getStatus());
+        assertEquals(0, preview.evidence().getAppliedFieldCount());
+        assertNull(preview.evidence().getAuditBatchId());
+        assertEquals("[]", preview.cellValuesJson());
+        verifyNoInteractions(pickLists, auditService);
+    }
+
+    @Test void missingPickListDoesNotChangeProductionOnlyMappings() {
+        freezeMissingPickList();
+        service.materialize(batch, task);
+        assertEquals(7, persistedItems.size());
+        assertEquals("APPLIED", service.preview(batch, task).evidence().getStatus());
+        verifyNoInteractions(pickLists);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"absent", "nested", "other", "bindings", "items", "noItems", "noBindings",
+            "noProjection", "sources", "singleBinding"})
+    void missingPickListRequiresExplicitTopLevelExceptionAndConsistentEmptySources(String defect) {
+        freezeMissingPickList();
+        rules.get(0).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("material.3201.actualQuantity");
+        switch (defect) {
+            case "absent" -> source.remove("orderExceptions");
+            case "nested" -> source.put("other", Map.of("orderExceptions", source.remove("orderExceptions")));
+            case "other" -> source.put("orderExceptions", List.of(Map.of("code", "PICK_LIST_UNAPPROVED", "message", "未审核")));
+            case "bindings" -> source.put("pickListBindings", List.of(Map.of("id", 901L)));
+            case "items" -> source.put("pickListBindingItems", Map.of("901", List.of()));
+            case "noItems" -> source.remove("pickListBindingItems");
+            case "noBindings" -> source.remove("pickListBindings");
+            case "noProjection" -> receipt.setPickListSources(null);
+            case "sources" -> receipt.setPickListSources(List.of(new MesBatchExecutionPickListSource().setPickListBindingId(901L)));
+            case "singleBinding" -> receipt.setPickListBindingId(901L);
+            default -> fail(defect);
+        }
+        assertEquals("CONFIGURATION_MISSING", service.preview(batch, task).evidence().getStatus());
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill, pickLists, auditService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"field", "target", "collision", "production", "review"})
+    void missingPickListDoesNotWaiveOtherErrors(String defect) {
+        freezeMissingPickList();
+        var pick = rules.get(2).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("material.3201.actualQuantity");
+        switch (defect) {
+            case "field" -> pick.setSourceFieldCode("material.3201.unknown");
+            case "target" -> pick.setTargetRowIndex(99);
+            case "collision" -> pick.setTargetRowIndex(0);
+            case "production" -> rules.get(0).setSourceFieldCode("nonexistentSource");
+            case "review" -> review.setLeaderType("PQC");
+            default -> fail(defect);
+        }
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(pickLists, auditService);
+    }
+
     @Test void pickListConsumerReportsMissingFrozenSelectionContractOnlyWhenConsumed() {
         rules.get(0).setSourceType("PRODUCTION_PICK_LIST");
         assertEquals("CONFIGURATION_MISSING", service.preview(batch, task).evidence().getStatus());

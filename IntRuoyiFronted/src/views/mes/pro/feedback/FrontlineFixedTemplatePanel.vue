@@ -4386,7 +4386,6 @@ const handlePqcBatchSignatureAction = async (taskIds: number[]) => {
   pqcMissingInspectionCell.value = undefined
   const isCurrent = pqcSubmitGuard.capture()
   try {
-    assertPqcFormalSubmissionReady()
     const selectedTasks = selectedTaskIds.map((taskId) => {
       const visibleRow = pqcRouteInspectionRows.value.find((row) => row.taskOption?.pqcTaskId === taskId)
       if (!visibleRow?.taskOption) throw new Error('工序检验任务已变化，请核对后重新签名。')
@@ -4402,6 +4401,7 @@ const handlePqcBatchSignatureAction = async (taskIds: number[]) => {
       }
       return taskOption
     })
+    assertPqcFormalSubmissionReady(selectedTasks)
     for (const taskOption of selectedTasks) {
       const missingCell = findPqcMissingInspectionCell(taskOption)
       if (missingCell) {
@@ -7989,7 +7989,7 @@ const switchPqcCurrentLoginEmployeeForActiveTask = async () => {
   await handleSelectEmployee(employee)
 }
 
-const assertPqcFormalSubmissionReady = () => {
+const assertPqcFormalSubmissionReady = (batchTasks: PqcTaskOptionSnapshot[] = []) => {
   if (pqcSamplingPreviewPending.value) {
     throw new Error('检验抽样数量正在计算，请稍后再提交。')
   }
@@ -8001,6 +8001,20 @@ const assertPqcFormalSubmissionReady = () => {
   }
   if (deviceState.loadingEmployees || deviceState.loadingTemplate) {
     throw new Error('PQC人员和任务正在切换，请稍后再提交。')
+  }
+  // 批量签名不切换焦点；上一段可能已经提交，必须按本次勾选的工序校验。
+  if (batchTasks.length) {
+    if (!deviceState.selectedEmployee || !deviceState.selectedActiveOrder) {
+      throw new Error('请先完成PQC人员和任务切换。')
+    }
+    for (const process of new Set(batchTasks.map(getPqcProcessForTaskOption))) {
+      if (!process || process.activeOrderId !== deviceState.selectedActiveOrder.activeOrderId) {
+        throw new Error('工序检验任务已变化，请核对后重新签名。')
+      }
+      const issue = resolveFrontlinePqcTaskAvailabilityIssue(process)
+      if (issue) throw new Error(issue.message)
+    }
+    return
   }
   if (pqcTaskAvailabilityIssue.value) {
     throw new Error(pqcTaskAvailabilityIssue.value.message)
@@ -8339,7 +8353,6 @@ const handleConfirmPqcSubmit = async () => {
     : undefined
   let submitPayloads: FrontlinePqcInspectionSubmitReqVO[]
   try {
-    assertPqcFormalSubmissionReady()
     const rowTaskId = pqcRowSignatureTaskId.value
     const batchTaskIds = [...pqcBatchSignatureTaskIds.value]
     if (rowTaskId !== undefined && batchTaskIds.length) throw new Error('签名任务范围冲突，请重新选择后操作。')
@@ -8363,6 +8376,7 @@ const handleConfirmPqcSubmit = async () => {
       }
       return taskOption
     })
+    assertPqcFormalSubmissionReady(batchTasks)
     const tasksToSubmit = batchTasks.length ? batchTasks : rowTask ? [rowTask] : []
     if (batchTaskIds.length && tasksToSubmit.length !== batchTaskIds.length) {
       throw new Error('所选检验任务不完整，请重新勾选后再批量签名。')

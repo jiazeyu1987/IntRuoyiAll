@@ -224,8 +224,42 @@ class MesActiveOrderTransferTraceServiceTest {
     @Test
     void missingFrozenBindingBlocksBeforeTraceWrites() {
         var source = source(item());
-        when(pickListSourceResolver.resolveSelected(activeOrder())).thenReturn(resolution(source));
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(resolution(source));
         when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of());
+        assertThrows(RuntimeException.class, () -> service.recordFormalPickListTracesForActiveOrder(activeOrder()));
+        verify(transferTraceMapper, never()).insert(any(MesProcessPoolActiveOrderTransferTraceDO.class));
+    }
+
+    @Test
+    void retainedBindingWithoutAnApprovedLiveSourceDoesNotInventTraces() {
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(
+                new MesFormalProductionPickListSourceResolver.CompletionSources("MO-9001", List.of(),
+                        List.of(new MesOrderException("PICK_LIST_UNAPPROVED", "领料单未审核"))));
+        when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding(source(item()))));
+        assertTrue(service.recordFormalPickListTracesForActiveOrder(activeOrder()).isEmpty());
+        verify(transferTraceMapper, never()).insert(any(MesProcessPoolActiveOrderTransferTraceDO.class));
+    }
+
+    @Test
+    void mixedSourcesProjectOnlyApprovedBoundRows() {
+        var source = source(item());
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(
+                new MesFormalProductionPickListSourceResolver.CompletionSources("MO-9001", List.of(source),
+                        List.of(new MesOrderException("PICK_LIST_UNAPPROVED", "另一张领料单未审核"))));
+        when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding(source),
+                binding(source).setId(6502L).setPickListId(6102L).setSourceBillNo("PICK-9002")));
+        var traces = service.recordFormalPickListTracesForActiveOrder(activeOrder());
+        assertEquals(3, traces.size());
+        assertTrue(traces.stream().allMatch(row -> "6201".equals(row.getSourceObjectId())));
+        verify(transferTraceMapper, times(3)).insert(any(MesProcessPoolActiveOrderTransferTraceDO.class));
+    }
+
+    @Test
+    void noLiveSourceDoesNotBypassBindingOwnership() {
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(
+                new MesFormalProductionPickListSourceResolver.CompletionSources("MO-9001", List.of(), List.of()));
+        when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(
+                List.of(binding(source(item())).setActiveOrderId(8102L)));
         assertThrows(RuntimeException.class, () -> service.recordFormalPickListTracesForActiveOrder(activeOrder()));
         verify(transferTraceMapper, never()).insert(any(MesProcessPoolActiveOrderTransferTraceDO.class));
     }
@@ -234,7 +268,7 @@ class MesActiveOrderTransferTraceServiceTest {
     void changedSourceHashIsRecordedWithoutBlocking() {
         var source = source(item());
         var binding = binding(source); binding.setSourceSnapshotHash("changed");
-        when(pickListSourceResolver.resolveSelected(activeOrder())).thenReturn(resolution(source));
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(resolution(source));
         when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding));
         var traces = service.recordFormalPickListTracesForActiveOrder(activeOrder());
         assertEquals(3, traces.size());
@@ -246,7 +280,7 @@ class MesActiveOrderTransferTraceServiceTest {
     void foreignOrderBindingIsRejected() {
         var source = source(item());
         var binding = binding(source); binding.setWorkOrderId(999L);
-        when(pickListSourceResolver.resolveSelected(activeOrder())).thenReturn(resolution(source));
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(resolution(source));
         when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding));
         assertThrows(RuntimeException.class, () -> service.recordFormalPickListTracesForActiveOrder(activeOrder()));
         verify(transferTraceMapper, never()).insert(any(MesProcessPoolActiveOrderTransferTraceDO.class));
@@ -262,7 +296,7 @@ class MesActiveOrderTransferTraceServiceTest {
         if (missing.equals("zero")) item.setActualQuantity(BigDecimal.ZERO);
         if (missing.equals("negative")) item.setActualQuantity(new BigDecimal("-2"));
         var source = source(item);
-        when(pickListSourceResolver.resolveSelected(activeOrder())).thenReturn(resolution(source));
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(resolution(source));
         when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding(source)));
         var traces = service.recordFormalPickListTracesForActiveOrder(activeOrder());
         assertEquals(3, traces.size());
@@ -290,7 +324,7 @@ class MesActiveOrderTransferTraceServiceTest {
                 new OrderPickSelection.Line(81L,1L,"M","料",null,"件","A",BigDecimal.valueOf(6)),
                 new OrderPickSelection.Line(82L,1L,"M","料",null,"件","B",BigDecimal.valueOf(4))));
         var source = selection.source();
-        when(pickListSourceResolver.resolveSelected(activeOrder())).thenReturn(resolution(source));
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(resolution(source));
         when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding(source)));
         var traces = service.recordFormalPickListTracesForActiveOrder(activeOrder());
         var batch = traces.stream().filter(t -> "BATCH_TRACE".equals(t.getSourceType())).toList();
@@ -308,11 +342,11 @@ class MesActiveOrderTransferTraceServiceTest {
 
     private void givenPickList() {
         var source = source(item());
-        when(pickListSourceResolver.resolveSelected(activeOrder())).thenReturn(resolution(source));
+        when(pickListSourceResolver.inspectForCompletion(activeOrder(), false)).thenReturn(resolution(source));
         when(pickListBindingMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(binding(source)));
     }
-    private static MesFormalProductionPickListSourceResolver.Resolution resolution(MesFormalProductionPickListSourceResolver.Source source) {
-        return new MesFormalProductionPickListSourceResolver.Resolution(null, "MO-9001", List.of(source), source.hash());
+    private static MesFormalProductionPickListSourceResolver.CompletionSources resolution(MesFormalProductionPickListSourceResolver.Source source) {
+        return new MesFormalProductionPickListSourceResolver.CompletionSources("MO-9001", List.of(source), List.of());
     }
     private static MesFormalProductionPickListSourceResolver.Source source(ErpKingdeeProductionPickListItemDO item) {
         var header = ErpKingdeeProductionPickListDO.builder().id(6101L).sourceFid("F-6101")

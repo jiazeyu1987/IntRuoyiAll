@@ -489,6 +489,22 @@ class MesTeamLeaderBatchRecordBackfillServiceTest {
     }
 
     @Test
+    void missingBindingCannotUseAnotherOrdersCompletionException() {
+        var pick = ruleWithoutAggregationStrategy(3L, "material.3201.actualQuantity", 6, 2,
+                MesProBatchRecordExecutionFieldAuditValueType.NUMBER).setSourceType("PRODUCTION_PICK_LIST");
+        var command = command().setRouteBinding(binding()).setMappingRules(List.of(pick)).setPickListBindingId(null);
+        assertThrows(ServiceException.class, () -> service.backfillCompletedProcess(command));
+        command.setCompletionReceipt(new MesFlow6CompletionBackfillReceipt().setReceiptId(1L).setActiveOrderId(8102L)
+                .setWorkOrderId(9001L).setRouteId(7001L).setPickListSources(List.of()).setFormalSourceSnapshotJson("""
+                        {"pickListBindings":[],"pickListBindingItems":{},
+                         "orderExceptions":[{"code":"PICK_LIST_MISSING","message":"未找到领料单"}]}
+                        """));
+        var error = assertThrows(ServiceException.class, () -> service.backfillCompletedProcess(command));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED.getCode(), error.getCode());
+        verifyNoInteractions(executionService, productionPickListSourceService, fieldAuditService);
+    }
+
+    @Test
     void shouldRequireDccProjectContextWhenProductionPickListRuleIsConfigured() {
         when(bindingMapper.selectListByRouteProcessIdsAndUseType(List.of(5001L), "BATCH"))
                 .thenReturn(List.of(binding()));

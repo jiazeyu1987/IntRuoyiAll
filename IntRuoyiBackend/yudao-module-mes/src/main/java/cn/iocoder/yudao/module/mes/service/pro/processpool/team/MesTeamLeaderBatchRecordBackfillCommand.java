@@ -34,6 +34,23 @@ public class MesTeamLeaderBatchRecordBackfillCommand {
 
     private Long pickListBindingId;
 
+    /** Verified active-order completion receipt, never an operator-supplied skip flag. */
+    private MesFlow6CompletionBackfillReceipt completionReceipt;
+
+    public static boolean hasMissingPickList(MesFlow6CompletionBackfillReceipt receipt) {
+        if (receipt == null || receipt.getReceiptId() == null || receipt.getActiveOrderId() == null
+                || receipt.getPickListBindingId() != null || receipt.getPickListId() != null
+                || receipt.getPickListSources() == null || !receipt.getPickListSources().isEmpty()
+                || !MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson())) {
+            return false;
+        }
+        var snapshot = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(receipt.getFormalSourceSnapshotJson());
+        var bindings = snapshot.path("pickListBindings");
+        var items = snapshot.path("pickListBindingItems");
+        return bindings.isArray() && bindings.isEmpty() && items.isObject() && items.isEmpty();
+    }
+
     private Long dccProjectCodeId;
 
     /**

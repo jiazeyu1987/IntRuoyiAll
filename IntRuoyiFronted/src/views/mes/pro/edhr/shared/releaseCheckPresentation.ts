@@ -6,6 +6,7 @@ import type {
 
 const RELEASE_CHECK_RESULT_LABELS: Record<string, string> = {
   PASS: '通过',
+  WARNING: '有异常',
   FAIL: '失败',
   BLOCKER: '阻塞',
   NOT_APPLICABLE: '不适用',

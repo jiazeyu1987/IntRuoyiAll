@@ -72,6 +72,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalization
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationValidator;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseAuthoritativeContextPort;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationEvidence;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
 import cn.iocoder.yudao.module.mes.productionrelease.core.CompletionBackfillReceipt;
 import cn.iocoder.yudao.module.mes.productionrelease.core.IndependentBatchPrerequisiteReceipt;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlocker;
@@ -145,6 +146,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     public static final String ITEM_STATUS_SUPERSEDED = "SUPERSEDED";
 
     public static final String CHECK_RESULT_PASS = "PASS";
+    public static final String CHECK_RESULT_WARNING = "WARNING";
     public static final String CHECK_RESULT_FAIL = "FAIL";
     public static final String CHECK_RESULT_BLOCKER = "BLOCKER";
     public static final String CHECK_RESULT_NOT_APPLICABLE = "NOT_APPLICABLE";
@@ -219,6 +221,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private MesProEdhrCandidateResolver candidateResolver;
     @Resource
     private MesOrderReleaseCompletenessService releaseCompletenessService;
+    @Resource private MesReleaseOrderExceptionReader orderExceptionReader;
     @Resource
     private MesProductionReportManagementSummaryService reportManagementSummaryService;
     @Resource
@@ -285,6 +288,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         }
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(transaction.getBatchExecutionId());
         var result = toResp(batch, transaction);
+        result.setOrderExceptions(result.getActiveOrderId() == null ? List.of()
+                : orderExceptionReader.read(batch.getId(), result.getActiveOrderId(), batch.getWorkOrderId()));
         if (transaction.getReleaseDecisionId() != null) {
             var decision = releaseDecisionMapper.selectById(transaction.getReleaseDecisionId());
             result.setSignedDossierManifestJson(signedDossierReader.read(decision, transaction.getId(), batch.getId(),
@@ -2778,11 +2783,15 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             MesProEdhrBatchExecutionDO batch,
             cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadiness readiness,
             cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrVerifiedActiveOrderReleaseFact fact) {
-        if (readiness.hasBlockingChecks() || readiness.checks().size()!=6 || !Objects.equals(fact.batchExecutionId(),batch.getId()))
+        if (readiness.hasBlockingChecks() || readiness.checks().size()!=6 || !Objects.equals(fact.batchExecutionId(),batch.getId())
+                || !CHECK_RESULT_PASS.equals(readiness.inspectionStatus())
+                || readiness.checks().stream().noneMatch(check -> CHECK_INSPECTION_RESULT.equals(check.checkCode())
+                        && CHECK_RESULT_PASS.equals(check.checkResult()) && !SEVERITY_BLOCKER.equals(check.severity())))
             throw exception(PRO_EDHR_RELEASE_PRECHECK_REQUIRED);
         releaseCheckItemMapper.closeOpenByReleaseTransactionId(transaction.getId());
         LocalDateTime checkedAt=now();
         var items=readiness.checks().stream().map(check -> buildCompletenessSourceItem(transaction.getId(),batch,checkedAt,check)
+                .setSourceObjectType("ACTIVE_ORDER_RELEASE_APPLICATION")
                 .setSourceObjectId(fact.applicationId().toString()).setSourceObjectCode(fact.formalFactsHash())
                 .setEvidenceHash(DigestUtil.sha256Hex(check.checkCode()+"|"+fact.formalFactsHash()+"|"+fact.pqcEvidenceHash()))).toList();
         if(items.stream().map(MesProEdhrReleaseCheckItemDO::getCheckCode).distinct().count()!=6)

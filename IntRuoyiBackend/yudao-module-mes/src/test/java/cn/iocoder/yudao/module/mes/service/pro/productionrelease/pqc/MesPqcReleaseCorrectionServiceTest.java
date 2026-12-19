@@ -88,6 +88,7 @@ class MesPqcReleaseCorrectionServiceTest {
         applications.insert(source);
         when(release.applyCorrection(eq(10L), any(), eq(50L), eq(40L))).thenAnswer(invocation -> {
             var next = new MesProcessPoolActiveOrderReleaseApplicationDO().setId(51L)
+                    .setRequestIdempotencyKey("correction-resubmit-1")
                     .setActiveOrderId(20L).setWorkOrderId(30L).setBatchExecutionId(40L).setAppliedBy(10L)
                     .setApplicationStatus("PQC_RELEASE_PENDING").setPqcReleaseWorkTaskId(71L).setVersion(2);
             next.setTenantId(1L); applications.insert(next);
@@ -145,6 +146,10 @@ class MesPqcReleaseCorrectionServiceTest {
         var result = db.transaction.execute(status -> service.resubmit(10L, command(id)));
         assertEquals(51L, result.applicationId());
         assertEquals("DONE", tasks.selectById(id).getStatus());
+        var next = applications.selectById(51L);
+        assertTrue(service.hasCompletedResubmission(next));
+        assertFalse(service.hasCompletedResubmission(next.setRequestIdempotencyKey("other-key")));
+        assertFalse(service.hasCompletedResubmission(next.setRequestIdempotencyKey("correction-resubmit-1").setId(52L)));
         assertEquals("PQC_RELEASE_REJECTED", applications.selectById(50L).getApplicationStatus());
         assertEquals(3, applications.selectById(50L).getVersion());
         assertEquals("补齐成品检文件", applications.selectById(50L).getPqcRejectReason());

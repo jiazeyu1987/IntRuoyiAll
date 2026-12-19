@@ -14,7 +14,8 @@ const helpers = new Set([
   'resolveSubmissionLossQuantityValue', 'resolveSubmissionLossQuantity', 'formatPqcJudgement',
   'normalizePqcSubmittedValues', 'normalizePqcItemLossQuantity', 'resolvePqcPayloadScrapQuantity',
   'toPqcItemSnapshotDetail', 'normalizePqcItemSnapshotDetails', 'resolvePqcItemSnapshotDetails',
-  'resolvePqcSampleSummary'
+  'resolvePqcEventItems', 'matchPqcInspectionItems', 'resolvePqcInspectionTasks',
+  'resolvePqcInspectionItemItems', 'resolvePqcSampleSummary'
 ])
 const declarations = ast.statements.filter(ts.isVariableStatement)
   .filter(s => s.declarationList.declarations.some(d => helpers.has(d.name.getText(ast))))

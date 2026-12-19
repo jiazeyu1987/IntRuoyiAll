@@ -848,6 +848,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
 
     @MockitoBean private cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority;
     @MockitoBean private cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcReleaseCorrectionService marketCorrectionService;
+    @MockitoBean private cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader orderExceptionReader;
     @MockitoBean private cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService securityFrameworkService;
     @MockitoBean private MesEdhrReleaseSubmissionMaterialAssociationStore submissionMaterials;
     @MockitoBean private MesEdhrReleaseMaterialSelectionRegistry materialSelections;

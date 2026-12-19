@@ -45,7 +45,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     @BeforeEach
     void setUp() {
         port = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshotMapper, allocationMapper, taskMapper,
-                eventMapper);
+                eventMapper, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         org.springframework.test.util.ReflectionTestUtils.setField(port, "reviewMapper", reviewMapper);
         org.mockito.Mockito.lenient().when(reviewMapper.selectListByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
                 .thenAnswer(invocation -> invocation.<List<Long>>getArgument(0).stream()

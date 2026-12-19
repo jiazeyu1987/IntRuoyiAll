@@ -165,6 +165,9 @@
               class="team-leader-workbench__active-order-summary-table"
               data-active-order-summary-process-personnel-table
             >
+              <caption class="summary-report-note">
+                报工总数量按本单分配量统计，未批准的报工也计入。分项按每笔报工的最新复核状态统计，不代表完工批准产量。
+              </caption>
               <tbody>
                 <tr>
                   <th>工序名称</th>
@@ -183,6 +186,7 @@
                   <td>{{ pair.left?.processName || blankSummaryField }}</td>
                   <td data-active-order-summary-process-reported-quantity>
                     {{ pair.left?.submittedQuantityText ?? blankSummaryField }}
+                    <div v-for="line in pair.left?.reviewQuantityLines" :key="line">{{ line }}</div>
                   </td>
                   <td>
                     <button
@@ -209,6 +213,7 @@
                   <td>{{ pair.right?.processName || blankSummaryField }}</td>
                   <td data-active-order-summary-process-reported-quantity>
                     {{ pair.right?.submittedQuantityText ?? blankSummaryField }}
+                    <div v-for="line in pair.right?.reviewQuantityLines" :key="line">{{ line }}</div>
                   </td>
                   <td>
                     <button
@@ -2261,6 +2266,7 @@ import {
 } from '@/api/mes/pro/edhr/activeOrderSignature'
 import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrderSignature'
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
+import { summaryReportReviewLines } from './activeOrderSummaryReportReview'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
 import { formatParameterRanges, inParameterRanges } from '../../shared/parameterRanges'
@@ -3929,6 +3935,7 @@ interface ActiveOrderSummaryProcessPersonnelRow {
   key: string
   processName: string
   submittedQuantityText: string
+  reviewQuantityLines: string[]
   operatorText: string
   assemblyDateText: string
   signature?: TeamLeaderActiveOrderSignatureDetailRespVO
@@ -4139,6 +4146,7 @@ const summaryProcessPersonnelRows = computed<ActiveOrderSummaryProcessPersonnelR
       ].join('::'),
       processName: process.processName || blankSummaryField,
       submittedQuantityText: formatTraceQuantity(process.submittedQuantity),
+      reviewQuantityLines: summaryReportReviewLines(process),
       operatorText: formatSummarySignatureOperator(latestSubmitterSignature),
       assemblyDateText: formatSummarySignatureDate(latestSubmitterSignature),
       signature: latestSubmitterSignature
@@ -4787,6 +4795,13 @@ span.input-material-code--unmatched {
 .team-leader-workbench__active-order-summary-table th {
   font-weight: 700;
   background: var(--el-fill-color-light);
+}
+
+.summary-report-note {
+  caption-side: bottom;
+  padding-top: 6px;
+  color: var(--el-text-color-regular);
+  text-align: left;
 }
 
 .team-leader-workbench__active-order-summary-title {

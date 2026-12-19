@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.MesProductionPickListSourceService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.MesProductionPickListSourceServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotResolver;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService;
 import jakarta.annotation.Resource;
@@ -98,6 +99,10 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
         LinkedHashSet<String> sourceValueHashes = new LinkedHashSet<>();
         List<MesTeamLeaderActiveOrderReleaseBatchRecordWriteResult.SignatureEvidence> signatures = new ArrayList<>();
         Set<ProcessIdentity> identities = new LinkedHashSet<>();
+        if (command.getPickListBindingIds().isEmpty()) {
+            sourceObjectIds.add(command.getCompletionReceipt().getReceiptId());
+            sourceValueHashes.add(command.getCompletionReceipt().getReceiptHash());
+        }
 
         for (MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand.ProcessSource source
                 : command.getProcessSources()) {
@@ -149,6 +154,13 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                 || plan.getBlockers() == null || batchExecutionId == null || batchExecutionId <= 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrderReleaseBatchRecordWrite");
         }
+        validatePickListEvidence(plan.getCommand());
+        boolean missingPickList = plan.getCommand().getPickListBindingIds().isEmpty();
+        if (missingPickList && (plan.getSourceObjectIds() == null || plan.getSourceValueHashes() == null
+                || !plan.getSourceObjectIds().contains(plan.getCommand().getCompletionReceipt().getReceiptId())
+                || !plan.getSourceValueHashes().contains(plan.getCommand().getCompletionReceipt().getReceiptHash()))) {
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_RELEASE_SOURCE_REQUIRED, "缺领料回执与批记录计划证据不一致");
+        }
         if (!plan.getBlockers().isEmpty()) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_RELEASE_SOURCE_REQUIRED,
                     "批记录 writer plan 存在 blocker，禁止写入");
@@ -189,6 +201,8 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                             .setAggregateHash(completion.getAggregateHash())
                             .setIdempotencyKey(completion.getBackfillIdempotencyKey())
                             .setWorkOrder(plan.getCommand().getWorkOrder())
+                            .setMappingRules(prepared.getRules())
+                            .setCompletionReceipt(plan.getCommand().getCompletionReceipt())
                             .setPickListBindingId(plan.getCommand().getPickListBindingIds().size() == 1
                                     ? plan.getCommand().getPickListBindingIds().get(0) : null)
                             .setDccProjectCodeId(plan.getCommand().getDccProjectCodeId())
@@ -196,12 +210,20 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                             .setRouteBinding(prepared.getBinding())
                             .setBatchExecutionId(batchExecutionId)
                             .setBatchExecutionTaskId(task.getId()));
-            if (backfill == null || backfill.getExecutionId() == null || backfill.getAuditBatchId() == null) {
+            // 仅领料映射仍校验真实执行记录和目标字段；没有写单元格就不能生成字段审计。
+            boolean noWritableFields = missingPickList && !prepared.getRules().isEmpty()
+                    && prepared.getRules().stream().allMatch(rule ->
+                    SOURCE_TYPE_PRODUCTION_PICK_LIST.equals(StrUtil.trim(rule.getSourceType())));
+            if (backfill == null || backfill.getExecutionId() == null
+                    || (noWritableFields ? !Integer.valueOf(0).equals(backfill.getAppliedFieldCount())
+                        || backfill.getAuditBatchId() != null || StrUtil.isNotBlank(backfill.getFieldAuditHeadHash())
+                        : backfill.getAuditBatchId() == null)) {
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_RELEASE_SOURCE_REQUIRED,
                         "批记录 writer 未返回当前批次 execution 或字段审计，routeProcessId="
                                 + source.getSnapshot().getRouteProcessId());
             }
             executionIds.add(backfill.getExecutionId());
+            if (noWritableFields) continue;
             auditBatchIds.add(backfill.getAuditBatchId());
             if (StrUtil.isNotBlank(backfill.getFieldAuditHeadHash())) {
                 auditHeadHashes.add(backfill.getFieldAuditHeadHash());
@@ -220,7 +242,6 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
 
     private void validateCommand(MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand command) {
         if (command == null || command.getTenantId() == null || command.getActiveOrderId() == null
-                || command.getPickListBindingIds() == null || command.getPickListBindingIds().isEmpty()
                 || command.getWorkOrderId() == null
                 || command.getRouteId() == null || command.getRouteVersionId() == null
                 || command.getDccProjectCodeId() == null
@@ -236,6 +257,29 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                         StrUtil.trim(command.getWorkOrder().getBatchCode()))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrderReleaseBatchRecordPlan");
         }
+        validatePickListEvidence(command);
+    }
+
+    private void validatePickListEvidence(MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand command) {
+        if (command.getPickListBindingIds() == null
+                || command.getPickListBindingIds().stream().anyMatch(Objects::isNull)
+                || (command.getPickListBindingIds().isEmpty() ? !matchesMissingPickListReceipt(command)
+                        : command.getCompletionReceipt() != null)) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrderReleaseBatchRecordPickList");
+        }
+    }
+
+    private boolean matchesMissingPickListReceipt(MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand command) {
+        var receipt = command.getCompletionReceipt();
+        return MesTeamLeaderBatchRecordBackfillCommand.hasMissingPickList(receipt)
+                && StrUtil.isNotBlank(receipt.getReceiptHash())
+                && MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED.equals(receipt.getStatus())
+                && Objects.equals(receipt.getTenantId(), command.getTenantId())
+                && Objects.equals(receipt.getActiveOrderId(), command.getActiveOrderId())
+                && Objects.equals(receipt.getWorkOrderId(), command.getWorkOrderId())
+                && Objects.equals(receipt.getRouteId(), command.getRouteId())
+                && Objects.equals(receipt.getRouteVersionId(), command.getRouteVersionId())
+                && Objects.equals(receipt.getBatchCode(), command.getBatchCode());
     }
 
     private boolean validateProcessIdentity(MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand command,
@@ -568,6 +612,10 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordWriterImpl
                 continue;
             }
             try {
+                if (command.getPickListBindingIds().isEmpty()) {
+                    MesProductionPickListSourceServiceImpl.validateSourceFieldCode(rule.getSourceFieldCode());
+                    continue;
+                }
                 MesProductionPickListSourceService.ResolvedValue resolved = productionPickListSourceService.resolveValueFromAll(
                         new MesProductionPickListSourceService.ResolveAllCommand(command.getRouteId(),
                                 snapshot.publishedNodeId(), command.getProductId(), command.getDccProjectCodeId(),
