@@ -295,7 +295,7 @@ class MesProRouteProductMigrationTest {
     @Test
     void policyAndSubmissionPrecheckMustBothPass() {
         create();
-        when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.DIRECT));
+        when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.SIGNATURE_REQUIRED));
         assertThrows(ServiceException.class, () -> service.submit(91L));
         verifyNoInteractions(bpm);
         when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.BPM_REQUIRED));
@@ -320,6 +320,74 @@ class MesProRouteProductMigrationTest {
         verifyNoInteractions(workflow, lifecycle);
     }
 
+    private void directPolicy() {
+        when(policies.resolve(any())).thenReturn(policy(BusinessApprovalPolicyMode.DIRECT));
+        doAnswer(invocation -> {
+            BusinessApprovalContext context = invocation.getArgument(0);
+            executor.precheck(context);
+            request = BusinessApprovalRequest.builder().requestId(101L).tenantId(9L).context(context)
+                    .status(BusinessApprovalRequestStatus.DIRECT_EXECUTING).policyMode(BusinessApprovalPolicyMode.DIRECT)
+                    .effectExecutorCode(CODE).processDefinitionKey(PROCESS).build();
+            return request.withStatus(BusinessApprovalRequestStatus.DIRECT_EXECUTED, executor.executeDirect(context, request));
+        }).when(bpm).submit(any());
+    }
+
+    @Test
+    void directPublishRequiresPublisherAndAppliesWithoutCreatingBpmInstance() {
+        create();
+        directPolicy();
+        when(permissions.getUserIdsWithAllPermissions(List.of(5L), "mes:pro-route:update", "mes:pro-route:version-create",
+                "mes:pro-route:version-submit")).thenReturn(Set.of(), Set.of(5L));
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+        assertEquals("DRAFT", draft.getStatus());
+        verifyNoInteractions(workflow, lifecycle);
+        stubPublication();
+        assertEquals("APPLIED", service.submit(91L));
+        assertEquals(101L, draft.getApprovalRequestId());
+        assertNull(draft.getProcessInstanceId());
+        assertNotNull(draft.getSubmittedTime());
+        assertEquals(5L, draft.getDecisionBy());
+        assertEquals(5L, draft.getApplicantId());
+        assertEquals(102L, draft.getPublishedTargetVersionId());
+        verify(content, times(2)).recordSubmitted(any(), eq(5L), isNull());
+        verify(content, times(2)).recordApproved(any(), eq(5L), startsWith("BUSINESS_APPROVAL:101:DIRECT_APPROVED:"));
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+    }
+
+    @Test
+    void directPolicyDoesNotConvertPending() {
+        pending();
+        directPolicy();
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+        assertEquals("PENDING", draft.getStatus());
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void directCorrectionChecksOccupancyAndPublishesEachRouteOnce() {
+        saveBatch();
+        directPolicy();
+        when(migrations.lockSchedule(32L)).thenReturn(71L);
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+        verifyNoInteractions(workflow, lifecycle);
+        when(migrations.lockSchedule(32L)).thenReturn(null);
+        stubPublication();
+        doAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            if (id == 102L) bound.subList(0, 2).forEach(row -> row.setRouteId(2L));
+            if (id == 103L) bound.get(2).setRouteId(3L);
+            return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
+        }).when(lifecycle).publishCandidate(anyLong(), eq(5L));
+        assertEquals("APPLIED", service.submit(91L));
+        verify(workflow, times(3)).createCandidate(any());
+        var ordered = inOrder(lifecycle);
+        for (long id : List.of(101L, 102L, 103L)) ordered.verify(lifecycle).publishCandidate(id, 5L);
+        assertTrue(batchRows.stream().allMatch(row -> "APPLIED".equals(row.getStatus()) && row.getProcessInstanceId() == null));
+        assertEquals(101L, batchRows.get(0).getApprovalRequestId());
+        assertNull(batchRows.get(1).getApprovalRequestId());
+        assertEquals(List.of(102L, 102L, 103L), batchRows.stream().map(MesProRouteProductMigrationDO::getPublishedTargetVersionId).toList());
+    }
+
     private void stubPublication() {
         when(workflow.createCandidate(any())).thenAnswer(invocation -> {
             MesProRouteVersionCreateReqVO create = invocation.getArgument(0);
@@ -327,7 +395,7 @@ class MesProRouteProductMigrationTest {
                     .active(false).lifecycleStatus("DRAFT").sourceRouteVersionId(create.getSourceRouteVersionId()).build();
         });
         when(versions.updateById(any(MesProRouteVersionDO.class))).thenReturn(1);
-        when(lifecycle.publishCandidate(anyLong(), eq(6L))).thenAnswer(invocation -> {
+        when(lifecycle.publishCandidate(anyLong(), anyLong())).thenAnswer(invocation -> {
             Long id = invocation.getArgument(0);
             if (id == 102L) product.setRouteId(2L);
             return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
@@ -335,7 +403,7 @@ class MesProRouteProductMigrationTest {
     }
 
     @Test
-    void onlyApprovalPublishesBothCandidatesAndReplayIsRejected() {
+    void bpmApprovalPublishesBothCandidatesAndReplayIsRejected() {
         pending();
         stubPublication();
         executor.executeApproved(request.getContext(), request, 6L);

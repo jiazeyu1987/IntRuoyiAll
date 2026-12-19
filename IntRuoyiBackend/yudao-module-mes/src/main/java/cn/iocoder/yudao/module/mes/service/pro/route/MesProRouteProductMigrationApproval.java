@@ -22,7 +22,7 @@ import java.util.Objects;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson;
 
-/** 只有 BPM 的受理、终审事件能推进已提交的迁移。普通版本入口看不到可单独发布的迁移候选。 */
+/** 按租户发布策略整单生效。已进入审批的迁移只能由原流程处理。 */
 @Component
 @RequiredArgsConstructor
 @Transactional(rollbackFor = Exception.class)
@@ -50,7 +50,28 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
 
     @Override
     public BusinessApprovalEffectResult executeDirect(BusinessApprovalContext context, BusinessApprovalRequest request) {
-        throw invalidParamException("跨路线产品迁移不能直接生效，请提交审批");
+        var draft = requireContext(context, "DRAFT");
+        Long actor = service.requireActor();
+        if (request == null || request.getRequestId() == null || request.getContext() == null
+                || !context.getTenantId().equals(request.getTenantId()) || !CODE.equals(request.getEffectExecutorCode())
+                || request.getPolicyMode() != BusinessApprovalPolicyMode.DIRECT || request.getProcessInstanceId() != null
+                || request.getStatus() != BusinessApprovalRequestStatus.DIRECT_EXECUTING
+                || !actor.equals(context.getApplicantUserId()) || !actor.equals(request.getContext().getApplicantUserId())
+                || !context.getObjectId().equals(request.getContext().getObjectId())
+                || !context.getObjectVersion().equals(request.getContext().getObjectVersion())) {
+            throw invalidParamException("产品迁移直接发布请求不匹配");
+        }
+        // 与工艺路线“发布”使用同一提交权限；审批人的权限只在 BPM 终审时检查。
+        requireSubmitPermissions(actor);
+        var rows = service.members(draft);
+        var submitted = LocalDateTime.now();
+        for (var row : rows) {
+            service.requireDraftProjects(row, actor);
+            row.setApplicantId(actor);
+            row.setSubmittedTime(submitted);
+        }
+        draft.setApprovalRequestId(request.getRequestId());
+        return apply(rows, actor, List.of(actor));
     }
 
     @Override
@@ -76,13 +97,21 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
                 "mes:pro-route:version-publish", "bpm:task:update").contains(actor)) {
             throw invalidParamException("须由有路线发布和审批权限的其他审批人通过迁移");
         }
-        if (!permissions.getUserIdsWithAllPermissions(List.of(draft.getApplicantId()), "mes:pro-route:update",
-                "mes:pro-route:version-create", "mes:pro-route:version-submit").contains(draft.getApplicantId())) {
+        requireSubmitPermissions(draft.getApplicantId());
+        return apply(service.members(draft), actor, List.of(draft.getApplicantId(), actor));
+    }
+
+    private void requireSubmitPermissions(Long user) {
+        if (!permissions.getUserIdsWithAllPermissions(List.of(user), "mes:pro-route:update",
+                "mes:pro-route:version-create", "mes:pro-route:version-submit").contains(user)) {
             throw invalidParamException("提交人已没有产品迁移权限");
         }
-        var rows = service.members(draft);
-        var plans = service.verifyAll(rows, List.of(draft.getApplicantId(), actor));
-        // 先准备全部版本，再按来源、各目标顺序发布，失败回滚整个审批事务。
+    }
+
+    private BusinessApprovalEffectResult apply(List<MesProRouteProductMigrationDO> rows, Long actor, List<Long> actors) {
+        var draft = rows.get(0);
+        var plans = service.verifyAll(rows, actors);
+        // 先准备全部版本，再按来源、各目标顺序发布，失败回滚整单。
         Long source = prepare(plans.get(0).source(), draft, actor);
         var targets = new LinkedHashMap<Long, Long>();
         for (var plan : plans) {
@@ -131,7 +160,10 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
         if (versions.updateById(update) != 1) throw invalidParamException("迁移版本审批状态保存失败");
         candidate.setApprovalProcessInstanceId(draft.getProcessInstanceId());
         candidate.setLifecycleStatus("READY_TO_PUBLISH");
-        content.recordApproved(candidate, actor, "BUSINESS_APPROVAL:" + draft.getApprovalRequestId() + ":APPROVED:" + candidate.getId());
+        candidate.setSubmittedBy(draft.getApplicantId());
+        candidate.setSubmittedTime(draft.getSubmittedTime());
+        String event = draft.getProcessInstanceId() == null ? ":DIRECT_APPROVED:" : ":APPROVED:";
+        content.recordApproved(candidate, actor, "BUSINESS_APPROVAL:" + draft.getApprovalRequestId() + event + candidate.getId());
         return candidate.getId();
     }
 

@@ -73,6 +73,11 @@ class MesProEdhrApprovalTaskAdapterDoneActorProjectionTest extends BaseDbUnitTes
     @MockBean private AdminUserMapper users;
     @MockBean private ElectronicSignatureQueryService signatures;
     @MockBean private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissions;
+    @MockBean private cn.iocoder.yudao.module.system.api.user.AdminUserApi filterUsers;
+    @MockBean private cn.iocoder.yudao.module.bpm.approval.content.ApprovalCenterReceiptService centerReceipts;
+    @MockBean private MesEdhrRecordChangeOutcomeReader recordChange;
+    @MockBean private MesEdhrDeviationApprovalOutcomeReader deviationOutcomeReader;
+    @MockBean private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesDeviationTaskPermissionService deviationPermissions;
     @MockBean private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedFacts;
     @MockBean private cn.iocoder.yudao.module.system.service.gxpaudit.GxpCreationAuditVerificationService creationAudits;
     private JdbcTemplate jdbc;

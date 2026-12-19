@@ -40,7 +40,19 @@ public class EdhrReleaseContentResolver implements ApprovalContentResolver {
         if (!identity.equals(content.identity())) throw new IllegalArgumentException("EDHR_CONTENT_IDENTITY_CHANGED"); return content;
     }
     private PreparedApprovalContent read(Long actor, Long taskId, boolean locked) {
+        return ApprovalReviewDiagnostics.observe(locked ? "MARKET_RELEASE_RECHECK" : "MARKET_RELEASE_PREVIEW",
+                actor, null, null, taskId.toString(), diagnostic -> readContent(actor, taskId, locked, diagnostic));
+    }
+
+    private PreparedApprovalContent readContent(Long actor, Long taskId, boolean locked, ApprovalReviewDiagnostics diagnostic) {
+        diagnostic.stage("READ_RELEASE_GRAPH");
         var graph = releases.readForApproval(taskId, actor, locked); var task = graph.task(); var release = graph.transaction(); var batch = graph.batch(); var origin = graph.origin();
+        diagnostic.references(batch.getId(), release.getId(), null, null);
+        diagnostic.businessReference("workOrderId", batch.getWorkOrderId());
+        diagnostic.businessReference("activeOrderId", origin.getActiveOrderId());
+        diagnostic.businessReference("applicationId", graph.applicationId());
+        diagnostic.businessReference("completionReceiptId", origin.getCompletionBackfillReceiptId());
+        diagnostic.stage("READ_PRECHECK");
         var identity = new ApprovalIdentity(graph.tenantId(), "EDHR", "EDHR_WORK_TASK", taskId.toString(), null, "EDHR_RELEASE", release.getId().toString());
         var identityJson = object("tenantId", graph.tenantId(), "ownerCode", "EDHR", "sourceTaskType", "EDHR_WORK_TASK", "sourceTaskId", taskId, "processInstanceId", null, "domainSubjectType", "EDHR_RELEASE", "domainSubjectId", release.getId());
         var userIds = JsonNodeFactory.instance.arrayNode(); Arrays.stream(task.getCandidateUserSnapshot().split(",", -1)).map(Long::valueOf).sorted().forEach(id -> userIds.add(id.toString()));
@@ -52,11 +64,20 @@ public class EdhrReleaseContentResolver implements ApprovalContentResolver {
         if (!"ACTIVE_ORDER_COMPLETION".equals(origin.getEntryType())) {
             throw new IllegalArgumentException("独立凭证功能已删除，请使用活跃订单完工来源");
         }
-        JsonNode completionJson = completion(completion.requireVerifiedByReceiptId(origin.getCompletionBackfillReceiptId(), graph.tenantId()).receipt());
+        diagnostic.stage("VERIFY_COMPLETION_RECEIPT");
+        var verified = completion.requireVerifiedByReceiptId(origin.getCompletionBackfillReceiptId(), graph.tenantId()).receipt();
+        diagnostic.stage("SELECT_CONTENT_POLICY");
+        diagnostic.businessReference("pickSourceCount", verified.getPickListSources() == null ? null : verified.getPickListSources().size());
+        diagnostic.businessReference("missingPickOrigin", MesOrderException.PICK_LIST_MISSING.equals(origin.getRelationReason()) ? 1 : 0);
+        String contentPolicy = contentPolicy(graph, verified);
+        diagnostic.businessState("policy", contentPolicy);
+        diagnostic.stage("PROJECT_COMPLETION");
+        JsonNode completionJson = completion(verified);
         var attachments = new ArrayList<PreviewAttachment>();
         JsonNode manifest=null;
         JsonNode activeFacts=null;
         boolean activeFormal=graph.activeOrderFact()!=null;
+        diagnostic.stage(activeFormal ? "READ_SIGNED_DOSSIER" : "READ_FOUR_MATERIALS");
         if(activeFormal) {
             var dossier = dossierManifest.read(graph.tenantId(), origin.getActiveOrderId(), graph.applicationId(), batch.getId(), locked);
             manifest = dossier.manifest();
@@ -83,12 +104,44 @@ public class EdhrReleaseContentResolver implements ApprovalContentResolver {
         var types = JsonNodeFactory.instance.arrayNode(); receipt.getMaterialTypeKeys().stream().sorted().forEach(types::add);
         manifest = object("receiptId", receipt.getReceiptId(), "batchExecutionId", receipt.getBatchExecutionId(), "gateStatus", receipt.getGateStatus(), "materialTypeKeys", types, "manifestHash", receipt.getManifestHash(), "sourceSnapshotHash", receipt.getSourceSnapshotHash(), "materialVersionSetHash", receipt.getMaterialVersionSetHash(), "receiptHash", receipt.getReceiptHash(), "issuedBy", receipt.getIssuedBy(), "auditEventId", receipt.getAuditEventId(), "version", version(receipt.getVersion()), "materials", materialList);
         }
+        diagnostic.businessReference("attachmentCount", attachments.size());
+        diagnostic.stage("BUILD_SIGNED_CONTENT");
         var trace = graph.sourceContext(); var finalization = object("sourceKind", "ACTIVE_ORDER", "authorizationBranch", graph.managed() ? "MANAGED" : "GENERAL", "applicationId", graph.applicationId(), "origin", originJson, "trace", object("originLinkId", trace.getOriginLinkId(), "traceLinkHash", trace.getTraceLinkHash(), "sourceSnapshotHash", trace.getSourceSnapshotHash(), "relationStatus", trace.getRelationStatus()), "sourceRelation", "FLOW4_COMPLETION_BACKFILL_RECEIPT", "sourceSnapshotHash", origin.getSourceSnapshotHash(), "activeOrderVersion", version(graph.activeOrderVersion()), "completionBackfillReceipt", completionJson, "independentPrerequisiteReceipt", null, "materialManifest", manifest);
         if(activeFormal) finalization.set("activeOrderFormalFacts",activeFacts);
-        String contentPolicy=activeFormal?"approval-content-active-order-v2":"approval-content-v1";
         var root = object("contentPolicyVersion", contentPolicy, "scopeCode", "EDHR_RELEASE", "identity", identityJson, "workTask", taskJson, "release", releaseJson, "finalization", finalization);
         var guard = object("id", batch.getId(), "tenantId", batch.getTenantId(), "workOrderId", batch.getWorkOrderId(), "status", batch.getStatus(), "provisioningStatus", batch.getProvisioningStatus(), "aggregateHash", batch.getAggregateHash(), "routeVersionId", batch.getRouteVersionId(), "routeVersionNo", batch.getRouteVersionNo(), "routeSnapshotJsonRaw", batch.getRouteSnapshotJson(), "attemptNo", batch.getAttemptNo(), "activeContextKey", batch.getActiveContextKey(), "sourceRejectedBatchExecutionId", batch.getSourceRejectedBatchExecutionId(), "supersededByBatchExecutionId", batch.getSupersededByBatchExecutionId(), "reexecutedByChangeEventId", batch.getReexecutedByChangeEventId());
-        return new PreparedApprovalContent(identity, contentPolicy, semantic.subjectVersion(root, guard), ApprovalContentJson.hash(root), "EDHR_RELEASE", activeFormal?"eDHR活跃订单正式完工、PQC放行与上市放行正文":"eDHR放行正文、正式来源、预检及四项材料", ApprovalContentJson.canonical(root), attachments, List.of("APPROVE"));
+        diagnostic.stage("VALIDATE_SIGNED_CONTENT");
+        String subjectVersion = semantic.subjectVersion(root, guard);
+        diagnostic.stage("CANONICALIZE_CONTENT");
+        return new PreparedApprovalContent(identity, contentPolicy, subjectVersion, ApprovalContentJson.hash(root), "EDHR_RELEASE", activeFormal?"eDHR活跃订单正式完工、PQC放行与上市放行正文":"eDHR放行正文、正式来源、预检及四项材料", ApprovalContentJson.canonical(root), attachments, List.of("APPROVE"));
+    }
+    private static String contentPolicy(MesEdhrApprovalFinalizationGraph graph, MesFlow6CompletionBackfillReceipt receipt) {
+        var picks = receipt.getPickListSources();
+        if (picks == null) {
+            ApprovalReviewDiagnostics.checkpoint("PICK_SOURCES_ABSENT");
+            throw new IllegalArgumentException("COMPLETION_PICKLIST_SOURCE_MISSING");
+        }
+        if (graph.activeOrderFact() == null) return "approval-content-v1";
+        boolean missing = MesOrderException.PICK_LIST_MISSING.equals(graph.origin().getRelationReason());
+        if (!picks.isEmpty()) {
+            ApprovalReviewDiagnostics.checkpoint("PICK_SOURCES_VS_FROZEN_EXCEPTION");
+            if (missing || MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson())) {
+                throw new IllegalArgumentException("EDHR_PICKLIST_EXCEPTION_MISMATCH");
+            }
+            return EdhrReleaseContentVersions.ACTIVE_V2;
+        }
+        if (!missing) {
+            ApprovalReviewDiagnostics.checkpoint("EMPTY_PICKS_WITHOUT_MISSING_ORIGIN");
+            throw new IllegalArgumentException("EDHR_PICKLIST_EXCEPTION_MISMATCH");
+        }
+        // These representative fields are not part of the signed projection.
+        if (receipt.getPickListBindingId() != null || receipt.getPickListId() != null || receipt.getBindingVersion() != null
+                || receipt.getBatchPickListRelationId() != null || receipt.getPickListHeaderSnapshotHash() != null
+                || receipt.getPickListLineSnapshotHash() != null) {
+            ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_RECEIPT_HAS_BINDING");
+            throw new IllegalArgumentException("EDHR_MISSING_PICKLIST_HAS_BINDING");
+        }
+        return EdhrReleaseContentVersions.MISSING_PICK_V3;
     }
     private static JsonNode evidence(List<MesBatchExecutionSourceEvidence> source) {
         if (source == null) return null; var result = JsonNodeFactory.instance.arrayNode(); source.stream().sorted(Comparator.comparing(MesBatchExecutionSourceEvidence::getSourceType).thenComparing(MesBatchExecutionSourceEvidence::getSourceId)).forEach(e -> result.add(object("sourceType", e.getSourceType(), "sourceId", e.getSourceId(), "sourceVersion", e.getSourceVersion(), "sourceSnapshotHash", e.getSourceSnapshotHash(), "payloadHash", e.getPayloadHash(), "signature", e.getSignature()))); return result;
@@ -115,7 +168,8 @@ public class EdhrReleaseContentResolver implements ApprovalContentResolver {
         return result;
     }
     private static JsonNode completion(MesFlow6CompletionBackfillReceipt r) {
-        var picks = JsonNodeFactory.instance.arrayNode(); if (r.getPickListSources() == null) throw new IllegalArgumentException("COMPLETION_PICKLIST_SOURCE_MISSING"); r.getPickListSources().stream().sorted(Comparator.comparing(MesBatchExecutionPickListSource::getPickListBindingId)).forEach(p -> picks.add(object("pickListBindingId", p.getPickListBindingId(), "pickListId", p.getPickListId(), "bindingVersion", version(p.getBindingVersion()), "sourceSnapshotHash", p.getSourceSnapshotHash())));
+        var picks = JsonNodeFactory.instance.arrayNode();
+        r.getPickListSources().stream().sorted(Comparator.comparing(MesBatchExecutionPickListSource::getPickListBindingId)).forEach(p -> picks.add(object("pickListBindingId", p.getPickListBindingId(), "pickListId", p.getPickListId(), "bindingVersion", version(p.getBindingVersion()), "sourceSnapshotHash", p.getSourceSnapshotHash())));
         return object("receiptId", r.getReceiptId(), "tenantId", r.getTenantId(), "activeOrderId", r.getActiveOrderId(), "workOrderId", r.getWorkOrderId(), "workOrderCode", r.getWorkOrderCode(), "batchCode", r.getBatchCode(), "routeId", r.getRouteId(), "routeVersionId", r.getRouteVersionId(), "requestIdempotencyKey", r.getRequestIdempotencyKey(), "createdAt", r.getCreatedAt(), "sourceSnapshotHash", r.getSourceSnapshotHash(), "formalSourceSnapshotJsonRaw", r.getFormalSourceSnapshotJson(), "signatureSnapshotJsonRaw", r.getSignatureSnapshotJson(), "completionVersion", version(r.getCompletionVersion()), "expectedActiveOrderVersion", version(r.getExpectedActiveOrderVersion()), "completionTransactionId", r.getCompletionTransactionId(), "completionEventId", r.getCompletionEventId(), "sourceVersion", r.getSourceVersion(), "sourceBundleHash", r.getSourceBundleHash(), "receiptVersion", r.getReceiptVersion(), "payloadHash", r.getPayloadHash(), "auditEventId", r.getAuditEventId(), "receiptHash", r.getReceiptHash(), "status", r.getStatus(), "batchRecordStatus", r.getBatchRecordStatus(), "processInspectionStatus", r.getProcessInspectionStatus(), "batchRecordId", r.getBatchRecordId(), "processInspectionId", r.getProcessInspectionId(), "batchRecordSourceIds", sourceIds(r.getBatchRecordSourceIdsJson()), "processInspectionSourceIds", sourceIds(r.getProcessInspectionSourceIdsJson()), "hasActualLoss", r.getHasActualLoss(), "lossConditionFactsJsonRaw", r.getLossConditionFactsJson(), "lossQuantity", r.getLossQuantity(), "lossReportStatus", r.getLossReportStatus(), "lossRecordId", r.getLossRecordId(), "zeroLossConfirmationSnapshotRaw", r.getZeroLossConfirmationSnapshot(), "pickListSources", picks, "sourceEvidence", evidence(r.getSourceEvidence()));
     }
 }

@@ -7366,6 +7366,7 @@ const saveSelectedProcessAttributeDrafts = async () => {
         buildSelectedProcessRecordBindingConfigSaveRow
       )
       await ProRouteFlowConfigApi.saveBatchRecordConfig({
+        materialsAndBindingsOnly: true,
         routeId: props.routeId,
         routeVersionId: editingRouteVersionId,
         processConfigs: batchProcessConfigs.map((processConfig) => ({

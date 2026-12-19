@@ -31,12 +31,25 @@ const transpile = source => ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
 } }).outputText
 
-test('清单只显示后端给出的异常，保留同码多条、转义文本，不提供放行操作', async () => {
+function exceptionComponent(listTemplate) {
   const descriptor = page('production-release/components/ReleaseOrderExceptions.vue')
   const script = compileScript(descriptor, { id: 'exceptions', inlineTemplate: true })
   const exports = {}
-  Function('exports', 'require', transpile(script.content))(exports, require)
-  const render = orderExceptions => renderToString(vue.createSSRApp(exports.default, { orderExceptions }).component('ElAlert', ElAlert))
+  Function('exports', 'require', transpile(script.content))(exports, name =>
+    name === '@/components/UnifiedListTemplate/index.vue' ? { default: listTemplate } : require(name))
+  return {
+    ...exports.default,
+    components: {
+      ElAlert,
+      ElTable: ({ data }, { slots }) => vue.h('table', [JSON.stringify(data), slots.default()]),
+      ElTableColumn: ({ label }) => vue.h('th', label)
+    }
+  }
+}
+
+test('清单只显示后端给出的异常，保留同码多条、转义文本，不提供放行操作', async () => {
+  const component = exceptionComponent()
+  const render = orderExceptions => renderToString(vue.createSSRApp(component, { orderExceptions }))
   for (const value of [undefined, []]) assert.doesNotMatch(await render(value), /完工异常|role="alert"/)
   const html = await render(issues)
   assert.match(html, /完工异常清单（2 项）/)
@@ -46,9 +59,32 @@ test('清单只显示后端给出的异常，保留同码多条、转义文本�
   assert.doesNotMatch(html, /<button|<input/)
 })
 
+test('生产放行详情仅在有异常时显示带数量的页签，标准列表保留同码异常并使用分页行', async () => {
+  const panel = page('processpool/components/ActiveOrderSubmissionDetailPanel.vue')
+  const pane = panel.template.content.match(/<el-tab-pane\s+[^>]*name="orderExceptions"[\s\S]*?<\/el-tab-pane>/)[0]
+  const component = exceptionComponent(({ rows, columns }, { slots }) => {
+    assert.deepEqual(rows, issues.map((item, i) => ({ ...item, index: i + 1 })))
+    assert.deepEqual(columns.map(c => c.key), ['message', 'code'])
+    return slots.table({ rows: rows.slice(1) })
+  })
+  const render = orderExceptions => renderToString(vue.createSSRApp({
+    template: pane, setup: () => ({ orderExceptions }),
+    components: {
+      ReleaseOrderExceptions: component,
+      ElTabPane: ({ label }, { slots }) => vue.h('section', [label, slots.default()])
+    }
+  }))
+  for (const empty of [undefined, []]) assert.doesNotMatch(await render(empty), /异常|<section/)
+  const html = await render(issues)
+  assert.match(html, /异常（2）.*随单.*人工复核和签名.*偏差 &lt;B&gt; 待复核.*序号.*异常说明.*异常编码/s)
+  assert.doesNotMatch(html, /偏差 A|<ol|role="alert"/)
+})
+
 test('生产与上市放行的订单详情、签批及追溯共用清单，保留人工签名和负向处置', () => {
   const negative = page('production-release/components/MarketReleaseNegativeDecision.vue')
-  for (const [view, field] of [[pqc, 'rejectedDecision ? rejectedDecision.orderExceptions : orderDetail?.orderExceptions'],
+  assert.match(pqc.template.content, /<ActiveOrderSubmissionDetailPanel[^>]*:order-exceptions="orderDetail\?\.orderExceptions"/)
+  assert.match(pqc.template.content, /<ReleaseOrderExceptions v-if="rejectedDecision" :order-exceptions="rejectedDecision\.orderExceptions"/)
+  for (const [view, field] of [
     [pqc, 'selectedRow.orderExceptions'], [market, 'releaseContext?.orderExceptions'],
     [trace, 'signedRelease?.orderExceptions'], [negative, 'receipt?.orderExceptions']]) {
     assert.ok(view.template.content.includes(`:order-exceptions="${field}"`))

@@ -9,6 +9,24 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson;
+import cn.iocoder.yudao.module.bpm.approval.content.PreparedApprovalContent;
+import cn.iocoder.yudao.module.bpm.approval.content.PreviewAttachment;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrActiveOrderDossierManifest;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentResolver;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentSemanticValidator;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleasePrecheckContentReader;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchTraceSourcePrecheckRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesEdhrVerifiedCompletionReceiptFact;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrVerifiedActiveOrderReleaseFact;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadinessService;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import cn.iocoder.yudao.module.bpm.dal.mysql.signature.BpmApprovalSignatureRecordMapper;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
@@ -62,6 +80,11 @@ import cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProd
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseUpstreamStatePort;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationAction;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseAuthoritativeContextPort;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseAuthoritativeContextPortImpl;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchTraceabilityRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionBackfillDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionBackfillMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationCommand;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationEvidence;
 import cn.iocoder.yudao.module.mes.productionrelease.core.CompletionBackfillReceipt;
@@ -91,6 +114,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -116,6 +140,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     @org.springframework.boot.test.mock.mockito.MockBean private cn.iocoder.yudao.module.mes.approval.MesActiveOrderHandoffApprovalProjection handoffProjection;
 
 
+    @Resource private EdhrReleaseContentSemanticValidator releaseContentValidator;
     @Resource private cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper actualSignatures;
     @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper actualApplications;
     @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper actualWorkTasks;
@@ -1695,7 +1720,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 10})
+    @org.junit.jupiter.params.provider.CsvSource({"0, false", "10, false", "10, true"})
     // Formal V1/V2 columns: 20261010_edhr_approval_content_v2_draft.sql:2-3.
     // Keep both nullable, without a default; H2's existence guard supports reused test schemas.
     @org.springframework.test.context.jdbc.Sql(scripts = {"/sql/pqc-signature-contract.sql", "/sql/sa07-read-contract.sql"},
@@ -1708,7 +1733,8 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                     "DELETE FROM mes_pro_process_pool_active_order_process_snapshot WHERE active_order_id = 8081"},
             executionPhase = org.springframework.test.context.jdbc.Sql.ExecutionPhase.AFTER_TEST_METHOD)
     @org.springframework.test.context.jdbc.SqlMergeMode(org.springframework.test.context.jdbc.SqlMergeMode.MergeMode.MERGE)
-    void managedActiveOrderApprovalArchivesOpenBatchAndPreservesQuantityDrafts(int initialStatus) throws Exception {
+    void managedActiveOrderApprovalArchivesOpenBatchAndPreservesQuantityDrafts(int initialStatus,
+                                                                                boolean missingPick) throws Exception {
         String rawOpinion = "\u00a0\uFEFF  evidence checked\n  user \"opinion\" \\ kept\tsecond line\r\nlast line  \u202f";
         String opinion = "evidence checked\n  user \"opinion\" \\ kept\tsecond line\r\nlast line";
         var jdbc = new JdbcTemplate(dataSource);
@@ -1744,19 +1770,31 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         }
         long batchRecordSignatures = signatureMapper.selectCount();
         var task = releaseApprovalTask(precheck.getReleaseTransactionId(), 7981L);
+        if (missingPick) {
+            batch.setRouteVersionId(1L).setRouteVersionNo("1").setProvisioningStatus("BATCH_READY");
+        }
         batch.setTenantId(1L); batchExecutionMapper.updateById(batch);
         TenantContextHolder.setTenantId(1L);
         task.setBatchExecutionId(batch.getId()).setWorkOrderId(batch.getWorkOrderId()).setCandidateSourceType("ROLE_GROUP").setCandidateSourceId(77L)
                 .setCandidateUserSnapshot("10001").setResponsibilitySourceKey("MES_MANAGEMENT_REPRESENTATIVE").setStatus("TODO")
                 .setTaskCode("SA08-TASK").setAssigneeUserId(10001L).setActionUrl("/test/manager-release");
+        if (missingPick) {
+            // Manager tasks freeze the same tenant|roleId|roleCode|sortedUserIds hash in both fields.
+            String candidateHash = DigestUtil.sha256Hex(batch.getTenantId() + "|" + task.getCandidateSourceId() + "|"
+                    + task.getResponsibilitySourceKey() + "|" + task.getCandidateUserSnapshot());
+            task.setResponsibilitySourceType("ROLE").setResponsibilitySourceVersion(candidateHash)
+                    .setResponsibilitySourceDigest(candidateHash).setOwnershipLocked(true);
+        }
         actualWorkTasks.insert(task);
-        var application = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO()
+        var completion = missingPick ? missingPickCompletion(batch) : null;
+        var application = new MesProcessPoolActiveOrderReleaseApplicationDO()
                 .setId(5081L).setActiveOrderId(8081L).setWorkOrderId(batch.getWorkOrderId()).setWorkOrderCode(batch.getWorkOrderCode())
                 .setRouteId(batch.getRouteId()).setRouteVersionId(1L).setBatchCode(batch.getBatchCode())
                 .setBatchExecutionId(batch.getId()).setReleaseTransactionId(precheck.getReleaseTransactionId())
                 .setReleaseApprovalWorkTaskId(task.getId()).setPqcReleaseWorkTaskId(951L).setPqcDecision("APPROVE")
                 .setPqcDecidedBy(10001L).setPqcDecidedAt(LocalDateTime.of(2026,10,4,10,0))
-                .setSourceSnapshotHash("formal-source").setVersion(5).setApplicationStatus("MANAGER_RELEASE_PENDING")
+                .setSourceSnapshotHash(missingPick ? completion.getSourceSnapshotHash() : "formal-source")
+                .setVersion(5).setApplicationStatus("MANAGER_RELEASE_PENDING")
                 .setRequestIdempotencyKey("sa08-request").setBusinessIdempotencyKey("sa08-business");
         application.setTenantId(1L);
         application.setReportSnapshotHash(cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseFormalFactSnapshots.recomputeActiveOrderFactsSnapshot(application));
@@ -1785,17 +1823,22 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         assertEquals("DONE", persistedPqcTask.getStatus());
         assertEquals("APPROVE", persistedPqcTask.getReason());
         assertEquals(application.getPqcDecidedAt(), persistedPqcTask.getCompletedAt());
-        var request = approvalRequest(precheck, batch, task, "APPROVAL-CENTER-APPROVE-7981", "verified-signoff", opinion)
-                .setReleaseApplicationId(5081L).setActiveOrderId(8081L)
-                .setOrigin(MesReleaseOrigin.ACTIVE_ORDER).setEntryType("ACTIVE_ORDER_COMPLETION")
-                .setActiveOrderExpectedVersion(5).setDualProgressCompleted(true).setThreeBackfillsSucceeded(true)
-                .setCompletionBackfillReceiptId("completion-81").setCompletionEventId("completion-event-81")
-                .setPickListBindingId("6081").setPickListId(7081L);
-        var pickSource = new MesBatchExecutionPickListSource().setPickListBindingId(6081L).setPickListId(7081L)
-                .setBindingVersion(1L).setSourceSnapshotHash("pick-snapshot-81");
-        org.mockito.Mockito.doAnswer(invocation -> {
+        var request = missingPick
+                ? new MesProEdhrReleaseApproveReqVO().setReleaseTransactionId(precheck.getReleaseTransactionId())
+                        .setBatchExecutionId(batch.getId()).setWorkOrderId(batch.getWorkOrderId()).setWorkTaskId(task.getId())
+                        .setExpectedVersion(releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getVersion())
+                        .setIdempotencyKey("APPROVAL-CENTER-MISSING-PICK-7981").setApprovalOpinion(opinion).setPassword("owner-sign-secret")
+                        .setOrigin(MesReleaseOrigin.ACTIVE_ORDER).setEntryType("ACTIVE_ORDER_COMPLETION")
+                        .setActiveOrderId(application.getActiveOrderId()).setActiveOrderExpectedVersion(5)
+                        .setDualProgressCompleted(true).setThreeBackfillsSucceeded(true)
+                        .setCompletionBackfillReceiptId(completion.getReceiptId().toString()).setCompletionEventId(completion.getRequestIdempotencyKey())
+                        .setSourceRelation("FLOW4_COMPLETION_BACKFILL_RECEIPT").setSourceSnapshotHash(completion.getSourceSnapshotHash())
+                : approvalRequest(precheck, batch, task, "APPROVAL-CENTER-APPROVE-7981", "verified-signoff", opinion);
+        request.setReleaseApplicationId(application.getId());
+        if (!missingPick) org.mockito.Mockito.doAnswer(invocation -> {
             MesReleaseFinalizationCommand command = invocation.getArgument(0);
-            // External completion/material owners are doubles; the signature/finalization graph is real.
+            var pickSource = new MesBatchExecutionPickListSource().setPickListBindingId(6081L).setPickListId(7081L)
+                    .setBindingVersion(1L).setSourceSnapshotHash("pick-snapshot-81");
             command.setPickListSources(List.of(pickSource)).setOrigin(MesReleaseOrigin.ACTIVE_ORDER)
                     .setEntryType(request.getEntryType()).setActiveOrderId(application.getActiveOrderId())
                     .setReleaseApplicationId(application.getId()).setWorkOrderId(batch.getWorkOrderId())
@@ -1819,10 +1862,12 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var signatures = new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSignaturePersistenceFixture(
                 actualSignatures, adminUserApi, new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
         signatures.registerAuditActor(1L, 10001L, "manager-10001", "Manager");
-        var readiness = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadinessService.class);
-        when(readiness.resolveActiveOrderFormalFactsReadiness(any(), any())).thenReturn(
-                new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadiness(
-                        "PASS","PASS","PASS","PASS","PASS","PASS",6,0,0,"{\"items\":[]}","business-hash",List.of()));
+        var readiness = missingPick ? missingPickReadiness(completion) : org.mockito.Mockito.mock(MesProductionReleaseBusinessReadinessService.class);
+        if (!missingPick) {
+            when(readiness.resolveActiveOrderFormalFactsReadiness(any(), any())).thenReturn(
+                    new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadiness(
+                            "PASS","PASS","PASS","PASS","PASS","PASS",6,0,0,"{\"items\":[]}","business-hash",List.of()));
+        }
         var directory = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.service.user.AdminUserService.class);
         when(directory.getUser(10001L)).thenReturn(new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO().setId(10001L).setNickname("Manager"));
         var auditWriter = new MesProEdhrOperationAuditServiceImpl();
@@ -1839,6 +1884,16 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                         .setOrigins(List.of(new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchTraceabilityRespVO.Origin()
                                 .setId(9081L).setActiveOrderId(8081L).setWorkOrderId(batch.getWorkOrderId())
                                 .setSourceSnapshotHash(request.getSourceSnapshotHash()))));
+        var active = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO()
+                .setId(8081L).setLeaderUserId(10001L).setWorkOrderId(batch.getWorkOrderId()).setRouteId(batch.getRouteId()).setActiveStatus("ACTIVE");
+        active.setTenantId(1L);
+        if (missingPick) {
+            actualActiveOrders.insert(active.setVersion(5));
+            org.mockito.Mockito.doAnswer(call -> {
+                realManager.preflightApprovalCenterReview(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3));
+                return null;
+            }).when(managerApprovalService).preflightApprovalCenterReview(any(), any(), any(), any());
+        }
         Long pqcSignatureId;
         Long signatureId;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -1889,10 +1944,28 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                     .setId(application.getId()).setReportSnapshotHash(formalSnapshot));
             var legacy = signatures.bpm(10001L, task.getId(), rawOpinion);
             assertEquals(opinion, actualSignatures.selectById(legacy.getUnifiedSignatureId()).getReason());
-            var finalization = signedFinalization(request).setMaterialGateRequired(false);
-            var recorded = signatures.signRelease(10001L, task.getId(), precheck.getReleaseTransactionId(),
-                    request.getExpectedVersion().toString(), request.getIdempotencyKey(), opinion,
-                    finalization.getSignedDossierManifestJson());
+            MesReleaseFinalizationCommand finalization;
+            ElectronicSignatureResult recorded;
+            if (missingPick) {
+                var pqc = signatures.verifiedFacts.requireVerifiedFact(pqcSignatureId);
+                var prepared = prepareMissingPickApproval(batch, task, storedPqcApplication, readiness, completion,
+                        pqcSignatureId, pqc.evidenceHash(), pqc.auditEventId());
+                assertEquals(EdhrReleaseContentVersions.MISSING_PICK_V3, prepared.contentPolicyVersion());
+                var content = ApprovalContentJson.parse(prepared.canonicalBusinessContentJson());
+                finalization = new MesReleaseFinalizationCommand();
+                org.springframework.beans.BeanUtils.copyProperties(request, finalization);
+                finalization.setAction(MesReleaseFinalizationAction.APPROVE).setPasswordReauthenticated(true)
+                        .setMaterialGateRequired(false)
+                        .setApprovalContentPolicyVersion(prepared.contentPolicyVersion())
+                        .setSignedDossierManifestJson(ApprovalContentJson.canonical(content.at("/finalization/materialManifest")));
+                recorded = signatures.signReleaseContent(10001L, task.getId(), precheck.getReleaseTransactionId(),
+                        prepared.subjectVersion(), request.getIdempotencyKey(), opinion, content);
+            } else {
+                finalization = signedFinalization(request).setMaterialGateRequired(false);
+                recorded = signatures.signRelease(10001L, task.getId(), precheck.getReleaseTransactionId(),
+                        request.getExpectedVersion().toString(), request.getIdempotencyKey(), opinion,
+                        finalization.getSignedDossierManifestJson());
+            }
             signatureId = recorded.signatureId();
             org.springframework.test.util.ReflectionTestUtils.setField(realManager, "centerSignatureFacts", signatures.verifiedFacts);
             assertNotEquals(pqcSignatureId, signatureId);
@@ -1956,8 +2029,13 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                     cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult.APPROVE,opinion,request.getPassword(),false)
                     .setSignatureSubjectId(legacy.getSubjectId()).setSignatureEvidenceHash(legacy.getEvidenceHash());
             long signatureRecords = actualSignatures.selectCount();
-            var missingPreview = assertThrows(IllegalStateException.class, () -> approvalAdapter.review(reviewContext));
-            assertEquals("请在审批中心或上市放行待办中预览资料后签署放行", missingPreview.getMessage());
+            if (missingPick) {
+                var missingPreview = assertThrows(MesReleaseFlowBlockerException.class, () -> approvalAdapter.review(reviewContext));
+                assertEquals("missing pick list requires the V3 approval content policy", missingPreview.getMessage());
+            } else {
+                var missingPreview = assertThrows(IllegalStateException.class, () -> approvalAdapter.review(reviewContext));
+                assertEquals("请在审批中心或上市放行待办中预览资料后签署放行", missingPreview.getMessage());
+            }
             assertEquals(0L, releaseDecisionMapper.selectCount());
             releaseService.finalizeRelease(finalization);
             var first = releaseTransactionMapper.selectById(precheck.getReleaseTransactionId());
@@ -2017,9 +2095,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var formalAudit = actualOperationAudits.selectSuccessfulListByActiveOrderId(8081L).stream()
                 .filter(a -> "BATCH_RECORD_RELEASE_APPROVED".equals(a.getOperationType())).findFirst().orElseThrow();
         assertEquals(signatureId,JSON.parseObject(formalAudit.getMetadataJson()).getLong("signatureId"));
-        var active = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO()
-                .setId(8081L).setLeaderUserId(10001L).setWorkOrderId(batch.getWorkOrderId()).setRouteId(batch.getRouteId()).setActiveStatus("ACTIVE");
-        active.setTenantId(1L); actualActiveOrders.insert(active);
+        if (!missingPick) actualActiveOrders.insert(active);
         jdbc.update("INSERT INTO mes_pro_process_pool_active_order_process_snapshot(active_order_id,work_order_id,route_id,route_version_id,route_process_id,process_id,erp_fixed_quantity_snapshot,production_quantity_factor_snapshot,planned_quantity_snapshot,process_name_snapshot,tenant_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 8081L,batch.getWorkOrderId(),batch.getRouteId(),1L,41L,30L,10,1,10,"Process",1L);
         jdbc.update("INSERT INTO mes_pro_process(id,tenant_id,name) VALUES(30,1,'Process')");
@@ -2039,6 +2115,27 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var receipts = org.mockito.Mockito.mock(cn.iocoder.yudao.module.bpm.approval.content.ApprovalCenterReceiptService.class);
         var receipt = new cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO();
         var signed = signatures.verifiedFacts.requireVerifiedFact(signatureId);
+        if (missingPick) {
+            var content = ApprovalContentJson.parse(signed.canonicalContentJson()).path("approvalContent");
+            assertEquals(EdhrReleaseContentVersions.MISSING_PICK_V3, content.path("contentPolicyVersion").asText());
+            assertEquals(task.getId().toString(), content.at("/workTask/id").asText());
+            assertEquals("WARNING", content.at("/release/inventoryStatus").asText());
+            assertEquals(ApprovalContentJson.parse("[]"), content.at("/finalization/completionBackfillReceipt/pickListSources"));
+            assertEquals(application.getId(), decision.getReleaseApplicationId());
+            assertEquals("RELEASED", decision.getDecisionStatus());
+            assertNull(decision.getPickListBindingId());
+            assertNull(decision.getMaterialGateReceiptId());
+            var snapshot = ApprovalContentJson.parse(decision.getAuditSnapshotJson());
+            assertEquals(EdhrReleaseContentVersions.MISSING_PICK_V3, snapshot.path("approvalContentPolicyVersion").asText());
+            assertEquals(ApprovalContentJson.parse("[]"), snapshot.path("pickListSources"));
+            assertFalse(snapshot.hasNonNull("pickListBindingId"));
+            var manifest = content.at("/finalization/materialManifest");
+            assertEquals("601", manifest.at("/files/0/fileId").asText());
+            assertEquals(ApprovalContentJson.canonical(manifest), snapshot.path("signedDossierManifestJson").asText());
+            org.mockito.Mockito.doAnswer(call -> signatures.verifiedFacts.requireVerifiedFact(call.getArgument(0)))
+                    .when(centerSignatureFacts).requireVerifiedFact(signatureId);
+            assertEquals(ApprovalContentJson.canonical(manifest), releaseService.get(released.getId()).getSignedDossierManifestJson());
+        }
         receipt.setTenantId(signed.tenantId());
         receipt.setActorId(signed.actorId());
         receipt.setCenterSignatureId(signatureId);
@@ -2076,6 +2173,136 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 command.getOriginId().equals(9081L) && command.getReleaseApplicationId().equals(5081L)
                         && command.getReleaseDecisionId().equals(released.getReleaseDecisionId())));
         // The first upstream closure is captured before replay clears its interactions below.
+    }
+
+    private MesFlow6CompletionBackfillReceipt missingPickCompletion(MesProEdhrBatchExecutionDO batch) {
+        var snapshot = JsonNodeFactory.instance.objectNode();
+        snapshot.putObject("activeOrderBinding").put("id", 8081L).put("tenantId", 1L).put("workOrderId", batch.getWorkOrderId())
+                .put("routeId", batch.getRouteId()).put("routeVersionId", batch.getRouteVersionId());
+        snapshot.putObject("workOrderBinding").put("id", batch.getWorkOrderId()).put("productId", batch.getProductId())
+                .put("batchCode", batch.getBatchCode());
+        snapshot.putArray("pickListBindings");
+        snapshot.putObject("pickListBindingItems");
+        snapshot.putArray("orderExceptions").addObject().put("code", MesOrderException.PICK_LIST_MISSING)
+                .put("message", "完工时未找到领料单");
+        String raw = snapshot.toString();
+        String sourceHash = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(raw, "[]");
+        String receiptHash = DigestUtil.sha256Hex("completion-81:" + sourceHash);
+        return new MesFlow6CompletionBackfillReceipt().setReceiptId(81L).setTenantId(1L).setActiveOrderId(8081L)
+                .setWorkOrderId(batch.getWorkOrderId()).setWorkOrderCode(batch.getWorkOrderCode()).setBatchCode(batch.getBatchCode())
+                .setRouteId(batch.getRouteId()).setRouteVersionId(batch.getRouteVersionId()).setPickListSources(List.of())
+                .setRequestIdempotencyKey("completion-81").setCreatedAt(LocalDateTime.of(2026, 10, 4, 9, 0))
+                .setFormalSourceSnapshotJson(raw).setSourceSnapshotHash(sourceHash).setSignatureSnapshotJson("{\"signatureId\":81}")
+                .setCompletionVersion(1).setExpectedActiveOrderVersion(4L).setCompletionTransactionId("completion-tx-81")
+                .setCompletionEventId("981").setAuditEventId("981").setSourceVersion("1").setReceiptVersion("1")
+                .setReceiptHash(receiptHash).setPayloadHash(receiptHash).setStatus(CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
+                .setBatchRecordStatus("SUCCESS").setProcessInspectionStatus("SUCCESS").setBatchRecordId(81L).setProcessInspectionId(82L)
+                .setBatchRecordSourceIdsJson("[81]").setProcessInspectionSourceIdsJson("[82]")
+                .setHasActualLoss(false).setLossConditionFactsJson("[]").setLossQuantity(java.math.BigDecimal.ZERO)
+                .setLossReportStatus("NOT_REQUIRED").setZeroLossConfirmationSnapshot("{\"confirmed\":true}");
+    }
+
+    private void installMissingPickOwners(MesProEdhrBatchExecutionOriginDO origin,
+                                          MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort owner,
+                                          MesFlow6CompletionBackfillReceipt completion) {
+        // Only upstream owners are doubles: use the real finalization port to bind the evidence to the command.
+        var backfills = org.mockito.Mockito.mock(MesProcessPoolActiveOrderCompletionBackfillMapper.class);
+        when(backfills.selectListByActiveOrderIdForUpdate(origin.getActiveOrderId())).thenReturn(List.of(
+                new MesProcessPoolActiveOrderCompletionBackfillDO().setBackfillType("BATCH_RECORD").setStatus("SUCCESS"),
+                new MesProcessPoolActiveOrderCompletionBackfillDO().setBackfillType("PROCESS_INSPECTION").setStatus("SUCCESS")));
+        var picks = org.mockito.Mockito.mock(MesProcessPoolActiveOrderPickListBindingMapper.class);
+        when(picks.selectListByActiveOrderId(origin.getActiveOrderId())).thenReturn(List.of());
+        var captured = new MesProEdhrBatchTraceabilityRespVO.Origin();
+        org.springframework.beans.BeanUtils.copyProperties(origin, captured);
+        var link = new MesProEdhrBatchTraceabilityRespVO.TraceLink().setOriginId(origin.getId())
+                .setLinkType(MesProEdhrBatchTraceLinkType.ACTIVE_ORDER).setSourceObjectId(origin.getActiveOrderId())
+                .setSnapshotJson(completion.getFormalSourceSnapshotJson());
+        when(batchTraceabilityService.getTraceability(origin.getBatchExecutionId())).thenReturn(
+                new MesProEdhrBatchTraceabilityRespVO().setBatchExecutionId(origin.getBatchExecutionId())
+                        .setOrigins(List.of(captured)).setTraceLinks(List.of(link)));
+        var port = new MesReleaseAuthoritativeContextPortImpl(releaseTransactionMapper, batchExecutionMapper,
+                actualApplications, batchExecutionOriginMapper, actualActiveOrders, backfills, picks, owner, null, batchTraceabilityService);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "materialSelections", materialSelections);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "approvalTasks", actualWorkTasks);
+        org.mockito.Mockito.doAnswer(call -> port.require(call.getArgument(0))).when(authoritativeContextPort).require(any());
+    }
+
+    private MesProductionReleaseBusinessReadinessService missingPickReadiness(MesFlow6CompletionBackfillReceipt completion) {
+        var readiness = new MesProductionReleaseBusinessReadinessService(batchTaskMapper, batchExecutionOriginMapper,
+                executionMapper, signatureMapper, attachmentMapper, formActionInstanceMapper, releaseCompletenessService);
+        org.springframework.test.util.ReflectionTestUtils.setField(readiness, "orderExceptionReader", orderExceptionReader);
+        when(orderExceptionReader.read(any(), org.mockito.ArgumentMatchers.eq(completion.getActiveOrderId()),
+                org.mockito.ArgumentMatchers.eq(completion.getWorkOrderId())))
+                .thenReturn(MesOrderException.fromSnapshot(completion.getFormalSourceSnapshotJson()));
+        when(releaseCompletenessService.evaluateInspectionResult(any())).thenReturn(new MesOrderReleaseCompletenessCheck(
+                MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT, "检验结果检查", "INSPECTION", "PASS", "INFO", "QMS",
+                "ACTIVE_ORDER", completion.getActiveOrderId().toString(), completion.getWorkOrderCode(), "必检已完成", "无需处理"));
+        return readiness;
+    }
+
+    private PreparedApprovalContent prepareMissingPickApproval(MesProEdhrBatchExecutionDO batch, MesProEdhrWorkTaskDO task,
+            MesProcessPoolActiveOrderReleaseApplicationDO application, MesProductionReleaseBusinessReadinessService readiness,
+            MesFlow6CompletionBackfillReceipt completion, Long pqcSignatureId, String pqcEvidenceHash, Long pqcAuditId) {
+        var proof = new MesEdhrSourceCreationEvidence("COMPLETION_MAIN_V1", completion.getReceiptId(),
+                completion.getReceiptId().toString(), completion.getSourceVersion(), completion.getReceiptHash(),
+                Long.valueOf(completion.getAuditEventId()), DigestUtil.sha256Hex("completion-audit-981"));
+        var fact = new MesEdhrVerifiedActiveOrderReleaseFact(application.getId(), batch.getId(), application.getReportSnapshotHash(),
+                completion.getSourceSnapshotHash(), proof, pqcSignatureId, pqcEvidenceHash, pqcAuditId);
+        // Replace the generic pending-release fixture's ten checks with the six formal active-order checks.
+        var checks = readiness.resolveActiveOrderFormalFactsReadiness(batch, application);
+        assertEquals("WARNING", checks.inventoryStatus());
+        var transaction = releaseTransactionMapper.selectById(application.getReleaseTransactionId())
+                .setTenantId(application.getTenantId()).setDhrStatus(checks.dhrStatus()).setInspectionStatus(checks.inspectionStatus())
+                .setDeviationStatus(checks.deviationStatus()).setReworkStatus(checks.reworkStatus())
+                .setScrapStatus(checks.scrapStatus()).setInventoryStatus(checks.inventoryStatus());
+        MesProEdhrReleaseServiceImpl producer = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(releaseService);
+        producer.produceActiveOrderManagerPrecheck(transaction, batch, checks, fact);
+        assertEquals(1, releaseTransactionMapper.updateById(transaction.setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL)));
+
+        var origin = new MesProEdhrBatchExecutionOriginDO().setId(9081L).setTenantId(application.getTenantId())
+                .setBatchExecutionId(batch.getId()).setEntryType("ACTIVE_ORDER_COMPLETION").setOriginKey("ACTIVE_ORDER:8081")
+                .setActiveOrderId(application.getActiveOrderId()).setWorkOrderId(batch.getWorkOrderId())
+                .setCompletionTransactionId(completion.getRequestIdempotencyKey()).setCompletionVersion(completion.getCompletionVersion())
+                .setCompletionBackfillReceiptId(completion.getReceiptId()).setCompletionBackfillReceiptHash(completion.getReceiptHash())
+                .setHasActualLoss(false).setSourceSnapshotHash(completion.getSourceSnapshotHash()).setBatchProvisionReceiptId(9001L)
+                .setBatchProvisionStatus("COMPLETED").setSourceBundleHash(DigestUtil.sha256Hex("bundle-81"))
+                .setIdempotencyKey("ACTIVE-ORDER-ORIGIN-8081").setRelationStatus("CAPTURED").setRelationReason(MesOrderException.PICK_LIST_MISSING)
+                .setCapturedBy(10001L).setCapturedAt(completion.getCreatedAt());
+        batchExecutionOriginMapper.insert(origin);
+        when(workTaskService.validateReleaseApprovalTask(task.getId(), null)).thenReturn(task);
+        org.mockito.Mockito.doReturn(new MesProEdhrBatchTraceSourcePrecheckRespVO().setBatchExecutionId(batch.getId())
+                .setOriginLinkId(origin.getId()).setTraceLinkHash(DigestUtil.sha256Hex("trace-9081"))
+                .setSourceSnapshotHash(origin.getSourceSnapshotHash()).setRelationStatus(origin.getRelationStatus()))
+                .when(batchTraceabilityService).resolveSourcePrecheck(argThat(c -> batch.getId().equals(c.getBatchExecutionId())));
+        org.mockito.Mockito.doReturn(proof).when(sourceCreation).requireCompletionCreation(application.getTenantId(), completion.getReceiptId());
+        org.mockito.Mockito.doReturn(new MesEdhrVerifiedMaterialSelection("MANAGED_ACTIVE_ORDER", transaction.getId(), task.getId(),
+                DigestUtil.sha256Hex(transaction.getPrecheckSnapshotJson()), null, fact)).when(materialSelections).requireCurrentVerified(
+                org.mockito.ArgumentMatchers.eq(application.getTenantId()), argThat(tx -> transaction.getId().equals(tx.getId())),
+                argThat(t -> task.getId().equals(t.getId())), org.mockito.ArgumentMatchers.eq(true));
+        var owner = org.mockito.Mockito.mock(MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort.class);
+        when(owner.requireVerifiedByReceiptId(completion.getReceiptId(), application.getTenantId()))
+                .thenReturn(new MesEdhrVerifiedCompletionReceiptFact(completion, proof, completion.getCompletionTransactionId()));
+        installMissingPickOwners(origin, owner, completion);
+        var dossiers = org.mockito.Mockito.mock(EdhrActiveOrderDossierManifest.class);
+        when(dossiers.read(application.getTenantId(), application.getActiveOrderId(), application.getId(), batch.getId(), false))
+                .thenReturn(missingPickDossier(application));
+        var resolver = new EdhrReleaseContentResolver(releaseService, new EdhrReleasePrecheckContentReader(releaseCheckItemMapper),
+                releaseContentValidator, owner, fourMaterialGateService, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(resolver, "dossierManifest", dossiers);
+        return resolver.prepare(10001L, "EDHR_WORK_TASK", task.getId().toString(), null);
+    }
+
+    private EdhrActiveOrderDossierManifest.Snapshot missingPickDossier(MesProcessPoolActiveOrderReleaseApplicationDO application) {
+        var manifest = JsonNodeFactory.instance.objectNode().put("tenantId", application.getTenantId().toString())
+                .put("activeOrderId", application.getActiveOrderId().toString()).put("applicationId", application.getId().toString())
+                .put("batchExecutionId", application.getBatchExecutionId().toString()).put("revision", "1");
+        String digest = DigestUtil.sha256Hex("PQC report");
+        manifest.putArray("files").addObject().put("attachmentId", "501").put("activeOrderId", application.getActiveOrderId().toString())
+                .put("applicationId", application.getId().toString()).put("categoryKey", "OTHER_FILE").put("fileId", "601")
+                .put("fileName", "PQC.txt").put("fileSize", "10").put("contentType", "text/plain").put("sha256", digest);
+        manifest.put("manifestHash", ApprovalContentJson.hash(manifest));
+        return new EdhrActiveOrderDossierManifest.Snapshot(manifest, List.of(
+                new PreviewAttachment("601", "PQC.txt", "501", digest, "10", "text/plain", "https://test.invalid/601")));
     }
 
     @Test

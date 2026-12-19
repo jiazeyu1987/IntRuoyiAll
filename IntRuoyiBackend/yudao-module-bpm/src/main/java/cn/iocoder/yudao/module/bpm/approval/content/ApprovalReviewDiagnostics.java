@@ -24,7 +24,9 @@ public final class ApprovalReviewDiagnostics {
         T apply(ApprovalReviewDiagnostics diagnostic) throws E;
     }
     private static final Logger LOG = LoggerFactory.getLogger(ApprovalReviewDiagnostics.class);
-    private static final ThreadLocal<String> ATTEMPT = new ThreadLocal<>();
+    private static final ThreadLocal<ApprovalReviewDiagnostics> CURRENT = new ThreadLocal<>();
+    private final String attemptId;
+    private String checkpoint = "";
     private final String correlation;
     private final long started = System.nanoTime();
     private long stageStarted = started;
@@ -34,7 +36,9 @@ public final class ApprovalReviewDiagnostics {
     private TransactionSynchronization transactionObserver;
 
     private ApprovalReviewDiagnostics(String operation, Long actor, String key, String prepare, String task) {
-        correlation = "operation=" + operation + " attemptId=" + ATTEMPT.get() + " spanId=" + UUID.randomUUID()
+        var parent = CURRENT.get();
+        attemptId = parent == null ? UUID.randomUUID().toString() : parent.attemptId;
+        correlation = "operation=" + operation + " attemptId=" + attemptId + " spanId=" + UUID.randomUUID()
                 + " traceId=" + identifier(TracerUtils.getTraceId()) + " tenantId=" + TenantContextHolder.getTenantId()
                 + " actorId=" + actor + " key=" + uuid(key) + " prepareId=" + uuid(prepare)
                 + " taskId=" + numeric(task);
@@ -50,30 +54,50 @@ public final class ApprovalReviewDiagnostics {
 
     public static <T, E extends Throwable> T observe(String operation, Long actor, String key, String prepare, String task,
                                 Action<T, E> action) throws E {
-        boolean ownsAttempt = ATTEMPT.get() == null;
-        if (ownsAttempt) ATTEMPT.set(UUID.randomUUID().toString());
+        var parent = CURRENT.get();
+        var diagnostic = new ApprovalReviewDiagnostics(operation, actor, key, prepare, task);
+        CURRENT.set(diagnostic);
         try {
-            var diagnostic = new ApprovalReviewDiagnostics(operation, actor, key, prepare, task);
-            try {
-                T result = action.apply(diagnostic);
-                diagnostic.endStage();
-                LOG.info("[approval-review] {}{} event=METHOD_RETURN elapsedMs={}", diagnostic.correlation,
-                        diagnostic.links(), elapsed(diagnostic.started));
-                return result;
-            } catch (Throwable failure) {
-                LOG.error("[approval-review] {}{} event=FAILED stage={} stageMs={} elapsedMs={} exception={}",
-                        diagnostic.correlation, diagnostic.links(), diagnostic.stage, elapsed(diagnostic.stageStarted),
-                        elapsed(diagnostic.started), safeFailure(failure));
-                throw failure;
-            }
+            T result = action.apply(diagnostic);
+            diagnostic.endStage();
+            LOG.info("[approval-review] {}{} event=METHOD_RETURN elapsedMs={}", diagnostic.correlation,
+                    diagnostic.links(), elapsed(diagnostic.started));
+            return result;
+        } catch (Throwable failure) {
+            LOG.error("[approval-review] {}{} event=FAILED stage={} stageMs={} elapsedMs={}{} exception={}",
+                    diagnostic.correlation, diagnostic.links(), diagnostic.stage, elapsed(diagnostic.stageStarted),
+                    elapsed(diagnostic.started), diagnostic.checkpoint, safeFailure(failure));
+            throw failure;
         } finally {
-            if (ownsAttempt) ATTEMPT.remove();
+            if (parent == null) CURRENT.remove(); else CURRENT.set(parent);
         }
+    }
+
+    /** Failure-only detail within the current stage. Use only server-defined codes and known schema paths. */
+    public static void checkpoint(String code) {
+        checkpoint(code, null);
+    }
+
+    public static void checkpoint(String code, String schemaPath) {
+        var current = CURRENT.get();
+        if (current == null) return;
+        String safeCode = code != null && code.matches("[A-Z][A-Z0-9_]{0,95}") ? code : "INVALID";
+        current.checkpoint = " check=" + safeCode;
+        if (schemaPath != null && schemaPath.length() <= 256
+                && schemaPath.matches("\\$(?:\\.[A-Za-z][A-Za-z0-9_]*|\\[[0-9]+\\])*")) {
+            current.checkpoint += " field=" + schemaPath;
+        }
+    }
+
+    public void previewCreated(String prepareId) {
+        LOG.info("[approval-review] {}{} event=PREVIEW_CREATED stage={} createdPrepareId={}",
+                correlation, links(), stage, uuid(prepareId));
     }
 
     public void stage(String next) {
         endStage();
         stage = next;
+        checkpoint = "";
         stageStarted = System.nanoTime();
         LOG.info("[approval-review] {}{} event=STAGE_BEGIN stage={}", correlation, links(), stage);
     }

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalPolicyMode;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequestStatus;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalOrchestrator;
 import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalPolicyResolveService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
@@ -123,7 +124,7 @@ public class MesProRouteProductMigrationService {
         }
     }
 
-    public void submit(Long id) {
+    public String submit(Long id) {
         var draft = lock(id, "DRAFT");
         Long user = requireActor();
         var rows = members(draft);
@@ -136,7 +137,6 @@ public class MesProRouteProductMigrationService {
                 : "产品 " + draft.getItemCode() + "（" + draft.getSpecification() + "），"
                 + draft.getSourceLabel() + " → " + draft.getTargetLabel() + "，BOM " + draft.getBomCount()
                 + " 行。原因：" + draft.getReason();
-        // 使用既有整批审批任务展示和人员配置；生效执行器只接受本迁移单，不接受直发策略。
         var context = BusinessApprovalContext.builder().tenantId(TenantContextHolder.getRequiredTenantId())
                 .systemCode("MES").dataDomain("MES").objectType(OBJECT_TYPE).objectState("DRAFT")
                 .objectId(id.toString()).objectVersion(draft.getFingerprint()).actionCode("PUBLISH")
@@ -144,13 +144,20 @@ public class MesProRouteProductMigrationService {
                 .variables(Map.of("businessType", MesProBatchChangeApprovalExecutor.CODE,
                         "changeId", "产品迁移-" + id, "affectedRouteCount", routeCount, "changeReason", summary)).build();
         var policy = policies.resolve(context);
-        if (policy.getMode() != BusinessApprovalPolicyMode.BPM_REQUIRED || !CODE.equals(policy.getEffectExecutorCode())
-                || !PROCESS.equals(policy.getProcessDefinitionKey())) throw invalidParamException("产品迁移必须使用工艺路线整批审批流程");
-        var request = approvals.getObject().submit(context);
-        var pending = migrations.lock(id);
-        if (!"PENDING".equals(pending.getStatus()) || !Objects.equals(request.getRequestId(), pending.getApprovalRequestId())) {
-            throw invalidParamException("整单审批未成功关联，迁移未提交");
+        boolean direct = policy.getMode() == BusinessApprovalPolicyMode.DIRECT;
+        if (!CODE.equals(policy.getEffectExecutorCode()) || (!direct && (policy.getMode() != BusinessApprovalPolicyMode.BPM_REQUIRED
+                || !PROCESS.equals(policy.getProcessDefinitionKey())))) {
+            throw invalidParamException("产品迁移发布策略无效");
         }
+        var request = approvals.getObject().submit(context);
+        var result = migrations.lock(id);
+        if (result == null || request.getRequestId() == null || !request.getRequestId().equals(result.getApprovalRequestId())
+                || request.getPolicyMode() != policy.getMode() || !Objects.equals(request.getPolicyId(), policy.getPolicyId())
+                || request.getStatus() != (direct ? BusinessApprovalRequestStatus.DIRECT_EXECUTED : BusinessApprovalRequestStatus.PENDING_BPM)
+                || !(direct ? "APPLIED" : "PENDING").equals(result.getStatus())) {
+            throw invalidParamException("产品迁移发布结果与策略不一致，请刷新后重试");
+        }
+        return result.getStatus();
     }
 
     MesProRouteProductMigrationDO lock(Long id, String status) {
@@ -390,7 +397,7 @@ public class MesProRouteProductMigrationService {
         return side;
     }
 
-    private Long requireActor() {
+    Long requireActor() {
         Long actor = SecurityFrameworkUtils.getLoginUserId();
         if (actor == null || actor <= 0) throw invalidParamException("缺少迁移操作人");
         return actor;

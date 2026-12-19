@@ -746,19 +746,27 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersion.getId());
         }
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> result = new LinkedHashMap<>();
+        for (JSONObject config : candidateUseRows(routeVersion, snapshot)) {
+            addCandidateUseConfig(routeVersion, result, config);
+        }
+        return result;
+    }
+
+    private List<JSONObject> candidateUseRows(MesProRouteVersionDO routeVersion, Object snapshot) {
+        List<JSONObject> result = new ArrayList<>();
         if (snapshot instanceof JSONObject configsByRouteProcessId) {
             for (Map.Entry<String, Object> entry : configsByRouteProcessId.entrySet()) {
                 JSONObject config = toCandidateJsonObject(routeVersion, entry.getValue());
                 if (config.getLong("routeProcessId") == null) {
                     config.put("routeProcessId", parseCandidateRouteProcessIdKey(routeVersion, entry.getKey()));
                 }
-                addCandidateUseConfig(routeVersion, result, config);
+                result.add(config);
             }
             return result;
         }
         if (snapshot instanceof JSONArray configs) {
             for (Object value : configs) {
-                addCandidateUseConfig(routeVersion, result, toCandidateJsonObject(routeVersion, value));
+                result.add(toCandidateJsonObject(routeVersion, value));
             }
             return result;
         }
@@ -1630,7 +1638,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 && READABLE_CLOSED_CANDIDATE_SNAPSHOT_STATUSES.contains(routeVersion.getLifecycleStatus());
     }
 
-    private List<MesProRouteFlowProcessConfigSaveReqVO> buildCandidateUseConfigSnapshot(
+    private List<?> buildCandidateUseConfigSnapshot(
             MesProRouteVersionDO routeVersion,
             String configKey,
             MesProRouteFlowConfigTypeEnum flowConfigType,
@@ -1638,25 +1646,78 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             Set<Long> validRouteProcessIds) {
         Map<Long, MesProRouteFlowProcessConfigSaveReqVO> merged = new LinkedHashMap<>();
         Object existingSnapshot = resolveExistingCandidateUseConfigSnapshot(routeVersion, configKey);
+        Map<Long, JSONObject> originalRows = new LinkedHashMap<>();
         if (existingSnapshot != null) {
-            parseCandidateUseConfigMap(routeVersion, existingSnapshot).forEach((routeProcessId, processConfig) -> {
-                if (validRouteProcessIds.contains(routeProcessId)) {
-                    merged.put(routeProcessId, processConfig);
-                }
-            });
+            for (JSONObject original : candidateUseRows(routeVersion, existingSnapshot)) {
+                addCandidateUseConfig(routeVersion, merged, original);
+                originalRows.put(original.getLong("routeProcessId"), original);
+            }
+            merged.keySet().retainAll(validRouteProcessIds);
         }
-        if (saveReqVO.getProcessConfigs() != null) {
-            for (MesProRouteFlowProcessConfigSaveReqVO processConfig : saveReqVO.getProcessConfigs()) {
-                if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH) {
-                    processConfig.setBatchRecordBindingSnapshotExplicit(Boolean.TRUE);
+        Set<Long> submitted = new LinkedHashSet<>();
+        for (var row : saveReqVO.getProcessConfigs()) {
+            if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH) {
+                row.setBatchRecordBindingSnapshotExplicit(true);
+            }
+            submitted.add(row.getRouteProcessId());
+            merged.put(row.getRouteProcessId(), row);
+        }
+        List<Object> result = new ArrayList<>();
+        for (var row : merged.values()) {
+            // 沿用原有的物料、表单及人员校验，但不能把只含可编辑字段的请求当成完整的报表快照。
+            normalizeCandidateUseConfigSnapshot(routeVersion.getRouteId(), flowConfigType, row);
+            Long id = row.getRouteProcessId();
+            if (flowConfigType != MesProRouteFlowConfigTypeEnum.BATCH) {
+                result.add(row);
+                continue;
+            }
+            JSONObject original = originalRows.get(id);
+            Object saved = preserveBatchReportSnapshots(row, original, submitted.contains(id));
+            if (original != null && Boolean.TRUE.equals(saveReqVO.getMaterialsAndBindingsOnly())) {
+                if (submitted.contains(id)) {
+                    JSONObject changes = JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(saved));
+                    for (String field : List.of("inputMaterialIds", "outputMaterialIds", "inputMaterialGroups",
+                            "outputMaterialGroups", "outputCompletionMode", "outputMaterialQuantityFactors",
+                            "batchRecordReports", "batchRecordBindingSnapshotExplicit", "formBindings")) {
+                        if (changes.containsKey(field)) original.put(field, changes.get(field));
+                        else original.remove(field);
+                    }
                 }
-                merged.put(processConfig.getRouteProcessId(), processConfig);
+                saved = original;
+            }
+            result.add(saved);
+        }
+        return result;
+    }
+
+    private Object preserveBatchReportSnapshots(MesProRouteFlowProcessConfigSaveReqVO row,
+                                                JSONObject original, boolean submitted) {
+        JSONArray previous = original == null ? null : original.getJSONArray("batchRecordReports");
+        if (previous != null && !previous.isEmpty() && !submitted) return original;
+        for (var report : row.getBatchRecordReports()) {
+            report.setSlotConfigSnapshotHash(null); // 不接受客户端提供的快照身份
+        }
+        if (previous == null || previous.isEmpty() || row.getBatchRecordReports().isEmpty()) return row;
+        JSONObject saved = JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(row));
+        JSONArray reports = saved.getJSONArray("batchRecordReports");
+        for (int i = 0; i < reports.size(); i++) {
+            var incoming = row.getBatchRecordReports().get(i);
+            for (int j = 0; j < previous.size(); j++) {
+                JSONObject originalReport = previous.getJSONObject(j);
+                var stored = toCandidateBatchRecordSaveReqVO(originalReport, j + 1);
+                if (!Objects.equals(stored.getBatchRecordReportId(), incoming.getBatchRecordReportId())) continue;
+                // 页面读取时会展开这两个默认值；未改动时保留原快照的字段形态。
+                if (stored.getInstanceScope() == null && incoming.getInstanceScope() != null) {
+                    stored.setInstanceScope(resolveInstanceScope(null));
+                }
+                if (stored.getRecordbookEnabled() == null && incoming.getRecordbookEnabled() != null) {
+                    stored.setRecordbookEnabled(resolveRecordbookEnabled(null, stored.getRecordCategory()));
+                }
+                if (stored.equals(incoming)) reports.set(i, originalReport);
+                break;
             }
         }
-        return merged.values().stream()
-                .map(processConfig -> normalizeCandidateUseConfigSnapshot(
-                        routeVersion.getRouteId(), flowConfigType, processConfig))
-                .toList();
+        return saved;
     }
 
     private MesProRouteFlowProcessConfigSaveReqVO normalizeCandidateUseConfigSnapshot(

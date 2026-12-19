@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.approval.content;
 
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchTraceLinkType;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
@@ -37,12 +40,16 @@ public final class EdhrReleaseContentSemanticValidator {
         long prior = 0; var candidate = task.get("candidate"); StringBuilder snapshot = new StringBuilder();
         for (var id : candidate.get("userIds")) { long current = Long.parseLong(id.textValue()); if (current <= prior) fail("candidate sorting"); prior = current; if (!snapshot.isEmpty()) snapshot.append(','); snapshot.append(id.textValue()); }
         if (!snapshot.toString().equals(candidate.get("userSnapshot").textValue())) fail("candidate snapshot");
-        boolean activeFormal=Set.of("approval-content-active-order-v1", "approval-content-active-order-v2").contains(root.path("contentPolicyVersion").asText());
+        String version = root.get("contentPolicyVersion").textValue();
+        boolean signedDossier = EdhrReleaseContentVersions.hasSignedDossier(version);
+        boolean activeFormal = "approval-content-active-order-v1".equals(version) || signedDossier;
+        boolean missingPick = EdhrReleaseContentVersions.MISSING_PICK_V3.equals(version);
         Set<String> expectedChecks=activeFormal?Set.of("DHR_COMPLETENESS","INSPECTION_RESULT","DEVIATION_CLOSED","REWORK_CLOSED","SCRAP_RECORDED","INVENTORY_CONSISTENCY"):CHECKS;
         int required = 0, failed = 0, blocking = 0; var codes = new HashSet<String>(); String previous = null;
         for (var item : release.at("/precheckSnapshot/items")) {
             String code = item.get("code").textValue(); if (!codes.add(code) || previous != null && previous.compareTo(code) >= 0) fail("check ordering"); previous = code;
             String result = item.get("result").textValue(); required++; if ("FAIL".equals(result) || "BLOCKER".equals(result)) failed++; if ("BLOCKER".equals(result)) blocking++;
+            if (missingPick && "INVENTORY_CONSISTENCY".equals(code) && !"WARNING".equals(result)) fail("missing inventory precheck warning");
             var ref = item.get("evidenceRefs").get(0); equal(ref.get("releaseTransactionId"), release.get("id"), "check release");
         }
         if (!codes.equals(expectedChecks) || required != release.at("/checkCount/required").intValue()
@@ -59,7 +66,10 @@ public final class EdhrReleaseContentSemanticValidator {
                 try { if (Integer.parseInt(expectedVersion.textValue()) < 0) fail("completion expected version"); }
                 catch (NumberFormatException e) { fail("completion expected version range"); }
             }
-            requireRaw(completion.get("formalSourceSnapshotJsonRaw"), false); requireRaw(completion.get("signatureSnapshotJsonRaw"), false); requireRaw(completion.get("lossConditionFactsJsonRaw"), true);
+            var sourceSnapshot = requireRaw(completion.get("formalSourceSnapshotJsonRaw"), false);
+            requireRaw(completion.get("signatureSnapshotJsonRaw"), false);
+            requireRaw(completion.get("lossConditionFactsJsonRaw"), true);
+            if (missingPick) validateMissingPick(sourceSnapshot, completion, finalization, release);
             boolean loss = completion.path("hasActualLoss").asBoolean(); BigDecimal quantity = new BigDecimal(completion.path("lossQuantity").asText());
             if (loss) { if (quantity.signum() <= 0 || completion.get("lossRecordId").isNull() || !"SUCCESS".equals(completion.path("lossReportStatus").asText()) || !completion.get("zeroLossConfirmationSnapshotRaw").isNull()) fail("actual loss"); }
             else { if (quantity.signum() != 0 || !completion.get("lossRecordId").isNull() || !"NOT_REQUIRED".equals(completion.path("lossReportStatus").asText())) fail("zero loss"); requireRaw(completion.get("zeroLossConfirmationSnapshotRaw"), false); }
@@ -72,7 +82,7 @@ public final class EdhrReleaseContentSemanticValidator {
         }
         if(activeFormal) {
             var facts=finalization.get("activeOrderFormalFacts");
-            if(!managed || !active || "approval-content-active-order-v1".equals(root.path("contentPolicyVersion").asText()) && !finalization.path("materialManifest").isNull()) fail("active-order formal branch");
+            if(!managed || !active || "approval-content-active-order-v1".equals(version) && !finalization.path("materialManifest").isNull()) fail("active-order formal branch");
             equal(facts.get("applicationId"),finalization.get("applicationId"),"formal application");
             equal(facts.get("batchExecutionId"),task.get("batchExecutionId"),"formal batch");
             equal(facts.get("sourceSnapshotHash"),finalization.get("sourceSnapshotHash"),"formal source");
@@ -84,7 +94,7 @@ public final class EdhrReleaseContentSemanticValidator {
         var types = new HashSet<String>(); for (var material : materials.get("materials")) { if (!types.add(material.get("type").textValue())) fail("duplicate material type"); equal(material.get("batchExecutionId"), task.get("batchExecutionId"), "attachment batch"); }
         if (types.size() != 4) fail("four materials required");
         }
-        if ("approval-content-active-order-v2".equals(root.path("contentPolicyVersion").asText())) {
+        if (signedDossier) {
             var manifest = finalization.get("materialManifest");
             equal(manifest.get("tenantId"), identity.get("tenantId"), "dossier tenant");
             equal(manifest.get("activeOrderId"), finalization.at("/origin/activeOrderId"), "dossier order");
@@ -106,11 +116,45 @@ public final class EdhrReleaseContentSemanticValidator {
     }
     public String subjectVersion(JsonNode root, JsonNode batchGuard) {
         policy.validateBatchGuard(batchGuard);
-        validate(root); ObjectNode input = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        validate(root);
+        if (EdhrReleaseContentVersions.MISSING_PICK_V3.equals(root.get("contentPolicyVersion").textValue())) {
+            equal(batchGuard.get("tenantId"), root.at("/identity/tenantId"), "guard tenant");
+            equal(batchGuard.get("id"), root.at("/workTask/batchExecutionId"), "guard batch");
+            equal(batchGuard.get("workOrderId"), root.at("/workTask/workOrderId"), "guard work order");
+        }
+        ObjectNode input = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
         input.put("tokenFormatVersion", "EDHR_SUBJECT_V1"); input.set("contentPolicyVersion", root.get("contentPolicyVersion")); input.set("scopeCode", root.get("scopeCode")); input.set("identity", root.get("identity"));
         input.set("releaseVersion", root.at("/release/version")); input.put("workTaskHash", ApprovalContentJson.hash(root.get("workTask"))); input.put("responsibilityHash", ApprovalContentJson.hash(root.at("/workTask/responsibility")));
         input.put("precheckHash", ApprovalContentJson.hash(root.at("/release/precheckSnapshot"))); input.put("finalizationHash", ApprovalContentJson.hash(root.get("finalization"))); input.set("batchGuard", batchGuard); input.put("previewContentHash", ApprovalContentJson.hash(root));
         return "EDHR1:" + ApprovalContentJson.hash(input);
+    }
+    private static void validateMissingPick(JsonNode snapshot, JsonNode receipt, JsonNode finalization, JsonNode release) {
+        String raw = receipt.get("formalSourceSnapshotJsonRaw").textValue();
+        var bindings = snapshot.path("pickListBindings");
+        var items = snapshot.path("pickListBindingItems");
+        if (!bindings.isArray() || !bindings.isEmpty() || !items.isObject() || !items.isEmpty()
+                || !MesOrderException.hasMissingPickList(raw)) fail("missing pick-list snapshot");
+        for (var evidence : receipt.get("sourceEvidence")) {
+            String type = evidence.path("sourceType").textValue();
+            if (MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE.equals(type)
+                    || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE.equals(type)) fail("unexpected material evidence");
+        }
+        var origin = finalization.get("origin");
+        equal(receipt.get("activeOrderId"), origin.get("activeOrderId"), "completion active order");
+        equal(receipt.get("workOrderId"), origin.get("workOrderId"), "completion work order");
+        equal(receipt.get("sourceSnapshotHash"), origin.get("sourceSnapshotHash"), "completion snapshot");
+        var order = snapshot.path("activeOrderBinding");
+        frozenId(order.path("id"), receipt.get("activeOrderId"), "active order");
+        frozenId(order.path("tenantId"), receipt.get("tenantId"), "tenant");
+        frozenId(order.path("workOrderId"), receipt.get("workOrderId"), "active work order");
+        frozenId(snapshot.at("/workOrderBinding/id"), receipt.get("workOrderId"), "work order");
+        if (!"WARNING".equals(release.path("inventoryStatus").textValue())) fail("missing inventory warning");
+    }
+    // JsonUtils writes Long IDs as integers or decimal strings; the signed projection uses positive Long strings.
+    private static void frozenId(JsonNode frozen, JsonNode projected, String name) {
+        if (!(frozen.isIntegralNumber() || frozen.isTextual()) || !frozen.asText().equals(projected.textValue())) {
+            fail("frozen " + name);
+        }
     }
     private static void validateEvidence(JsonNode evidence) {
         if (!evidence.isArray() || evidence.isEmpty()) fail("independent evidence missing"); String previous = null;
@@ -122,7 +166,16 @@ public final class EdhrReleaseContentSemanticValidator {
             try { OffsetDateTime.parse(field.getValue().textValue(), DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX").withResolverStyle(ResolverStyle.STRICT)); } catch (java.time.DateTimeException e) { fail("invalid calendar"); }
         } dates(field.getValue()); } } else if (node.isArray()) node.forEach(EdhrReleaseContentSemanticValidator::dates);
     }
-    private static void requireRaw(JsonNode value, boolean array) { if (!value.isTextual()) fail("raw snapshot missing"); var parsed = ApprovalContentJson.parse(value.textValue()); if (array ? !parsed.isArray() : !parsed.isObject()) fail("raw snapshot root"); }
+    private static JsonNode requireRaw(JsonNode value, boolean array) {
+        if (!value.isTextual()) fail("raw snapshot missing");
+        var parsed = ApprovalContentJson.parse(value.textValue());
+        if (array ? !parsed.isArray() : !parsed.isObject()) fail("raw snapshot root");
+        return parsed;
+    }
     private static void equal(JsonNode a, JsonNode b, String name) { if (a == null || b == null || !a.equals(b)) fail(name); }
-    private static void fail(String reason) { throw new IllegalArgumentException("EDHR_CONTENT_RELATION_INVALID: " + reason); }
+    private static void fail(String reason) {
+        // Only fixed rule names from this validator, never compared values or exception text.
+        ApprovalReviewDiagnostics.checkpoint("RELATION_" + reason.toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]+", "_"));
+        throw new IllegalArgumentException("EDHR_CONTENT_RELATION_INVALID: " + reason);
+    }
 }

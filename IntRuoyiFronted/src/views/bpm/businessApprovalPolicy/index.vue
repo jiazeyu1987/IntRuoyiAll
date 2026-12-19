@@ -374,6 +374,7 @@ const policySystemLabels: Record<string, string> = {
 const policyObjectTypeLabels: Record<string, string> = {
   ROUTE_VERSION: '工艺路线版本',
   ROUTE_BATCH_CHANGE: '工艺路线批量变更',
+  ROUTE_PRODUCT_MIGRATION: '产品跨路线迁移',
   ROUTE_TREE_CHANGE: '树形工艺统一变更',
   FORM_TEMPLATE: '表单模板',
   CONTROLLED_FILE: '受控文件',
@@ -407,6 +408,7 @@ const policyObjectStateLabels: Record<string, string> = {
 const policyEffectExecutorCodeLabels: Record<string, string> = {
   MES_ROUTE_VERSION_PUBLISH: '工艺路线版本发布',
   MES_ROUTE_BATCH_CHANGE_PUBLISH: '工艺路线批量变更审批',
+  MES_ROUTE_PRODUCT_MIGRATION_PUBLISH: '产品跨路线迁移发布',
   FORM_TEMPLATE_UPGRADE: '表单模板升版',
   FORM_TEMPLATE_OBSOLETE: '表单模板作废',
   DCC_UPLOAD: '受控文件上传',

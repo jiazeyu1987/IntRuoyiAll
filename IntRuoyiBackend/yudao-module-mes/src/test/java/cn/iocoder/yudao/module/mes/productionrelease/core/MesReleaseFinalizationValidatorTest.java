@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.productionrelease.core;
 
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -47,6 +50,68 @@ class MesReleaseFinalizationValidatorTest {
 
         assertDoesNotThrow(() -> MesReleaseFinalizationValidator.validate(
                 command, activeOrderEvidence(command), CLOCK));
+    }
+
+    private MesReleaseFinalizationCommand missingPickCommand() {
+        return activeOrderCommand().setReleaseApplicationId(8L).setWorkTaskId(82L)
+                .setApprovalContentPolicyVersion(EdhrReleaseContentVersions.MISSING_PICK_V3)
+                .setPickListBindingId(null).setPickListId(null).setPickListSources(List.of())
+                .setDualProgressCompleted(true).setThreeBackfillsSucceeded(true).setActiveOrderExpectedVersion(3);
+    }
+
+    private MesReleaseFinalizationEvidence missingPickEvidence(MesReleaseFinalizationCommand command) {
+        var evidence = activeOrderEvidence(command);
+        evidence.getCompletionBackfillReceipt().setPickListId(null).setPickListBindingId(null)
+                .setBindingVersion(null).setPickListSources(List.of()).setVerifiedMissingPickList(true);
+        return evidence;
+    }
+
+    @Test
+    void managedReleaseAcceptsVerifiedMissingPickListButStillRequiresCompletedProgress() {
+        var command = missingPickCommand();
+        var evidence = missingPickEvidence(command);
+        assertDoesNotThrow(() -> MesReleaseFinalizationValidator.validate(command, evidence, CLOCK, false));
+        command.setDualProgressCompleted(false);
+        var failure = assertThrows(MesReleaseFlowBlockerException.class,
+                () -> MesReleaseFinalizationValidator.validate(command, evidence, CLOCK, false));
+        assertEquals(MesReleaseFlowBlockerType.PRODUCTION_PROGRESS_NOT_COMPLETED,
+                failure.getFailure().getBlockers().get(0).getBlockerType());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unverified", "other-policy", "normal-receipt", "application", "task", "order",
+            "missing-command-list", "command-binding", "command-id", "command-source", "missing-receipt-list",
+            "receipt-id", "receipt-binding", "receipt-version", "receipt-source", "source-hash"})
+    void missingPickListNeverWaivesSourceConsistency(String mismatch) {
+        var command = missingPickCommand();
+        var evidence = missingPickEvidence(command);
+        var receipt = evidence.getCompletionBackfillReceipt();
+        switch (mismatch) {
+            case "unverified" -> receipt.setVerifiedMissingPickList(false);
+            case "other-policy" -> command.setApprovalContentPolicyVersion(EdhrReleaseContentVersions.ACTIVE_V2);
+            case "normal-receipt" -> {
+                evidence.setCompletionBackfillReceipt(activeOrderEvidence(command).getCompletionBackfillReceipt());
+                command.setPickListSources(List.of(pickListSource())).setPickListBindingId("1").setPickListId(30L);
+            }
+            case "application" -> command.setReleaseApplicationId(null);
+            case "task" -> command.setWorkTaskId(null);
+            case "order" -> command.setWorkOrderId(99L);
+            case "missing-command-list" -> command.setPickListSources(null);
+            case "command-binding" -> command.setPickListBindingId("1");
+            case "command-id" -> command.setPickListId(30L);
+            case "command-source" -> command.setPickListSources(List.of(pickListSource()));
+            case "missing-receipt-list" -> receipt.setPickListSources(null);
+            case "receipt-id" -> receipt.setPickListId(30L);
+            case "receipt-binding" -> receipt.setPickListBindingId("1");
+            case "receipt-version" -> receipt.setBindingVersion(1);
+            case "receipt-source" -> receipt.setPickListSources(List.of(pickListSource()));
+            case "source-hash" -> receipt.setSourceSnapshotHash("other");
+            default -> throw new AssertionError(mismatch);
+        }
+        var failure = assertThrows(MesReleaseFlowBlockerException.class,
+                () -> MesReleaseFinalizationValidator.validate(command, evidence, CLOCK, false));
+        assertEquals(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                failure.getFailure().getBlockers().get(0).getBlockerType());
     }
 
     @Test

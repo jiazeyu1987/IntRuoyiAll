@@ -76,9 +76,8 @@ public class MesProRouteProductMigrationController {
 
     @PostMapping("/submit")
     @PreAuthorize(EDIT + " and @ss.hasPermission('mes:pro-route:version-submit')")
-    public CommonResult<Boolean> submit(@RequestParam @Positive Long id) {
-        service.submit(id);
-        return success(true);
+    public CommonResult<String> submit(@RequestParam @Positive Long id) {
+        return success(service.submit(id));
     }
 
     @PostMapping("/cancel")

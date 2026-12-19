@@ -18,7 +18,7 @@ function setup() {
   const props = vue.reactive({ routeId: 1, publishing: false, canEdit: true })
   const state = {
     posts: [], reads: [], messages: [], events: [], denied: new Set(), routes: [flow], entries: [],
-    expired: false, cancel: false
+    expired: false, cancel: false, publishStatus: 'PENDING'
   }
   const api = {
     async get(options) {
@@ -40,8 +40,8 @@ function setup() {
           return draft.id
         case `${base}/submit`:
         case `${base}/cancel`:
-          state.entries = [{ ...draft, status: options.url.endsWith('submit') ? 'PENDING' : 'CANCELLED' }]
-          return true
+          state.entries = [{ ...draft, status: options.url.endsWith('submit') ? state.publishStatus : 'CANCELLED' }]
+          return options.url.endsWith('submit') ? state.publishStatus : true
         default: throw Error(`非迁移接口 ${options.url}`)
       }
     }
@@ -150,6 +150,22 @@ for (const action of ['submit', 'cancel']) {
     assert.equal(h.entries.value[0].status, action === 'submit' ? 'PENDING' : 'CANCELLED')
   })
 }
+
+test('direct migration reports applied, refreshes the route and never treats an unknown response as success', async () => {
+  const h = setup()
+  await h.open()
+  h.state.publishStatus = 'APPLIED'
+  await h.decide(draft, 'submit')
+  assert.equal(h.entries.value[0].status, 'APPLIED')
+  assert.deepEqual(h.state.messages, ['产品迁移已发布生效'])
+  h.closed()
+  assert.deepEqual(h.state.events.at(-1), ['changed'])
+  const failed = setup()
+  failed.state.publishStatus = 'UNKNOWN'
+  await failed.decide(draft, 'submit')
+  assert.match(failed.error.value, /未确认迁移发布结果/)
+  assert.equal(failed.state.messages.length, 0)
+})
 
 test('read-only, publishing and destroyed panels cannot start a migration', async () => {
   const h = setup()
