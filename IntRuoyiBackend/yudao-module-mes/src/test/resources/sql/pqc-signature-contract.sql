@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS "system_electronic_signature" (
     "content_hash" char(64) not null,
     "before_content_hash" char(64),
     "after_content_hash" char(64),
-    "canonical_content_json" varchar(4000) not null,
+    -- MySQL JSON holds the entire signed approval, including the frozen completion snapshot.
+    "canonical_content_json" varchar(1000000000) not null,
     "before_content_json" varchar(4000),
     "after_content_json" varchar(4000),
     "field_diff_json" varchar(4000),

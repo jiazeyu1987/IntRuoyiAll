@@ -4,7 +4,7 @@
       <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
         返回
       </el-button>
-      <ReleaseOrderExceptions :order-exceptions="rejectedDecision ? rejectedDecision.orderExceptions : orderDetail?.orderExceptions" />
+      <ReleaseOrderExceptions v-if="rejectedDecision" :order-exceptions="rejectedDecision.orderExceptions" />
       <el-descriptions v-if="rejectedDecision" title="生产放行驳回回执" :column="1" border data-pqc-production-release-rejection-receipt>
         <el-descriptions-item label="处理结果">已驳回</el-descriptions-item>
         <el-descriptions-item label="申请编号">{{ rejectedDecision.applicationId }}</el-descriptions-item>
@@ -18,6 +18,7 @@
         v-else
         hide-order-summary
         :detail="orderDetail?.detail"
+        :order-exceptions="orderDetail?.orderExceptions"
         :production-material-lists="orderDetail?.productionMaterialLists || []"
         :loading="detailLoading"
         :error="detailError"

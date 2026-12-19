@@ -25,6 +25,7 @@ function loadComponent(file) {
     'element-plus': { dialogInjectionKey, ElMessage: { warning() {} } },
     'vue-router': { useRoute: () => ({ path: '/test' }) },
     '@/store/modules/app': { useAppStore: () => ({ currentSize: 'default' }) },
+    '@/hooks/web/useTableTouchColumnResize': { useTableTouchColumnResize() {} },
     '@/hooks/web/useListColumnFilter': {
       buildListColumnFilters: () => [],
       useListColumnFilter: () => ({

@@ -13,10 +13,12 @@ test('detail tabs follow the requested business order and optional tabs depend o
   const end = template.indexOf('\n      </el-tabs>', start)
   const blocks = template.slice(start, end).split(/(?=^        <el-tab-pane\b)/m).filter(Boolean)
   const openings = blocks.map(block => block.slice(0, block.indexOf('>\n') + 1))
-  assert.deepEqual(openings.map(opening => /\slabel="([^"]+)"/.exec(opening)?.[1] || '文件分类'), [
-    '总表', '生产表单', '过程检表单', '领料单', '补料单', '生产用料清单', '生产订单',
-    '文件分类', '偏差', '返工', 'PQC检验损耗记录', '更正', '补正历史', '操作记录'
+  assert.deepEqual(openings.map(opening => /\s:?label="([^"]+)"/.exec(opening)?.[1]), [
+    '总表', '`异常（${orderExceptions.length}）`', '生产表单', '过程检表单', '领料单', '补料单', '生产用料清单', '生产订单',
+    'category.label', '偏差', '返工', 'PQC检验损耗记录', '更正', '补正历史', '操作记录'
   ])
+  assert.match(openings[1], /v-if="orderExceptions\?\.length"/)
+  assert.match(blocks[1], /<ReleaseOrderExceptions list :order-exceptions="orderExceptions"/)
   for (const [label, condition] of [
     ['补料单', "displayMode === 'full' && replenishmentMaterials.length > 0"],
     ['偏差', 'showSummaryTab && hasDeviations'], ['返工', 'detail.reworkSource'],

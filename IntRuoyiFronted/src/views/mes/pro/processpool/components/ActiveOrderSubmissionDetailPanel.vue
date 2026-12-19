@@ -310,6 +310,14 @@
           </section>
         </el-tab-pane>
         <el-tab-pane
+          v-if="orderExceptions?.length"
+          :label="`异常（${orderExceptions.length}）`"
+          name="orderExceptions"
+          lazy
+        >
+          <ReleaseOrderExceptions list :order-exceptions="orderExceptions" />
+        </el-tab-pane>
+        <el-tab-pane
           v-if="showProductionSubmissionTab"
           label="生产表单"
           name="productionSubmissions"
@@ -2276,6 +2284,8 @@ import ActiveOrderReworkSourcePanel from './ActiveOrderReworkSourcePanel.vue'
 import { resolveUrlPathFileName } from '@/utils/fileName'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
+import ReleaseOrderExceptions from '../../production-release/components/ReleaseOrderExceptions.vue'
+import type { ReleaseOrderException } from '@/api/mes/pro/productionRelease'
 import DeviationTracePane from '@/views/mes/pro/edhr/components/DeviationTracePane.vue'
 import { getDeviationPage } from '@/api/mes/pro/edhr/deviation'
 import { getActiveOrderCorrections } from '@/api/mes/pro/edhr/activeOrderCorrection'
@@ -2284,6 +2294,7 @@ import { getReleasedCorrections, getReleasedAttachmentVersions } from '@/api/mes
 
 const props = defineProps<{
   hideOrderSummary?: boolean
+  orderExceptions?: ReleaseOrderException[]
   detail?: TeamLeaderActiveOrderDetailRespVO
   sourceWorkOrder?: ProWorkOrderVO
   productionMaterialLists?: ErpProductionMaterialListVO[]

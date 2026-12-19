@@ -120,13 +120,20 @@ public final class MesSignaturePersistenceFixture {
 
     public ElectronicSignatureResult signRelease(long actor, long task, long transactionId, String version,
                                                   String key, String opinion, String manifest) {
+        var approval = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("contentPolicyVersion", "approval-content-active-order-v2");
+        approval.putObject("finalization").set("materialManifest", ApprovalContentJson.parse(manifest));
+        return signReleaseContent(actor, task, transactionId, version, key, opinion, approval);
+    }
+
+    public ElectronicSignatureResult signReleaseContent(long actor, long task, long transactionId, String version,
+                                                         String key, String opinion, com.fasterxml.jackson.databind.JsonNode approval) {
         var signer = new AuthenticatedSigner(TenantContextHolder.getRequiredTenantId(), "SYSTEM_USER", actor,
                 actor, "ce75d9a0-9194-4bcb-a26e-ef302b9bc956", 1L, key);
         when(provider.lockAndRevalidate(eq(signer), any())).thenReturn(signer);
         var content = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
         content.put("reason", opinion).put("action", "APPROVE");
-        var approval = content.putObject("approvalContent").put("contentPolicyVersion", "approval-content-active-order-v2");
-        approval.putObject("finalization").set("materialManifest", ApprovalContentJson.parse(manifest));
+        content.set("approvalContent", approval);
         var command = new ElectronicSignatureCommand("BPM", "APPROVE", "BPM_APPROVAL_TASK",
                 "EDHR_RELEASE:" + transactionId, version, null, opinion, "AC:" + key + ":CENTER", null, null);
         var subject = new SignatureSubjectSnapshot(command.subjectType(), command.subjectId(), version,

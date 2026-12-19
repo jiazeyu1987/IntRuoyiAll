@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.productionrelease.core;
 
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchExecutionPickListSource;
 
 import java.time.Clock;
@@ -139,6 +141,18 @@ public final class MesReleaseFinalizationValidator {
     private static void validatePickListSources(
             MesReleaseFinalizationCommand command,
             CompletionBackfillReceipt receipt) {
+        boolean missingPickPolicy = EdhrReleaseContentVersions.MISSING_PICK_V3.equals(command.getApprovalContentPolicyVersion());
+        if (receipt.isVerifiedMissingPickList() || missingPickPolicy) {
+            // isSuccessfulFor has checked the owner receipt's empty list and absence of binding IDs.
+            require(missingPickPolicy && receipt.isVerifiedMissingPickList()
+                            && command.getReleaseApplicationId() != null && command.getWorkTaskId() != null
+                            && Objects.equals(command.getWorkOrderId(), receipt.getWorkOrderId())
+                            && command.getPickListSources() != null && command.getPickListSources().isEmpty()
+                            && command.getPickListBindingId() == null && command.getPickListId() == null,
+                    MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                    "missing pick list must match the signed active-order completion evidence");
+            return;
+        }
         require(samePickListSources(command.getPickListSources(), receipt.getPickListSources()),
                 MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
                 "active-order finalization must match every flow 1 pick-list binding");
@@ -190,6 +204,7 @@ public final class MesReleaseFinalizationValidator {
 
     private static void require(boolean condition, MesReleaseFlowBlockerType type, String reason) {
         if (!condition) {
+            ApprovalReviewDiagnostics.checkpoint(type.name());
             throw new MesReleaseFlowBlockerException("release finalization precondition failed",
                     new MesReleaseFlowFailureRespVO()
                             .setStage(MesReleaseFlowStage.SP_4)

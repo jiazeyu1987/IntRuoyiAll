@@ -299,6 +299,7 @@ export interface ProRouteDeviceParameterRuleDeleteVO {
 }
 
 export interface ProRouteFlowConfigSaveVO {
+  materialsAndBindingsOnly?: boolean
   routeId: MesRouteId
   routeVersionId: MesRouteId
   useType?: ProRouteFlowConfigType

@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.mes.productionrelease.core;
 
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionOriginDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
@@ -19,13 +21,17 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchTraceSourcePrecheckRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrBatchTraceabilityRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchExecutionPickListSource;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrVerifiedMaterialSelection;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchTraceSourcePrecheckCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchTraceabilityService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchTraceLinkType;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesEdhrVerifiedCompletionReceiptFact;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderBatchRecordBackfillCommand;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -90,6 +96,7 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
         if (command == null || command.getReleaseTransactionId() == null) {
             throw blocker(null, "releaseTransactionId is required");
         }
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_PENDING_APPLICATION");
         MesProEdhrReleaseTransactionDO transaction = releaseTransactionMapper
                 .selectById(command.getReleaseTransactionId());
         List<MesProcessPoolActiveOrderReleaseApplicationDO> applications = applicationMapper
@@ -112,6 +119,7 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
         requireMatches(command.getBatchExecutionId(), transaction.getBatchExecutionId(), application, "batchExecutionId mismatch");
         Long batchExecutionId = transaction.getBatchExecutionId();
         Long tenantId = TenantContextHolder.getRequiredTenantId();
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_BATCH_READINESS");
         MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(batchExecutionId);
         boolean activeOrderFormalFacts = application != null ? application.getActiveOrderId() != null : command.getActiveOrderId() != null;
         boolean batchProvisioningReady = batch != null
@@ -126,6 +134,7 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
         }
         String entryType = command.getEntryType() != null ? command.getEntryType()
                 : command.getOrigin() == null ? null : command.getOrigin().name();
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_RELEASE_ORIGIN");
         List<MesProEdhrBatchExecutionOriginDO> allOrigins =
                 originMapper.selectListByBatchExecutionId(batchExecutionId);
         String persistedEntryType;
@@ -159,10 +168,12 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
         if (!"ACTIVE_ORDER_COMPLETION".equals(persistedEntryType)) {
             throw blocker(application, "独立凭证功能已删除，请使用活跃订单完工来源");
         }
+        ApprovalReviewDiagnostics.checkpoint("TRACE_SOURCE_PRECHECK");
         MesProEdhrBatchTraceSourcePrecheckRespVO source = traceabilityService.resolveSourcePrecheck(
                 new MesProEdhrBatchTraceSourcePrecheckCommand().setBatchExecutionId(batchExecutionId));
         requireTracePrecheck(source, origin, batchExecutionId, application);
 
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_APPROVAL_ASSIGNMENT");
         if (command.getWorkTaskId() == null) throw blocker(application, "formal approval task is required");
         var task = approvalTasks.selectById(command.getWorkTaskId());
         var selected = materialSelections.requireCurrentVerified(tenantId, transaction, task, application != null);
@@ -176,6 +187,7 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                 throw blocker(application, "material receipt does not match the immutable approval assignment");
             command.setMaterialGateReceiptId(selected.materialFact().ownerReceipt().getReceiptId());
         }
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_MATERIAL_GATE");
         MesReleaseMaterialGateReceipt gateReceipt = materialGateRequired
                 ? loadMaterialGateReceipt(tenantId, batchExecutionId, command.getMaterialGateReceiptId(),
                 source.getSourceSnapshotHash(), application)
@@ -183,19 +195,39 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
         MesReleaseFinalizationEvidence evidence = new MesReleaseFinalizationEvidence()
                 .setMaterialGateReceipt(gateReceipt);
         if ("ACTIVE_ORDER_COMPLETION".equals(persistedEntryType)) {
+            ApprovalReviewDiagnostics.checkpoint("VERIFY_ACTIVE_ORDER");
             MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectById(origin.getActiveOrderId());
             if (activeOrder == null || origin.getCompletionBackfillReceiptId() == null
                     || origin.getCompletionVersion() == null || isBlank(origin.getSourceSnapshotHash())) {
                 throw blocker(application, "formal active-order completion source is incomplete");
             }
-            MesFlow6CompletionBackfillReceipt flow6Receipt = completionReceiptPort.requireVerifiedByReceiptId(
-                    origin.getCompletionBackfillReceiptId(), tenantId).receipt();
+            ApprovalReviewDiagnostics.checkpoint("LOAD_COMPLETION_RECEIPT");
+            var verified = completionReceiptPort.requireVerifiedByReceiptId(origin.getCompletionBackfillReceiptId(), tenantId);
+            MesFlow6CompletionBackfillReceipt flow6Receipt = verified.receipt();
             requireFlow6Receipt(origin, flow6Receipt, application);
+            ApprovalReviewDiagnostics.checkpoint("VERIFY_BACKFILLS");
             requireBackfills(origin, application);
-            List<MesBatchExecutionPickListSource> pickListSources = resolvePickListSources(
-                    origin, flow6Receipt, traceabilityService.getTraceability(batchExecutionId), application, tenantId);
-            CompletionBackfillReceipt completion = toCompletionReceipt(origin, flow6Receipt, pickListSources);
+            ApprovalReviewDiagnostics.checkpoint("LOAD_TRACEABILITY");
+            var trace = traceabilityService.getTraceability(batchExecutionId);
+            ApprovalReviewDiagnostics.checkpoint("LOAD_PICK_BINDINGS");
+            var bindings = pickListBindingMapper.selectListByActiveOrderId(origin.getActiveOrderId());
+            CompletionBackfillReceipt completion;
+            ApprovalReviewDiagnostics.checkpoint("SELECT_FINAL_PICK_POLICY");
+            if (EdhrReleaseContentVersions.MISSING_PICK_V3.equals(command.getApprovalContentPolicyVersion())) {
+                requireVerifiedMissingPickList(application, selected, origin, verified, bindings, trace, tenantId);
+                ApprovalReviewDiagnostics.checkpoint("PROJECT_MISSING_PICK_RECEIPT");
+                completion = toCompletionReceipt(origin, flow6Receipt, List.of()).setVerifiedMissingPickList(true);
+            } else {
+                if (MesOrderException.PICK_LIST_MISSING.equals(origin.getRelationReason())
+                        || (flow6Receipt.getPickListSources() != null && flow6Receipt.getPickListSources().isEmpty())) {
+                    throw blocker(application, "missing pick list requires the V3 approval content policy");
+                }
+                ApprovalReviewDiagnostics.checkpoint("RESOLVE_FORMAL_PICK_BINDINGS");
+                completion = toCompletionReceipt(origin, flow6Receipt,
+                        resolvePickListSources(origin, bindings, trace, application, tenantId));
+            }
             evidence.setCompletionBackfillReceipt(completion);
+            ApprovalReviewDiagnostics.checkpoint("BIND_COMMAND_TO_RECEIPT");
             hydrate(command, application, transaction, origin, activeOrder, flow6Receipt, completion, gateReceipt);
         } else {
             throw blocker(application, "独立凭证功能已删除，请使用活跃订单完工来源");
@@ -334,14 +366,98 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                 .setIssuedAt(receipt.getCreatedAt());
     }
 
+    private void requireVerifiedMissingPickList(
+            MesProcessPoolActiveOrderReleaseApplicationDO application,
+            MesEdhrVerifiedMaterialSelection selected,
+            MesProEdhrBatchExecutionOriginDO origin,
+            MesEdhrVerifiedCompletionReceiptFact verified,
+            List<MesProcessPoolActiveOrderPickListBindingDO> bindings,
+            MesProEdhrBatchTraceabilityRespVO trace, Long tenantId) {
+        ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_OWNER_IDENTITY");
+        var fact = selected.activeOrderFact();
+        var receipt = verified.receipt();
+        if (application == null || fact == null || !"MANAGED_ACTIVE_ORDER".equals(selected.sourceKind())
+                || !Objects.equals(fact.batchExecutionId(), origin.getBatchExecutionId())
+                || !Objects.equals(fact.sourceSnapshotHash(), origin.getSourceSnapshotHash())
+                || !verified.creation().equals(fact.completionCreation())
+                || !verified.transactionId().equals(receipt.getCompletionTransactionId())
+                || !tenantId.equals(receipt.getTenantId())
+                || !origin.getCompletionBackfillReceiptId().equals(receipt.getReceiptId())
+                || isBlank(receipt.getReceiptHash()) || !receipt.getReceiptHash().equals(origin.getCompletionBackfillReceiptHash())
+                || !receipt.getReceiptHash().equals(verified.creation().sourceHash())
+                || !origin.getCompletionVersion().equals(receipt.getCompletionVersion())
+                // MesBatchExecutionAuthoritativeContextResolver.resolveActive 将建批回执和命令的
+                // completionTransactionId 都改写为完工请求幂等键；它不是上面的审计事务号。
+                || isBlank(receipt.getRequestIdempotencyKey())
+                || !receipt.getRequestIdempotencyKey().equals(origin.getCompletionTransactionId())) {
+            throw blocker(application, "V3 requires the managed active-order completion receipt and its verified creation");
+        }
+        ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_BINDING_CONFLICT");
+        if (bindings == null || !bindings.isEmpty() || origin.getPickListBindingId() != null
+                || origin.getPickListId() != null || origin.getPickListBindingVersion() != null
+                || receipt.getBatchPickListRelationId() != null || receipt.getBindingVersion() != null
+                || receipt.getPickListHeaderSnapshotHash() != null || receipt.getPickListLineSnapshotHash() != null
+                || (receipt.getSourceEvidence() != null && receipt.getSourceEvidence().stream()
+                        .anyMatch(item -> item == null || isMaterialLink(item.getSourceType())))) {
+            throw blocker(application, "V3 missing pick list conflicts with formal pick-list evidence");
+        }
+        try {
+            // The owner contract requires explicit sources [], frozen bindings [] and binding items {}.
+            ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_FROZEN_SNAPSHOT");
+            if (!MesTeamLeaderBatchRecordBackfillCommand.hasMissingPickList(receipt)
+                    || !traceConfirmsMissingPickList(origin, receipt, trace)) {
+                throw blocker(application, "V3 missing pick list is not confirmed by both completion and traceability");
+            }
+        } catch (IllegalArgumentException invalidSnapshot) {
+            var failure = blocker(application, "V3 completion or trace exception snapshot is invalid");
+            failure.initCause(invalidSnapshot);
+            throw failure;
+        }
+    }
+
+    private boolean traceConfirmsMissingPickList(MesProEdhrBatchExecutionOriginDO origin,
+                                                 MesFlow6CompletionBackfillReceipt receipt,
+                                                 MesProEdhrBatchTraceabilityRespVO trace) {
+        ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_TRACE_ORIGIN");
+        if (!MesOrderException.PICK_LIST_MISSING.equals(origin.getRelationReason()) || origin.getId() == null
+                || trace == null || !Objects.equals(origin.getBatchExecutionId(), trace.getBatchExecutionId())
+                || trace.getOrigins() == null || trace.getOrigins().size() != 1 || trace.getTraceLinks() == null) {
+            return false;
+        }
+        // getTraceability already verifies link integrity, the receipt witness, and the source bundle.
+        // Bind that result to this release and compare the full frozen exceptions, not just the code.
+        ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_TRACE_RECEIPT");
+        var captured = trace.getOrigins().get(0);
+        if (captured == null || !origin.getId().equals(captured.getId())
+                || !receipt.getReceiptId().equals(captured.getCompletionBackfillReceiptId())
+                || !receipt.getReceiptHash().equals(captured.getCompletionBackfillReceiptHash())
+                || !receipt.getSourceSnapshotHash().equals(captured.getSourceSnapshotHash())
+                || !MesOrderException.PICK_LIST_MISSING.equals(captured.getRelationReason())
+                || captured.getPickListBindingId() != null || captured.getPickListId() != null
+                || captured.getPickListBindingVersion() != null
+                || trace.getTraceLinks().stream().anyMatch(link -> link == null || isMaterialLink(link.getLinkType()))) {
+            return false;
+        }
+        ApprovalReviewDiagnostics.checkpoint("MISSING_PICK_TRACE_EXCEPTIONS");
+        var exceptions = MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
+        return trace.getTraceLinks().stream().anyMatch(link ->
+                MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType())
+                        && origin.getId().equals(link.getOriginId())
+                        && receipt.getActiveOrderId().equals(link.getSourceObjectId())
+                        && exceptions.equals(MesOrderException.fromSnapshot(link.getSnapshotJson())));
+    }
+
+    private boolean isMaterialLink(String type) {
+        return MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE.equals(type)
+                || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE.equals(type);
+    }
+
     private List<MesBatchExecutionPickListSource> resolvePickListSources(
             MesProEdhrBatchExecutionOriginDO origin,
-            MesFlow6CompletionBackfillReceipt receipt,
+            List<MesProcessPoolActiveOrderPickListBindingDO> bindings,
             MesProEdhrBatchTraceabilityRespVO traceability,
             MesProcessPoolActiveOrderReleaseApplicationDO application,
             Long tenantId) {
-        List<MesProcessPoolActiveOrderPickListBindingDO> bindings =
-                pickListBindingMapper.selectListByActiveOrderId(origin.getActiveOrderId());
         if (bindings == null || bindings.isEmpty()) {
             throw blocker(application, "formal active-order completion has no Flow-1 pick-list bindings");
         }

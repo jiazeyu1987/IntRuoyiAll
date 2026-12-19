@@ -35,8 +35,8 @@ assert.match(
 )
 assert.match(
   panel,
-  /activeTab\.value\s*=\s*showSummaryTab\.value\s*\?\s*'summary'\s*:/,
-  '重置主 tab 时必须优先选择可见的总表，避免 v-model 指向不可见 tab。'
+  /const requestedTab = resolveInitialActiveTab\(\)\s+activeTab\.value\s*=\s*requestedTab\s*\|\|\s*\(showSummaryTab\.value\s*\?\s*'summary'\s*:/,
+  '未指定有效初始页签时，重置主 tab 必须优先选择可见的总表，避免 v-model 指向不可见 tab。'
 )
 assert.match(
   panel,

@@ -71,6 +71,57 @@ class EdhrReleaseContentSemanticValidatorTest {
         for(String version:new String[]{"-1","00","01","2147483648","9223372036854775808"})
             bad(true,false,r->obj(r,"/finalization/completionBackfillReceipt").put("expectedActiveOrderVersion",version));
     }
+    @Test void missingPickRequiresExplicitFrozenCollectionsAndAFormalException() {
+        for (String key : new String[]{"orderExceptions", "pickListBindings", "pickListBindingItems", "activeOrderBinding", "workOrderBinding"}) {
+            invalidFrozen(s -> s.remove(key));
+            invalidFrozen(s -> s.putNull(key));
+        }
+        invalidFrozen(s -> s.putArray("orderExceptions"));
+        invalidFrozen(s -> obj(s, "/orderExceptions/1").put("code", "PICK_LIST_CHANGED"));
+        invalidFrozen(s -> obj(s, "/orderExceptions/1").putNull("message"));
+        invalidFrozen(s -> s.putObject("pickListBindings"));
+        invalidFrozen(s -> s.putArray("pickListBindings").add(o("id", 84)));
+        invalidFrozen(s -> s.putArray("pickListBindingItems"));
+        invalidFrozen(s -> s.putObject("pickListBindingItems").putArray("84"));
+        for (String key : new String[]{"id", "tenantId", "workOrderId"}) {
+            invalidFrozen(s -> obj(s, "/activeOrderBinding").put(key, 99));
+            invalidFrozen(s -> obj(s, "/activeOrderBinding").putNull(key));
+        }
+        invalidFrozen(s -> obj(s, "/activeOrderBinding").put("id", "060"));
+        invalidFrozen(s -> obj(s, "/activeOrderBinding").put("tenantId", true));
+        invalidFrozen(s -> obj(s, "/workOrderBinding").put("id", "71"));
+    }
+    @Test void missingPickBindsReceiptWarningsFormalEvidenceAndSignedDossier() {
+        var root = missingPickContent(missingPickSnapshot());
+        var version = validator.subjectVersion(root, guard());
+        assertEquals(version, validator.subjectVersion(ApprovalContentJson.parse(ApprovalContentJson.canonical(root)), guard()));
+        assertThrows(IllegalArgumentException.class, () -> validator.subjectVersion(root, guard().put("tenantId", "2")));
+        assertThrows(IllegalArgumentException.class, () -> validator.subjectVersion(root, guard().put("workOrderId", "71")));
+        for (String key : new String[]{"tenantId", "activeOrderId", "workOrderId", "receiptId"}) {
+            invalidV3(r -> obj(r, "/finalization/completionBackfillReceipt").put(key, "99"));
+        }
+        invalidV3(r -> obj(r, "/finalization/completionBackfillReceipt").put("sourceSnapshotHash", "b".repeat(64)));
+        invalidV3(r -> obj(r, "/finalization/completionBackfillReceipt").putArray("sourceEvidence").add(
+                o("sourceType", "MATERIAL_ISSUE_LINE", "sourceId", "84", "sourceVersion", "1", "sourceSnapshotHash", H,
+                        "payloadHash", H, "signature", "signature")));
+        invalidV3(r -> obj(r, "/release").put("inventoryStatus", "PASS"));
+        invalidV3(r -> obj(r, "/release/precheckSnapshot/items/3").put("result", "PASS"));
+        invalidV3(r -> obj(r, "/finalization/activeOrderFormalFacts").put("completionReceiptHash", "b".repeat(64)));
+        invalidV3(r -> obj(r, "/finalization/materialManifest/files/0").put("sha256", "b".repeat(64)));
+        invalidV3(r -> obj(r, "/finalization").put("authorizationBranch", "GENERAL"));
+        invalidV3(r -> obj(r, "/finalization").put("sourceKind", "INDEPENDENT"));
+    }
+    private void invalidFrozen(Consumer<ObjectNode> mutate) {
+        var snapshot = missingPickSnapshot();
+        mutate.accept(snapshot);
+        var root = missingPickContent(snapshot);
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(root), snapshot.toString());
+    }
+    private void invalidV3(Consumer<ObjectNode> mutate) {
+        var root = missingPickContent(missingPickSnapshot());
+        mutate.accept(root);
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(root));
+    }
     private void bad(boolean active,boolean managed,Consumer<ObjectNode> mutate){var root=content(active,managed);mutate.accept(root);assertThrows(IllegalArgumentException.class,()->validator.validate(root));}
     static ObjectNode obj(ObjectNode root,String pointer){return (ObjectNode)root.at(pointer);}
 }

@@ -56,30 +56,7 @@ class EdhrReleaseContentResolverTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"95","94"})
     void activeOrderFactsBindDossierFilesRevisionAndHashWithoutMaterialGate(String uploadApplicationId) throws Exception {
-        var f=new Fixture(true,true);
-        var old=f.releases.readForApproval(10L,2L,false);
-        f.checks.removeIf(row -> row.getCheckCode().startsWith("DOSSIER_"));
-        f.release.setRequiredCheckCount(6);
-        var raw=(ObjectNode)ApprovalContentJson.parse(f.release.getPrecheckSnapshotJson());
-        var items=a();
-        for(var row:f.checks) items.add(o("checkCode",row.getCheckCode(),"checkResult",row.getCheckResult(),
-                "severity",row.getSeverity(),"responsibilityModule",row.getResponsibilityModule(),"sourceObjectCode",row.getSourceObjectCode()));
-        String factsHash="ACTIVE_ORDER_FACTS:"+H;
-        raw.set("items",items);raw.putNull("materialGateManifestHash");raw.put("evidencePolicy","ACTIVE_ORDER_FORMAL_FACTS_V1").put("formalFactsHash",factsHash);
-        f.release.setPrecheckSnapshotJson(raw.toString());
-        var proof=new MesEdhrSourceCreationEvidence("COMPLETION_MAIN_V1",80L,"80","1",H,81L,H);
-        var fact=new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrVerifiedActiveOrderReleaseFact(
-                95L,30L,factsHash,H,proof,96L,H,97L);
-        var graph=new MesEdhrApprovalFinalizationGraph(old.tenantId(),old.task(),old.transaction(),old.batch(),true,
-                old.origin(),old.sourceContext(),null,old.sourceCreationEvidence(),95L,1L,fact);
-        when(f.releases.readForApproval(10L,2L,false)).thenReturn(graph);
-        var manifest=o("tenantId","1","activeOrderId","60","applicationId","95","batchExecutionId","30","revision","0","files",a(o("attachmentId","501","activeOrderId","60","applicationId",uploadApplicationId,
-                "categoryKey","STERILIZATION_FILE","fileId","601","fileName","灭菌报告.pdf","fileSize","12","contentType","application/pdf","sha256",H)));
-        manifest.put("manifestHash",ApprovalContentJson.hash(manifest));
-        var dossiers=mock(EdhrActiveOrderDossierManifest.class);
-        when(dossiers.read(1L,60L,95L,30L,false)).thenReturn(new EdhrActiveOrderDossierManifest.Snapshot(manifest,List.of(new PreviewAttachment("601","灭菌报告.pdf","501",H,"12","application/pdf","https://test.invalid/601"))));
-        org.springframework.test.util.ReflectionTestUtils.setField(f.resolver,"dossierManifest",dossiers);
-        clearInvocations(f.materials,f.files);
+        var f = activeFixture(uploadApplicationId);
         var prepared=f.resolver.prepare(2L,"EDHR_WORK_TASK","10",null);
         assertEquals("approval-content-active-order-v2",prepared.contentPolicyVersion());
         assertEquals(1,prepared.attachments().size());
@@ -115,6 +92,46 @@ class EdhrReleaseContentResolverTest {
             assertThrows(IllegalArgumentException.class, () -> f.semantic.validate(warned));
             row.put("result", original);
         }
+        assertDevelopmentAuditScope(f, content);
+        verifyNoInteractions(f.materials,f.files);
+        String beforeVersion = f.semantic.subjectVersion(content, guard());
+        var manifest = (ObjectNode) content.at("/finalization/materialManifest");
+        manifest.put("revision","1");manifest.remove("manifestHash");manifest.put("manifestHash",ApprovalContentJson.hash(manifest));
+        assertNotEquals(beforeVersion,f.semantic.subjectVersion(content,guard()));
+        ((ObjectNode)content.at("/finalization/materialManifest/files/0")).put("sha256","b".repeat(64));
+        assertThrows(IllegalArgumentException.class,()->f.semantic.validate(content));
+        ((ObjectNode)content).put("contentPolicyVersion","approval-content-v1");
+        assertThrows(IllegalArgumentException.class,()->f.semantic.validate(content));
+    }
+    private static Fixture activeFixture(String uploadApplicationId) throws Exception {
+        var f=new Fixture(true,true);
+        var old=f.releases.readForApproval(10L,2L,false);
+        f.checks.removeIf(row -> row.getCheckCode().startsWith("DOSSIER_"));
+        f.release.setRequiredCheckCount(6);
+        var raw=(ObjectNode)ApprovalContentJson.parse(f.release.getPrecheckSnapshotJson());
+        var items=a();
+        for(var row:f.checks) items.add(o("checkCode",row.getCheckCode(),"checkResult",row.getCheckResult(),
+                "severity",row.getSeverity(),"responsibilityModule",row.getResponsibilityModule(),"sourceObjectCode",row.getSourceObjectCode()));
+        String factsHash="ACTIVE_ORDER_FACTS:"+H;
+        raw.set("items",items);raw.putNull("materialGateManifestHash");raw.put("evidencePolicy","ACTIVE_ORDER_FORMAL_FACTS_V1").put("formalFactsHash",factsHash);
+        f.release.setPrecheckSnapshotJson(raw.toString());
+        var proof=new MesEdhrSourceCreationEvidence("COMPLETION_MAIN_V1",80L,"80","1",H,81L,H);
+        var fact=new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrVerifiedActiveOrderReleaseFact(
+                95L,30L,factsHash,H,proof,96L,H,97L);
+        var graph=new MesEdhrApprovalFinalizationGraph(old.tenantId(),old.task(),old.transaction(),old.batch(),true,
+                old.origin(),old.sourceContext(),null,old.sourceCreationEvidence(),95L,1L,fact);
+        when(f.releases.readForApproval(10L,2L,false)).thenReturn(graph);
+        when(f.releases.readForApproval(10L,2L,true)).thenReturn(graph);
+        var manifest=o("tenantId","1","activeOrderId","60","applicationId","95","batchExecutionId","30","revision","0","files",a(o("attachmentId","501","activeOrderId","60","applicationId",uploadApplicationId,
+                "categoryKey","STERILIZATION_FILE","fileId","601","fileName","灭菌报告.pdf","fileSize","12","contentType","application/pdf","sha256",H)));
+        manifest.put("manifestHash",ApprovalContentJson.hash(manifest));
+        var dossiers=mock(EdhrActiveOrderDossierManifest.class);
+        when(dossiers.read(eq(1L),eq(60L),eq(95L),eq(30L),anyBoolean())).thenReturn(new EdhrActiveOrderDossierManifest.Snapshot(manifest,List.of(new PreviewAttachment("601","灭菌报告.pdf","501",H,"12","application/pdf","https://test.invalid/601"))));
+        org.springframework.test.util.ReflectionTestUtils.setField(f.resolver,"dossierManifest",dossiers);
+        clearInvocations(f.materials,f.files);
+        return f;
+    }
+    private void assertDevelopmentAuditScope(Fixture f, com.fasterxml.jackson.databind.JsonNode content) {
         var developmentContent = content.deepCopy();
         var developmentFacts = (ObjectNode) developmentContent.at("/finalization/activeOrderFormalFacts");
         developmentFacts.put("completionCreationEventId", "-80").put("completionCreationEventHash", "DEVELOPMENT_DISABLED")
@@ -128,15 +145,66 @@ class EdhrReleaseContentResolverTest {
             developmentFacts.put("pqcSignatureId", "96").put("sourceSnapshotHash", "DEVELOPMENT_DISABLED");
             assertThrows(IllegalArgumentException.class, () -> f.semantic.validate(developmentContent));
         }
-        verifyNoInteractions(f.materials,f.files);
-        String beforeVersion = f.semantic.subjectVersion(content, guard());
-        manifest.put("revision","1");manifest.remove("manifestHash");manifest.put("manifestHash",ApprovalContentJson.hash(manifest));
-        ((ObjectNode)content.get("finalization")).set("materialManifest",manifest.deepCopy());
-        assertNotEquals(beforeVersion,f.semantic.subjectVersion(content,guard()));
-        ((ObjectNode)content.at("/finalization/materialManifest/files/0")).put("sha256","b".repeat(64));
-        assertThrows(IllegalArgumentException.class,()->f.semantic.validate(content));
-        ((ObjectNode)content).put("contentPolicyVersion","approval-content-v1");
-        assertThrows(IllegalArgumentException.class,()->f.semantic.validate(content));
+    }
+
+    @Test void conflictingPickEvidenceLogsOnlySafeReferencesAndTheFailedCheck() throws Exception {
+        var f = activeFixture("94");
+        var receipt = f.completion.requireVerifiedByReceiptId(80L, 1L).receipt();
+        receipt.setPickListSources(List.of()).setFormalSourceSnapshotJson("private-frozen-snapshot");
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ApprovalReviewDiagnostics.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            var failure = assertThrows(IllegalArgumentException.class,
+                    () -> f.resolver.prepare(2L, "EDHR_WORK_TASK", "10", null));
+            assertEquals("EDHR_PICKLIST_EXCEPTION_MISMATCH", failure.getMessage());
+            String line = events.list.stream().map(e -> e.getFormattedMessage())
+                    .filter(message -> message.contains("event=FAILED")).findFirst().orElseThrow();
+            for (String expected : List.of("operation=MARKET_RELEASE_PREVIEW", "taskId=10", "batchId=30",
+                    "applicationId=95", "completionReceiptId=80", "pickSourceCount=0", "missingPickOrigin=0",
+                    "stage=SELECT_CONTENT_POLICY", "check=EMPTY_PICKS_WITHOUT_MISSING_ORIGIN")) {
+                assertTrue(line.contains(expected), expected);
+            }
+            assertFalse(line.contains("private-frozen-snapshot"));
+            assertFalse(line.contains(failure.getMessage()));
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
+
+    @Test void onlyVerifiedMissingPickProjectsV3ForPreviewAndLock() throws Exception {
+        var f = activeFixture("94");
+        var graph = f.releases.readForApproval(10L, 2L, false);
+        var receipt = f.completion.requireVerifiedByReceiptId(80L, 1L).receipt();
+        receipt.setFormalSourceSnapshotJson(missingPickSnapshot().toString()).setRouteVersionId(90L);
+        graph.batch().setRouteVersionId(116L);
+        assertThrows(IllegalArgumentException.class, () -> f.resolver.prepare(2L, "EDHR_WORK_TASK", "10", null));
+        receipt.setPickListSources(List.of());
+        graph.origin().setRelationReason("PICK_LIST_MISSING");
+        f.release.setInventoryStatus("WARNING");
+        var raw = (ObjectNode) ApprovalContentJson.parse(f.release.getPrecheckSnapshotJson());
+        for (var check : f.checks) if ("INVENTORY_CONSISTENCY".equals(check.getCheckCode())) {
+            check.setCheckResult("WARNING").setSeverity("WARNING");
+        }
+        for (var item : raw.get("items")) if ("INVENTORY_CONSISTENCY".equals(item.path("checkCode").textValue())) {
+            ((ObjectNode) item).put("checkResult", "WARNING").put("severity", "WARNING");
+        }
+        f.release.setPrecheckSnapshotJson(raw.toString());
+        var prepared = f.resolver.prepare(2L, "EDHR_WORK_TASK", "10", null);
+        assertEquals("approval-content-active-order-v3", prepared.contentPolicyVersion());
+        assertEquals(1, prepared.attachments().size());
+        assertEquals(prepared.contentHash(), f.resolver.lockAndAuthorize(2L, prepared.identity()).contentHash());
+        var projected = ApprovalContentJson.parse(prepared.canonicalBusinessContentJson());
+        assertDevelopmentAuditScope(f, projected);
+        assertEquals(a(), projected.at("/finalization/completionBackfillReceipt/pickListSources"));
+        assertEquals("WARNING", projected.at("/release/precheckSnapshot/items/3/result").textValue());
+        receipt.setBatchPickListRelationId(84L);
+        assertThrows(IllegalArgumentException.class, () -> f.resolver.prepare(2L, "EDHR_WORK_TASK", "10", null));
+        receipt.setBatchPickListRelationId(null).setPickListSources(null);
+        assertThrows(IllegalArgumentException.class, () -> f.resolver.prepare(2L, "EDHR_WORK_TASK", "10", null));
+        verifyNoInteractions(f.materials, f.files);
     }
     @Test void activeBranchesProjectExactOwnerReceiptAndFourVerifiedFileContents() throws Exception {
         for(boolean active:new boolean[]{true})for(boolean managed:new boolean[]{true,false}){
