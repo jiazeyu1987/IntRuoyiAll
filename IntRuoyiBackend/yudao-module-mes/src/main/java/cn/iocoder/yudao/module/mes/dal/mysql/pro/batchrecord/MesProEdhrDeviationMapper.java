@@ -16,6 +16,18 @@ import java.time.LocalDateTime;
 @Mapper
 public interface MesProEdhrDeviationMapper extends BaseMapperX<MesProEdhrDeviationDO> {
 
+    @Select("""
+            SELECT deviation_code FROM mes_pro_edhr_deviation
+            WHERE tenant_id = #{tenantId} AND status = 'OPEN' AND deleted = 0
+              AND (active_order_id = #{activeOrderId} OR batch_execution_id IN (
+                  SELECT batch_execution_id FROM mes_pro_edhr_batch_execution_origin
+                  WHERE tenant_id = #{tenantId} AND active_order_id = #{activeOrderId} AND deleted = 0
+                    AND entry_type IN ('ACTIVE_ORDER_COMPLETION','ACTIVE_ORDER_SCHEDULED','ACTIVE_ORDER_PQC','MANUAL_CONTROLLED_RETRY')))
+            ORDER BY id
+            """)
+    java.util.List<String> selectOpenCodesByActiveOrder(@Param("tenantId") Long tenantId,
+                                                        @Param("activeOrderId") Long activeOrderId);
+
     @Update("""
             UPDATE mes_pro_edhr_deviation
             SET receiver_id=#{receiverId}, receiver_name=#{receiverName}, updater=#{actor}, version=version+1

@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
+import { compile, createSSRApp, h as vnode } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 import { parse, compileTemplate } from 'vue/compiler-sfc'
 const source = readFileSync(new URL('../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue', import.meta.url), 'utf8')
 const { descriptor, errors } = parse(source)
 assert.deepEqual(errors, [])
 assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'Leader.vue', id: 'leader' }).errors, [])
-const names = ['canApplyActiveOrderRelease', 'submitActiveOrderReleaseApplication']
+const names = ['isActiveOrderReleaseApplicationLocked', 'canApplyActiveOrderRelease', 'submitActiveOrderReleaseApplication']
 const ast = ts.createSourceFile('leader.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const statements = ast.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
 assert.equal(statements.length, names.length)
@@ -19,12 +21,14 @@ function harness(action) {
     handoffReadOnly: { value: false }, activeOrderTestResetSubmitting: { value: false }, releaseApplicationSubmittingId: {}, releaseApplicationLocks: new Map(),
     releaseApplicationBlockers: {}, releaseApplicationErrorMessage: {}, releaseApplicationErrorOrder: {}, releaseApplicationUncertainMessage: {},
     leaderReleaseGuard: { invalidate() {}, capture: () => () => true }, requireWritableHandoff: () => true,
-    isActiveOrderReleaseApplicationLocked: () => false, isActiveOrderProgressComplete: n => Number(n) >= 100,
+    isActiveOrderProgressComplete: n => Number(n) >= 100,
     resolveActiveOrderReleaseApplyDisabledReason: () => 'blocked',
     freezeActiveOrderReleaseRequest: row => ({ rowId: row.id, activeOrderId: String(row.id), idempotencyKey: 'request' }),
     h: (tag, props, children) => ({ tag, props, children }), formatActiveOrderProgressPercent: n => `${n}%`,
     ElMessageBox: { confirm: async (...args) => { dialogs.push(args); if (action) throw action } },
     ElMessage: { error: m => errors.push(m), warning: m => errors.push(m) },
+    ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
+    getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
     applyTeamLeaderActiveOrderRelease: async data => { sent.push(data); throw new Error('stop after request') },
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) }, isActiveOrderReleaseTransportTimeout: () => false,
     resolveActiveOrderReleaseFailure: () => undefined, resolveErrorMessage: e => e.message
@@ -39,6 +43,7 @@ for (const [p,q] of [[7.1,0],[0,0],[90,100],[100,90],[90,90],[100,100]]) {
     assert.equal(h.c.canApplyActiveOrderRelease(order),true)
     await h.c.submitActiveOrderReleaseApplication(order)
     assert.equal(h.dialogs.length,1); assert.equal(h.sent.length,1)
+    assert.equal(h.dialogs[0][2].confirmButtonText, p<100||q<100 ? '确认完工' : '申请放行')
     assert.equal(h.sent[0].confirmIncompleteProgress,p<100||q<100)
     assert.equal(h.dialogs[0][1],p<100||q<100 ? '确认完工' : '提交生产放行申请')
     if(p<100||q<100) { const text=JSON.stringify(h.dialogs[0][0]); assert.ok(text.includes(`${p}%`)&&text.includes(`${q}%`)) }
@@ -60,4 +65,121 @@ test('formal review, abnormal, read and application guards remain effective',()=
   const h=harness()
   for(const patch of [{abnormal:true},{readBlocked:true},{releaseApplyBlockReason:'missing source'},{releaseApplicationStatus:'PQC_RELEASE_PENDING'}]) assert.equal(h.c.canApplyActiveOrderRelease({...row(),...patch}),false)
   h.c.handoffReadOnly.value=true; assert.equal(h.c.canApplyActiveOrderRelease(row()),false)
+})
+
+test('完工和申请放行共用一次确认，异常不改变进度标志和提交参数', async () => {
+  for (const progress of [90, 100]) {
+    const h = harness()
+    const result = { orderExceptions: [{ code: 'MATERIAL', message: '物料数量不一致' }] }
+    const order = { ...row(progress, 100), id: '9007199254740993' }
+    const previews = []
+    h.c.getTeamLeaderActiveOrderCompletionExceptions = async id => { previews.push(id); return result }
+    await h.c.submitActiveOrderReleaseApplication(order)
+    assert.deepEqual(previews, [order.id])
+    assert.equal(h.dialogs.length, 1)
+    const [body, , options] = h.dialogs[0]
+    const display = body.children.find(child => child.tag === h.c.ActiveOrderCompletionExceptions)
+    assert.equal(display.props.result, result)
+    assert.equal(display.props.confirming, true)
+    assert.equal(options.confirmButtonText, '确认异常并继续')
+    assert.equal(h.sent.length, 1)
+    assert.equal(h.sent[0].activeOrderId, order.id)
+    assert.equal(h.sent[0].confirmIncompleteProgress, progress < 100)
+    assert.equal(h.sent[0].idempotencyKey, 'request')
+    assert.equal('orderExceptions' in h.sent[0], false)
+  }
+})
+
+test('异常确认取消后不写入、不留锁，再次点击重新预览', async () => {
+  const h = harness('cancel')
+  let reads = 0
+  h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => {
+    reads++
+    return { orderExceptions: [{ code: 'MATERIAL', message: '用量差异' }] }
+  }
+  for (let i = 0; i < 2; i++) await h.c.submitActiveOrderReleaseApplication(row())
+  assert.equal(reads, 2)
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.c.releaseApplicationSubmittingId.value, undefined)
+  assert.equal(h.c.releaseApplicationLocks.size, 0)
+  assert.deepEqual(h.errors, [])
+})
+
+test('预览失败明确报错，不弹确认、不写入，可重试', async () => {
+  const h = harness()
+  h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => { throw Error('缺少工序记录') }
+  await h.c.submitActiveOrderReleaseApplication(row())
+  assert.match(h.errors[0], /完工异常预览失败.*未提交.*缺少工序记录/)
+  assert.equal(h.dialogs.length, 0)
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.c.releaseApplicationSubmittingId.value, undefined)
+  assert.equal(h.c.releaseApplicationLocks.size, 0)
+  h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({ orderExceptions: [] })
+  await h.c.submitActiveOrderReleaseApplication(row())
+  assert.equal(h.sent.length, 1)
+})
+
+test('预览中防止重复操作，过期结果不进入确认', async () => {
+  const h = harness(), order = row()
+  let resolvePreview
+  const preview = new Promise(resolve => { resolvePreview = resolve })
+  let reads = 0
+  h.c.getTeamLeaderActiveOrderCompletionExceptions = () => { reads++; return preview }
+  const pending = h.c.submitActiveOrderReleaseApplication(order)
+  const repeated = h.c.submitActiveOrderReleaseApplication(order)
+  order.version++
+  resolvePreview({ orderExceptions: [] })
+  await Promise.all([pending, repeated])
+  assert.equal(reads, 1)
+  assert.equal(h.dialogs.length, 0)
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.c.releaseApplicationSubmittingId.value, undefined)
+})
+
+test('确认过程中订单进入只读状态不再提交', async () => {
+  const h = harness()
+  h.c.ElMessageBox.confirm = async () => { h.c.handoffReadOnly.value = true }
+  await h.c.submitActiveOrderReleaseApplication(row())
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.c.releaseApplicationSubmittingId.value, undefined)
+})
+
+test('真实完工按钮只在处理期间防重，loading 不会反锁本次确认，失败后恢复可点击', async () => {
+  const template = descriptor.template.content
+  const marker = template.indexOf('data-team-leader-active-order-release-apply')
+  const button = compile(template.slice(template.lastIndexOf('<el-button', marker), template.indexOf('</el-button>', marker) + 12))
+  const { c, dialogs, sent } = harness()
+  const order = row(100, 100)
+  const renderButton = async () => {
+    let props
+    const app = createSSRApp({
+      setup: () => ({
+        ...c, row: order, handoffReadOnly: c.handoffReadOnly.value,
+        releaseApplicationSubmittingId: c.releaseApplicationSubmittingId.value,
+        activeOrderTestResetSubmitting: c.activeOrderTestResetSubmitting.value,
+        activeOrderSimulationSubmittingId: undefined
+      }),
+      render: button
+    })
+    app.directive('hasPermi', {})
+    app.component('ElButton', attrs => { props = attrs; return vnode('button') })
+    await renderToString(app)
+    return props
+  }
+  let finishPreview
+  c.getTeamLeaderActiveOrderCompletionExceptions = () => new Promise(resolve => { finishPreview = resolve })
+  const before = await renderButton()
+  assert.equal(before.disabled, false)
+  assert.equal(before.loading, false)
+  const pending = before.onClick()
+  const busy = await renderButton()
+  assert.equal(busy.disabled, true)
+  assert.equal(busy.loading, true)
+  finishPreview({ orderExceptions: [{ code: 'DIFF', message: '差异' }] })
+  await pending
+  assert.equal(dialogs.length, 1)
+  assert.equal(sent.length, 1)
+  const after = await renderButton()
+  assert.equal(after.disabled, false)
+  assert.equal(after.loading, false)
 })

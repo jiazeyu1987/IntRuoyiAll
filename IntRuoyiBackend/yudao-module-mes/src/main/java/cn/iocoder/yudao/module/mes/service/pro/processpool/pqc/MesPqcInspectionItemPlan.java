@@ -93,6 +93,12 @@ public final class MesPqcInspectionItemPlan {
         return parsed;
     }
 
+    /** 分项任务只能使用本项的冻结计划；整组任务由提交时核对全部项目。 */
+    public static boolean matchesTaskItem(MesPqcInspectionTaskDO task) {
+        String code = task.getQaItemCode();
+        return code == null || code.isBlank() || requireItems(task).keySet().equals(Set.of(code));
+    }
+
     public static Map<String, Integer> requireItems(MesPqcInspectionTaskDO task) {
         if (task == null || task.getInspectionItemPlanJson() == null) {
             throw new IllegalStateException("PQC task has no frozen QA item sampling plan");

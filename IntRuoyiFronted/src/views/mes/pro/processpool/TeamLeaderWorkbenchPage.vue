@@ -1361,7 +1361,7 @@
                   修改
                 </el-button>
                 <el-button
-                  v-if="isProductionLeader && activeProductionModuleTab === 'report'"
+                  v-if="canDeleteOrphanSubmission(row)"
                   v-hasPermi="['mes:pro-process-pool-team-leader:review']"
                   link
                   type="danger"
@@ -1812,6 +1812,7 @@
                 type="primary"
                 :disabled="
                   !canApplyActiveOrderRelease(row) || isActiveOrderReleaseApplicationLocked(row.id)
+                    || releaseApplicationSubmittingId !== undefined
                     || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined
                 "
                 :loading="releaseApplicationSubmittingId === row.id"
@@ -4007,6 +4008,7 @@ import SignatureCredentialInput from '@/components/SignatureCredentialInput/Sign
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
+import ActiveOrderCompletionExceptions from './components/ActiveOrderCompletionExceptions.vue'
 import ActiveOrderProcessProgress from './components/ActiveOrderProcessProgress.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
 useWorkflowInteractionLog('TEAM_LEADER')
@@ -4052,6 +4054,7 @@ import {
   getTeamLeaderResponsibleRouteList,
   getProductionPersonnelList,
   deleteTeamProductionEmployee,
+  getTeamLeaderActiveOrderCompletionExceptions,
   getTeamLeaderActiveOrderDetail,
   getTeamLeaderActiveOrderList,
   getTeamLeaderActiveOrderPage,
@@ -4099,6 +4102,7 @@ import {
   type SubmissionReviewStatus,
   type TeamLeaderActiveOrderCandidateRespVO,
   type TeamLeaderActiveOrderCommitAction,
+  type TeamLeaderActiveOrderCompletionExceptionsRespVO,
   type TeamLeaderActiveOrderReleaseApplyRespVO,
   type TeamLeaderActiveOrderReleaseApplicationStatus,
   type TeamLeaderActiveOrderReleaseFailureRespVO,
@@ -4934,25 +4938,39 @@ const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) 
   return raw?.signatureIdentityDomain === 'SYSTEM_USER'
 }
 
+// 完工只读与最终放行是不同状态；生产报工只有明确未锁定时才允许操作。
+const isProductionReportOpen = (row: ProcessPoolTimelineEventVO) =>
+  row.productionReportLocked === false
+
 const canCorrectSubmission = (row: ProcessPoolTimelineEventVO) =>
   checkPermi(['mes:pro-process-pool:event-revision:update']) &&
   route.query.handoffReadOnly !== '1' &&
   !isPqcFormHistoryTab.value &&
   !row.released &&
   !(row.reportAllocations || []).some((allocation) => allocation.released) &&
+  (!isProductionLeader.value || isProductionReportOpen(row)) &&
   Boolean(row.id)
 
-const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
-  route.query.handoffReadOnly !== '1' &&
-  isProductionLeader.value &&
-  (!isProductionReportHistoryTab.value || row.submissionReviewStatus === 'APPROVED') &&
+const canManageProductionReport = (row: ProcessPoolTimelineEventVO) =>
+  route.query.handoffReadOnly !== '1' && isProductionLeader.value &&
+  !isProductionReportHistoryTab.value && isProductionReportOpen(row) &&
   !row.released && !(row.reportAllocations || []).some((allocation) => allocation.released) &&
-  Boolean(row.id) &&
+  Boolean(row.id)
+
+const canDeleteOrphanSubmission = (row: ProcessPoolTimelineEventVO) =>
+  activeProductionModuleTab.value === 'report' && canManageProductionReport(row)
+
+const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
+  canManageProductionReport(row) &&
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
 const batchApprovalVisible = ref(false)
 const batchReviewStatus = ref<SubmissionReviewStatus>('APPROVED')
 const openBatchReview = (status: SubmissionReviewStatus) => {
+  if (isProductionLeader.value && !selectedApprovalRows.value.every(canApproveProductionSubmission)) {
+    ElMessage.warning('所选报工已不可批准，请刷新后重新选择')
+    return
+  }
   if (!selectedApprovalRows.value.length || !selectedApprovalRows.value.every(inApprovalRange)) {
     ElMessage.warning('请重新勾选当前检验范围内的提交')
     return
@@ -4994,12 +5012,7 @@ watch([activeLeaderTab, activeProductionModuleTab, activePqcModuleTab], () => {
 })
 
 const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
-  route.query.handoffReadOnly !== '1' &&
-  isProductionLeader.value &&
-  !isProductionReportHistoryTab.value &&
-  row.submissionReviewStatus !== 'REJECTED' &&
-  Boolean(row.id) &&
-  !(row.reportAllocations || []).some((allocation) => allocation.released)
+  canManageProductionReport(row) && row.submissionReviewStatus !== 'REJECTED'
 
 const hasSubmissionOperation = (row: ProcessPoolTimelineEventVO) =>
   // 非生产报工保留详情入口；生产报工显示批准或驳回操作。
@@ -8534,6 +8547,7 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
 
 const deletingSubmissionId = ref<number>()
 const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
+  if (!canDeleteOrphanSubmission(row)) return
   try {
     await ElMessageBox.confirm('确认删除这条报工记录？仅用于清理孤儿数据；活跃订单中存在对应生产订单时不能删除。', '删除报工记录', { type: 'warning' })
   } catch (action) {
@@ -8555,10 +8569,20 @@ async function getSubmissionList() {
   pqcApprovalRange.value = undefined
   clearApprovalSelection()
   const generation = ++submissionReadGeneration
+  // 切换到报工/检验列表时，分页组件挂载后才会回填每页条数。用最终分页参数发起查询。
+  const context = () => JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
+  const initialContext = context()
+  await nextTick()
+  if (generation !== submissionReadGeneration) return false
+  if (initialContext !== context()) {
+    loading.value = false
+    return false
+  }
   const diagnosticId = `pqc-submission-${Date.now()}-${generation}`
   const startedAt = Date.now()
-  const scope = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
-  const isCurrent = () => generation === submissionReadGeneration && scope === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
+  const params = buildSubmissionParams()
+  const scope = JSON.stringify(params)
+  const isCurrent = () => generation === submissionReadGeneration && initialContext === context() && scope === JSON.stringify(buildSubmissionParams())
   loading.value = true
   console.info('[PQC_LIST] start', { requestId: diagnosticId, generation, leaderType: activeLeaderTab.value, pageNo: queryParams.pageNo, pageSize: queryParams.pageSize })
   const slowTimer = window.setTimeout(() => {
@@ -8566,7 +8590,7 @@ async function getSubmissionList() {
   }, 30000)
   loadError.value = ''
   try {
-    const data = await getTeamLeaderSubmissionPage(buildSubmissionParams())
+    const data = await getTeamLeaderSubmissionPage(params)
     if (!isCurrent()) {
       console.warn('[PQC_LIST] stale_response', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt })
       return false
@@ -8589,7 +8613,7 @@ async function getSubmissionList() {
   } finally {
     window.clearTimeout(slowTimer)
     console.info('[PQC_LIST] finish', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, current: isCurrent() })
-    if (isCurrent()) loading.value = false
+    if (generation === submissionReadGeneration) loading.value = false
   }
 }
 
@@ -9903,10 +9927,20 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   }
   const confirmIncompleteProgress = !isActiveOrderProgressComplete(row.productionProgressPercent) ||
     !isActiveOrderProgressComplete(row.inspectionProgressPercent)
+  const canContinue = () => isCurrent() && !activeOrderTestResetSubmitting.value &&
+    canApplyActiveOrderRelease(row) && !isActiveOrderReleaseApplicationLocked(row.id)
   let request: ReturnType<typeof freezeActiveOrderReleaseRequest>
+  let preview: TeamLeaderActiveOrderCompletionExceptionsRespVO | undefined
+  let confirmed = false
+  releaseApplicationSubmittingId.value = row.id
   try {
     request = freezeActiveOrderReleaseRequest(row)
     frozenSourceKey = rowSourceKey()
+    preview = await getTeamLeaderActiveOrderCompletionExceptions(request.activeOrderId, {
+      isRequestContextCurrent: isCurrent
+    })
+    if (!canContinue()) return
+    const action = confirmIncompleteProgress ? '确认完工' : '申请放行'
     await ElMessageBox.confirm(
       h('div', { class: 'active-order-completion' }, [
         h('div', { class: 'active-order-completion__order' }, [
@@ -9935,18 +9969,29 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
             h('div', '确认按实际完成数量申请完工吗？系统会先检查报工和复核记录，通过后提交生产放行审核。')
           ])
         ])] : []),
+        h(ActiveOrderCompletionExceptions, { result: preview, confirming: true })
       ]),
       confirmIncompleteProgress ? '确认完工' : '提交生产放行申请',
-      { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: confirmIncompleteProgress ? '确认完工' : '申请放行', cancelButtonText: '取消' }
+      {
+        type: 'warning',
+        customClass: 'active-order-completion-confirm',
+        confirmButtonText: preview.orderExceptions.length ? '确认异常并继续' : action,
+        cancelButtonText: '取消'
+      }
     )
-  } catch (confirmationAction) {
+    if (!canContinue()) return
+    confirmed = true
+  } catch (error) {
     if (!isCurrent()) return
-    if (confirmationAction === 'cancel' || confirmationAction === 'close') return
-    ElMessage.error(resolveErrorMessage(confirmationAction, '申请确认弹窗打开失败'))
+    if (!preview) {
+      ElMessage.error(`完工异常预览失败，未提交申请：${resolveErrorMessage(error, '请重试')}`)
+    } else if (error !== 'cancel' && error !== 'close') {
+      ElMessage.error(resolveErrorMessage(error, '申请确认弹窗打开失败'))
+    }
     return
+  } finally {
+    if (!confirmed && guardIsCurrent()) releaseApplicationSubmittingId.value = undefined
   }
-  if (!isCurrent() || activeOrderTestResetSubmitting.value) return
-  releaseApplicationSubmittingId.value = row.id
   releaseApplicationLocks.set(request.rowId, 'UNCERTAIN')
   releaseApplicationErrorMessage.value = ''
   releaseApplicationErrorOrder.value = undefined

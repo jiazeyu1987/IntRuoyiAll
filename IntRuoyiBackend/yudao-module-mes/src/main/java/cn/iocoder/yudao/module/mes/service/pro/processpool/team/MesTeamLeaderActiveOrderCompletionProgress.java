@@ -11,6 +11,7 @@ import java.util.Set;
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderCompletionProgress {
 
+    private java.util.List<MesOrderException> orderExceptions = java.util.List.of();
     private BigDecimal productionProgressPercent;
     private BigDecimal inspectionProgressPercent;
     /** Only task-level QA decisions verified while reading this locked progress snapshot. */

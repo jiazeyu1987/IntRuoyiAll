@@ -1,9 +1,11 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Accessors(chain = true)
@@ -91,6 +93,7 @@ public class MesProEdhrReleaseRespVO {
     private LocalDateTime rejectedAt;
 
     private String rejectReason;
+    private List<MesOrderException> orderExceptions;
 
     private Long withdrawnBy;
 

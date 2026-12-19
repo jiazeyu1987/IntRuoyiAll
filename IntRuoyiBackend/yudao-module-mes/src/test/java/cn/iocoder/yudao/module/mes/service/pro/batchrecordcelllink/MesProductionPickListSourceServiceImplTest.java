@@ -59,6 +59,16 @@ class MesProductionPickListSourceServiceImplTest {
     }
 
     @Test
+    void emptyBindingSetIsNeverAResolvedMaterialValue() {
+        var command = new MesProductionPickListSourceService.ResolveAllCommand(7001L, 5001L, 3101L, 8001L,
+                List.of(), "MO-9001", "material.3201.lotNumber");
+        assertThrows(ServiceException.class, () -> service.resolveValueFromAll(command));
+        MesProductionPickListSourceServiceImpl.validateSourceFieldCode(command.sourceFieldCode());
+        assertThrows(ServiceException.class, () ->
+                MesProductionPickListSourceServiceImpl.validateSourceFieldCode("materialCode.!.lotNumber"));
+    }
+
+    @Test
     void listSourceFields_exposesCurrentRouteProcessBomMaterials() {
         when(routeDccProjectBindingMapper.selectCurrentByRouteId(7001L))
                 .thenReturn(MesRouteDccProjectBindingDO.builder().routeId(7001L).dccProjectCodeId(8001L).build());

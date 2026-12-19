@@ -654,14 +654,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private static boolean isPublishedQaVersion(MesQaInspectionRegulationDO regulation,
                                                  MesQaInspectionRegulationVersionDO version) {
-        return isPublishedQaVersion(regulation, version, MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA);
-    }
-
-    private static boolean isPublishedQaVersion(MesQaInspectionRegulationDO regulation,
-                                                 MesQaInspectionRegulationVersionDO version,
-                                                 String ownerModule) {
         return regulation != null && version != null
-                && Objects.equals(ownerModule, regulation.getOwnerModule())
+                && Objects.equals(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA, regulation.getOwnerModule())
                 && Objects.equals(regulation.getId(), version.getRegulationId())
                 && Objects.equals("PUBLISHED", version.getLifecycleStatus());
     }
@@ -1717,8 +1711,13 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         var qaTo = qa == null ? qaFrom : qa.version();
         if (apply && qaChanged) {
             for (var source : qa.sources()) {
-                var locked = inspectionRegulationVersionMapper.selectByIdForUpdate(source.version().getId());
-                if (!isPublishedQaVersion(source.regulation(), locked, source.regulation().getOwnerModule())) {
+                // requireLatestQaSource 已按来源校验：仅通用规程套的固定成员允许使用已退役快照。
+                // 加锁后核对同一版本及状态，不能把套成员重新当作单独发布的规程。
+                var expected = source.version();
+                var locked = inspectionRegulationVersionMapper.selectByIdForUpdate(expected.getId());
+                if (locked == null || !Objects.equals(expected.getId(), locked.getId())
+                        || !Objects.equals(source.regulation().getId(), locked.getRegulationId())
+                        || !Objects.equals(expected.getLifecycleStatus(), locked.getLifecycleStatus())) {
                     throw invalidParamException("检验规程已变化，请重新预览");
                 }
             }

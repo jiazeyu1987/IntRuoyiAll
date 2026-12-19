@@ -106,7 +106,10 @@ class MesCompletionAuditFragmentContractTest {
                 .expectedVersion(2).completedVersion(3).receiptHash("receipt-hash").sourceSnapshotHash("source-hash")
                 .formalSourceSnapshotJson("{\"source\":true}").signatureSnapshotJson("{\"signature\":true}")
                 .lossQuantity(BigDecimal.ZERO).build();
-        ReflectionTestUtils.invokeMethod(service,"appendCompletionGxpAudit",order,receipt,JsonUtils.toJsonString(before));
+        ReflectionTestUtils.invokeMethod(service,"appendCompletionGxpAudit",order,receipt,JsonUtils.toJsonString(before),
+                new MesTeamLeaderActiveOrderCompletionCommand(), new MesTeamLeaderActiveOrderCompletionProgress()
+                        .setProductionProgressPercent(java.math.BigDecimal.valueOf(100))
+                        .setInspectionProgressPercent(java.math.BigDecimal.valueOf(100)));
         return result;
     }
 

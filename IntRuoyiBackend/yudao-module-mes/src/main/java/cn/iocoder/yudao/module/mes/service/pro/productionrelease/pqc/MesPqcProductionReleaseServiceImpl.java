@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStage;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseFormalFactSnapshots;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseManagerStageInitializationCommand;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseManagerStageInitializationResult;
@@ -144,6 +145,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     @jakarta.annotation.Resource private MesPqcReleaseAuthenticatedSignatureService authenticatedSignatures;
     @jakarta.annotation.Resource private MesPqcReleaseCorrectionService correctionService;
     @Resource private MesReleaseAttachmentUploadService attachmentUploads;
+    @Resource private MesReleaseOrderExceptionReader orderExceptionReader;
 
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -462,7 +464,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(application.getPqcReleaseWorkTaskId());
         requireFrozenPqcTask(application, workTask, actorUserId);
         MesPqcProductionReleaseDecisionResult stored = parseStoredDecision(application);
-        return stored == null ? baseResult(application, workTask)
+        var result = stored == null ? baseResult(application, workTask)
                 .setDecision(application.getPqcDecision())
                 .setStatus(application.getApplicationStatus())
                 .setRejectReason(application.getPqcRejectReason())
@@ -471,6 +473,8 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 .setVersion(application.getVersion())
                 .setDecidedBy(application.getPqcDecidedBy())
                 .setDecidedAt(application.getPqcDecidedAt()) : stored;
+        return result.setOrderExceptions(orderExceptionReader.read(requireExistingBatchExecutionId(application),
+                application.getActiveOrderId(), application.getWorkOrderId()));
     }
 
     @Override

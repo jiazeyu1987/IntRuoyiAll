@@ -262,6 +262,7 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
                 .setActiveOrderId(event.getActiveOrderId())
                 .setBatchExecutionId(event.getBatchExecutionId())
                 .setReleased(Boolean.TRUE.equals(event.getReleased()))
+                .setProductionReportLocked(event.getProductionReportLocked())
                 .setPqcTaskId(event.getPqcTaskId())
                 .setInspectionType(event.getInspectionType())
                 .setPqcBusinessDate(event.getPqcBusinessDate())

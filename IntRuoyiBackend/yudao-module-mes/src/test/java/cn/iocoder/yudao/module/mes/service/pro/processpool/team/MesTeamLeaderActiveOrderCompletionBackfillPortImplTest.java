@@ -467,6 +467,90 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertEquals(9901L, source.path("pickListBindings").get(0).path("pickListId").asLong());
         assertEquals(9911L, source.path("pickListBindingItems").path("8801").get(0).path("pickListItemId").asLong());
         assertFalse(source.has("formalProductIssues"));
+        assertFalse(source.has("orderExceptions"));
+    }
+
+    @Test
+    void explicitMissingPickListFreezesEmptyCollectionsAndReplaysOriginalExceptions() {
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var issues = List.of(new MesOrderException("PICK_LIST_MISSING", "无可用领料单"),
+                new MesOrderException("PICK_LIST_MATERIAL_MISSING", "缺少实领记录"));
+        var draft = port.prepare(20L, order(), command().setOrderExceptions(issues));
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        assertEquals(issues, MesOrderException.fromSnapshot(draft.getFormalSourceSnapshotJson()));
+        assertEquals("[]", source.path("pickListBindings").toString());
+        assertEquals("{}", source.path("pickListBindingItems").toString());
+        assertEquals(List.of(201L, 301L), JsonUtils.parseArray(draft.getBatchRecordSourceIdsJson(), Long.class));
+        assertEquals(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                draft.getFormalSourceSnapshotJson(), draft.getLossConditionFactsJson()), draft.getSourceSnapshotHash());
+        var changedIssues = List.of(new MesOrderException("PICK_LIST_MISSING", "不同说明"), issues.get(1));
+        var changed = port.prepare(20L, order(), command().setOrderExceptions(changedIssues));
+        org.junit.jupiter.api.Assertions.assertNotEquals(draft.getSourceSnapshotHash(), changed.getSourceSnapshotHash());
+
+        port.write(draft.setMaterializedBy(20L), 10L);
+        var receipt = MesProcessPoolActiveOrderCompletionReceiptDO.builder().batchRecordId(draft.getBatchRecordId())
+                .formalSourceSnapshotJson(draft.getFormalSourceSnapshotJson()).sourceSnapshotHash(draft.getSourceSnapshotHash())
+                .signatureSnapshotJson(draft.getSignatureSnapshotJson()).lossConditionFactsJson(draft.getLossConditionFactsJson())
+                .build();
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
+        assertTrue(port.matchesReceiptSources(20L, order(), command(), receipt));
+        assertTrue(port.matchesReceiptSources(20L, order(), command().setOrderExceptions(changedIssues), receipt));
+        org.mockito.Mockito.verifyNoInteractions(pickListBindingItemMapper);
+    }
+
+    @Test
+    void unrelatedExceptionCannotWaiveMissingPicksAndMissingPicksCannotWaiveBrokenBindings() {
+        when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of());
+        var missing = command().setOrderExceptions(List.of(new MesOrderException("PICK_LIST_MISSING", "缺少领料单")));
+        assertTrue(assertThrows(ServiceException.class, () -> port.prepare(20L, order(), missing))
+                .getMessage().contains("FORMAL_PICK_LIST_BINDING_ITEMS_REQUIRED"));
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        var unrelated = command().setOrderExceptions(List.of(new MesOrderException("PICK_LIST_CHANGED", "来源变更")));
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), unrelated));
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(null);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), missing));
+        org.mockito.Mockito.verifyNoInteractions(lossSourceReader, backfillMapper);
+    }
+
+    @Test
+    void extraPendingReportIsRecordedOnceAndExcludedFromAllFormalProductionEvidence() {
+        var pending = allocation(202L, 101L).setEventId(402L).setReviewId(null).setLifecycleStatus("CURRENT");
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(allocation(), pending));
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var issues = List.of(new MesOrderException("REPORT_UNAPPROVED", "额外报工未复核"));
+        var draft = port.prepare(20L, order(), command().setOrderExceptions(issues));
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        assertEquals(issues, MesOrderException.fromSnapshot(draft.getFormalSourceSnapshotJson()));
+        assertEquals(1, source.path("allocations").size());
+        assertEquals(201L, source.at("/allocations/0/id").asLong());
+        assertEquals(1, source.at("/productionFacts/events").size());
+        assertEquals(401L, source.at("/productionFacts/events/0/id").asLong());
+        assertEquals(601L, source.at("/productionFacts/reviews/0/id").asLong());
+        assertFalse(JsonUtils.parseArray(draft.getBatchRecordSourceIdsJson(), Long.class).contains(202L));
+        verify(eventMapper, org.mockito.Mockito.never()).selectByIdForUpdateNowait(402L);
+    }
+
+    @Test
+    void pendingReportCannotBeClaimedByCompletionOrLossAndDoesNotMaskReaderFailure() {
+        var pending = allocation(202L, 101L).setEventId(402L).setReviewId(null).setLifecycleStatus("CURRENT");
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(allocation(), pending));
+        var command = command().setOrderExceptions(List.of(new MesOrderException("REPORT_UNAPPROVED", "未复核")));
+        var completion = completion().setSourceAllocationIdsJson("[201,202]");
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(completion));
+        assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command));
+        completion.setSourceAllocationIdsJson("[201]").setSourceEventIdsJson("[401,402]");
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command));
+        completion.setSourceEventIdsJson("[401]");
+        var invalid = lossSources(BigDecimal.ZERO);
+        invalid.getProcessSources().get(0).getEvent().setId(402L);
+        var failure = new IllegalStateException("loss reader failed");
+        when(lossSourceReader.read(any())).thenReturn(invalid).thenThrow(failure);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command));
+        org.junit.jupiter.api.Assertions.assertSame(failure,
+                assertThrows(IllegalStateException.class, () -> port.prepare(20L, order(), command)));
+        org.mockito.Mockito.verifyNoInteractions(backfillMapper);
     }
 
     @Test

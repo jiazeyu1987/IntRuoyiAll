@@ -95,6 +95,20 @@ class MesTeamLeaderActiveOrderReleaseLossSourceReaderTest {
         assertTrue(result.getProcessSources().get(0).getReplenishmentSources().isEmpty());
     }
 
+    @Test void unreviewedExtraCannotAddLossOrDisplaceApprovedLoss() {
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event(lossPayload(ACTIVE_ORDER_ID)), event(1002L, 5102L, lossPayload(ACTIVE_ORDER_ID))));
+        when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(allocation(), allocation(1002L, 7102L, null)));
+        when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(review())).thenReturn(List.of());
+        var result = reader.read(command().setPendingEventIds(java.util.Set.of(1002L)));
+        assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());
+        assertEquals(1, result.getProcessSources().size());
+        assertEquals(1001L, result.getProcessSources().get(0).getEvent().getId());
+        assertEquals(0, new BigDecimal("2.5").compareTo(result.getProcessSources().get(0).getFormalLossQuantity()));
+    }
+
     @Test void originalLossStaysAfterAllOutputMovesAway() {
         when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of());
         var result = reader.read(command());

@@ -83,6 +83,54 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public MesOrderExceptionView completionExceptions(Long leaderUserId, Long activeOrderId) {
+        var order = activeOrderMapper.selectById(activeOrderId);
+        if (order == null) throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, activeOrderId);
+        if (leaderUserId == null || !(leaderUserId.equals(order.getLeaderUserId())
+                || packagingAccess.canAccess(leaderUserId, order))) {
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_NOT_OWNED, activeOrderId);
+        }
+        var receipt = receiptMapper.selectByActiveOrderId(activeOrderId);
+        if (receipt != null) {
+            if (!activeOrderId.equals(receipt.getActiveOrderId())
+                    || !java.util.Objects.equals(order.getTenantId(), receipt.getTenantId())
+                    || !java.util.Objects.equals(order.getWorkOrderId(), receipt.getWorkOrderId())
+                    || !MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt).equals(receipt.getReceiptHash())) {
+                throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrderId);
+            }
+            return new MesOrderExceptionView(MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson()),
+                    receipt.getCompletedAt(), receipt.getCompletedBy());
+        }
+        requireOpenOrder(order);
+        var progress = progressPort.preview(leaderUserId, order);
+        return new MesOrderExceptionView(collectExceptions(progress,
+                pickListCompletionSourceService.previewForCompletion(order)), null, null);
+    }
+
+    private static void requireOpenOrder(MesProcessPoolActiveOrderDO order) {
+        if (!"ACTIVE".equals(order.getActiveStatus()) || java.util.Set.of("VOIDED", "FROZEN", "CLOSED",
+                "CANCELED", "RELEASED", "COMPLETED").contains(java.util.Objects.toString(order.getBusinessStatus(), ""))) {
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING, order.getId(), "ACTIVE_ORDER_NOT_ACTIVE");
+        }
+    }
+
+    private static List<MesOrderException> collectExceptions(MesTeamLeaderActiveOrderCompletionProgress progress,
+                                                              List<MesOrderException> materialIssues) {
+        var issues = new java.util.LinkedHashSet<>(progress.getOrderExceptions());
+        issues.addAll(materialIssues);
+        if (progress.getProductionProgressPercent().compareTo(java.math.BigDecimal.valueOf(100)) < 0) {
+            issues.add(new MesOrderException("PRODUCTION_INCOMPLETE", "生产复核进度 "
+                    + progress.getProductionProgressPercent().stripTrailingZeros().toPlainString() + "%，按实际数量提交。"));
+        }
+        if (progress.getInspectionProgressPercent().compareTo(java.math.BigDecimal.valueOf(100)) < 0) {
+            issues.add(new MesOrderException(MesOrderException.PQC_INCOMPLETE, "检验进度 "
+                    + progress.getInspectionProgressPercent().stripTrailingZeros().toPlainString() + "%，尚有必检内容未完成。"));
+        }
+        return List.copyOf(issues);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     @MesWorkflowOperation("ORDER_COMPLETION_FOR_RELEASE")
     public MesTeamLeaderActiveOrderCompletionResult completeForRelease(
@@ -164,8 +212,6 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         if (!(java.util.Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder))) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_NOT_OWNED, activeOrder.getId());
         }
-        MesWorkflowDiagnostics.stage("FREEZE_MATERIAL_SOURCE");
-        pickListCompletionSourceService.freezeAll(activeOrder, leaderUserId, command.getIdempotencyKey());
         String requestPayloadHash = sha256(activeOrder.getId() + "|" + command.getExpectedVersion()
                 + "|" + command.getIdempotencyKey()
                 + (Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()) ? "|true" : "")
@@ -189,9 +235,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT, activeOrder.getId(),
                     command.getIdempotencyKey());
         }
-        if (!java.util.Objects.equals(activeOrder.getActiveStatus(), "ACTIVE")) {
-            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING, activeOrder.getId(), "ACTIVE_ORDER_NOT_ACTIVE");
-        }
+        requireOpenOrder(activeOrder);
         if (!java.util.Objects.equals(activeOrder.getVersion(), command.getExpectedVersion())) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_VERSION_CONFLICT, activeOrder.getId(),
                     command.getExpectedVersion(), activeOrder.getVersion());
@@ -205,6 +249,10 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PROGRESS_NOT_COMPLETE, activeOrder.getId());
         }
 
+        // Never re-sync ERP on an idempotent replay or rebuild historical warnings from current master data.
+        MesWorkflowDiagnostics.stage("FREEZE_MATERIAL_SOURCE");
+        command.setOrderExceptions(collectExceptions(progress, pickListCompletionSourceService.freezeForCompletion(
+                activeOrder, leaderUserId, command.getIdempotencyKey())));
         String affectedRowsBefore = JsonUtils.toJsonString(affectedStateCollector.captureCompletion(
                 activeOrder.getId(), activeOrder.getWorkOrderId()));
         MesWorkflowDiagnostics.stage("AGGREGATE_APPROVED_PQC");
@@ -226,7 +274,9 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 || (!Boolean.TRUE.equals(draft.getHasActualLoss()) && draft.getLossRecordId() != null)) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrder.getId());
         }
-        activeOrderTransferTraceService.recordFormalPickListTracesForActiveOrder(activeOrder);
+        if (command.getOrderExceptions().stream().noneMatch(row -> MesOrderException.PICK_LIST_MISSING.equals(row.code()))) {
+            activeOrderTransferTraceService.recordFormalPickListTracesForActiveOrder(activeOrder);
+        }
         Integer currentVersion = activeOrder.getVersion() == null ? 0 : activeOrder.getVersion();
         if (activeOrderMapper.markCompleted(activeOrder.getId(), currentVersion, leaderUserId) != 1) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_VERSION_CONFLICT, activeOrder.getId(),
@@ -332,6 +382,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         after.put("completionReceiptId", receipt.getId());
         after.put("completionStatus", receipt.getCompletionStatus());
         after.put("confirmIncompleteProgress", Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
+        // Exceptions are part of the receipt's hashed source. Keep the strict audit schema bounded.
         after.put("productionProgressPercent", progress.getProductionProgressPercent());
         after.put("inspectionProgressPercent", progress.getInspectionProgressPercent());
         after.put("batchRecordStatus", receipt.getBatchRecordStatus());

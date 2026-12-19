@@ -143,6 +143,7 @@ public class MesProductionReleaseController {
                 .setDecision(result.getDecision())
                 .setStatus(result.getStatus())
                 .setRejectReason(result.getRejectReason())
+                .setOrderExceptions(result.getOrderExceptions())
                 .setDecisionIdempotencyKey(result.getDecisionIdempotencyKey())
                 .setDecisionPayloadHash(result.getDecisionPayloadHash())
                 .setBatchExecutionId(result.getBatchExecutionId())

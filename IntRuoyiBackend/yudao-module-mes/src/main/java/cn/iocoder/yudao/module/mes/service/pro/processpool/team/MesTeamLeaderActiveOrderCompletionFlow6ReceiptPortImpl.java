@@ -159,7 +159,12 @@ public class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl
                 && frozenId(workOrder.get("id")) == receipt.getWorkOrderId()
                 && receipt.getBatchCode().equals(frozenText(workOrder.get("batchCode"))));
         JsonNode bindings = seed.get("pickListBindings");
-        requireFrozen(bindings != null && bindings.isArray() && !bindings.isEmpty());
+        requireFrozen(bindings != null && bindings.isArray());
+        if (bindings.isEmpty()) {
+            JsonNode items = seed.get("pickListBindingItems");
+            requireFrozen(items != null && items.isObject() && items.isEmpty()
+                    && MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson()));
+        }
         JsonNode sourceIds = ApprovalContentJson.parse(receipt.getBatchRecordSourceIdsJson());
         requireFrozen(sourceIds.isArray() && !sourceIds.isEmpty());
         var batchSourceIds = new HashSet<Long>();

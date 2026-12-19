@@ -84,6 +84,58 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     }
 
     @Test
+    void previewReadsOnlyLocalFactsAndDoesNotTreatPartialInspectionAsPassed() {
+        var order = order();
+        when(activeOrderMapper.selectById(10L)).thenReturn(order);
+        when(progressPort.preview(20L, order)).thenReturn(progress()
+                .setProductionProgressPercent(BigDecimal.valueOf(98))
+                .setInspectionProgressPercent(BigDecimal.valueOf(80))
+                .setOrderExceptions(java.util.List.of(new MesOrderException("DEVIATION_OPEN", "偏差待关闭"))));
+        when(pickListCompletionSourceService.previewForCompletion(order)).thenReturn(java.util.List.of(
+                new MesOrderException(MesOrderException.PICK_LIST_MISSING, "本地无领料")));
+        var view = service.completionExceptions(20L, 10L);
+        assertEquals(java.util.List.of("DEVIATION_OPEN", "PICK_LIST_MISSING", "PRODUCTION_INCOMPLETE", "PQC_INCOMPLETE"),
+                view.orderExceptions().stream().map(MesOrderException::code).toList());
+        org.junit.jupiter.api.Assertions.assertNull(view.completedAt());
+        verify(pickListCompletionSourceService, never()).freezeForCompletion(any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(backfillPort, gxpAuditService);
+    }
+
+    @Test
+    void completedViewMustUseTheVerifiedHistoricalReceiptNotLiveMasterData() {
+        var order = order().setBusinessStatus("COMPLETED");
+        when(activeOrderMapper.selectById(10L)).thenReturn(order);
+        var receipt = MesProcessPoolActiveOrderCompletionReceiptDO.builder().id(50L).activeOrderId(10L)
+                .workOrderId(30L).completedBy(20L).completedAt(java.time.LocalDateTime.of(2026, 12, 19, 12, 0))
+                .formalSourceSnapshotJson("{\"orderExceptions\":[{\"code\":\"ROUTE_CHANGED\",\"message\":\"路线变化\"}]}")
+                .build();
+        receipt.setTenantId(1L);
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(receipt);
+        var view = service.completionExceptions(20L, 10L);
+        assertEquals(20L, view.completedBy());
+        assertEquals(receipt.getCompletedAt(), view.completedAt());
+        assertEquals("ROUTE_CHANGED", view.orderExceptions().get(0).code());
+        receipt.setFormalSourceSnapshotJson("{}");
+        assertThrows(RuntimeException.class, () -> service.completionExceptions(20L, 10L));
+        org.mockito.Mockito.verifyNoInteractions(progressPort, pickListCompletionSourceService);
+    }
+
+    @Test
+    void previewCannotReadAnotherLeadersOrder() {
+        when(activeOrderMapper.selectById(10L)).thenReturn(order());
+        assertThrows(RuntimeException.class, () -> service.completionExceptions(21L, 10L));
+        org.mockito.Mockito.verifyNoInteractions(receiptMapper, progressPort, pickListCompletionSourceService);
+    }
+
+    @Test
+    void voidedOrderMustNotStartMaterialSyncOrCompletion() {
+        when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order().setBusinessStatus("VOIDED"));
+        assertThrows(RuntimeException.class, () -> service.complete(20L, command()));
+        org.mockito.Mockito.verifyNoInteractions(progressPort, pickListCompletionSourceService, backfillPort);
+    }
+
+    @Test
     void sourceAdapterFailureMustNotChangeOrderOrCreateReceipt() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);

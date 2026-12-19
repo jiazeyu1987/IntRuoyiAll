@@ -1,28 +1,47 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListItemMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -30,6 +49,10 @@ import static org.mockito.Mockito.when;
 class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
 
     @Mock private OrderPickMaterialCatalog materialCatalog;
+    @Mock private MesProcessPoolActiveOrderProcessSnapshotMapper processes;
+    @Mock private MesKingdeeProductionMaterialListMapper materialLists;
+    @Mock private MesProcessPoolActiveOrderTransferTraceMapper history;
+    @Mock private OrderMaterialRegistrationMapper registrations;
     @Mock private MesProWorkOrderMapper workOrderMapper;
     @Mock private ErpKingdeeProductionPickListMapper pickListMapper;
     @Mock private ErpKingdeeProductionPickListItemMapper pickListItemMapper;
@@ -250,6 +273,235 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
         assertEquals(originalHash, result.get(0).getSourceSnapshotHash());
         verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
         org.mockito.Mockito.verifyNoInteractions(bindingItemMapper);
+    }
+
+    private MesProcessPoolActiveOrderDO useCatalogWithoutInputs() {
+        var catalog = new OrderPickMaterialCatalog(processes, mock(MesMdItemMapper.class), mock(MesMdUnitMeasureMapper.class),
+                workOrderMapper, materialLists, pickListItemMapper, history);
+        org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations", registrations);
+        service = new MesTeamLeaderActiveOrderPickListCompletionSourceService(resolver, bindingMapper, bindingItemMapper, catalog);
+        String json = """
+                {"routeProcessId":1,"processId":101,"inputMaterialIds":[],"outputMaterialIds":[]}
+                """;
+        when(processes.selectListByActiveOrderId(10L)).thenReturn(List.of(
+                MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(10L).workOrderId(30L)
+                        .routeId(40L).routeVersionId(50L).routeProcessId(1L).processId(101L)
+                        .productionConfigSnapshotJson(json).productionConfigSnapshotSha256(DigestUtil.sha256Hex(json)).build()));
+        return order().setRouteId(40L).setRouteVersionId(50L);
+    }
+
+    @Test
+    void noInputsNoLocalOrErpPicksAndNoMaterialListReportsBothAtPreviewAndCompletion() {
+        var active = useCatalogWithoutInputs();
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        when(materialLists.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        var preview = service.previewForCompletion(active);
+        assertEquals(List.of("PICK_LIST_MISSING", "MATERIAL_LIST_MISSING"), codes(preview));
+        assertTrue(preview.get(1).message().contains("缺少生产用料清单"));
+        verifyNoInteractions(pickListSyncService);
+
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(0);
+        var submitted = service.freezeForCompletion(active, 20L, "complete-1");
+        assertEquals(codes(preview), codes(submitted));
+        assertEquals(preview.get(1), submitted.get(1));
+        verify(pickListSyncService).syncByProductionOrderNo("MO-001");
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+        verifyNoInteractions(bindingItemMapper);
+    }
+
+    @Test
+    void manualEntryUnitConflictIsReportedAtPreviewAndCompletionEvenWithoutGroupedInputs() {
+        var active = useCatalogWithoutInputs();
+        when(materialLists.selectListByProductionOrderNo("MO-001")).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().productionOrderNo("MO-001").childMaterialCode("M11").childUnitName("盒").build(),
+                MesKingdeeProductionMaterialListDO.builder().productionOrderNo("MO-001").childMaterialCode("M11").childUnitName("件").build()));
+        var preview = service.previewForCompletion(active);
+        assertEquals(List.of("PICK_LIST_MISSING", "PICK_LIST_MATERIAL_CONFLICT"), codes(preview));
+        assertTrue(preview.get(1).message().contains("M11"));
+        assertEquals(preview.get(1), service.freezeForCompletion(active, 20L, "complete-1").get(1));
+        verifyNoInteractions(bindingItemMapper);
+    }
+
+    @Test
+    void materialListReadFailureIsNotTreatedAsAnEmptyList() {
+        var active = useCatalogWithoutInputs();
+        var failure = new IllegalStateException("生产用料清单读取失败");
+        when(materialLists.selectListByProductionOrderNo("MO-001")).thenThrow(failure);
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> service.previewForCompletion(active)));
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> service.freezeForCompletion(active, 20L, "complete-1")));
+    }
+
+    @Test
+    void previewDoesNotSyncAndOnlyCompletionCanReportErpAbsence() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        var preview = service.previewForCompletion(order());
+        assertEquals(List.of("PICK_LIST_MISSING"), codes(preview));
+        assertTrue(preview.get(0).message().contains("本地"));
+        verifyNoInteractions(pickListSyncService);
+
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(0);
+        var issues = service.freezeForCompletion(order(), 20L, "complete-1");
+        assertEquals(List.of("PICK_LIST_MISSING"), codes(issues));
+        assertTrue(issues.get(0).message().contains("ERP"));
+        verify(pickListSyncService).syncByProductionOrderNo("MO-001");
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+        verifyNoInteractions(bindingItemMapper);
+    }
+
+    @Test
+    void importedUnapprovedBillIsNotBoundOrUsedAsEvidence() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001"))
+                .thenReturn(List.of(), List.of(item(101L, 1001L)));
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(1);
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L).setDocumentStatus("A"));
+        var issues = service.freezeForCompletion(order(), 20L, "complete-1");
+        assertEquals(List.of("PICK_LIST_MISSING", "PICK_LIST_UNAPPROVED"), codes(issues));
+        assertTrue(issues.get(1).message().contains("PL-101"));
+        verify(materialCatalog).inspectForCompletion(order(), "MO-001", Set.of());
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+        verifyNoInteractions(bindingItemMapper);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"领料含本单未选用的分组物料：MAT-1001,PICK_LIST_MATERIAL_CONFLICT",
+            "冻结输入物料缺少实领记录，请核对领料或工序间流转登记：MAT-X,PICK_LIST_MATERIAL_MISSING"})
+    void groupedIssueDoesNotDiscardApprovedBillsOrAdmitInvalidOnes(String message, String code) {
+        var approved = item(101L, 1001L);
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of(
+                item(103L, 1003L).setMaterialNumber(" "), item(102L, 1002L), approved));
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L));
+        when(pickListMapper.selectById(102L)).thenReturn(header(102L).setDocumentStatus("B"));
+        when(pickListMapper.selectById(103L)).thenReturn(header(103L));
+        when(materialCatalog.inspectForCompletion(order(), "MO-001", Set.of("MAT-1001")))
+                .thenReturn(List.of(new MesOrderException(code, message)));
+        var preview = service.previewForCompletion(order());
+        assertEquals(List.of("PICK_LIST_UNAPPROVED", "PICK_LIST_MATERIAL_MISSING", code), codes(preview));
+        assertEquals(message, preview.get(2).message());
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+        verifyNoInteractions(bindingItemMapper, pickListSyncService);
+
+        var saved = bound(approved);
+        when(bindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(), List.of(saved));
+        when(bindingItemMapper.selectListByBindingId(saved.getId())).thenReturn(List.of(frozen(saved.getId(), approved)));
+        when(bindingMapper.insert(any(MesProcessPoolActiveOrderPickListBindingDO.class))).thenReturn(1);
+        when(bindingItemMapper.insert(any(MesProcessPoolActiveOrderPickListBindingItemDO.class))).thenReturn(1);
+        assertEquals(preview, service.freezeForCompletion(order(), 20L, "complete-1"));
+        verify(bindingMapper).insert(argThat((MesProcessPoolActiveOrderPickListBindingDO row) ->
+                row.getPickListId().equals(101L) && saved.getSourceSnapshotHash().equals(row.getSourceSnapshotHash())));
+        verify(bindingItemMapper).insert(argThat((MesProcessPoolActiveOrderPickListBindingItemDO row) ->
+                row.getPickListItemId().equals(1001L) && "MAT-1001".equals(row.getMaterialNumber())));
+        verify(materialCatalog, org.mockito.Mockito.times(2)).inspectForCompletion(order(), "MO-001", Set.of("MAT-1001"));
+    }
+
+    @Test
+    void retainedBindingStillCountsWhenErpHasNoBill() {
+        var original = item(101L, 1001L);
+        var binding = bound(original);
+        when(bindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(binding));
+        when(bindingItemMapper.selectListByBindingId(binding.getId())).thenReturn(List.of(frozen(binding.getId(), original)));
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(0);
+        assertEquals(List.of("PICK_LIST_SOURCE_ABSENT"), codes(service.freezeForCompletion(order(), 20L, "complete-1")));
+        verify(materialCatalog).inspectForCompletion(order(), "MO-001", Set.of("MAT-1001"));
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+    }
+
+    @Test
+    void changedBillCannotReplaceFrozenMaterials() {
+        var original = item(101L, 1001L);
+        var binding = bound(original);
+        when(bindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(binding));
+        when(bindingItemMapper.selectListByBindingId(binding.getId())).thenReturn(List.of(frozen(binding.getId(), original)));
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of(item(101L, 1002L)));
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L));
+        assertEquals(List.of("PICK_LIST_CHANGED"), codes(service.freezeForCompletion(order(), 20L, "complete-1")));
+        verify(materialCatalog).inspectForCompletion(order(), "MO-001", Set.of("MAT-1001"));
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+    }
+
+    @Test
+    void businessLookingErpExceptionAndMissingImportReadbackAreNotAbsence() {
+        var failure = new ServiceException(400, "领料含本单未选用的分组物料：ERP");
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenThrow(failure).thenReturn(1);
+        assertSame(failure, assertThrows(ServiceException.class,
+                () -> service.freezeForCompletion(order(), 20L, "complete-1")));
+        assertThrows(IllegalStateException.class, () -> service.freezeForCompletion(order(), 20L, "complete-2"));
+        verifyNoInteractions(bindingMapper, bindingItemMapper, materialCatalog);
+    }
+
+    @Test
+    void partialImportReadbackIsNotAnApprovedSubset() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001"))
+                .thenReturn(List.of(), List.of(item(101L, 1001L)));
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(2);
+        assertThrows(IllegalStateException.class, () -> service.freezeForCompletion(order(), 20L, "complete-1"));
+        verifyNoInteractions(bindingMapper, bindingItemMapper, materialCatalog);
+    }
+
+    @Test
+    void unapprovedStatusDoesNotHideForeignOrderOrLocalTestIdentity() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001"))
+                .thenReturn(List.of(item(101L, 1001L).setProductionOrderNo("MO-002")), List.of(item(101L, 1001L)));
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L).setDocumentStatus("A"),
+                header(101L).setSourceFormId(MesLocalTestRunSourceGuard.SOURCE));
+        assertThrows(MesFormalProductionPickListSourceException.class, () -> service.previewForCompletion(order()));
+        assertThrows(MesFormalProductionPickListSourceException.class,
+                () -> service.freezeForCompletion(order(), 20L, "complete-1"));
+        verifyNoInteractions(bindingMapper, bindingItemMapper, pickListSyncService);
+    }
+
+    @Test
+    void selectedManualOrderMustMatchAndMustNeverImportErp() {
+        var selection = new OrderPickSelection(1, "MANUAL", 100L, "MES-100", null, null, 20L,
+                java.time.LocalDateTime.of(2026, 12, 1, 8, 0), "MO-002", List.of(
+                new OrderPickSelection.Line(1L, 1L, "M", "原料", null, "件", "A", BigDecimal.ONE)));
+        var active = order().setPickSelectionJson(JsonUtils.toJsonString(selection));
+        assertThrows(MesFormalProductionPickListSourceException.class,
+                () -> service.freezeForCompletion(active, 20L, "complete-1"));
+        verifyNoInteractions(pickListSyncService, pickListItemMapper, bindingMapper, bindingItemMapper);
+    }
+
+    @Test
+    void bindingOwnershipAndMissingFrozenLinesRemainHardErrors() {
+        var binding = bound(item(101L, 1001L));
+        when(bindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(binding));
+        binding.setWorkOrderId(31L);
+        assertThrows(ServiceException.class, () -> service.previewForCompletion(order()));
+        binding.setWorkOrderId(30L);
+        assertThrows(ServiceException.class, () -> service.previewForCompletion(order()));
+        verifyNoInteractions(materialCatalog, pickListSyncService);
+    }
+
+    @Test
+    void catalogIdentityAndUnexpectedFailuresStillPropagate() {
+        var failure = OrderPickSelection.invalid("领料含本单未选用的分组物料：不能按文案识别异常");
+        when(materialCatalog.inspectForCompletion(order(), "MO-001", Set.of()))
+                .thenThrow(failure, new IllegalStateException("读取失败"));
+        assertSame(failure, assertThrows(ServiceException.class, () -> service.previewForCompletion(order())));
+        assertThrows(IllegalStateException.class, () -> service.freezeForCompletion(order(), 20L, "complete-1"));
+        verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
+    }
+
+    @Test
+    void bindingItemInsertFailureAndMissingReadbackCannotBeRecordedAsBusinessIssues() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of(item(101L, 1001L)));
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L));
+        when(bindingMapper.insert(any(MesProcessPoolActiveOrderPickListBindingDO.class))).thenReturn(1);
+        when(bindingItemMapper.insert(any(MesProcessPoolActiveOrderPickListBindingItemDO.class))).thenReturn(0, 1);
+        assertThrows(ServiceException.class, () -> service.freezeForCompletion(order(), 20L, "complete-1"));
+        assertThrows(ServiceException.class, () -> service.freezeForCompletion(order(), 20L, "complete-2"));
+    }
+
+    private List<String> codes(List<MesOrderException> issues) {
+        return issues.stream().map(MesOrderException::code).toList();
+    }
+
+    private MesProcessPoolActiveOrderPickListBindingDO bound(ErpKingdeeProductionPickListItemDO item) {
+        Long id = item.getProductionPickListId();
+        return binding(id).setBindingStatus("BOUND").setSourceBillNo("PL-" + id).setSourceDocumentStatus("C")
+                .setSourceSnapshotHash(MesFormalProductionPickListSourceResolver.snapshotHash(header(id), List.of(item)));
     }
 
     private MesProcessPoolActiveOrderDO order() {

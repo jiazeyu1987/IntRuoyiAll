@@ -1,0 +1,173 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+const { resolve } = require('node:path')
+const ts = require('typescript')
+const vue = require('vue')
+const { renderToString } = require('vue/server-renderer')
+const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
+
+const read = file => readFileSync(resolve(__dirname, '../../src', file), 'utf8')
+function load(source, deps = {}) {
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true }
+  }).outputText
+  const exports = {}
+  new Function('require', 'exports', js)(id => deps[id] ?? require(id), exports)
+  return exports
+}
+function component(filename, deps, inlineTemplate = true) {
+  const { descriptor, errors } = parse(read(`views/mes/pro/processpool/components/${filename}.vue`))
+  assert.deepEqual(errors, [])
+  assert.deepEqual(compileTemplate({ id: filename, filename, source: descriptor.template.content }).errors, [])
+  return load(compileScript(descriptor, { id: filename, inlineTemplate }).content, deps).default
+}
+const api = get => load(read('api/mes/pro/processpool/teamLeader.ts'), {
+  '@/config/axios': { get }
+}).getTeamLeaderActiveOrderCompletionExceptions
+const Display = component('ActiveOrderCompletionExceptions', {
+  '@/utils/formatTime': load(read('utils/formatTime.ts'))
+})
+const render = (result, confirming = false) => renderToString(vue.h(Display, { result, confirming }))
+const orderExceptions = [
+  { code: 'ERP_DIFF', message: '差异数量 3' },
+  { code: 'ERP_DIFF', message: '另一项 <b>差异</b>' }
+]
+
+test('只读请求使用准确的班长订单路径和原始长 ID', async () => {
+  const id = '9007199254740993'
+  const isRequestContextCurrent = () => true
+  const get = api(async config => {
+    assert.equal(config.url, '/mes/pro/process-pool/team-leader/active-order/completion-exceptions')
+    assert.deepEqual(config.params, { activeOrderId: id })
+    assert.equal(config.isRequestContextCurrent, isRequestContextCurrent)
+    return { orderExceptions }
+  })
+  assert.deepEqual(await get(id, { isRequestContextCurrent }), { orderExceptions })
+})
+
+test('空数组有效，缺失或损坏的异常不能视作无异常', async () => {
+  assert.deepEqual(await api(async () => ({ orderExceptions: [] }))(1), { orderExceptions: [] })
+  for (const invalid of [null, {}, { orderExceptions: '[]' }, { orderExceptions: [null] },
+    { orderExceptions: [{ code: ' ', message: '异常' }] }, { orderExceptions: [{ code: 'ERR' }] }]) {
+    await assert.rejects(api(async () => invalid)(1), /完工异常清单缺失或格式错误/)
+  }
+})
+
+test('预览逐项展示同码异常，按文本转义，空预览也说明提交时 ERP 可能新增差异', async () => {
+  const html = await render({ orderExceptions }, true)
+  assert.match(html, /完工异常预览（2 条）/)
+  assert.equal(html.match(/ERP_DIFF/g).length, 2)
+  assert.match(html, /差异数量 3/)
+  assert.match(html, /&lt;b&gt;差异&lt;\/b&gt;/)
+  assert.match(html, /是否继续提交生产放行申请/)
+  assert.match(html, /本地没有领料明细时，提交会尝试同步 ERP，可能发现新的差异/)
+  const empty = await render({ orderExceptions: [] }, true)
+  assert.match(empty, /本次预览未发现异常/)
+  assert.match(empty, /本地没有领料明细时，提交会尝试同步 ERP/)
+  assert.doesNotMatch(empty, /是否继续|完工人 ID/)
+})
+
+test('回执显示完工时间、完工人数字 ID 与原始异常，不再提示预览或审批', async () => {
+  const receipt = { completedAt: '2026-12-19T09:08:07', completedBy: 123 }
+  const html = await render({ ...receipt, orderExceptions })
+  assert.match(html, /完工异常记录（2 条）/)
+  assert.match(html, /完工时间：2026-12-19 09:08:07/)
+  assert.match(html, /完工人 ID：123/)
+  assert.match(html, /差异数量 3/)
+  assert.doesNotMatch(html, /预览|同步 ERP|是否继续/)
+  assert.match(await render({ ...receipt, orderExceptions: [] }), /完工回执中无异常/)
+})
+
+test('详情切单丢弃旧响应，读取失败能重试且不伪造空清单', async () => {
+  const requests = []
+  const Record = component('ActiveOrderCompletionExceptionRecord', {
+    './ActiveOrderCompletionExceptions.vue': Display,
+    '@/api/mes/pro/processpool/teamLeader': {
+      getTeamLeaderActiveOrderCompletionExceptions: (id, options) => new Promise((resolve, reject) => {
+        requests.push({ id, options, resolve, reject })
+      })
+    }
+  }, false)
+  const props = vue.reactive({ activeOrderId: '11' })
+  const scope = vue.effectScope()
+  try {
+    const state = scope.run(() => Record.setup(props, { expose() {} }))
+    props.activeOrderId = '22'
+    await vue.nextTick()
+    assert.equal(requests[0].options.isRequestContextCurrent(), false)
+    requests[1].reject(Error('无法读取回执'))
+    requests[0].resolve({ orderExceptions: [] })
+    await vue.nextTick()
+    assert.match(state.error.value, /完工异常记录加载失败：无法读取回执/)
+    assert.equal(state.result.value, undefined)
+    state.retry.value++
+    await vue.nextTick()
+    assert.equal(requests[2].id, '22')
+    requests[2].resolve({ orderExceptions })
+    await vue.nextTick()
+    assert.equal(state.error.value, '')
+    assert.deepEqual(state.result.value.orderExceptions, orderExceptions)
+  } finally {
+    scope.stop()
+  }
+})
+
+test('班长订单详情只在角色、路由和接口权限同时满足且详情已加载时读取异常', async () => {
+  const orderId = '9007199254740993'
+  const leader = 'MesProcessPoolActiveOrderSubmissionDetail'
+  const production = 'production_leader_permission'
+  const packaging = 'packaging_leader_permission'
+  const calls = []
+  const api = {
+    getTeamLeaderActiveOrderDetail: async id => ({ activeOrderId: id, processes: [{ id: 1 }] }),
+    getTeamLeaderActiveOrderProductionMaterialLists: async () => [],
+    getTeamLeaderActiveOrderCompletionExceptions: async id => { calls.push(id); return { orderExceptions } }
+  }
+  const Record = component('ActiveOrderCompletionExceptionRecord', {
+    './ActiveOrderCompletionExceptions.vue': Display,
+    '@/api/mes/pro/processpool/teamLeader': api
+  })
+  const route = { name: leader, params: { activeOrderId: orderId }, query: {} }
+  const store = { getRoles: [] }
+  let grants = []
+  const layout = (_, { slots }) => slots.default()
+  const Page = component('../ActiveOrderSubmissionDetailPage', {
+    vue: { ...vue, onMounted: vue.onServerPrefetch },
+    'vue-router': { useRoute: () => route, useRouter: () => ({}) },
+    'element-plus': { ElMessage: { error: assert.fail } },
+    '@/utils/routeQueryId': load(read('utils/routeQueryId.ts')),
+    '@/utils/permission': { checkPermi: list => list.some(permission => grants.includes(permission)) },
+    '@/store/modules/user': { useUserStore: () => store },
+    '@/api/mes/pro/processpool/teamLeader': api,
+    '@/api/mes/pro/workorder': {},
+    './components/ActiveOrderCompletionExceptionRecord.vue': Record,
+    './components/ActiveOrderDetailLayout.vue': layout,
+    './components/ActiveOrderSubmissionDetailPanel.vue': () => vue.h('main', '订单详情'),
+    './components/OrderPickEditor.vue': {},
+    './components/OrderMaterialEditor.vue': {}
+  })
+  for (const [role, name, permission, allowed] of [
+    [production, leader, 'query', true],
+    [packaging, leader, 'release-apply', true],
+    [production, leader, 'maintain', true],
+    [production, leader, 'review', false],
+    [production, 'MesInProcessOrderDetail', 'query', false],
+    [packaging, 'MesInProcessOrderDetail', 'release-apply', false],
+    ['pqc_packaging_leader_permission', leader, 'query', false],
+    ['pqc_leader_permission', leader, 'maintain', false],
+    ['super_admin', leader, 'query', false]
+  ]) {
+    calls.length = 0
+    route.name = name
+    store.getRoles = [role]
+    grants = [`mes:pro-process-pool-team-leader:${permission}`]
+    const app = vue.createSSRApp(Page)
+    app.component('ContentWrap', layout)
+    app.component('ElButton', {})
+    const html = await renderToString(app)
+    assert.match(html, /订单详情/)
+    assert.deepEqual(calls, allowed ? [orderId] : [], `${role} ${name} ${permission}`)
+    if (!allowed) assert.doesNotMatch(html, /完工异常|加载失败/)
+  }
+})

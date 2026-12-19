@@ -552,11 +552,18 @@ public class MesProductionReleaseManagerApprovalServiceImpl
 
     private void requireBusinessReadiness(MesProcessPoolActiveOrderReleaseApplicationDO application,
                                           MesProEdhrBatchExecutionDO batch) {
-        MesProductionReleaseBusinessReadiness businessReadiness =
-                MesProductionReleaseFormalFactSnapshots.isActiveOrderFactsSnapshot(application.getReportSnapshotHash())
-                        ? businessReadinessService.resolveActiveOrderFormalFactsReadiness(batch, application)
-                        : businessReadinessService.resolveBusinessReadinessChecks(batch);
+        boolean activeOrderFormalFacts =
+                MesProductionReleaseFormalFactSnapshots.isActiveOrderFactsSnapshot(application.getReportSnapshotHash());
+        MesProductionReleaseBusinessReadiness businessReadiness = activeOrderFormalFacts
+                ? businessReadinessService.resolveActiveOrderFormalFactsReadiness(batch, application)
+                : businessReadinessService.resolveBusinessReadinessChecks(batch);
         if (businessReadiness.hasBlockingChecks()) {
+            if (activeOrderFormalFacts
+                    && !MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS.equals(businessReadiness.inspectionStatus())) {
+                throw blocker(application, MesReleaseFlowBlockerType.INSPECTION_PROGRESS_NOT_COMPLETED,
+                        "必检未完成或缺少正式处置证据，不能放行",
+                        "请退回补正，完成检验复核或适用的 QA 正式让步处置后重新提交；附件不能代替检验");
+            }
             throw blocker(application, MesReleaseFlowBlockerType.RELEASE_TRANSACTION_NOT_PROCESSABLE,
                     "business readiness checks changed before final release",
                     "complete DHR, inspection, deviation, rework, scrap and inventory checks before final release");

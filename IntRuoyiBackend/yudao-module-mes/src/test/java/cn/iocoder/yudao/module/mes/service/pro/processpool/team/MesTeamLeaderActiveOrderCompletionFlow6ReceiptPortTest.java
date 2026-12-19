@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -216,6 +218,58 @@ class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortTest {
             when(receiptMapper.selectByIdAndTenantId(99L, 7L)).thenReturn(receipt);
             assertThrows(IllegalStateException.class, () -> port.getByReceiptId(99L, 7L));
         }
+    }
+
+    @Test
+    void missingPicksProjectAnExplicitEmptyListOnlyFromTheVerifiedSnapshot() {
+        var receipt = validReceipt().setBatchRecordSourceIdsJson("[1]");
+        var source = missingPickListSnapshot(receipt);
+        freeze(receipt, source);
+        when(receiptMapper.selectByIdAndTenantId(99L, 7L)).thenReturn(receipt);
+        var handoff = port.getByReceiptId(99L, 7L);
+        assertEquals(java.util.List.of(), handoff.getPickListSources());
+        assertEquals(receipt.getFormalSourceSnapshotJson(), handoff.getFormalSourceSnapshotJson());
+        assertEquals("[1]", handoff.getBatchRecordSourceIdsJson());
+        receipt.setFormalSourceSnapshotJson(source.toString().replace("缺少领料单", "修改说明"));
+        assertThrows(ServiceException.class, () -> port.getByReceiptId(99L, 7L));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"noIssue", "otherIssue", "missingBindings", "orphanItems",
+            "missingItems", "emptySources", "duplicateSources", "wrongOrder", "invalidBinding"})
+    void emptyPicksCannotBypassOtherFrozenEvidenceChecks(String failure) {
+        var receipt = validReceipt().setBatchRecordSourceIdsJson("[1]");
+        var source = missingPickListSnapshot(receipt);
+        switch (failure) {
+            case "noIssue" -> source.remove("orderExceptions");
+            case "otherIssue" -> ((ObjectNode) source.at("/orderExceptions/0")).put("code", "PICK_LIST_CHANGED");
+            case "missingBindings" -> source.remove("pickListBindings");
+            case "orphanItems" -> source.putObject("pickListBindingItems").putArray("84").addObject().put("id", 85);
+            case "missingItems" -> source.remove("pickListBindingItems");
+            case "emptySources" -> receipt.setBatchRecordSourceIdsJson("[]");
+            case "duplicateSources" -> receipt.setBatchRecordSourceIdsJson("[1,1]");
+            case "wrongOrder" -> ((ObjectNode) source.get("activeOrderBinding")).put("id", 11);
+            case "invalidBinding" -> source.putArray("pickListBindings").addObject().put("id", 84);
+        }
+        freeze(receipt, source);
+        when(receiptMapper.selectByIdAndTenantId(99L, 7L)).thenReturn(receipt);
+        assertThrows(IllegalStateException.class, () -> port.getByReceiptId(99L, 7L));
+    }
+
+    private ObjectNode missingPickListSnapshot(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        var source = (ObjectNode) MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(receipt.getFormalSourceSnapshotJson());
+        source.putArray("orderExceptions").addObject().put("code", "PICK_LIST_MISSING").put("message", "缺少领料单");
+        source.putArray("pickListBindings");
+        source.putObject("pickListBindingItems");
+        return source;
+    }
+
+    private void freeze(MesProcessPoolActiveOrderCompletionReceiptDO receipt, ObjectNode source) {
+        receipt.setFormalSourceSnapshotJson(source.toString());
+        receipt.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .sourceSnapshotHash(source.toString(), receipt.getLossConditionFactsJson()));
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
     }
 
     @Test

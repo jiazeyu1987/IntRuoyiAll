@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureEvidenceDTO;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +48,11 @@ public class MesPqcReleaseOrderDetailService {
 
     @Transactional(readOnly = true)
     public Result get(Long viewerId, Long applicationId) {
+        return getReview(viewerId, applicationId).order();
+    }
+
+    @Transactional(readOnly = true)
+    public Review getReview(Long viewerId, Long applicationId) {
         MesPqcProductionReleaseDecisionResult decision = authorization.get(viewerId, applicationId);
         var application = applicationMapper.selectById(applicationId);
         if (application == null || !Objects.equals(application.getId(), applicationId) || application.getActiveOrderId() == null) {
@@ -77,7 +83,7 @@ public class MesPqcReleaseOrderDetailService {
             if (page.getList().isEmpty()) throw new IllegalStateException("PQC_RELEASE_MATERIAL_PAGE_INCOMPLETE");
             query.setPageNo(query.getPageNo() + 1);
         }
-        return new Result(detail, List.copyOf(materials));
+        return new Review(new Result(detail, List.copyOf(materials)), decision.getOrderExceptions());
     }
 
     private void attachPqcProductionReleaseSummary(
@@ -145,6 +151,8 @@ public class MesPqcReleaseOrderDetailService {
                 && Objects.equals(decision.getDecision(), "APPROVE")
                 && PQC_RELEASED_STATUSES.contains(decision.getStatus());
     }
+
+    public record Review(Result order, List<MesOrderException> orderExceptions) {}
 
     public record Result(MesTeamLeaderActiveOrderDetail detail,
                          List<MesKingdeeProductionMaterialListRespVO> productionMaterialLists) {}

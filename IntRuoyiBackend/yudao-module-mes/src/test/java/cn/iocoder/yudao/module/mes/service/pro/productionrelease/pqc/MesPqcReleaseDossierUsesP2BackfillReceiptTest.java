@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseLossReportWriter;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseProcessInspectionWriter;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -88,7 +90,8 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
     void p2CompletionBackfillReceiptIsTheFormalPqcReleaseDossier(boolean hasLoss) {
         when(activeOrderMapper.selectById(10L)).thenReturn(activeOrder());
         when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(
-                MesProcessPoolActiveOrderPickListBindingDO.builder().id(601L).activeOrderId(10L).build()));
+                MesProcessPoolActiveOrderPickListBindingDO.builder().id(601L).pickListId(602L)
+                        .sourceSnapshotHash("pick-hash").activeOrderId(10L).build()));
         when(workOrderMapper.selectById(20L)).thenReturn(workOrder());
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
         when(completionMapper.selectListByWorkOrderIds(List.of(20L))).thenReturn(List.of());
@@ -119,10 +122,31 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
     }
 
     @Test
+    void emptyPickListNeedsExplicitP2EvidenceAndReusesRealRecords() {
+        when(activeOrderMapper.selectById(10L)).thenReturn(activeOrder());
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        when(workOrderMapper.selectById(20L)).thenReturn(workOrder());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
+        when(sourceSnapshotHasher.hash(any())).thenReturn("application-source-hash");
+        var receipt = p2Receipt().setPickListSources(List.of()).setReceiptHash("p2-receipt");
+        when(completionReceiptPort.getByActiveOrderId(10L, 1L)).thenReturn(receipt);
+        String snapshot = """
+                {"pickListBindings":[],"pickListBindingItems":{},"orderExceptions":[{"code":"%s","message":"异常"}]}
+                """;
+        receipt.setFormalSourceSnapshotJson(snapshot.formatted("PQC_INCOMPLETE"));
+        assertThrows(MesReleaseFlowBlockerException.class, () -> port.plan(application(), 7101L));
+        receipt.setFormalSourceSnapshotJson(snapshot.formatted("PICK_LIST_MISSING"));
+        var plan = port.plan(application(), 7101L);
+        assertEquals(receipt, plan.getCompletionBackfillReceipt());
+        assertEquals(List.of(91L), port.write(plan, 9001L).getBatchRecordEvidenceIds());
+        verify(batchRecordWriter, never()).write(any(), any());
+    }
+
+    @Test
     void dossierUsesFrozenPartialScopeAndDetectsChangedConcessionEvidence() {
         var order = activeOrder();
         var bindings = List.of(MesProcessPoolActiveOrderPickListBindingDO.builder()
-                .id(601L).pickListId(602L).activeOrderId(10L).build());
+                .id(601L).pickListId(602L).sourceSnapshotHash("pick-hash").activeOrderId(10L).build());
         var conceded = new MesPqcInspectionTaskDO().setId(101L).setActiveOrderId(10L).setWorkOrderId(20L)
                 .setRouteId(30L).setRouteVersionId(31L).setRegulationVersionId(41L).setQaProcessId(42L)
                 .setSubmittedEventId(201L).setTaskStatus("SUBMITTED");

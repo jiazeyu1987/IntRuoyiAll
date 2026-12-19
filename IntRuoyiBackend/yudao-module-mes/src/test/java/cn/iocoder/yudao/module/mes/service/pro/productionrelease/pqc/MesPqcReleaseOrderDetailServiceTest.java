@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -144,7 +145,9 @@ class MesPqcReleaseOrderDetailServiceTest {
         var users = mock(AdminUserService.class);
         var detail = mock(MesTeamLeaderActiveOrderDetailService.class);
         var materials = mock(MesKingdeeProductionMaterialListQueryService.class);
-        when(auth.get(7L, 8L)).thenReturn(new MesPqcProductionReleaseDecisionResult().setApplicationId(8L));
+        var issues = java.util.List.of(new MesOrderException("PQC_INCOMPLETE", "待检"));
+        when(auth.get(7L, 8L)).thenReturn(new MesPqcProductionReleaseDecisionResult().setApplicationId(8L)
+                .setOrderExceptions(issues));
         when(applications.selectById(8L)).thenReturn(MesProcessPoolActiveOrderReleaseApplicationDO.builder()
                 .id(8L).activeOrderId(10L).workOrderId(11L).build());
         when(orders.selectByIdIgnoreDeleted(10L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
@@ -154,7 +157,9 @@ class MesPqcReleaseOrderDetailServiceTest {
         when(detail.getArchivedFormalDetail(10L)).thenReturn(result);
         when(materials.getPage(any())).thenReturn(new cn.iocoder.yudao.framework.common.pojo.PageResult<>(java.util.List.of(), 0L));
         var service = new MesPqcReleaseOrderDetailService(auth, applications, orders, signatures, users, detail, materials);
-        assertSame(result, service.get(7L, 8L).detail());
+        var review = service.getReview(7L, 8L);
+        assertSame(result, review.order().detail());
+        assertEquals(issues, review.orderExceptions());
         var order = inOrder(auth, applications, orders, detail);
         order.verify(auth).get(7L, 8L);
         order.verify(applications).selectById(8L);

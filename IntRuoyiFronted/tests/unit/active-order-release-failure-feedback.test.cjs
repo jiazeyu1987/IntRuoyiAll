@@ -33,6 +33,8 @@ function harness(failure) {
     freezeActiveOrderReleaseRequest: row => ({ rowId: row.id, activeOrderId: String(row.id) }),
     h: () => ({}), ElMessageBox: { confirm: async () => {} },
     ElMessage: { error: value => errors.push(value), success: value => successes.push(value) },
+    ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
+    getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
     applyTeamLeaderActiveOrderRelease: async () => { writes++; throw failure },
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) },
     isActiveOrderReleaseTransportTimeout: () => false,

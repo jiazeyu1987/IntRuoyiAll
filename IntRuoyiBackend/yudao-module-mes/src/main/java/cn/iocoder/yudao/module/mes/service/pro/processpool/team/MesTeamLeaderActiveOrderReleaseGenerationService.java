@@ -63,6 +63,8 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
     @jakarta.annotation.Resource
     private MesPqcConcessionProgressResolver concessionProgressResolver;
+    @jakarta.annotation.Resource
+    private MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort completionReceiptPort;
 
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final int MAX_APPLY_REMARK_LENGTH = 500;
@@ -171,10 +173,13 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
         requireValidProductionAllocations(activeOrder, snapshots);
         List<MesProcessPoolOrderProcessCompletionDO> completions =
                 requireFormalProductionCompletions(activeOrder, snapshots, Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
-        InspectionEvidence inspectionEvidence = requireFormalInspectionCompletions(activeOrder, Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
+        // 补正必须有实际补检或正式让步证据，不能凭原完工时的不足确认和附件再次跳过必检。
+        InspectionEvidence inspectionEvidence = requireFormalInspectionCompletions(activeOrder,
+                rejectedApplicationId == null && Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
         List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings =
                 pickListBindingMapper.selectListByActiveOrderId(activeOrder.getId());
-        if (pickListBindings == null || pickListBindings.isEmpty()
+        if (pickListBindings == null
+                || (pickListBindings.isEmpty() && !hasFrozenMissingPickList(tenantId, activeOrder, batchCode))
                 || pickListBindings.stream().anyMatch(binding -> binding == null || binding.getId() == null
                 || binding.getPickListId() == null || StrUtil.isBlank(binding.getSourceSnapshotHash()))) {
             throw blocker(MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED, null,
@@ -193,6 +198,18 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
                 buildApplication(activeOrder, workOrder, batchCode, requestKey, businessKey,
                         sourceSnapshotHash, leaderUserId, command.getApplyRemark());
         return persistenceService.persistPending(application, candidates);
+    }
+
+    private boolean hasFrozenMissingPickList(Long tenantId, MesProcessPoolActiveOrderDO order, String batchCode) {
+        var receipt = completionReceiptPort.getByActiveOrderId(order.getId(), tenantId);
+        return MesTeamLeaderBatchRecordBackfillCommand.hasMissingPickList(receipt)
+                && Objects.equals(tenantId, receipt.getTenantId())
+                && Objects.equals(order.getId(), receipt.getActiveOrderId())
+                && Objects.equals(order.getWorkOrderId(), receipt.getWorkOrderId())
+                && Objects.equals(order.getRouteId(), receipt.getRouteId())
+                && Objects.equals(order.getRouteVersionId(), receipt.getRouteVersionId())
+                && Objects.equals(batchCode, receipt.getBatchCode())
+                && MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED.equals(receipt.getStatus());
     }
 
     public MesTeamLeaderActiveOrderReleaseApplicationResult replayExisting(

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import org.junit.jupiter.api.Test;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTraceLinkDO;
 
@@ -25,6 +26,39 @@ class MesProEdhrBatchTraceabilityValidatorTest {
         MesProEdhrBatchTraceValidationResult result = validator.validate(command);
 
         assertTrue(result.valid(), result.blockerCode());
+    }
+
+    @Test
+    void emptySourcesCannotBeAuthorizedByAClientSnapshotOrUsedForDifferentEvidence() {
+        var command = activeCommand().setPickListSources(List.of()).setPickListBindingId(null)
+                .setPickListId(null).setPickListBindingVersion(null);
+        var sources = new ArrayList<>(command.getSources());
+        sources.removeIf(item -> item.getLinkType().startsWith("MATERIAL_ISSUE"));
+        var active = sources.stream().filter(item -> "ACTIVE_ORDER".equals(item.getLinkType())).findFirst().orElseThrow();
+        String snapshot = """
+                {"sourceId":7,"orderExceptions":[{"code":"PICK_LIST_MISSING","message":"未领料"}]}
+                """;
+        active.setSnapshotJson(snapshot).setSnapshotHash(MesProEdhrBatchTraceSourceHash.calculate("ACTIVE_ORDER", snapshot));
+        command.setSources(sources).setSourceBundleHash(validator.calculateSourceBundleHash(sources));
+        assertEquals(MesProEdhrBatchTraceabilityBlocker.ACTIVE_ORDER_SOURCE_REQUIRED,
+                validator.validate(command).blockerCode());
+        var verified = new MesProEdhrBatchTraceFormalSourceResolver.ActiveSources(command.getCompletionBackfillReceiptId(),
+                command.getCompletionBackfillReceiptHash(), command.getSourceBundleHash(), List.of(),
+                MesOrderException.fromSnapshot(snapshot));
+        assertTrue(validator.validate(command, verified).valid());
+        command.setPickListId(1L);
+        assertEquals(MesProEdhrBatchTraceabilityBlocker.ACTIVE_ORDER_SOURCE_REQUIRED,
+                validator.validate(command, verified).blockerCode());
+        command.setPickListId(null).setCompletionBackfillReceiptId(55L);
+        assertEquals(MesProEdhrBatchTraceabilityBlocker.TRACE_SOURCE_CONFLICT,
+                validator.validate(command, verified).blockerCode());
+        command.setCompletionBackfillReceiptId(verified.receiptId());
+        sources.removeIf(item -> "PQC_SIGNATURE".equals(item.getLinkType()));
+        command.setSourceBundleHash(validator.calculateSourceBundleHash(sources));
+        var withoutPqcSignature = new MesProEdhrBatchTraceFormalSourceResolver.ActiveSources(verified.receiptId(),
+                verified.receiptHash(), command.getSourceBundleHash(), List.of(), verified.exceptions());
+        assertEquals(MesProEdhrBatchTraceabilityBlocker.TRACE_SOURCE_REQUIRED,
+                validator.validate(command, withoutPqcSignature).blockerCode());
     }
 
     @Test

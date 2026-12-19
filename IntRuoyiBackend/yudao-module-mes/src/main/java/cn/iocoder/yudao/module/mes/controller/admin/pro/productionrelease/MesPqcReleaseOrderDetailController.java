@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcRelea
 import cn.iocoder.yudao.module.system.controller.admin.gxpaudit.vo.GxpAuditEventPageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.gxpaudit.vo.GxpAuditEventRespVO;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditQueryService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,10 +28,11 @@ public class MesPqcReleaseOrderDetailController {
     @GetMapping("/order-detail")
     @PreAuthorize("@ss.hasPermission('mes:pro-production-release:query')")
     public CommonResult<Result> get(@RequestParam("applicationId") Long applicationId) {
-        var result = service.get(SecurityFrameworkUtils.getLoginUserId(), applicationId);
+        var review = service.getReview(SecurityFrameworkUtils.getLoginUserId(), applicationId);
+        var result = review.order();
         return CommonResult.success(new Result(
                 MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(result.detail()),
-                result.productionMaterialLists()));
+                result.productionMaterialLists(), review.orderExceptions()));
     }
 
     @GetMapping("/audit/page")
@@ -63,5 +65,6 @@ public class MesPqcReleaseOrderDetailController {
     }
 
     public record Result(MesTeamLeaderActiveOrderDetailRespVO detail,
-                         List<MesKingdeeProductionMaterialListRespVO> productionMaterialLists) {}
+                         List<MesKingdeeProductionMaterialListRespVO> productionMaterialLists,
+                         List<MesOrderException> orderExceptions) {}
 }

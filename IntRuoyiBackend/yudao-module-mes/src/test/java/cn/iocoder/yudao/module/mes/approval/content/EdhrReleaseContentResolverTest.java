@@ -98,6 +98,23 @@ class EdhrReleaseContentResolverTest {
         foreignManifest.remove("manifestHash");foreignManifest.put("manifestHash",ApprovalContentJson.hash(foreignManifest));
         assertThrows(IllegalArgumentException.class,()->f.semantic.validate(foreign));
         assertEquals(6,content.at("/release/precheckSnapshot/items").size());
+        // 上市审批保留完工异常，不能把有异常的结果改写为通过。
+        var warned = withoutOptionalFiles.deepCopy();
+        for (var item : warned.at("/release/precheckSnapshot/items")) {
+            var row = (ObjectNode) item;
+            var original = row.path("result").asText();
+            row.put("result", "WARNING");
+            if (java.util.Set.of("DHR_COMPLETENESS", "DEVIATION_CLOSED", "INVENTORY_CONSISTENCY")
+                    .contains(row.path("code").asText())) {
+                assertNotEquals(f.semantic.subjectVersion(withoutOptionalFiles, guard()),
+                        f.semantic.subjectVersion(warned, guard()));
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> f.semantic.validate(warned));
+            }
+            row.put("result", "UNKNOWN");
+            assertThrows(IllegalArgumentException.class, () -> f.semantic.validate(warned));
+            row.put("result", original);
+        }
         var developmentContent = content.deepCopy();
         var developmentFacts = (ObjectNode) developmentContent.at("/finalization/activeOrderFormalFacts");
         developmentFacts.put("completionCreationEventId", "-80").put("completionCreationEventHash", "DEVELOPMENT_DISABLED")

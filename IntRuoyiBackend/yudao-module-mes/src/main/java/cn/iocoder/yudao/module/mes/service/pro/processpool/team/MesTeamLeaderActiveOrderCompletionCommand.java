@@ -12,6 +12,8 @@ public class MesTeamLeaderActiveOrderCompletionCommand {
 
     /** 用户明确确认按当前实际进度完工。 */
     private Boolean confirmIncompleteProgress;
+    /** Internal only: rebuilt from server evidence, never copied from a request VO. */
+    private java.util.List<MesOrderException> orderExceptions = java.util.List.of();
     private Integer expectedVersion;
     private String idempotencyKey;
 }

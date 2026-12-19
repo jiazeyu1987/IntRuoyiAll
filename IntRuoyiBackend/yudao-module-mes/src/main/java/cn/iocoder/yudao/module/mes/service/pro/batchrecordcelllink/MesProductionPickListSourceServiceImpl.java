@@ -424,7 +424,15 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
         return parsedField.materialCode();
     }
 
-    private ParsedField parseField(String fieldCode) {
+    /** Missing material evidence never excuses an invalid field mapping. No source is resolved here. */
+    public static void validateSourceFieldCode(String fieldCode) {
+        parseField(fieldCode);
+    }
+
+    private static ParsedField parseField(String fieldCode) {
+        if (StrUtil.isBlank(fieldCode)) {
+            throw sourceRequired("领料单来源字段不能为空");
+        }
         String normalized = StrUtil.trim(fieldCode);
         String[] parts = normalized.split("\\.");
         if (parts.length != 3) {
@@ -514,7 +522,7 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
         return MATERIAL_CODE_FIELD_PREFIX + encodeMaterialCode(materialCode) + "." + property;
     }
 
-    private String encodeMaterialCode(String materialCode) {
+    private static String encodeMaterialCode(String materialCode) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(StrUtil.trim(materialCode).getBytes(StandardCharsets.UTF_8));
     }
@@ -528,7 +536,7 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
                 reason);
     }
 
-    private RuntimeException sourceRequired(String reason) {
+    private static RuntimeException sourceRequired(String reason) {
         return exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_PICK_LIST_SOURCE_VALUE_REQUIRED,
                 reason);
     }
