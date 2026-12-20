@@ -553,7 +553,8 @@ public class MesProcessPoolTeamLeaderController {
         MesStage2_5BackfillBatchExecutionSimulationResult result = stage2_5SimulationService.simulate(
                 MesStage2_5BackfillBatchExecutionSimulationCommand.validate(
                         reqVO.getSimulationRunId(), reqVO.getActiveOrderId(), reqVO.getExpectedVersion(),
-                        SecurityFrameworkUtils.getLoginUserId()));
+                        SecurityFrameworkUtils.getLoginUserId())
+                        .setSimulationLossReviewKey(reqVO.getSimulationLossReviewKey()));
         return success(new MesStage2_5BackfillBatchExecutionSimulationRespVO()
                 .setSimulationRunId(result.getSimulationRunId())
                 .setCleanedSimulationRunId(result.getCleanedSimulationRunId())
@@ -617,6 +618,7 @@ public class MesProcessPoolTeamLeaderController {
                         .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
                         .setOutputSnapshotId(reqVO.getOutputSnapshotId())
                         .setWholeOrderRework(reqVO.getWholeOrderRework())
+                        .setSimulationLossReviewKey(reqVO.getSimulationLossReviewKey())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setExpectedVersion(reqVO.getExpectedVersion())
                         .setIdempotencyKey(reqVO.getIdempotencyKey()));
@@ -721,6 +723,7 @@ public class MesProcessPoolTeamLeaderController {
                         .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
                         .setOutputSnapshotId(reqVO.getOutputSnapshotId())
                         .setWholeOrderRework(reqVO.getWholeOrderRework())
+                        .setSimulationLossReviewKey(reqVO.getSimulationLossReviewKey())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setIdempotencyKey(reqVO.getIdempotencyKey())
                         .setApplyRemark(reqVO.getApplyRemark()));

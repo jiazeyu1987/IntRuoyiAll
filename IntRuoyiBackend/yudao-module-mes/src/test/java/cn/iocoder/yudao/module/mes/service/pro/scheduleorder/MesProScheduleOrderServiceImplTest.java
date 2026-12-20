@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
@@ -3789,6 +3790,43 @@ class MesProScheduleOrderServiceImplTest {
 
         assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(
                 service, "buildRouteProcessPredecessorMap", 321L, routeProcesses));
+    }
+
+    @Test
+    void unplannedOrderUsesOriginalNodesAndOriginalFactorAfterProductMoves() {
+        var req = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        req.setWorkOrderId(100L);
+        req.setPromiseDate(LocalDate.of(2026, 12, 25));
+        var pin = new MesWorkOrderRoutePin();
+        pin.setItemId(20L);
+        pin.setWorkOrderId(100L);
+        pin.setRouteId(30L);
+        pin.setRouteVersionId(700L);
+        when(routeProductMapper.selectOrderPin(100L)).thenReturn(pin);
+        var work = workOrder(100L, "MO-100", 20L);
+        work.setQuantity(new BigDecimal("100"));
+        when(workOrderMapper.selectByIdForUpdate(100L)).thenReturn(work);
+        when(routeMapper.selectById(30L)).thenReturn(MesProRouteDO.builder().id(30L).code("ID").status(0).build());
+        when(routeVersionMapper.selectById(700L)).thenReturn(MesProRouteVersionDO.builder().id(700L).routeId(30L)
+                .lifecycleStatus("SUPERSEDED").versionNo("V4").routeSnapshotJson("""
+                {"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":300,"processId":40,"sort":1}],"edges":[]},
+                "scheduleUseConfigs":[{"routeProcessId":300,"routeId":30,"useType":"SCHEDULE","enabled":true,
+                "productionQuantityFactor":1}]}}
+                """).build());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder().id(800L).routeVersionId(700L).routeProcessId(300L).itemId(20L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()).hourlyCapacity(BigDecimal.TEN).build()));
+        when(processMapper.selectBatchIds(List.of(40L))).thenReturn(List.of(MesProProcessDO.builder().id(40L).code("B010").name("首道工序").build()));
+        doAnswer(call -> { call.getArgument(0, MesProScheduleOrderDO.class).setId(900L); return 1; })
+                .when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
+        assertEquals(900L, scheduleOrderService.createFromWorkOrder(req));
+        var process = ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).insert(process.capture());
+        assertEquals(700L, process.getValue().getRouteVersionId());
+        assertEquals(300L, process.getValue().getRouteProcessId());
+        assertEquals(new BigDecimal("100.000000"), process.getValue().getPlannedQuantity());
+        verify(routeProductMapper, never()).selectByItemId(20L);
+        verify(routeVersionMapper, never()).selectActiveByRouteId(30L);
     }
 
     @Test

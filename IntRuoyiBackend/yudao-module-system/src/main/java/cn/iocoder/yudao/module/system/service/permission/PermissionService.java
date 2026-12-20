@@ -68,6 +68,9 @@ public interface PermissionService {
     void assignTenantRoleMenu(Long tenantId, Long roleId, Set<Long> menuIds, String managementPermission,
                               String reason, String idempotencyKey);
 
+    /** Only add non-administrative business roles to a freshly provisioned tenant contact. */
+    void initializeContactBusinessRoles(Long tenantId, Long userId, Set<Long> businessRoles, String reason, String key);
+
     /** Only new, disabled accounts in a platform-supervised clone. Normal grant restrictions still apply. */
     void initializeClonedUserRoles(Long tenantId, Long userId, Set<Long> roleIds, String reason, String idempotencyKey);
 

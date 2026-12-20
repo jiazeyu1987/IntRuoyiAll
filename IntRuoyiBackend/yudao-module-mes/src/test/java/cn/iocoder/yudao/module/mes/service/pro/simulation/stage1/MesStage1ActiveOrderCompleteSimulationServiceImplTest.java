@@ -199,6 +199,17 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
     private MesStage1ActiveOrderCompleteSimulationServiceImpl service;
 
     @Test
+    void anotherP1RunCannotReplaceTheRunOfExistingSubmissions() {
+        TenantContextHolder.setTenantId(1L);
+        var original = activeOrder(328L).setSimulated(true).setSimulationStage("STAGE1").setSimulationRunId("original");
+        when(activeOrderMapper.selectByIdForUpdate(328L)).thenReturn(original);
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.simulate(command(328L)));
+        assertEquals("original", original.getSimulationRunId());
+        org.mockito.Mockito.verifyNoInteractions(fixedTestPickListInitializer, activeOrderSimulationService);
+    }
+
+    @Test
     void reworkP1DoesNotTreatPreviousCycleBatchAsCurrentSideEffect() {
         TenantContextHolder.setTenantId(1L);
         var order = activeOrder(329L).setReworkSourceActiveOrderId(328L).setReworkReviewId(77L);

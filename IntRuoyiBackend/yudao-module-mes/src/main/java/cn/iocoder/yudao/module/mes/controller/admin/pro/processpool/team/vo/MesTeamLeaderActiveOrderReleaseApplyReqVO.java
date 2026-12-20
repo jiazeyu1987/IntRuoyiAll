@@ -26,6 +26,9 @@ public class MesTeamLeaderActiveOrderReleaseApplyReqVO {
     private Long outputSnapshotId;
     /** 仅整单返工经组长明确确认时使用本轮产出替代前轮。 */
     private Boolean wholeOrderRework;
+    /** 组长在预览中确认的旧版模拟零损耗来源摘要；不得用于正式报工。 */
+    @jakarta.validation.constraints.Pattern(regexp = "[a-f0-9]{64}")
+    private String simulationLossReviewKey;
 
     @Schema(description = "请求幂等键", requiredMode = Schema.RequiredMode.REQUIRED,
             example = "active-order-release-8101-20260808120000")

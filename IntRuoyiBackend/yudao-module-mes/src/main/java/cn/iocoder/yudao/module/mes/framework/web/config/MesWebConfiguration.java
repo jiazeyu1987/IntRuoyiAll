@@ -15,6 +15,18 @@ import org.springframework.context.annotation.Configuration;
 public class MesWebConfiguration {
 
     @Bean
+    @org.springframework.context.annotation.Profile("local")
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "intruoyi.local-edhr-clone.enabled", havingValue = "true")
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter> localCloneLogMetadataFilter(
+            cn.iocoder.yudao.framework.web.config.WebProperties properties,
+            org.springframework.beans.factory.ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.LocalEdhrCloneController> controller) {
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
+                cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter.localClone(properties, controller));
+        registration.setOrder(cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum.API_ACCESS_LOG_FILTER - 2);
+        return registration;
+    }
+
+    @Bean
     public org.springframework.boot.web.servlet.FilterRegistrationBean<cn.iocoder.yudao.module.mes.framework.web.core.filter.MesWorkflowFailureLogFilter> mesWorkflowFailureLogFilter(
             cn.iocoder.yudao.framework.web.config.WebProperties properties,
             cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesWorkflowInteractionLog log) {

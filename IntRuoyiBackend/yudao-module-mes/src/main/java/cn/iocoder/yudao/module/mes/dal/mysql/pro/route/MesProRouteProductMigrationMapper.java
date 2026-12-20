@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesRouteDccProjectBi
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductMigrationDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -46,6 +47,57 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
 
     @Select("SELECT id FROM mes_pro_route_product_bom WHERE deleted=0 AND product_id=#{itemId} LIMIT 1 FOR UPDATE")
     Long lockAnyProcessBom(Long itemId);
+
+    // 只保留已入池的工单。没有活跃订单却已有生产痕迹的工单也返回，交给业务层阻断。
+    record OrderRoute(Long workOrderId, Long routeId, Long versionId, Long activeId, Integer valid, Integer pinned) {}
+
+    @Select("""
+            SELECT w.id AS workOrderId, a.route_id AS routeId, a.route_version_id AS versionId, a.id AS activeId,
+                   CASE WHEN v.id IS NOT NULL AND a.active_status='ACTIVE' AND a.business_status IN ('ACTIVE','COMPLETED')
+                     AND w.deleted=0 AND w.status IN (0,1,2,3)
+                     AND (p.work_order_id IS NULL OR (p.item_id=w.product_id AND p.route_id=a.route_id
+                         AND p.route_version_id=a.route_version_id)) THEN 1 ELSE 0 END AS valid,
+                   CASE WHEN p.work_order_id IS NULL THEN 0 ELSE 1 END AS pinned
+            FROM mes_pro_work_order w
+            LEFT JOIN mes_pro_work_order_route_pin p ON p.tenant_id=w.tenant_id AND p.work_order_id=w.id
+            LEFT JOIN mes_pro_process_pool_active_order a ON a.tenant_id=w.tenant_id AND a.work_order_id=w.id
+              AND a.deleted=0 AND (a.active_status IS NULL OR a.active_status NOT IN ('CLOSED','REMOVED'))
+            LEFT JOIN mes_pro_route_version v ON v.tenant_id=w.tenant_id AND v.deleted=0
+              AND v.id=a.route_version_id AND v.route_id=a.route_id
+            WHERE w.product_id=#{itemId} AND (a.id IS NOT NULL OR (w.deleted=0 AND
+              (w.status IS NULL OR w.status NOT IN (0,1,2,3) OR (w.status IN (0,1) AND
+                (w.quantity_produced <> 0 OR w.quantity_scheduled <> 0 OR w.released_at IS NOT NULL
+                 OR w.release_decision_id IS NOT NULL)))))
+            ORDER BY w.id, a.id FOR UPDATE
+            """)
+    List<OrderRoute> lockMigrationOrders(Long itemId);
+
+    // 从未结业务反查，不能漏掉没有工单、产品不一致或没有活跃快照的排产和执行批次。
+    String CHECK_OWNER = """
+            LEFT JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
+            LEFT JOIN mes_pro_process_pool_active_order a ON a.tenant_id=w.tenant_id AND a.work_order_id=w.id
+              AND a.deleted=0 AND a.active_status='ACTIVE' AND a.route_id=x.route_id AND a.route_version_id=x.route_version_id
+            WHERE x.deleted=0 AND (x.product_id=#{itemId} OR w.product_id=#{itemId})
+              AND (a.id IS NULL OR x.product_id IS NULL OR w.product_id IS NULL OR x.product_id<>w.product_id)
+            """;
+
+    @Select("SELECT x.id FROM mes_pro_schedule_order x " + CHECK_OWNER
+            + " AND (x.status IS NULL OR x.status NOT IN (3,4)) LIMIT 1 FOR UPDATE")
+    Long lockUnmatchedSchedule(Long itemId);
+
+    @Select("SELECT x.id FROM mes_pro_edhr_batch_execution x " + CHECK_OWNER
+            + " AND (x.status IS NULL OR x.status NOT IN (30,40,50,60)) LIMIT 1 FOR UPDATE")
+    Long lockUnmatchedBatch(Long itemId);
+
+    @Insert("""
+            <script>INSERT INTO mes_pro_work_order_route_pin
+            (tenant_id,work_order_id,item_id,route_id,route_version_id,migration_id) VALUES
+            <foreach collection="orders" item="o" separator=",">
+            (#{tenantId},#{o.workOrderId},#{row.itemId},#{o.routeId},#{o.versionId},#{row.id})
+            </foreach></script>
+            """)
+    int insertOrderPins(@Param("tenantId") Long tenantId, @Param("row") MesProRouteProductMigrationDO row,
+                        @Param("orders") List<OrderRoute> orders);
 
     // 未完工的工单只能是未投产的草稿/已确认单；还要另查活跃订单、排产、执行批次。
     @Select("""

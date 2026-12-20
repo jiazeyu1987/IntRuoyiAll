@@ -152,6 +152,10 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
         // 2. 判断产品或数量是否变更，如果变更则重新生成 BOM（updated=true 会先清理旧数据）
         boolean productChanged = ObjUtil.notEqual(oldWorkOrder.getProductId(), updateReqVO.getProductId());
+        if (productChanged && routeProductMapper.selectOrderPin(oldWorkOrder.getId()) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "该工单已保留原工艺，不能更换产品");
+        }
         boolean quantityChanged = oldWorkOrder.getQuantity().compareTo(updateReqVO.getQuantity()) != 0;
         if (oldWorkOrder.getQuantity().compareTo(updateReqVO.getQuantity()) > 0) {
             reportAllocationOrderChangeService.reduceWorkOrderAllocations(updateReqVO.getId(),

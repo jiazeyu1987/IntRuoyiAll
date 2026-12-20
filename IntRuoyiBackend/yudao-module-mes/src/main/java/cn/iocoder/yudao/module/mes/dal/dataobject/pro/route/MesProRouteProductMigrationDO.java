@@ -17,6 +17,7 @@ public class MesProRouteProductMigrationDO extends TenantBaseDO {
     private Long id;
     /** 无 BOM 纠正整单首行 ID；普通迁移为空。只有首行持有审批请求 ID。 */
     private Long correctionId;
+    private boolean futureOnly;
     private Long itemId;
     private String itemCode;
     private String specification;

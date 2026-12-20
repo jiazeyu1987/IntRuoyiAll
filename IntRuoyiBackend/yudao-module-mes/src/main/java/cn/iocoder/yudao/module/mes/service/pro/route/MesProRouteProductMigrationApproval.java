@@ -111,6 +111,7 @@ public class MesProRouteProductMigrationApproval implements BusinessApprovalEffe
     private BusinessApprovalEffectResult apply(List<MesProRouteProductMigrationDO> rows, Long actor, List<Long> actors) {
         var draft = rows.get(0);
         var plans = service.verifyAll(rows, actors);
+        service.preserveOrders(rows);
         // 先准备全部版本，再按来源、各目标顺序发布，失败回滚整单。
         Long source = prepare(plans.get(0).source(), draft, actor);
         var targets = new LinkedHashMap<Long, Long>();

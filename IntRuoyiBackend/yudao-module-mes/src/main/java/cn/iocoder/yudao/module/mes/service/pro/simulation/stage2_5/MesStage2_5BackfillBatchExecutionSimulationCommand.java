@@ -15,6 +15,7 @@ public class MesStage2_5BackfillBatchExecutionSimulationCommand {
     private Long activeOrderId;
     private Integer expectedVersion;
     private Long actorUserId;
+    private String simulationLossReviewKey;
 
     public static MesStage2_5BackfillBatchExecutionSimulationCommand validate(
             String simulationRunId, Long activeOrderId, Integer expectedVersion, Long actorUserId) {

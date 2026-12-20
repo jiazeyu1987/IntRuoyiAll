@@ -1,12 +1,16 @@
 <template>
-  <el-dialog v-model="visible" append-to-body :title="product ? '跨路线迁移产品' : '产品迁移单'"
+  <el-dialog
+    v-model="visible" append-to-body :title="product ? '跨路线迁移产品' : '产品迁移单'"
     width="min(860px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!loading"
     :show-close="!loading" @closed="closed">
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-12px" />
     <el-form v-if="correcting" label-position="top" :disabled="loading || publishing">
-      <p>只调整没有产品 BOM 和工序 BOM 的产品，不修改历史订单。在制、已排产或有未完成版本时，整批不能保存。</p>
+      <p>只调整没有产品 BOM 和工序 BOM 的产品。存在未完成的工艺版本时不能保存。</p>
+      <el-checkbox v-model="futureOnly" @change="correction = undefined">保留活跃订单的原工艺</el-checkbox>
+      <p>{{ futureOnly ? '已加入活跃订单的继续按原快照执行。生效后新加入的使用新工艺，包括之前已建但未投产的工单。' : '有在制、排产或未结束批次时，整批不能保存。' }}</p>
       <el-form-item label="每行三列：物料编码、来源流程编码、目标流程编码。用制表符或英文逗号分隔，不含表头，最多 100 项。">
-        <el-input v-model="manifest" type="textarea" :rows="5" aria-label="归属纠正清单"
+        <el-input
+          v-model="manifest" type="textarea" :rows="5" aria-label="归属纠正清单"
           placeholder="物料编码,ID-GYLC-0001,IDI-GYLC-0001" @input="correction = undefined" />
       </el-form-item>
       <el-form-item label="纠正原因" required>
@@ -30,17 +34,21 @@
       </el-form-item>
       <el-form-item label="目标路线" required>
         <el-select v-model="target" filterable placeholder="搜索已启用的工艺流程" class="w-full" @change="resetPreview">
-          <el-option v-for="route in targets" :key="route.id" :value="route.id!" :disabled="!!route.pendingStatus"
+          <el-option
+            v-for="route in targets" :key="route.id" :value="route.id!" :disabled="!!route.pendingStatus"
             :label="`${route.code} / ${route.name} · ${route.activeRouteVersionNo}${route.pendingStatus ? '（有未完成版本）' : ''}`" />
         </el-select>
       </el-form-item>
+      <el-checkbox v-model="futureOnly" @change="resetPreview">保留活跃订单的原工艺（仅限无 BOM 产品）</el-checkbox>
+      <p v-if="futureOnly">已加入活跃订单的继续按原快照执行。生效后新加入的使用新工艺，包括之前已建但未投产的工单。</p>
       <el-form-item label="迁移原因" required>
         <el-input v-model="reason" type="textarea" maxlength="300" show-word-limit :rows="2" placeholder="请说明为什么要更换路线" />
       </el-form-item>
-      <el-alert v-if="preview" type="success" :closable="false" show-icon
+      <el-alert
+        v-if="preview" type="success" :closable="false" show-icon
         :title="`${preview.itemCode}（${preview.specification}）及 ${preview.bomCount} 行工序 BOM`">
         <div>{{ preview.sourceLabel }} → {{ preview.targetLabel }}</div>
-        <div>未发现未结束订单或冲突版本。送审和生效时会再次检查。</div>
+        <div>{{ futureOnly ? '已通过活跃订单快照检查。' : '未发现未结束订单或冲突版本。' }}送审和生效时会再次检查。</div>
       </el-alert>
       <p>保存草稿不会解绑。关闭审批时发布立即生效，开启审批时需审批通过后生效。历史订单保留原版本。</p>
     </el-form>
@@ -59,7 +67,7 @@
           </template>
         </el-table-column>
         <el-table-column label="迁移单" width="112">
-          <template #default="{ row }">{{ row.correctionId ? `整批 #${row.correctionId}` : `#${row.id}` }}<br />{{ statusName(row) }}</template>
+          <template #default="{ row }">{{ row.correctionId ? `整批 #${row.correctionId}` : `#${row.id}` }}<br />{{ statusName(row) }}<div v-if="row.futureOnly">保留活跃订单原工艺</div></template>
         </el-table-column>
         <el-table-column v-if="maySubmit || mayCancel" label="操作" width="146">
           <template #default="{ row }">
@@ -76,7 +84,8 @@
       <template v-if="correcting">
         <el-button :disabled="loading" @click="correcting = false">返回迁移单</el-button>
         <el-button :loading="loading" :disabled="!manifest.trim() || publishing" @click="checkCorrection">检查整批</el-button>
-        <el-button type="primary" :loading="loading" :disabled="!correction?.fingerprint || !reason.trim() || publishing"
+        <el-button
+          type="primary" :loading="loading" :disabled="!correction?.fingerprint || !reason.trim() || publishing"
           @click="saveCorrection">保存纠正草稿</el-button>
       </template>
       <el-button v-else-if="!product" :loading="loading" @click="refresh">刷新迁移单</el-button>
@@ -99,11 +108,12 @@ type Impact = {
 }
 type Preview = Impact & { fingerprint: string }
 const statuses = { DRAFT: '草稿', PENDING: '审批中', APPLIED: '已生效', REJECTED: '已驳回', CANCELLED: '已作废' }
-type Entry = Impact & { id: MesRouteId; correctionId?: MesRouteId; status: keyof typeof statuses; reason: string; decisionReason?: string }
+type Entry = Impact & { futureOnly?: boolean; id: MesRouteId; correctionId?: MesRouteId; status: keyof typeof statuses; reason: string; decisionReason?: string }
 type Correction = {
   sourceLabel: string; fingerprint?: string
   checks: { itemCode: string; targetCode: string; specification: string; problem?: string }[]
 }
+const futureOnly = ref(false)
 const correcting = ref(false), manifest = ref(''), correction = ref<Correction>()
 const isHead = (row: Entry) => row.correctionId == null || String(row.correctionId) === String(row.id)
 const statusName = (row: Entry) => statuses[row.status]
@@ -144,6 +154,7 @@ const open = (row?: ProRouteProductVO) => run(async () => {
   emit('busy', true)
   visible.value = true
   correcting.value = false
+  futureOnly.value = false
   product.value = row
   preview.value = undefined
   target.value = undefined
@@ -159,7 +170,7 @@ const open = (row?: ProRouteProductVO) => run(async () => {
 const resetPreview = () => { preview.value = undefined; error.value = '' }
 const selection = () => {
   if (!props.canEdit || !product.value || target.value == null || disposed) throw new Error('请重新选择产品和目标路线')
-  return { itemId: product.value.itemId, sourceRouteId: props.routeId, targetRouteId: target.value }
+  return { itemId: product.value.itemId, sourceRouteId: props.routeId, targetRouteId: target.value, futureOnly: futureOnly.value }
 }
 const inspect = () => run(async () => {
   preview.value = await request.post<Preview>({ url: `${base}/preview`, data: selection() })
@@ -174,6 +185,7 @@ const create = () => run(async () => {
 })
 const beginCorrection = () => {
   if (loading.value || props.publishing || !props.canEdit || disposed) return
+  futureOnly.value = false
   correcting.value = true
   manifest.value = reason.value = error.value = ''
   correction.value = undefined
@@ -191,7 +203,7 @@ const correctionSelection = () => {
     seen.add(itemCode)
     return { itemCode, sourceCode, targetCode }
   })
-  return { sourceRouteId: props.routeId, lines }
+  return { sourceRouteId: props.routeId, lines, futureOnly: futureOnly.value }
 }
 const checkCorrection = () => run(async () => {
   correction.value = await request.post<Correction>({ url: `${base}/correction/preview`, data: correctionSelection() })
@@ -211,7 +223,8 @@ const decide = (row: Entry, action: 'submit' | 'cancel') => run(async () => {
   const scope = row.correctionId == null ? `${row.itemCode}：${row.sourceLabel} → ${row.targetLabel}`
     : `整批纠正共 ${entries.value.filter(entry => entry.correctionId === row.correctionId).length} 项，所有明细一起处理`
   const notice = action === 'submit' ? '。关闭审批时立即生效，开启审批时提交审批。历史订单不变。' : '。'
-  await message.confirm(`${scope}${notice}确认${label}？`, `${label} #${row.id}`)
+  const rule = row.futureOnly && action === 'submit' ? '。活跃订单保留原工艺，生效后新加入的使用新工艺' : ''
+  await message.confirm(`${scope}${rule}${notice}确认${label}？`, `${label} #${row.id}`)
   if (disposed || props.publishing) throw new Error('流程状态已变化，请重新打开迁移单')
   const result = await request.post({ url: `${base}/${action}`, params: { id: row.id } })
   if (action === 'cancel') message.success('迁移草稿已作废')

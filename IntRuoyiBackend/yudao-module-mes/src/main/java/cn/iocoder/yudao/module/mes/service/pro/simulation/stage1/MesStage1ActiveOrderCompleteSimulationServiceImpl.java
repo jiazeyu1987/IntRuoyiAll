@@ -282,6 +282,12 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
         MesProcessPoolActiveOrderDO templateActiveOrder = activeOrderMapper
                 .selectByIdForUpdate(validated.getActiveOrderId());
         requireTemplate(templateActiveOrder, validated.getActorUserId());
+        // 重复 P1 会保留已完成的报工；旧页面不得用新的运行号覆盖这些报工对应的模拟批次。
+        if (STAGE.equals(templateActiveOrder.getSimulationStage())
+                && !validated.getSimulationRunId().equals(templateActiveOrder.getSimulationRunId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "当前订单的 P1 模拟批次已变化，请刷新后沿用原批次，勿重新生成");
+        }
         MesProWorkOrderDO templateWorkOrder = requireWorkOrder(templateActiveOrder.getWorkOrderId());
 
         fixedTestPickListInitializer.prepare(templateWorkOrder.getCode(), validated.getActorUserId());

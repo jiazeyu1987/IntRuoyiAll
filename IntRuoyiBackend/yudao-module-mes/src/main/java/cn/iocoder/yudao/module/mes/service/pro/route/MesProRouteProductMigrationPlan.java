@@ -47,7 +47,7 @@ record MesProRouteProductMigrationPlan(Side source, Side target, MesMdItemDO ite
             return new Side(active, label, binding, root, products, boms);
         }
 
-        private static JSONArray rows(Object value) {
+        static JSONArray rows(Object value) {
             if (value instanceof JSONArray array) return array;
             if (value instanceof JSONObject map) return new JSONArray(new ArrayList<>(map.values()));
             throw invalidParamException("正式版本缺少产品或 BOM 明细，不能迁移");

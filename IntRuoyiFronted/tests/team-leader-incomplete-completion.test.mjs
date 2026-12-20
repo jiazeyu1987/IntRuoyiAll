@@ -10,7 +10,8 @@ const source = readFileSync(new URL('../src/views/mes/pro/processpool/TeamLeader
 const { descriptor, errors } = parse(source)
 assert.deepEqual(errors, [])
 assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: 'Leader.vue', id: 'leader' }).errors, [])
-const names = ['isActiveOrderReleaseApplicationLocked', 'canApplyActiveOrderRelease', 'submitActiveOrderReleaseApplication']
+const names = ['isActiveOrderReleaseApplicationLocked', 'canApplyActiveOrderRelease', 'submitActiveOrderReleaseApplication',
+  'confirmSimulationCompletion', 'handleGenerateStage1Forms', 'handleSimulateStage2_5', 'handleSimulateStage1']
 const ast = ts.createSourceFile('leader.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const statements = ast.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
 assert.equal(statements.length, names.length)
@@ -235,3 +236,73 @@ test('取消后重开不带上次选择，确认时订单版本变化不提交',
   assert.equal('outputSnapshotId' in sent[0], false)
   assert.equal('wholeOrderRework' in sent[0], false)
 })
+
+test('预览已定位损耗来源错误，只展示原因，不能误提交', async () => {
+  const h = harness(), alerts = []
+  const result = { orderExceptions: [], lossBlockers: [{ code: 'LOSS_SOURCE_INVALID', message: '粗洗：签名来源归属不明' }] }
+  h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => result
+  h.c.ElMessageBox.alert = async (...args) => { alerts.push(args) }
+  await h.c.submitActiveOrderReleaseApplication(row(100, 100))
+  assert.equal(alerts.length, 1)
+  assert.equal(alerts[0][0].props.result, result)
+  assert.equal(alerts[0][2].confirmButtonText, '返回核实')
+  assert.equal(h.dialogs.length, 0)
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.c.releaseApplicationLocks.size, 0)
+})
+
+test('旧模拟零损耗须明确确认，取消不提交，提交只携带本次核对值', async () => {
+  for (const action of ['cancel', undefined]) {
+    const h = harness(action)
+    const simulationLossReviewKey = 'a'.repeat(64)
+    h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+      orderExceptions: [{ code: 'STAGE1_SIMULATION_ZERO_REVIEW', message: '模拟报工' }],
+      simulationLossReviewKey
+    })
+    await h.c.submitActiveOrderReleaseApplication(row(100, 100))
+    assert.equal(h.dialogs[0][2].confirmButtonText, '确认模拟零损耗并提交')
+    assert.equal(h.sent.length, action ? 0 : 1)
+    if (!action) assert.equal(h.sent[0].simulationLossReviewKey, simulationLossReviewKey)
+    assert.equal(h.c.releaseApplicationLocks.size, 0)
+  }
+})
+
+function simulationHarness(action) {
+  const h = harness(action)
+  Object.assign(h.c, {
+    activeOrderSimulationSubmittingId: {}, requirePositiveNumber: value => value,
+    canGenerateStage1Forms: () => true, loadActiveOrders: async () => {},
+    simulateStage2_5BackfillBatchExecution: async data => { h.sent.push(data); return { detailPath: '/batch' } },
+    simulateStage1ActiveOrderCompletion: async data => { h.sent.push(data); return data },
+    assertStage1SimulationDouble100: () => {}, router: { push: async () => {} }
+  })
+  h.c.ElMessage.success = () => {}
+  return h
+}
+
+test('重复 P1 沿用当前模拟批次，缺失原批次不得新建替换', async () => {
+  const h = simulationHarness()
+  const order = { ...row(100, 100), simulated: true, simulationStage: 'STAGE1' }
+  await h.c.handleSimulateStage1({ ...order, simulationRunId: 'first-run' })
+  await h.c.handleSimulateStage1(order)
+  assert.equal(h.sent.length, 1)
+  assert.equal(h.sent[0].simulationRunId, 'first-run')
+  assert.match(h.errors[0], /缺少原 P1 模拟批次/)
+})
+
+for (const handler of ['handleGenerateStage1Forms', 'handleSimulateStage2_5']) {
+  test(`${handler} 预览后须明确确认才能传递模拟核对值`, async () => {
+    for (const action of ['cancel', undefined]) {
+      const h = simulationHarness(action)
+      const simulationLossReviewKey = 'd'.repeat(64)
+      h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+        orderExceptions: [{ code: 'STAGE1_SIMULATION_ZERO_REVIEW', message: '模拟报工' }], simulationLossReviewKey
+      })
+      await h.c[handler](row(100, 100))
+      assert.equal(h.dialogs[0][2].confirmButtonText, '确认模拟零损耗并继续')
+      assert.equal(h.sent.length, action ? 0 : 1)
+      if (!action) assert.equal(h.sent[0].simulationLossReviewKey, simulationLossReviewKey)
+      assert.deepEqual(h.errors, [])
+    }
+  })
+}

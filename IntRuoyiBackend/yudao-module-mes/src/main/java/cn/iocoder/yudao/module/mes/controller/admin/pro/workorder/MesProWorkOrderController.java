@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderOutputService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -66,6 +67,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDE
 @Validated
 public class MesProWorkOrderController {
     @Resource private MesProWorkOrderService workOrderService;
+    @Resource private MesProWorkOrderOutputService outputService;
     @Resource private MesMdItemService itemService;
     @Resource private MesMdClientService clientService;
     @Resource private MesMdVendorService vendorService;
@@ -83,6 +85,16 @@ public class MesProWorkOrderController {
     public CommonResult<Long> createWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO createReqVO) { throw manualOperationForbidden(); }
     @PutMapping("/update") @Operation(summary = "Create work order") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> updateWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO updateReqVO) { throw manualOperationForbidden(); }
+
+    @PutMapping("/confirm-output")
+    @Operation(summary = "按凭证人工确认已上市放行工单的成品数量")
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
+    @ApiAccessLog(requestEnable = false)
+    public CommonResult<Boolean> confirmOutput(@Valid @RequestBody MesProWorkOrderConfirmOutputReqVO request) {
+        outputService.confirmOutput(request);
+        return success(true);
+    }
+
     @DeleteMapping("/delete") @Operation(summary = "Create work order") @Parameter(name = "id", description = "ID", required = true) @PreAuthorize("@ss.hasPermission('mes:pro-work-order:delete')")
     public CommonResult<Boolean> deleteWorkOrder(@RequestParam("id") Long id) { throw manualOperationForbidden(); }
     @GetMapping("/get") @Operation(summary = "Create work order") @Parameter(name = "id", description = "ID", required = true, example = "1024") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
@@ -190,14 +202,18 @@ public class MesProWorkOrderController {
         Map<Long, MesProWorkOrderDO> parentMap = workOrderService
                 .getWorkOrderMap(convertSet(list, MesProWorkOrderDO::getParentId));
         Map<Long, List<MesKingdeeProductionMaterialListDO>> materialListMap = buildMaterialListMapByWorkOrderId(list);
+        Map<Long, String> confirmationIds = outputService.confirmableDecisionIds(list);
         return BeanUtils.toBean(list, MesProWorkOrderRespVO.class, vo -> {
             MesProWorkOrderDO workOrder = workOrderMap.get(vo.getId());
             if (workOrder != null) {
+                vo.setOutputConfirmationDecisionId(confirmationIds.get(vo.getId()));
                 vo.setProductSpecification(workOrder.getMaterialSpecification());
                 if (workOrder.getReleaseDecisionId() != null && workOrder.getOutputAccountingStatus() == null
                         && (workOrder.getQuantityProduced() == null || workOrder.getQuantityProduced().signum() == 0)) {
                     vo.setOutputAccountingStatus("PENDING");
-                    vo.setOutputAccountingReason("历史订单待核实");
+                    if (workOrder.getOutputAccountingReason() == null) {
+                        vo.setOutputAccountingReason("历史订单待核实");
+                    }
                 }
             }
             if (erpSyncRecordByWorkOrderId.containsKey(vo.getId())) {

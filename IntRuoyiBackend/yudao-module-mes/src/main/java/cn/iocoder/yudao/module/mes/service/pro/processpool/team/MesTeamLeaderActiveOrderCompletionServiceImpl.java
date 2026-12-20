@@ -100,13 +100,14 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrderId);
             }
             return new MesOrderExceptionView(MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson()),
-                    receipt.getCompletedAt(), receipt.getCompletedBy(), List.of(), order.getReworkSourceActiveOrderId() != null);
+                    receipt.getCompletedAt(), receipt.getCompletedBy(), List.of(), order.getReworkSourceActiveOrderId() != null, List.of(), null);
         }
         requireOpenOrder(order);
         var progress = progressPort.preview(leaderUserId, order);
         return new MesOrderExceptionView(collectExceptions(progress,
                 pickListCompletionSourceService.previewForCompletion(order)), null, null,
-                progress.getOutputCandidates(), order.getReworkSourceActiveOrderId() != null);
+                progress.getOutputCandidates(), order.getReworkSourceActiveOrderId() != null,
+                progress.getLossBlockers(), progress.getSimulationLossReviewKey());
     }
 
     private static void requireOpenOrder(MesProcessPoolActiveOrderDO order) {
@@ -162,12 +163,14 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrder.getId());
             }
             Boolean recordedConfirmation = confirmNoReplenishmentInfo;
+            String recordedSimulationReview = null;
             Long recordedOutputSnapshotId = null;
             boolean recordedWholeOrderRework = false;
             if (existing.getFormalSourceSnapshotJson() != null && !existing.getFormalSourceSnapshotJson().isBlank()) {
                 var original = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
                         .parseExact(existing.getFormalSourceSnapshotJson());
                 confirmIncompleteProgress = original.path("confirmIncompleteProgress").asBoolean(false);
+                recordedSimulationReview = original.path("simulationLossReviewKey").asText(null);
                 var output = original.path("finishedOutput");
                 if (output.hasNonNull("snapshotId")) recordedOutputSnapshotId = output.get("snapshotId").asLong();
                 recordedWholeOrderRework = output.path("wholeOrderRework").asBoolean(false);
@@ -185,6 +188,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             return complete(leaderUserId, new MesTeamLeaderActiveOrderCompletionCommand()
                     .setConfirmIncompleteProgress(confirmIncompleteProgress)
                     .setConfirmNoReplenishmentInfo(recordedConfirmation)
+                    .setSimulationLossReviewKey(recordedSimulationReview)
                     .setOutputSnapshotId(recordedOutputSnapshotId)
                     .setWholeOrderRework(recordedWholeOrderRework)
                     .setActiveOrderId(activeOrder.getId())
@@ -198,6 +202,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         return complete(leaderUserId, new MesTeamLeaderActiveOrderCompletionCommand()
                 .setConfirmIncompleteProgress(confirmIncompleteProgress)
                 .setConfirmNoReplenishmentInfo(confirmNoReplenishmentInfo)
+                .setSimulationLossReviewKey(request.getSimulationLossReviewKey())
                 .setOutputSnapshotId(request.getOutputSnapshotId())
                 .setWholeOrderRework(request.getWholeOrderRework())
                 .setActiveOrderId(activeOrder.getId())
@@ -230,6 +235,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 + "|" + command.getIdempotencyKey()
                 + (Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()) ? "|true" : "")
                 + (Boolean.TRUE.equals(command.getConfirmIncompleteProgress()) ? "|confirmIncompleteProgress" : "")
+                + (command.getSimulationLossReviewKey() == null ? "" : "|simulationLossReviewKey=" + command.getSimulationLossReviewKey())
                 + (command.getOutputSnapshotId() == null ? "" : "|outputSnapshotId=" + command.getOutputSnapshotId())
                 + (Boolean.TRUE.equals(command.getWholeOrderRework()) ? "|wholeOrderRework" : ""));
         MesProcessPoolActiveOrderCompletionReceiptDO existingByOrder =

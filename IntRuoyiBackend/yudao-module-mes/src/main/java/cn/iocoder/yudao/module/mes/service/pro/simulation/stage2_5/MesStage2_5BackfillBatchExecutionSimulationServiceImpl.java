@@ -216,6 +216,7 @@ public class MesStage2_5BackfillBatchExecutionSimulationServiceImpl
                 new MesTeamLeaderActiveOrderCompletionCommand()
                         .setActiveOrderId(activeOrder.getId())
                         .setExpectedVersion(activeOrder.getVersion())
+                        .setSimulationLossReviewKey(command.getSimulationLossReviewKey())
                         .setIdempotencyKey(completionIdempotencyKey(validated.getSimulationRunId())));
 
         MesProcessPoolActiveOrderCompletionReceiptDO receipt = completionReceiptMapper

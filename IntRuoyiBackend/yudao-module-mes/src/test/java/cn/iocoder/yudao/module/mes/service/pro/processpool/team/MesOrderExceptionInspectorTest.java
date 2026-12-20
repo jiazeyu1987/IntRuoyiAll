@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -33,6 +34,24 @@ class MesOrderExceptionInspectorTest {
         assertEquals(40L, order.getRouteId());
         assertEquals(41L, order.getRouteVersionId());
         verifyNoInteractions(versions);
+    }
+
+    @Test void retainedVersionDoesNotRaiseFalseAlarmOrHideDeviations() {
+        var order = orderWithCurrentRoute(40L);
+        var pin = new MesWorkOrderRoutePin();
+        pin.setItemId(50L);
+        pin.setWorkOrderId(30L);
+        pin.setRouteId(40L);
+        pin.setRouteVersionId(41L);
+        when(products.selectOrderPin(30L)).thenReturn(pin);
+        when(versions.selectById(41L)).thenReturn(MesProRouteVersionDO.builder().id(41L).routeId(40L)
+                .lifecycleStatus("SUPERSEDED").build());
+        when(deviations.selectOpenCodesByActiveOrder(1L, 10L)).thenReturn(List.of("PC-TEST"));
+        assertEquals(List.of("DEVIATION_OPEN"), inspector.inspect(order, inspector.requireProductId(order)).stream().map(MesOrderException::code).toList());
+        verify(versions, never()).selectActiveByRouteId(anyLong());
+        verify(products, never()).selectListByItemId(anyLong());
+        pin.setRouteVersionId(42L);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> inspector.inspect(order, inspector.requireProductId(order)));
     }
 
     @Test void mismatchedWorkOrderIsNotAProcessWarning() {

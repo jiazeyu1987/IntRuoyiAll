@@ -215,3 +215,25 @@ test('计量工序可选，未选和未确认整单返工时说明产量待核�
   assert.doesNotMatch(rework, / checked/)
   assert.match(rework, /部分返工或范围未明.*不合并产量.*产量待核实/)
 })
+
+test('损耗来源阻断与普通异常分开，消息只能作文本显示', async () => {
+  const response = { orderExceptions: [], lossBlockers: [{ code: 'LOSS_SOURCE_INVALID', message: '<b>粗洗</b>来源不明' }] }
+  const html = await render(await api(async () => response)(1), true)
+  assert.match(html, /损耗来源需先核实（1 项）/)
+  assert.match(html, /&lt;b&gt;粗洗&lt;\/b&gt;来源不明/)
+  assert.doesNotMatch(html, /未发现异常|是否继续/)
+  await assert.rejects(api(async () => ({ ...response, lossBlockers: [null] }))(1), /损耗来源检查结果格式错误/)
+})
+
+test('旧模拟确认标识必须与提示配对，已完成回执不再次确认', async () => {
+  const issues = [{ code: 'STAGE1_SIMULATION_ZERO_REVIEW', message: '旧模拟报工' }]
+  const key = 'b'.repeat(64)
+  for (const response of [{ orderExceptions: issues }, { orderExceptions: issues, simulationLossReviewKey: 'bad' },
+    { orderExceptions: [], simulationLossReviewKey: key }]) {
+    await assert.rejects(api(async () => response)(1), /模拟损耗核对信息不完整/)
+  }
+  const preview = await api(async () => ({ orderExceptions: issues, simulationLossReviewKey: key }))(1)
+  assert.match(await render(preview, true), /不替代正式生产签名/)
+  const receipt = await api(async () => ({ orderExceptions: issues, completedBy: 1 }))(1)
+  assert.doesNotMatch(await render(receipt), /再提交/)
+})

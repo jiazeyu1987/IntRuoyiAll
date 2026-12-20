@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard;
 import cn.hutool.core.util.ObjUtil;
@@ -289,27 +290,32 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .anyMatch(this::blocksScheduleOrderAdmission)) {
             throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE);
         }
-        MesProRouteProductDO routeProduct = routeProductMapper.selectByItemId(workOrder.getProductId());
-        if (routeProduct == null) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
-        }
-        MesProRouteDO route = routeMapper.selectByIdForUpdate(routeProduct.getRouteId());
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        var product = pin == null ? routeProductMapper.selectByItemId(workOrder.getProductId()) : null;
+        if (pin == null && product == null) throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
+        MesProRouteDO route = routeMapper.selectByIdForUpdate(pin == null ? product.getRouteId() : pin.getRouteId());
         if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
+        var pinnedVersion = pin == null ? null : pin.requireVersion(workOrder.getProductId(),
+                routeVersionMapper.selectById(pin.getRouteVersionId()));
+        var frozen = pin == null ? null : MesPinnedScheduleRoute.read(pinnedVersion);
+        List<MesProRouteProcessDO> routeProcesses = frozen == null
+                ? routeProcessMapper.selectListByRouteId(route.getId()) : frozen.processes();
         if (CollUtil.isEmpty(routeProcesses)) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
 
-        MesProRouteVersionDO activeRouteVersion = validateScheduleAdmissionRequirements(route, routeProcesses);
-        Map<Long, Set<Long>> predecessorMap = buildRouteProcessPredecessorMap(route.getId(), routeProcesses);
+        var scheduleRouteFlowConfigMap = frozen == null ? resolveScheduleRouteFlowConfigMap(route.getId()) : frozen.uses();
+        MesProRouteVersionDO activeRouteVersion = validateScheduleAdmissionRequirements(route, routeProcesses,
+                pinnedVersion, scheduleRouteFlowConfigMap);
+        Map<Long, Set<Long>> predecessorMap = frozen == null ? buildRouteProcessPredecessorMap(route.getId(), routeProcesses)
+                : buildRouteProcessPredecessorMap(frozen.edges(), routeProcesses);
         Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
         ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap =
                 buildScheduleConfigMap(activeRouteVersion);
         validateResourceCalculatedSnapshots(routeProcesses, scheduleConfigMap, resourceContext);
-        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
         String routeVersion = activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
                 activeRouteVersion, routeVersion, resourceContext, predecessorMap);
@@ -926,7 +932,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         // Validate the entire column-filter contract before expensive real-time configuration checks.
         var filter = MesProAdmissionListQuery.filter(pageReqVO);
         Long tenantId = TenantContextHolder.getRequiredTenantId();
-        Map<Long, AdmissionRouteCheck> routeCheckCache = new HashMap<>();
+        Map<AdmissionKey, AdmissionRouteCheck> routeCheckCache = new HashMap<>();
         Map<Long, AdmissionRouteCheck> sharedRouteChecks = new HashMap<>();
         int pageNo = Math.max(Objects.requireNonNullElse(pageReqVO.getPageNo(), 1), 1);
         int pageSize = Objects.requireNonNullElse(pageReqVO.getPageSize(), 10);
@@ -955,15 +961,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             }
         }
         List<MesProAdmissionListQuery.Outcome> routeOutcomes = new ArrayList<>();
-        // Route/resource eligibility depends on product, not work-order quantity or identity.
-        // Fetch only that distinct dimension; work-order entities are fetched only after SQL count/page.
+        // 同一物料可以同时有当前路线和多批原工艺；分别按物料、保留版本分组。
         long routeCheckStartedAt = System.nanoTime();
         List<Long> routeProductIds = admissionListMapper.selectRouteCheckProductIds(tenantId, base);
         long routeIdsElapsedMs = (System.nanoTime() - routeCheckStartedAt) / 1_000_000;
         for (Long productId : routeProductIds) {
             AdmissionRouteCheck check = checkWorkOrderRoute(MesProWorkOrderDO.builder().productId(productId).build(), sharedRouteChecks);
-            routeCheckCache.put(productId, check);
-            routeOutcomes.add(admissionRouteOutcome(productId, check));
+            routeCheckCache.put(new AdmissionKey(productId, null), check);
+            routeOutcomes.add(admissionRouteOutcome(productId, null, check));
+        }
+        for (var pin : admissionListMapper.selectPinnedProducts(tenantId, base)) {
+            var order = MesProWorkOrderDO.builder().id(pin.getWorkOrderId()).productId(pin.getItemId()).build();
+            var check = checkPinnedRoute(order, pin);
+            routeCheckCache.put(new AdmissionKey(pin.getItemId(), pin.getRouteVersionId()), check);
+            routeOutcomes.add(admissionRouteOutcome(pin.getItemId(), pin.getRouteVersionId(), check));
         }
         long routeElapsedMs = (System.nanoTime() - routeCheckStartedAt) / 1_000_000;
         long summaryStartedAt = System.nanoTime();
@@ -992,7 +1003,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private List<MesProScheduleOrderAdmissionDiffRespVO> buildAdmissionPageRows(
-            List<Long> pageIds, Map<Long, AdmissionRouteCheck> routeCheckCache,
+            List<Long> pageIds, Map<AdmissionKey, AdmissionRouteCheck> routeCheckCache,
             Map<Long, AdmissionRouteCheck> sharedRouteChecks) {
         Map<Long, MesProWorkOrderDO> workOrderById = pageIds.isEmpty() ? Map.of() : workOrderMapper.selectListByIds(pageIds)
                 .stream().collect(Collectors.toMap(MesProWorkOrderDO::getId, item -> item));
@@ -1000,16 +1011,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .selectListByWorkOrderIds(pageIds).stream().filter(this::blocksScheduleOrderAdmission)
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
+        Map<Long, MesWorkOrderRoutePin> pins = pageIds.isEmpty() ? Map.of() : routeProductMapper.selectOrderPins(pageIds)
+                .stream().collect(Collectors.toMap(MesWorkOrderRoutePin::getWorkOrderId, item -> item));
         return pageIds.stream()
                 .map(id -> buildAdmissionDiffRow(Objects.requireNonNull(workOrderById.get(id), "入池分页工单不存在"),
-                        scheduleOrderByWorkOrderId.get(id), routeCheckCache, sharedRouteChecks)).toList();
+                        scheduleOrderByWorkOrderId.get(id), pins.get(id), routeCheckCache, sharedRouteChecks)).toList();
     }
 
-    private MesProAdmissionListQuery.Outcome admissionRouteOutcome(Long productId, AdmissionRouteCheck check) {
+    private record AdmissionKey(Long productId, Long pinnedVersionId) {}
+
+    private MesProAdmissionListQuery.Outcome admissionRouteOutcome(Long productId, Long pinnedVersionId, AdmissionRouteCheck check) {
         if (check.routeReady()) return new MesProAdmissionListQuery.Outcome(productId, ADMISSION_READY,
-                PREFLIGHT_PASS, "READY_TO_ADMIT", "生产工单可加入排产工单池", "排产员", true);
+                PREFLIGHT_PASS, "READY_TO_ADMIT", "生产工单可加入排产工单池", "排产员", true, pinnedVersionId);
         return new MesProAdmissionListQuery.Outcome(productId, check.warnOnly() ? ADMISSION_READY : ADMISSION_BLOCKED,
-                check.warnOnly() ? PREFLIGHT_WARN : PREFLIGHT_BLOCKED, check.reasonCode(), check.message(), check.ownerRole(), check.warnOnly());
+                check.warnOnly() ? PREFLIGHT_WARN : PREFLIGHT_BLOCKED, check.reasonCode(), check.message(), check.ownerRole(), check.warnOnly(), pinnedVersionId);
     }
 
     @Override
@@ -1117,8 +1132,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private MesProScheduleOrderAdmissionDiffRespVO buildAdmissionDiffRow(
-            MesProWorkOrderDO workOrder, MesProScheduleOrderDO scheduleOrder,
-            Map<Long, AdmissionRouteCheck> routeCheckCache, Map<Long, AdmissionRouteCheck> sharedRouteChecks) {
+            MesProWorkOrderDO workOrder, MesProScheduleOrderDO scheduleOrder, MesWorkOrderRoutePin pin,
+            Map<AdmissionKey, AdmissionRouteCheck> routeCheckCache, Map<Long, AdmissionRouteCheck> sharedRouteChecks) {
         MesProScheduleOrderAdmissionDiffRespVO row = new MesProScheduleOrderAdmissionDiffRespVO();
         row.setWorkOrderId(workOrder.getId());
         row.setWorkOrderCode(workOrder.getCode());
@@ -1141,8 +1156,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             applyAdmissionBaseOutcome(row, "ALREADY_ADMITTED");
             return row;
         }
-        AdmissionRouteCheck routeCheck = routeCheckCache.computeIfAbsent(workOrder.getProductId(),
-                ignored -> checkWorkOrderRoute(workOrder, sharedRouteChecks));
+        var key = new AdmissionKey(workOrder.getProductId(), pin == null ? null : pin.getRouteVersionId());
+        AdmissionRouteCheck routeCheck = routeCheckCache.computeIfAbsent(key,
+                ignored -> pin == null ? checkWorkOrderRoute(workOrder, sharedRouteChecks) : checkPinnedRoute(workOrder, pin));
         if (!routeCheck.routeReady()) {
             if (routeCheck.warnOnly()) {
                 applyAdmissionWarning(row, routeCheck.reasonCode(), routeCheck.message(),
@@ -1182,7 +1198,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         MesProRouteProductDO routeProduct = routeProducts.get(0);
         AdmissionRouteCheck check = sharedRouteChecks.computeIfAbsent(routeProduct.getRouteId(),
-                routeId -> checkAdmissionRoute(workOrder, routeId));
+                routeId -> checkAdmissionRoute(workOrder, routeId, null));
         // Route-level actions contain the current product identity; never reuse another product's link.
         if (check.action() != null && ROUTE_LIST_TARGET.equals(check.action().getTargetRouteName())) {
             return new AdmissionRouteCheck(check.routeReady(), check.warnOnly(), check.reasonCode(),
@@ -1192,23 +1208,30 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return check;
     }
 
-    private AdmissionRouteCheck checkAdmissionRoute(MesProWorkOrderDO workOrder, Long routeId) {
+    private AdmissionRouteCheck checkPinnedRoute(MesProWorkOrderDO order, MesWorkOrderRoutePin pin) {
+        var version = pin.requireVersion(order.getProductId(), routeVersionMapper.selectById(pin.getRouteVersionId()));
+        return checkAdmissionRoute(order, pin.getRouteId(), version);
+    }
+
+    private AdmissionRouteCheck checkAdmissionRoute(MesProWorkOrderDO workOrder, Long routeId, MesProRouteVersionDO pinnedVersion) {
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_DISABLED", "产品绑定的工艺路线不存在或未启用",
                     "工艺维护", routeAction(workOrder.getProductId(), routeId, "维护路线"));
         }
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        MesProRouteVersionDO activeRouteVersion = pinnedVersion != null ? pinnedVersion : routeVersionMapper.selectActiveByRouteId(route.getId());
         if (activeRouteVersion == null) {
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_VERSION_MISSING", "工艺路线缺少激活版本",
                     "工艺维护", routeAction(workOrder.getProductId(), route.getId(), "维护路线版本"));
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
+        var frozen = pinnedVersion == null ? null : MesPinnedScheduleRoute.read(pinnedVersion);
+        List<MesProRouteProcessDO> routeProcesses = frozen == null
+                ? routeProcessMapper.selectListByRouteId(route.getId()) : frozen.processes();
         if (CollUtil.isEmpty(routeProcesses)) {
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_MISSING", "工艺路线缺少工序",
                     "工艺维护", routeAction(workOrder.getProductId(), route.getId(), "维护路线工序"));
         }
-        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
+        var scheduleRouteFlowConfigMap = frozen == null ? resolveScheduleRouteFlowConfigMap(route.getId()) : frozen.uses();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteFlowProcessConfigDO scheduleUseConfig = scheduleRouteFlowConfigMap.get(routeProcess.getId());
             if (scheduleUseConfig == null) {
@@ -3223,8 +3246,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return JsonUtils.toJsonString(payload);
     }
 
+    private Map<Long, Set<Long>> buildRouteProcessPredecessorMap(Long routeId, List<MesProRouteProcessDO> processes) {
+        return buildRouteProcessPredecessorMap(routeProcessFlowEdgeMapper.selectListByRouteId(routeId), processes);
+    }
+
     private Map<Long, Set<Long>> buildRouteProcessPredecessorMap(
-            Long routeId, List<MesProRouteProcessDO> routeProcesses) {
+            List<MesProRouteProcessFlowEdgeDO> edges, List<MesProRouteProcessDO> routeProcesses) {
         Set<Long> routeProcessIds = routeProcesses.stream()
                 .map(MesProRouteProcessDO::getId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -3233,7 +3260,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Set<String> seenEdges = new HashSet<>();
         routeProcessIds.forEach(id -> outgoingMap.put(id, new LinkedHashSet<>()));
         routeProcessIds.forEach(id -> incomingMap.put(id, new LinkedHashSet<>()));
-        for (MesProRouteProcessFlowEdgeDO edge : routeProcessFlowEdgeMapper.selectListByRouteId(routeId)) {
+        for (MesProRouteProcessFlowEdgeDO edge : edges) {
             if (edge == null || !routeProcessIds.contains(edge.getSourceRouteProcessId())
                     || !routeProcessIds.contains(edge.getTargetRouteProcessId())
                     || Objects.equals(edge.getSourceRouteProcessId(), edge.getTargetRouteProcessId())
@@ -3653,12 +3680,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return scheduleDefaultCompatibilityPolicy.shiftHoursOrDefault(workstation.getShiftHours());
     }
 
-    private MesProRouteVersionDO validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
-        Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap = resolveScheduleRouteFlowConfigMap(route.getId());
+    private MesProRouteVersionDO validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses,
+            MesProRouteVersionDO pinnedVersion, Map<Long, MesProRouteFlowProcessConfigDO> scheduleRouteFlowConfigMap) {
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             resolveScheduleProcessEnabled(routeProcess, scheduleRouteFlowConfigMap.get(routeProcess.getId()));
         }
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        MesProRouteVersionDO activeRouteVersion = pinnedVersion != null ? pinnedVersion : routeVersionMapper.selectActiveByRouteId(route.getId());
         if (activeRouteVersion == null) {
             throw exception(PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS, route.getId());
         }

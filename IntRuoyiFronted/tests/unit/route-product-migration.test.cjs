@@ -56,7 +56,7 @@ function setup() {
   const out = {}
   const source = descriptor.scriptSetup.content + `
     Object.assign(exports, { open, closed, inspect, create, decide, targets, target, preview, resetPreview,
-      entries, reason, error, visible, loading, beginCorrection, manifest, correction, checkCorrection, saveCorrection })`
+      entries, reason, error, visible, loading, beginCorrection, manifest, correction, futureOnly, checkCorrection, saveCorrection })`
   const { outputText } = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
   } })
@@ -91,12 +91,12 @@ test('only other published flows are listed, and opening or inspecting never unb
   h.target.value = 2
   await h.inspect()
   assert.deepEqual(JSON.parse(JSON.stringify(h.state.posts)), [
-    { url: `${base}/preview`, data: { itemId: 30, sourceRouteId: 1, targetRouteId: 2 } }
+    { url: `${base}/preview`, data: { itemId: 30, sourceRouteId: 1, targetRouteId: 2, futureOnly: false } }
   ])
   h.reason.value = '  产线调整  '
   await h.create()
   assert.deepEqual(JSON.parse(JSON.stringify(h.state.posts[1])), {
-    url: `${base}/create`, data: { selection: { itemId: 30, sourceRouteId: 1, targetRouteId: 2 },
+    url: `${base}/create`, data: { selection: { itemId: 30, sourceRouteId: 1, targetRouteId: 2, futureOnly: false },
       fingerprint: 'verified', reason: '产线调整' }
   })
   assert.equal(h.state.posts.length, 2)
@@ -197,6 +197,7 @@ test('correction checks every source/target and only saves a verified batch', as
   await h.saveCorrection()
   const data = h.state.posts[2].data
   assert.equal(data.selection.sourceRouteId, 1)
+  assert.equal(data.selection.futureOnly, false)
   assert.equal(data.selection.lines.length, 2)
   assert.equal(data.selection.lines[1].targetCode, 'R3')
   assert.equal(data.fingerprint, 'hash')
@@ -219,4 +220,35 @@ test('duplicate, incomplete or unauthorized correction lists cannot be posted', 
   h.manifest.value = 'P30,R1,R3'
   await h.checkCorrection()
   assert.equal(h.state.posts.length, 0)
+})
+
+test('single product migration carries snapshot mode and resets it on reopening', async () => {
+  const h = setup()
+  await h.open(product)
+  h.target.value = 2
+  h.futureOnly.value = true
+  h.reason.value = '保留活跃订单'
+  await h.inspect()
+  await h.create()
+  assert.equal(h.state.posts[0].data.futureOnly, true)
+  assert.equal(h.state.posts[1].data.selection.futureOnly, true)
+  await h.open(product)
+  assert.equal(h.futureOnly.value, false)
+  assert.match(descriptor.template.content, /v-model="futureOnly" @change="resetPreview"/)
+})
+
+test('batch snapshot mode is opt-in and carried by both preview and save', async () => {
+  const h = setup()
+  await h.open()
+  h.beginCorrection()
+  assert.equal(h.futureOnly.value, false)
+  h.futureOnly.value = true
+  h.manifest.value = 'P30,R1,R2'
+  h.reason.value = '活跃订单保留原工艺'
+  await h.checkCorrection()
+  await h.saveCorrection()
+  assert.equal(h.state.posts[0].data.futureOnly, true)
+  assert.equal(h.state.posts[1].data.selection.futureOnly, true)
+  h.beginCorrection()
+  assert.equal(h.futureOnly.value, false)
 })

@@ -41,7 +41,8 @@ public class MesOrderExceptionInspector {
 
     List<MesOrderException> inspect(MesProcessPoolActiveOrderDO order, Long productId) {
         List<MesOrderException> issues = new ArrayList<>();
-        var routeIds = products.selectListByItemId(productId).stream()
+        var pin = products.selectOrderPin(order.getWorkOrderId());
+        var routeIds = pin != null ? List.of(pin.getRouteId()) : products.selectListByItemId(productId).stream()
                 .map(MesProRouteProductDO::getRouteId).filter(Objects::nonNull).distinct().toList();
         var enabledIds = routeIds.isEmpty() ? List.<Long>of() : routes.selectList(MesProRouteDO::getId, routeIds)
                 .stream().filter(route -> CommonStatusEnum.isEnable(route.getStatus()))
@@ -51,7 +52,8 @@ public class MesOrderExceptionInspector {
                     + "、版本ID " + order.getRouteVersionId() + "；产品当前启用路线ID："
                     + (enabledIds.isEmpty() ? "无" : enabledIds) + "。保留原生产记录，请复核工艺差异。"));
         } else {
-            var current = versions.selectActiveByRouteId(order.getRouteId());
+            var current = pin == null ? versions.selectActiveByRouteId(order.getRouteId())
+                    : pin.requireVersion(productId, versions.selectById(pin.getRouteVersionId()));
             if (current == null || !order.getRouteVersionId().equals(current.getId())) {
                 issues.add(new MesOrderException("ROUTE_VERSION_CHANGED", "生产时路线版本ID " + order.getRouteVersionId()
                         + "；当前启用版本ID：" + (current == null ? "无" : current.getId()) + "。请复核版本差异。"));

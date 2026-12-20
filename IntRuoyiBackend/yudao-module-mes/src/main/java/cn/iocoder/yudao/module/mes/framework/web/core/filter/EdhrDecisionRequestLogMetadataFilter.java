@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNo
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewDisposeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.LocalEdhrCloneController;
+import cn.iocoder.yudao.module.mes.service.pro.tenantclone.LocalEdhrCloneService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,6 +56,17 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
                         MesProductionLeaderEntryController.EntryRequest.class, productionEntry));
         Assert.state(!endpoints.get(0).pattern().getPatternString().equals(endpoints.get(1).pattern().getPatternString()),
                 "eDHR decision log metadata mappings must be distinct");
+    }
+
+    private EdhrDecisionRequestLogMetadataFilter(List<ProtectedEndpoint> endpoints) {
+        this.endpoints = endpoints;
+    }
+
+    public static EdhrDecisionRequestLogMetadataFilter localClone(WebProperties properties,
+            ObjectProvider<LocalEdhrCloneController> controller) {
+        return new EdhrDecisionRequestLogMetadataFilter(List.of(
+                endpoint(properties, LocalEdhrCloneController.class, "preview", LocalEdhrCloneService.Request.class, controller),
+                endpoint(properties, LocalEdhrCloneController.class, "execute", LocalEdhrCloneService.Request.class, controller)));
     }
 
     private static ProtectedEndpoint endpoint(WebProperties properties, Class<?> controllerClass, String methodName,

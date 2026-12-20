@@ -823,7 +823,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (!frozenCompletion && !CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        MesProRouteVersionDO activeRouteVersion = completionEntry && requestedRouteVersionId != null
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        MesProRouteVersionDO activeRouteVersion = pin != null
+                ? pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(pin.getRouteVersionId()))
+                : completionEntry && requestedRouteVersionId != null
                 ? routeVersionMapper.selectById(requestedRouteVersionId)
                 : routeVersionMapper.selectActiveByRouteId(routeId);
         if (activeRouteVersion == null) {
@@ -831,6 +834,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         if (!Objects.equals(activeRouteVersion.getRouteId(), routeId) || (requestedRouteVersionId != null
                 && !Objects.equals(requestedRouteVersionId, activeRouteVersion.getId()))) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
+        if (pin != null && !MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(provisionCommand.getEntryType())
+                && !hasFrozenBatchTaskConfigSnapshot(activeRouteVersion.getRouteSnapshotJson())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
         }
         FrozenRouteIdentity frozen = frozenCompletion ? requireFrozenRouteIdentity(activeRouteVersion, routeId) : null;
@@ -1256,7 +1263,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (!CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        MesProRouteVersionDO activeRouteVersion = pin == null ? routeVersionMapper.selectActiveByRouteId(route.getId())
+                : pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(source.getRouteVersionId()));
+        if (pin != null && (!pin.getRouteId().equals(source.getRouteId()) || (!isActiveOrderDetailBatch(source)
+                && !hasFrozenBatchTaskConfigSnapshot(activeRouteVersion.getRouteSnapshotJson())))) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
         if (activeRouteVersion == null) {
             throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, route.getId());
         }
@@ -1749,7 +1762,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (workOrder.getProductId() == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_BINDING_REQUIRED);
         }
-        List<Long> productRouteIds = routeProductMapper.selectListByItemId(workOrder.getProductId()).stream()
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        List<Long> productRouteIds = pin != null ? List.of(pin.requireVersion(workOrder.getProductId(),
+                routeVersionMapper.selectById(pin.getRouteVersionId())).getRouteId()) : routeProductMapper.selectListByItemId(workOrder.getProductId()).stream()
                 .map(MesProRouteProductDO::getRouteId)
                 .filter(Objects::nonNull)
                 .distinct()

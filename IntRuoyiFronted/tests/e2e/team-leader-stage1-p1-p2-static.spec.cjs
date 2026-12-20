@@ -16,7 +16,7 @@ const activeOrderBlock = page.slice(activeOrderStart, activeOrderEnd)
 
 assert.match(
   activeOrderBlock,
-  /<el-table[\s\S]*:data="pagedActiveOrderRows"[\s\S]*row-key="id"[\s\S]*data-team-leader-active-order-list/,
+  /<el-table[\s\S]*:data="resolveRows\(activeOrderOptions\)"[\s\S]*row-key="id"[\s\S]*data-team-leader-active-order-list/,
   'Active-order table must keep a stable row key after P1 refreshes row data.'
 )
 

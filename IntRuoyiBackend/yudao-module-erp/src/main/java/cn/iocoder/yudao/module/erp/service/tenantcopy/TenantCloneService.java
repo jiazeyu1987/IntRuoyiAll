@@ -60,7 +60,7 @@ public class TenantCloneService {
                          List<String> notices, String previewId, boolean copied) {}
 
     // A switched visit context, a temporary role or an identically named role in a business tenant is not enough.
-    private LoginUser operator(boolean executing) {
+    LoginUser operator(boolean executing) {
         var actor = SecurityFrameworkUtils.getLoginUser();
         if (actor == null || actor.getId() == null || actor.getTenantId() == null || TenantContextHolder.isIgnore()
                 || !Objects.equals(actor.getUserType(), UserTypeEnum.ADMIN.getValue())

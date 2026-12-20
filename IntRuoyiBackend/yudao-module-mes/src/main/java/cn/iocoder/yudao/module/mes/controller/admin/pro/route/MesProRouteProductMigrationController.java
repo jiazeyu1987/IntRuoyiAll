@@ -26,11 +26,11 @@ public class MesProRouteProductMigrationController {
     private final MesProRouteProductMigrationService service;
 
     public record Selection(@NotNull @Positive Long itemId, @NotNull @Positive Long sourceRouteId,
-                            @NotNull @Positive Long targetRouteId) {}
+                            @NotNull @Positive Long targetRouteId, boolean futureOnly) {}
     public record Create(@NotNull @Valid Selection selection, @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String fingerprint,
                          @NotBlank @Size(max = 300) String reason) {}
     public record Correction(@NotNull @Positive Long sourceRouteId,
-                             @NotEmpty @Size(max = 100) List<@NotNull @Valid CorrectionLine> lines) {}
+                             @NotEmpty @Size(max = 100) List<@NotNull @Valid CorrectionLine> lines, boolean futureOnly) {}
     public record CreateCorrection(@NotNull @Valid Correction selection,
                                    @NotBlank @Pattern(regexp = "[a-f0-9]{64}") String fingerprint,
                                    @NotBlank @Size(max = 300) String reason) {}
@@ -38,24 +38,24 @@ public class MesProRouteProductMigrationController {
     @PostMapping("/correction/preview")
     @PreAuthorize(EDIT)
     public CommonResult<CorrectionPreview> previewCorrection(@RequestBody @Valid Correction selection) {
-        return success(service.previewCorrection(selection.sourceRouteId(), selection.lines()));
+        return success(service.previewCorrection(selection.sourceRouteId(), selection.lines(), selection.futureOnly()));
     }
 
     @PostMapping("/correction/create")
     @PreAuthorize(EDIT)
     public CommonResult<Long> createCorrection(@RequestBody @Valid CreateCorrection request) {
         var selection = request.selection();
-        return success(service.createCorrection(selection.sourceRouteId(), selection.lines(), request.fingerprint(), request.reason()));
+        return success(service.createCorrection(selection.sourceRouteId(), selection.lines(), request.fingerprint(), request.reason(), selection.futureOnly()));
     }
 
     public record Entry(Long id, Long correctionId, Long itemId, String itemCode, String specification, String sourceLabel, String targetLabel,
                         Integer bomCount, String reason, String status, String decisionReason,
-                        Long publishedSourceVersionId, Long publishedTargetVersionId) {}
+                        Long publishedSourceVersionId, Long publishedTargetVersionId, boolean futureOnly) {}
 
     @PostMapping("/preview")
     @PreAuthorize(EDIT)
     public CommonResult<Preview> preview(@RequestBody @Valid Selection selection) {
-        return success(service.preview(selection.itemId(), selection.sourceRouteId(), selection.targetRouteId()));
+        return success(service.preview(selection.itemId(), selection.sourceRouteId(), selection.targetRouteId(), selection.futureOnly()));
     }
 
     @PostMapping("/create")
@@ -63,7 +63,7 @@ public class MesProRouteProductMigrationController {
     public CommonResult<Long> create(@RequestBody @Valid Create request) {
         Selection selection = request.selection();
         return success(service.create(selection.itemId(), selection.sourceRouteId(), selection.targetRouteId(),
-                request.fingerprint(), request.reason()));
+                request.fingerprint(), request.reason(), selection.futureOnly()));
     }
 
     @GetMapping("/list")
@@ -71,7 +71,7 @@ public class MesProRouteProductMigrationController {
     public CommonResult<List<Entry>> list(@RequestParam @Positive Long routeId) {
         return success(service.history(routeId).stream().map(row -> new Entry(row.getId(), row.getCorrectionId(), row.getItemId(), row.getItemCode(),
                 row.getSpecification(), row.getSourceLabel(), row.getTargetLabel(), row.getBomCount(), row.getReason(),
-                row.getStatus(), row.getDecisionReason(), row.getPublishedSourceVersionId(), row.getPublishedTargetVersionId())).toList());
+                row.getStatus(), row.getDecisionReason(), row.getPublishedSourceVersionId(), row.getPublishedTargetVersionId(), row.isFutureOnly())).toList());
     }
 
     @PostMapping("/submit")

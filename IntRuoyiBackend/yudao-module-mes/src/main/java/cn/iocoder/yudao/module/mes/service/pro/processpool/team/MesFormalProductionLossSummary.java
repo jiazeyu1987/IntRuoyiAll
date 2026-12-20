@@ -54,14 +54,17 @@ public class MesFormalProductionLossSummary {
         if (receipt.getLossQuantity() == null || receipt.getLossQuantity().signum() < 0
                 || receipt.getHasActualLoss() == null || conditions == null || conditions.isEmpty())
             throw new IllegalStateException("FORMAL_LOSS_RECEIPT_FACTS_REQUIRED");
+        boolean simulation = conditions.stream().anyMatch(c -> MesCompletionLossCheck.LEGACY_SIMULATION.equals(c.getDeterminationMode()));
         boolean current = conditions.stream().allMatch(c -> MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE
-                .equals(c.getDeterminationMode()));
+                .equals(c.getDeterminationMode()) || (MesCompletionLossCheck.LEGACY_SIMULATION.equals(c.getDeterminationMode())
+                && c.getLossQuantity() != null && c.getLossQuantity().signum() == 0));
         boolean historical = conditions.stream().allMatch(c -> c.getDeterminationMode() == null
                 || c.getDeterminationMode().isBlank());
         if (!current && !historical)
             throw new IllegalStateException("FORMAL_LOSS_RECEIPT_POLICY_MISMATCH");
         var summary = new MesFormalProductionLossSummary()
-                .setDeterminationMode(current ? MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE : "HISTORICAL_SIGNED")
+                .setDeterminationMode(simulation ? MesCompletionLossCheck.LEGACY_SIMULATION
+                        : current ? MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE : "HISTORICAL_SIGNED")
                 .setStatus(current ? "FROZEN" : "HISTORICAL_FROZEN").setLossQuantity(receipt.getLossQuantity());
         // Historical signed receipts are shown as signed. They are never silently recomputed under a new rule.
         if (!current) return summary;
