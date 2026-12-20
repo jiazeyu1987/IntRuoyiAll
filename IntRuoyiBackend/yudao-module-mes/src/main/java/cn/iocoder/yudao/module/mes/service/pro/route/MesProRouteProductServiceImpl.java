@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -561,6 +562,11 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     @Override
     public MesProRouteProductDO getRouteProduct(Long id) {
         return routeProductMapper.selectById(id);
+    }
+
+    @Override
+    public MesWorkOrderRoutePin getOrderPin(Long workOrderId) {
+        return routeProductMapper.selectOrderPin(workOrderId);
     }
 
     @Override

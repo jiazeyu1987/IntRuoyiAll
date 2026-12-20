@@ -91,6 +91,7 @@ DELETE FROM "mes_dv_machinery";
 DELETE FROM "mes_dv_machinery_type";
 DELETE FROM "mes_md_workshop";
 DELETE FROM "mes_qc_indicator_result";
+DELETE FROM "mes_pro_work_order_route_pin";
 DELETE FROM "mes_pro_work_order";
 DELETE FROM "mes_pro_batch_record_template";
 DELETE FROM "dcc_project_code";

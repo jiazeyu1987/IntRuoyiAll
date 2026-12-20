@@ -10,6 +10,8 @@ import java.util.List;
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderReleaseLossReportPlanCommand {
 
+    /** 完工预览与锁定提交使用同一校验；普通详情和其他损耗写入不接受旧模拟来源。 */
+    private boolean completionCheck;
     private Long tenantId;
     private Long activeOrderId;
     private Long workOrderId;

@@ -27,4 +27,7 @@ public class MesStage2_5BackfillBatchExecutionSimulationReqVO {
     @Schema(description = "客户端持有的活跃订单版本", requiredMode = Schema.RequiredMode.REQUIRED, example = "3")
     @NotNull
     private Integer expectedVersion;
+
+    @Pattern(regexp = "[a-f0-9]{64}")
+    private String simulationLossReviewKey;
 }

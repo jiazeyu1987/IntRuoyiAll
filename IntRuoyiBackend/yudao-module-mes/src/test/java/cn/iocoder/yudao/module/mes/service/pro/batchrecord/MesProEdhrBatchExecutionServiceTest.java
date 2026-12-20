@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductMigrationDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -289,6 +291,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteProductMigrationMapper migrationMapper;
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
@@ -1339,6 +1343,71 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         EdhrBatchExecutionRespVO row = page.getList().get(0);
         assertEquals(createdAt, row.getCreateTime());
         assertEquals(createdAt, row.getUpdateTime());
+    }
+
+    @Test
+    void migrationLocksOnlyActiveOrdersAndRechecksPinsWithinTenant() {
+        var fixture = insertRouteFixture(true, true);
+        var workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        var item = workOrder.getProductId();
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        assertNull(migrationMapper.lockUnmatchedBatch(item));
+        assertNull(migrationMapper.lockUnmatchedSchedule(item));
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_work_order SET quantity_produced=1 WHERE id=?", workOrder.getId());
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        jdbc.update("INSERT INTO mes_pro_process_pool_active_order "
+                + "(id,leader_user_id,work_order_id,route_id,route_version_id,active_status,business_status,version,tenant_id) "
+                + "VALUES (8288,9908090341,?,?,?,'ACTIVE','COMPLETED',0,1)",
+                fixture.workOrderId(), fixture.routeId(), fixture.routeVersionId());
+        jdbc.update("INSERT INTO mes_pro_schedule_order (tenant_id, work_order_id, product_id, route_id, route_version_id, status) "
+                + "VALUES (1,?,?,?,?,1)", workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId());
+        jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (tenant_id, batch_execution_code, batch_code, work_order_id, product_id, route_id, route_version_id) "
+                + "VALUES (1,'MIGRATION','OLD',?,?,?,?)", workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId());
+        assertNull(migrationMapper.lockUnmatchedSchedule(item));
+        assertNull(migrationMapper.lockUnmatchedBatch(item));
+        assertEquals(fixture.routeVersionId(), routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
+        jdbc.update("UPDATE mes_pro_route_product SET deleted=1 WHERE item_id=?", item);
+        assertNull(routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
+        var orders = migrationMapper.lockMigrationOrders(item);
+        assertEquals(List.of(new MesProRouteProductMigrationMapper.OrderRoute(fixture.workOrderId(), fixture.routeId(),
+                fixture.routeVersionId(), 8288L, 1, 0)), orders);
+        var row = new MesProRouteProductMigrationDO();
+        row.setId(888L);
+        row.setItemId(item);
+        assertEquals(1, migrationMapper.insertOrderPins(1L, row, orders));
+        assertEquals(1, migrationMapper.lockMigrationOrders(item).get(0).pinned());
+        jdbc.update("UPDATE mes_pro_schedule_order SET route_version_id=NULL WHERE product_id=?", item);
+        jdbc.update("UPDATE mes_pro_edhr_batch_execution SET product_id=NULL WHERE work_order_id=?", workOrder.getId());
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item));
+        assertNotNull(migrationMapper.lockUnmatchedBatch(item));
+        jdbc.update("UPDATE mes_pro_process_pool_active_order SET active_status='VERSION_UPGRADE_PENDING' WHERE id=8288");
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        assertEquals(fixture.routeVersionId(), routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
+        assertEquals(fixture.routeVersionId(), routeProductMapper.selectOrderPin(fixture.workOrderId()).getRouteVersionId());
+        assertEquals(List.of(item), routeProductMapper.selectPinnedItemIds(List.of(fixture.routeId())));
+        try {
+            TenantContextHolder.setTenantId(2L);
+            assertNull(routeProductMapper.selectOrderPin(fixture.workOrderId()));
+            assertTrue(routeProductMapper.selectOrderPins(List.of(fixture.workOrderId())).isEmpty());
+            assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        } finally {
+            TenantContextHolder.setTenantId(1L);
+        }
+    }
+
+    @Test
+    void pinnedWorkOrderOnlyOffersOriginalRouteEvenWhenProductHasMoved() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        var version = routeVersionMapper.selectActiveByRouteId(fixture.routeId());
+        var other = insertExecutableRoute("新工单路线", "RPT-PIN");
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_route_product SET route_id=? WHERE item_id=? AND tenant_id=1", other.getId(), workOrder.getProductId());
+        jdbc.update("INSERT INTO mes_pro_work_order_route_pin (tenant_id,work_order_id,item_id,route_id,route_version_id,migration_id) VALUES (1,?,?,?,?,7)",
+                fixture.workOrderId(), workOrder.getProductId(), fixture.routeId(), version.getId());
+        assertEquals(List.of(fixture.routeId()), batchExecutionService.listRouteOptionsByWorkOrder(fixture.workOrderId()).stream()
+                .map(EdhrBatchExecutionRouteOptionRespVO::getRouteId).toList());
     }
 
     @Test

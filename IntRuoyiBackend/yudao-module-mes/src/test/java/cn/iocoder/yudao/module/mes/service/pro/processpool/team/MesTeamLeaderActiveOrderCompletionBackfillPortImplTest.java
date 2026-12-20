@@ -308,6 +308,30 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void legacySimulationRequiresExactPreviewAndPreservesOriginalEvidence() {
+        var sources = lossSources(BigDecimal.ZERO);
+        var source = sources.getProcessSources().get(0).setDeterminationMode(MesCompletionLossCheck.LEGACY_SIMULATION)
+                .setZeroLossConfirmed(false);
+        source.getEvent().setRawPayload("{}").setSignatureSnapshot("original");
+        when(lossSourceReader.read(any())).thenReturn(sources);
+        var check = MesCompletionLossCheck.inspect(sources, List.of(snapshot()));
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command()));
+        var request = command().setSimulationLossReviewKey(check.reviewKey());
+        source.getEvent().setSignatureSnapshot("changed");
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), request));
+        org.mockito.Mockito.verifyNoInteractions(backfillMapper);
+        source.getEvent().setSignatureSnapshot("original");
+        var draft = port.prepare(20L, order(), request);
+        assertTrue(draft.getFormalSourceSnapshotJson().contains(check.reviewKey()));
+        assertTrue(draft.getFormalSourceSnapshotJson().contains(MesCompletionLossCheck.LEGACY_SIMULATION));
+        assertEquals("original", source.getEvent().getSignatureSnapshot());
+        assertEquals("NOT_REQUIRED", draft.getLossReportStatus());
+        var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setLossQuantity(draft.getLossQuantity())
+                .setHasActualLoss(false).setLossConditionFactsJson(draft.getLossConditionFactsJson());
+        assertEquals(MesCompletionLossCheck.LEGACY_SIMULATION, MesFormalProductionLossSummary.fromReceipt(receipt).getDeterminationMode());
+    }
+
+    @Test
     void noLossMaterializesOnlyBatchAndInspectionRows() {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
 

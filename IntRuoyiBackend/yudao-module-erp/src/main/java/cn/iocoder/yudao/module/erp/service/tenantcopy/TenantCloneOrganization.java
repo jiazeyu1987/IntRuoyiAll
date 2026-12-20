@@ -259,6 +259,10 @@ class TenantCloneOrganization {
 
     /** Called in the target context and the same transaction as tenant creation and ERP inserts. */
     void write(Snapshot data, long source, long target, String operator) {
+        write(data, source, target, operator, null, null);
+    }
+
+    Map<Long, Long> write(Snapshot data, long source, long target, String operator, Long sourceContact, Long targetContact) {
         var revision = authority.lockTenantApprovalAuthority(target);
         Map<Long,Long> departments = new HashMap<>(), roles = new HashMap<>(), users = new HashMap<>();
         Map<Long,Long> posts = insertCodes(data.posts, "system_post", target, operator);
@@ -275,6 +279,17 @@ class TenantCloneOrganization {
         }
         for (var u : data.users) {
             var mapped = remap(posts,u.posts);
+            if (Objects.equals(sourceContact, u.id)) {
+                int changed = jdbc.update("""
+                        UPDATE system_users SET nickname=?,remark=?,dept_id=?,post_ids=?,email=?,mobile=?,sex=?
+                        WHERE tenant_id=? AND id=? AND canonical_username=? AND deleted=0""",
+                        u.nickname,u.remark,map(departments,u.dept),mapped.toString(),u.email,u.mobile,u.sex,
+                        target,targetContact,u.canonical);
+                if (changed != 1) throw new ErpOperationRejectedException("新租户联系人身份不一致");
+                users.put(u.id, targetContact);
+                for (long post : mapped) insert(target,operator,"system_user_post","user_id,post_id",targetContact,post);
+                continue;
+            }
             // An unusable independent secret, not a shared initial credential. No PIN or signature grant is copied.
             long id = insert(target,operator,"system_users", "username,canonical_username,nickname,remark,dept_id,post_ids,email,mobile,sex,"
                     + "status,password,password_update_time,password_credential_status", u.username,u.canonical,u.nickname,u.remark,
@@ -300,13 +315,27 @@ class TenantCloneOrganization {
         data.menus.forEach((old, menus) -> permissions.assignTenantRoleMenu(target,map(roles,old),menus,"system:tenant:update",
                 reason, "tenant.clone.role:" + target + ":" + roles.get(old)));
         data.grants.forEach((old, assigned) -> {
-            if (!assigned.isEmpty()) permissions.initializeClonedUserRoles(target,map(users,old),remap(roles,assigned),reason,
-                    "tenant.clone.user:" + target + ":" + users.get(old));
+            if (assigned.isEmpty()) return;
+            String key = "tenant.clone.user:" + target + ":" + users.get(old);
+            if (Objects.equals(old, sourceContact)) {
+                permissions.initializeContactBusinessRoles(target,targetContact,remap(roles,assigned),reason,key);
+            } else {
+                permissions.initializeClonedUserRoles(target,map(users,old),remap(roles,assigned),reason,key);
+            }
         });
         verifyLinks(target, "system_role_menu", "role_id", "menu_id", roles, data.menus, null);
-        verifyLinks(target, "system_user_role", "user_id", "role_id", users, data.grants, roles);
+        var ordinaryUsers = new HashMap<>(users);
+        if (sourceContact != null) {
+            ordinaryUsers.remove(sourceContact);
+            var expected = remap(roles,data.grants.getOrDefault(sourceContact,Set.of()));
+            expected.add(jdbc.queryForObject("SELECT id FROM system_role WHERE tenant_id=? AND code='tenant_admin' AND deleted=0",Long.class,target));
+            if (!expected.equals(links(target,"system_user_role","user_id","role_id").get(targetContact)))
+                throw new ErpOperationRejectedException("管理员业务角色核验失败");
+        }
+        verifyLinks(target, "system_user_role", "user_id", "role_id", ordinaryUsers, data.grants, roles);
         verifyLinks(target, "system_user_post", "user_id", "post_id", users,
                 data.users.stream().collect(Collectors.toMap(User::id, User::posts)), posts);
+        return Map.copyOf(users);
     }
 
     private void verifyLinks(long target, String table, String owner, String ref, Map<Long,Long> ids,

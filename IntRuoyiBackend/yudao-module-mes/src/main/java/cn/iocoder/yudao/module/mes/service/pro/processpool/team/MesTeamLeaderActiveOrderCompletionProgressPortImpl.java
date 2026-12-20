@@ -31,6 +31,9 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
     private MesProcessPoolSubmissionReviewMapper reviewMapper;
 
     @jakarta.annotation.Resource
+    private MesTeamLeaderActiveOrderReleaseLossSourceReader lossReader;
+
+    @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
 
     @jakarta.annotation.Resource
@@ -150,7 +153,19 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             }
         });
         var concessionTaskIds = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
-        return new MesTeamLeaderActiveOrderCompletionProgress()
+        var progress = new MesTeamLeaderActiveOrderCompletionProgress();
+        if (!lock) {
+            var pending = allocations.stream().filter(row -> row.getReviewId() == null)
+                    .map(MesProcessPoolReportAllocationDO::getEventId).collect(java.util.stream.Collectors.toSet());
+            var loss = lossReader.readOnly(new MesTeamLeaderActiveOrderReleaseLossReportPlanCommand()
+                    .setCompletionCheck(true).setTenantId(activeOrder.getTenantId()).setActiveOrderId(activeOrder.getId())
+                    .setWorkOrderId(activeOrder.getWorkOrderId()).setRouteId(activeOrder.getRouteId())
+                    .setRouteVersionId(activeOrder.getRouteVersionId()).setProcessSnapshots(snapshots).setPendingEventIds(pending));
+            var check = MesCompletionLossCheck.inspect(loss, snapshots);
+            progress.setLossBlockers(check.blockers()).setSimulationLossReviewKey(check.reviewKey());
+            if (check.warning() != null) issues.add(check.warning());
+        }
+        return progress
                 .setOrderExceptions(List.copyOf(issues))
                 .setOutputCandidates(lock ? List.of() : MesFinishedOutputCalculator.candidates(activeOrder, productId, snapshots))
                 .setConcessionTaskIds(concessionTaskIds)

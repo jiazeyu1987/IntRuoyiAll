@@ -339,6 +339,7 @@ export interface TeamLeaderDataCleanupResultRespVO {
 }
 
 export interface Stage2_5BackfillBatchExecutionSimulationReqVO {
+  simulationLossReviewKey?: string
   simulationRunId: string
   activeOrderId: number | string
   expectedVersion: number
@@ -933,6 +934,8 @@ export interface TeamLeaderActiveOrderRespVO {
 }
 
 export interface TeamLeaderActiveOrderCompletionExceptionsRespVO {
+  lossBlockers?: Array<{ code: string; message: string }>
+  simulationLossReviewKey?: string
   outputSelectionIssue?: string
   outputCandidates?: { snapshotId: number | string; processName: string }[]
   rework?: boolean
@@ -949,6 +952,7 @@ export interface TeamLeaderActiveOrderReleaseApplyReqVO {
   confirmIncompleteProgress?: boolean
   outputSnapshotId?: number | string
   wholeOrderRework?: boolean
+  simulationLossReviewKey?: string
 }
 
 export interface TeamLeaderActiveOrderReleaseBlockerRespVO {
@@ -1354,6 +1358,14 @@ export const getTeamLeaderActiveOrderCompletionExceptions = async (
   ) {
     throw new Error('完工异常清单缺失或格式错误')
   }
+  if (result.lossBlockers != null && (!Array.isArray(result.lossBlockers) || result.lossBlockers.some(item =>
+    typeof item?.code !== 'string' || !item.code.trim() || typeof item.message !== 'string' || !item.message.trim()
+  ))) throw new Error('损耗来源检查结果格式错误')
+  const simulationWarning = result.orderExceptions.some(item => item.code === 'STAGE1_SIMULATION_ZERO_REVIEW')
+  if (result.completedAt == null && result.completedBy == null && (
+    simulationWarning !== (result.simulationLossReviewKey != null) ||
+    (simulationWarning && (typeof result.simulationLossReviewKey !== 'string' || !/^[a-f0-9]{64}$/.test(result.simulationLossReviewKey)))
+  )) throw new Error('模拟损耗核对信息不完整，请刷新后重新预览')
   if (result.outputCandidates != null && (
     !Array.isArray(result.outputCandidates) || result.outputCandidates.some(item =>
       typeof item?.processName !== 'string' || !item.processName.trim() ||

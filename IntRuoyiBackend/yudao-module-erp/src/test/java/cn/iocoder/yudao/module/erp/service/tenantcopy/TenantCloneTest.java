@@ -221,6 +221,28 @@ class TenantCloneTest {
         assertEquals(2,count("system_users",2));
     }
 
+    @Test void localRehearsalReusesContactAndAddsOnlyItsBusinessGrants() {
+        var authority = mock(ApprovalAuthorityApi.class);
+        when(authority.lockTenantApprovalAuthority(3L)).thenReturn(new ApprovalAuthorityRevisionDTO(3L,1L));
+        var org = new TenantCloneOrganization(db,new BCryptPasswordEncoder(4),permissions,authority);
+        db.update("UPDATE system_users SET username='lead',canonical_username='lead' WHERE id=31");
+        db.update("INSERT INTO system_user_role(tenant_id,user_id,role_id) VALUES(2,11,21)");
+        var data = org.read(2L,EnumSet.of(DEPARTMENTS,ROLES,POSTS,USERS),Set.of(71L));
+        doAnswer(inv -> {
+            for (long role : inv.<Set<Long>>getArgument(2)) {
+                assertNotEquals(30L,role);
+                db.update("INSERT INTO system_user_role(tenant_id,user_id,role_id) VALUES(3,31,?)",role);
+            }
+            return null;
+        }).when(permissions).initializeContactBusinessRoles(eq(3L),eq(31L),anySet(),anyString(),anyString());
+        var ids = tx.execute(status -> ErpTenantCopyService.inTenant(3L, () -> org.write(data,2L,3L,"1",11L,31L)));
+        assertEquals(31L,ids.get(11L));
+        assertEquals(2,count("system_users",3));
+        assertEquals(3,count("system_user_role",3));
+        assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM system_user_role WHERE tenant_id=3 AND role_id=30 AND user_id=31",Integer.class));
+        verify(permissions).initializeClonedUserRoles(eq(3L),eq(ids.get(10L)),anySet(),anyString(),anyString());
+    }
+
     @Test void precheckStopsOnMissingRelationsOutOfPackageAndStaleApproval() {
         assertThrows(IllegalStateException.class,()->service.execute(req(allOrg,null)));
         var ticket = service.preview(req(allOrg,null)).previewId();

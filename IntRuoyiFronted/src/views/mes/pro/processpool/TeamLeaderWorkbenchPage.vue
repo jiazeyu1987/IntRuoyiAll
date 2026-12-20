@@ -9943,6 +9943,14 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       isRequestContextCurrent: isCurrent
     })
     if (!canContinue()) return
+    if (preview.lossBlockers?.length) {
+      await ElMessageBox.alert(
+        h(ActiveOrderCompletionExceptions, { result: preview }),
+        `工单 ${row.workOrderCode} · 请先核实损耗来源`,
+        { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: '返回核实' }
+      )
+      return
+    }
     if (preview.outputCandidates?.length === 1) outputSnapshotId = preview.outputCandidates[0].snapshotId
     const action = confirmIncompleteProgress ? '确认完工' : '申请放行'
     await ElMessageBox.confirm(
@@ -9987,7 +9995,9 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       {
         type: 'warning',
         customClass: 'active-order-completion-confirm',
-        confirmButtonText: preview.orderExceptions.length ? '确认异常并继续' : action,
+        confirmButtonText: preview.simulationLossReviewKey
+          ? '确认模拟零损耗并提交'
+          : preview.orderExceptions.length ? '确认异常并继续' : action,
         cancelButtonText: '取消'
       }
     )
@@ -10015,6 +10025,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       activeOrderId: request.activeOrderId,
       idempotencyKey: request.idempotencyKey,
       confirmIncompleteProgress,
+      ...(preview.simulationLossReviewKey ? { simulationLossReviewKey: preview.simulationLossReviewKey } : {}),
       ...(outputSnapshotId !== undefined ? { outputSnapshotId } : {}),
       ...(preview.rework === true && wholeOrderRework ? { wholeOrderRework: true } : {}),
       applyRemark: confirmIncompleteProgress ? '生产组长确认按当前实际进度完工并提交生产放行申请' : '生产组长提交生产放行申请'
@@ -10193,6 +10204,26 @@ const handleCleanupLatestSimulationActiveOrder = async (row: TeamLeaderActiveOrd
   }
 }
 
+// 独立 P2 和“模拟完工”也由操作人确认，不在服务端自动代签或重新运行 P1。
+const confirmSimulationCompletion = async (row: TeamLeaderActiveOrderRespVO, title: string, text: string, action: string) => {
+  const isCurrent = leaderReleaseGuard.capture()
+  const preview = await getTeamLeaderActiveOrderCompletionExceptions(row.id, { isRequestContextCurrent: isCurrent })
+  if (!isCurrent() || !requireWritableHandoff() || activeOrderTestResetSubmitting.value) return null
+  if (preview.lossBlockers?.length) {
+    await ElMessageBox.alert(h(ActiveOrderCompletionExceptions, { result: preview }),
+      `工单 ${row.workOrderCode} · 请先核实损耗来源`,
+      { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: '返回核实' })
+    return null
+  }
+  const key = preview.simulationLossReviewKey
+  await ElMessageBox.confirm(h('div', [h('p', text), h(ActiveOrderCompletionExceptions, { result: preview })]), title, {
+    type: 'warning', customClass: 'active-order-completion-confirm',
+    confirmButtonText: key ? '确认模拟零损耗并继续' : action, cancelButtonText: '取消'
+  })
+  if (!isCurrent() || !requireWritableHandoff() || activeOrderTestResetSubmitting.value) return null
+  return key ? { simulationLossReviewKey: key } : {}
+}
+
 const handleSimulateStage1 = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff()) return
   if (activeOrderTestResetSubmitting.value) return
@@ -10200,14 +10231,16 @@ const handleSimulateStage1 = async (row: TeamLeaderActiveOrderRespVO) => {
   let writeCompleted = false
   try {
     await ElMessageBox.confirm(
-      '系统将按当前点击的活跃订单，通过正式生产和PQC提交、复核链路形成生产进度和检验进度均为100%的事实。指定固定测试工单会先按芋道源码重建领料单、补料单和生产用料清单。不会打开或生成批记录表单、完工、上传资料或放行。',
+      '本次仅生成测试用的生产和 PQC 模拟记录，目标为双 100%。重复操作沿用原模拟批次。指定固定测试工单会先重建领料单、补料单和生产用料清单。不会打开或生成批记录表单、完工、上传资料或放行。',
       '确认P1双100',
       { type: 'warning', confirmButtonText: '开始模拟', cancelButtonText: '取消' }
     )
     const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
     if (!requireWritableHandoff()) return
+    const simulationRunId = row.simulationStage === 'STAGE1' ? row.simulationRunId : `STAGE1-${Date.now()}`
+    if (!simulationRunId?.trim()) throw new Error('本单缺少原 P1 模拟批次，请核对后再操作')
     const result = await simulateStage1ActiveOrderCompletion({
-      simulationRunId: `STAGE1-${Date.now()}`,
+      simulationRunId,
       activeOrderId
     })
     assertStage1SimulationDouble100(result)
@@ -10241,13 +10274,11 @@ const handleGenerateStage1Forms = async (row: TeamLeaderActiveOrderRespVO) => {
   activeOrderSimulationSubmittingId.value = row.id
   let writeCompleted = false
   try {
-    await ElMessageBox.confirm(
-      '本次将基于P1已形成的生产、PQC提交，以及正式物料单据和工单，回填批记录和过程检验记录。不会重新模拟生产或PQC数据。',
-      '确认P2生成',
-      { type: 'warning', confirmButtonText: '开始生成', cancelButtonText: '取消' }
-    )
-    if (!requireWritableHandoff()) return
+    const review = await confirmSimulationCompletion(row, '确认P2生成',
+      '本次将基于P1已形成的生产、PQC提交，以及正式物料单据和工单，回填批记录和过程检验记录。不会重新模拟生产或PQC数据。', '开始生成')
+    if (!review) return
     await simulateStage2_5BackfillBatchExecution({
+      ...review,
       simulationRunId: 'STAGE2_5-' + Date.now(),
       activeOrderId,
       expectedVersion: row.version
@@ -10272,13 +10303,11 @@ const handleSimulateStage2_5 = async (row: TeamLeaderActiveOrderRespVO) => {
   }
   activeOrderSimulationSubmittingId.value = row.id
   try {
-    await ElMessageBox.confirm(
-      '本次将复用真实活跃订单完工逻辑，统一回填批记录、过程检验记录和必要的损耗单，随后创建或打开真实批次执行并进入详情页。不会上传来料检、灭菌或成品检文件，也不会最终放行。',
-      '确认模拟完工',
-      { type: 'warning', confirmButtonText: '开始模拟', cancelButtonText: '取消' }
-    )
-    if (!requireWritableHandoff()) return
+    const review = await confirmSimulationCompletion(row, '确认模拟完工',
+      '本次将复用真实活跃订单完工逻辑，统一回填批记录、过程检验记录和必要的损耗单，随后创建或打开真实批次执行并进入详情页。不会上传来料检、灭菌或成品检文件，也不会最终放行。', '开始模拟')
+    if (!review) return
     const result = await simulateStage2_5BackfillBatchExecution({
+      ...review,
       simulationRunId: 'STAGE2_5-' + Date.now(),
       activeOrderId: row.id,
       expectedVersion: row.version

@@ -225,13 +225,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     .filter(Objects::nonNull).forEach(batchSourceIds::add);
         }
         List<ConcessionEvidence> concessionEvidence = List.copyOf(concessions.values());
-        String sourceSeed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
-                canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
-                        snapshots, allocations, completions, tasks, details, concessionEvidence, production.facts(), output,
-                        replenishmentQuery.readSources(activeOrder.getWorkOrderId()), orderExceptions,
-                        Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
-                        Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
-        String sourceSeedHash = sha256(sourceSeed);
+        var replenishments = replenishmentQuery.readSources(activeOrder.getWorkOrderId());
         MesTeamLeaderActiveOrderReleaseLossReportPlanCommand lossCommand =
                 new MesTeamLeaderActiveOrderReleaseLossReportPlanCommand()
                         .setTenantId(activeOrder.getTenantId())
@@ -241,8 +235,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                         .setRouteVersionId(activeOrder.getRouteVersionId())
                         .setProductId(workOrder.getProductId())
                         .setBatchCode(workOrder.getBatchCode())
-                        .setSourceSnapshotHash(sourceSeedHash)
-                .setPendingEventIds(pendingEvents)
+                        .setCompletionCheck(true)
+                        .setPendingEventIds(pendingEvents)
                         .setProcessSnapshots(snapshots);
         MesTeamLeaderActiveOrderReleaseLossSourceReadResult lossSources = lossSourceReader.read(lossCommand);
         if (lossSources != null && lossSources.getBlockers() != null && !lossSources.getBlockers().isEmpty()) {
@@ -270,6 +264,26 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .anyMatch(source -> pendingEvents.contains(source.getEvent().getId()))) {
             throw sourceMissing(activeOrder, "UNAPPROVED_LOSS_SOURCE");
         }
+        var check = MesCompletionLossCheck.inspect(lossSources, snapshots);
+        if (!Objects.equals(check.reviewKey(), command.getSimulationLossReviewKey())) {
+            log.warn("[completion-loss] simulation review missing or changed tenantId={} orderId={} workOrderId={}",
+                    activeOrder.getTenantId(), activeOrder.getId(), activeOrder.getWorkOrderId());
+            throw sourceMissing(activeOrder, "模拟损耗来源未确认或已变化，请重新预览并核对");
+        }
+        var frozenIssues = new java.util.ArrayList<>(orderExceptions);
+        if (check.warning() != null) {
+            if (!frozenIssues.contains(check.warning())) frozenIssues.add(check.warning());
+            log.warn("[completion-loss] legacy simulation review tenantId={} orderId={} workOrderId={} reviewer={} events={}",
+                    activeOrder.getTenantId(), activeOrder.getId(), activeOrder.getWorkOrderId(), leaderUserId,
+                    lossSources.getProcessSources().stream().filter(s -> MesCompletionLossCheck.LEGACY_SIMULATION.equals(s.getDeterminationMode()))
+                            .map(s -> s.getEvent().getId()).toList());
+        }
+        String sourceSeed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
+                canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
+                        snapshots, allocations, completions, tasks, details, concessionEvidence, production.facts(), output,
+                        replenishments, List.copyOf(frozenIssues), check.reviewKey(),
+                        Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
+                        Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
         List<MesTeamLeaderActiveOrderCompletionLossCondition> conditions = lossSources.getProcessSources().stream()
                 .sorted(Comparator.comparing(source -> source.getSnapshot().getRouteProcessId()))
                 .map(this::toLossCondition)
@@ -312,7 +326,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .setZeroLossConfirmationSnapshot(hasActualLoss ? null
                         : JsonUtils.toJsonString(Map.of("activeOrderId", activeOrder.getId(),
                         "sourceSnapshotHash", sourceSnapshotHash, "status", "NO_FORMAL_LOSS",
-                        "evaluatedBy", leaderUserId, "determinationMode", MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE)))
+                        "evaluatedBy", leaderUserId, "determinationMode", check.warning() == null
+                                ? MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE : MesCompletionLossCheck.LEGACY_SIMULATION)))
                 .setLossConditionFactsJson(lossConditionFactsJson);
     }
 
@@ -739,13 +754,14 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource source) {
         MesProFeedbackDO feedback = source.getFeedback();
         BigDecimal quantity = source.getFormalLossQuantity();
+        boolean simulated = MesCompletionLossCheck.LEGACY_SIMULATION.equals(source.getDeterminationMode());
         if (quantity == null || quantity.signum() < 0 || source.getReplenishmentSources() == null
-                || (quantity.signum() == 0 && !Boolean.TRUE.equals(source.getZeroLossConfirmed()))) {
+                || (simulated ? quantity.signum() != 0 : quantity.signum() == 0 && !Boolean.TRUE.equals(source.getZeroLossConfirmed()))) {
             throw sourceMissing(null, "LOSS_REPLENISHMENT_FACT_REQUIRED");
         }
         boolean actual = quantity.signum() > 0;
         Map<String, Object> lossSource = new LinkedHashMap<>();
-        lossSource.put("determinationMode", MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE);
+        lossSource.put("determinationMode", source.getDeterminationMode());
         lossSource.put("event", source.getEvent());
         lossSource.put("feedback", source.getFeedback());
         lossSource.put("allocation", source.getAllocation());
@@ -755,7 +771,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         lossSource.put("formalLossQuantity", quantity);
         String sourceHash = sha256(JsonUtils.toJsonString(lossSource));
         return new MesTeamLeaderActiveOrderCompletionLossCondition()
-                .setDeterminationMode(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE)
+                .setDeterminationMode(source.getDeterminationMode())
                 .setEventId(source.getEvent().getId()).setFeedbackId(feedback.getId())
                 .setReviewId(source.getReview().getId()).setSourceRevisionId(source.getReview().getSourceRevisionId())
                 .setLossDetails(source.getLossDetails())
@@ -767,7 +783,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .setReplenishmentSources(source.getReplenishmentSources())
                 .setZeroLossConfirmationSnapshot(actual ? null
                         : JsonUtils.toJsonString(Map.of("eventId", source.getEvent().getId(),
-                        "feedbackId", feedback.getId(), "status", "NO_FORMAL_LOSS", "confirmed", source.getZeroLossConfirmed())))
+                        "feedbackId", feedback.getId(), "status", simulated ? MesCompletionLossCheck.LEGACY_SIMULATION : "NO_FORMAL_LOSS",
+                        "confirmed", source.getZeroLossConfirmed())))
                 .setSourceHash(sourceHash);
     }
 
@@ -944,10 +961,11 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                                                List<ConcessionEvidence> concessions,
                                                Map<String, Object> productionFacts, MesFinishedOutputFact output,
                                                List<MesActiveOrderReplenishmentQueryService.Line> replenishments,
-                                               List<MesOrderException> orderExceptions,
+                                               List<MesOrderException> orderExceptions, String simulationLossReviewKey,
                                                boolean confirmIncompleteProgress, boolean confirmNoReplenishmentInfo) {
         Map<String, Object> seed = new LinkedHashMap<>();
         if (!orderExceptions.isEmpty()) seed.put("orderExceptions", orderExceptions);
+        if (simulationLossReviewKey != null) seed.put("simulationLossReviewKey", simulationLossReviewKey);
         if (confirmIncompleteProgress) seed.put("confirmIncompleteProgress", true);
         // Retain the exact request flag for idempotent replay; it never determines loss quantity.
         if (confirmNoReplenishmentInfo) seed.put("confirmNoReplenishmentInfo", true);

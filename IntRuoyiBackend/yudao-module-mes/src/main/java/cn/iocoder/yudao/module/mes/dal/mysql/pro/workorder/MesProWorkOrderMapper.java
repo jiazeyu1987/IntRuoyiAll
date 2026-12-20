@@ -6,10 +6,13 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.QuickFilterUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseDecisionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.math.BigDecimal;
 import java.util.Collection;
@@ -72,6 +75,24 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
     );
 
 
+
+    // 上市放行决定和事务须互相指向同一工单、同一批次。列表批量读取，提交时锁定复核。
+    @Select("""
+            <script>
+            SELECT d.id, d.work_order_id, d.batch_execution_id, d.release_transaction_id
+              FROM mes_pro_edhr_release_decision d
+              JOIN mes_pro_edhr_release_transaction t ON t.id = d.release_transaction_id
+               AND t.tenant_id = d.tenant_id AND t.release_decision_id = d.id
+               AND t.work_order_id = d.work_order_id AND t.batch_execution_id = d.batch_execution_id
+             WHERE d.tenant_id = #{tenantId} AND d.deleted = 0 AND t.deleted = 0
+               AND d.decision_status = 'RELEASED' AND t.release_status = 'RELEASED'
+               AND d.id IN
+               <foreach collection="decisionIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+               <if test="lockRows">FOR UPDATE</if>
+            </script>
+            """)
+    List<MesProEdhrReleaseDecisionDO> selectReleasedOutputDecisions(@Param("tenantId") Long tenantId,
+            @Param("decisionIds") Collection<Long> decisionIds, @Param("lockRows") boolean lockRows);
 
     default MesProWorkOrderDO selectByIdForUpdate(Long id) {
         if (id == null) {

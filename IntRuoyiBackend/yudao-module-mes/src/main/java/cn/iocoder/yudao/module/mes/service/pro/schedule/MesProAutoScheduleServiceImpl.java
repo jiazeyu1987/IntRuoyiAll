@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesPinnedScheduleRoute;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProReplanRequestMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProReplanRequestDO;
@@ -1213,6 +1214,24 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (scheduleOrder == null || CollUtil.isEmpty(processes)) {
             return processes;
         }
+        var pin = routeProductService.getOrderPin(scheduleOrder.getWorkOrderId());
+        if (pin != null) {
+            pin.requireVersion(scheduleOrder.getProductId(), routeVersionMapper.selectById(scheduleOrder.getRouteVersionId()));
+            if (!pin.getRouteId().equals(scheduleOrder.getRouteId())) {
+                throw exception(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED, scheduleOrder.getId());
+            }
+            // 旧排产可能曾单独刷新工序参数。核实各自版本仍属于原路线，不改写表头或明细。
+            for (Long versionId : processes.stream().map(MesProScheduleOrderProcessDO::getRouteVersionId).distinct().toList()) {
+                if (pin.getRouteVersionId().equals(versionId)) continue;
+                var version = versionId == null ? null : routeVersionMapper.selectById(versionId);
+                if (version == null || !pin.getRouteId().equals(version.getRouteId())
+                        || !("SUPERSEDED".equals(version.getLifecycleStatus()) || "ACTIVE".equals(version.getLifecycleStatus()))) {
+                    throw exception(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED, scheduleOrder.getId());
+                }
+            }
+            // 保留已入池的工序、产能、系数和拓扑，不能用最新版本重算。
+            return processes;
+        }
         MesProRouteVersionDO routeVersion = resolveLatestPublishedRouteVersion(scheduleOrder);
         Long routeVersionId = routeVersion.getId();
         List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
@@ -1917,7 +1936,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (hasBlockingIssueForWorkOrder(computation.issues, workOrder.getId())) {
                 continue;
             }
-            MesProRouteProductDO routeProduct = routeProductService.getRouteProductByItemId(workOrder.getProductId());
+            var pin = routeProductService.getOrderPin(workOrder.getId());
+            MesPinnedScheduleRoute frozen = null;
+            MesProRouteProductDO routeProduct;
+            if (pin == null) {
+                routeProduct = routeProductService.getRouteProductByItemId(workOrder.getProductId());
+            } else {
+                var version = pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(pin.getRouteVersionId()));
+                frozen = MesPinnedScheduleRoute.read(version);
+                routeProduct = routeProductService.getRouteProductListByRouteId(pin.getRouteId(), version.getId()).stream()
+                        .filter(p -> pin.getItemId().equals(p.getItemId())).findFirst()
+                        .orElseThrow(() -> exception(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED, workOrder.getId()));
+            }
             if (routeProduct == null) {
                 computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
                         "工单未配置工艺路线"));
@@ -1933,7 +1963,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         "工艺路线已被禁用"));
                 continue;
             }
-            List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeProduct.getRouteId())
+            List<MesProRouteProcessDO> routeProcesses = (frozen == null
+                    ? routeProcessService.getRouteProcessListByRouteId(routeProduct.getRouteId()) : frozen.processes())
                     .stream()
                     .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
                     .toList();

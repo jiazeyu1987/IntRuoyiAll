@@ -4,6 +4,12 @@
     :class="{ 'has-exceptions': result.orderExceptions.length }"
     data-active-order-completion-exceptions
   >
+    <div v-if="!completed && result.lossBlockers?.length" class="completion-exceptions__blocked" role="alert">
+      <strong>损耗来源需先核实（{{ result.lossBlockers.length }} 项）</strong>
+      <ol>
+        <li v-for="(item, index) in result.lossBlockers" :key="index">{{ item.message }} [{{ item.code }}]</li>
+      </ol>
+    </div>
     <strong>{{ completed ? '完工异常记录' : '完工异常预览' }}（{{ result.orderExceptions.length }} 条）</strong>
     <div v-if="completed" class="completion-exceptions__receipt">
       <span v-if="result.completedAt != null">完工时间：{{ formatDateTimeValue(result.completedAt) }}</span>
@@ -15,11 +21,14 @@
         {{ item.message }}
       </li>
     </ol>
-    <div v-else>{{ completed ? '完工回执中无异常。' : '本次预览未发现异常。' }}</div>
+    <div v-else-if="!result.lossBlockers?.length">{{ completed ? '完工回执中无异常。' : '本次预览未发现异常。' }}</div>
     <div v-if="!completed" class="completion-exceptions__note">
       本地没有领料明细时，提交会尝试同步 ERP，可能发现新的差异。最终异常记录以完工回执为准。
     </div>
-    <strong v-if="confirming && result.orderExceptions.length">请核对以上异常。是否继续提交生产放行申请？</strong>
+    <strong v-if="confirming && result.simulationLossReviewKey">
+      本单含旧版模拟报工。请核对模拟损耗为 0 后再提交，仅用于测试，不替代正式生产签名。
+    </strong>
+    <strong v-else-if="confirming && result.orderExceptions.length && !result.lossBlockers?.length">请核对以上异常。是否继续提交生产放行申请？</strong>
   </section>
 </template>
 
@@ -42,6 +51,11 @@ const completed = computed(() => props.result.completedAt != null || props.resul
   overflow-wrap: anywhere;
   background: var(--el-fill-color-light);
   border-radius: 8px;
+}
+
+.completion-exceptions__blocked {
+  margin-bottom: 10px;
+  color: var(--el-color-danger);
 }
 
 .has-exceptions {

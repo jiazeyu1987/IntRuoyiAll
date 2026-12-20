@@ -129,7 +129,10 @@ class MesStage2_5P1BoundaryTest {
         TenantContextHolder.setTenantId(1L);
         try {
             assertSame(missingSource, assertThrows(IllegalStateException.class, () -> service.simulate(
-                    MesStage2_5BackfillBatchExecutionSimulationCommand.validate("P2-81", 81L, 0, 1L))));
+                    MesStage2_5BackfillBatchExecutionSimulationCommand.validate("P2-81", 81L, 0, 1L)
+                            .setSimulationLossReviewKey("a".repeat(64)))));
+            verify(completion).complete(eq(1L), org.mockito.ArgumentMatchers.argThat(
+                    request -> "a".repeat(64).equals(request.getSimulationLossReviewKey())));
             verifyNoInteractions(bindings);
             verify(orders, never()).deleteById(any(java.io.Serializable.class));
         } finally {

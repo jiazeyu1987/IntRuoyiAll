@@ -167,17 +167,6 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
             throw contextRequired("申请放行缺少路线、工序、产品、DCC 项目、领料绑定、生产订单号或来源字段");
         }
         requireRouteDccBinding(command.routeId(), command.dccProjectCodeId());
-        MesProRouteProductDO routeProduct = routeProductMapper.selectByRouteIdAndItemId(
-                command.routeId(), command.productId());
-        if (routeProduct == null) {
-            throw contextRequired("当前产品不属于 DCC 项目对应的工艺路线，productId=" + command.productId());
-        }
-        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(command.routeProcessId());
-        if (routeProcess == null || !Objects.equals(command.routeId(), routeProcess.getRouteId())
-                || routeProcess.getProcessId() == null) {
-            throw contextRequired("当前工序不属于 DCC 项目对应的工艺路线，routeProcessId=" + command.routeProcessId());
-        }
-        ParsedField parsedField = parseField(command.sourceFieldCode());
         MesProcessPoolActiveOrderPickListBindingDO binding = pickListBindingMapper.selectById(command.pickListBindingId());
         if (binding == null || !Objects.equals(binding.getId(), command.pickListBindingId())
                 || binding.getPickListId() == null || StrUtil.isBlank(binding.getSourceSnapshotHash())) {
@@ -186,6 +175,26 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
         if (!StrUtil.equals("BOUND", StrUtil.trim(binding.getBindingStatus()))) {
             throw sourceRequired("领料绑定不是已绑定状态，pickListBindingId=" + binding.getId());
         }
+        var pin = binding.getWorkOrderId() == null ? null : routeProductMapper.selectOrderPin(binding.getWorkOrderId());
+        MesProRouteProcessDO routeProcess;
+        if (pin == null) {
+            if (routeProductMapper.selectByRouteIdAndItemId(command.routeId(), command.productId()) == null) {
+                throw contextRequired("当前产品不属于 DCC 项目对应的工艺路线，productId=" + command.productId());
+            }
+            routeProcess = routeProcessMapper.selectById(command.routeProcessId());
+        } else {
+            if (!pin.getItemId().equals(command.productId()) || !pin.getRouteId().equals(command.routeId())
+                    || binding.getActiveOrderId() == null || routeProductMapper.countPinnedOrderProcess(
+                    pin, binding.getActiveOrderId(), command.routeProcessId()) != 1) {
+                throw contextRequired("领料绑定与该工单原工艺不一致，workOrderId=" + binding.getWorkOrderId());
+            }
+            routeProcess = routeProcessMapper.selectByIdIgnoreDeleted(command.routeProcessId());
+        }
+        if (routeProcess == null || !Objects.equals(command.routeId(), routeProcess.getRouteId())
+                || routeProcess.getProcessId() == null) {
+            throw contextRequired("当前工序不属于 DCC 项目对应的工艺路线，routeProcessId=" + command.routeProcessId());
+        }
+        ParsedField parsedField = parseField(command.sourceFieldCode());
         List<BindingSnapshot> bindingSnapshots = loadBoundPickListSnapshots(binding);
         String materialCode = resolveFormalMaterialCode(command, routeProcess, parsedField,
                 bindingSnapshots.stream().flatMap(snapshot -> snapshot.items().stream()).toList());

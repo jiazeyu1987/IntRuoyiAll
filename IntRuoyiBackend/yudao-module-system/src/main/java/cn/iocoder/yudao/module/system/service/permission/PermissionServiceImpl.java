@@ -550,18 +550,7 @@ public class PermissionServiceImpl implements PermissionService {
     @DataPermission(excludeRules = DeptDataPermissionRule.class)
     public void initializeClonedUserRoles(Long tenantId, Long userId, Set<Long> roleIds, String reason, String idempotencyKey) {
         requireTenantAdministration(tenantId, "system:tenant:update");
-        var actor = SecurityFrameworkUtils.getLoginUser();
-        TenantUtils.execute(actor.getTenantId(), () -> {
-            // hasAnyRoles also accepts temporary grants. A cross-tenant clone requires a permanent assignment.
-            RoleDO admin = roleMapper.selectOne(new LambdaQueryWrapperX<RoleDO>()
-                    .eq(RoleDO::getTenantId, actor.getTenantId()).eq(RoleDO::getCode, RoleCodeEnum.SUPER_ADMIN.getCode())
-                    .eq(RoleDO::getStatus, CommonStatusEnum.ENABLE.getStatus()));
-            if (admin == null || userRoleMapper.selectCount(new LambdaQueryWrapperX<UserRoleDO>()
-                    .eq(UserRoleDO::getTenantId, actor.getTenantId()).eq(UserRoleDO::getUserId, actor.getId())
-                    .eq(UserRoleDO::getRoleId, admin.getId())) == 0) {
-                throw new org.springframework.security.access.AccessDeniedException("仅平台超级管理员可克隆用户授权");
-            }
-        });
+        requirePermanentCloneAdministrator();
         var command = permissionCommandProtocol.beginTenantAdministration("system.permission.user-role.assign", userId,
                 reason, idempotencyKey, permissionSetState("userId", userId, "roleIds", roleIds),
                 tenantId, "system:tenant:update");
@@ -578,6 +567,50 @@ public class PermissionServiceImpl implements PermissionService {
             }
         }
         applyUserRole(command, userId, roleIds, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
+    @DataPermission(excludeRules = DeptDataPermissionRule.class)
+    public void initializeContactBusinessRoles(Long tenantId, Long userId, Set<Long> businessRoles, String reason, String key) {
+        requireTenantAdministration(tenantId, "system:tenant:create");
+        requireTenantAdministration(tenantId, "system:tenant:update");
+        requirePermanentCloneAdministrator();
+        TenantDO tenant = tenantMapper.selectById(tenantId);
+        if (tenant == null || !Objects.equals(userId, tenant.getContactUserId()) || businessRoles.isEmpty()) {
+            throw new IllegalStateException("仅限新租户联系人初始化业务角色");
+        }
+        for (Long id : businessRoles) {
+            if (RoleCodeEnum.isAdminRole(requirePermissionRole(tenantId, id).getCode())) {
+                throw new IllegalStateException("不能通过克隆追加管理员角色");
+            }
+        }
+        var current = userRoleMapper.selectPermissionRowsForUpdate(tenantId, userId);
+        if (current.size() != 1 || !RoleCodeEnum.TENANT_ADMIN.getCode().equals(
+                requirePermissionRole(tenantId, current.get(0).getRoleId()).getCode())) {
+            throw new IllegalStateException("租户联系人不是初始管理员");
+        }
+        Set<Long> merged = new java.util.TreeSet<>(businessRoles);
+        merged.add(current.get(0).getRoleId());
+        var command = permissionCommandProtocol.beginTenantAdministration("system.permission.user-role.assign", userId,
+                reason, key, permissionSetState("userId", userId, "roleIds", merged), tenantId, "system:tenant:update");
+        applyUserRole(command, userId, merged, false);
+    }
+
+    private void requirePermanentCloneAdministrator() {
+        var actor = SecurityFrameworkUtils.getLoginUser();
+        TenantUtils.execute(actor.getTenantId(), () -> {
+            // hasAnyRoles also accepts temporary grants. A cross-tenant clone requires a permanent assignment.
+            RoleDO admin = roleMapper.selectOne(new LambdaQueryWrapperX<RoleDO>()
+                    .eq(RoleDO::getTenantId, actor.getTenantId()).eq(RoleDO::getCode, RoleCodeEnum.SUPER_ADMIN.getCode())
+                    .eq(RoleDO::getStatus, CommonStatusEnum.ENABLE.getStatus()));
+            if (admin == null || userRoleMapper.selectCount(new LambdaQueryWrapperX<UserRoleDO>()
+                    .eq(UserRoleDO::getTenantId, actor.getTenantId()).eq(UserRoleDO::getUserId, actor.getId())
+                    .eq(UserRoleDO::getRoleId, admin.getId())) == 0) {
+                throw new org.springframework.security.access.AccessDeniedException("仅平台超级管理员可克隆用户授权");
+            }
+        });
     }
 
     private void requireTenantAdministration(Long tenantId, String permission) {

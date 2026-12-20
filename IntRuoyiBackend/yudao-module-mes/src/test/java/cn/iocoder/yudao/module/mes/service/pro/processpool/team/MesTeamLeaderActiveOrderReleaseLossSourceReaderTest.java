@@ -88,6 +88,81 @@ class MesTeamLeaderActiveOrderReleaseLossSourceReaderTest {
         org.mockito.Mockito.lenient().when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(review()));
     }
 
+    @Test void onlyVerifiedLegacyStageOneZeroLossMayBeReviewedAtCompletion() {
+        var payload = new java.util.LinkedHashMap<String, Object>();
+        payload.put("simulated", true);
+        payload.put("simulationStage", "STAGE1");
+        payload.put("simulationRunId", "run-01");
+        payload.put("source", "active-order-simulate-completion");
+        payload.put("activeOrderId", ACTIVE_ORDER_ID);
+        payload.put("routeProcessId", ROUTE_PROCESS_ID);
+        payload.put("processId", PROCESS_ID);
+        payload.put("outputQuantity", new BigDecimal("100"));
+        payload.put("lossQuantity", BigDecimal.ZERO);
+        payload.put("lossDetails", List.of());
+        String raw = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(payload);
+        var event = event(raw).setSimulated(true).setSimulationStage("STAGE1").setSimulationRunId("run-01")
+                .setTemplateType("SIMULATED_PRODUCTION_SUBMIT").setActualEmployeeId(3001L).setSignatureUserId(3001L);
+        event.setTenantId(1L);
+        var allocation = allocation().setSimulated(true).setSimulationStage("STAGE1").setSimulationRunId("run-01");
+        allocation.setTenantId(1L);
+        var review = review().setSimulated(true).setSimulationStage("STAGE1").setSimulationRunId("run-01")
+                .setReviewSignatureSnapshotJson("""
+                        {"simulated":true,"simulationStage":"STAGE1","simulationRunId":"run-01","actorId":3001,
+                        "signatureId":1201,"processPoolEventId":1001,"objectId":1001,"actionType":"TEAM_LEADER_REVIEW",
+                        "eventType":"PRODUCTION_SUBMIT","leaderType":"PRODUCTION","reviewStatus":"APPROVED"}
+                        """);
+        review.setTenantId(1L);
+        var feedback = feedback(5101L, BigDecimal.ZERO).setChannel("ACTIVE_ORDER_SIMULATION").setFeedbackUserId(3001L)
+                .setLaborScrapQuantity(BigDecimal.ZERO).setMaterialScrapQuantity(BigDecimal.ZERO)
+                .setStatus(MesProFeedbackStatusEnum.FINISHED.getStatus());
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(event));
+        when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(allocation));
+        when(feedbackMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(feedback));
+        when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(review));
+        assertTrue(reader.readOnly(command()).getProcessSources().isEmpty());
+        assertTrue(reader.read(command()).getProcessSources().isEmpty());
+        var request = command().setCompletionCheck(true);
+        var preview = MesCompletionLossCheck.inspect(reader.readOnly(request), request.getProcessSnapshots());
+        assertTrue(preview.blockers().isEmpty(), () -> preview.blockers().toString());
+        assertEquals(MesCompletionLossCheck.LEGACY_SIMULATION, preview.warning().code());
+        assertTrue(preview.reviewKey().matches("[a-f0-9]{64}"));
+        var locked = reader.read(request);
+        assertEquals(preview, MesCompletionLossCheck.inspect(locked, request.getProcessSnapshots()));
+        assertEquals(false, locked.getProcessSources().get(0).getZeroLossConfirmed());
+        assertEquals(raw, event.getRawPayload());
+        review.setSimulationRunId("other");
+        assertTrue(reader.read(request).getProcessSources().isEmpty());
+        review.setSimulationRunId("run-01");
+        feedback.setUnqualifiedQuantity(BigDecimal.ONE);
+        assertTrue(reader.read(request).getProcessSources().isEmpty());
+        feedback.setUnqualifiedQuantity(BigDecimal.ZERO).setOtherScrapQuantity(BigDecimal.ONE);
+        assertTrue(reader.read(request).getProcessSources().isEmpty());
+        feedback.setOtherScrapQuantity(BigDecimal.ZERO);
+        event.setRawPayload(raw.replace("5001", "5002"));
+        assertEquals(1, reader.readOnly(request).getBlockers().size());
+        event.setRawPayload(raw).setSimulated(false);
+        assertTrue(reader.read(request).getProcessSources().isEmpty());
+        event.setSimulated(true);
+        when(signatureEvidenceService.isValidForEvent(event)).thenReturn(false);
+        assertTrue(reader.read(request).getProcessSources().isEmpty());
+    }
+
+    @Test void invalidEvidenceIsLocatedInPreviewButDoesNotMaskOtherErrorsOrChangeSubmission() {
+        var request = command().setCompletionCheck(true);
+        var invalid = cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService.EVIDENCE_INVALID);
+        when(signatureEvidenceService.isValidForEvent(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(invalid).thenThrow(invalid).thenThrow(new IllegalStateException("query failed"));
+        var check = MesCompletionLossCheck.inspect(reader.readOnly(request), request.getProcessSnapshots());
+        assertEquals(1, check.blockers().size());
+        assertTrue(check.blockers().get(0).message().contains("1001"));
+        assertTrue(check.blockers().get(0).message().contains(invalid.getCode().toString()));
+        org.junit.jupiter.api.Assertions.assertSame(invalid, org.junit.jupiter.api.Assertions.assertThrows(
+                RuntimeException.class, () -> reader.read(request)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> reader.readOnly(request));
+    }
+
     @Test void approvedProductionLossNeedsNoReplenishment() {
         var result = reader.read(command());
         assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());

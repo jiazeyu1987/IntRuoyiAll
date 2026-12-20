@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
@@ -426,11 +427,16 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         if (responsibleRouteIds.isEmpty()) {
             return List.of();
         }
-        List<Long> responsibleProductIds = routeProductMapper.selectListByRouteIds(responsibleRouteIds).stream()
+        List<Long> currentProductIds = routeProductMapper.selectListByRouteIds(responsibleRouteIds).stream()
                 .map(MesProRouteProductDO::getItemId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
+        var responsibleProductIds = new ArrayList<>(currentProductIds);
+        var pinnedItems = routeProductMapper.selectPinnedItemIds(responsibleRouteIds);
+        for (Long itemId : pinnedItems) {
+            if (!currentProductIds.contains(itemId)) responsibleProductIds.add(itemId);
+        }
         if (responsibleProductIds.isEmpty()) {
             return List.of();
         }
@@ -441,6 +447,16 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .toList();
         List<MesProWorkOrderDO> workOrders = workOrderMapper.selectCandidatesByKeyword(searchText, productIds, responsibleProductIds);
         Map<Long, List<MesProcessPoolActiveOrderDO>> historyByWorkOrderId = loadCandidateHistory(workOrders);
+        var pins = orderPins(workOrders);
+        // 按工单而不是按物料过滤。新旧订单不能互相借用组长权限。
+        workOrders = workOrders.stream().filter(order -> {
+            var pin = pins.get(order.getId());
+            if (pin == null) return !pinnedItems.contains(order.getProductId()) || currentProductIds.contains(order.getProductId());
+            var history = historyByWorkOrderId.getOrDefault(order.getId(), List.of());
+            return responsibleRouteIds.contains(pin.getRouteId()) && pin.getItemId().equals(order.getProductId())
+                    && history.stream().filter(h -> STATUS_ACTIVE.equals(h.getActiveStatus())).allMatch(h ->
+                    pin.getRouteId().equals(h.getRouteId()) && pin.getRouteVersionId().equals(h.getRouteVersionId()));
+        }).toList();
         List<MesProWorkOrderDO> workOrdersRequiringCurrentContext = workOrders.stream()
                 .filter(workOrder -> workOrder.getId() != null)
                 .filter(workOrder -> {
@@ -450,7 +466,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                             && STATUS_REMOVED.equals(history.get(0).getActiveStatus());
                 })
                 .toList();
-        CandidateEligibilityContext context = buildCandidateEligibilityContext(workOrdersRequiringCurrentContext);
+        CandidateEligibilityContext context = buildCandidateEligibilityContext(workOrdersRequiringCurrentContext, true, pins);
         List<MesTeamLeaderActiveOrderCandidateBO> candidates = workOrders.stream()
                 .map(workOrder -> toActiveOrderCandidate(workOrder, context, historyByWorkOrderId))
                 .sorted((left, right) -> Boolean.compare(right.isEligible(), left.isEligible()))
@@ -470,9 +486,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             if (history.size() == 1 && !STATUS_REMOVED.equals(history.get(0).getActiveStatus())) {
                 projectId = history.get(0).getDccProjectCodeId();
             } else if (history.isEmpty() || history.size() == 1) {
-                List<Long> routeIds = context.routeBindingsByProductId()
-                        .getOrDefault(workOrder.getProductId(), List.of()).stream()
-                        .map(MesProRouteProductDO::getRouteId).distinct().toList();
+                List<Long> routeIds = context.routeIds(workOrder);
                 if (routeIds.size() == 1) {
                     MesRouteDccProjectBindingDO binding = routeDccProjectBindingMapper
                             .selectCurrentByRouteId(routeIds.get(0));
@@ -483,7 +497,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             candidate.setProjectCode(project == null ? null : project.getProjectCode());
             if (candidate.isEligible() && !CANDIDATE_STATE_REUSABLE.equals(candidate.getCandidateState())) {
                 var source = resolveProductionRouteSource(workOrder, context).source();
-                var version = context.activeRouteVersionsByRouteId().get(source.routeId()).get(0);
+                var version = context.versions(workOrder, source.routeId()).get(0);
                 var configs = readRouteProcessConfigs(workOrder, version).getJSONArray("batchUseConfigs");
                 Map<Long, String> names = source.routeProcesses().stream().collect(Collectors.toMap(
                         MesProScheduleOrderProcessDO::getRouteProcessId, MesProScheduleOrderProcessDO::getProcessName));
@@ -520,16 +534,19 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         LinkedHashMap::new, Collectors.toList()));
     }
 
-    private CandidateEligibilityContext buildCandidateEligibilityContext(List<MesProWorkOrderDO> workOrders) {
-        return buildCandidateEligibilityContext(workOrders, true);
+    private Map<Long, MesWorkOrderRoutePin> orderPins(List<MesProWorkOrderDO> orders) {
+        var ids = orders.stream().map(MesProWorkOrderDO::getId).filter(Objects::nonNull).distinct().toList();
+        return ids.isEmpty() ? Map.of() : routeProductMapper.selectOrderPins(ids).stream()
+                .collect(Collectors.toMap(MesWorkOrderRoutePin::getWorkOrderId, Function.identity()));
     }
 
     private CandidateEligibilityContext buildRouteSourceContext(List<MesProWorkOrderDO> workOrders) {
-        return buildCandidateEligibilityContext(workOrders, false);
+        return buildCandidateEligibilityContext(workOrders, false, orderPins(workOrders));
     }
 
     private CandidateEligibilityContext buildCandidateEligibilityContext(List<MesProWorkOrderDO> workOrders,
-                                                                          boolean includeQaEligibility) {
+                                                                          boolean includeQaEligibility,
+                                                                          Map<Long, MesWorkOrderRoutePin> pins) {
         if (workOrders == null || workOrders.isEmpty()) {
             return emptyCandidateEligibilityContext();
         }
@@ -548,13 +565,19 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .filter(binding -> binding.getItemId() != null)
                 .filter(binding -> binding.getRouteId() != null)
                 .collect(Collectors.groupingBy(MesProRouteProductDO::getItemId));
-        List<Long> routeIds = workOrderRouteBindings.stream()
-                .map(MesProRouteProductDO::getRouteId)
+        var versionIds = workOrders.stream().map(w -> pins.get(w.getId())).filter(Objects::nonNull)
+                .map(MesWorkOrderRoutePin::getRouteVersionId).distinct().toList();
+        Map<Long, MesProRouteVersionDO> frozen = versionIds.isEmpty() ? Map.of()
+                : routeVersionMapper.selectBatchIds(versionIds).stream()
+                .collect(Collectors.toMap(MesProRouteVersionDO::getId, Function.identity()));
+        List<Long> routeIds = java.util.stream.Stream.concat(
+                workOrderRouteBindings.stream().map(MesProRouteProductDO::getRouteId),
+                frozen.values().stream().map(MesProRouteVersionDO::getRouteId))
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
         if (routeIds.isEmpty()) {
-            return new CandidateEligibilityContext(routeBindingsByProductId, Collections.emptyMap(),
+            return new CandidateEligibilityContext(pins, frozen, routeBindingsByProductId, Collections.emptyMap(),
                     Collections.emptySet(), Collections.emptyMap());
         }
         Set<Long> existingRouteIds = routeMapper.selectBatchIds(routeIds).stream()
@@ -565,7 +588,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .filter(existingRouteIds::contains)
                 .toList();
         if (validRouteIds.isEmpty()) {
-            return new CandidateEligibilityContext(routeBindingsByProductId, Collections.emptyMap(),
+            return new CandidateEligibilityContext(pins, frozen, routeBindingsByProductId, Collections.emptyMap(),
                     existingRouteIds, Collections.emptyMap());
         }
         Map<Long, List<MesProRouteVersionDO>> activeRouteVersionsByRouteId = routeVersionMapper
@@ -577,7 +600,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .collect(Collectors.groupingBy(MesProRouteVersionDO::getRouteId));
         Map<Long, CandidateEligibility> qaEligibility = includeQaEligibility
                 ? buildRouteQaEligibility(validRouteIds) : Collections.emptyMap();
-        return new CandidateEligibilityContext(routeBindingsByProductId, activeRouteVersionsByRouteId,
+        return new CandidateEligibilityContext(pins, frozen, routeBindingsByProductId, activeRouteVersionsByRouteId,
                 existingRouteIds, qaEligibility);
     }
 
@@ -586,7 +609,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     }
 
     private static CandidateEligibilityContext emptyCandidateEligibilityContext() {
-        return new CandidateEligibilityContext(Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(),
+        return new CandidateEligibilityContext(Map.of(), Map.of(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptySet(),
                 Collections.emptyMap());
     }
 
@@ -759,12 +782,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         if (workOrder.getProductId() == null) {
             return routeSourceFailure("缺少产品ID", RouteSourceFailureType.ROUTE);
         }
-        List<Long> boundRouteIds = context.routeBindingsByProductId()
-                .getOrDefault(workOrder.getProductId(), Collections.emptyList()).stream()
-                .map(MesProRouteProductDO::getRouteId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
+        List<Long> boundRouteIds = context.routeIds(workOrder);
         if (boundRouteIds.isEmpty()) {
             return routeSourceFailure("缺少产品工艺路线绑定", RouteSourceFailureType.ROUTE);
         }
@@ -778,8 +796,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             return routeSourceFailure("产品工艺路线绑定不唯一", RouteSourceFailureType.ROUTE);
         }
         Long routeId = routeIds.get(0);
-        List<MesProRouteVersionDO> activeRouteVersions = context.activeRouteVersionsByRouteId()
-                .getOrDefault(routeId, Collections.emptyList());
+        List<MesProRouteVersionDO> activeRouteVersions = context.versions(workOrder, routeId);
         if (activeRouteVersions.isEmpty()) {
             return routeSourceFailure("工艺路线缺少ACTIVE版本", RouteSourceFailureType.ROUTE);
         }
@@ -1046,6 +1063,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         }
         routeStartAuthorizationService.assertCanJoinRoute(reqBO.getLeaderUserId(), routeId);
         Long routeVersionId = routeSource.routeVersionId();
+        if (reqBO.getTargetRouteVersionId() == null && !routeVersionId.equals(routeProductMapper.lockAdmissionVersion(
+                workOrder.getId(), workOrder.getProductId(), routeId, routeVersionId))) {
+            throw invalidParamException("产品工艺绑定或版本已变化，请刷新后重新加入活跃订单");
+        }
         MesProcessPoolActiveOrderDO existing = selectExistingActiveOrder(reqBO.getWorkOrderId(), routeId,
                 routeVersionId);
         if (existing != null && !Boolean.TRUE.equals(reqBO.getForceNewVersionUpgradeOrder())) {
@@ -1989,9 +2010,11 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             throw invalidParamException("订单已变更，请刷新列表后再重算");
         }
         requireNoReleaseApplication(activeOrderId);
-        MesProRouteVersionDO published = routeVersionMapper.selectActiveByRouteIdForUpdate(order.getRouteId());
-        if (published == null) throw invalidParamException("当前工艺路线没有生效版本");
         var workOrder = workOrderService.validateWorkOrderExists(order.getWorkOrderId());
+        var pin = routeProductMapper.selectOrderPin(order.getWorkOrderId());
+        MesProRouteVersionDO published = pin == null ? routeVersionMapper.selectActiveByRouteIdForUpdate(order.getRouteId())
+                : pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(order.getRouteVersionId()));
+        if (published == null) throw invalidParamException("当前工艺路线没有生效版本");
         var processes = toRouteProcessSources(workOrder, published);
         var snapshots = processSnapshotMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
         var allocations = reportAllocationMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
@@ -4666,9 +4689,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         if (route == null) {
             throw exception(PRO_ROUTE_NOT_EXISTS);
         }
-        MesProRouteProductDO routeProduct = routeProductMapper.selectByRouteIdAndItemId(
-                routeVersion.getRouteId(), workOrder.getProductId());
-        if (routeProduct == null) {
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        if (pin != null) {
+            pin.requireVersion(workOrder.getProductId(), routeVersion);
+        } else if (routeProductMapper.selectByRouteIdAndItemId(routeVersion.getRouteId(), workOrder.getProductId()) == null) {
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED,
                     "冻结目标工艺路线版本与生产工单产品不匹配，workOrderId=" + workOrder.getId()
                             + "，routeVersionId=" + targetRouteVersionId);
@@ -5651,9 +5675,23 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     }
 
     private record CandidateEligibilityContext(
+            Map<Long, MesWorkOrderRoutePin> pins,
+            Map<Long, MesProRouteVersionDO> frozen,
             Map<Long, List<MesProRouteProductDO>> routeBindingsByProductId,
             Map<Long, List<MesProRouteVersionDO>> activeRouteVersionsByRouteId,
             Set<Long> existingRouteIds,
             Map<Long, CandidateEligibility> qaEligibilityByRouteId) {
+        List<Long> routeIds(MesProWorkOrderDO order) {
+            var pin = pins.get(order.getId());
+            return pin != null ? List.of(pin.getRouteId()) : routeBindingsByProductId
+                    .getOrDefault(order.getProductId(), List.of()).stream()
+                    .map(MesProRouteProductDO::getRouteId).distinct().toList();
+        }
+
+        List<MesProRouteVersionDO> versions(MesProWorkOrderDO order, Long routeId) {
+            var pin = pins.get(order.getId());
+            if (pin == null) return activeRouteVersionsByRouteId.getOrDefault(routeId, List.of());
+            return List.of(pin.requireVersion(order.getProductId(), frozen.get(pin.getRouteVersionId())));
+        }
     }
 }

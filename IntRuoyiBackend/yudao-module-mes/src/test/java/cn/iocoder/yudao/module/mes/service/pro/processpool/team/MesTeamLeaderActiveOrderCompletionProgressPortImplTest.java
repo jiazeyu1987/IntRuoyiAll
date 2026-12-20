@@ -62,6 +62,26 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     }
 
     @Test
+    void previewChecksLossWithoutLockAndNamesAffectedProcess() {
+        var reader = org.mockito.Mockito.mock(MesTeamLeaderActiveOrderReleaseLossSourceReader.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "lossReader", reader);
+        var snapshot = snapshotWithOutputMaterials(101L, 10, 501L).setProcessNameSnapshot("粗洗");
+        when(snapshotMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(snapshot));
+        when(allocationMapper.selectListByActiveOrderIds(List.of(10L))).thenReturn(List.of());
+        when(taskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(List.of(task(301L, 901L)));
+        when(reader.readOnly(org.mockito.ArgumentMatchers.argThat(cmd -> cmd.isCompletionCheck()
+                && cmd.getActiveOrderId().equals(10L) && cmd.getProcessSnapshots().equals(List.of(snapshot)))))
+                .thenReturn(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult().setBlockers(List.of(
+                        new MesTeamLeaderActiveOrderReleaseBlocker().setBlockerType("LOSS_SOURCE_INVALID")
+                                .setRouteProcessId(101L).setProcessId(1L).setObjectId("401").setObjectType("PRODUCTION_EVENT")
+                                .setReason("缺少归属").setSuggestion("请核对报工"))));
+        var preview = port.preview(20L, order());
+        assertEquals(1, preview.getLossBlockers().size());
+        assertEquals("粗洗（PRODUCTION_EVENT #401）：缺少归属。请核对报工", preview.getLossBlockers().get(0).message());
+        org.mockito.Mockito.verify(reader, org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void completionProgressCountsExplicitConcessionWithoutConfirmingTask() {
         readsLockedFormalSourcesAndReturnsDualHundred();
         var task = MesPqcInspectionTaskDO.builder().id(301L).activeOrderId(10L).workOrderId(30L)

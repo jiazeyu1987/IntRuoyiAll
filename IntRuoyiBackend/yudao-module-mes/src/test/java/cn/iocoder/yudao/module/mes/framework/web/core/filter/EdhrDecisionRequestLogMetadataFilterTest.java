@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrReleaseController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNonconformanceReviewController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProductionLeaderEntryController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.LocalEdhrCloneController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -13,6 +14,24 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class EdhrDecisionRequestLogMetadataFilterTest {
+    @Test
+    @SuppressWarnings("unchecked")
+    void localCloneProtectsPreviewAndExecutionBeforeDispatch() throws Exception {
+        ObjectProvider<LocalEdhrCloneController> provider = mock(ObjectProvider.class);
+        var controller = mock(LocalEdhrCloneController.class);
+        when(provider.getObject()).thenReturn(controller);
+        var filter = EdhrDecisionRequestLogMetadataFilter.localClone(new WebProperties(), provider);
+        for (String action : new String[]{"preview", "execute"}) {
+            String path = "/admin-api/mes/pro/local-edhr-clone/" + action;
+            var request = new MockHttpServletRequest("POST", path);
+            filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+                assertTrue(isRequestLoggingDisabled(request));
+                assertEquals(path, getLogRequestUri(request));
+            });
+        }
+        verifyNoInteractions(controller);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void decisionRequestsHaveCanonicalMetadataBeforeLoggingAndAuthentication() throws Exception {

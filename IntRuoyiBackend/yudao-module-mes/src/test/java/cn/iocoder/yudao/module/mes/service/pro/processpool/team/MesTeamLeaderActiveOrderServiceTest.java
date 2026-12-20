@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
@@ -269,6 +270,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
             MesProcessPoolActiveOrderDO.class);
         lenient().when(activeOrderMapper.update(org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.<com.baomidou.mybatisplus.core.conditions.Wrapper<MesProcessPoolActiveOrderDO>>any())).thenReturn(1);
+        lenient().when(routeProductMapper.lockAdmissionVersion(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(3));
         org.mockito.Mockito.lenient().when(routeMapper.selectByIdForUpdate(org.mockito.ArgumentMatchers.anyLong()))
                 .thenAnswer(call -> routeMapper.selectById((Long) call.getArgument(0)));
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
@@ -750,6 +752,37 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void oldAndNewOrdersOfSameProductStayWithTheirOwnLeaders() {
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        var old = confirmedWorkOrder();
+        var fresh = confirmedWorkOrder();
+        fresh.setId(9002L);
+        var pin = new MesWorkOrderRoutePin();
+        pin.setItemId(1001L);
+        pin.setWorkOrderId(9001L);
+        pin.setRouteId(922119L);
+        pin.setRouteVersionId(420L);
+        var original = activeRouteVersion(activeRouteSnapshotJson(1));
+        original.setId(420L);
+        original.setActive(false);
+        original.setLifecycleStatus("SUPERSEDED");
+        when(routeVersionMapper.selectBatchIds(List.of(420L))).thenReturn(List.of(original));
+        when(routeStartAuthorizationService.listResponsibleRoutes(3001L)).thenReturn(List.of(MesProRouteDO.builder().id(922119L).build()));
+        when(routeProductMapper.selectListByRouteIds(List.of(922119L))).thenReturn(List.of());
+        when(routeProductMapper.selectPinnedItemIds(List.of(922119L))).thenReturn(List.of(1001L));
+        when(routeProductMapper.selectOrderPins(List.of(9001L, 9002L))).thenReturn(List.of(pin));
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any())).thenReturn(List.of(old, fresh));
+        var candidates = service.searchActiveOrderCandidates(3001L, "WO-9");
+        assertEquals(List.of(9001L), candidates.stream().map(MesTeamLeaderActiveOrderCandidateBO::getWorkOrderId).toList());
+        assertTrue(candidates.get(0).isEligible(), candidates.get(0).getIneligibleReason());
+        when(routeStartAuthorizationService.listResponsibleRoutes(3002L)).thenReturn(List.of(MesProRouteDO.builder().id(888L).build()));
+        when(routeProductMapper.selectListByRouteIds(List.of(888L))).thenReturn(List.of(
+                MesProRouteProductDO.builder().routeId(888L).itemId(1001L).build()));
+        var newCandidates = service.searchActiveOrderCandidates(3002L, "WO-9");
+        assertEquals(List.of(9002L), newCandidates.stream().map(MesTeamLeaderActiveOrderCandidateBO::getWorkOrderId).toList());
+    }
+
+    @Test
     void shouldSearchWorkOrderCandidatesByCodeWhenProductionRouteExists() {
         var processMapper = org.mockito.Mockito.mock(
                 cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper.class);
@@ -1184,6 +1217,18 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertTrue(candidates.subList(4, candidates.size()).stream()
                 .allMatch(candidate -> !candidate.isEligible()
                         && "生产工单已取消".equals(candidate.getIneligibleReason())));
+    }
+
+    @Test
+    void migrationWonRouteLockSoStaleAdmissionCannotWriteSnapshots() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),
+                publishedRegulation(9902L, 928609L, 6001L));
+        when(routeProductMapper.lockAdmissionVersion(any(), any(), any(), any())).thenReturn(null);
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.addActiveOrder(activeOrderReq()));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("绑定或版本已变化"));
+        verify(activeOrderMapper, never()).insert(any(MesProcessPoolActiveOrderDO.class));
     }
 
     @Test

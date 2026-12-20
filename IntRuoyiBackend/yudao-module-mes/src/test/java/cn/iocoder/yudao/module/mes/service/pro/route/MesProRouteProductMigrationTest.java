@@ -54,9 +54,10 @@ class MesProRouteProductMigrationTest {
     private final MesProRouteVersionLifecycleService lifecycle = mock(MesProRouteVersionLifecycleService.class);
     private final MesProRouteControlledContentAdapter content = mock(MesProRouteControlledContentAdapter.class);
     private final PermissionApi permissions = mock(PermissionApi.class);
+    private final MesMigrationSnapshotCheck snapshots = mock(MesMigrationSnapshotCheck.class);
     private final MesProRouteProductMigrationService service = new MesProRouteProductMigrationService(migrations, routes,
             versions, products, boms, items, new MesProRouteSnapshotCanonicalizer(), mock(MesProCraftService.class),
-            projects, provider(bpm), policies);
+            projects, provider(bpm), policies, snapshots);
     private final MesProRouteProductMigrationApproval executor = new MesProRouteProductMigrationApproval(service,
             versions, products, provider(workflow), provider(lifecycle), content, mock(MesProRouteDeviceIdentitySnapshotService.class), permissions);
     private final MesMdItemDO item = MesMdItemDO.builder().id(30L).code("P30").specification("M-1").status(0).build();
@@ -86,6 +87,8 @@ class MesProRouteProductMigrationTest {
         when(items.selectByIdForUpdate(30L)).thenReturn(item);
         when(items.selectByIdForUpdate(40L)).thenReturn(MesMdItemDO.builder().id(40L).status(0).build());
         when(migrations.lockWorkOrder(30L)).thenReturn(null);
+        when(migrations.lockUnmatchedSchedule(anyLong())).thenReturn(null);
+        when(migrations.lockUnmatchedBatch(anyLong())).thenReturn(null);
         when(migrations.lockActiveOrder(30L)).thenReturn(null);
         when(migrations.lockSchedule(30L)).thenReturn(null);
         when(migrations.lockBatch(30L)).thenReturn(null);
@@ -388,6 +391,109 @@ class MesProRouteProductMigrationTest {
         assertEquals(List.of(102L, 102L, 103L), batchRows.stream().map(MesProRouteProductMigrationDO::getPublishedTargetVersionId).toList());
     }
 
+    @Test
+    void ordersAdmittedAfterPreviewArePreservedBeforePublication() {
+        saveBatch(true);
+        assertTrue(batchRows.stream().allMatch(MesProRouteProductMigrationDO::isFutureOnly));
+        verify(migrations, never()).insertOrderPins(anyLong(), any(), any());
+        var old = new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 6L, 500L, 1, 0);
+        var late = new MesProRouteProductMigrationMapper.OrderRoute(401L, 1L, 11L, 501L, 1, 0);
+        when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(old, late));
+        when(migrations.insertOrderPins(9L, batchRows.get(0), List.of(old, late))).thenReturn(2);
+        directPolicy();
+        stubPublication();
+        doAnswer(call -> {
+            Long id = call.getArgument(0);
+            if (id == 102L) bound.subList(0, 2).forEach(row -> row.setRouteId(2L));
+            if (id == 103L) bound.get(2).setRouteId(3L);
+            return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
+        }).when(lifecycle).publishCandidate(anyLong(), eq(5L));
+        assertEquals("APPLIED", service.submit(91L));
+        var order = inOrder(migrations, workflow);
+        order.verify(migrations).insertOrderPins(9L, batchRows.get(0), List.of(old, late));
+        order.verify(workflow, times(3)).createCandidate(any());
+        verify(migrations, times(1)).insertOrderPins(anyLong(), any(), any());
+    }
+
+    @Test
+    void futureOnlyModeIsPartOfFingerprintAndDoesNotRelaxBomAndVersionConflicts() {
+        var lines = correction();
+        var normal = service.previewCorrection(1L, lines);
+        assertThrows(ServiceException.class, () -> service.createCorrection(1L, lines, normal.fingerprint(), "改变模式", true));
+        when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(
+                new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 6L, 500L, 1, 0),
+                new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 7L, 502L, 1, 0)));
+        when(migrations.lockAnyMasterBom(31L)).thenReturn(7L);
+        var preview = service.previewCorrection(1L, lines, true);
+        assertNull(preview.fingerprint());
+        assertTrue(preview.checks().get(0).problem().contains("400"));
+        assertTrue(preview.checks().get(1).problem().contains("BOM"));
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void singleOptInPreservesOnlyActiveAndRechecksPreviouslyPinnedOrders() {
+        correction();
+        var old = new MesProRouteProductMigrationMapper.OrderRoute(400L, 4L, 6L, 500L, 1, 1);
+        var active = new MesProRouteProductMigrationMapper.OrderRoute(401L, 1L, 11L, 501L, 1, 0);
+        when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(old, active));
+        when(migrations.lockWorkOrder(30L)).thenReturn(400L);
+        assertThrows(ServiceException.class, this::preview);
+        var preview = service.preview(30L, 1L, 2L, true);
+        assertEquals(91L, service.create(30L, 1L, 2L, preview.fingerprint(), "仅切换后续入池", true));
+        when(migrations.insertOrderPins(9L, batchRows.get(0), List.of(active))).thenReturn(1);
+        directPolicy();
+        stubPublication();
+        doAnswer(call -> {
+            Long id = call.getArgument(0);
+            if (id == 102L) bound.get(0).setRouteId(2L);
+            return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
+        }).when(lifecycle).publishCandidate(anyLong(), eq(5L));
+        assertEquals("APPLIED", service.submit(91L));
+        verify(snapshots, atLeast(3)).requireComplete(30L, old);
+        verify(migrations).insertOrderPins(9L, batchRows.get(0), List.of(active));
+    }
+
+    @Test
+    void approvalChecksNewSnapshotDamageBeforeAnyCandidateOrPin() {
+        saveBatch(true);
+        service.submit(91L);
+        var active = new MesProRouteProductMigrationMapper.OrderRoute(401L, 1L, 11L, 501L, 1, 0);
+        when(migrations.lockMigrationOrders(32L)).thenReturn(List.of(active));
+        doThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("快照损坏"))
+                .when(snapshots).requireComplete(32L, active);
+        assertTrue(assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L))
+                .getMessage().contains("快照损坏"));
+        verify(migrations, never()).insertOrderPins(anyLong(), any(), any());
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void unmatchedScheduleBatchUpgradeAndBomCannotUsePreservation() {
+        assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
+        correction();
+        when(migrations.lockUnmatchedSchedule(30L)).thenReturn(77L);
+        assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
+        when(migrations.lockUnmatchedSchedule(30L)).thenReturn(null);
+        when(migrations.lockUnmatchedBatch(30L)).thenReturn(78L);
+        assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
+        when(migrations.lockUnmatchedBatch(30L)).thenReturn(null);
+        when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(
+                new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 6L, 500L, 0, 0)));
+        assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
+    }
+
+    @Test
+    void incompletePinWriteStopsPublication() {
+        saveBatch(true);
+        directPolicy();
+        when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(
+                new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 6L, 500L, 1, 0)));
+        assertThrows(ServiceException.class, () -> service.submit(91L));
+        verify(migrations).insertOrderPins(anyLong(), any(), any());
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
     private void stubPublication() {
         when(workflow.createCandidate(any())).thenAnswer(invocation -> {
             MesProRouteVersionCreateReqVO create = invocation.getArgument(0);
@@ -483,10 +589,14 @@ class MesProRouteProductMigrationTest {
     }
 
     private void saveBatch() {
+        saveBatch(false);
+    }
+
+    private void saveBatch(boolean futureOnly) {
         var lines = correction();
-        var preview = service.previewCorrection(1L, lines);
+        var preview = service.previewCorrection(1L, lines, futureOnly);
         assertNotNull(preview.fingerprint(), preview.checks().toString());
-        assertEquals(91L, service.createCorrection(1L, lines, preview.fingerprint(), "核对归属"));
+        assertEquals(91L, service.createCorrection(1L, lines, preview.fingerprint(), "核对归属", futureOnly));
         assertEquals(3, batchRows.size());
         when(migrations.lockConflicts(anyLong(), eq(1L), anyLong())).thenReturn(List.of(91L,92L,93L));
     }

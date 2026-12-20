@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -111,6 +112,9 @@ class MesProAutoScheduleContractTest {
         assertFalse(source.matches("(?s).*productionQuantityFactor\\s*==\\s*null\\s*\\?.{0,120}DEFAULT_PRODUCTION_QUANTITY_FACTOR.*"),
                 "自动排产缺少生产系数时必须 fail-fast，不能默认 DEFAULT_PRODUCTION_QUANTITY_FACTOR");
     }
+
+    @Mock
+    private cn.iocoder.yudao.module.infra.service.config.ConfigService schedulePolicyConfigService;
 
     @InjectMocks
     private MesProAutoScheduleServiceImpl autoScheduleService;
@@ -233,7 +237,8 @@ class MesProAutoScheduleContractTest {
         ReflectionTestUtils.setField(autoScheduleService, "routeSnapshotResolver", routeSnapshotResolver);
         ReflectionTestUtils.setField(autoScheduleService, "schedulePlanner", schedulePlanner);
         ReflectionTestUtils.setField(autoScheduleService, "scheduleApplier", scheduleApplier);
-        lenient().when(routeService.getRouteMap(any())).thenReturn(Collections.emptyMap());
+        lenient().when(routeService.getRouteMap(any())).thenReturn(Map.of(20L,
+                MesProRouteDO.builder().id(20L).code("R20").name("Route 20").build()));
         lenient().when(routeScheduleConfigMapper.selectListByRouteVersionId(anyLong()))
                 .thenReturn(Collections.<MesProRouteScheduleConfigDO>emptyList());
         org.mockito.Mockito.lenient().when(routeFlowConfigMapper.selectByRouteIdAndUseType(
@@ -419,6 +424,14 @@ class MesProAutoScheduleContractTest {
     @Test
     void preview_shouldWarnAndKeepGeneratedTasksWhenProductionMaterialListMissing() {
         scheduleOrder.setCode("SCH-APPLY-501");
+        scheduleOrderProcess.setRouteProcessId(3L);
+        scheduleOrderProcess.setRouteVersionId(700L);
+        scheduleOrderProcess.setEnabled(true);
+        scheduleOrderProcess.setPlannedQuantity(BigDecimal.ONE);
+        scheduleOrderProcess.setRemainingQuantity(BigDecimal.ONE);
+        scheduleOrderProcess.setCapacityMode(cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setRootProcessFlag(true);
         MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
                 .id(30L)
                 .name("WS-1")
@@ -476,7 +489,7 @@ class MesProAutoScheduleContractTest {
         reqVO.setReason("手动排产发布");
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
 
-        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), () -> preview.getIssues().toString());
         assertEquals(1, preview.getSummary().getGeneratedTaskCount());
         assertEquals("MATERIAL_DEMAND", preview.getIssues().get(0).getIssueType());
         assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
