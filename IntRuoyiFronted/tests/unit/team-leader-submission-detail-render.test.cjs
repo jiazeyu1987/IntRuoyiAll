@@ -23,7 +23,7 @@ const confirmation = vm.runInNewContext(ts.transpileModule(helper + '\nresolvePr
 const shell = vue.defineComponent({ setup: (_, { slots }) => () => vue.h('section', slots.default?.()) })
 async function render(pqc, payload = {}) {
   const context = {
-    detailLoading: false, detail: { id: 327854, actualEmployeeUserName: '真实提交员工', processName: '正式工序', submittedSummary: '生产提交摘要', originalPayloadJson: JSON.stringify(payload), reportAllocations: [] },
+    detailLoading: false, detail: { id: 327854, actualEmployeeUserName: '真实提交员工', processName: '正式工序', submittedSummary: '生产提交摘要', originalPayloadJson: JSON.stringify(payload), workOrderCode: 'WO-327854' },
     employeeDetailLabel: '员工', isPqcSubmissionRow: () => pqc, formatDateTime: () => '真实提交时间',
     resolveSubmissionCompletionQuantity: () => 17, resolveSubmissionLossQuantity: () => 3,
     resolveSubmissionReviewStatusText: () => '待复核', resolveProductionClearanceConfirmationText: confirmation,
@@ -32,13 +32,15 @@ async function render(pqc, payload = {}) {
     resolveSubmissionLossBreakdownItems: () => [], pqcDetailQuery: {}, pqcDetailRows: [], pagedPqcDetailRows: [], pqcDetailFilterDefinitions: [], pqcDetailQuickFilterState: {}, pqcDetailOperatorOptions: [], pqcDetailColumns: [], pqcDetailTotal: 0
   }
   const app = vue.createSSRApp({ setup: () => context, render: out.render })
-  for (const name of ['el-table', 'el-table-column', 'el-empty', 'el-descriptions', 'el-descriptions-item', 'WorkOrderCodeLink', 'el-tag', 'UnifiedListTemplate']) app.component(name, shell)
+  for (const name of ['el-table', 'el-table-column', 'el-empty', 'el-descriptions', 'el-descriptions-item', 'el-tag', 'UnifiedListTemplate']) app.component(name, shell)
+  app.component('WorkOrderCodeLink', { props: ['code'], setup: props => () => vue.h('span', props.code) })
   app.directive('loading', {})
   return renderToString(app)
 }
 test('production drawer renders submission content and distinguishes missing confirmations', async () => {
   const html = await render(false)
-  for (const value of ['真实提交员工', '正式工序', '未分配', '17', '设备甲', '27℃', '未记录']) assert.ok(html.includes(value), value)
+  for (const value of ['真实提交员工', '正式工序', 'WO-327854', '17', '设备甲', '27℃', '未记录']) assert.ok(html.includes(value), value)
+  assert.ok(!html.includes('未分配'))
   assert.ok(!html.includes('已选'))
   assert.ok(!html.includes('生产提交摘要'))
   const confirmed = await render(false, { clearanceConfirmations: [{ key: 'workplace', confirmed: true }, { key: 'material', confirmed: false }] })

@@ -224,6 +224,39 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     }
 
     @Test
+    void pendingCompletionAuditPreservesUnknownValuesAsExplicitNulls() {
+        when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order());
+        when(progressPort.read(anyLong(), any())).thenReturn(progress().setProductionProgressPercent(BigDecimal.ZERO)
+                .setInspectionProgressPercent(BigDecimal.ZERO));
+        var pending = draft().setHasActualLoss(null).setLossReportStatus("PENDING").setLossQuantity(null)
+                .setBatchRecordSourceIdsJson("[]").setProcessInspectionSourceIdsJson("[]")
+                .setZeroLossConfirmationSnapshot(null).setLossConditionFactsJson("[]").setFormalSourceSnapshotJson("""
+                {"confirmIncompleteProgress":true,"snapshots":[{"routeProcessId":1,"processId":2}],
+                 "pendingLossSources":[{"blockerType":"LOSS_SOURCE_NOT_FORMED","objectType":"ROUTE_PROCESS",
+                  "objectId":"1","routeProcessId":1,"processId":2}],
+                 "orderExceptions":[{"code":"LOSS_SOURCE_NOT_FORMED","message":"Missing feedback"},
+                   {"code":"PRODUCTION_INCOMPLETE","message":"No production"},{"code":"PQC_INCOMPLETE","message":"No inspection"}]}
+                """);
+        when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(pending);
+        when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
+        when(receiptMapper.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenAnswer(call -> {
+            var receipt = call.getArgument(0, MesProcessPoolActiveOrderCompletionReceiptDO.class);
+            receipt.setId(99L);
+            when(receiptMapper.selectByIdAndTenantId(99L, receipt.getTenantId())).thenReturn(receipt);
+            return 1;
+        });
+        var result = service.complete(20L, command().setConfirmIncompleteProgress(true));
+        assertEquals("PENDING", result.getLossReportStatus());
+        var captured = ArgumentCaptor.forClass(GxpAuditCommand.class);
+        verify(gxpAuditService, org.mockito.Mockito.times(2)).append(captured.capture());
+        var after = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(
+                captured.getValue().getAfterState().getCanonicalJson());
+        for (String key : java.util.List.of("hasActualLoss", "lossQuantity", "zeroLossConfirmationSnapshot")) {
+            org.junit.jupiter.api.Assertions.assertTrue(after.path(key).isNull(), key);
+        }
+    }
+
+    @Test
     void completionAuditFailureMustPropagateAfterFormalReceiptWrite() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);

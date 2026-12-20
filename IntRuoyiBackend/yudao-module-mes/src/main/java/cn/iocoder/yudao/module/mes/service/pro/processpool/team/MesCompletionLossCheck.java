@@ -15,7 +15,8 @@ import java.util.List;
 import java.util.Objects;
 
 /** 只认旧版 Stage1 生成器的明确零损耗记录。不能用工序名称、进度或计划数量推断归属。 */
-record MesCompletionLossCheck(List<MesOrderException> blockers, String reviewKey, MesOrderException warning) {
+record MesCompletionLossCheck(List<MesOrderException> blockers, List<MesOrderException> pending,
+                              String reviewKey, MesOrderException warning) {
     static final String LEGACY_SIMULATION = "STAGE1_SIMULATION_ZERO_REVIEW";
 
     // 这里只识别旧格式；之后仍必须通过统一的模拟会话签名核验、分配和复核校验。
@@ -70,21 +71,28 @@ record MesCompletionLossCheck(List<MesOrderException> blockers, String reviewKey
 
     static MesCompletionLossCheck inspect(MesTeamLeaderActiveOrderReleaseLossSourceReadResult result,
             List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots) {
-        var blockers = result.getBlockers().stream().map(b -> {
+        var pending = new java.util.ArrayList<MesOrderException>();
+        var blockers = new java.util.ArrayList<MesOrderException>();
+        for (var b : result.getBlockers()) {
             String name = snapshots.stream().filter(s -> Objects.equals(s.getRouteProcessId(), b.getRouteProcessId())
                     && Objects.equals(s.getProcessId(), b.getProcessId())).map(MesProcessPoolActiveOrderProcessSnapshotDO::getProcessNameSnapshot)
                     .filter(Objects::nonNull).findFirst().orElse("损耗来源");
             String source = b.getObjectId() == null ? "" : "（" + b.getObjectType() + " #" + b.getObjectId() + "）";
-            return new MesOrderException(b.getBlockerType(), name + source + "：" + b.getReason() + "。" + b.getSuggestion());
-        }).toList();
-        if (!blockers.isEmpty()) return new MesCompletionLossCheck(blockers, null, null);
+            if (MesPendingLossFacts.missingFeedback(b)) {
+                pending.add(new MesOrderException(b.getBlockerType(), name + source
+                        + "：缺少已复核的生产反馈，损耗待核实，不按零损耗计算。"));
+            } else {
+                blockers.add(new MesOrderException(b.getBlockerType(), name + source + "：" + b.getReason() + "。" + b.getSuggestion()));
+            }
+        }
+        if (!blockers.isEmpty()) return new MesCompletionLossCheck(List.copyOf(blockers), List.copyOf(pending), null, null);
         var legacy = result.getProcessSources().stream().filter(s -> LEGACY_SIMULATION.equals(s.getDeterminationMode())).toList();
-        if (legacy.isEmpty()) return new MesCompletionLossCheck(List.of(), null, null);
+        if (legacy.isEmpty()) return new MesCompletionLossCheck(List.of(), List.copyOf(pending), null, null);
         // 预览和锁定提交均从源记录重算。任何报工、分配或复核发生变化，均须重新核对。
         var key = DigestUtil.sha256Hex(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 JsonUtils.toJsonString(legacy)));
         var warning = new MesOrderException(LEGACY_SIMULATION, "有 " + legacy.size()
                 + " 条旧版模拟报工缺少嵌套工序快照。已核对本单工序、分配及模拟会话，报工和反馈损耗均为 0。仅作模拟记录，不代表正式生产签名，须人工复核。");
-        return new MesCompletionLossCheck(List.of(), key, warning);
+        return new MesCompletionLossCheck(List.of(), List.copyOf(pending), key, warning);
     }
 }

@@ -120,6 +120,9 @@ public class MesProWorkOrderRespVO {
     @ExcelProperty("批次号")
     private String batchCode;
 
+    @Schema(description = "是否显示批号补录入口，提交时再锁定核对完工及放行记录")
+    private Boolean batchCodeSupplementable;
+
     @Schema(description = "生产车间", example = "组装车间")
     @ExcelProperty("生产车间")
     private String workshopName;

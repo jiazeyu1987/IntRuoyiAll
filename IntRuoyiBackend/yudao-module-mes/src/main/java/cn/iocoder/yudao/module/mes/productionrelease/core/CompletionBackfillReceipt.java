@@ -41,6 +41,11 @@ public class CompletionBackfillReceipt {
     private Long processInspectionId;
     private List<Long> batchRecordSourceIds;
     private List<Long> processInspectionSourceIds;
+    // In-memory proof from the verified owner, never a flag supplied by a finalization request.
+    @JsonIgnore
+    @lombok.Getter(lombok.AccessLevel.PACKAGE)
+    @lombok.Setter(lombok.AccessLevel.PACKAGE)
+    private MesReleaseCompletionSources verifiedSources;
     private Boolean hasActualLoss;
     private String lossDecision;
     private String lossReportStatus;
@@ -64,6 +69,29 @@ public class CompletionBackfillReceipt {
                 && source.getSourceSnapshotHash() != null && !source.getSourceSnapshotHash().isBlank());
     }
 
+    boolean incompleteProgress() {
+        return verifiedSources != null && verifiedSources.incompleteProgress();
+    }
+
+    boolean missingBackfillFacts() {
+        return verifiedSources != null && verifiedSources.missingBackfillFacts();
+    }
+
+    private boolean hasConsistentSources() {
+        if (batchRecordSourceIds == null || processInspectionSourceIds == null) return false;
+        if (verifiedSources == null) {
+            if (batchRecordSourceIds.isEmpty() || processInspectionSourceIds.isEmpty()) return false;
+        } else if (!batchRecordSourceIds.equals(verifiedSources.production())
+                || !processInspectionSourceIds.equals(verifiedSources.inspection())) {
+            return false;
+        }
+        if (verifiedSources != null && verifiedSources.pendingLoss()) {
+            return "PENDING".equals(lossDecision) && "PENDING".equals(lossReportStatus)
+                    && hasActualLoss == null && lossQuantity == null && lossRecordId == null;
+        }
+        return hasActualLoss != null && !"PENDING".equals(lossDecision) && !"PENDING".equals(lossReportStatus);
+    }
+
     public boolean isSuccessfulFor(Long expectedActiveOrderId, String expectedSourceSnapshotHash) {
         return receiptId != null && !receiptId.isBlank()
                 && tenantId != null
@@ -78,9 +106,7 @@ public class CompletionBackfillReceipt {
                 && completionEventId != null && !completionEventId.isBlank()
                 && batchRecordId != null
                 && processInspectionId != null
-                && batchRecordSourceIds != null && !batchRecordSourceIds.isEmpty()
-                && processInspectionSourceIds != null && !processInspectionSourceIds.isEmpty()
-                && hasActualLoss != null
+                && hasConsistentSources()
                 && lossDecision != null && !lossDecision.isBlank()
                 && lossReportStatus != null && !lossReportStatus.isBlank()
                 && receiptHash != null && !receiptHash.isBlank()

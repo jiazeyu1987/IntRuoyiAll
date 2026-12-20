@@ -166,7 +166,8 @@ public class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl
                     && MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson()));
         }
         JsonNode sourceIds = ApprovalContentJson.parse(receipt.getBatchRecordSourceIdsJson());
-        requireFrozen(sourceIds.isArray() && !sourceIds.isEmpty());
+        requireFrozen(sourceIds.isArray() && (!sourceIds.isEmpty() || MesOrderException.confirmedIncomplete(
+                receipt.getFormalSourceSnapshotJson(), MesOrderException.PRODUCTION_INCOMPLETE)));
         var batchSourceIds = new HashSet<Long>();
         for (JsonNode id : sourceIds) requireFrozen(batchSourceIds.add(frozenId(id)));
         var bindingIds = new HashSet<Long>();
@@ -212,6 +213,7 @@ public class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl
     }
 
     private static boolean lossFactsAreValid(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        if (MesPendingLossFacts.isPending(receipt)) return true;
         if (receipt.getHasActualLoss() == null || receipt.getLossQuantity() == null
                 || receipt.getLossQuantity().signum() < 0 || receipt.getLossConditionFactsJson() == null
                 || receipt.getLossConditionFactsJson().isBlank()) {

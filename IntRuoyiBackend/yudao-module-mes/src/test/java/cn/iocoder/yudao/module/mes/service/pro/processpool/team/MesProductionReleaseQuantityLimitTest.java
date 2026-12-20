@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
@@ -38,7 +39,7 @@ class MesProductionReleaseQuantityLimitTest {
     @CsvSource({"1.1,1100,5000,false", "1.1,1101,5000,false", "1.25,1250,1050,false", "1.25,1251,5000,false"})
     void quantityAboveReferenceCeilingDoesNotBlockRelease(String coefficient, String quantity,
                                                        String plannedQuantity, boolean blocked) {
-        var order = MesProcessPoolActiveOrderDO.builder().id(1L).workOrderId(2L).build();
+        var order = MesProcessPoolActiveOrderDO.builder().id(1L).workOrderId(2L).routeId(7L).build();
         var snapshot = MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                 .activeOrderId(1L).workOrderId(2L).routeProcessId(3L).processId(4L)
                 .erpFixedQuantitySnapshot(new BigDecimal("1000"))
@@ -49,7 +50,11 @@ class MesProductionReleaseQuantityLimitTest {
                 .activeOrderId(1L).workOrderId(2L).routeProcessId(3L).processId(4L)
                 .allocatedQuantity(new BigDecimal(quantity)).build();
         when(allocationMapper.selectListByActiveOrderIds(List.of(1L))).thenReturn(List.of(allocation));
-        when(productionEventMapper.selectProductionSubmitsByIdsForUpdate(anyList())).thenReturn(List.of());
+        // Test the ceiling against an actual matching submission; a dangling allocation is independently invalid.
+        var event = new MesProProcessPoolEventDO().setId(6L).setWorkOrderId(2L).setRouteId(7L)
+                .setRouteProcessId(3L).setProcessId(4L).setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                .setReportOutputQuantity(new BigDecimal(quantity));
+        when(productionEventMapper.selectProductionSubmitsByIdsForUpdate(anyList())).thenReturn(List.of(event));
         Runnable validate = () -> ReflectionTestUtils.invokeMethod(service,
                 "requireValidProductionAllocations", order, List.of(snapshot));
         if (blocked) {

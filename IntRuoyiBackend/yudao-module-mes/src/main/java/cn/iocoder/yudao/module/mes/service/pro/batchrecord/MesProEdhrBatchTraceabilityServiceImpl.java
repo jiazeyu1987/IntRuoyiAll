@@ -358,6 +358,7 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                 MesProEdhrBatchExecutionOriginDO::getBatchExecutionId));
         Map<Long, Set<String>> linkTypesByOrigin = new LinkedHashMap<>();
         Set<Long> missingPickListOrigins = new HashSet<>();
+        Map<Long, MesCompletionSourceGaps> gapsByOrigin = new LinkedHashMap<>();
         for (MesProEdhrBatchExecutionTraceLinkDO link : links) {
             if (link == null || link.getOriginId() == null || !originIds.contains(link.getOriginId())
                     || isBlank(link.getLinkType())
@@ -365,9 +366,11 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                     || !isTraceLinkIntegrityValid(link)) {
                 return false;
             }
-            if (MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType())
-                    && MesOrderException.hasMissingPickList(link.getSnapshotJson())) {
-                missingPickListOrigins.add(link.getOriginId());
+            if (MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType())) {
+                if (MesOrderException.hasMissingPickList(link.getSnapshotJson())) missingPickListOrigins.add(link.getOriginId());
+                var gaps = MesCompletionSourceGaps.fromEvidence(link.getSnapshotJson());
+                if (gaps == null) return false;
+                gapsByOrigin.put(link.getOriginId(), gaps);
             }
             Set<String> linkTypes = linkTypesByOrigin.computeIfAbsent(link.getOriginId(), ignored -> new HashSet<>());
             if (!linkTypes.add(link.getLinkType()) && !MATERIAL_LINK_TYPES.contains(link.getLinkType())) {
@@ -377,13 +380,16 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
         for (MesProEdhrBatchExecutionOriginDO origin : origins) {
             Set<String> linkTypes = linkTypesByOrigin.get(origin.getId());
             boolean missingPickList = MesOrderException.PICK_LIST_MISSING.equals(origin.getRelationReason());
+            var gaps = gapsByOrigin.getOrDefault(origin.getId(), MesCompletionSourceGaps.NONE);
             if (missingPickList != missingPickListOrigins.contains(origin.getId())
-                    || linkTypes == null || !linkTypes.containsAll(
-                    MesProEdhrBatchTraceabilityValidator.requiredLinkTypesFor(origin.getEntryType(), missingPickList))) {
+                    || linkTypes == null || !MesProEdhrBatchTraceabilityValidator.hasRequiredLinks(
+                            origin.getEntryType(), missingPickList, gaps, linkTypes)) {
                 return false;
             }
             if (missingPickList && (linkTypes.stream().anyMatch(MATERIAL_LINK_TYPES::contains)
-                    || !hasMissingPickListEvidence(origin, links))) {
+                    || origin.getPickListBindingId() != null || origin.getPickListId() != null
+                    || origin.getPickListBindingVersion() != null)) return false;
+            if ((missingPickList || !gaps.equals(MesCompletionSourceGaps.NONE)) && !hasBoundExceptionEvidence(origin, links)) {
                 return false;
             }
             if (!isLossRelationConsistent(origin, links)) {
@@ -393,12 +399,11 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
         return true;
     }
 
-    // A nullable scalar pick-list ID also represents multiple lists. Never infer absence from it.
-    private static boolean hasMissingPickListEvidence(MesProEdhrBatchExecutionOriginDO origin,
+    // A gap is valid only with the original content-hashed link, receipt witness and complete bundle.
+    private static boolean hasBoundExceptionEvidence(MesProEdhrBatchExecutionOriginDO origin,
                                                        List<MesProEdhrBatchExecutionTraceLinkDO> links) {
         if (!MesProEdhrBatchTraceEntryType.ACTIVE_ORDER_COMPLETION.equals(origin.getEntryType())
-                || origin.getPickListBindingId() != null || origin.getPickListId() != null
-                || origin.getPickListBindingVersion() != null || origin.getActiveOrderId() == null
+                || origin.getActiveOrderId() == null
                 || origin.getCompletionBackfillReceiptId() == null || isBlank(origin.getCompletionBackfillReceiptHash())
                 || isBlank(origin.getSourceSnapshotHash())) {
             return false;
@@ -464,7 +469,10 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                     .anyMatch(link -> "NO_LOSS".equals(link.getRelationStatus())
                             || "NO_LOSS_CONFIRMED".equals(link.getRelationStatus()));
         }
-        return false;
+        return !hasLossFact && !hasLossReport && !hasNoLossFact && originLinks.stream()
+                .filter(link -> MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType()))
+                .map(link -> MesCompletionSourceGaps.fromEvidence(link.getSnapshotJson()))
+                .anyMatch(gaps -> gaps != null && gaps.pendingLoss());
     }
 
     static boolean isManifestHistoryValid(List<MesProEdhrBatchExecutionTraceManifestDO> manifests) {

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.approval.content;
 
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesPendingReleaseFixture;
 import com.fasterxml.jackson.databind.node.*;
 import org.junit.jupiter.api.Test;
 import java.util.function.Consumer;
@@ -111,6 +112,66 @@ class EdhrReleaseContentSemanticValidatorTest {
         invalidV3(r -> obj(r, "/finalization").put("authorizationBranch", "GENERAL"));
         invalidV3(r -> obj(r, "/finalization").put("sourceKind", "INDEPENDENT"));
     }
+    private ObjectNode pendingContent(boolean missingPick) {
+        var snapshot = missingPickSnapshot();
+        var pending = (ObjectNode) ApprovalContentJson.parse(MesPendingReleaseFixture.SNAPSHOT);
+        if (missingPick) ((ArrayNode) pending.get("orderExceptions")).addAll((ArrayNode) snapshot.get("orderExceptions"));
+        snapshot.setAll(pending);
+        var root = missingPickContent(snapshot);
+        var completion = obj(root, "/finalization/completionBackfillReceipt");
+        if (!missingPick) {
+            root.put("contentPolicyVersion", EdhrReleaseContentVersions.ACTIVE_V2);
+            completion.set("pickListSources", content(true, true).at("/finalization/completionBackfillReceipt/pickListSources"));
+        }
+        completion.putArray("batchRecordSourceIds");
+        completion.putArray("processInspectionSourceIds");
+        completion.put("lossReportStatus", "PENDING").putNull("hasActualLoss").putNull("lossQuantity")
+                .putNull("zeroLossConfirmationSnapshotRaw");
+        obj(root, "/finalization/origin").putNull("hasActualLoss");
+        obj(root, "/release").put("scrapStatus", "WARNING").put("dhrStatus", "WARNING");
+        for (var item : root.at("/release/precheckSnapshot/items")) {
+            if (java.util.Set.of("SCRAP_RECORDED", "DHR_COMPLETENESS").contains(item.get("code").textValue())) {
+                ((ObjectNode) item).put("result", "WARNING");
+            }
+        }
+        return root;
+    }
+
+    @Test void signedDossiersPreservePendingNullsAndRequireWarningsAndFrozenExceptions() {
+        for (boolean missingPick : new boolean[]{false, true}) {
+            var root = pendingContent(missingPick);
+            var before = validator.subjectVersion(root, guard());
+            assertEquals(before, validator.subjectVersion(ApprovalContentJson.parse(ApprovalContentJson.canonical(root)), guard()));
+            String path = "/finalization/completionBackfillReceipt";
+            for (String field : new String[]{"hasActualLoss", "lossQuantity", "lossRecordId", "zeroLossConfirmationSnapshotRaw"}) {
+                var changed = root.deepCopy();
+                obj(changed, path).remove(field);
+                assertThrows(IllegalArgumentException.class, () -> validator.validate(changed), field);
+            }
+            var zero = root.deepCopy();
+            obj(zero, path).put("lossQuantity", "0");
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(zero));
+            var falseOrigin = root.deepCopy();
+            obj(falseOrigin, "/finalization/origin").put("hasActualLoss", false);
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(falseOrigin));
+            var unconfirmed = root.deepCopy();
+            var receipt = obj(unconfirmed, path);
+            receipt.put("formalSourceSnapshotJsonRaw", receipt.get("formalSourceSnapshotJsonRaw").textValue()
+                    .replace("PRODUCTION_INCOMPLETE", "OTHER"));
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(unconfirmed));
+            var noInspection = root.deepCopy();
+            obj(noInspection, "/release").put("inspectionStatus", "NOT_APPLICABLE");
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(noInspection));
+            var noWarning = root.deepCopy();
+            for (var row : noWarning.at("/release/precheckSnapshot/items")) {
+                if ("SCRAP_RECORDED".equals(row.path("code").asText())) ((ObjectNode) row).put("result", "PASS");
+            }
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(noWarning));
+            obj(root, path).put("lossConditionFactsJsonRaw", "[{}]");
+            assertThrows(IllegalArgumentException.class, () -> validator.validate(root));
+        }
+    }
+
     private void invalidFrozen(Consumer<ObjectNode> mutate) {
         var snapshot = missingPickSnapshot();
         mutate.accept(snapshot);

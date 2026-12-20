@@ -12,17 +12,17 @@ public record ErpTenantCopyTable(String table, String label, String predicate,
         resets = Collections.unmodifiableMap(new LinkedHashMap<>(resets));
     }
 
-    static ErpTenantCopyTable of(String table, String label, String... refs) {
+    public static ErpTenantCopyTable of(String table, String label, String... refs) {
         Map<String, String> mapping = new LinkedHashMap<>();
         for (int i = 0; i < refs.length; i += 2) mapping.put(refs[i], refs[i + 1]);
         return new ErpTenantCopyTable(table, label, "1=1", mapping, Map.of());
     }
 
-    ErpTenantCopyTable where(String predicate) {
+    public ErpTenantCopyTable where(String predicate) {
         return new ErpTenantCopyTable(table, label, predicate, references, resets);
     }
 
-    ErpTenantCopyTable reset(Object... pairs) {
+    public ErpTenantCopyTable reset(Object... pairs) {
         Map<String, Object> values = new LinkedHashMap<>(resets);
         for (int i = 0; i < pairs.length; i += 2) values.put((String) pairs[i], pairs[i + 1]);
         return new ErpTenantCopyTable(table, label, predicate, references, values);

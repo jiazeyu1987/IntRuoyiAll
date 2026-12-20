@@ -1,7 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.tenantclone;
 
 import cn.hutool.crypto.digest.DigestUtil;
-import cn.iocoder.yudao.module.erp.service.tenantcopy.LocalEdhrTenantProvisioner.Destination;
+import cn.iocoder.yudao.module.erp.service.tenantcopy.BusinessTenantProvisioner.Destination;
 import cn.iocoder.yudao.module.infra.enums.config.PasswordMaxAgeConfig;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCodes;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer;
@@ -247,9 +247,18 @@ final class EdhrSourceGraph {
     String fingerprint() { return signature; }
     int count(String table) { return tables.stream().filter(t -> t.name.equals(table)).findFirst().orElseThrow().rows.size(); }
 
+    Map<String, Set<Long>> requiredIds() {
+        return tables.stream().collect(Collectors.toMap(Table::name, table -> refs(table.rows, "id")));
+    }
+
     void copy(Destination destination,long actor) {
         var rows=new EdhrRowCopy(db,source,destination,actor);
-        for (var table:tables) rows.write(table, columns.get(table.name));
+        for (var table:tables) {
+            if (destination.identities().containsKey(table.name)) {
+                // Bulk scopes own these rows. Require exact IDs, never match by code or insert duplicates.
+                for (var original : table.rows) rows.get(table.name, number(original, "id"));
+            } else rows.write(table, columns.get(table.name));
+        }
         long target=destination.tenant();
         long newVersion=rows.get(VERSION,version);
         var published=recipe.publish(rows,newVersion,scheduleIds(rows));
@@ -277,34 +286,5 @@ final class EdhrSourceGraph {
         require(db.queryForObject("SELECT COUNT(*) FROM infra_tenant_config s JOIN infra_tenant_config d ON d.config_key=s.config_key "
                 +"AND d.tenant_id=? AND d.deleted=0 AND d.value=s.value WHERE s.tenant_id=? AND s.deleted=0 AND s.config_key IN "+CONFIG_KEYS,
                 Integer.class,target,source)==3,"副本业务配置核验失败");
-        // Tenant creation already provisioned its contact. Never create two grants for one user.
-        String matchingAccounts = """
-                FROM dcc_electronic_signature_authorization a
-                JOIN system_users s ON s.id=a.user_id AND s.tenant_id=a.tenant_id AND s.deleted=0
-                JOIN system_users d ON d.tenant_id=? AND d.canonical_username=s.canonical_username AND d.deleted=0
-                LEFT JOIN dcc_electronic_signature_authorization g ON g.tenant_id=d.tenant_id AND g.user_id=d.id AND g.deleted=0
-                WHERE a.tenant_id=? AND a.deleted=0
-                """;
-        db.update("""
-                UPDATE dcc_electronic_signature_authorization g
-                JOIN system_users d ON d.tenant_id=g.tenant_id AND d.id=g.user_id AND d.deleted=0
-                JOIN system_users s ON s.tenant_id=? AND s.canonical_username=d.canonical_username AND s.deleted=0
-                JOIN dcc_electronic_signature_authorization a ON a.tenant_id=s.tenant_id AND a.user_id=s.id AND a.deleted=0
-                SET g.electronic_signature_enabled=a.electronic_signature_enabled,g.authorization_state=a.authorization_state,
-                    g.locked_until=a.locked_until,g.lock_reason=a.lock_reason,g.last_failure_at=a.last_failure_at,g.failure_count=a.failure_count
-                WHERE g.tenant_id=? AND g.deleted=0
-                """, source, target);
-        db.update("""
-                INSERT INTO dcc_electronic_signature_authorization(tenant_id,user_id,electronic_signature_enabled,authorization_state,
-                    locked_until,lock_reason,last_failure_at,failure_count,creator,updater)
-                SELECT d.tenant_id,d.id,a.electronic_signature_enabled,a.authorization_state,a.locked_until,a.lock_reason,a.last_failure_at,
-                    a.failure_count,d.id,d.id
-                """ + matchingAccounts + " AND g.id IS NULL", target, source);
-        int matched = db.queryForObject("SELECT COUNT(*) " + matchingAccounts + """
-                AND g.id IS NOT NULL AND g.electronic_signature_enabled=a.electronic_signature_enabled
-                AND g.authorization_state=a.authorization_state AND g.locked_until <=> a.locked_until
-                AND g.lock_reason <=> a.lock_reason AND g.last_failure_at <=> a.last_failure_at AND g.failure_count=a.failure_count
-                """, Integer.class, target, source);
-        require(matched == authorizations, "签名授权核验失败");
     }
 }

@@ -60,12 +60,21 @@ public final class MesReleaseFinalizationValidator {
                             && Objects.equals(command.getCompletionEventId(), receipt.getCompletionEventId()),
                     MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
                     "active-order finalization must match flow 1 bindings and flow 4 completion event");
-            require(Boolean.TRUE.equals(command.getDualProgressCompleted()),
+            if (receipt.incompleteProgress() || receipt.missingBackfillFacts()) {
+                require(!materialGateRequired && EdhrReleaseContentVersions.hasSignedDossier(command.getApprovalContentPolicyVersion())
+                                && command.getSignatureId() != null && command.getSignatureId() > 0
+                                && command.getSignedDossierManifestJson() != null && !command.getSignedDossierManifestJson().isBlank()
+                                && command.getReleaseApplicationId() != null && command.getWorkTaskId() != null
+                                && Objects.equals(command.getWorkOrderId(), receipt.getWorkOrderId()),
+                        MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                        "completion exceptions require a signed managed active-order dossier");
+            }
+            require(Objects.equals(command.getDualProgressCompleted(), !receipt.incompleteProgress()),
                     MesReleaseFlowBlockerType.PRODUCTION_PROGRESS_NOT_COMPLETED,
-                    "active-order dual progress must be 100% before finalization");
-            require(Boolean.TRUE.equals(command.getThreeBackfillsSucceeded()),
+                    "progress must match the verified completion exceptions");
+            require(Objects.equals(command.getThreeBackfillsSucceeded(), !receipt.missingBackfillFacts()),
                     MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
-                    "three same-node backfills must be successful before finalization");
+                    "backfill status must match the verified completion sources");
             require(command.getActiveOrderExpectedVersion() != null,
                     MesReleaseFlowBlockerType.STATE_VERSION_CONFLICT,
                     "active-order owner version is required for controlled release closure");

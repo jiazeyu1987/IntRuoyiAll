@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseCompletionSources;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlocker;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerType;
@@ -356,10 +357,12 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                 || StrUtil.isBlank(receipt.getFormalSourceSnapshotJson())
                 || StrUtil.isBlank(receipt.getSignatureSnapshotJson())
                 || StrUtil.isBlank(receipt.getBatchRecordSourceIdsJson())
-                || StrUtil.isBlank(receipt.getProcessInspectionSourceIdsJson())
-                || receipt.getHasActualLoss() == null
-                || receipt.getLossQuantity() == null
-                || receipt.getLossQuantity().signum() < 0) {
+                || StrUtil.isBlank(receipt.getProcessInspectionSourceIdsJson())) {
+            return false;
+        }
+        var sources = requireCompletionSources(receipt);
+        if (sources.pendingLoss()) return true;
+        if (receipt.getLossQuantity() == null || receipt.getLossQuantity().signum() < 0) {
             return false;
         }
         if (Boolean.TRUE.equals(receipt.getHasActualLoss())) {
@@ -375,24 +378,34 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                 && StrUtil.isNotBlank(receipt.getZeroLossConfirmationSnapshot());
     }
 
+    private MesReleaseCompletionSources requireCompletionSources(MesFlow6CompletionBackfillReceipt receipt) {
+        try {
+            return MesReleaseCompletionSources.read(receipt);
+        } catch (IllegalArgumentException ex) {
+            var failure = blocker(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED, null, null,
+                    "完工回执的生产、检验或损耗来源不一致");
+            failure.initCause(ex);
+            throw failure;
+        }
+    }
+
     private MesPqcReleaseDossierWriteResult writeCompletionBackfillDossier(MesPqcReleaseDossierPlan plan) {
         MesFlow6CompletionBackfillReceipt receipt = plan.getCompletionBackfillReceipt();
         if (receipt == null) {
             throw blocker(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED, null, null,
                     "P2 completion/backfill receipt is missing from the release dossier plan");
         }
+        var sources = requireCompletionSources(receipt);
         return new MesPqcReleaseDossierWriteResult()
-                .setBatchRecordEvidenceIds(List.of(receipt.getBatchRecordId()))
-                .setProcessInspectionEvidenceIds(List.of(receipt.getProcessInspectionId()))
+                .setBatchRecordEvidenceIds(sources.productionEmpty() ? List.of() : List.of(receipt.getBatchRecordId()))
+                .setProcessInspectionEvidenceIds(sources.inspection().isEmpty() ? List.of() : List.of(receipt.getProcessInspectionId()))
                 .setProcessInspectionFormCenterInstanceIds(List.of())
                 .setLossReportEvidenceIds(Boolean.TRUE.equals(receipt.getHasActualLoss())
                         ? List.of(receipt.getLossRecordId()) : List.of())
                 .setLossReportFormCenterInstanceIds(List.of())
                 .setLossReportFieldAuditIds(List.of())
                 .setLossReportFieldAuditHeadHashes(List.of())
-                .setLossReportStatus(Boolean.TRUE.equals(receipt.getHasActualLoss())
-                        ? MesProcessPoolActiveOrderCompletionReceiptDO.LOSS_REPORT_STATUS_SUCCESS
-                        : MesProcessPoolActiveOrderCompletionReceiptDO.LOSS_REPORT_STATUS_NOT_REQUIRED)
+                .setLossReportStatus(receipt.getLossReportStatus())
                 .setHasActualLoss(receipt.getHasActualLoss())
                 .setLossQuantity(receipt.getLossQuantity())
                 .setSourceSnapshotHash(plan.getSourceSnapshotHash());

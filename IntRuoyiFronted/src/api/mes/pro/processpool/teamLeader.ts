@@ -766,7 +766,14 @@ export interface FormalProductionLossSummary {
     lossQuantity: number | string
     lossDetails: Array<{ reasonId: number | string; reasonCode: string; reasonName: string; quantity: number | string }>
   }>
-  blockers: Array<{ reason: string; suggestion?: string; objectCode?: string }>
+  blockers: Array<{
+    blockerType: string
+    routeProcessId?: number | string
+    processId?: number | string
+    reason: string
+    suggestion?: string
+    objectCode?: string
+  }>
 }
 
 export interface TeamLeaderActiveOrderDetailRespVO {

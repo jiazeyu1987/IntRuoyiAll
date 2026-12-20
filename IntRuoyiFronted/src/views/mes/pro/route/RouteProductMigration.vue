@@ -7,7 +7,7 @@
     <el-form v-if="correcting" label-position="top" :disabled="loading || publishing">
       <p>只调整没有产品 BOM 和工序 BOM 的产品。存在未完成的工艺版本时不能保存。</p>
       <el-checkbox v-model="futureOnly" @change="correction = undefined">保留活跃订单的原工艺</el-checkbox>
-      <p>{{ futureOnly ? '已加入活跃订单的继续按原快照执行。生效后新加入的使用新工艺，包括之前已建但未投产的工单。' : '有在制、排产或未结束批次时，整批不能保存。' }}</p>
+      <p>{{ futureOnly ? '已加入活跃订单的继续使用原工艺。生效后新加入的使用新工艺，包括只排产、未投产的工单。原排产计划不会自动改线，重排前请核对。' : '有在制、排产或未结束批次时，整批不能保存。' }}</p>
       <el-form-item label="每行三列：物料编码、来源流程编码、目标流程编码。用制表符或英文逗号分隔，不含表头，最多 100 项。">
         <el-input
           v-model="manifest" type="textarea" :rows="5" aria-label="归属纠正清单"
@@ -40,7 +40,7 @@
         </el-select>
       </el-form-item>
       <el-checkbox v-model="futureOnly" @change="resetPreview">保留活跃订单的原工艺（仅限无 BOM 产品）</el-checkbox>
-      <p v-if="futureOnly">已加入活跃订单的继续按原快照执行。生效后新加入的使用新工艺，包括之前已建但未投产的工单。</p>
+      <p v-if="futureOnly">已加入活跃订单的继续使用原工艺。生效后新加入的使用新工艺，包括只排产、未投产的工单。原排产计划不会自动改线，重排前请核对。</p>
       <el-form-item label="迁移原因" required>
         <el-input v-model="reason" type="textarea" maxlength="300" show-word-limit :rows="2" placeholder="请说明为什么要更换路线" />
       </el-form-item>

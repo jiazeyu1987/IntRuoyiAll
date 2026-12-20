@@ -40,7 +40,7 @@ public record MesProWorkOrderConfirmOutputReqVO(
         @Override
         public String deserialize(JsonParser parser, DeserializationContext context) throws IOException {
             if (!parser.hasToken(JsonToken.VALUE_STRING)) {
-                return context.reportInputMismatch(String.class, "成品数量和核实依据必须为字符串");
+                return context.reportInputMismatch(String.class, "字段 %s 必须为字符串", parser.currentName());
             }
             return parser.getText();
         }

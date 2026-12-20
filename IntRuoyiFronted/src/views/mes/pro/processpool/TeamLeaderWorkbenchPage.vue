@@ -1705,7 +1705,10 @@
             </template>
           </el-table-column>
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('batchCode')" label="批次号" prop="batchCode" min-width="180">
-            <template #default="{ row }"><ProductionBatchCodeLink :code="row.batchCode" /></template>
+            <template #default="{ row }">
+              <ProductionBatchCodeLink v-if="row.batchCode?.trim()" :code="row.batchCode" />
+              <el-text v-else type="danger">{{ missingProductionBatchHint }}</el-text>
+            </template>
           </el-table-column>
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('productName')" label="产品名称" prop="productName" min-width="200" />
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('routeName')" label="路线名称" prop="routeName" min-width="200" />
@@ -5780,10 +5783,12 @@ const isActiveOrderNcrClosed = (row: TeamLeaderActiveOrderRespVO) =>
 const isActiveOrderReleaseApplicationLocked = (activeOrderId: number | string) =>
   releaseApplicationLocks.has(activeOrderId)
 
+const missingProductionBatchHint = '缺少正式生产批号，请到「数据同步 → 生产订单」补录批号后刷新。'
+
 const canApplyActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   if (handoffReadOnly.value || row.readBlocked || row.abnormal) return false
   if (row.releaseApplicationStatus) return false
-  return !row.releaseApplyBlockReason
+  return Boolean(row.batchCode?.trim()) && !row.releaseApplyBlockReason
 }
 
 const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrderRespVO) => {
@@ -5797,6 +5802,7 @@ const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrder
   if (row.releaseApplicationStatus) {
     return `已进入${formatActiveOrderReleaseStatus(row.releaseApplicationStatus)}`
   }
+  if (!row.batchCode?.trim()) return missingProductionBatchHint
   if (row.releaseApplyBlockReason) return row.releaseApplyBlockReason
   return '确认完工并提交生产放行申请'
 }
@@ -7552,7 +7558,7 @@ const resolveCorrectionMaterialNames = async (
       }
       const material = await MdItemApi.getItem(item.materialId)
       const materialName = String(material?.name || '').trim()
-      if (!materialName) {
+      if (!materialName || isPlaceholderMaterialName(materialName)) {
         throw new Error('所选物料缺少真实名称，不能修改，请核对物料主数据')
       }
       return { ...item, materialName }
@@ -7579,7 +7585,7 @@ const enrichSubmissionMaterialNames = async (rows: ProcessPoolTimelineEventVO[])
   )
   const resolvedEntries = uniqueMaterialRows.map((item) => {
     const materialName = String(materialNames[String(item.materialId)] || '').trim()
-    if (!materialName) {
+    if (!materialName || isPlaceholderMaterialName(materialName)) {
       throw new Error('报工物料缺少真实名称，不能展示明细，请核对物料主数据')
     }
     return [String(item.materialId), materialName] as const
@@ -9920,7 +9926,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   leaderReleaseGuard.invalidate()
   const guardIsCurrent = leaderReleaseGuard.capture()
   let frozenSourceKey = ''
-  const rowSourceKey = () => JSON.stringify([String(row.id), String(row.workOrderId), String(row.routeId), String(row.routeVersionId), row.version, row.productionProgressPercent, row.inspectionProgressPercent])
+  const rowSourceKey = () => JSON.stringify([String(row.id), String(row.workOrderId), String(row.routeId), String(row.routeVersionId), row.version, row.batchCode, row.productionProgressPercent, row.inspectionProgressPercent])
   const isCurrent = () => guardIsCurrent() && (!frozenSourceKey || frozenSourceKey === rowSourceKey())
   if (!canApplyActiveOrderRelease(row) || isActiveOrderReleaseApplicationLocked(row.id)) {
     ElMessage.warning(resolveActiveOrderReleaseApplyDisabledReason(row))
@@ -9997,7 +10003,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
         customClass: 'active-order-completion-confirm',
         confirmButtonText: preview.simulationLossReviewKey
           ? '确认模拟零损耗并提交'
-          : preview.orderExceptions.length ? '确认异常并继续' : action,
+          : preview.orderExceptions.length ? `确认 ${preview.orderExceptions.length} 条异常并继续` : action,
         cancelButtonText: '取消'
       }
     )

@@ -95,7 +95,8 @@ public class MesBatchExecutionEntryContractService {
                 || receipt.getRouteVersionId() == null || blank(receipt.getBatchCode())
                 || blank(receipt.getSourceSnapshotHash()) || blank(receipt.getReceiptHash())
                 || receipt.getBatchRecordId() == null || receipt.getProcessInspectionId() == null
-                || receipt.getHasActualLoss() == null || receipt.getLossQuantity() == null) {
+                || MesCompletionSourceGaps.fromReceipt(receipt) == null
+                || receipt.getHasActualLoss() != null && receipt.getLossQuantity() == null) {
             throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
         }
         if (command.isTrustedActiveOrderCompletion()) {

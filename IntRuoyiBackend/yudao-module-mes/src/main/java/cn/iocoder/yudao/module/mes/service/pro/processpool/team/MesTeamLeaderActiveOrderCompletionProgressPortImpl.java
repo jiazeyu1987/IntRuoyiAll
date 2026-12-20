@@ -82,7 +82,8 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                         : allocationMapper.selectListByActiveOrderIds(List.of(activeOrder.getId()));
         List<MesPqcInspectionTaskDO> tasks = lock ? pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId())
                         : pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId());
-        if (snapshots == null || snapshots.isEmpty() || tasks == null || tasks.isEmpty()) {
+        // An empty result means 0% inspection progress; a failed read is not evidence of 0%.
+        if (snapshots == null || snapshots.isEmpty() || tasks == null || tasks.stream().anyMatch(Objects::isNull)) {
             throw sourceMissing(activeOrder, "PRODUCTION_OR_PQC_SNAPSHOT");
         }
 
@@ -142,7 +143,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(conservativeProgress, range.lower()));
         }
 
-        tasks.stream().filter(Objects::nonNull).forEach(task -> {
+        tasks.forEach(task -> {
             if (!Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(activeOrder.getRouteId(), task.getRouteId())
@@ -163,6 +164,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                     .setRouteVersionId(activeOrder.getRouteVersionId()).setProcessSnapshots(snapshots).setPendingEventIds(pending));
             var check = MesCompletionLossCheck.inspect(loss, snapshots);
             progress.setLossBlockers(check.blockers()).setSimulationLossReviewKey(check.reviewKey());
+            issues.addAll(check.pending());
             if (check.warning() != null) issues.add(check.warning());
         }
         return progress

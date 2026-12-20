@@ -103,3 +103,41 @@ test('missing pick list keeps the actual order number and ERP synchronization in
   assert.equal(h.errors[0], message)
   assert.equal(h.successes.length, 0)
 })
+
+test('无报工、无检验时可人工确认带异常申请，不补写数量、签名、批号或模拟确认', async () => {
+  const h = harness()
+  const row = { id: 110, batchCode: 'LOT-1', productionProgressPercent: 0, inspectionProgressPercent: 0 }
+  const pending = { code: 'LOSS_SOURCE_NOT_FORMED', message: '清洗缺少报工，损耗待核实' }
+  h.context.getTeamLeaderActiveOrderCompletionExceptions = async () => ({ orderExceptions: [pending], lossBlockers: [] })
+  let button, payload
+  h.context.ElMessageBox.confirm = async (_, title, options) => { button = options.confirmButtonText }
+  h.context.applyTeamLeaderActiveOrderRelease = async data => { payload = data }
+  await h.context.run(row)
+  assert.equal(button, '确认 1 条异常并继续')
+  assert.equal(payload.confirmIncompleteProgress, true)
+  assert.deepEqual(Object.keys(payload).sort(), ['activeOrderId', 'applyRemark', 'confirmIncompleteProgress', 'idempotencyKey'])
+  assert.deepEqual(h.errors, [])
+  payload = undefined
+  h.context.ElMessageBox.confirm = async () => { throw 'cancel' }
+  await h.context.run(row)
+  assert.equal(payload, undefined)
+  h.context.ElMessageBox.confirm = async () => { row.batchCode = 'LOT-2' }
+  await h.context.run(row)
+  assert.equal(payload, undefined)
+})
+
+test('签名归属错误仍在确认前拦截，不能因同时存在缺失工序而放行', async () => {
+  const h = harness()
+  h.context.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+    orderExceptions: [{ code: 'LOSS_SOURCE_NOT_FORMED', message: '包装缺少报工' }],
+    lossBlockers: [{ code: 'PRODUCTION_SIGNATURE_REQUIRED', message: '清洗签名归属错误' }]
+  })
+  let title, confirmed = false
+  h.context.ElMessageBox.alert = async (_, text) => { title = text }
+  h.context.ElMessageBox.confirm = async () => { confirmed = true }
+  await h.context.run({ id: 111, batchCode: 'LOT-1', workOrderCode: 'MO-002' })
+  assert.match(title, /MO-002.*请先核实损耗来源/)
+  assert.equal(confirmed, false)
+  assert.equal(h.writes, 0)
+  assert.equal(h.context.releaseApplicationSubmittingId.value, undefined)
+})

@@ -30,7 +30,8 @@ public final class MesProEdhrBatchTraceFormalSourceResolver {
     }
 
     record ActiveSources(Long receiptId, String receiptHash, String sourceBundleHash,
-                         List<MesBatchExecutionPickListSource> pickListSources, List<MesOrderException> exceptions) {
+                         List<MesBatchExecutionPickListSource> pickListSources, List<MesOrderException> exceptions,
+                         MesCompletionSourceGaps gaps) {
         boolean matches(MesProEdhrBatchTraceCaptureCommand command) {
             return Objects.equals(receiptId, command.getCompletionBackfillReceiptId())
                     && Objects.equals(receiptHash, command.getCompletionBackfillReceiptHash())
@@ -66,8 +67,8 @@ public final class MesProEdhrBatchTraceFormalSourceResolver {
                 || !Objects.equals(receipt.getActiveOrderId(), metadata.getLong("activeOrderId"))) {
             throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Flow 4 receipt identity or snapshot changed");
         }
-        if (metadata.getBoolean("hasActualLoss") != null
-                && !Objects.equals(receipt.getHasActualLoss(), metadata.getBoolean("hasActualLoss"))) {
+        var gaps = MesCompletionSourceGaps.fromReceipt(receipt);
+        if (gaps == null || !Objects.equals(receipt.getHasActualLoss(), metadata.get("hasActualLoss"))) {
             throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "loss decision changed after Flow 4 completion");
         }
         requireEvidence(persistedEvidence);
@@ -93,18 +94,22 @@ public final class MesProEdhrBatchTraceFormalSourceResolver {
                     || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE.equals(type))) {
                 throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Unexpected material evidence without a pick list");
             }
+            if (gaps.excludes(type)) {
+                throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Unexpected evidence for absent completion source");
+            }
             if (MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(type)) {
-                if (!exceptions.equals(MesOrderException.fromSnapshot(item.getString("snapshotJson")))) {
+                if (!exceptions.equals(MesOrderException.fromSnapshot(item.getString("snapshotJson")))
+                        || !gaps.equals(MesCompletionSourceGaps.fromEvidence(item.getString("snapshotJson")))) {
                     throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Active-order evidence differs from the receipt");
                 }
                 hasActiveEvidence = true;
             }
         }
-        if (sources.isEmpty() && !hasActiveEvidence) {
+        if ((sources.isEmpty() || !gaps.equals(MesCompletionSourceGaps.NONE)) && !hasActiveEvidence) {
             throw blocked("FORMAL_SOURCE_EVIDENCE_REQUIRED", "Missing active-order exception evidence");
         }
         return new ActiveSources(receipt.getReceiptId(), receipt.getReceiptHash(), metadata.getString("sourceBundleHash"),
-                List.copyOf(sources), exceptions);
+                List.copyOf(sources), exceptions, gaps);
     }
 
     // The owning port validates the receipt hash and decodes the immutable binding set.

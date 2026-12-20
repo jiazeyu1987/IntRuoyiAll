@@ -386,8 +386,13 @@ public class MesProRouteProductMigrationService {
 
     private List<MesProRouteProductMigrationMapper.OrderRoute> eligibleOrders(Long item, Long route) {
         var orders = migrations.lockMigrationOrders(item);
-        if (migrations.lockUnmatchedSchedule(item) != null || migrations.lockUnmatchedBatch(item) != null) {
-            throw invalidParamException("未结束排产或批次执行与活跃订单的产品、工艺或版本不一致，不能迁移");
+        Long schedule = migrations.lockUnmatchedSchedule(item, route);
+        if (schedule != null) {
+            throw invalidParamException("排产工单 {} 与活跃订单不匹配，或不能确认是原工艺下尚未投产的计划，不能迁移", schedule);
+        }
+        Long batch = migrations.lockUnmatchedBatch(item);
+        if (batch != null) {
+            throw invalidParamException("执行批次 {} 与活跃订单的产品、工艺或版本不一致，不能迁移", batch);
         }
         Set<Long> seen = new HashSet<>();
         for (var order : orders) {

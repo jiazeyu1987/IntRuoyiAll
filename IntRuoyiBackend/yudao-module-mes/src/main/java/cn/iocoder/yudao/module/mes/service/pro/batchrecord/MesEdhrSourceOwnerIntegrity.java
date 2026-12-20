@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionReceiptHash;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPendingLossFacts;
 import com.fasterxml.jackson.core.*;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.*;
@@ -41,20 +42,22 @@ public class MesEdhrSourceOwnerIntegrity {
         JsonNode lossFacts = strict(row.getLossConditionFactsJson());
         require(lossFacts.isArray(), "SOURCE_OWNER_INTEGRITY_FAILED");
         for (JsonNode condition : lossFacts) require(condition.isObject(), "SOURCE_OWNER_INTEGRITY_FAILED");
-        require(strict(row.getBatchRecordSourceIdsJson()).isArray()
-                && strict(row.getProcessInspectionSourceIdsJson()).isArray(), "SOURCE_OWNER_INTEGRITY_FAILED");
-        require(row.getHasActualLoss() != null && row.getLossQuantity() != null
+        boolean pending = MesPendingLossFacts.isPending(row);
+        require(MesCompletionSourceGaps.inspect(strict(row.getBatchRecordSourceIdsJson()),
+                strict(row.getProcessInspectionSourceIdsJson()), row.getFormalSourceSnapshotJson(), pending) != null,
+                "SOURCE_OWNER_INTEGRITY_FAILED");
+        require((pending || row.getHasActualLoss() != null && row.getLossQuantity() != null)
                 && row.getExpectedVersion() != null && row.getExpectedVersion() >= 0 && row.getExpectedVersion() < Integer.MAX_VALUE
                 && row.getCompletedVersion() != null && row.getCompletedVersion() == row.getExpectedVersion() + 1
                 && "BACKFILL_SUCCEEDED".equals(row.getReceiptStatus()) && "SUCCESS".equals(row.getCompletionStatus())
                 && "SUCCESS".equals(row.getBatchRecordStatus()) && "SUCCESS".equals(row.getProcessInspectionStatus())
                 && "PENDING_FLOW6".equals(row.getProvisionHandoff()), "SOURCE_OWNER_INTEGRITY_FAILED");
-        if (row.getHasActualLoss()) {
+        if (Boolean.TRUE.equals(row.getHasActualLoss())) {
             require(row.getLossQuantity().signum() > 0 && row.getLossRecordId() != null && row.getLossRecordId() > 0
                     && "SUCCESS".equals(row.getLossReportStatus()) && row.getZeroLossConfirmationSnapshot() == null
                     && row.getLossSourceHash() != null && row.getLossSourceHash().matches("[0-9a-f]{64}"),
                     "SOURCE_OWNER_INTEGRITY_FAILED");
-        } else {
+        } else if (Boolean.FALSE.equals(row.getHasActualLoss())) {
             require(row.getLossQuantity().signum() == 0 && row.getLossRecordId() == null
                     && "NOT_REQUIRED".equals(row.getLossReportStatus()), "SOURCE_OWNER_INTEGRITY_FAILED");
             JsonNode zero = strict(row.getZeroLossConfirmationSnapshot());

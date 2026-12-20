@@ -237,3 +237,98 @@ test('旧模拟确认标识必须与提示配对，已完成回执不再次确�
   const receipt = await api(async () => ({ orderExceptions: issues, completedBy: 1 }))(1)
   assert.doesNotMatch(await render(receipt), /再提交/)
 })
+
+test('缺失工序逐条警示并保留质量审核，混入签名错误时不得提示继续', async () => {
+  const pending = ['粗洗', '包装'].map(name => ({
+    code: 'LOSS_SOURCE_NOT_FORMED', message: `${name}：缺少已复核的生产反馈，损耗待核实，不按零损耗计算。`
+  }))
+  const result = await api(async () => ({ orderExceptions: pending, lossBlockers: [] }))(1)
+  const html = await render(result, true)
+  assert.match(html, /completion-exceptions__warning.*role="alert".*完工异常预览（2 条）/s)
+  assert.match(html, /正式生产损耗合计待核实/)
+  assert.match(html, /粗洗：.*损耗待核实.*包装：.*损耗待核实/s)
+  assert.match(html, /可带异常申请，仍需质量审核和签名/)
+  assert.doesNotMatch(html, /模拟损耗|损耗为 0|损耗来源需先核实/)
+  const blocked = await render({ ...result, lossBlockers: [{ code: 'PRODUCTION_SIGNATURE_REQUIRED', message: '签名归属错误' }] }, true)
+  assert.match(blocked, /签名归属错误/)
+  assert.doesNotMatch(blocked, /可带异常申请|是否继续/)
+  const receipt = await render({ ...result, completedBy: 11 }, true)
+  assert.match(receipt, /完工异常记录（2 条）.*损耗待核实/s)
+  assert.doesNotMatch(receipt, /是否继续/)
+})
+
+const FormalLoss = component('ActiveOrderFormalLossSummary')
+const processes = [
+  { routeProcessId: 21, processId: 1, processName: '首次清洗' },
+  { routeProcessId: 22, processId: 1, processName: '再次清洗' },
+  { routeProcessId: 23, processId: 2, processName: '包装' }
+]
+const lossHtml = summary => renderToString(vue.h(FormalLoss, { summary, processes }))
+const lossSource = { routeProcessId: 21, processId: 1, eventId: '9007199254740993', lossQuantity: '2.5',
+  lossDetails: [{ reasonId: 1, reasonName: '破损', quantity: '2.5' }] }
+const blockers = processes.slice(1).map(row => ({
+  routeProcessId: String(row.routeProcessId), processId: String(row.processId),
+  blockerType: 'LOSS_SOURCE_NOT_FORMED', reason: '缺少正式生产反馈'
+}))
+
+test('PQC及上市详情共用正式损耗汇总，待核实不把已有证据相加或当作零', async () => {
+  const panel = read('views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue')
+  const tag = panel.match(/<ActiveOrderFormalLossSummary[\s\S]*?\/>/)[0]
+  const summary = { status: 'PENDING', lossQuantity: null, sources: [lossSource], blockers }
+  for (const context of [{ pqcReleaseApplicationId: '32', recordScope: 'DETAIL_RECORD' },
+    { pqcReleaseApplicationId: undefined, recordScope: 'FORMAL_BATCH_SOURCE_DETAIL' }]) {
+    const html = await renderToString(vue.createSSRApp({
+      template: tag, components: { ActiveOrderFormalLossSummary: FormalLoss },
+      setup: () => ({ ...context, showSummaryTab: true, detail: { formalLossSummary: summary, processes } })
+    }))
+    assert.match(html, /role="alert".*正式生产损耗合计：待核实.*2 项异常/s)
+    assert.match(html, /再次清洗：.*缺少正式生产反馈.*损耗待核实.*包装：.*损耗待核实/s)
+    assert.match(html, /已有损耗记录（1 条）.*首次清洗：损耗 2.5.*9007199254740993.*破损 2.5/s)
+    assert.doesNotMatch(html, /合计：(?:0|2.5)|已签名|无损耗/)
+  }
+  const empty = await lossHtml({ ...summary, sources: [] })
+  assert.match(empty, /合计：待核实/)
+  assert.doesNotMatch(empty, /已有损耗记录|损耗 0|报工事件/)
+})
+
+test('只展示正式总量，区分真实零、历史回执、无效来源和未返回的汇总', async () => {
+  const summary = { status: 'VERIFIED', lossQuantity: 0, sources: [{ ...lossSource, lossQuantity: 0, lossDetails: [] }], blockers: [] }
+  assert.match(await lossHtml(summary), /合计：0/)
+  assert.match(await lossHtml({ ...summary, status: 'FROZEN', lossQuantity: '2.5', sources: [lossSource] }), /合计：2.5/)
+  assert.match(await lossHtml({ ...summary, status: 'HISTORICAL_FROZEN', sources: [], lossQuantity: 8 }), /合计：8.*历史完工回执/s)
+  assert.match(await lossHtml({ ...summary, status: 'PENDING', blockers }), /合计：待核实/)
+  assert.match(await lossHtml({ ...summary, status: 'FROZEN', lossQuantity: null }), /汇总异常，待核实/)
+  assert.match(await lossHtml(undefined), /未返回损耗汇总，待核实/)
+  const invalid = await lossHtml({ status: 'INVALID', lossQuantity: null, sources: [], blockers: [
+    { ...blockers[0], blockerType: 'PRODUCTION_SIGNATURE_REQUIRED', reason: '签名归属错误', suggestion: '请核对 <签名>' }
+  ] })
+  assert.match(invalid, /来源无效.*再次清洗：.*签名归属错误.*请核对 &lt;签名&gt;/s)
+  assert.doesNotMatch(invalid, /损耗待核实|合计：0|已签名/)
+})
+
+test('无生产和检验提交时保留工序，不生成报工数量、签名或检验行', () => {
+  const { descriptor } = parse(read('views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue'))
+  const source = descriptor.scriptSetup.content
+  const section = (start, end) => source.slice(source.indexOf(`const ${start} =`), source.indexOf(end, source.indexOf(`const ${start} =`)))
+  const process = { ...processes[0], submittedQuantity: 0, submissions: [], submissionCount: 0 }
+  const state = load(`
+    import { computed } from 'vue'
+    import { summaryReportReviewLines } from './review'
+    const props = { detail: ${JSON.stringify({ processes: [process], pqcSubmissions: [] })} }
+    const blankSummaryField = ''
+    ${section('buildProductionRecordRows', 'const selectedProductionRecordRows')}
+    ${section('resolveLatestProductionSubmitterSignature', 'const summaryProcessPersonnelPairs')}
+    ${section('compareActiveOrderPqcProcessGroups', 'type ActiveOrderDetailPickListMaterialRow')}
+    export { buildProductionRecordRows, summaryProcessPersonnelRows, pqcProcessGroups }
+  `, { './review': load(read('views/mes/pro/processpool/components/activeOrderSummaryReportReview.ts')) })
+  assert.deepEqual(state.buildProductionRecordRows(process), [])
+  assert.deepEqual(state.pqcProcessGroups.value, [])
+  const [row] = state.summaryProcessPersonnelRows.value
+  assert.equal(row.processName, process.processName)
+  assert.equal(row.submittedQuantityText, '缺少报工记录，待核实')
+  assert.equal(row.signature, undefined)
+  assert.equal(row.operatorText, '')
+  assert.match(descriptor.template.content, /v-if="process.submissions\?\.length" class="team-leader-workbench__production-record-totals"/)
+  assert.match(descriptor.template.content, /v-if="selectedProductionRecordRows.length" class="team-leader-workbench__production-record-totals"/)
+  assert.match(descriptor.template.content, /暂无一线PQC提交，检验情况待核实/)
+})

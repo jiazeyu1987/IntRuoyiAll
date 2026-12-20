@@ -68,6 +68,11 @@
         </div>
       </div>
 
+      <ActiveOrderFormalLossSummary
+        v-if="showSummaryTab && (detail.formalLossSummary || pqcReleaseApplicationId != null || recordScope === 'FORMAL_BATCH_SOURCE_DETAIL')"
+        :summary="detail.formalLossSummary"
+        :processes="detail.processes"
+      />
       <el-alert
         v-if="conditionalTabError"
         :title="conditionalTabError"
@@ -577,9 +582,9 @@
                     </template>
                   </tbody>
                 </table>
-                <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
-                <div class="team-leader-workbench__production-record-totals">
-                  <strong>工序汇总</strong>
+                <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录，报工和损耗数量待核实" />
+                <div v-if="process.submissions?.length" class="team-leader-workbench__production-record-totals">
+                  <strong>工序报工汇总（含未批准）</strong>
                   <span>生产数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}</span>
                   <span>损耗数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}</span>
                   <span>合计数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
@@ -743,7 +748,7 @@
                   </section>
                 </el-tab-pane>
               </el-tabs>
-              <el-empty v-else :image-size="56" description="暂无一线PQC提交" />
+              <el-empty v-else :image-size="56" description="暂无一线PQC提交，检验情况待核实" />
             </el-tab-pane>
             <el-tab-pane label="过程检验记录" name="processInspectionRecord">
           <section
@@ -934,7 +939,7 @@
             </table>
             <el-empty v-else :image-size="56" description="暂无PQC检验记录" />
           </section>
-          <el-empty v-else :image-size="56" description="暂无一线PQC提交" />
+          <el-empty v-else :image-size="56" description="暂无一线PQC提交，检验情况待核实" />
             </el-tab-pane>
           </el-tabs>
         </el-tab-pane>
@@ -1934,9 +1939,9 @@
               </template>
             </tbody>
           </table>
-          <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
-          <div class="team-leader-workbench__production-record-totals">
-            <strong>工序汇总</strong>
+          <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录，报工和损耗数量待核实" />
+          <div v-if="selectedProductionRecordRows.length" class="team-leader-workbench__production-record-totals">
+            <strong>工序报工汇总（含未批准）</strong>
             <span>生产数量：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
             <span>损耗数量：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
             <span>合计数量：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</span>
@@ -2284,6 +2289,7 @@ import ActiveOrderReworkSourcePanel from './ActiveOrderReworkSourcePanel.vue'
 import { resolveUrlPathFileName } from '@/utils/fileName'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
+import ActiveOrderFormalLossSummary from './ActiveOrderFormalLossSummary.vue'
 import ReleaseOrderExceptions from '../../production-release/components/ReleaseOrderExceptions.vue'
 import type { ReleaseOrderException } from '@/api/mes/pro/productionRelease'
 import DeviationTracePane from '@/views/mes/pro/edhr/components/DeviationTracePane.vue'
@@ -4156,7 +4162,9 @@ const summaryProcessPersonnelRows = computed<ActiveOrderSummaryProcessPersonnelR
         index
       ].join('::'),
       processName: process.processName || blankSummaryField,
-      submittedQuantityText: formatTraceQuantity(process.submittedQuantity),
+      submittedQuantityText: process.submissions?.length
+        ? formatTraceQuantity(process.submittedQuantity)
+        : '缺少报工记录，待核实',
       reviewQuantityLines: summaryReportReviewLines(process),
       operatorText: formatSummarySignatureOperator(latestSubmitterSignature),
       assemblyDateText: formatSummarySignatureDate(latestSubmitterSignature),

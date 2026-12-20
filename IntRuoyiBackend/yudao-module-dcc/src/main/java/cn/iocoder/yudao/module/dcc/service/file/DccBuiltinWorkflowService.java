@@ -24,6 +24,20 @@ public class DccBuiltinWorkflowService {
 
     @Transactional(propagation=Propagation.REQUIRES_NEW, rollbackFor=Exception.class)
     public ProcessDefinition require(String key) {
+        return installOrVerify(key);
+    }
+
+    // The new tenant is not yet committed. REQUIRES_NEW would block on the tenant row held by its creator.
+    @Transactional(propagation=Propagation.MANDATORY, rollbackFor=Exception.class)
+    public void initializeCopiedTenant(long target) {
+        if (!Objects.equals(target,TenantContextHolder.getRequiredTenantId()))
+            throw new IllegalStateException("文控审批初始化租户不一致");
+        installOrVerify(DccControlledFileProcessDefinitionKeys.UPLOAD);
+        installOrVerify(DccControlledFileProcessDefinitionKeys.REVISION);
+        installOrVerify(DccControlledFileProcessDefinitionKeys.OBSOLETE);
+    }
+
+    private ProcessDefinition installOrVerify(String key) {
         String resource=switch(key) {
             case DccControlledFileProcessDefinitionKeys.UPLOAD -> "upload";
             case DccControlledFileProcessDefinitionKeys.REVISION -> "revision";

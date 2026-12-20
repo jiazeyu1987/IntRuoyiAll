@@ -1954,6 +1954,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 continue;
             }
             MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
+            // 产品迁移不改写原计划。不能把原排产工序和新绑定的工艺路线拼成一份重排结果。
+            if (scheduleOrder != null && !Objects.equals(scheduleOrder.getRouteId(), routeProduct.getRouteId())) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
+                        "原排产工艺与工单当前工艺不同，请核对排产计划后再重排"));
+                continue;
+            }
             List<MesProScheduleOrderProcessDO> scheduleOrderProcesses = scheduleOrder == null
                     ? null
                     : computation.scheduleOrderProcessesByOrderId.get(scheduleOrder.getId());

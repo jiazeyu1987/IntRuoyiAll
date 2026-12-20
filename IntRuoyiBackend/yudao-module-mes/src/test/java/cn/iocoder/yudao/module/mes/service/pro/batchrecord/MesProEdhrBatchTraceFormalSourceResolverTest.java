@@ -16,6 +16,7 @@ class MesProEdhrBatchTraceFormalSourceResolverTest {
     void activeReceiptWitnessMustMatchPersistedFlow6Context() {
         JSONObject metadata = metadata("ACTIVE_ORDER_COMPLETION", "900", "receipt-hash", "snapshot-a");
         MesFlow6CompletionBackfillReceipt receipt = new MesFlow6CompletionBackfillReceipt()
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]").setHasActualLoss(false).setFormalSourceSnapshotJson("{}")
                 .setReceiptId(900L).setTenantId(7L).setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
                 .setReceiptHash("receipt-hash").setSourceSnapshotHash("snapshot-a")
                 .setActiveOrderId(10L).setWorkOrderId(20L);
@@ -42,7 +43,8 @@ class MesProEdhrBatchTraceFormalSourceResolverTest {
                 {"orderExceptions":[{"code":"PICK_LIST_MISSING","message":"未领料"}],
                  "pickListBindings":[],"pickListBindingItems":{}}
                 """;
-        var receipt = new MesFlow6CompletionBackfillReceipt().setReceiptId(900L).setTenantId(7L)
+        var receipt = new MesFlow6CompletionBackfillReceipt().setReceiptId(900L)
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]").setHasActualLoss(false).setTenantId(7L)
                 .setStatus("BACKFILL_SUCCEEDED").setReceiptHash("receipt-hash").setSourceSnapshotHash("snapshot-a")
                 .setActiveOrderId(10L).setWorkOrderId(20L).setFormalSourceSnapshotJson(snapshot).setPickListSources(List.of());
         var metadata = metadata("ACTIVE_ORDER_COMPLETION", "900", "receipt-hash", "snapshot-a")
@@ -98,6 +100,7 @@ class MesProEdhrBatchTraceFormalSourceResolverTest {
         JSONObject metadata = metadata("ACTIVE_ORDER_COMPLETION", "900", "receipt-hash", "snapshot-a");
         metadata.put("activeOrderId", 10L); metadata.put("workOrderId", 20L);
         MesFlow6CompletionBackfillReceipt receipt = new MesFlow6CompletionBackfillReceipt()
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]").setHasActualLoss(false).setFormalSourceSnapshotJson("{}")
                 .setReceiptId(900L).setTenantId(7L).setStatus("BACKFILL_SUCCEEDED")
                 .setReceiptHash("receipt-hash").setSourceSnapshotHash("snapshot-a")
                 .setActiveOrderId(10L).setWorkOrderId(20L);
@@ -107,7 +110,7 @@ class MesProEdhrBatchTraceFormalSourceResolverTest {
     }
 
     private static JSONObject metadata(String entryType, String credentialId, String credentialHash, String snapshotHash) {
-        return new JSONObject().fluentPut("entryType", entryType).fluentPut("sourceCredentialId", credentialId)
+        return new JSONObject().fluentPut("hasActualLoss", false).fluentPut("entryType", entryType).fluentPut("sourceCredentialId", credentialId)
                 .fluentPut("completionBackfillReceiptId", 900L)
                 .fluentPut("completionBackfillReceiptHash", credentialHash).fluentPut("sourceCredentialHash", credentialHash)
                 .fluentPut("sourceSnapshotHash", snapshotHash);

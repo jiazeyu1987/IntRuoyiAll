@@ -41,7 +41,7 @@ function setup({ bound = false, readError } = {}) {
         createRouteProduct: payload => recordWrite('create', payload),
         updateRouteProduct: payload => recordWrite('update', payload),
         copyCandidateRouteProduct: payload => recordWrite('copy', payload),
-        deleteCandidateRouteProduct: (...args) => recordWrite('delete', args)
+        unbindRouteProduct: (...args) => recordWrite('unbind', args)
       } }
       if (id === '@/api/mes/md/item') return { MdItemApi: { getItemByCode: async () => item } }
       if (id === '@/utils/constants') return { CommonStatusEnum: { ENABLE: 0 } }
@@ -120,6 +120,7 @@ test('project lookup failure reports the failure and prevents selection or write
 test('deleting an existing association does not require a project', async () => {
   const h = setup()
   await h.handleDelete(h.product)
+  assert.deepEqual(h.calls.errors, [])
   assert.deepEqual(h.calls.reads, [])
-  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.writes)), [{ action: 'delete', payload: [7, 2, 12] }])
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.writes)), [{ action: 'unbind', payload: [7, 2] }])
 })

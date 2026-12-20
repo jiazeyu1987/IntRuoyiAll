@@ -1056,7 +1056,8 @@ class MesProEdhrReverseTraceServiceTest {
                         .setCompletionStatus(MesProcessPoolActiveOrderCompletionReceiptDO.STATUS_SUCCESS)
                         .setBatchRecordStatus(MesProcessPoolActiveOrderCompletionReceiptDO.BACKFILL_STATUS_SUCCESS)
                         .setProcessInspectionStatus(MesProcessPoolActiveOrderCompletionReceiptDO.BACKFILL_STATUS_SUCCESS)
-                        .setFormalSourceSnapshotJson(snapshot).setLossConditionFactsJson("[]");
+                        .setFormalSourceSnapshotJson(snapshot).setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
+                        .setLossConditionFactsJson("[]");
         receipt.setTenantId(tenantId());
         receipt.setSourceSnapshotHash(cn.iocoder.yudao.module.mes.service.pro.processpool.team
                 .MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(snapshot, "[]"));

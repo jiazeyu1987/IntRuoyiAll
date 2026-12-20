@@ -457,6 +457,39 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void missingFeedbackIsPendingWhileKnownPositiveLossRemainsVisibleAndImmutable() {
+        var next = snapshot(102L, 2L).setProcessNameSnapshot("包装");
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot(), next));
+        var missing = new MesTeamLeaderActiveOrderReleaseBlocker().setBlockerType("LOSS_SOURCE_NOT_FORMED")
+                .setObjectType("ROUTE_PROCESS").setObjectId("102").setRouteProcessId(102L).setProcessId(2L);
+        var facts = lossSources(BigDecimal.ONE).setBlockers(List.of(missing));
+        facts.getProcessSources().get(0).setDeterminationMode(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE);
+        when(lossSourceReader.read(any())).thenReturn(facts);
+        var preview = MesCompletionLossCheck.inspect(facts, List.of(snapshot(), next));
+        assertTrue(preview.blockers().isEmpty());
+        assertTrue(preview.pending().get(0).message().contains("包装"));
+        var request = command().setConfirmIncompleteProgress(true).setOrderExceptions(List.of(
+                new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "未全部报工")));
+        var draft = port.prepare(20L, order(), request).setMaterializedBy(20L);
+        assertTrue(MesPendingLossFacts.isPending(draft));
+        assertEquals(null, draft.getLossQuantity());
+        assertEquals(null, draft.getHasActualLoss());
+        assertEquals(null, draft.getZeroLossConfirmationSnapshot());
+        port.write(draft, 10L);
+        verify(backfillMapper, org.mockito.Mockito.times(2)).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+        var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setLossReportStatus(draft.getLossReportStatus())
+                .setFormalSourceSnapshotJson(draft.getFormalSourceSnapshotJson()).setLossConditionFactsJson(draft.getLossConditionFactsJson());
+        var summary = MesFormalProductionLossSummary.fromReceipt(receipt);
+        assertEquals("PENDING", summary.getStatus());
+        assertEquals(BigDecimal.ONE, summary.getSources().get(0).getLossQuantity());
+        assertEquals(102L, summary.getBlockers().get(0).getRouteProcessId());
+        assertFalse(MesPendingLossFacts.isPending(receipt.setLossQuantity(BigDecimal.ZERO)));
+        assertFalse(MesPendingLossFacts.isPending(receipt.setLossQuantity(null).setLossConditionFactsJson("[]")));
+        missing.setProcessId(99L);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), request));
+    }
+
+    @Test
     void approvedProductionLossWithoutReplenishmentMaterializesLossRecord() {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ONE));
 

@@ -180,8 +180,8 @@ class MesReleaseAuthoritativeContextPortImplTest {
         when(activeOrderMapper.selectById(70L)).thenReturn(new MesProcessPoolActiveOrderDO().setId(70L).setVersion(3));
         when(completionReceiptPort.requireVerifiedByReceiptId(900L, 1L)).thenReturn(verifiedCompletion(completionReceipt));
         when(backfillMapper.selectListByActiveOrderIdForUpdate(70L)).thenReturn(List.of(
-                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD),
-                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION)));
+                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD).setId(completionReceipt.getBatchRecordId()),
+                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION).setId(completionReceipt.getProcessInspectionId())));
         when(pickListBindingMapper.selectListByActiveOrderId(70L))
                 .thenReturn(List.of(binding(70L, 40L, 55L, 66L, "pick-source")));
         when(traceabilityService.getTraceability(20L)).thenReturn(traceability(20L, 60L,
@@ -225,6 +225,58 @@ class MesReleaseAuthoritativeContextPortImplTest {
         assertEquals(70L, command.getActiveOrderId());
     }
 
+    @Test
+    void noProductionDoesNotTurnPickIdsIntoProductionOrPendingIntoZero() {
+        var binding = binding(70L, 40L, 55L, 66L, "pick-source");
+        var receipt = MesPendingReleaseFixture.pending(activeCompletionReceipt()).setBatchRecordSourceIdsJson("[55]")
+                .setPickListSources(List.of(new MesBatchExecutionPickListSource().setPickListBindingId(55L)
+                        .setPickListId(66L).setBindingVersion(1L).setSourceSnapshotHash("pick-source")));
+        var context = managedContext(receipt, List.of(binding), traceability(20L, 60L, binding));
+        context.origin().setHasActualLoss(null).setPickListBindingId(55L).setPickListId(66L).setPickListBindingVersion(1);
+        var command = context.command().setMaterialGateRequired(false).setApprovalContentPolicyVersion(EdhrReleaseContentVersions.ACTIVE_V2)
+                .setActorUserId(9L).setIdempotencyKey("approval").setSignoffEvidenceHash("signed").setSignatureId(19L)
+                .setSignedDossierManifestJson("{\"revision\":\"1\"}");
+        var evidence = context.port().require(command);
+        var completion = evidence.getCompletionBackfillReceipt();
+        assertTrue(completion.isSuccessfulFor(70L, "source-snapshot"));
+        assertFalse(command.getDualProgressCompleted());
+        assertFalse(command.getThreeBackfillsSucceeded());
+        assertEquals("PENDING", completion.getLossDecision());
+        assertNull(completion.getHasActualLoss());
+        assertNull(completion.getLossQuantity());
+        assertNull(completion.getLossRecordId());
+        assertNull(evidence.getFinishedOutput());
+        assertEquals("13", completion.getAuditEventId());
+        assertEquals("13", command.getCompletionEventId());
+        assertEquals("completion-event", completion.getIdempotencyKey());
+        assertEquals(List.of(), completion.getProcessInspectionSourceIds());
+        MesReleaseFinalizationValidator.validate(command, evidence, java.time.Clock.systemUTC(), false);
+        command.setSignatureId(null);
+        assertThrows(MesReleaseFlowBlockerException.class, () ->
+                MesReleaseFinalizationValidator.validate(command, evidence, java.time.Clock.systemUTC(), false));
+        command.setSignatureId(19L).setThreeBackfillsSucceeded(true);
+        assertThrows(MesReleaseFlowBlockerException.class, () ->
+                MesReleaseFinalizationValidator.validate(command, evidence, java.time.Clock.systemUTC(), false));
+        completion.setLossQuantity("0");
+        assertFalse(completion.isSuccessfulFor(70L, "source-snapshot"));
+    }
+
+    @Test
+    void eachEmptySourceNeedsItsOwnFrozenConfirmation() {
+        var receipt = MesPendingReleaseFixture.pending(activeCompletionReceipt());
+        assertTrue(MesReleaseCompletionSources.read(receipt).pendingLoss());
+        for (String code : List.of("PQC_INCOMPLETE", "PRODUCTION_INCOMPLETE", "LOSS_SOURCE_NOT_FORMED", "confirmIncompleteProgress")) {
+            receipt.setFormalSourceSnapshotJson(MesPendingReleaseFixture.SNAPSHOT.replace(code, "OTHER"));
+            assertThrows(IllegalArgumentException.class, () -> MesReleaseCompletionSources.read(receipt), code);
+        }
+        MesPendingReleaseFixture.pending(receipt).setProcessInspectionSourceIdsJson(null);
+        assertThrows(IllegalArgumentException.class, () -> MesReleaseCompletionSources.read(receipt));
+        MesPendingReleaseFixture.pending(receipt).setBatchRecordSourceIdsJson("[0]");
+        assertThrows(IllegalArgumentException.class, () -> MesReleaseCompletionSources.read(receipt));
+        MesPendingReleaseFixture.pending(receipt).setLossRecordId(1L);
+        assertThrows(IllegalArgumentException.class, () -> MesReleaseCompletionSources.read(receipt));
+    }
+
     private record ManagedContext(MesReleaseAuthoritativeContextPortImpl port, MesReleaseFinalizationCommand command,
                                   MesProEdhrBatchExecutionOriginDO origin, MesFlow6CompletionBackfillReceipt receipt,
                                   MesProEdhrBatchTraceabilityRespVO trace) {
@@ -264,8 +316,8 @@ class MesReleaseAuthoritativeContextPortImplTest {
         when(activeOrderMapper.selectById(70L)).thenReturn(new MesProcessPoolActiveOrderDO().setId(70L).setVersion(3));
         when(completionReceiptPort.requireVerifiedByReceiptId(900L, 1L)).thenReturn(verifiedCompletion(completionReceipt));
         when(backfillMapper.selectListByActiveOrderIdForUpdate(70L)).thenReturn(List.of(
-                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD),
-                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION)));
+                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD).setId(completionReceipt.getBatchRecordId()),
+                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION).setId(completionReceipt.getProcessInspectionId())));
         when(pickListBindingMapper.selectListByActiveOrderId(70L)).thenReturn(bindings);
         when(traceabilityService.getTraceability(20L)).thenReturn(trace);
 
@@ -449,8 +501,8 @@ class MesReleaseAuthoritativeContextPortImplTest {
         when(activeOrderMapper.selectById(70L)).thenReturn(new MesProcessPoolActiveOrderDO().setId(70L).setVersion(3));
         when(completionReceiptPort.requireVerifiedByReceiptId(900L, 1L)).thenReturn(verifiedCompletion(completionReceipt));
         when(backfillMapper.selectListByActiveOrderIdForUpdate(70L)).thenReturn(List.of(
-                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD),
-                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION)));
+                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD).setId(completionReceipt.getBatchRecordId()),
+                backfill(MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION).setId(completionReceipt.getProcessInspectionId())));
         when(pickListBindingMapper.selectListByActiveOrderId(70L))
                 .thenReturn(List.of(binding(70L, 40L, 55L, 66L, "pick-source")));
         when(traceabilityService.getTraceability(20L)).thenReturn(traceability(20L, 60L,
@@ -522,6 +574,7 @@ class MesReleaseAuthoritativeContextPortImplTest {
                 .setRouteId(41L)
                 .setRouteVersionId(42L)
                 .setRequestIdempotencyKey("completion-event")
+                .setCompletionEventId("13").setAuditEventId("13").setFormalSourceSnapshotJson("{}")
                 .setCompletionTransactionId("completion-tx")
                 .setCreatedAt(LocalDateTime.now().minusMinutes(1))
                 .setSourceSnapshotHash("source-snapshot")

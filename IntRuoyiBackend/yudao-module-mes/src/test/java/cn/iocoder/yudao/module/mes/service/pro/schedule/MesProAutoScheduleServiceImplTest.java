@@ -755,6 +755,17 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void unstartedScheduleCannotMixOldProcessesWithNewBindingAfterMigration() {
+        var computation = new SchedulePlanner.ScheduleComputation();
+        computation.workOrders = List.of(workOrder);
+        scheduleOrder.setRouteId(21L);
+        computation.scheduleOrders = List.of(scheduleOrder);
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "collectRouteContexts", computation);
+        assertTrue(computation.issues.stream().anyMatch(issue -> issue.message.contains("原排产工艺")));
+        assertTrue(computation.routeProcessesByWorkOrderId.isEmpty());
+    }
+
+    @Test
     void refreshScheduleOrderProcessesFromRouteConfig_shouldPreviewHighLowFactorsWithIndependentCapacityOverrides() {
         routeProcess.setWorkstationId(30L);
         scheduleOrder.setQuantity(new BigDecimal("2019"));

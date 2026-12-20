@@ -66,28 +66,66 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
               AND v.id=a.route_version_id AND v.route_id=a.route_id
             WHERE w.product_id=#{itemId} AND (a.id IS NOT NULL OR (w.deleted=0 AND
               (w.status IS NULL OR w.status NOT IN (0,1,2,3) OR (w.status IN (0,1) AND
-                (w.quantity_produced <> 0 OR w.quantity_scheduled <> 0 OR w.released_at IS NOT NULL
-                 OR w.release_decision_id IS NOT NULL)))))
+                (w.quantity_produced <> 0 OR w.released_at IS NOT NULL OR w.release_decision_id IS NOT NULL
+                 OR (w.quantity_scheduled <> 0 AND NOT EXISTS (
+                     SELECT 1 FROM mes_pro_schedule_order so WHERE so.tenant_id=w.tenant_id AND so.deleted=0
+                       AND so.work_order_id=w.id AND so.product_id=w.product_id AND so.status IN (0,1)
+                       AND so.quantity=w.quantity_scheduled AND so.removed_from_schedule=0)))))))
             ORDER BY w.id, a.id FOR UPDATE
             """)
     List<OrderRoute> lockMigrationOrders(Long itemId);
 
-    // 从未结业务反查，不能漏掉没有工单、产品不一致或没有活跃快照的排产和执行批次。
-    String CHECK_OWNER = """
+    // 未结束的执行批次始终必须匹配活跃订单，不能按未投产排产处理。
+    @Select("""
+            SELECT x.id FROM mes_pro_edhr_batch_execution x
             LEFT JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
             LEFT JOIN mes_pro_process_pool_active_order a ON a.tenant_id=w.tenant_id AND a.work_order_id=w.id
               AND a.deleted=0 AND a.active_status='ACTIVE' AND a.route_id=x.route_id AND a.route_version_id=x.route_version_id
             WHERE x.deleted=0 AND (x.product_id=#{itemId} OR w.product_id=#{itemId})
               AND (a.id IS NULL OR x.product_id IS NULL OR w.product_id IS NULL OR x.product_id<>w.product_id)
-            """;
-
-    @Select("SELECT x.id FROM mes_pro_schedule_order x " + CHECK_OWNER
-            + " AND (x.status IS NULL OR x.status NOT IN (3,4)) LIMIT 1 FOR UPDATE")
-    Long lockUnmatchedSchedule(Long itemId);
-
-    @Select("SELECT x.id FROM mes_pro_edhr_batch_execution x " + CHECK_OWNER
-            + " AND (x.status IS NULL OR x.status NOT IN (30,40,50,60)) LIMIT 1 FOR UPDATE")
+              AND (x.status IS NULL OR x.status NOT IN (30,40,50,60)) LIMIT 1 FOR UPDATE
+            """)
     Long lockUnmatchedBatch(Long itemId);
+
+    // 排产不等同于加入活跃池。已入池必须精确匹配原版本；未入池只接受有有效来源且无生产事实的计划。
+    // 新排产单尚未汇总时表头进度可为空；须有工序明细且逐项证实未报工，不能只看页面进度。
+    // 不固定这类工单的工艺：以后加入活跃池时仍按届时的产品绑定。
+    @Select("""
+            SELECT x.id FROM mes_pro_schedule_order x
+            LEFT JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
+            LEFT JOIN mes_pro_process_pool_active_order a ON a.tenant_id=x.tenant_id AND a.work_order_id=x.work_order_id
+              AND a.deleted=0 AND (a.active_status IS NULL OR a.active_status NOT IN ('CLOSED','REMOVED'))
+            LEFT JOIN mes_pro_route_version v ON v.tenant_id=x.tenant_id AND v.id=x.route_version_id
+              AND v.route_id=x.route_id AND v.deleted=0 AND v.lifecycle_status IN ('ACTIVE','SUPERSEDED')
+            WHERE x.deleted=0 AND (x.product_id=#{itemId} OR w.product_id=#{itemId})
+              AND (x.status IS NULL OR x.status NOT IN (3,4))
+              AND CASE
+                WHEN x.product_id IS NULL OR w.product_id IS NULL OR x.product_id<>w.product_id OR v.id IS NULL THEN 1
+                WHEN a.active_status='ACTIVE' AND a.route_id=x.route_id AND a.route_version_id=x.route_version_id THEN 0
+                WHEN a.id IS NULL AND x.route_id=#{source} AND x.status IN (0,1) AND w.status=1
+                  AND x.removed_from_schedule=0 AND x.reentry_blocked=0 AND x.manual_finished=0
+                  AND w.quantity_produced=0 AND x.quantity>0
+                  AND (x.completed_quantity IS NULL OR x.completed_quantity=0)
+                  AND (x.progress_percent IS NULL OR x.progress_percent=0)
+                  AND EXISTS (SELECT 1 FROM mes_pro_schedule_order_process sp
+                      WHERE sp.tenant_id=x.tenant_id AND sp.schedule_order_id=x.id AND sp.deleted=0)
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_schedule_order_process sp
+                      WHERE sp.tenant_id=x.tenant_id AND sp.schedule_order_id=x.id AND sp.deleted=0
+                        AND (sp.reported_quantity IS NULL OR sp.reported_quantity<>0 OR sp.progress_percent<>0
+                             OR sp.actual_start_time IS NOT NULL OR sp.actual_end_time IS NOT NULL))
+                  AND w.released_at IS NULL AND w.release_decision_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_work_order_route_pin p
+                      WHERE p.tenant_id=w.tenant_id AND p.work_order_id=w.id)
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order h
+                      WHERE h.tenant_id=w.tenant_id AND h.work_order_id=w.id AND h.deleted=0)
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
+                      AND t.deleted=0 AND (t.status IN (1,4) OR t.produced_quantity<>0))
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_feedback f WHERE f.tenant_id=w.tenant_id AND f.deleted=0
+                      AND (f.work_order_id=w.id OR f.schedule_order_id=x.id)) THEN 0
+                ELSE 1 END=1
+            ORDER BY x.id LIMIT 1 FOR UPDATE
+            """)
+    Long lockUnmatchedSchedule(@Param("itemId") Long itemId, @Param("source") Long source);
 
     @Insert("""
             <script>INSERT INTO mes_pro_work_order_route_pin

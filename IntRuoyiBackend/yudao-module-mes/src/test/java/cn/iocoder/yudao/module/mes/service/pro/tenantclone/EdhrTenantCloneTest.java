@@ -1,7 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.tenantclone;
 
 import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
-import cn.iocoder.yudao.module.erp.service.tenantcopy.LocalEdhrTenantProvisioner.Destination;
+import cn.iocoder.yudao.module.erp.service.tenantcopy.BusinessTenantProvisioner.Destination;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -86,7 +86,7 @@ class EdhrTenantCloneTest {
         db.update("INSERT INTO step(id,tenant_id,leader_id,deleted) VALUES(10,1,40,0)");
         var rows = db.queryForList("SELECT * FROM step WHERE tenant_id=1");
         var table = new EdhrSourceGraph.Table("step",rows,Map.of("leader_id","system_users"),Set.of());
-        var copy = new EdhrRowCopy(db,1,new Destination(2,Map.of(40L,50L)),7);
+        var copy = new EdhrRowCopy(db,1,new Destination(2,Map.of("system_users",Map.of(40L,50L))),7);
         var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
         assertThrows(ErpOperationRejectedException.class,() -> tx.executeWithoutResult(status -> {
             copy.write(table,List.of("tenant_id","leader_id","deleted"));

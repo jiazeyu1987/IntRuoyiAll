@@ -331,6 +331,17 @@ public final class MesOutputMaterialProgressCalculator {
         return Map.copyOf(factors);
     }
 
+    /** 仅已核验并带事件边界的旧版单位计量合同有效；缺少系数本身不是旧版凭据。 */
+    public static boolean verifiedV1Output(MesProcessPoolActiveOrderProcessSnapshotDO snapshot, JSONObject config) {
+        return snapshot.getOutputV1LastEventId() != null && snapshot.getOutputV1LastEventId() > 0
+                && ROUTE_VERSION_SOURCE.equals(snapshot.getProductionConfigMigrationSource())
+                && snapshot.getProductionConfigSnapshotJson() != null
+                && MesDeviceSelectionSnapshotCodec.sha256(snapshot.getProductionConfigSnapshotJson())
+                        .equals(snapshot.getProductionConfigSnapshotSha256())
+                && !config.containsKey("outputMaterialQuantityFactors")
+                && config.getJSONArray("outputMaterialIds") != null && !config.getJSONArray("outputMaterialIds").isEmpty();
+    }
+
     private static OutputScope parseOutputScope(MesProcessPoolActiveOrderDO activeOrder,
                                                  MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
         String configJson = snapshot == null ? null : snapshot.getProductionConfigSnapshotJson();
@@ -358,14 +369,7 @@ public final class MesOutputMaterialProgressCalculator {
         MesRouteMaterialGroups.validateSnapshot(config, snapshot);
         var candidates = MesOutputCompletionRule.candidates(config, outputs);
         Long outputV1LastEventId = snapshot.getOutputV1LastEventId();
-        if (outputV1LastEventId != null
-                && (outputV1LastEventId <= 0
-                || !ROUTE_VERSION_SOURCE.equals(snapshot.getProductionConfigMigrationSource())
-                || snapshot.getProductionConfigSnapshotSha256() == null
-                || !snapshot.getProductionConfigSnapshotSha256().equals(
-                        MesDeviceSelectionSnapshotCodec.sha256(configJson))
-                || config.containsKey("outputMaterialQuantityFactors")
-                || outputs.isEmpty())) {
+        if (outputV1LastEventId != null && !verifiedV1Output(snapshot, config)) {
             throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_V1_MIGRATION_MARKER");
         }
         return new OutputScope(config, outputs,

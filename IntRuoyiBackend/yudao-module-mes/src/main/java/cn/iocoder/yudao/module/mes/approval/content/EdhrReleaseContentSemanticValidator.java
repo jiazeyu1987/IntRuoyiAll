@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchTraceLinkType;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPendingLossFacts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
@@ -45,11 +46,13 @@ public final class EdhrReleaseContentSemanticValidator {
         boolean activeFormal = "approval-content-active-order-v1".equals(version) || signedDossier;
         boolean missingPick = EdhrReleaseContentVersions.MISSING_PICK_V3.equals(version);
         Set<String> expectedChecks=activeFormal?Set.of("DHR_COMPLETENESS","INSPECTION_RESULT","DEVIATION_CLOSED","REWORK_CLOSED","SCRAP_RECORDED","INVENTORY_CONSISTENCY"):CHECKS;
+        boolean pendingLoss = MesPendingLossFacts.PENDING.equals(finalization.at("/completionBackfillReceipt/lossReportStatus").textValue());
         int required = 0, failed = 0, blocking = 0; var codes = new HashSet<String>(); String previous = null;
         for (var item : release.at("/precheckSnapshot/items")) {
             String code = item.get("code").textValue(); if (!codes.add(code) || previous != null && previous.compareTo(code) >= 0) fail("check ordering"); previous = code;
             String result = item.get("result").textValue(); required++; if ("FAIL".equals(result) || "BLOCKER".equals(result)) failed++; if ("BLOCKER".equals(result)) blocking++;
             if (missingPick && "INVENTORY_CONSISTENCY".equals(code) && !"WARNING".equals(result)) fail("missing inventory precheck warning");
+            if (pendingLoss && "SCRAP_RECORDED".equals(code) && !"WARNING".equals(result)) fail("missing loss precheck warning");
             var ref = item.get("evidenceRefs").get(0); equal(ref.get("releaseTransactionId"), release.get("id"), "check release");
         }
         if (!codes.equals(expectedChecks) || required != release.at("/checkCount/required").intValue()
@@ -70,9 +73,34 @@ public final class EdhrReleaseContentSemanticValidator {
             requireRaw(completion.get("signatureSnapshotJsonRaw"), false);
             requireRaw(completion.get("lossConditionFactsJsonRaw"), true);
             if (missingPick) validateMissingPick(sourceSnapshot, completion, finalization, release);
-            boolean loss = completion.path("hasActualLoss").asBoolean(); BigDecimal quantity = new BigDecimal(completion.path("lossQuantity").asText());
-            if (loss) { if (quantity.signum() <= 0 || completion.get("lossRecordId").isNull() || !"SUCCESS".equals(completion.path("lossReportStatus").asText()) || !completion.get("zeroLossConfirmationSnapshotRaw").isNull()) fail("actual loss"); }
-            else { if (quantity.signum() != 0 || !completion.get("lossRecordId").isNull() || !"NOT_REQUIRED".equals(completion.path("lossReportStatus").asText())) fail("zero loss"); requireRaw(completion.get("zeroLossConfirmationSnapshotRaw"), false); }
+            if (pendingLoss || completion.get("batchRecordSourceIds").isEmpty() || completion.get("processInspectionSourceIds").isEmpty()) {
+                equal(completion.get("activeOrderId"), finalization.at("/origin/activeOrderId"), "completion active order");
+                equal(completion.get("workOrderId"), finalization.at("/origin/workOrderId"), "completion work order");
+                equal(completion.get("sourceSnapshotHash"), finalization.get("sourceSnapshotHash"), "completion snapshot");
+                if (!"PASS".equals(release.path("inspectionStatus").textValue())) fail("inspection disposition required");
+                for (var check : release.at("/precheckSnapshot/items")) {
+                    if ("INSPECTION_RESULT".equals(check.path("code").textValue())
+                            && !"PASS".equals(check.path("result").textValue())) fail("inspection precheck required");
+                }
+            }
+            if (pendingLoss) {
+                if (!signedDossier || !"WARNING".equals(release.path("scrapStatus").textValue())) fail("missing loss warning");
+            } else {
+                if (sourceSnapshot.path("pendingLossSources").size() > 0) fail("unresolved loss sources");
+                for (var issue : sourceSnapshot.path("orderExceptions")) {
+                    if (MesPendingLossFacts.NOT_FORMED.equals(issue.path("code").textValue())) fail("unresolved loss exception");
+                }
+                BigDecimal quantity = new BigDecimal(completion.get("lossQuantity").textValue());
+                if (completion.get("hasActualLoss").booleanValue()) {
+                    if (quantity.signum() <= 0 || completion.get("lossRecordId").isNull()
+                            || !"SUCCESS".equals(completion.get("lossReportStatus").textValue())
+                            || !completion.get("zeroLossConfirmationSnapshotRaw").isNull()) fail("actual loss");
+                } else {
+                    if (quantity.signum() != 0 || !completion.get("lossRecordId").isNull()
+                            || !"NOT_REQUIRED".equals(completion.get("lossReportStatus").textValue())) fail("zero loss");
+                    requireRaw(completion.get("zeroLossConfirmationSnapshotRaw"), false);
+                }
+            }
         } else {
             if (!completion.isNull() || independent.isNull()) fail("independent source branch");
             equal(independent.get("receiptId"), finalization.at("/origin/sourceCredentialId"), "independent receipt");

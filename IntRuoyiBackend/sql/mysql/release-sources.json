@@ -1333,7 +1333,9 @@
     "20261218_mes_leader_entry_signature.sql",
     "20261218_mes_route_product_correction.sql",
     "20261220_mes_pro_work_order_output_accounting.sql",
-    "20261220_mes_work_order_route_pin.sql"
+    "20261220_mes_work_order_route_pin.sql",
+    "20261220_mes_completion_pending_loss.sql",
+    "20261220_mes_tenant_copy_production_line.sql"
   ],
   "migrationScopes": [
     {

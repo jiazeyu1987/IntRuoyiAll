@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBatchCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderOutputService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.*;
@@ -67,6 +68,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDE
 @Validated
 public class MesProWorkOrderController {
     @Resource private MesProWorkOrderService workOrderService;
+    @Resource private MesProWorkOrderBatchCodeService batchCodeService;
     @Resource private MesProWorkOrderOutputService outputService;
     @Resource private MesMdItemService itemService;
     @Resource private MesMdClientService clientService;
@@ -85,6 +87,15 @@ public class MesProWorkOrderController {
     public CommonResult<Long> createWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO createReqVO) { throw manualOperationForbidden(); }
     @PutMapping("/update") @Operation(summary = "Create work order") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> updateWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO updateReqVO) { throw manualOperationForbidden(); }
+
+    @PutMapping("/supplement-batch-code")
+    @Operation(summary = "为缺少正式批号的生产订单补录批号")
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
+    @ApiAccessLog(requestEnable = false)
+    public CommonResult<Boolean> supplementBatchCode(@Valid @RequestBody MesProWorkOrderSupplementBatchCodeReqVO request) {
+        batchCodeService.supplement(request);
+        return success(true);
+    }
 
     @PutMapping("/confirm-output")
     @Operation(summary = "按凭证人工确认已上市放行工单的成品数量")
@@ -207,6 +218,7 @@ public class MesProWorkOrderController {
             MesProWorkOrderDO workOrder = workOrderMap.get(vo.getId());
             if (workOrder != null) {
                 vo.setOutputConfirmationDecisionId(confirmationIds.get(vo.getId()));
+                vo.setBatchCodeSupplementable(batchCodeService.isCandidate(workOrder));
                 vo.setProductSpecification(workOrder.getMaterialSpecification());
                 if (workOrder.getReleaseDecisionId() != null && workOrder.getOutputAccountingStatus() == null
                         && (workOrder.getQuantityProduced() == null || workOrder.getQuantityProduced().signum() == 0)) {

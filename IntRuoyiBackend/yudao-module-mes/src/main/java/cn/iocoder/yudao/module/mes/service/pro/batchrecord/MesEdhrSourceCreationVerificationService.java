@@ -109,9 +109,15 @@ public class MesEdhrSourceCreationVerificationService {
         eqNode(after, "completedVersion", IntNode.valueOf(row.getCompletedVersion()));
         for (String field : List.of("completionStatus", "batchRecordStatus", "processInspectionStatus")) eqNode(after, field, TextNode.valueOf("SUCCESS"));
         eqNode(after, "lossReportStatus", TextNode.valueOf(row.getLossReportStatus()));
-        eqNode(after, "hasActualLoss", BooleanNode.valueOf(row.getHasActualLoss()));
-        require(after.get("lossQuantity").isNumber() && after.get("lossQuantity").decimalValue().compareTo(row.getLossQuantity()) == 0,
-                "COMPLETION_PART_MANIFEST_MISMATCH");
+        if (row.getHasActualLoss() == null) {
+            // owner.completion has verified the pending facts. Both audit keys must be explicit nulls.
+            eqNode(after, "hasActualLoss", NullNode.instance);
+            eqNode(after, "lossQuantity", NullNode.instance);
+        } else {
+            eqNode(after, "hasActualLoss", BooleanNode.valueOf(row.getHasActualLoss()));
+            require(after.get("lossQuantity").isNumber() && after.get("lossQuantity").decimalValue().compareTo(row.getLossQuantity()) == 0,
+                    "COMPLETION_PART_MANIFEST_MISMATCH");
+        }
         eqNode(after, "zeroLossConfirmationSnapshot", row.getZeroLossConfirmationSnapshot() == null ? NullNode.instance : TextNode.valueOf(row.getZeroLossConfirmationSnapshot()));
         eqNode(after, "sourceSnapshotHash", TextNode.valueOf(row.getSourceSnapshotHash())); eqNode(after, "completionReceiptHash", TextNode.valueOf(row.getReceiptHash()));
         require(before.get("affectedRowAuditManifest").equals(after.get("affectedRowAuditManifest")), "COMPLETION_PART_MANIFEST_MISMATCH");
@@ -120,7 +126,7 @@ public class MesEdhrSourceCreationVerificationService {
         List<GxpAuditRelation> relations = new ArrayList<>(completionRelations(row));
         relations.add(new GxpAuditRelation("SOURCE", "BATCH_RECORD", row.getBatchRecordId().toString(), null, null));
         relations.add(new GxpAuditRelation("SOURCE", "PROCESS_INSPECTION", row.getProcessInspectionId().toString(), null, null));
-        if (row.getHasActualLoss()) relations.add(new GxpAuditRelation("SOURCE", "LOSS_REPORT", row.getLossRecordId().toString(), null, row.getLossSourceHash()));
+        if (Boolean.TRUE.equals(row.getHasActualLoss())) relations.add(new GxpAuditRelation("SOURCE", "LOSS_REPORT", row.getLossRecordId().toString(), null, row.getLossSourceHash()));
         for (var part : parts) relations.add(new GxpAuditRelation("SOURCE", "GXP_AUDIT_EVENT", part.eventId().toString(), null, part.eventHash()));
         exactRelations(main, relations); exactEvidence(main, completionEvidence(row));
         return proof("COMPLETION_MAIN_V1", row.getId(), receiptId.toString(), version, row.getReceiptHash(), main);

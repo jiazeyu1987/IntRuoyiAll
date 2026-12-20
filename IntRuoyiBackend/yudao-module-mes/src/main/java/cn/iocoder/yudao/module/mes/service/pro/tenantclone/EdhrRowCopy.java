@@ -1,6 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.tenantclone;
 
-import cn.iocoder.yudao.module.erp.service.tenantcopy.LocalEdhrTenantProvisioner.Destination;
+import cn.iocoder.yudao.module.erp.service.tenantcopy.BusinessTenantProvisioner.Destination;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 
@@ -20,7 +20,7 @@ final class EdhrRowCopy implements EdhrRecipe.Ids {
     EdhrRowCopy(JdbcTemplate db, long source, Destination destination, long actor) {
         this.db=db; this.source=source; this.target=destination.tenant(); this.actor=String.valueOf(actor);
         require(source!=target && target>0,"来源和目标必须不同");
-        ids.put("system_users",destination.users());
+        ids.putAll(destination.identities());
     }
 
     @Override public long get(String table,long id) {

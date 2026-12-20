@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mes.productionrelease.core;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFinishedOutputFact;
 
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
-import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionOriginDO;
@@ -208,7 +207,7 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
             MesFlow6CompletionBackfillReceipt flow6Receipt = verified.receipt();
             requireFlow6Receipt(origin, flow6Receipt, application);
             ApprovalReviewDiagnostics.checkpoint("VERIFY_BACKFILLS");
-            requireBackfills(origin, application);
+            requireBackfills(origin, flow6Receipt, application);
             ApprovalReviewDiagnostics.checkpoint("LOAD_TRACEABILITY");
             var trace = traceabilityService.getTraceability(batchExecutionId);
             ApprovalReviewDiagnostics.checkpoint("LOAD_PICK_BINDINGS");
@@ -229,9 +228,13 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                         resolvePickListSources(origin, bindings, trace, application, tenantId));
             }
             evidence.setCompletionBackfillReceipt(completion);
-            evidence.setFinishedOutput(MesFinishedOutputFact.fromVerifiedReceipt(flow6Receipt));
+            var output = MesFinishedOutputFact.fromVerifiedReceipt(flow6Receipt);
+            if (completion.getVerifiedSources().productionEmpty() && output != null && output.quantity() != null) {
+                throw blocker(application, "finished output cannot be recorded without frozen production events");
+            }
+            evidence.setFinishedOutput(output);
             ApprovalReviewDiagnostics.checkpoint("BIND_COMMAND_TO_RECEIPT");
-            hydrate(command, application, transaction, origin, activeOrder, flow6Receipt, completion, gateReceipt);
+            hydrate(command, application, transaction, origin, activeOrder, completion, gateReceipt);
         } else {
             throw blocker(application, "独立凭证功能已删除，请使用活跃订单完工来源");
         }
@@ -276,7 +279,6 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                           MesProEdhrReleaseTransactionDO transaction,
                           MesProEdhrBatchExecutionOriginDO origin,
                           MesProcessPoolActiveOrderDO activeOrder,
-                          MesFlow6CompletionBackfillReceipt flow6Receipt,
                           CompletionBackfillReceipt completion,
                           MesReleaseMaterialGateReceipt gate) {
         setOrRequire(command.getReleaseApplicationId(), application == null ? null : application.getId(), application,
@@ -299,7 +301,7 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                 value -> command.setPickListId(value), "pickListId");
         setOrRequire(command.getPickListSources(), completion.getPickListSources(), application,
                 value -> command.setPickListSources(value), "pickListSources");
-        setOrRequire(command.getCompletionEventId(), flow6Receipt.getRequestIdempotencyKey(), application,
+        setOrRequire(command.getCompletionEventId(), completion.getCompletionEventId(), application,
                 value -> command.setCompletionEventId(value), "completionEventId");
         setOrRequire(command.getCompletionBackfillReceiptId(), completion.getReceiptId(), application,
                 value -> command.setCompletionBackfillReceiptId(value), "completionBackfillReceiptId");
@@ -307,9 +309,9 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                 value -> command.setSourceRelation(value), "sourceRelation");
         setOrRequire(command.getSourceSnapshotHash(), completion.getSourceSnapshotHash(), application,
                 value -> command.setSourceSnapshotHash(value), "sourceSnapshotHash");
-        setOrRequire(command.getDualProgressCompleted(), true, application,
+        setOrRequire(command.getDualProgressCompleted(), !completion.incompleteProgress(), application,
                 value -> command.setDualProgressCompleted(value), "dualProgressCompleted");
-        setOrRequire(command.getThreeBackfillsSucceeded(), true, application,
+        setOrRequire(command.getThreeBackfillsSucceeded(), !completion.missingBackfillFacts(), application,
                 value -> command.setThreeBackfillsSucceeded(value), "threeBackfillsSucceeded");
         if (gate != null) {
             setOrRequire(command.getMaterialGateReceiptId(), gate.getReceiptId(), application,
@@ -327,13 +329,17 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
             MesProEdhrBatchExecutionOriginDO origin,
             MesFlow6CompletionBackfillReceipt receipt,
             List<MesBatchExecutionPickListSource> pickListSources) {
-        List<Long> batchRecordIds = parseIds(receipt.getBatchRecordSourceIdsJson());
-        List<Long> inspectionIds = parseIds(receipt.getProcessInspectionSourceIdsJson());
-        if (batchRecordIds.isEmpty() || inspectionIds.isEmpty()
-                || receipt.getBatchRecordId() == null || receipt.getProcessInspectionId() == null) {
-            throw blocker(null, "formal completion receipt lacks materialized backfill ids or source evidence ids");
+        MesReleaseCompletionSources sources;
+        try {
+            sources = MesReleaseCompletionSources.read(receipt);
+        } catch (IllegalArgumentException ex) {
+            var failure = blocker(null, "invalid production, inspection or loss sources in completion receipt");
+            failure.initCause(ex);
+            throw failure;
         }
-        boolean actualLoss = Boolean.TRUE.equals(receipt.getHasActualLoss());
+        if (isBlank(receipt.getCompletionEventId()) || isBlank(receipt.getAuditEventId())) {
+            throw blocker(null, "formal completion event and audit identifiers are required");
+        }
         return new CompletionBackfillReceipt()
                 .setReceiptId(String.valueOf(receipt.getReceiptId()))
                 .setTenantId(receipt.getTenantId())
@@ -351,20 +357,21 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                         ? pickListSources.get(0).getBindingVersion().intValue() : null)
                 .setCompletionVersion(receipt.getCompletionVersion())
                 .setCompletionTransactionId(String.valueOf(origin.getCompletionTransactionId()))
-                .setCompletionEventId(receipt.getRequestIdempotencyKey())
+                .setCompletionEventId(receipt.getCompletionEventId())
                 .setBatchRecordId(receipt.getBatchRecordId())
                 .setProcessInspectionId(receipt.getProcessInspectionId())
-                .setBatchRecordSourceIds(batchRecordIds)
-                .setProcessInspectionSourceIds(inspectionIds)
+                .setVerifiedSources(sources)
+                .setBatchRecordSourceIds(sources.production())
+                .setProcessInspectionSourceIds(sources.inspection())
                 .setHasActualLoss(receipt.getHasActualLoss())
-                .setLossDecision(actualLoss ? "HAS_LOSS" : "NO_LOSS")
+                .setLossDecision(sources.pendingLoss() ? "PENDING" : receipt.getHasActualLoss() ? "HAS_LOSS" : "NO_LOSS")
                 .setLossReportStatus(receipt.getLossReportStatus())
                 .setLossRecordId(receipt.getLossRecordId())
                 .setLossQuantity(receipt.getLossQuantity() == null ? null : receipt.getLossQuantity().toPlainString())
-                .setSourceEventIds(List.of(receipt.getRequestIdempotencyKey()))
+                .setSourceEventIds(List.of(receipt.getCompletionEventId()))
                 .setReceiptHash(receipt.getReceiptHash())
                 .setIdempotencyKey(receipt.getRequestIdempotencyKey())
-                .setAuditEventId("FLOW4-COMPLETION-RECEIPT-AUDIT:" + receipt.getReceiptId())
+                .setAuditEventId(receipt.getAuditEventId())
                 .setStatus(CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
                 .setIssuedAt(receipt.getCreatedAt());
     }
@@ -516,38 +523,26 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
     }
 
     private void requireBackfills(MesProEdhrBatchExecutionOriginDO origin,
+                                  MesFlow6CompletionBackfillReceipt receipt,
                                   MesProcessPoolActiveOrderReleaseApplicationDO application) {
         List<MesProcessPoolActiveOrderCompletionBackfillDO> rows = backfillMapper
                 .selectListByActiveOrderIdForUpdate(origin.getActiveOrderId());
-        boolean batchRecord = rows.stream().anyMatch(row ->
-                MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD.equals(row.getBackfillType())
-                        && "SUCCESS".equals(row.getStatus()));
-        boolean processInspection = rows.stream().anyMatch(row ->
-                MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION.equals(row.getBackfillType())
-                        && "SUCCESS".equals(row.getStatus()));
-        boolean loss = !Boolean.TRUE.equals(origin.getHasActualLoss()) || rows.stream().anyMatch(row ->
-                MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_LOSS_REPORT.equals(row.getBackfillType())
-                        && "SUCCESS".equals(row.getStatus()));
-        if (!batchRecord || !processInspection || !loss) {
-            throw blocker(application, "formal batch record, process inspection and required loss backfills are incomplete");
+        if (!Objects.equals(origin.getHasActualLoss(), receipt.getHasActualLoss())
+                || !hasBackfill(rows, receipt, MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_BATCH_RECORD,
+                        receipt.getBatchRecordId())
+                || !hasBackfill(rows, receipt, MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_PROCESS_INSPECTION,
+                        receipt.getProcessInspectionId())
+                || (Boolean.TRUE.equals(receipt.getHasActualLoss()) && !hasBackfill(rows, receipt,
+                        MesProcessPoolActiveOrderCompletionBackfillDO.TYPE_LOSS_REPORT, receipt.getLossRecordId()))) {
+            throw blocker(application, "formal backfills do not match the bound completion receipt");
         }
     }
 
-    private List<Long> parseIds(String json) {
-        if (isBlank(json)) {
-            return List.of();
-        }
-        try {
-            List<Long> ids = JsonUtils.parseArray(json, Long.class);
-            if (ids == null || ids.stream().anyMatch(Objects::isNull)) {
-                throw blocker(null, "formal source id list is invalid");
-            }
-            return ids;
-        } catch (MesReleaseFlowBlockerException exception) {
-            throw exception;
-        } catch (RuntimeException exception) {
-            throw blocker(null, "formal source id list cannot be parsed");
-        }
+    private boolean hasBackfill(List<MesProcessPoolActiveOrderCompletionBackfillDO> rows,
+                                MesFlow6CompletionBackfillReceipt receipt, String type, Long id) {
+        return id != null && rows.stream().anyMatch(row -> id.equals(row.getId()) && type.equals(row.getBackfillType())
+                && Objects.equals(receipt.getActiveOrderId(), row.getActiveOrderId())
+                && Objects.equals(receipt.getWorkOrderId(), row.getWorkOrderId()) && "SUCCESS".equals(row.getStatus()));
     }
 
     private <T> void setOrRequire(T actual, T expected,

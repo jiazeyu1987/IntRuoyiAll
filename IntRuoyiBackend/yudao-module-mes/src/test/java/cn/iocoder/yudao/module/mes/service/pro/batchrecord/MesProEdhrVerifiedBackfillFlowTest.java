@@ -21,6 +21,8 @@ class MesProEdhrVerifiedBackfillFlowTest extends BaseMockitoUnitTest {
     @Mock private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
     @Mock private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Mock private MesProEdhrWorkTaskMapper workTaskMapper;
+    @Mock private MesProEdhrBatchExecutionOriginMapper batchExecutionOriginMapper;
+    @Mock private MesWorkTaskAuxiliaryAudit auxiliaryAudit;
     @Mock private MesProcessPoolActiveOrderReleaseApplicationMapper releaseApplicationMapper;
     @Mock private MesProEdhrOperationAuditService operationAuditService;
     @Mock private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissionApi;
@@ -45,6 +47,8 @@ class MesProEdhrVerifiedBackfillFlowTest extends BaseMockitoUnitTest {
     @Test
     void firstProcessClosesProductionOwnedCompanionAsAutomaticEvidence() {
         pendingRelease("LOSS_REPORT", 77L);
+        doAnswer(call -> { call.getArgument(3, Runnable.class).run(); return null; })
+                .when(auxiliaryAudit).entitlements(any(), any(), anySet(), any());
         when(workTaskMapper.selectActiveByBatchTaskAndType(700L, "FILL"))
                 .thenReturn(new MesProEdhrWorkTaskDO().setId(602L).setBatchTaskId(700L).setTaskType("FILL")
                         .setStatus("TODO").setAssigneeUserId(88L).setCandidateUserSnapshot("88"));

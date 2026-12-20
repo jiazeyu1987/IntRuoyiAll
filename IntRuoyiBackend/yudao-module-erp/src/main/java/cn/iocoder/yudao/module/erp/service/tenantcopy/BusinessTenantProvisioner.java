@@ -8,8 +8,6 @@ import cn.iocoder.yudao.module.system.controller.admin.tenant.vo.tenant.TenantSa
 import cn.iocoder.yudao.module.system.service.tenant.TenantPackageService;
 import cn.iocoder.yudao.module.system.service.tenant.TenantService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -18,14 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
-/** Explicit local rehearsal only. Normal tenant cloning never transfers authentication material. */
+/** Only for a new, same-package business tenant. Existing tenants cannot receive mirrored accounts. */
 @Service
-@Profile("local")
-@ConditionalOnProperty(name = "intruoyi.local-edhr-clone.enabled", havingValue = "true")
 @RequiredArgsConstructor
 @PreAuthorize("@ss.hasRole('super_admin') and @ss.hasPermission('system:tenant:create') and @ss.hasPermission('system:tenant:update')")
 @Transactional(propagation = Propagation.MANDATORY)
-public class LocalEdhrTenantProvisioner {
+public class BusinessTenantProvisioner {
     private final TenantCloneService clones;
     private final TenantCloneOrganization organization;
     private final TenantService tenants;
@@ -36,18 +32,22 @@ public class LocalEdhrTenantProvisioner {
     private static final Set<TenantCloneScope> ORGANIZATION = EnumSet.of(TenantCloneScope.DEPARTMENTS,
             TenantCloneScope.POSTS, TenantCloneScope.ROLES, TenantCloneScope.USERS);
 
-    public record Plan(long source, String name, long operator, long platform, int users, String fingerprint) {}
-    public record Destination(long tenant, Map<Long, Long> users) {}
+    public record Plan(long source, String sourceName, long packageId, String name, long operator, long platform, int users, String fingerprint) {}
+    public record Destination(long tenant, Map<String, Map<Long, Long>> identities) {}
 
     public Plan inspect(long source, String name, boolean execute) {
         var actor = clones.operator(execute);
-        if (name == null || !name.matches("测试1-eDHR-[A-Za-z0-9_-]{3,18}"))
-            throw new ErpOperationRejectedException("请使用测试1-eDHR-开头的独立副本名");
-        if (execute) jdbc.queryForObject("SELECT id FROM system_tenant WHERE id=? AND deleted=0 FOR UPDATE", Long.class, source);
+        if (name == null || name.isBlank() || !name.equals(name.strip()) || name.length() > 30
+                || name.chars().anyMatch(Character::isISOControl))
+            throw new ErpOperationRejectedException("请填写 1 至 30 个字符的新租户名称，不允许首尾空白或控制字符");
+        if (execute && jdbc.queryForList("SELECT id FROM system_tenant WHERE id=? AND deleted=0 FOR UPDATE", source).isEmpty())
+            throw new ErpOperationRejectedException("来源租户不存在");
         tenants.validTenant(source);
         var from = tenants.getTenant(source);
-        if (!"测试1".equals(from.getName()) || from.getPackageId() <= 0 || tenants.getTenantByName(name) != null)
-            throw new ErpOperationRejectedException("只允许从本地测试1创建未使用的新副本");
+        if (from.getPackageId() == null || from.getPackageId() <= 0 || source == actor.getTenantId())
+            throw new ErpOperationRejectedException("只能复制已启用且未过期的业务租户");
+        if (tenants.getTenantByName(name) != null)
+            throw new ErpOperationRejectedException("新租户名称已存在，请更换名称");
         var menus = packages.validTenantPackage(from.getPackageId()).getMenuIds();
         var data = organization.read(source, ORGANIZATION, menus);
         if (data.users().size() > from.getAccountCount() || data.excludedGrants() != 1 || !Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -55,9 +55,9 @@ public class LocalEdhrTenantProvisioner {
                   WHERE ur.tenant_id=? AND ur.user_id=? AND ur.deleted=0 AND r.deleted=0 AND r.status=0 AND r.code='tenant_admin')""",
                 Boolean.class, source, from.getContactUserId())))
             throw new ErpOperationRejectedException("账号额度不足或来源不是唯一联系人管理员，不能镜像授权");
-        String fingerprint = DigestUtil.sha256Hex(JsonUtils.toJsonString(List.of(source,name,from.getContactUserId(),
+        String fingerprint = DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(source,from.getName(),name,from.getContactUserId(),from.getContactName(),from.getContactMobile(),
                 from.getPackageId(),from.getAccountCount(),from.getExpireTime(),new TreeSet<>(menus),data)));
-        return new Plan(source,name,actor.getId(),actor.getTenantId(),data.users().size(),fingerprint);
+        return new Plan(source,from.getName(),from.getPackageId(),name,actor.getId(),actor.getTenantId(),data.users().size(),fingerprint);
     }
 
     public Destination create(Plan plan) {
@@ -79,7 +79,7 @@ public class LocalEdhrTenantProvisioner {
             if (kingdee.isExternalWriteEnabled()) throw new IllegalStateException("副本 ERP 外部写入未关闭");
             long admin = tenants.getTenant(target).getContactUserId();
             var ids = organization.write(data,plan.source,target,Long.toString(plan.operator),contact.id(),admin);
-            mirrorAccounts(plan.source,target,ids.size());
+            mirrorAccounts(plan.source,target,ids.get("system_users").size());
             return new Destination(target,ids);
         });
     }

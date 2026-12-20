@@ -327,6 +327,23 @@ class MesEdhrSourceCreationVerificationServiceTest {
         var row = completion(false); row.setLossConditionFactsJson(raw);
         assertThrows(IllegalStateException.class, () -> owner.completion(row));
     }
+    @Test void pendingLossAndEmptySourcesStillRequireTheOriginalHashesAndExplicitConfirmation() {
+        var row = completion(false);
+        row.setHasActualLoss(null); row.setLossQuantity(null); row.setZeroLossConfirmationSnapshot(null);
+        row.setLossReportStatus("PENDING"); row.setBatchRecordSourceIdsJson("[]"); row.setProcessInspectionSourceIdsJson("[]");
+        row.setFormalSourceSnapshotJson(PendingCompletionFixture.SNAPSHOT);
+        row.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                row.getFormalSourceSnapshotJson(), row.getLossConditionFactsJson()));
+        row.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(row));
+        owner.completion(row);
+        row.setReceiptHash("changed");
+        assertThrows(IllegalStateException.class, () -> owner.completion(row));
+        row.setFormalSourceSnapshotJson(PendingCompletionFixture.SNAPSHOT.replace("true", "false"));
+        row.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                row.getFormalSourceSnapshotJson(), row.getLossConditionFactsJson()));
+        row.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(row));
+        assertThrows(IllegalStateException.class, () -> owner.completion(row));
+    }
     @Test void completionProofLiteralHasNoAliasInHistoricalRecordContract() {
         var proof = new MesEdhrSourceCreationEvidence("COMPLETION_MAIN_V1", 1L, "1", "3", "a".repeat(64), 2L, "b".repeat(64));
         assertEquals("COMPLETION_MAIN_V1", proof.ownerProtocol()); assertEquals(7, proof.getClass().getRecordComponents().length);

@@ -174,17 +174,19 @@ public class MesPqcProcessInspectionAggregationServiceImpl
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcProcessInspectionAggregation.activeOrderId");
         }
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrderId);
-        if (tasks != null && confirmIncompleteProgress) {
-            tasks = tasks.stream().filter(task -> task != null
-                    && MesPqcInspectionProgress.isCompleted(task, concessionTaskIds)).toList();
-        }
-        if (tasks == null || tasks.isEmpty()) {
+        if (tasks == null || (!confirmIncompleteProgress && tasks.isEmpty())) {
             throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
         for (MesPqcInspectionTaskDO task : tasks) {
+            if (task == null || !activeOrderId.equals(task.getActiveOrderId())) {
+                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
+            }
+            // Nothing to aggregate for an unreviewed task. Never promote it to a signed inspection.
+            if (confirmIncompleteProgress && (MesPqcInspectionTaskDO.TASK_STATUS_PENDING.equals(task.getTaskStatus())
+                    || MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus()))) continue;
             // QA disposition evidence is frozen separately, never as a PQC leader approval.
-            if (task != null && MesPqcInspectionProgress.isConceded(task, concessionTaskIds)) continue;
-            Long eventId = task == null ? null : task.getSubmittedEventId();
+            if (MesPqcInspectionProgress.isConceded(task, concessionTaskIds)) continue;
+            Long eventId = task.getSubmittedEventId();
             if (eventId == null || !(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
                     || MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus()))) {
                 throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);

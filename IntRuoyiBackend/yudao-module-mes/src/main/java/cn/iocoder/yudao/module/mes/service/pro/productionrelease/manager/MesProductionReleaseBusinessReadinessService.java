@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrApprovalSta
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPendingLossFacts;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcReleaseCorrectionService;
 import com.alibaba.fastjson.JSON;
@@ -133,7 +134,8 @@ public class MesProductionReleaseBusinessReadinessService {
                 activeOrderInspectionCheck(batch, application, exceptions),
                 activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_DEVIATION_CLOSED, "偏差关闭检查", "DEVIATION", codes.contains("DEVIATION_OPEN")),
                 activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_REWORK_CLOSED, "返工关闭检查", "REWORK", false),
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_SCRAP_RECORDED, "报废记录检查", "SCRAP", false),
+                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_SCRAP_RECORDED, "报废记录检查", "SCRAP",
+                        codes.contains(MesPendingLossFacts.NOT_FORMED)),
                 activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_INVENTORY_CONSISTENCY, "库存一致性检查", "INVENTORY", materialIssue));
         return buildReadiness(batch, checks, "ACTIVE_ORDER_FORMAL_FACTS");
     }
@@ -181,11 +183,13 @@ public class MesProductionReleaseBusinessReadinessService {
 
     private MesOrderReleaseCompletenessCheck activeOrderFactCheck(String code, String name, String category,
                                                                    boolean warning) {
+        boolean pendingLoss = warning && MesProEdhrReleaseServiceImpl.CHECK_SCRAP_RECORDED.equals(code);
         return new MesOrderReleaseCompletenessCheck(code, name, category,
                 warning ? MesProEdhrReleaseServiceImpl.CHECK_RESULT_WARNING : MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS,
                 warning ? "WARNING" : SEVERITY_INFO, "MES_ACTIVE_ORDER", "ACTIVE_ORDER_RELEASE_APPLICATION",
                 "ACTIVE_ORDER_FORMAL_FACTS", "ACTIVE_ORDER_FORMAL_FACTS",
-                warning ? "完工时存在相关异常，详见本批次完工回执" : "活跃订单详情正式事实已冻结并完成PQC复核",
+                pendingLoss ? "缺少正式生产反馈，整单损耗待核实，不能按零损耗处理"
+                        : warning ? "完工时存在相关异常，详见本批次完工回执" : "活跃订单详情正式事实已冻结并完成PQC复核",
                 warning ? "请核对完工异常和实际处置结果后再决定是否放行" : "无需处理");
     }
 

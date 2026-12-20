@@ -30,7 +30,7 @@ test('correction rows retain reference warnings and historical single-limit stat
 })
 
 test('parameter warning is advisory and leaves formal abnormal and release prerequisites intact', () => {
-  const complete = { productionProgressPercent: 100, inspectionProgressPercent: 100, formalProductionReviewComplete: true, hasParameterAbnormal: true }
+  const complete = { batchCode: 'LOT-1', productionProgressPercent: 100, inspectionProgressPercent: 100, formalProductionReviewComplete: true, hasParameterAbnormal: true }
   assert.equal(handlers.canApplyActiveOrderRelease(complete), true)
   assert.equal(handlers.canApplyActiveOrderRelease({ ...complete, abnormal: true }), false)
   assert.equal(handlers.canApplyActiveOrderRelease({ ...complete, readBlocked: true }), false)

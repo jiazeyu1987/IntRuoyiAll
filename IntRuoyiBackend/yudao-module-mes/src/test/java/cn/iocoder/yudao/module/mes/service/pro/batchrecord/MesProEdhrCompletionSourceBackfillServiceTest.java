@@ -704,6 +704,43 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         verifyNoInteractions(backfill, taskMapper, auditService, singleExecution);
     }
 
+    private void confirmIncompleteProduction() {
+        source.put("confirmIncompleteProgress", true);
+        source.put("orderExceptions", List.of(Map.of("code", "PRODUCTION_INCOMPLETE", "message", "报工未完成")));
+        source.put("snapshots", List.of(Map.of("routeProcessId", 15L, "processId", 50L,
+                "activeOrderId", 437L, "workOrderId", 20L, "routeVersionId", 749L)));
+    }
+
+    @Test void confirmedEmptyProcessNeverCreatesQuantitiesOrSourceAudit() {
+        confirmIncompleteProduction();
+        source.put("allocations", List.of());
+        source.put("completions", List.of());
+        source.put("productionFacts", Map.of("events", List.of(), "reviews", List.of()));
+        receipt.setBatchRecordSourceIdsJson("[]");
+        service.materialize(batch, task);
+        var preview = service.preview(batch, task);
+        assertEquals("PENDING", preview.evidence().getStatus());
+        assertEquals(0, preview.evidence().getAppliedFieldCount());
+        assertEquals("[]", preview.cellValuesJson());
+        source.put("confirmIncompleteProgress", false);
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill);
+        verify(auditService, never()).saveSystemCellLinkChanges(any());
+    }
+
+    @Test void partialProductionRequiresConfirmationAndSignedProductionReview() {
+        ((MesProcessPoolOrderProcessCompletionDO) ((List<?>) source.get("completions")).get(0)).setCompletionStatus("IN_PROGRESS");
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        confirmIncompleteProduction();
+        review.setReviewSignatureId(null);
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill);
+        review.setReviewSignatureId(900L);
+        service.materialize(batch, task);
+        assertEquals(List.of("10", "2", "12"), persistedItems.stream().limit(3)
+                .map(MesProBatchRecordExecutionFieldAuditItemDO::getNewValueJson).toList());
+    }
+
     @Test void updatedOrderMapsOriginalReportToNewBindingWithoutRewritingEvidence() {
         source.put("snapshots", List.of(Map.of("routeProcessId", 14L, "publishedRouteProcessId", 15L,
                 "processId", 50L, "activeOrderId", 437L, "workOrderId", 20L, "routeId", 40L, "routeVersionId", 749L)));

@@ -60,6 +60,7 @@ public class MesProEdhrBatchTraceabilityValidator {
     MesProEdhrBatchTraceValidationResult validate(MesProEdhrBatchTraceCaptureCommand command,
                                                    MesProEdhrBatchTraceFormalSourceResolver.ActiveSources verified) {
         boolean missingPickList = verified != null && verified.missingPickList();
+        var gaps = verified == null ? MesCompletionSourceGaps.NONE : verified.gaps();
         if (command == null || command.getBatchExecutionId() == null
                 || command.getBatchProvisionReceiptId() == null
                 || !PROVISION_STATUSES.contains(command.getBatchProvisionStatus())) {
@@ -92,7 +93,7 @@ public class MesProEdhrBatchTraceabilityValidator {
                     || isBlank(command.getCompletionBackfillReceiptHash())
                     || (missingPickList ? !hasExplicitlyEmptyPickList(command)
                             : !hasValidPickListSources(command.getPickListSources()))
-                    || command.getHasActualLoss() == null || isBlank(command.getSourceSnapshotHash())) {
+                    || (command.getHasActualLoss() == null) != gaps.pendingLoss() || isBlank(command.getSourceSnapshotHash())) {
                 return MesProEdhrBatchTraceValidationResult.blocked(ACTIVE_ORDER_SOURCE_REQUIRED, "active-order");
             }
             if (command.getSourceCredentialId() != null) {
@@ -117,10 +118,11 @@ public class MesProEdhrBatchTraceabilityValidator {
         }
         if (isActiveOrderEntryType(command.getEntryType()) && command.getSources().stream()
                 .filter(source -> MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(source.getLinkType()))
-                .anyMatch(source -> missingPickList != MesOrderException.hasMissingPickList(source.getSnapshotJson()))) {
-            return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_CONFLICT, "pick-list-exception");
+                .anyMatch(source -> missingPickList != MesOrderException.hasMissingPickList(source.getSnapshotJson())
+                        || !gaps.equals(MesCompletionSourceGaps.fromEvidence(source.getSnapshotJson())))) {
+            return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_CONFLICT, "completion-exception");
         }
-        MesProEdhrBatchTraceValidationResult coverageResult = validateFormalCoverage(command, missingPickList);
+        MesProEdhrBatchTraceValidationResult coverageResult = validateFormalCoverage(command, missingPickList, gaps);
         if (!coverageResult.valid()) {
             return coverageResult;
         }
@@ -253,11 +255,11 @@ public class MesProEdhrBatchTraceabilityValidator {
     }
 
     private MesProEdhrBatchTraceValidationResult validateFormalCoverage(
-            MesProEdhrBatchTraceCaptureCommand command, boolean missingPickList) {
+            MesProEdhrBatchTraceCaptureCommand command, boolean missingPickList, MesCompletionSourceGaps gaps) {
         Set<String> linkTypes = command.getSources().stream()
                 .map(MesProEdhrBatchTraceSource::getLinkType)
                 .collect(Collectors.toSet());
-        if (!linkTypes.containsAll(requiredLinkTypesFor(command.getEntryType(), missingPickList))) {
+        if (!hasRequiredLinks(command.getEntryType(), missingPickList, gaps, linkTypes)) {
                 return MesProEdhrBatchTraceValidationResult.blocked(TRACE_SOURCE_REQUIRED,
                         "formal-sources");
         }
@@ -292,6 +294,13 @@ public class MesProEdhrBatchTraceabilityValidator {
 
     private static boolean isActiveOrderEntryType(String entryType) {
         return MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(entryType);
+    }
+
+    static boolean hasRequiredLinks(String entryType, boolean missingPickList, MesCompletionSourceGaps gaps,
+                                    Set<String> linkTypes) {
+        return linkTypes.stream().noneMatch(gaps::excludes)
+                && requiredLinkTypesFor(entryType, missingPickList).stream()
+                        .allMatch(type -> gaps.excludes(type) || linkTypes.contains(type));
     }
 
     static Set<String> requiredLinkTypesFor(String entryType) {

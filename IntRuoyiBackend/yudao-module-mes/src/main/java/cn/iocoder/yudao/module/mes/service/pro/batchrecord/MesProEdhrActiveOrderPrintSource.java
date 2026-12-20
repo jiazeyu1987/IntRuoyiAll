@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRele
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
@@ -61,7 +62,9 @@ public class MesProEdhrActiveOrderPrintSource {
         JSONObject formal = JSON.parseObject(receipt.getFormalSourceSnapshotJson());
         JSONObject production = formal.getJSONObject("productionFacts");
         if (production == null || production.getJSONArray("events") == null
-                || production.getJSONArray("events").isEmpty() || production.getJSONArray("reviews") == null
+                || production.getJSONArray("events").isEmpty() && !MesOrderException.confirmedIncomplete(
+                        receipt.getFormalSourceSnapshotJson(), MesOrderException.PRODUCTION_INCOMPLETE)
+                || production.getJSONArray("reviews") == null
                 || formal.getJSONArray("snapshots") == null || formal.getJSONArray("completions") == null
                 || formal.getJSONArray("pqcTasks") == null || formal.getJSONArray("pqcDetails") == null) {
             throw exception(PRO_EDHR_BATCH_PRINT_SOURCE_INVALID, "冻结生产、检验或签署事实不完整");
@@ -72,6 +75,7 @@ public class MesProEdhrActiveOrderPrintSource {
         source.put("sourceSnapshotHash", receipt.getSourceSnapshotHash());
         source.put("formalSourceSnapshotJson", receipt.getFormalSourceSnapshotJson());
         source.put("signatureSnapshotJson", receipt.getSignatureSnapshotJson());
+        source.put("lossReportStatus", receipt.getLossReportStatus());
         source.put("lossConditionFactsJson", receipt.getLossConditionFactsJson());
         source.put("completionCreation", verified.creation());
         source.put("formalSourceSnapshot", formal);

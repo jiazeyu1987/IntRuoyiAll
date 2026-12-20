@@ -38,7 +38,7 @@ function harness(action) {
   runInNewContext(code, c)
   return { c, sent, dialogs, errors }
 }
-const row = (p=90,q=100) => ({ id:81, workOrderCode:'ORDER-1000', version:2, productionProgressPercent:p, inspectionProgressPercent:q, formalProductionReviewComplete:p>=100&&q>=100 })
+const row = (p=90,q=100) => ({ id:81, workOrderCode:'ORDER-1000', batchCode:'LOT-1000', version:2, productionProgressPercent:p, inspectionProgressPercent:q, formalProductionReviewComplete:p>=100&&q>=100 })
 for (const [p,q] of [[7.1,0],[0,0],[90,100],[100,90],[90,90],[100,100]]) {
   test(`progress ${p}/${q}: confirm then submit`, async () => {
     const h=harness(), order=row(p,q)
@@ -65,7 +65,7 @@ for(const action of ['cancel','close']) test(`${action} sends nothing`,async()=>
 })
 test('formal review, abnormal, read and application guards remain effective',()=>{
   const h=harness()
-  for(const patch of [{abnormal:true},{readBlocked:true},{releaseApplyBlockReason:'missing source'},{releaseApplicationStatus:'PQC_RELEASE_PENDING'}]) assert.equal(h.c.canApplyActiveOrderRelease({...row(),...patch}),false)
+  for(const patch of [{batchCode:undefined},{batchCode:'  '},{abnormal:true},{readBlocked:true},{releaseApplyBlockReason:'missing source'},{releaseApplicationStatus:'PQC_RELEASE_PENDING'}]) assert.equal(h.c.canApplyActiveOrderRelease({...row(),...patch}),false)
   h.c.handoffReadOnly.value=true; assert.equal(h.c.canApplyActiveOrderRelease(row()),false)
 })
 
@@ -83,7 +83,7 @@ test('完工和申请放行共用一次确认，异常不改变进度标志和�
     const display = body.children.find(child => child.tag === h.c.ActiveOrderCompletionExceptions)
     assert.equal(display.props.result, result)
     assert.equal(display.props.confirming, true)
-    assert.equal(options.confirmButtonText, '确认异常并继续')
+    assert.equal(options.confirmButtonText, '确认 1 条异常并继续')
     assert.equal(h.sent.length, 1)
     assert.equal(h.sent[0].activeOrderId, order.id)
     assert.equal(h.sent[0].confirmIncompleteProgress, progress < 100)

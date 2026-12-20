@@ -245,6 +245,23 @@ class MesProductionReleaseBusinessReadinessServiceTest {
     }
 
     @Test
+    void pendingLossWarnsWithoutPassingOrWaivingMandatoryInspection() {
+        var batch = batch();
+        var app = application(batch);
+        var pending = new MesOrderException("LOSS_SOURCE_NOT_FORMED", "损耗待核实");
+        when(orderExceptionReader.read(901L, 801L, 301L)).thenReturn(List.of(pending),
+                List.of(pending, new MesOrderException("PQC_INCOMPLETE", "必检未完成")));
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(passingInspection());
+        var ready = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals("WARNING", ready.scrapStatus());
+        assertFalse(ready.hasBlockingChecks());
+        var blocked = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals("WARNING", blocked.scrapStatus());
+        assertEquals("BLOCKER", blocked.inspectionStatus());
+        assertTrue(blocked.hasBlockingChecks());
+    }
+
+    @Test
     void incompleteReceiptRequiresBothThisRoundsCorrectionAndFormalInspection() {
         var batch = batch();
         var app = application(batch);

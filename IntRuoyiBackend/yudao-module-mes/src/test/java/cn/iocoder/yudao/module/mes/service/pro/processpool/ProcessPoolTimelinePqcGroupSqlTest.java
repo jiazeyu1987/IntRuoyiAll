@@ -831,6 +831,10 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             String reducedPayload = "{\"activeOrderId\":414,\"signatureIdentityDomain\":\"SYSTEM_USER\",\"cleaningCount\":3,\"outputQuantity\":80,\"supersededReviewId\":201}";
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET review_status='APPROVED' WHERE id=201");
+            }
+            // A return-correction task cannot supersede an approval even when all its other evidence is valid.
+            assertProductionStatus(db, "APPROVED");
+            try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=9,revision_signature_user_id=9,revision_signature_snapshot=REPLACE(revision_signature_snapshot,'\"actorId\":7','\"actorId\":9') WHERE id=301");
                 st.executeUpdate("UPDATE system_electronic_signature SET actor_id=9 WHERE id=901");
                 st.executeUpdate("UPDATE mes_active_order_handoff_task SET initiated_by=9,responsibility_snapshot_json='{\"correctionOrigin\":\"APPROVED_PRODUCTION_CORRECTION\"}' WHERE id=501");
