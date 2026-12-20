@@ -187,7 +187,28 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
             var receipt = call.<MesProcessPoolActiveOrderCompletionReceiptDO>getArgument(0);
             receipt.setId(177L); stored.set(receipt); return 1;
         });
-        var first = service.completeForRelease(20L, 10L, "release-round-1", true, confirmedPartial);
+        if (hasLoss) {
+            snapshotMapper.selectListByActiveOrderIdForUpdate(10L).get(0)
+                    .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}");
+            allocationMapper.selectListByActiveOrderIdForUpdate(10L).get(0).setLifecycleStatus("CURRENT");
+            eventMapper.selectByIdForUpdateNowait(401L).setReportOutputQuantity(BigDecimal.TEN)
+                    .setRawPayload("{\"outputQuantity\":10,\"materialDetails\":[{\"materialId\":1001,\"outputQuantity\":8.25}]}");
+        }
+        var first = service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setOutputSnapshotId(hasLoss ? 101L : null)
+                .setActiveOrderId(10L).setIdempotencyKey("release-round-1")
+                .setConfirmNoReplenishmentInfo(true).setConfirmIncompleteProgress(confirmedPartial));
+        var flow6 = new MesFlow6CompletionBackfillReceipt().setActiveOrderId(10L).setWorkOrderId(30L)
+                .setTenantId(1L).setFormalSourceSnapshotJson(stored.get().getFormalSourceSnapshotJson());
+        var output = MesFinishedOutputFact.fromVerifiedReceipt(flow6);
+        if (hasLoss) {
+            assertEquals(101L, output.snapshotId());
+            assertEquals(1001L, output.productId());
+            assertEquals(0, new BigDecimal("8.25").compareTo(output.quantity()));
+            assertThrows(IllegalStateException.class, () -> MesFinishedOutputFact.fromVerifiedReceipt(flow6.setWorkOrderId(31L)));
+        } else {
+            org.junit.jupiter.api.Assertions.assertNull(output);
+        }
         String receiptHash = stored.get().getReceiptHash();
         assertEquals(2, auditCommands.size());
         var part = JsonUtils.parseTree(auditCommands.get(1).getAfterState().getCanonicalJson())
@@ -199,7 +220,8 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var completion = completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)).get(0);
         completion.setUpdateTime(java.time.LocalDateTime.of(2026, 9, 22, 13, 41));
         completion.setUpdater("20");
-        var second = service.completeForRelease(20L, 10L, "release-round-2", null, null);
+        var second = service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("release-round-2"));
         assertEquals(first.getCompletionReceiptId(), second.getCompletionReceiptId());
         assertEquals(receiptHash, second.getReceiptHash());
         verify(audits, org.mockito.Mockito.times(2)).append(any());
@@ -210,13 +232,16 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var changed = pickListItem();
         changed.setLotNumber("REAL-SOURCE-CHANGE");
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(changed));
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "release-round-3", null, null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("release-round-3")));
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(pickListItem()));
         completion.setBackfillExecutionId(999999L);
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "wrong-backfill-binding", null, null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("wrong-backfill-binding")));
         completion.setBackfillExecutionId(stored.get().getBatchRecordId());
         stored.get().setReceiptHash("tampered");
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "tampered-receipt", null, null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("tampered-receipt")));
         verify(receipts, org.mockito.Mockito.times(1)).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
     }
 

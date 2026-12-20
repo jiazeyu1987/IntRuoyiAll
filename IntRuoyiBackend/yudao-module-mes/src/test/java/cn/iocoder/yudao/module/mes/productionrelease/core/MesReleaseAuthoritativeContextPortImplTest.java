@@ -164,7 +164,11 @@ class MesReleaseAuthoritativeContextPortImplTest {
                 .setBatchExecutionId(20L).setOriginLinkId(61L).setTraceLinkHash("trace-hash")
                 .setSourceSnapshotHash("source-snapshot").setRelationStatus("CAPTURED");
         MesReleaseMaterialGateReceipt gate = completeGate("active-gate", 20L, "source-snapshot");
-        MesFlow6CompletionBackfillReceipt completionReceipt = activeCompletionReceipt();
+        MesFlow6CompletionBackfillReceipt completionReceipt = activeCompletionReceipt().setFormalSourceSnapshotJson("""
+                {"activeOrderBinding":{"tenantId":1,"id":70,"workOrderId":40},
+                 "workOrderBinding":{"id":40,"productId":901},
+                 "finishedOutput":{"snapshotId":100,"productId":901,"wholeOrderRework":false,"quantity":9.123456}}
+                """);
 
         when(releaseTransactionMapper.selectById(10L)).thenReturn(transaction);
         when(applicationMapper.selectListByReleaseTransactionId(10L)).thenReturn(List.of(application));
@@ -190,6 +194,8 @@ class MesReleaseAuthoritativeContextPortImplTest {
         MesReleaseFinalizationEvidence evidence = port().require(command);
 
         assertSame(gate, evidence.getMaterialGateReceipt());
+        assertEquals(100L, evidence.getFinishedOutput().snapshotId());
+        assertEquals(new java.math.BigDecimal("9.123456"), evidence.getFinishedOutput().quantity());
         assertEquals(MesReleaseOrigin.ACTIVE_ORDER, command.getOrigin());
         assertEquals("ACTIVE_ORDER_COMPLETION", command.getEntryType());
         assertEquals("900", evidence.getCompletionBackfillReceipt().getReceiptId());

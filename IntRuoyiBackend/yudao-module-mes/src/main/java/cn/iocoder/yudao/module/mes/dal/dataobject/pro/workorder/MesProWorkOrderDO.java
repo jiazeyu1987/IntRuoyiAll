@@ -90,6 +90,14 @@ public class MesProWorkOrderDO extends TenantBaseDO {
      */
     private BigDecimal quantityProduced;
     /**
+     * 产量核算状态：RECORDED 已记录，PENDING 待核实
+     */
+    private String outputAccountingStatus;
+    /**
+     * 产量核算原因
+     */
+    private String outputAccountingReason;
+    /**
      * 调整数量
      */
     private BigDecimal quantityChanged;

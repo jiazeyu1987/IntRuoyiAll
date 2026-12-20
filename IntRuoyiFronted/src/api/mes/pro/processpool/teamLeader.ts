@@ -933,6 +933,9 @@ export interface TeamLeaderActiveOrderRespVO {
 }
 
 export interface TeamLeaderActiveOrderCompletionExceptionsRespVO {
+  outputSelectionIssue?: string
+  outputCandidates?: { snapshotId: number | string; processName: string }[]
+  rework?: boolean
   orderExceptions: Array<{ code: string; message: string }>
   completedAt?: string | number
   completedBy?: number
@@ -944,6 +947,8 @@ export interface TeamLeaderActiveOrderReleaseApplyReqVO {
   applyRemark?: string
   confirmNoReplenishmentInfo?: boolean
   confirmIncompleteProgress?: boolean
+  outputSnapshotId?: number | string
+  wholeOrderRework?: boolean
 }
 
 export interface TeamLeaderActiveOrderReleaseBlockerRespVO {
@@ -1348,6 +1353,19 @@ export const getTeamLeaderActiveOrderCompletionExceptions = async (
     )
   ) {
     throw new Error('完工异常清单缺失或格式错误')
+  }
+  if (result.outputCandidates != null && (
+    !Array.isArray(result.outputCandidates) || result.outputCandidates.some(item =>
+      typeof item?.processName !== 'string' || !item.processName.trim() ||
+      (typeof item.snapshotId === 'number'
+        ? !Number.isSafeInteger(item.snapshotId) || item.snapshotId <= 0
+        : typeof item.snapshotId !== 'string' || !/^[1-9]\d{0,18}$/.test(item.snapshotId) ||
+          (item.snapshotId.length === 19 && item.snapshotId > '9223372036854775807'))
+    ) || new Set(result.outputCandidates.map(item => String(item.snapshotId))).size !== result.outputCandidates.length
+  )) {
+    // 计量异常不影响正式完工检查。不能只过滤异常项，否则可能误选剩下的唯一工序。
+    console.warn('[finished-output] invalid output candidates', { activeOrderId })
+    return { ...result, outputCandidates: [], outputSelectionIssue: '成品计量工序信息异常，可继续提交，产量待核实。' }
   }
   return result
 }

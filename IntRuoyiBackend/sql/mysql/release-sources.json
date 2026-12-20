@@ -1330,7 +1330,8 @@
     "20261217_mes_test1_frozen_progress.sql",
     "20261217_system_tenant_clone_template.sql",
     "20261218_mes_active_order_update.sql",
-    "20261218_mes_leader_entry_signature.sql"
+    "20261218_mes_leader_entry_signature.sql",
+    "20261220_mes_pro_work_order_output_accounting.sql"
   ],
   "migrationScopes": [
     {

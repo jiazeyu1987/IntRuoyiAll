@@ -189,12 +189,20 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             }
         }
         List<Long> inspectionSourceIds = validateInspectionSources(activeOrder, tasks, details, concessions.keySet());
-        Map<String, Object> productionFacts = freezeProductionFacts(activeOrder, snapshots, allocations);
+        boolean hasSelection = command.getOutputSnapshotId() != null || Boolean.TRUE.equals(command.getWholeOrderRework());
+        var production = freezeProductionFacts(activeOrder, snapshots, allocations, hasSelection);
 
         MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(activeOrder.getWorkOrderId());
         if (workOrder == null || workOrder.getProductId() == null || StrUtil.isBlank(workOrder.getBatchCode())
                 || activeOrder.getRouteId() == null || activeOrder.getRouteVersionId() == null) {
             throw sourceMissing(activeOrder, "WORK_ORDER_BATCH_ROUTE");
+        }
+        MesFinishedOutputFact output = null;
+        if (hasSelection) {
+            var calculated = MesFinishedOutputCalculator.calculate(activeOrder, workOrder.getProductId(),
+                    command.getOutputSnapshotId(), snapshots, allocations, production.events(), production.reviews());
+            output = MesFinishedOutputFact.freeze(calculated, activeOrder.getReworkSourceActiveOrderId(),
+                    Boolean.TRUE.equals(command.getWholeOrderRework()));
         }
         // Completion freezes approved ERP pick lists before preparing this draft.
         // Requiring a local warehouse issue here would demand a second outbound transaction.
@@ -219,7 +227,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         List<ConcessionEvidence> concessionEvidence = List.copyOf(concessions.values());
         String sourceSeed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
-                        snapshots, allocations, completions, tasks, details, concessionEvidence, productionFacts,
+                        snapshots, allocations, completions, tasks, details, concessionEvidence, production.facts(), output,
                         replenishmentQuery.readSources(activeOrder.getWorkOrderId()), orderExceptions,
                         Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
                         Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
@@ -803,9 +811,12 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         }
     }
 
-    private Map<String, Object> freezeProductionFacts(MesProcessPoolActiveOrderDO order,
+    private record FrozenProduction(Map<String, Object> facts, List<MesProProcessPoolEventDO> events,
+                                    List<MesProcessPoolSubmissionReviewDO> reviews) {}
+
+    private FrozenProduction freezeProductionFacts(MesProcessPoolActiveOrderDO order,
             List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots,
-            List<MesProcessPoolReportAllocationDO> allocations) {
+            List<MesProcessPoolReportAllocationDO> allocations, boolean includeOutputBasis) {
         Set<Long> eventIds = new java.util.TreeSet<>();
         Set<Long> reviewIds = new java.util.TreeSet<>();
         for (MesProcessPoolReportAllocationDO allocation : allocations) {
@@ -841,6 +852,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             frozen.put("routeProcessId", event.getRouteProcessId());
             frozen.put("processId", event.getProcessId());
             frozen.put("rawPayload", event.getRawPayload());
+            // 分配比例的分母也需可追溯；未选择计量时保留旧回执的原始结构。
+            if (includeOutputBasis) frozen.put("reportOutputQuantity", event.getReportOutputQuantity());
             frozen.put("payloadContentHash", sha256(event.getRawPayload()));
             frozen.put("actualEmployeeId", event.getActualEmployeeId());
             frozen.put("deviceAccountId", event.getDeviceAccountId());
@@ -901,7 +914,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         facts.put("formatVersion", 1);
         facts.put("events", frozenEvents);
         facts.put("reviews", frozenReviews);
-        return facts;
+        return new FrozenProduction(facts, List.copyOf(events.values()), List.copyOf(reviews.values()));
     }
 
     private static boolean isJsonObject(String json) {
@@ -929,7 +942,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                                                List<MesPqcInspectionTaskDO> tasks,
                                                List<MesPqcProcessInspectionAggregateDetailDO> details,
                                                List<ConcessionEvidence> concessions,
-                                               Map<String, Object> productionFacts,
+                                               Map<String, Object> productionFacts, MesFinishedOutputFact output,
                                                List<MesActiveOrderReplenishmentQueryService.Line> replenishments,
                                                List<MesOrderException> orderExceptions,
                                                boolean confirmIncompleteProgress, boolean confirmNoReplenishmentInfo) {
@@ -957,6 +970,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         seed.put("snapshots", snapshots);
         seed.put("allocations", allocations);
         seed.put("productionFacts", productionFacts);
+        if (output != null) seed.put("finishedOutput", output);
         // Backfill status/id/error and audit timestamps are outputs of write(), not replay source facts.
         seed.put("completions", completionSourceFacts(completions));
         seed.put("pqcTasks", tasks);

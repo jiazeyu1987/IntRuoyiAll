@@ -28,6 +28,7 @@ function harness(action) {
     ElMessageBox: { confirm: async (...args) => { dialogs.push(args); if (action) throw action } },
     ElMessage: { error: m => errors.push(m), warning: m => errors.push(m) },
     ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
+    ActiveOrderOutputSelection: 'active-order-output-selection',
     getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
     applyTeamLeaderActiveOrderRelease: async data => { sent.push(data); throw new Error('stop after request') },
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) }, isActiveOrderReleaseTransportTimeout: () => false,
@@ -182,4 +183,55 @@ test('真实完工按钮只在处理期间防重，loading 不会反锁本次确
   const after = await renderButton()
   assert.equal(after.disabled, false)
   assert.equal(after.loading, false)
+})
+
+const packaging = { snapshotId: '9007199254740993', processName: '包装' }
+const sealing = { snapshotId: 17, processName: '封箱' }
+for (const [name, candidates, rework, change, expected] of [
+  ['无候选继续提交', [], false, null, {}],
+  ['单候选默认选中并保留长 ID', [packaging], false, null, { outputSnapshotId: packaging.snapshotId }],
+  ['单候选可改为待核实', [packaging], false, [undefined, false], {}],
+  ['多候选不自动选', [sealing, packaging], false, null, {}],
+  ['手动选择数字 ID，非返工禁止传整单确认', [packaging, sealing], false, [17, true], { outputSnapshotId: 17 }],
+  ['返工默认不传整单确认', [sealing], true, null, { outputSnapshotId: 17 }],
+  ['返工勾选整单并手动选择', [sealing, packaging], true, [packaging.snapshotId, true],
+    { outputSnapshotId: packaging.snapshotId, wholeOrderRework: true }],
+  ['整单返工未选工序也可提交', [], true, [undefined, true], { wholeOrderRework: true }]
+]) {
+  test(name, async () => {
+    const { c, sent } = harness()
+    const result = { orderExceptions: [], outputCandidates: candidates, rework }
+    c.getTeamLeaderActiveOrderCompletionExceptions = async () => result
+    c.ElMessageBox.confirm = async body => {
+      const { props } = body.children.find(child => child.tag === c.ActiveOrderOutputSelection)
+      assert.equal(props.result, result)
+      assert.equal(props.initialSnapshotId, candidates.length === 1 ? candidates[0].snapshotId : undefined)
+      if (change) props.onChange(...change)
+    }
+    await c.submitActiveOrderReleaseApplication(row())
+    assert.equal(sent.length, 1)
+    const { activeOrderId, idempotencyKey, confirmIncompleteProgress, applyRemark, ...output } = sent[0]
+    assert.deepEqual(output, expected)
+  })
+}
+
+test('取消后重开不带上次选择，确认时订单版本变化不提交', async () => {
+  const { c, sent } = harness()
+  const order = row(100, 100)
+  c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+    orderExceptions: [], outputCandidates: [packaging, sealing], rework: true
+  })
+  c.ElMessageBox.confirm = async body => {
+    body.children.find(child => child.tag === c.ActiveOrderOutputSelection).props.onChange(17, true)
+    throw 'cancel'
+  }
+  await c.submitActiveOrderReleaseApplication(order)
+  c.ElMessageBox.confirm = async () => { order.version++ }
+  await c.submitActiveOrderReleaseApplication(order)
+  assert.equal(sent.length, 0)
+  c.ElMessageBox.confirm = async () => {}
+  await c.submitActiveOrderReleaseApplication(order)
+  assert.equal(sent.length, 1)
+  assert.equal('outputSnapshotId' in sent[0], false)
+  assert.equal('wholeOrderRework' in sent[0], false)
 })

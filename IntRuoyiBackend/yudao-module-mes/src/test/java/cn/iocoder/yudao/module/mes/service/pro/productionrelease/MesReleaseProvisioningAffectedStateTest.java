@@ -56,6 +56,7 @@ class MesReleaseProvisioningAffectedStateTest extends BaseDbUnitTest {
     @Resource private MesTeamLeaderActiveOrderReleaseApplicationService applicationService;
     @Resource private MesTeamLeaderActiveOrderReleaseApplicationPersistenceService persistence;
     @Resource private DataSource dataSource;
+    @MockitoBean private MesPackagingLeaderAccess packagingAccess;
     @MockitoBean private MesTeamLeaderActiveOrderReleaseGenerationService generation;
     @MockitoBean private MesTeamLeaderActiveOrderCompletionService completion;
     @MockitoBean private MesTeamLeaderActiveOrderCompletionBatchExecutionService completionBatch;
@@ -71,7 +72,8 @@ class MesReleaseProvisioningAffectedStateTest extends BaseDbUnitTest {
         jdbc = new JdbcTemplate(dataSource);
         new ResourceDatabasePopulator(new ClassPathResource("sql/release-provisioning-form-fixture.sql"))
                 .execute(dataSource);
-        when(completion.completeForRelease(20L, 9200L, KEY, true, null))
+        when(completion.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(9200L).setConfirmNoReplenishmentInfo(true).setIdempotencyKey(KEY)))
                 .thenReturn(new MesTeamLeaderActiveOrderCompletionResult().setCompletionReceiptId(9400L));
         when(generation.generate(eq(20L), any())).thenAnswer(invocation -> persistence.persistPending(
                 new MesProcessPoolActiveOrderReleaseApplicationDO().setActiveOrderId(9200L)

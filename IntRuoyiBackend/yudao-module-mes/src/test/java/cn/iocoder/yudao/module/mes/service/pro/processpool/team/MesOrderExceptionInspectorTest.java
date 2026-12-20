@@ -27,7 +27,7 @@ class MesOrderExceptionInspectorTest {
     @Test void changedRouteAndOpenDeviationRemainSeparateFromTheProductionIdentity() {
         var order = orderWithCurrentRoute(70L);
         when(deviations.selectOpenCodesByActiveOrder(1L, 10L)).thenReturn(List.of("PC-TEST"));
-        var issues = inspector.inspect(order);
+        var issues = inspector.inspect(order, inspector.requireProductId(order));
         assertEquals(List.of("ROUTE_CHANGED", "DEVIATION_OPEN"), issues.stream().map(MesOrderException::code).toList());
         assertTrue(issues.get(1).message().contains("PC-TEST"));
         assertEquals(40L, order.getRouteId());
@@ -38,7 +38,7 @@ class MesOrderExceptionInspectorTest {
     @Test void mismatchedWorkOrderIsNotAProcessWarning() {
         var order = orderWithCurrentRoute(40L);
         order.setTenantId(2L);
-        assertThrows(IllegalStateException.class, () -> inspector.inspect(order));
+        assertThrows(IllegalStateException.class, () -> inspector.inspect(order, inspector.requireProductId(order)));
         verifyNoInteractions(deviations);
     }
 
@@ -46,8 +46,8 @@ class MesOrderExceptionInspectorTest {
         var order = orderWithCurrentRoute(40L);
         when(versions.selectActiveByRouteId(40L)).thenReturn(MesProRouteVersionDO.builder().id(41L).build(),
                 MesProRouteVersionDO.builder().id(42L).build());
-        assertTrue(inspector.inspect(order).isEmpty());
-        assertEquals("ROUTE_VERSION_CHANGED", inspector.inspect(order).get(0).code());
+        assertTrue(inspector.inspect(order, inspector.requireProductId(order)).isEmpty());
+        assertEquals("ROUTE_VERSION_CHANGED", inspector.inspect(order, inspector.requireProductId(order)).get(0).code());
     }
 
     @Test void missingOrMalformedEvidenceCannotAuthorizeEmptyPickList() {

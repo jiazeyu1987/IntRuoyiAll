@@ -26,7 +26,7 @@ public class MesOrderExceptionInspector {
     private final MesProRouteVersionMapper versions;
     private final MesProEdhrDeviationMapper deviations;
 
-    public List<MesOrderException> inspect(MesProcessPoolActiveOrderDO order) {
+    Long requireProductId(MesProcessPoolActiveOrderDO order) {
         if (order == null || order.getId() == null || order.getWorkOrderId() == null || order.getTenantId() == null) {
             throw new IllegalStateException("无法核对活跃订单或工单归属");
         }
@@ -36,8 +36,12 @@ public class MesOrderExceptionInspector {
                 || !order.getTenantId().equals(workOrder.getTenantId())) {
             throw new IllegalStateException("无法核对订单所属产品或冻结工艺");
         }
+        return workOrder.getProductId();
+    }
+
+    List<MesOrderException> inspect(MesProcessPoolActiveOrderDO order, Long productId) {
         List<MesOrderException> issues = new ArrayList<>();
-        var routeIds = products.selectListByItemId(workOrder.getProductId()).stream()
+        var routeIds = products.selectListByItemId(productId).stream()
                 .map(MesProRouteProductDO::getRouteId).filter(Objects::nonNull).distinct().toList();
         var enabledIds = routeIds.isEmpty() ? List.<Long>of() : routes.selectList(MesProRouteDO::getId, routeIds)
                 .stream().filter(route -> CommonStatusEnum.isEnable(route.getStatus()))

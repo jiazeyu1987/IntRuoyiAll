@@ -72,6 +72,12 @@ public class MesProWorkOrderRespVO {
     @ExcelProperty("已生产数量")
     private BigDecimal quantityProduced;
 
+    @Schema(description = "产量核算状态", allowableValues = {"RECORDED", "PENDING"}, accessMode = Schema.AccessMode.READ_ONLY)
+    private String outputAccountingStatus;
+
+    @Schema(description = "产量核算原因", maxLength = 255, accessMode = Schema.AccessMode.READ_ONLY)
+    private String outputAccountingReason;
+
     @Schema(description = "调整数量", example = "0")
     @ExcelProperty("调整数量")
     private BigDecimal quantityChanged;
