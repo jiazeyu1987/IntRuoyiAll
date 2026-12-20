@@ -13,14 +13,14 @@ function load(type, valid = true, historyResult = Promise.resolve([])) {
     useMessage: () => ({ error: value => messages.push(['error', value]), success: value => messages.push(['success', value]) }), ref: value => ({ value }), reactive: value => value,
     computed: getter => typeof getter === 'function' ? { get value() { return getter() } } : { get value() { return getter.get() }, set value(v) { getter.set(v) } },
     watch: (_source, callback) => callback(),
-    parseFacts: JSON.parse, FormData, Date, generateUUID: () => 'uuid',
+    parseFacts: JSON.parse, formatRegistrationCertificateChangeType: type => ({MODEL_SPECIFICATION: '型号规格'})[type] || '未识别变更项目', FormData, Date, generateUUID: () => 'uuid',
     createSubmissionKey: () => { let key; return { get: () => key ??= 'uuid', clear: () => { key = undefined } } },
     formatRegistrationCertificateDate: String, resolveRegistrationCertificateUserMessage: error => error.message,
     submitRegistrationCertificateRenewal: async (...args) => calls.push(args),
     getRegistrationCertificateHistory: () => historyResult
   }
   vm.createContext(context)
-  vm.runInContext(script + ';globalThis.exposed={isCeRenewal,form,formRef,selectedFile,submit,rules,revalidateRenewalDateFields,submitError,historyError,historyLoading,saving,currentCertificateNo,resetForm}', context)
+  vm.runInContext(script + ';globalThis.exposed={isCeRenewal,form,formRef,selectedFile,submit,rules,revalidateRenewalDateFields,submitError,historyError,historyLoading,saving,currentCertificateNo,resetForm,renewalDateLabel,formatRegistrationCertificateChangeType}', context)
   const e = context.exposed
   e.formRef.value = { validate: async callback => { callback(valid); return valid } }
   e.selectedFile.value = new Blob(['certificate'], { type: 'application/pdf' })
@@ -101,4 +101,12 @@ test('first blur has explicit Chinese feedback and no implicit required validato
   e.rules.effectiveDate[0].validator({}, '', value => { error = value })
   assert.equal(error.message, '请选择生效日期')
   assert.ok(!fs.readFileSync(__dirname + '/RenewalDialog.vue','utf8').includes('prop="effectiveDate" required'))
+})
+
+test('renewal void-change options render dates and item kinds as readable labels', () => {
+  const { e } = load('DOMESTIC')
+  assert.equal(e.renewalDateLabel([2026, 12, 18]), '2026-12-18')
+  assert.equal(e.renewalDateLabel('2026-12-18'), '2026-12-18')
+  assert.equal(e.renewalDateLabel(null), '日期未记录')
+  assert.equal(e.formatRegistrationCertificateChangeType('MODEL_SPECIFICATION'), '型号规格')
 })

@@ -128,6 +128,35 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void renewalCanSelectAppliedChangeLinkedToSubmittedLifecycleEvent() {
+        CurrentFixture current = seedCurrentCertificate();
+        jdbcTemplate.update("INSERT INTO dcc_registration_certificate_lifecycle_event (tenant_id,owner_company_id,certificate_id,source_version_id,source_snapshot_id,event_key,event_type,event_sequence,actor_id,detail_json,occurred_at) VALUES (1,10,?,?,?,'change-event-remains-submitted','CHANGE_SUBMITTED',1,99,'{}',CURRENT_TIMESTAMP)", current.certificateId(), current.currentVersionId(), current.currentSnapshotId());
+        Long eventId = jdbcTemplate.queryForObject("SELECT MAX(id) FROM dcc_registration_certificate_lifecycle_event", Long.class);
+        jdbcTemplate.update("INSERT INTO dcc_registration_certificate_change (tenant_id,owner_company_id,certificate_id,source_version_id,source_snapshot_id,event_id,selected_change_types_json,selected_item_count,status,actor_id) VALUES (1,10,?,?,?,?,'[]',1,'APPLIED',99)", current.certificateId(), current.currentVersionId(), current.currentSnapshotId(), eventId);
+        Long changeId = jdbcTemplate.queryForObject("SELECT MAX(id) FROM dcc_registration_certificate_change", Long.class);
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("renewal.pdf"), anyString(), eq("application/pdf"))).thenReturn(9001L);
+        var submitted = service.submitRenewalForApproval(new DccRegistrationCertificateRenewalSubmitCommand(1L,99L,"renew-after-applied-change","trace-renew-after-applied-change",current.certificateId(),1,current.currentVersionId(),LocalDate.of(2026,8,1),LocalDate.of(2026,8,2),LocalDate.of(2031,9,1),false,null,null,renewalApprovalFile(),List.of(),List.of(),List.of(),List.of(),List.of(),true,List.of(changeId)));
+        assertNotNull(submitted.requestId());
+        assertEquals("SUBMITTED",jdbcTemplate.queryForObject("SELECT status FROM dcc_registration_certificate_access_request WHERE id=?",String.class,submitted.requestId()));
+        assertEquals(current.currentVersionId(),certificateMapper.selectById(current.certificateId()).getCurrentVersionId());
+    }
+
+    @Test
+    void renewalApprovalBindsAdditionalFilesWithActorAndTimestamp() {
+        CurrentFixture current = seedCurrentCertificate();
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("renewal.pdf"), anyString(), eq("application/pdf"))).thenReturn(9001L);
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("attachment.pdf"), anyString(), eq("application/pdf"))).thenReturn(9002L);
+        var attachment = new MockMultipartFile("attachments","attachment.pdf","application/pdf",RegistrationCertificateMaterialFixtures.pdf("renewal attachment"));
+        var submitted = service.submitRenewalForApproval(new DccRegistrationCertificateRenewalSubmitCommand(1L,99L,"renew-with-attachment","trace-renew-with-attachment",current.certificateId(),1,current.currentVersionId(),LocalDate.of(2026,8,1),LocalDate.of(2026,8,2),LocalDate.of(2031,9,1),false,null,null,renewalApprovalFile(),List.of(attachment),List.of(),List.of(),List.of(),List.of(),false,List.of()));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?",submitted.requestId());
+        var result=service.approveRenewalRequest(1L,100L,submitted.requestId(),"renew-with-attachment-approved");
+        Long attachmentId=jdbcTemplate.queryForObject("SELECT business_file_id FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND file_kind='CERTIFICATE_ATTACHMENT'",Long.class,submitted.requestId());
+        var bound=fileMapper.selectById(attachmentId);
+        assertEquals("BOUND",bound.getStatus());assertEquals(result.renewalVersionId(),bound.getOwnerId());assertNotNull(bound.getBoundAt());assertEquals(100L,bound.getBoundBy());
+        assertEquals("APPROVED",jdbcTemplate.queryForObject("SELECT status FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND business_file_id=?",String.class,submitted.requestId(),attachmentId));
+    }
+
+    @Test
     void rejectedRenewalLeavesUnboundFileForCleanupAndCurrentVersionUnchanged() {
         CurrentFixture current = seedCurrentCertificate();
         when(fileService.createFileAndReturnId(any(byte[].class), eq("renewal.pdf"), anyString(), eq("application/pdf")))

@@ -12,6 +12,7 @@ public class DccRegistrationCertificateEvidenceService {
     private final JdbcTemplate jdbc;
     public DccRegistrationCertificateEvidenceService(JdbcTemplate jdbc) { this.jdbc=jdbc; }
     public Map<String,Object> getEvidence(Long tenantId,Long certificateId,Long versionId) {
+        // Database creation metadata uses the database session clock, not the business datetime zone.
         var snapshots=jdbc.queryForList("""
             SELECT id,revision_no AS revisionNo,facts_json AS factsJson,product_name AS productName,
                    registrant_name AS registrantName,model_specification AS modelSpecification,
@@ -19,7 +20,7 @@ public class DccRegistrationCertificateEvidenceService {
                    technical_requirements AS technicalRequirements,residence_address AS residenceAddress,
                    production_address AS productionAddress,entrusted_production AS entrustedProduction,
                    self_production AS selfProduction,entrusted_enterprises_json AS entrustedEnterprisesJson,
-                   effective_at AS effectiveAt,create_time AS recordedAt,
+                   effective_at AS effectiveAt,UNIX_TIMESTAMP(create_time) * 1000.0 AS recordedAt,
                    EXISTS(SELECT 1 FROM dcc_registration_certificate_audit a
                      WHERE a.tenant_id=s.tenant_id AND a.snapshot_id=s.id
                        AND a.event_type='HISTORICAL_IMPORT' AND a.result='SUCCESS') AS historicalImport

@@ -4,7 +4,7 @@
   <section v-if="evidence.applications.length" class="audit-section">
    <header class="panel-head"><h3>审批申请记录</h3><span>{{ evidence.applications.length }} 条</span></header>
    <el-table :data="evidence.applications" class="audit-table">
-    <el-table-column label="业务事项" min-width="150"><template #default="{row}">{{ requestTypeLabel(row.requestType) }}</template></el-table-column>
+    <el-table-column label="业务事项" min-width="150"><template #default="{row}">{{ requestTypeLabel(row) }}</template></el-table-column>
     <el-table-column prop="requesterName" label="申请人" min-width="100"/>
     <el-table-column prop="requestedAt" label="提交时间（北京时间）" min-width="180" :formatter="registrationCertificateDateTimeFormatter"/>
     <el-table-column label="审批状态" min-width="110"><template #default="{row}">{{statusLabel(row.status)}}</template></el-table-column>
@@ -24,7 +24,7 @@
    </el-collapse>
   </section>
   <el-dialog v-model="showSubmission" title="本次申请与审核留档" class="registration-submission-dialog" width="min(920px, 94vw)" top="6vh">
-   <template #header><div class="submission-title"><strong>本次申请与审核留档</strong><span>{{ requestTypeLabel(selected?.requestType) }} · {{ formatRegistrationCertificateDateTime(selected?.requestedAt) }}</span></div></template>
+   <template #header><div class="submission-title"><strong>本次申请与审核留档</strong><span>{{ requestTypeLabel(selected) }} · {{ formatRegistrationCertificateDateTime(selected?.requestedAt) }}</span></div></template>
    <div class="submission-content">
     <section class="submission-section">
      <header class="panel-head"><h3>申请与审核</h3><el-tag :type="selected?.status === 'APPROVED' ? 'success' : selected?.status === 'REJECTED' ? 'danger' : 'info'" size="small">{{ statusLabel(selected?.status) }}</el-tag></header>
@@ -44,7 +44,7 @@
      <header class="panel-head"><h3>当次申请字段</h3><span>留档内容，不代表当前证件信息</span></header>
      <dl v-if="submissionFacts" class="snapshot-fields submission-fields"><div v-for="field in snapshotFields({ ...(submissionDraft ?? {}), factsJson: JSON.stringify(submissionFacts) })" :key="field.key" :class="{ wide: ['remark','changeDescription','otherContentDescription','historicalValues','ceCertificates','projectProducts','structureComposition','intendedUse','technicalRequirements'].includes(field.key) }"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div></dl>
      <template v-else><el-alert title="该历史申请未保存完整字段，按当次变更明细和原文件留档展示。" type="warning" :closable="false"/><dl v-if="submissionDraft" class="snapshot-fields submission-fields"><div v-for="field in supplemental.filter(field => hasFactValue(submissionDraft[field.key]))" :key="field.key"><dt>{{field.label}}</dt><dd>{{display(submissionDraft[field.key])}}</dd></div></dl></template>
-     <dl v-if="hasFactValue(submission.otherDescription) || (submissionFacts?.certificateType !== 'FDA' && hasFactValue(submission.approvalDate))" class="submission-summary"><div v-if="submissionFacts?.certificateType !== 'FDA' && hasFactValue(submission.approvalDate)"><dt>变更批件批准日期</dt><dd>{{submission.approvalDate}}</dd></div><div v-if="hasFactValue(submission.otherDescription)" class="wide"><dt>其他变更说明</dt><dd>{{submission.otherDescription}}</dd></div></dl>
+     <dl v-if="hasFactValue(submission.otherDescription) || (showSubmissionApprovalDate)" class="submission-summary"><div v-if="showSubmissionApprovalDate"><dt>{{ operationOf(selected) === 'RENEWAL_CERTIFICATE' ? '\u6279\u51c6\u65e5\u671f' : operationOf(selected) === 'CHANGE_CERTIFICATE' ? '\u53d8\u66f4\u6279\u4ef6\u6279\u51c6\u65e5\u671f' : '\u6279\u51c6\u65e5\u671f' }}</dt><dd>{{submission.approvalDate}}</dd></div><div v-if="hasFactValue(submission.otherDescription)" class="wide"><dt>其他变更说明</dt><dd>{{submission.otherDescription}}</dd></div></dl>
     </section>
     <section v-if="selected?.changes?.length" class="submission-section">
      <header class="panel-head"><h3>本次变更内容</h3></header>
@@ -61,7 +61,7 @@
  </div>
 </template>
 <script setup lang="ts">
-import {ref,watch} from 'vue'
+import {computed,ref,watch} from 'vue'
 import {resolveProcessNodeDisplayName} from '@/views/bpm/processInstance/detail/display-name'
 import {registrationCertificateDateTimeFormatter,formatRegistrationCertificateDateTime} from '../shared/dateTimeDisplay'
 import {getRegistrationCertificateEvidence} from '@/api/dcc/registrationCertificate'
@@ -72,7 +72,15 @@ const props=defineProps<{certificateId:number|string;versionId:number|string;aut
 const emit=defineEmits<{preview:[number|string,string];download:[number|string];filesLoaded:[Array<number|string>];filesChanged:[Array<{id:number|string;originalName:string;fileKind:string;materialLabel:string}>];loadError:[string];applicationsLoaded:[number];historyLoaded:[number]}>()
 const evidence=ref<any>({files:[],snapshots:[],applications:[]}),error=ref(''),showSubmission=ref(false),showMaterials=ref(false),submissionFacts=ref<CertificateFacts>(),submissionDraft=ref<any>(),submission=ref<any>({}),selected=ref<any>(),approval=ref<any>({})
 const supplemental=[{key:'productName',label:'产品名称'},{key:'registrantName',label:'注册人'},{key:'modelSpecification',label:'型号规格'},{key:'structureComposition',label:'结构组成'},{key:'intendedUse',label:'适用范围'},{key:'technicalRequirements',label:'技术要求'},{key:'residenceAddress',label:'住所'},{key:'productionAddress',label:'生产地址'},{key:'entrustedProduction',label:'是否委托生产'},{key:'selfProduction',label:'是否自行生产'},{key:'entrustedEnterprisesJson',label:'受托企业'}]
-const requestTypeLabel = (type: string) => ({ UPLOAD_CERTIFICATE: '注册证上传申请', CHANGE_CERTIFICATE: '注册证变更申请', RENEWAL_CERTIFICATE: '注册证延续申请' } as Record<string,string>)[type] || type || '业务事项未记录'
+const showSubmissionApprovalDate = computed(() => submissionFacts.value?.certificateType !== 'FDA' && hasFactValue(submission.value.approvalDate) && submissionFacts.value?.approvalDate !== submission.value.approvalDate)
+const operationOf = (row: any): string => {
+ return row ? String(parseHistoryDetail(row.detailJson, '历史申请记录')?.operation ?? '') : ''
+}
+const requestTypeLabel = (row: any) => {
+ const operation = operationOf(row)
+ const operationLabels: Record<string,string> = { UPLOAD_CERTIFICATE: '\u6ce8\u518c\u8bc1\u4e0a\u4f20\u7533\u8bf7', CHANGE_CERTIFICATE: '\u6ce8\u518c\u8bc1\u53d8\u66f4\u7533\u8bf7', RENEWAL_CERTIFICATE: '\u6ce8\u518c\u8bc1\u5ef6\u7eed\u7533\u8bf7', MODIFY_CERTIFICATE_ATTRIBUTES: '\u6ce8\u518c\u8bc1\u5c5e\u6027\u4fee\u6539\u7533\u8bf7' }
+ return operationLabels[operation] || (row?.requestType === 'UPLOAD_CERTIFICATE' ? '\u6ce8\u518c\u8bc1\u7533\u8bf7' : row?.requestType) || '\u4e1a\u52a1\u7c7b\u578b\u672a\u8bb0\u5f55'
+}
 const snapshotFields = (snapshot: any) => {
  const facts = parseFacts(snapshot.factsJson)
  const labels: Record<string,string> = { ...factLabels, projectProducts:'关联产品', modelSpecifications:'型号规格', ceCertificates:'证书Rev.记录', historicalValues:'历史原始字段' }
@@ -87,7 +95,7 @@ const snapshotFields = (snapshot: any) => {
  const products = facts.projectProducts?.length ? facts.projectProducts : facts.projectProduct ? [facts.projectProduct] : []
  const productNames = products.map(product=>[product.productName,product.productCode].filter(hasFactValue).join(' / ')).filter(hasFactValue)
  if(productNames.length) result.push({key:'projectProducts',label:'关联产品',value:productNames.join('；')})
- supplemental.filter(field=>!result.some(shown=>shown.key===field.key) && hasFactValue(snapshot[field.key])).forEach(field=>result.push({key:field.key,label:field.label,value:render(snapshot[field.key])}))
+ supplemental.filter(field=>!result.some(shown=>shown.key===field.key) && hasFactValue(snapshot[field.key]) && !(facts.certificateType==='CE' && field.key==='modelSpecification' && Array.isArray(facts.modelSpecifications) && (facts.modelSpecifications.join('；')===String(snapshot.modelSpecification) || facts.modelSpecifications.join('\n')===String(snapshot.modelSpecification)))).forEach(field=>result.push({key:field.key,label:field.label,value:render(snapshot[field.key])}))
  return result
 }
 const fileLabel=(kind:string)=>({REGISTRATION_CERTIFICATE:'注册证／批准信函',CHANGE_APPROVAL:'变更批件',CHANGE_MODEL_SPECIFICATION:'变更附件 · 型号规格',CHANGE_TECHNICAL_REQUIREMENTS:'变更附件 · 产品技术要求',CHANGE_OTHER_FILE:'变更附件 · 其他文件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',RENEWAL_ACCEPTANCE_RECEIPT:'延续受理单',RENEWAL_SUPPLEMENT_NOTICE:'立卷发补单'}[kind] || kind)
@@ -101,6 +109,7 @@ watch(()=>[props.certificateId,props.versionId],async()=>{
  const sequence=++loadSequence;error.value='';evidence.value={files:[],snapshots:[],applications:[]};showSubmission.value=false;showMaterials.value=false;selected.value=undefined;submissionFacts.value=undefined;submissionDraft.value=undefined;submission.value={};approval.value={}
  emit('filesChanged',[]);emit('loadError','');emit('applicationsLoaded',0)
  try{const data=await getRegistrationCertificateEvidence(props.certificateId,props.versionId);if(sequence!==loadSequence)return
+  data.applications.forEach(row=>operationOf(row))
   evidence.value=data;emit('filesLoaded',data.files.map(f=>f.id));emit('filesChanged',data.files.map(f=>({...f,materialLabel:fileLabel(f.fileKind)})));emit('applicationsLoaded',data.applications.length);emit('historyLoaded',data.snapshots.length)
  }catch(e){if(sequence===loadSequence){error.value=e instanceof Error?e.message:String(e);emit('loadError',error.value)}}
 },{immediate:true})

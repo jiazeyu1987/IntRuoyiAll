@@ -256,7 +256,8 @@ public class DccRegistrationCertificateRenewalService {
                 SELECT COUNT(*) FROM dcc_registration_certificate_change c
                  JOIN dcc_registration_certificate_lifecycle_event e
                    ON e.tenant_id=c.tenant_id AND e.id=c.event_id
-                  AND e.event_type='CHANGE_APPLIED' AND e.source_version_id=?
+                   AND e.event_type IN ('CHANGE_SUBMITTED', 'CHANGE_APPLIED')
+                   AND e.source_version_id=?
                  WHERE c.tenant_id=? AND c.certificate_id=? AND c.status='APPLIED' AND c.deleted=0
                    AND c.id IN (%s)
                 """.formatted(String.join(",", java.util.Collections.nCopies(command.voidChangeIds().size(), "?"))),
@@ -288,7 +289,7 @@ public class DccRegistrationCertificateRenewalService {
                 detail.approvalDate(), detail.effectiveDate(), detail.expiryDate(),
                 detail.categoryChanged(), detail.certificateNo(), detail.classification(),
                 detail.voidOriginalCertificate(), detail.voidChangeIds()));
-        bindRenewalAttachments(tenantId, requestId, result.renewalVersionId());
+        bindRenewalAttachments(tenantId, approverId, requestId, result.renewalVersionId());
         markRenewalRequestFiles(tenantId, requestId, REQUEST_FILE_STATUS_APPROVED);
         registrationHandlingTasks.recordDecision(tenantId, approverId, requestId, true, "延续审批通过，新证已入库，按证件日期生效");
         return result;
@@ -1068,7 +1069,7 @@ public class DccRegistrationCertificateRenewalService {
         }
     }
 
-    private void bindRenewalAttachments(Long tenantId, Long requestId, Long targetVersionId) {
+    private void bindRenewalAttachments(Long tenantId, Long actorId, Long requestId, Long targetVersionId) {
         for (DccRegistrationCertificateAccessRequestFileDO link : requestFileMapper.selectByRequestId(tenantId, requestId)) {
             if (FILE_KIND_REGISTRATION_CERTIFICATE.equals(link.getFileKind())) continue;
             requireSingle(fileMapper.update(null, new LambdaUpdateWrapper<DccRegistrationCertificateFileDO>()
@@ -1076,7 +1077,9 @@ public class DccRegistrationCertificateRenewalService {
                     .eq(DccRegistrationCertificateFileDO::getTenantId, tenantId)
                     .eq(DccRegistrationCertificateFileDO::getStatus, FILE_STATUS_STAGED)
                     .set(DccRegistrationCertificateFileDO::getOwnerId, targetVersionId)
-                    .set(DccRegistrationCertificateFileDO::getStatus, FILE_STATUS_BOUND)), REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
+                    .set(DccRegistrationCertificateFileDO::getStatus, FILE_STATUS_BOUND)
+                    .set(DccRegistrationCertificateFileDO::getBoundAt, businessClock.now())
+                    .set(DccRegistrationCertificateFileDO::getBoundBy, actorId)), REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
             requestFileMapper.update(null, new LambdaUpdateWrapper<DccRegistrationCertificateAccessRequestFileDO>()
                     .eq(DccRegistrationCertificateAccessRequestFileDO::getId, link.getId())
                     .eq(DccRegistrationCertificateAccessRequestFileDO::getTenantId, tenantId)

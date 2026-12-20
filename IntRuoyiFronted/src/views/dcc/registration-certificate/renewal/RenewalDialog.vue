@@ -138,7 +138,7 @@
           <el-checkbox v-model="voidOriginalCertificate">延续生效后作废原注册证</el-checkbox>
           <div class="renewal-void-list">
             <el-checkbox v-for="item in appliedChanges" :key="item.changeId" v-model="voidChangeIds" :value="String(item.changeId)">
-              作废变更批件 #{{ item.changeId }}（{{ item.approvalDate || '日期未记录' }} · {{ item.itemType || '注册证变更' }}）
+              作废变更批件 #{{ item.changeId }}（{{ renewalDateLabel(item.approvalDate) || '日期未记录' }} · {{ formatRegistrationCertificateChangeType(item.itemType) || '注册证变更' }}）
             </el-checkbox>
           </div>
           <el-alert title="此处只记录选择；原证和变更批件会等续证到达生效日后再作废。" type="info" :closable="false" />
@@ -165,6 +165,7 @@ import {
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
 import { parseFacts } from '../shared/facts'
+import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
 import {
@@ -203,6 +204,14 @@ const historyRows = ref<DccRegistrationCertificateHistoryItemVO[]>([])
 const appliedChanges = computed(() => [...new Map(historyRows.value
   .filter((item) => item.changeId != null && item.changeStatus === 'APPLIED')
   .map((item) => [String(item.changeId), item])).values()])
+const renewalDateLabel = (value: unknown) => {
+  if (Array.isArray(value) && value.length === 3 && value.every(part => Number.isInteger(Number(part)))) {
+    const [year, month, day] = value.map(Number)
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  }
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  return '\u65e5\u671f\u672a\u8bb0\u5f55'
+}
 const REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS = ['三类', '二类', '一类'] as const
 const RENEWAL_DATE_ORDER_MESSAGE = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const RENEWAL_APPROVAL_DATE_MESSAGE = '批准日期不能晚于当前日期'
