@@ -273,6 +273,39 @@ class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortTest {
     }
 
     @Test
+    void pendingReceiptWithoutProductionInspectionOrPickCanBeReadAndReplayedButNotReinterpretedAsZero() {
+        var receipt = validReceipt().setBatchRecordSourceIdsJson("[]").setProcessInspectionSourceIdsJson("[]")
+                .setLossConditionFactsJson("[]").setLossReportStatus("PENDING").setHasActualLoss(null)
+                .setLossQuantity(null).setLossRecordId(null).setSignatureSnapshotJson("{\"productionCompletionSignatures\":[]}");
+        var source = missingPickListSnapshot(receipt);
+        source.put("confirmIncompleteProgress", true);
+        source.putArray("completions");
+        source.putArray("snapshots").addObject().put("routeProcessId", 1201).put("processId", 1202);
+        source.putArray("pendingLossSources").addObject().put("blockerType", MesPendingLossFacts.NOT_FORMED)
+                .put("objectType", "ROUTE_PROCESS").put("objectId", "1201").put("routeProcessId", 1201).put("processId", 1202);
+        for (String code : java.util.List.of(MesOrderException.PRODUCTION_INCOMPLETE, MesOrderException.PQC_INCOMPLETE,
+                MesPendingLossFacts.NOT_FORMED)) {
+            source.withArray("orderExceptions").addObject().put("code", code).put("message", "Awaiting review: " + code);
+        }
+        freeze(receipt, source);
+        when(receiptMapper.selectByIdAndTenantId(99L, 7L)).thenReturn(receipt);
+        var handoff = port.getByReceiptId(99L, 7L);
+        assertEquals("PENDING", handoff.getLossReportStatus());
+        org.junit.jupiter.api.Assertions.assertNull(handoff.getLossQuantity());
+        org.junit.jupiter.api.Assertions.assertNull(handoff.getHasActualLoss());
+        var live = new MesTeamLeaderActiveOrderCompletionBackfillDraft().setFormalSourceSnapshotJson(source.toString())
+                .setSignatureSnapshotJson(receipt.getSignatureSnapshotJson()).setLossReportStatus("PENDING").setLossConditionFactsJson("[]");
+        org.junit.jupiter.api.Assertions.assertTrue(MesTeamLeaderActiveOrderCompletionSourceEvidence.matches(receipt, live));
+        receipt.setLossQuantity(BigDecimal.ZERO);
+        freeze(receipt, source);
+        assertThrows(ServiceException.class, () -> port.getByReceiptId(99L, 7L));
+        receipt.setLossQuantity(null);
+        ((ObjectNode) source.at("/pendingLossSources/0")).put("processId", 9999);
+        freeze(receipt, source);
+        assertThrows(ServiceException.class, () -> port.getByReceiptId(99L, 7L));
+    }
+
+    @Test
     void bindingMustBeAnActualFrozenBackfillSource() {
         var receipt = validReceipt().setBatchRecordSourceIdsJson("[1]");
         receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));

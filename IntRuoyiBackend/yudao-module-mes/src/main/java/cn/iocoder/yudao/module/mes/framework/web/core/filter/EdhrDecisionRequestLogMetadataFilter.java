@@ -7,8 +7,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNo
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewDisposeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.LocalEdhrCloneController;
-import cn.iocoder.yudao.module.mes.service.pro.tenantclone.LocalEdhrCloneService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController;
+import cn.iocoder.yudao.module.mes.service.pro.tenantclone.BusinessTenantCopyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -62,11 +62,11 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
         this.endpoints = endpoints;
     }
 
-    public static EdhrDecisionRequestLogMetadataFilter localClone(WebProperties properties,
-            ObjectProvider<LocalEdhrCloneController> controller) {
+    public static EdhrDecisionRequestLogMetadataFilter businessTenantCopy(WebProperties properties,
+            ObjectProvider<BusinessTenantCopyController> controller) {
         return new EdhrDecisionRequestLogMetadataFilter(List.of(
-                endpoint(properties, LocalEdhrCloneController.class, "preview", LocalEdhrCloneService.Request.class, controller),
-                endpoint(properties, LocalEdhrCloneController.class, "execute", LocalEdhrCloneService.Request.class, controller)));
+                endpoint(properties, BusinessTenantCopyController.class, "preview", BusinessTenantCopyService.Request.class, controller),
+                endpoint(properties, BusinessTenantCopyController.class, "execute", BusinessTenantCopyService.Request.class, controller)));
     }
 
     private static ProtectedEndpoint endpoint(WebProperties properties, Class<?> controllerClass, String methodName,

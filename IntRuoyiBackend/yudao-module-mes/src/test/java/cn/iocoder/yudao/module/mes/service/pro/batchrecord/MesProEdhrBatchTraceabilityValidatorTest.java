@@ -44,7 +44,7 @@ class MesProEdhrBatchTraceabilityValidatorTest {
                 validator.validate(command).blockerCode());
         var verified = new MesProEdhrBatchTraceFormalSourceResolver.ActiveSources(command.getCompletionBackfillReceiptId(),
                 command.getCompletionBackfillReceiptHash(), command.getSourceBundleHash(), List.of(),
-                MesOrderException.fromSnapshot(snapshot));
+                MesOrderException.fromSnapshot(snapshot), MesCompletionSourceGaps.NONE);
         assertTrue(validator.validate(command, verified).valid());
         command.setPickListId(1L);
         assertEquals(MesProEdhrBatchTraceabilityBlocker.ACTIVE_ORDER_SOURCE_REQUIRED,
@@ -56,7 +56,7 @@ class MesProEdhrBatchTraceabilityValidatorTest {
         sources.removeIf(item -> "PQC_SIGNATURE".equals(item.getLinkType()));
         command.setSourceBundleHash(validator.calculateSourceBundleHash(sources));
         var withoutPqcSignature = new MesProEdhrBatchTraceFormalSourceResolver.ActiveSources(verified.receiptId(),
-                verified.receiptHash(), command.getSourceBundleHash(), List.of(), verified.exceptions());
+                verified.receiptHash(), command.getSourceBundleHash(), List.of(), verified.exceptions(), verified.gaps());
         assertEquals(MesProEdhrBatchTraceabilityBlocker.TRACE_SOURCE_REQUIRED,
                 validator.validate(command, withoutPqcSignature).blockerCode());
     }

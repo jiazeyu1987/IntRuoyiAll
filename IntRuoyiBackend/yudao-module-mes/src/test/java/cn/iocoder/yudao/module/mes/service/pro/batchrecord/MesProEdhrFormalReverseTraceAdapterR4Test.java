@@ -608,6 +608,8 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
         String json = JsonUtils.toJsonString(Map.of("activeOrderBinding", Map.of("id", 6001L, "tenantId", 1L,
                         "workOrderId", 1001L, "routeId", 2001L, "routeVersionId", 2002L),
                 "workOrderBinding", Map.of("id", 1001L), "allocations", List.of(),
+                "confirmIncompleteProgress", true,
+                "orderExceptions", List.of(Map.of("code", "PRODUCTION_INCOMPLETE", "message", "无报工")),
                 "productionFacts", Map.of("formatVersion", 1, "events", List.of(), "reviews", List.of()),
                 "pqcTasks", List.of(Map.of("id", 8001L, "tenantId", 1L, "activeOrderId", 6001L,
                         "workOrderId", 1001L, "routeId", 2001L, "routeVersionId", 2002L,
@@ -625,6 +627,7 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
         var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setId(8101L).setActiveOrderId(6001L)
                 .setWorkOrderId(1001L).setRouteId(2001L).setRouteVersionId(2002L).setCompletedVersion(1)
                 .setFormalSourceSnapshotJson(json).setLossConditionFactsJson("[]")
+                .setBatchRecordSourceIdsJson("[]").setProcessInspectionSourceIdsJson("[8001]")
                 .setReceiptStatus(MesProcessPoolActiveOrderCompletionReceiptDO.RECEIPT_STATUS_BACKFILL_SUCCEEDED)
                 .setCompletionStatus("SUCCESS").setBatchRecordStatus("SUCCESS").setProcessInspectionStatus("SUCCESS")
                 .setBatchRecordId(8201L).setProcessInspectionId(8301L);

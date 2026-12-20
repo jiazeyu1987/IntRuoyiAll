@@ -22,7 +22,7 @@ class MesFormalProductionLossSummaryTest {
                 .setProcessSources(List.of()).setBlockers(List.of(new MesTeamLeaderActiveOrderReleaseBlocker()
                         .setBlockerType("LOSS_SOURCE_NOT_FORMED"))));
         assertEquals("PENDING", view.getStatus());
-        assertEquals(BigDecimal.ZERO, view.getLossQuantity());
+        assertNull(view.getLossQuantity());
     }
 
     @Test void completedReceiptUsesFrozenSourceAndPreciseIdentifiers() {

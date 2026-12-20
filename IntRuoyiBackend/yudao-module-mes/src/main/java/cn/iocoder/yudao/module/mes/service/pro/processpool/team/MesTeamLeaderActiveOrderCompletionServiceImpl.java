@@ -122,7 +122,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         var issues = new java.util.LinkedHashSet<>(progress.getOrderExceptions());
         issues.addAll(materialIssues);
         if (progress.getProductionProgressPercent().compareTo(java.math.BigDecimal.valueOf(100)) < 0) {
-            issues.add(new MesOrderException("PRODUCTION_INCOMPLETE", "生产复核进度 "
+            issues.add(new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "生产复核进度 "
                     + progress.getProductionProgressPercent().stripTrailingZeros().toPlainString() + "%，按实际数量提交。"));
         }
         if (progress.getInspectionProgressPercent().compareTo(java.math.BigDecimal.valueOf(100)) < 0) {
@@ -412,9 +412,12 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         after.put("batchRecordId", receipt.getBatchRecordId());
         after.put("processInspectionId", receipt.getProcessInspectionId());
         after.put("lossReportStatus", receipt.getLossReportStatus());
-        after.put("hasActualLoss", receipt.getHasActualLoss());
-        after.put("lossQuantity", receipt.getLossQuantity());
-        after.put("zeroLossConfirmationSnapshot", receipt.getZeroLossConfirmationSnapshot());
+        // The fixed audit schema distinguishes explicit unknown values from missing fields, even with NON_NULL.
+        var explicitNull = com.fasterxml.jackson.databind.node.NullNode.instance;
+        after.put("hasActualLoss", receipt.getHasActualLoss() == null ? explicitNull : receipt.getHasActualLoss());
+        after.put("lossQuantity", receipt.getLossQuantity() == null ? explicitNull : receipt.getLossQuantity());
+        after.put("zeroLossConfirmationSnapshot", receipt.getZeroLossConfirmationSnapshot() == null
+                ? explicitNull : receipt.getZeroLossConfirmationSnapshot());
         after.put("sourceSnapshotHash", receipt.getSourceSnapshotHash());
         after.put("completionReceiptHash", receipt.getReceiptHash());
         after.put("affectedRowAuditManifest", affectedManifest);
@@ -498,6 +501,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING, activeOrderId,
                     "BACKFILL_DRAFT_INCOMPLETE");
         }
+        if (MesPendingLossFacts.isPending(draft)) return;
         if (draft.getHasActualLoss() == null || draft.getLossQuantity() == null
                 || draft.getLossQuantity().signum() < 0) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING, activeOrderId,

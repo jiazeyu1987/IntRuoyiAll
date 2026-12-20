@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionReceiptHash;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPendingLossFacts;
 import java.util.Objects;
 
 /** Shared immutable completion receipt contract; category-specific facts remain with their adapters. */
@@ -47,6 +48,7 @@ final class MesProEdhrReverseTraceReceiptValidator {
         }
         if (receipt.getReceiptStatus() == null || receipt.getCompletionStatus() == null
                 || receipt.getBatchRecordStatus() == null || receipt.getProcessInspectionStatus() == null
+                || StrUtil.isBlank(receipt.getBatchRecordSourceIdsJson()) || StrUtil.isBlank(receipt.getProcessInspectionSourceIdsJson())
                 || receipt.getCompletedVersion() == null || receipt.getBatchRecordId() == null
                 || receipt.getProcessInspectionId() == null || StrUtil.isBlank(receipt.getFormalSourceSnapshotJson())
                 || StrUtil.isBlank(receipt.getLossConditionFactsJson()) || StrUtil.isBlank(receipt.getSourceSnapshotHash())
@@ -57,6 +59,7 @@ final class MesProEdhrReverseTraceReceiptValidator {
                 || !MesProcessPoolActiveOrderCompletionReceiptDO.STATUS_SUCCESS.equals(receipt.getCompletionStatus())
                 || !MesProcessPoolActiveOrderCompletionReceiptDO.BACKFILL_STATUS_SUCCESS.equals(receipt.getBatchRecordStatus())
                 || !MesProcessPoolActiveOrderCompletionReceiptDO.BACKFILL_STATUS_SUCCESS.equals(receipt.getProcessInspectionStatus())
+                || "PENDING".equals(receipt.getLossReportStatus()) && origin.getHasActualLoss() != null
                 || receipt.getCompletedVersion() <= 0
                 || !Objects.equals(origin.getCompletionVersion(), receipt.getCompletedVersion())
                 || !Objects.equals(origin.getCompletionBackfillReceiptHash(), receipt.getReceiptHash())
@@ -78,6 +81,14 @@ final class MesProEdhrReverseTraceReceiptValidator {
         }
         final String actualHash;
         try {
+            boolean pending = MesPendingLossFacts.isPending(receipt);
+            if (pending != "PENDING".equals(receipt.getLossReportStatus())
+                    || MesCompletionSourceGaps.inspect(
+                            MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(receipt.getBatchRecordSourceIdsJson()),
+                            MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(receipt.getProcessInspectionSourceIdsJson()),
+                            receipt.getFormalSourceSnapshotJson(), pending) == null) {
+                throw conflict("完工来源缺口与冻结确认不一致");
+            }
             actualHash = MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt);
         } catch (IllegalArgumentException exception) {
             throw new IllegalStateException("SOURCE_CONFLICT:完工回执JSON无法校验", exception);

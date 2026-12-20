@@ -75,6 +75,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
@@ -133,6 +134,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
@@ -235,6 +237,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
+    private MesProRouteProductMigrationMapper migrationMapper;
+    @Resource
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
@@ -299,7 +303,73 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         var pinnedVersion = pin == null ? null : pin.requireVersion(workOrder.getProductId(),
                 routeVersionMapper.selectById(pin.getRouteVersionId()));
-        var frozen = pin == null ? null : MesPinnedScheduleRoute.read(pinnedVersion);
+        var plan = buildAdmissionPlan(workOrder, route, pinnedVersion, reqVO, null);
+        scheduleOrderMapper.insert(plan.order());
+        for (var process : plan.processes()) {
+            process.setScheduleOrderId(plan.order().getId());
+            scheduleOrderProcessMapper.insert(process);
+        }
+        return plan.order().getId();
+    }
+
+    @Override
+    public MigratedPlan previewMigratedPlan(MesProScheduleOrderDO original, Long targetRouteId) {
+        return prepareMigratedPlan(original, targetRouteId, false);
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor = Exception.class)
+    public MigratedPlan applyMigratedPlan(MesProScheduleOrderDO original, Long targetRouteId) {
+        var plan = prepareMigratedPlan(original, targetRouteId, true);
+        var oldProcesses = scheduleOrderProcessMapper.selectListByScheduleOrderId(original.getId());
+        if (oldProcesses.isEmpty() || scheduleOrderProcessMapper.deleteByIds(oldProcesses.stream()
+                .map(MesProScheduleOrderProcessDO::getId).toList()) != oldProcesses.size()) {
+            throw invalidParamException("原排产工序已变化，请重新预览");
+        }
+        for (var process : plan.processes()) {
+            if (scheduleOrderProcessMapper.insert(process) != 1 || process.getId() == null) {
+                throw invalidParamException("新工艺排产工序保存失败");
+            }
+        }
+        var after = plan.order();
+        var update = MesProScheduleOrderDO.builder().id(after.getId()).routeId(after.getRouteId())
+                .routeVersionId(after.getRouteVersionId()).routeVersion(after.getRouteVersion())
+                .scheduleConfigVersion(after.getScheduleConfigVersion()).routeSnapshotJson(after.getRouteSnapshotJson())
+                .capacitySnapshotJson(after.getCapacitySnapshotJson()).totalQuantity(after.getTotalQuantity())
+                .completedQuantity(after.getCompletedQuantity()).uncompletedQuantity(after.getUncompletedQuantity())
+                .progressPercent(after.getProgressPercent()).build();
+        if (scheduleOrderMapper.updateById(update) != 1) throw invalidParamException("排产工艺保存失败");
+        insertOperationLog(original, after, "UPDATE", "未投产工单重排，按产品迁移后的生效工艺重建排产工序");
+        return plan;
+    }
+
+    private MigratedPlan prepareMigratedPlan(MesProScheduleOrderDO original, Long targetRouteId, boolean applying) {
+        var work = applying ? workOrderMapper.selectByIdForUpdate(original.getWorkOrderId())
+                : workOrderMapper.selectById(original.getWorkOrderId());
+        if (work == null) throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+        validateWorkOrderSchedulable(work);
+        var current = applying ? scheduleOrderMapper.selectByIdForUpdate(original.getId()) : original;
+        var target = applying ? routeMapper.selectByIdForUpdate(targetRouteId) : routeMapper.selectById(targetRouteId);
+        if (target == null || !CommonStatusEnum.ENABLE.getStatus().equals(target.getStatus())) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
+        }
+        if (current == null || !Objects.equals(work.getId(), current.getWorkOrderId())
+                || !Objects.equals(work.getProductId(), current.getProductId())
+                || !Objects.equals(original.getRouteVersionId(), current.getRouteVersionId())
+                || !Objects.equals(original.getRouteId(), current.getRouteId())
+                || Boolean.TRUE.equals(current.getFrozen())
+                || !current.getId().equals(migrationMapper.selectMigratedUnstartedPlan(
+                        current.getId(), current.getRouteId(), targetRouteId))) {
+            throw invalidParamException("排产工单 {} 无法确认是已迁移、未入池且未投产的计划，不能更换工艺", original.getCode());
+        }
+        return buildAdmissionPlan(work, target, null, null, current);
+    }
+
+    // 新建与重新排产共用发布版本、工序关系、系数及产能检查。重排不重新发号，也不改承诺日期和优先级。
+    private MigratedPlan buildAdmissionPlan(MesProWorkOrderDO workOrder, MesProRouteDO route,
+            MesProRouteVersionDO pinnedVersion, MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
+            MesProScheduleOrderDO existing) {
+        var frozen = pinnedVersion == null ? null : MesPinnedScheduleRoute.read(pinnedVersion);
         List<MesProRouteProcessDO> routeProcesses = frozen == null
                 ? routeProcessMapper.selectListByRouteId(route.getId()) : frozen.processes();
         if (CollUtil.isEmpty(routeProcesses)) {
@@ -317,19 +387,33 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 buildScheduleConfigMap(activeRouteVersion);
         validateResourceCalculatedSnapshots(routeProcesses, scheduleConfigMap, resourceContext);
         String routeVersion = activeRouteVersion.getVersionNo();
-        MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
-                activeRouteVersion, routeVersion, resourceContext, predecessorMap);
-        scheduleOrderMapper.insert(scheduleOrder);
+        MesProScheduleOrderDO scheduleOrder = existing == null ? buildScheduleOrder(reqVO, workOrder)
+                : copyForSnapshot(existing);
+        scheduleOrder.setRouteId(route.getId());
+        scheduleOrder.setRouteVersionId(activeRouteVersion.getId());
+        scheduleOrder.setRouteVersion(routeVersion);
+        scheduleOrder.setScheduleConfigVersion(routeVersion);
+        scheduleOrder.setRouteSnapshotJson(buildRouteSnapshot(route, routeProcesses, activeRouteVersion, routeVersion,
+                predecessorMap));
+        scheduleOrder.setCapacitySnapshotJson(buildCapacitySnapshot(resourceContext));
+        List<MesProScheduleOrderProcessDO> snapshots = new ArrayList<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigMap.get(routeProcess.getId());
-            scheduleOrderProcessMapper.insert(buildProcessSnapshot(scheduleOrder.getId(), workOrder, routeProcess,
+            snapshots.add(buildProcessSnapshot(scheduleOrder.getId(), workOrder, routeProcess,
                     processMap.get(routeProcess.getProcessId()),
                     resourceContext.snapshotByRouteProcessId.getOrDefault(routeProcess.getId(),
                             ResourceSnapshot.unconfigured(routeProcess.getId())),
                     activeRouteVersion, scheduleConfig, scheduleRouteFlowConfigMap.get(routeProcess.getId()),
                     predecessorMap.getOrDefault(routeProcess.getId(), Collections.emptySet())));
         }
-        return scheduleOrder.getId();
+        if (existing != null) {
+            var summary = calculateProcessAggregateProgressSummary(scheduleOrder.getQuantity(), snapshots);
+            scheduleOrder.setTotalQuantity(summary.totalQuantity());
+            scheduleOrder.setCompletedQuantity(summary.completedQuantity());
+            scheduleOrder.setUncompletedQuantity(summary.uncompletedQuantity());
+            scheduleOrder.setProgressPercent(summary.progressPercent());
+        }
+        return new MigratedPlan(scheduleOrder, snapshots);
     }
 
     @Override
@@ -3026,13 +3110,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private MesProScheduleOrderDO buildScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
-                                                     MesProWorkOrderDO workOrder,
-                                                     MesProRouteDO route,
-                                                     List<MesProRouteProcessDO> routeProcesses,
-                                                     MesProRouteVersionDO activeRouteVersion,
-                                                     String routeVersion,
-                                                     ResourceSnapshotContext resourceContext,
-                                                     Map<Long, Set<Long>> predecessorMap) {
+                                                     MesProWorkOrderDO workOrder) {
         return MesProScheduleOrderDO.builder()
                 .code(nextCode(workOrder.getCode()))
                 .workOrderId(workOrder.getId())
@@ -3046,14 +3124,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .riskStatus(MesProScheduleOrderRiskStatusEnum.NONE.getStatus())
                 .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
                 .autoSchedulable(Boolean.TRUE)
-                .routeId(route.getId())
-                .routeVersionId(activeRouteVersion == null ? null : activeRouteVersion.getId())
-                .routeVersion(routeVersion)
-                .scheduleConfigVersion(routeVersion)
                 .sourceSnapshotJson(buildSourceSnapshot(workOrder))
-                .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses, activeRouteVersion, routeVersion,
-                        predecessorMap))
-                .capacitySnapshotJson(buildCapacitySnapshot(resourceContext))
                 .remark(reqVO.getRemark())
                 .build();
     }

@@ -509,7 +509,8 @@ class MesProEdhrReverseTraceR2Test {
                 + "\"formalProductIssues\":[],\"formalProductIssueDetails\":{}}";
         var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setId(batch.getId() + 20)
                 .setActiveOrderId(6001L).setWorkOrderId(1001L).setRouteId(2001L).setRouteVersionId(2002L)
-                .setFormalSourceSnapshotJson(snapshot).setLossConditionFactsJson("[]")
+                .setFormalSourceSnapshotJson(snapshot).setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
+                .setLossConditionFactsJson("[]")
                 .setReceiptStatus(MesProcessPoolActiveOrderCompletionReceiptDO.RECEIPT_STATUS_BACKFILL_SUCCEEDED)
                 .setCompletionStatus(MesProcessPoolActiveOrderCompletionReceiptDO.STATUS_SUCCESS)
                 .setBatchRecordStatus(MesProcessPoolActiveOrderCompletionReceiptDO.BACKFILL_STATUS_SUCCESS)

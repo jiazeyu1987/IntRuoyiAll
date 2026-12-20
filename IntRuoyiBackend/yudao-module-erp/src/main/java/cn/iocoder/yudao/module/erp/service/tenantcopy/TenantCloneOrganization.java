@@ -262,7 +262,7 @@ class TenantCloneOrganization {
         write(data, source, target, operator, null, null);
     }
 
-    Map<Long, Long> write(Snapshot data, long source, long target, String operator, Long sourceContact, Long targetContact) {
+    Map<String, Map<Long, Long>> write(Snapshot data, long source, long target, String operator, Long sourceContact, Long targetContact) {
         var revision = authority.lockTenantApprovalAuthority(target);
         Map<Long,Long> departments = new HashMap<>(), roles = new HashMap<>(), users = new HashMap<>();
         Map<Long,Long> posts = insertCodes(data.posts, "system_post", target, operator);
@@ -335,7 +335,8 @@ class TenantCloneOrganization {
         verifyLinks(target, "system_user_role", "user_id", "role_id", ordinaryUsers, data.grants, roles);
         verifyLinks(target, "system_user_post", "user_id", "post_id", users,
                 data.users.stream().collect(Collectors.toMap(User::id, User::posts)), posts);
-        return Map.copyOf(users);
+        return Map.of("system_users", Map.copyOf(users), "system_dept", Map.copyOf(departments),
+                "system_post", Map.copyOf(posts), "system_role", Map.copyOf(roles));
     }
 
     private void verifyLinks(long target, String table, String owner, String ref, Map<Long,Long> ids,

@@ -34,12 +34,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesPendingReleaseFixture;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -88,16 +90,7 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void p2CompletionBackfillReceiptIsTheFormalPqcReleaseDossier(boolean hasLoss) {
-        when(activeOrderMapper.selectById(10L)).thenReturn(activeOrder());
-        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(
-                MesProcessPoolActiveOrderPickListBindingDO.builder().id(601L).pickListId(602L)
-                        .sourceSnapshotHash("pick-hash").activeOrderId(10L).build()));
-        when(workOrderMapper.selectById(20L)).thenReturn(workOrder());
-        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
-        when(completionMapper.selectListByWorkOrderIds(List.of(20L))).thenReturn(List.of());
-        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(List.of());
-        when(aggregateDetailMapper.selectInitialDetails(10L, false)).thenReturn(List.of());
-        when(sourceSnapshotHasher.hash(any())).thenReturn("application-source-hash");
+        stubApplicationSources();
         var receipt = p2Receipt();
         if (hasLoss) receipt.setHasActualLoss(true).setLossQuantity(new BigDecimal("2.5"))
                 .setLossRecordId(93L).setLossReportStatus("SUCCESS").setZeroLossConfirmationSnapshot(null);
@@ -119,6 +112,39 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
         verify(processInspectionWriter, never()).write(any(), any());
         verify(lossReportWriter, never()).plan(any());
         verify(lossReportWriter, never()).write(any(), any());
+    }
+
+    private void stubApplicationSources() {
+        when(activeOrderMapper.selectById(10L)).thenReturn(activeOrder());
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(
+                MesProcessPoolActiveOrderPickListBindingDO.builder().id(601L).pickListId(602L)
+                        .sourceSnapshotHash("pick-hash").activeOrderId(10L).build()));
+        when(workOrderMapper.selectById(20L)).thenReturn(workOrder());
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
+        when(completionMapper.selectListByWorkOrderIds(List.of(20L))).thenReturn(List.of());
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(List.of());
+        when(aggregateDetailMapper.selectInitialDetails(10L, false)).thenReturn(List.of());
+        when(sourceSnapshotHasher.hash(any())).thenReturn("application-source-hash");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"[]", "[601]"})
+    void noReportOrOnlyPickBindingProducesNoInspectionProductionOrLossEvidence(String sourceIds) {
+        stubApplicationSources();
+        var receipt = MesPendingReleaseFixture.pending(p2Receipt()).setBatchRecordSourceIdsJson(sourceIds);
+        when(completionReceiptPort.getByActiveOrderId(10L, 1L)).thenReturn(receipt);
+        var plan = port.plan(application(), 7101L);
+        var write = port.write(plan, 9001L);
+        assertEquals("PENDING", write.getLossReportStatus());
+        assertNull(write.getHasActualLoss());
+        assertNull(write.getLossQuantity());
+        assertTrue(write.getBatchRecordEvidenceIds().isEmpty());
+        assertTrue(write.getProcessInspectionEvidenceIds().isEmpty());
+        assertTrue(write.getLossReportEvidenceIds().isEmpty());
+        org.mockito.Mockito.verifyNoInteractions(batchRecordWriter, processInspectionWriter, lossReportWriter);
+        receipt.setZeroLossConfirmationSnapshot("{}");
+        assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.write(plan, 9001L));
     }
 
     @Test

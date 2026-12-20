@@ -75,6 +75,7 @@ class MesMigrationSnapshotCheckTest {
                 .parameterSnapshotJson("[]").parameterSnapshotSha256(hash).parameterSnapshotState("FROZEN")
                 .deviceSelectionSnapshotJson("[]").deviceSelectionSnapshotSha256(hash)
                 .lossReasonSnapshotJson("[]").lossReasonSnapshotSha256(hash).overagePercentSnapshot(BigDecimal.ZERO)
+                .productionConfigMigrationSource("ROUTE_VERSION").productionConfigMigratedAt(java.time.LocalDateTime.now())
                 .productionConfigSnapshotJson(config).productionConfigSnapshotSha256(DigestUtil.sha256Hex(config)).build();
         row.setTenantId(9L);
         return row;
@@ -135,6 +136,51 @@ class MesMigrationSnapshotCheckTest {
         assertThrows(ServiceException.class, () -> check.requireComplete(31L, order));
         version.setRouteSnapshotSha256("bad");
         blocked();
+    }
+
+    @Test
+    void originalParameterEnvelopeOmitsNullFieldsButNeverChangesActualRules() {
+        String parameters = """
+                [{"deviceId":12,"parameterCode":"temp","lowerLimit":null,"upperLimit":42}]
+                """;
+        var config = com.alibaba.fastjson.JSON.parseObject(first.getProductionConfigSnapshotJson());
+        config.put("parameterRules", com.alibaba.fastjson.JSON.parseArray(parameters));
+        String envelope = config.toJSONString();
+        assertFalse(envelope.contains("lowerLimit"));
+        first.setProductionConfigSnapshotJson(envelope).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(envelope))
+                .setParameterSnapshotJson(parameters).setParameterSnapshotSha256(DigestUtil.sha256Hex(parameters));
+        check.requireComplete(30L, order);
+        assertEquals(parameters, first.getParameterSnapshotJson());
+        String altered = parameters.replace("42", "43");
+        first.setParameterSnapshotJson(altered).setParameterSnapshotSha256(DigestUtil.sha256Hex(altered));
+        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+                .getMessage().contains("工序 100：生产配置与冻结参数不一致"));
+    }
+
+    @Test
+    void onlyVerifiedHistoricalOutputContractCanOmitFactors() {
+        first.setProductionConfigMigrationSource("ROUTE_VERSION").setOutputV1LastEventId(600L);
+        blocked(); // 既有新版系数又有旧版标记，不能猜测用哪一种
+        var config = com.alibaba.fastjson.JSON.parseObject(first.getProductionConfigSnapshotJson());
+        config.remove("outputMaterialQuantityFactors");
+        var text = config.toJSONString();
+        first.setProductionConfigSnapshotJson(text).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(text));
+        check.requireComplete(30L, order);
+        assertEquals(text, first.getProductionConfigSnapshotJson());
+        first.setOutputV1LastEventId(0L);
+        blocked();
+        first.setOutputV1LastEventId(600L).setProductionConfigMigrationSource(null);
+        blocked();
+        first.setOutputV1LastEventId(null).setProductionConfigMigrationSource("ROUTE_VERSION");
+        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+                .getMessage().contains("冻结输出系数不完整"));
+    }
+
+    @Test
+    void migrationRejectsMissingProductionProvenanceRequiredByFrontline() {
+        first.setProductionConfigMigratedAt(null);
+        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+                .getMessage().contains("生产配置冻结来源或时间缺失"));
     }
 
     private void blocked() { assertThrows(ServiceException.class, () -> check.requireComplete(30L, order)); }

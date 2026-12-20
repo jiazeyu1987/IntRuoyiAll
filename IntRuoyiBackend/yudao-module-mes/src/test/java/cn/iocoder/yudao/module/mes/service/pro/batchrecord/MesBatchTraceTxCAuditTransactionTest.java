@@ -359,6 +359,56 @@ class MesBatchTraceTxCAuditTransactionTest {
         assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"empty", "productionOnly", "inspectionOnly", "bothPartial"})
+    void confirmedIncompleteTxBAndTxCPersistOnlyExistingEvidence(String mode) {
+        boolean production = mode.equals("productionOnly") || mode.equals("bothPartial");
+        boolean inspection = mode.equals("inspectionOnly") || mode.equals("bothPartial");
+        var receipt = PendingCompletionFixture.receipt().setBatchRecordSourceIdsJson(production ? "[11]" : "[]")
+                .setProcessInspectionSourceIdsJson(inspection ? "[12]" : "[]");
+        when(receiptPort.getByReceiptId(5001L, 1L)).thenReturn(receipt);
+        var resolver = new MesBatchExecutionAuthoritativeContextResolver(receiptPort,
+                mapper(MesProcessPoolActiveOrderPickListBindingMapper.class));
+        var resolved = resolver.resolve(new MesBatchExecutionProvisionCommand().setEntryType("ACTIVE_ORDER_COMPLETION")
+                .setEntryBusinessId("completion-5001").setSourceCredentialId("5001").setIdempotencyKey("entry-5001"), 1L);
+        resolved.getProvisionCommand().setTrustedActiveOrderCompletion(true);
+        var entry = new MesBatchExecutionEntryContractService().validate(resolved);
+        var canonical = entry.getCompletionBackfillReceipt();
+        assertNull(canonical.getHasActualLoss());
+        assertNull(canonical.getLossQuantity());
+        assertNull(canonical.getLossRecordId());
+        assertEquals("PENDING", canonical.getLossBackfillStatus());
+        assertEquals("PENDING", canonical.getLossDecision());
+        assertNull(canonical.getProductionProgress());
+        assertNull(canonical.getInspectionProgress());
+        sourceHash = entry.getSourceSnapshotHash();
+        bundleHash = entry.getSourceBundleHash();
+        String metadata = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                new MesProEdhrBatchExecutionServiceImpl(), "entryAuditMetadata", entry, 7001L);
+        jdbc.update("INSERT INTO " + BATCH + "(id,tenant_id,provisioning_status,status) VALUES(9001,1,'BATCH_PROVISIONING',10)");
+        jdbc.update("INSERT INTO " + PROVISION + "(id,tenant_id,batch_execution_id,status,source_snapshot_hash,"
+                + "source_bundle_hash,attempt_count) VALUES(7001,1,9001,'BATCH_PROVISIONING',?,?,0)", sourceHash, bundleHash);
+        jdbc.update("INSERT INTO mes_pro_edhr_operation_audit_event(id,batch_execution_id,operation_type,result_status,"
+                + "metadata_json,audit_hash) VALUES(6001,9001,'OPEN','SUCCESS',?,'current-parent-fact')", metadata);
+        var capture = producer.produce(command());
+        assertEquals("TRACE_CAPTURED", capture.getStatus(), capture.getReason());
+        var result = trace.getTraceability(9001L);
+        assertNull(result.getOrigins().get(0).getHasActualLoss());
+        var types = result.getTraceLinks().stream().map(link -> link.getLinkType()).toList();
+        assertTrue(types.containsAll(List.of("BATCH_RECORD_RECEIPT", "PROCESS_INSPECTION_RECEIPT", "COMPLETION_BACKFILL_RECEIPT")));
+        assertTrue(Collections.disjoint(types, List.of("LOSS_FACT", "NO_LOSS_CONFIRMED", "LOSS_REPORT_RECEIPT")));
+        for (String type : MesCompletionSourceGaps.PRODUCTION) assertEquals(production, types.contains(type), type);
+        for (String type : MesCompletionSourceGaps.INSPECTION) assertEquals(inspection, types.contains(type), type);
+        assertTrue(producer.produce(command()).getIdempotent());
+        var origins = mapper(MesProEdhrBatchExecutionOriginMapper.class).selectListByBatchExecutionId(9001L);
+        var links = mapper(MesProEdhrBatchExecutionTraceLinkMapper.class).selectListByBatchExecutionId(9001L);
+        var manifests = mapper(MesProEdhrBatchExecutionTraceManifestMapper.class).selectListByBatchExecutionId(9001L);
+        origins.get(0).setHasActualLoss(false);
+        assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
+        origins.get(0).setHasActualLoss(null).setSourceBundleHash("tampered");
+        assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
+    }
+
     @Test
     void realBindingAddedAfterMissingReceiptBlocksTxCBeforeCapture() {
         seedCurrentWitnesses(true);
@@ -458,6 +508,7 @@ class MesBatchTraceTxCAuditTransactionTest {
         }
         when(receiptPort.getByReceiptId(5001L, 1L)).thenReturn(new MesFlow6CompletionBackfillReceipt()
                 .setReceiptId(5001L).setTenantId(1L).setWorkOrderId(3001L).setActiveOrderId(8101L)
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
                 .setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
                 .setPickListSources(picks).setFormalSourceSnapshotJson(missing ? JSON.toJSONString(Map.of(
                         "orderExceptions", exceptions, "pickListBindings", List.of(), "pickListBindingItems", Map.of())) : "{}")
@@ -648,6 +699,8 @@ class MesBatchTraceTxCAuditTransactionTest {
                         : field.getType() == Boolean.class ? "INT DEFAULT 0" : field.getType() == BigDecimal.class ? "DECIMAL(24,8)"
                         : field.getType() == LocalDateTime.class ? "TIMESTAMP" : field.getType() == LocalDate.class ? "DATE"
                         : "VARCHAR(1000000)";
+                // The production origin stores unknown loss as NULL, never as false.
+                if (row == MesProEdhrBatchExecutionOriginDO.class && name.equals("has_actual_loss")) sqlType = "BOOLEAN DEFAULT NULL";
                 if (name.equals("id")) sqlType = "BIGINT AUTO_INCREMENT PRIMARY KEY";
                 else if (field.isAnnotationPresent(TableId.class)) sqlType += " PRIMARY KEY";
                 columns.add("`" + name + "` " + sqlType);

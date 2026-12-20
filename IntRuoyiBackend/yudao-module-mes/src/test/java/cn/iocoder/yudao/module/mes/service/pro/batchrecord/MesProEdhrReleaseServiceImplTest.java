@@ -1839,7 +1839,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                         .setOrigin(MesReleaseOrigin.ACTIVE_ORDER).setEntryType("ACTIVE_ORDER_COMPLETION")
                         .setActiveOrderId(application.getActiveOrderId()).setActiveOrderExpectedVersion(5)
                         .setDualProgressCompleted(true).setThreeBackfillsSucceeded(true)
-                        .setCompletionBackfillReceiptId(completion.getReceiptId().toString()).setCompletionEventId(completion.getRequestIdempotencyKey())
+                        .setCompletionBackfillReceiptId(completion.getReceiptId().toString()).setCompletionEventId(completion.getCompletionEventId())
                         .setSourceRelation("FLOW4_COMPLETION_BACKFILL_RECEIPT").setSourceSnapshotHash(completion.getSourceSnapshotHash())
                 : approvalRequest(precheck, batch, task, "APPROVAL-CENTER-APPROVE-7981", "verified-signoff", opinion);
         request.setReleaseApplicationId(application.getId());
@@ -2216,8 +2216,12 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         // Only upstream owners are doubles: use the real finalization port to bind the evidence to the command.
         var backfills = org.mockito.Mockito.mock(MesProcessPoolActiveOrderCompletionBackfillMapper.class);
         when(backfills.selectListByActiveOrderIdForUpdate(origin.getActiveOrderId())).thenReturn(List.of(
-                new MesProcessPoolActiveOrderCompletionBackfillDO().setBackfillType("BATCH_RECORD").setStatus("SUCCESS"),
-                new MesProcessPoolActiveOrderCompletionBackfillDO().setBackfillType("PROCESS_INSPECTION").setStatus("SUCCESS")));
+                new MesProcessPoolActiveOrderCompletionBackfillDO().setId(completion.getBatchRecordId())
+                        .setActiveOrderId(completion.getActiveOrderId()).setWorkOrderId(completion.getWorkOrderId())
+                        .setBackfillType("BATCH_RECORD").setStatus("SUCCESS"),
+                new MesProcessPoolActiveOrderCompletionBackfillDO().setId(completion.getProcessInspectionId())
+                        .setActiveOrderId(completion.getActiveOrderId()).setWorkOrderId(completion.getWorkOrderId())
+                        .setBackfillType("PROCESS_INSPECTION").setStatus("SUCCESS")));
         var picks = org.mockito.Mockito.mock(MesProcessPoolActiveOrderPickListBindingMapper.class);
         when(picks.selectListByActiveOrderId(origin.getActiveOrderId())).thenReturn(List.of());
         var captured = new MesProEdhrBatchTraceabilityRespVO.Origin();

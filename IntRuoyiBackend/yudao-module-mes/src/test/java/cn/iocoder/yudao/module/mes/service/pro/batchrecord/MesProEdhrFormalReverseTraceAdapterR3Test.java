@@ -170,7 +170,8 @@ class MesProEdhrFormalReverseTraceAdapterR3Test {
         var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setId(batchId + 1000)
                 .setActiveOrderId(orderId).setWorkOrderId(1001L).setCompletedVersion(1)
                 .setRouteId(2001L).setRouteVersionId(2002L)
-                .setFormalSourceSnapshotJson(snapshot).setLossConditionFactsJson("[]")
+                .setFormalSourceSnapshotJson(snapshot).setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
+                .setLossConditionFactsJson("[]")
                 .setReceiptStatus(MesProcessPoolActiveOrderCompletionReceiptDO.RECEIPT_STATUS_BACKFILL_SUCCEEDED)
                 .setCompletionStatus("SUCCESS").setBatchRecordStatus("SUCCESS").setProcessInspectionStatus("SUCCESS")
                 .setBatchRecordId(batchId + 2000).setProcessInspectionId(batchId + 3000);

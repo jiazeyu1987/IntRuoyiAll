@@ -616,14 +616,15 @@
                                               AND correction.modified_by_user_id = ranked_review.leader_user_id
                                               AND correction.revision_signature_user_id = ranked_review.leader_user_id
                                               AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'APPROVED_PRODUCTION_CORRECTION')
-                                           OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
-                                              AND correction.modified_by_user_id = review_event.actual_employee_id
-                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'OWN_RETURN_CORRECTION')
-                                           OR ((<include refid="ProductionLeaderCorrectionIdentity"/>)
-                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PRODUCTION_CORRECTION')
-                                           OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'MES_EMPLOYEE_PROFILE'
-                                              AND correction.modified_by_user_id = ranked_review.leader_user_id
-                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PROFILE_CORRECTION'))
+                                           OR (ranked_review.review_status = 'REJECTED'
+                                               AND ((JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
+                                                  AND correction.modified_by_user_id = review_event.actual_employee_id
+                                                  AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'OWN_RETURN_CORRECTION')
+                                               OR ((<include refid="ProductionLeaderCorrectionIdentity"/>)
+                                                  AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PRODUCTION_CORRECTION')
+                                               OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'MES_EMPLOYEE_PROFILE'
+                                                  AND correction.modified_by_user_id = ranked_review.leader_user_id
+                                                  AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PROFILE_CORRECTION'))))
                                         AND CAST(correction_task.candidate_user_snapshot AS BINARY) = CAST(CAST(ranked_review.leader_user_id AS CHAR) AS BINARY)
                                   )
                               ))

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOutputMaterialProgressCalculator;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -100,6 +101,14 @@ public class MesProcessPoolProductionOutputQuantityResolver {
             throw invalid("productionOutputQuantity.submittedMaterialIdentity");
         }
 
+        if (snapshot.getOutputV1LastEventId() != null) {
+            if (!MesOutputMaterialProgressCalculator.verifiedV1Output(snapshot,
+                    com.alibaba.fastjson.JSON.parseObject(snapshot.getProductionConfigSnapshotJson()))) {
+                throw invalid("productionOutputQuantity.v1Marker");
+            }
+            return configuredIds.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                    id -> id, id -> BigDecimal.ONE));
+        }
         JsonNode rawFactors = config.get("outputMaterialQuantityFactors");
         if (configuredIds.isEmpty()) {
             if (rawFactors != null && (!rawFactors.isObject() || !rawFactors.isEmpty())) {

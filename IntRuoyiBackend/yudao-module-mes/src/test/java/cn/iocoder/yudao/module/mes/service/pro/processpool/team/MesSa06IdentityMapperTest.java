@@ -55,6 +55,64 @@ public class MesSa06IdentityMapperTest {
         }
     }
 
+    @Test void signedCorrectionOfApprovedProductionRequiresFreshReviewInBothDetailQueries() throws Exception {
+        var config = config("MesProcessPoolActiveOrderDetailReadMapper.xml", "");
+        try (var db = database(); var s = db.createStatement()) {
+            s.executeUpdate("""
+                    UPDATE mes_pro_process_pool_event SET signature_id=901, signature_user_id=7, route_process_id=40,
+                      raw_payload='{"signatureIdentityDomain":"SYSTEM_USER","activeOrderId":100,"supersededReviewId":201}'
+                    WHERE id=2""");
+            s.executeUpdate("""
+                    INSERT INTO mes_pro_process_pool_submission_review
+                      (id,tenant_id,event_id,leader_user_id,leader_type,review_status,reviewed_at)
+                    VALUES (201,1,2,8,'PRODUCTION','APPROVED','2026-10-04 12:00:00')""");
+            s.executeUpdate("""
+                    INSERT INTO system_electronic_signature
+                      (id,tenant_id,module_code,action_code,subject_type,actor_id,verification_status,signed_at,canonical_content_json)
+                    VALUES (901,1,'MES','PRODUCTION_SUBMIT','MES_BATCH_RECORD',7,'VALID','2026-10-04 11:00:00',
+                            '{"signatureIdentity":{"domain":"SYSTEM_USER","signerId":7,"tenantId":1}}'),
+                           (902,1,'MES','FIELD_CHANGE','MES_BATCH_RECORD',8,'VALID','2026-10-04 13:00:00',NULL)""");
+            s.executeUpdate("""
+                    UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=8,revision_signature_id=902,
+                      revision_signature_user_id=8,server_revision_time='2026-10-04 13:00:00',
+                      revision_signature_snapshot='{"signatureId":902,"actorId":8,"signedAt":"2026-10-04T13:00:00"}',
+                      before_payload='{"signatureIdentityDomain":"SYSTEM_USER","activeOrderId":100}',
+                      after_payload=(SELECT raw_payload FROM mes_pro_process_pool_event WHERE id=2) WHERE id=2""");
+            assertReviewStatus(db, config, "APPROVED");
+            s.executeUpdate("""
+                    INSERT INTO mes_active_order_handoff_task
+                      (tenant_id,active_order_id,work_order_id,route_process_id,task_type,source_type,source_id,round_id,
+                       candidate_user_snapshot,responsibility_snapshot_json,initiated_by,status)
+                    VALUES (1,100,10,40,'PRODUCTION_REVIEW','PROCESS_POOL_EVENT_SIGNED_REVISION',2,2,'8',
+                            '{"correctionOrigin":"APPROVED_PRODUCTION_CORRECTION"}',8,'TODO')""");
+            assertReviewStatus(db, config, "PENDING");
+            s.executeUpdate("""
+                    INSERT INTO mes_pro_process_pool_submission_review
+                      (id,tenant_id,event_id,leader_user_id,leader_type,review_status,reviewed_at)
+                    VALUES (202,1,2,8,'PRODUCTION','APPROVED','2026-10-04 14:00:00')""");
+            assertReviewStatus(db, config, "APPROVED");
+        }
+    }
+
+    private static void assertReviewStatus(Connection db, Configuration config, String expected) throws Exception {
+        for (String statement : List.of("selectByActiveOrderId", "selectEventPartiesByEventIds")) {
+            var sql = config.getMappedStatement(DETAIL + "." + statement)
+                    .getBoundSql(Map.of("activeOrderId", 100L, "eventIds", List.of(2L))).getSql();
+            try (var query = db.prepareStatement(sql)) {
+                query.setLong(1, statement.equals("selectByActiveOrderId") ? 100 : 2);
+                try (var rows = query.executeQuery()) {
+                    int matched = 0;
+                    while (rows.next()) {
+                        if (rows.getLong("eventId") != 2) continue;
+                        assertEquals(expected, rows.getString("reviewStatus"), statement);
+                        matched++;
+                    }
+                    assertEquals(1, matched, statement);
+                }
+            }
+        }
+    }
+
     @Test void timelineAuthorityAndRevisionNameFilterFollowSameDomain() throws Exception {
         try (var db = database()) {
             var config = config("MesProProcessPoolTimelineReadMapper.xml", """
@@ -105,9 +163,13 @@ public class MesSa06IdentityMapperTest {
             s.execute("CREATE ALIAS JSON_VALID FOR '" + aliases + ".jsonValid'");
             s.execute("CREATE ALIAS JSON_EXTRACT FOR '" + aliases + ".jsonExtract'");
             s.execute("CREATE ALIAS JSON_UNQUOTE FOR '" + aliases + ".jsonUnquote'");
+            s.execute("CREATE ALIAS JSON_TYPE FOR '" + aliases + ".jsonType'");
+            s.execute("CREATE TABLE mes_kingdee_production_order_sync_record(work_order_id BIGINT,tenant_id BIGINT,source_create_time TIMESTAMP,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE system_electronic_signature(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,module_code VARCHAR,action_code VARCHAR,subject_type VARCHAR,actor_id BIGINT,verification_status VARCHAR,signed_at TIMESTAMP,canonical_content_json VARCHAR)");
+            s.execute("CREATE TABLE mes_active_order_handoff_task(tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,task_type VARCHAR,source_type VARCHAR,source_id BIGINT,round_id BIGINT,candidate_user_snapshot VARCHAR,responsibility_snapshot_json VARCHAR,initiated_by BIGINT,status VARCHAR)");
             s.execute("CREATE TABLE system_users(id BIGINT,tenant_id BIGINT,nickname VARCHAR,username VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_team_employee_profile(id BIGINT,tenant_id BIGINT,display_name VARCHAR,employee_name VARCHAR,deleted INT DEFAULT 0,system_user_id BIGINT,enabled BOOLEAN DEFAULT TRUE)");
-            s.execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,event_type VARCHAR,template_type VARCHAR,actual_employee_id BIGINT,raw_payload VARCHAR,signature_id BIGINT,server_submit_time TIMESTAMP,work_order_id BIGINT,process_id BIGINT,device_id BIGINT,pqc_task_id BIGINT,feedback_source_type VARCHAR,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,event_type VARCHAR,template_type VARCHAR,actual_employee_id BIGINT,raw_payload VARCHAR,signature_id BIGINT,signature_user_id BIGINT,route_process_id BIGINT,server_submit_time TIMESTAMP,work_order_id BIGINT,process_id BIGINT,device_id BIGINT,pqc_task_id BIGINT,feedback_source_type VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_active_order_process_snapshot(id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_id BIGINT,route_process_id BIGINT,process_id BIGINT,process_code_snapshot VARCHAR,process_name_snapshot VARCHAR,planned_quantity_snapshot DECIMAL,tenant_id BIGINT,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_work_order(id BIGINT,tenant_id BIGINT,code VARCHAR,batch_code VARCHAR,quantity DECIMAL,demand_bill_no VARCHAR,drawing_number VARCHAR,product_id BIGINT,material_specification VARCHAR,create_time TIMESTAMP,deleted INT DEFAULT 0)");
@@ -117,9 +179,9 @@ public class MesSa06IdentityMapperTest {
             s.execute("CREATE TABLE mes_pro_route_process(id BIGINT,route_id BIGINT,process_id BIGINT,key_flag BOOLEAN,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,active_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,event_id BIGINT,allocated_quantity DECIMAL,tenant_id BIGINT,lifecycle_status VARCHAR,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pro_process_pool_team_device(id BIGINT,tenant_id BIGINT,device_code VARCHAR,device_name VARCHAR,deleted INT DEFAULT 0)");
-            s.execute("CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT,tenant_id BIGINT,event_id BIGINT,leader_user_id BIGINT,review_signature_id BIGINT,reviewed_at TIMESTAMP,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT,tenant_id BIGINT,event_id BIGINT,leader_user_id BIGINT,leader_type VARCHAR,review_status VARCHAR,review_signature_id BIGINT,reviewed_at TIMESTAMP,deleted INT DEFAULT 0)");
             s.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0)");
-            s.execute("CREATE TABLE mes_pro_process_pool_event_revision(id BIGINT,event_id BIGINT,tenant_id BIGINT,modified_by_user_id BIGINT,revision_status VARCHAR,server_revision_time TIMESTAMP,deleted INT DEFAULT 0)");
+            s.execute("CREATE TABLE mes_pro_process_pool_event_revision(id BIGINT,event_id BIGINT,tenant_id BIGINT,modified_by_user_id BIGINT,revision_status VARCHAR,revision_signature_id BIGINT,revision_signature_user_id BIGINT,revision_signature_snapshot VARCHAR,before_payload VARCHAR,after_payload VARCHAR,server_revision_time TIMESTAMP,deleted INT DEFAULT 0)");
             s.execute("INSERT INTO system_users VALUES(7,1,'System S','system-s',0),(8,1,'Reviewer S','reviewer',0),(9,2,'Other tenant','other',0)");
             s.execute("INSERT INTO mes_pro_process_pool_team_employee_profile(id,tenant_id,display_name,employee_name,deleted) VALUES(7,1,'Temporary B','temporary',0),(8,1,'Unrelated reviewer profile','other',0),(9,2,'Other tenant profile','other',0)");
             s.execute("INSERT INTO mes_pro_process_pool_event(id,tenant_id,event_type,actual_employee_id,raw_payload,server_submit_time,work_order_id,process_id) VALUES(1,1,'PRODUCTION_SUBMIT',7,'{\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}','2026-10-04 10:00:00',10,30),(2,1,'PRODUCTION_SUBMIT',7,'{\"signatureIdentityDomain\":\"SYSTEM_USER\"}','2026-10-04 11:00:00',10,30),(3,1,'PQC_INSPECTION',7,'{}','2026-10-04 12:00:00',10,30),(4,1,'PRODUCTION_SUBMIT',7,'{\"signatureIdentityDomain\":\"UNKNOWN\"}','2026-10-04 13:00:00',10,30),(5,1,'PRODUCTION_SUBMIT',9,'{\"signatureIdentityDomain\":\"SYSTEM_USER\"}','2026-10-04 14:00:00',10,30)");

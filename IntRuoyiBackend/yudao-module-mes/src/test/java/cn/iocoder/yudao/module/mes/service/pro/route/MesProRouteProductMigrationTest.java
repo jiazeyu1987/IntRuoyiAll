@@ -87,7 +87,7 @@ class MesProRouteProductMigrationTest {
         when(items.selectByIdForUpdate(30L)).thenReturn(item);
         when(items.selectByIdForUpdate(40L)).thenReturn(MesMdItemDO.builder().id(40L).status(0).build());
         when(migrations.lockWorkOrder(30L)).thenReturn(null);
-        when(migrations.lockUnmatchedSchedule(anyLong())).thenReturn(null);
+        when(migrations.lockUnmatchedSchedule(anyLong(), anyLong())).thenReturn(null);
         when(migrations.lockUnmatchedBatch(anyLong())).thenReturn(null);
         when(migrations.lockActiveOrder(30L)).thenReturn(null);
         when(migrations.lockSchedule(30L)).thenReturn(null);
@@ -472,11 +472,13 @@ class MesProRouteProductMigrationTest {
     void unmatchedScheduleBatchUpgradeAndBomCannotUsePreservation() {
         assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
         correction();
-        when(migrations.lockUnmatchedSchedule(30L)).thenReturn(77L);
-        assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
-        when(migrations.lockUnmatchedSchedule(30L)).thenReturn(null);
+        when(migrations.lockUnmatchedSchedule(30L, 1L)).thenReturn(77L);
+        assertTrue(assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true))
+                .getMessage().contains("排产工单 77"));
+        when(migrations.lockUnmatchedSchedule(30L, 1L)).thenReturn(null);
         when(migrations.lockUnmatchedBatch(30L)).thenReturn(78L);
-        assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
+        assertTrue(assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true))
+                .getMessage().contains("执行批次 78"));
         when(migrations.lockUnmatchedBatch(30L)).thenReturn(null);
         when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(
                 new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 6L, 500L, 0, 0)));

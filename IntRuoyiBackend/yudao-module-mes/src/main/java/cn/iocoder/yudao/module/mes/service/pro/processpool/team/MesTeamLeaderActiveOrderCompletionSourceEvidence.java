@@ -25,17 +25,21 @@ final class MesTeamLeaderActiveOrderCompletionSourceEvidence {
         JsonNode liveSource = requiredObject(current.getFormalSourceSnapshotJson());
         JsonNode frozenSignatures = requiredObject(receipt.getSignatureSnapshotJson());
         JsonNode liveSignatures = requiredObject(current.getSignatureSnapshotJson());
-        if (!normalizeCompletions(frozenSource.get("completions"), null)
+        boolean missingProduction = MesOrderException.confirmedIncomplete(receipt.getFormalSourceSnapshotJson(),
+                MesOrderException.PRODUCTION_INCOMPLETE);
+        boolean pending = MesPendingLossFacts.isPending(receipt);
+        if (pending != MesPendingLossFacts.isPending(current)) return false;
+        if (!normalizeCompletions(frozenSource.get("completions"), null, missingProduction)
                 // Source input facts exclude writeback outputs; validate their signature snapshot bindings below.
-                || !normalizeCompletions(liveSource.get("completions"), null)
-                || !normalizeCompletions(frozenSignatures.get("productionCompletionSignatures"), null)
-                || !normalizeCompletions(liveSignatures.get("productionCompletionSignatures"), receipt.getBatchRecordId())) {
+                || !normalizeCompletions(liveSource.get("completions"), null, missingProduction)
+                || !normalizeCompletions(frozenSignatures.get("productionCompletionSignatures"), null, missingProduction)
+                || !normalizeCompletions(liveSignatures.get("productionCompletionSignatures"), receipt.getBatchRecordId(), missingProduction)) {
             return false;
         }
         return canonicalJson(frozenSource).equals(canonicalJson(liveSource))
                 && canonicalJson(frozenSignatures).equals(canonicalJson(liveSignatures))
-                && canonicalJson(lossFacts(receipt.getLossConditionFactsJson()))
-                .equals(canonicalJson(lossFacts(current.getLossConditionFactsJson())));
+                && canonicalJson(lossFacts(receipt.getLossConditionFactsJson(), pending))
+                .equals(canonicalJson(lossFacts(current.getLossConditionFactsJson(), pending)));
     }
 
     private static JsonNode requiredObject(String json) {
@@ -45,8 +49,8 @@ final class MesTeamLeaderActiveOrderCompletionSourceEvidence {
         return node;
     }
 
-    private static boolean normalizeCompletions(JsonNode rows, Long expectedBackfillId) {
-        if (rows == null || !rows.isArray() || rows.isEmpty()) return false;
+    private static boolean normalizeCompletions(JsonNode rows, Long expectedBackfillId, boolean missingProduction) {
+        if (rows == null || !rows.isArray() || (rows.isEmpty() && !missingProduction)) return false;
         for (JsonNode row : rows) {
             if (!(row instanceof ObjectNode object)) return false;
             // Exclude only verified writeback outputs. A missing/changed output binding remains a conflict.
@@ -72,10 +76,10 @@ final class MesTeamLeaderActiveOrderCompletionSourceEvidence {
         return MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(node.toString());
     }
 
-    private static JsonNode lossFacts(String json) {
+    private static JsonNode lossFacts(String json, boolean pending) {
         if (json == null || json.isBlank()) throw new IllegalStateException("COMPLETION_LOSS_EVIDENCE_MISSING");
         JsonNode facts = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(json);
-        if (facts == null || !facts.isArray() || facts.isEmpty()) {
+        if (facts == null || !facts.isArray() || (facts.isEmpty() && !pending)) {
             throw new IllegalStateException("COMPLETION_LOSS_EVIDENCE_INVALID");
         }
         for (JsonNode fact : facts) {

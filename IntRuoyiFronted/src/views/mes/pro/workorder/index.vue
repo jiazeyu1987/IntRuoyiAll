@@ -177,7 +177,18 @@
             prop="batchCode"
             width="160"
             v-bind="sortColumnAttrs('batchCode')"
-          ><template #default="{ row }"><ProductionBatchCodeLink :code="row.batchCode" /></template></el-table-column>
+          >
+            <template #default="{ row }">
+              <el-button
+                v-if="canSupplementBatchCode(row)"
+                link
+                type="primary"
+                :disabled="loading || batchCodeBusy"
+                @click.stop="supplementBatchCode(row)"
+              >补录批号</el-button>
+              <ProductionBatchCodeLink v-else :code="row.batchCode" />
+            </template>
+          </el-table-column>
           <el-table-column
             v-if="isWorkOrderColumnVisible('workshopName')"
             label="生产车间"
@@ -580,6 +591,7 @@ import {
 import { MdItemApi, type MdItemVO } from '@/api/mes/md/item'
 import WorkOrderForm from './WorkOrderForm.vue'
 import { useOutputConfirmation } from './useOutputConfirmation'
+import { useBatchCodeSupplement } from './useBatchCodeSupplement'
 import { useTreeTableExpand } from '@/utils/treeExpand'
 import { checkRole, checkPermi } from '@/utils/permission'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
@@ -824,6 +836,9 @@ const {
   closeOutputConfirmation,
   submitOutputConfirmation
 } = useOutputConfirmation(list, loading, getList)
+const { batchCodeBusy, canSupplementBatchCode, supplementBatchCode } = useBatchCodeSupplement(
+  list, loading, getList
+)
 
 type ProductSuggestion = MdItemVO & {
   value: string

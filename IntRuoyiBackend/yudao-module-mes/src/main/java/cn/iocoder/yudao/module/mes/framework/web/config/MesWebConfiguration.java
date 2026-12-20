@@ -15,13 +15,11 @@ import org.springframework.context.annotation.Configuration;
 public class MesWebConfiguration {
 
     @Bean
-    @org.springframework.context.annotation.Profile("local")
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "intruoyi.local-edhr-clone.enabled", havingValue = "true")
-    public org.springframework.boot.web.servlet.FilterRegistrationBean<cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter> localCloneLogMetadataFilter(
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter> businessTenantCopyLogMetadataFilter(
             cn.iocoder.yudao.framework.web.config.WebProperties properties,
-            org.springframework.beans.factory.ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.LocalEdhrCloneController> controller) {
+            org.springframework.beans.factory.ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController> controller) {
         var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
-                cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter.localClone(properties, controller));
+                cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter.businessTenantCopy(properties, controller));
         registration.setOrder(cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum.API_ACCESS_LOG_FILTER - 2);
         return registration;
     }

@@ -2,7 +2,9 @@ package cn.iocoder.yudao.module.mes.service.pro.productionrelease;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseCompletionSources;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchTraceFormalSourceResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPendingLossFacts;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +40,13 @@ public class MesReleaseOrderExceptionReader {
                 || !origin.getCompletionBackfillReceiptHash().equals(receipt.getReceiptHash())) {
             throw new IllegalStateException("放行详情与已核验完工回执不一致");
         }
-        return MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
+        var issues = MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
+        if (MesPendingLossFacts.PENDING.equals(receipt.getLossReportStatus())
+                || issues.stream().anyMatch(issue -> MesPendingLossFacts.NOT_FORMED.equals(issue.code()))) {
+            if (origin.getHasActualLoss() != null || !MesReleaseCompletionSources.read(receipt).pendingLoss()) {
+                throw new IllegalStateException("批次来源与待核实损耗回执不一致");
+            }
+        }
+        return issues;
     }
 }

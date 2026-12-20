@@ -822,6 +822,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setSourceSnapshotHash("source:" + receiptId).setReceiptHash("receipt:" + receiptId)
                 .setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
                 .setBatchRecordId(receiptId + 1000).setProcessInspectionId(receiptId + 2000)
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
                 .setHasActualLoss(false).setLossQuantity(java.math.BigDecimal.ZERO)
                 .setLossReportStatus("NOT_REQUIRED").setZeroLossConfirmationSnapshot("{\"confirmed\":true}");
         MesProcessPoolActiveOrderPickListBindingDO binding = MesProcessPoolActiveOrderPickListBindingDO.builder()
@@ -1346,13 +1347,54 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void unstartedScheduleIsNotAnActiveOrderAndCannotPinFutureAdmission() {
+        var fixture = insertRouteFixture(true, true);
+        var work = fixture.workOrderId();
+        var route = fixture.routeId();
+        var item = workOrderMapper.selectById(work).getProductId();
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_work_order SET quantity_produced=0, quantity_scheduled=20 WHERE id=?", work);
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        jdbc.update("INSERT INTO mes_pro_schedule_order (tenant_id, work_order_id, product_id, route_id, route_version_id, "
+                + "status, quantity, completed_quantity, progress_percent) VALUES (1,?,?,?,?,1,20,0,0)",
+                work, item, route, fixture.routeVersionId());
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route)); // 缺少工序明细
+        jdbc.update("INSERT INTO mes_pro_schedule_order_process (tenant_id, schedule_order_id, reported_quantity) "
+                + "SELECT tenant_id, id, 0 FROM mes_pro_schedule_order WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order SET completed_quantity=NULL,progress_percent=NULL WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route)); // 新排产单尚未汇总
+        jdbc.update("UPDATE mes_pro_schedule_order_process SET reported_quantity=1 WHERE schedule_order_id IN "
+                + "(SELECT id FROM mes_pro_schedule_order WHERE work_order_id=?)", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order_process SET reported_quantity=0 WHERE schedule_order_id IN "
+                + "(SELECT id FROM mes_pro_schedule_order WHERE work_order_id=?)", work);
+        assertNull(routeProductMapper.selectOrderPin(work));
+        assertNotNull(migrationMapper.lockSchedule(item)); // 普通迁移仍然拦截
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route + 1));
+        jdbc.update("UPDATE mes_pro_schedule_order SET completed_quantity=0.000001 WHERE work_order_id=?", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order SET completed_quantity=0, status=2 WHERE work_order_id=?", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order SET status=0 WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("INSERT INTO mes_pro_task (tenant_id, work_order_id, status) VALUES (1,?,1)", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_task SET status=0 WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("INSERT INTO mes_pro_feedback (tenant_id, work_order_id, status) VALUES (1,?,4)", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+    }
+
+    @Test
     void migrationLocksOnlyActiveOrdersAndRechecksPinsWithinTenant() {
         var fixture = insertRouteFixture(true, true);
         var workOrder = workOrderMapper.selectById(fixture.workOrderId());
         var item = workOrder.getProductId();
         assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
         assertNull(migrationMapper.lockUnmatchedBatch(item));
-        assertNull(migrationMapper.lockUnmatchedSchedule(item));
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));
         var jdbc = new JdbcTemplate(testDataSource);
         jdbc.update("UPDATE mes_pro_work_order SET quantity_produced=1 WHERE id=?", workOrder.getId());
         assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
@@ -1364,7 +1406,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 + "VALUES (1,?,?,?,?,1)", workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId());
         jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (tenant_id, batch_execution_code, batch_code, work_order_id, product_id, route_id, route_version_id) "
                 + "VALUES (1,'MIGRATION','OLD',?,?,?,?)", workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId());
-        assertNull(migrationMapper.lockUnmatchedSchedule(item));
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));
         assertNull(migrationMapper.lockUnmatchedBatch(item));
         assertEquals(fixture.routeVersionId(), routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
         jdbc.update("UPDATE mes_pro_route_product SET deleted=1 WHERE item_id=?", item);
@@ -1379,7 +1421,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(1, migrationMapper.lockMigrationOrders(item).get(0).pinned());
         jdbc.update("UPDATE mes_pro_schedule_order SET route_version_id=NULL WHERE product_id=?", item);
         jdbc.update("UPDATE mes_pro_edhr_batch_execution SET product_id=NULL WHERE work_order_id=?", workOrder.getId());
-        assertNotNull(migrationMapper.lockUnmatchedSchedule(item));
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));
         assertNotNull(migrationMapper.lockUnmatchedBatch(item));
         jdbc.update("UPDATE mes_pro_process_pool_active_order SET active_status='VERSION_UPGRADE_PENDING' WHERE id=8288");
         assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());

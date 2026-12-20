@@ -88,6 +88,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamEmployeeProfileMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamLeaderScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
@@ -361,7 +365,10 @@ class MesCompletionSourceProducerPersistenceTest {
             seedFrozenQaCoverage();
             checkedSql("INSERT INTO infra_tenant_config(id,tenant_id,category,type,name,config_key,value,visible) VALUES (76104501,?,'security',1,'Password age','system.user.password-max-age-days','90',TRUE)", TENANT);
             var snapshot = initialRow12();
-            String config = JsonUtils.toJsonString(Map.of("outputMaterialIds", List.of(76104108L)));
+            String config = JsonUtils.toJsonString(Map.of(
+                    "routeProcessId", snapshot.publishedNodeId(), "processId", snapshot.getProcessId(),
+                    "outputMaterialIds", List.of(76104108L), "outputMaterialQuantityFactors", Map.of("76104108", 1),
+                    "inputMaterialIds", List.of()));
             snapshot.setProductionConfigSnapshotJson(config);
             snapshot.setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(config));
             insert(context.getBean(MesProcessPoolActiveOrderProcessSnapshotMapper.class), snapshot);
@@ -372,6 +379,30 @@ class MesCompletionSourceProducerPersistenceTest {
         });
         assertEquals(LocalDateTime.of(2026,10,10,0,0), jdbc.queryForObject(
                 "SELECT last_sync_time FROM erp_kingdee_production_pick_list WHERE id=76104401", LocalDateTime.class));
+    }
+
+    @Test
+    void confirmedEmptyHistoryPersistsPendingLossAndReplaysWithoutCreatingReports() {
+        login(LEADER);
+        assertThrows(RuntimeException.class, () -> completion.complete(LEADER, command()));
+        assertEquals(0L, count("mes_pro_process_pool_active_order_completion_receipt"));
+        var completed = completion.complete(LEADER, command().setConfirmIncompleteProgress(true));
+        var verified = flow6.requireVerifiedByReceiptId(completed.getCompletionReceiptId(), TENANT);
+        var receipt = verified.receipt();
+        assertEquals("PENDING", receipt.getLossReportStatus());
+        assertNull(receipt.getHasActualLoss());
+        assertNull(receipt.getLossQuantity());
+        assertNull(receipt.getLossRecordId());
+        assertNull(receipt.getZeroLossConfirmationSnapshot());
+        assertEquals("[]", receipt.getLossConditionFactsJson());
+        assertEquals("[]", receipt.getProcessInspectionSourceIdsJson());
+        assertTrue(JsonUtils.parseTree(receipt.getFormalSourceSnapshotJson()).at("/productionFacts/events").isEmpty());
+        assertTrue(MesOrderException.confirmedIncomplete(receipt.getFormalSourceSnapshotJson(), MesOrderException.PRODUCTION_INCOMPLETE));
+        assertTrue(MesOrderException.confirmedIncomplete(receipt.getFormalSourceSnapshotJson(), MesOrderException.PQC_INCOMPLETE));
+        var before = watermark();
+        var replay = completion.complete(LEADER, command().setConfirmIncompleteProgress(true));
+        assertEquals(completed.getCompletionReceiptId(), replay.getCompletionReceiptId());
+        assertEquals(before, watermark());
     }
 
     @Test
@@ -1275,6 +1306,9 @@ class MesCompletionSourceProducerPersistenceTest {
             MesFixedTestOrderModeGuard.class,
             MesFixedTestOrderCompletionSourceInitializer.class,
             MesOrderReleaseCompletenessServiceImpl.class,
+            MesOrderExceptionInspector.class,
+            OrderPickMaterialCatalog.class,
+            cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation.class,
             cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class,
             MesTeamLeaderActiveOrderCompletionServiceImpl.class,
             MesProBatchRecordExecutionSignatureService.class,
@@ -1716,6 +1750,30 @@ class MesCompletionSourceProducerPersistenceTest {
         @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
         MapperFactoryBean<MesProcessPoolTeamLeaderScopeMapper> mesProcessPoolTeamLeaderScopeMapper(SqlSessionFactory factory) {
             var bean = new MapperFactoryBean<>(MesProcessPoolTeamLeaderScopeMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<MesProRouteProductMapper> mesProRouteProductMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(MesProRouteProductMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<MesProEdhrDeviationMapper> mesProEdhrDeviationMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(MesProEdhrDeviationMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<MesMdUnitMeasureMapper> mesMdUnitMeasureMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(MesMdUnitMeasureMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<OrderMaterialRegistrationMapper> orderMaterialRegistrationMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(OrderMaterialRegistrationMapper.class);
             bean.setSqlSessionFactory(factory);
             return bean;
         }

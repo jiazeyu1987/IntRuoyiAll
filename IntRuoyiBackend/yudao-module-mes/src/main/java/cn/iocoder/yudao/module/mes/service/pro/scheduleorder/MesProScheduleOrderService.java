@@ -43,6 +43,14 @@ public interface MesProScheduleOrderService {
      */
     Long createFromWorkOrder(@Valid MesProScheduleOrderCreateFromWorkOrderReqVO reqVO);
 
+    record MigratedPlan(MesProScheduleOrderDO order, List<MesProScheduleOrderProcessDO> processes) {}
+
+    /** 仅重排使用。试算不写库，应用必须加入排产事务。 */
+    MigratedPlan previewMigratedPlan(MesProScheduleOrderDO original, Long targetRouteId);
+
+    MigratedPlan applyMigratedPlan(MesProScheduleOrderDO original, Long targetRouteId);
+
+
     /**
      * 从生产工单批量生成排产工单，任一工单失败时整体回滚。
      *

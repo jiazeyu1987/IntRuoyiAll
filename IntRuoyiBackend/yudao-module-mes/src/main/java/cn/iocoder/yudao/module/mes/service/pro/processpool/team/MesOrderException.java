@@ -6,6 +6,7 @@ import java.util.List;
 /** A server-observed fact at completion, not a waiver or a release decision. */
 public record MesOrderException(String code, String message) {
     public static final String PICK_LIST_MISSING = "PICK_LIST_MISSING";
+    public static final String PRODUCTION_INCOMPLETE = "PRODUCTION_INCOMPLETE";
     public static final String PQC_INCOMPLETE = "PQC_INCOMPLETE";
 
     public MesOrderException {
@@ -26,6 +27,15 @@ public record MesOrderException(String code, String message) {
             result.add(new MesOrderException(row.path("code").textValue(), row.path("message").textValue()));
         }
         return List.copyOf(result);
+    }
+
+    public static boolean confirmedIncomplete(String formalSourceSnapshotJson, String code) {
+        if ((!PRODUCTION_INCOMPLETE.equals(code) && !PQC_INCOMPLETE.equals(code))
+                || formalSourceSnapshotJson == null || formalSourceSnapshotJson.isBlank()) return false;
+        var snapshot = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(formalSourceSnapshotJson);
+        var confirmed = snapshot.path("confirmIncompleteProgress");
+        return confirmed.isBoolean() && confirmed.booleanValue()
+                && fromSnapshot(formalSourceSnapshotJson).stream().anyMatch(row -> code.equals(row.code()));
     }
 
     public static boolean hasMissingPickList(String formalSourceSnapshotJson) {

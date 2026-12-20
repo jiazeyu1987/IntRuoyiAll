@@ -31,17 +31,17 @@ final class EdhrRecipe {
         JsonNode configs = recipe.path("configSnapshots");
         require(configs.path("products").isObject() && configs.path("scheduleConfigs").isObject(),"缺少正式产品或工序排产配置");
         require(configs.path("productBoms").isEmpty() && configs.path("sharedSourceSnapshots").isEmpty(),
-                "当前演练不支持带共享表单或产品 BOM 的路线");
+                "当前复制范围不支持带共享表单或产品 BOM 的路线");
         require(configs.path("batchUseConfigs").isArray() && !configs.path("batchUseConfigs").isEmpty(),
                 "缺少逐工序批记录配置");
         for (var product : configs.path("products")) items.add(id(product,"itemId"));
         for (var row : configs.path("routeStartProductionLeaders")) {
-            require("USERS".equals(row.path("candidateSourceType").asText()),"本地演练要求按人员绑定生产组长");
+            require("USERS".equals(row.path("candidateSourceType").asText()),"复制路线要求按人员绑定生产组长");
             for (var person : row.path("candidateSourceIds")) leaders.add(positive(person));
         }
         require(!leaders.isEmpty(),"缺少工序开始生产组长");
         for (var node : configs.path("flowGraph").path("nodes"))
-            require(node.path("sopFileUrl").asText("").isBlank(),"演练尚不支持带 SOP 文件的工序");
+            require(node.path("sopFileUrl").asText("").isBlank(),"复制尚不支持带 SOP 文件的工序");
         for (var step : configs.path("productionProcessConfigs")) {
             for (var field : List.of("deviceSelectionGroups","parameterRules","lossReasons"))
                 require(step.path(field).isEmpty(),"请选用不依赖设备组、参数规则和损耗配置的独立路线："+field);

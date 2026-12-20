@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
 import cn.iocoder.yudao.module.infra.dal.dataobject.job.JobDO;
 import cn.iocoder.yudao.module.infra.service.job.JobService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderConfirmOutputReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSupplementBatchCodeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
@@ -31,6 +32,7 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderOutputService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBatchCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncService;
@@ -65,6 +67,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class MesProWorkOrderControllerTest {
     @Mock private MesProWorkOrderOutputService outputService;
+    @Mock private MesProWorkOrderBatchCodeService batchCodeService;
     @Mock private MesProWorkOrderService workOrderService;
     @Mock private MesKingdeeProductionOrderSyncService kingdeeProductionOrderSyncService;
     @Mock private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
@@ -90,6 +93,32 @@ class MesProWorkOrderControllerTest {
         assertManualWriteForbidden(() -> controller.finishWorkOrder(100L));
         assertManualWriteForbidden(() -> controller.cancelWorkOrder(100L));
         verifyNoInteractions(workOrderService);
+    }
+
+    @Test void supplementBatchCode_onlyAcceptsIdAndTextBatchUnderExistingUpdatePermission() throws Exception {
+        Method method = MesProWorkOrderController.class.getDeclaredMethod("supplementBatchCode",
+                MesProWorkOrderSupplementBatchCodeReqVO.class);
+        assertArrayEquals(new String[]{"/supplement-batch-code"}, method.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-work-order:update')", method.getAnnotation(PreAuthorize.class).value());
+        var request = new ObjectMapper().readValue("""
+                {"id":"9007199254740993","batchCode":"00106164"}
+                """, MesProWorkOrderSupplementBatchCodeReqVO.class);
+        assertEquals(9007199254740993L, request.id());
+        assertEquals("00106164", request.batchCode());
+        assertEquals(Boolean.TRUE, controller.supplementBatchCode(request).getData());
+        verify(batchCodeService).supplement(request);
+        verifyNoInteractions(workOrderService);
+        assertThrows(JsonProcessingException.class, () -> new ObjectMapper().readValue("""
+                {"id":1,"batchCode":106164}
+                """, MesProWorkOrderSupplementBatchCodeReqVO.class));
+    }
+
+    @Test void getWorkOrderPage_exposesBatchCodeCandidate() {
+        var row = MesProWorkOrderDO.builder().id(1L).status(1).build();
+        when(workOrderService.getWorkOrderPage(any())).thenReturn(new PageResult<>(List.of(row), 1L));
+        when(batchCodeService.isCandidate(row)).thenReturn(true);
+        var result = controller.getWorkOrderPage(new MesProWorkOrderPageReqVO()).getData().getList();
+        assertTrue(result.get(0).getBatchCodeSupplementable());
     }
 
     @Test void confirmOutput_usesUpdatePermissionAndPreservesDecimalAndLongIds() throws Exception {

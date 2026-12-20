@@ -219,6 +219,8 @@ class MesProScheduleOrderServiceImplTest {
     @Mock
     private MesProRouteProductMapper routeProductMapper;
     @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper migrationMapper;
+    @Mock
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
@@ -3830,6 +3832,57 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void migratedPlanRebuildsFromTargetRouteOnlyOnApplyAndKeepsOrderIdentity() {
+        stubPublishedScheduleRoute(20L, 30L, 300L, 40L, 700L, 800L, "B010", "新工序");
+        var work = workOrder(100L, "MO-100", 20L);
+        when(workOrderMapper.selectByIdForUpdate(100L)).thenReturn(work);
+        when(workOrderMapper.selectById(100L)).thenReturn(work);
+        var original = MesProScheduleOrderDO.builder().id(900L).workOrderId(100L).productId(20L)
+                .quantity(BigDecimal.TEN).routeId(29L).routeVersionId(699L).code("SCH-900").priorityNo(8).build();
+        when(migrationMapper.selectMigratedUnstartedPlan(900L, 29L, 30L)).thenReturn(900L);
+        when(scheduleOrderMapper.selectByIdForUpdate(900L)).thenReturn(original);
+        routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
+                .get(0).setProductionQuantityFactor(new BigDecimal("2"));
+        var preview = scheduleOrderService.previewMigratedPlan(original, 30L);
+        assertEquals(29L, original.getRouteId());
+        assertEquals(30L, preview.order().getRouteId());
+        assertEquals(700L, preview.order().getRouteVersionId());
+        assertEquals("SCH-900", preview.order().getCode());
+        assertEquals(8, preview.order().getPriorityNo());
+        assertEquals(new BigDecimal("20.000000"), preview.order().getTotalQuantity());
+        assertEquals(300L, preview.processes().get(0).getRouteProcessId());
+        assertNull(preview.processes().get(0).getId());
+        verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(900L)).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder().id(123L).scheduleOrderId(900L).build()));
+        when(scheduleOrderProcessMapper.deleteByIds(List.of(123L))).thenReturn(1);
+        doAnswer(call -> {
+            call.<MesProScheduleOrderProcessDO>getArgument(0).setId(124L);
+            return 1;
+        }).when(scheduleOrderProcessMapper).insert(any(MesProScheduleOrderProcessDO.class));
+        when(scheduleOrderMapper.updateById(any(MesProScheduleOrderDO.class))).thenReturn(1);
+        var applied = scheduleOrderService.applyMigratedPlan(original, 30L);
+        assertEquals(124L, applied.processes().get(0).getId());
+        assertEquals(900L, applied.processes().get(0).getScheduleOrderId());
+        assertEquals(new BigDecimal("20.000000"), applied.processes().get(0).getRemainingQuantity());
+        verify(scheduleOrderOperationLogMapper).insert(any(MesProScheduleOrderOperationLogDO.class));
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void migratedReplanRejectsMissingEligibilityBeforeAnyWrite() {
+        var order = MesProScheduleOrderDO.builder().id(900L).workOrderId(100L).productId(20L).routeId(29L).build();
+        when(workOrderMapper.selectByIdForUpdate(100L)).thenReturn(workOrder(100L, "MO-100", 20L));
+        when(scheduleOrderMapper.selectByIdForUpdate(900L)).thenReturn(order);
+        when(routeMapper.selectById(30L)).thenReturn(MesProRouteDO.builder().id(30L)
+                .status(CommonStatusEnum.ENABLE.getStatus()).build());
+        assertThrows(ServiceException.class, () -> scheduleOrderService.applyMigratedPlan(order, 30L));
+        verify(migrationMapper).selectMigratedUnstartedPlan(900L, 29L, 30L);
+        org.mockito.Mockito.verifyNoInteractions(scheduleOrderProcessMapper, scheduleOrderOperationLogMapper);
+    }
+
+    @Test
     void createFromWorkOrder_shouldMultiplyProcessPlannedQuantityByProductionFactor() {
         MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
         reqVO.setWorkOrderId(100L);
@@ -3880,16 +3933,11 @@ class MesProScheduleOrderServiceImplTest {
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                         .enabled(Boolean.TRUE)
                         .build()));
-        doAnswer(invocation -> {
-            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
-            scheduleOrder.setId(900L);
-            return 1;
-        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
-
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> scheduleOrderService.createFromWorkOrder(reqVO));
 
         assertEquals(PRO_ROUTE_FLOW_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID.getCode(), exception.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
         verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
     }
 
@@ -4602,6 +4650,15 @@ class MesProScheduleOrderServiceImplTest {
                 .routeId(routeId)
                 .itemId(productId)
                 .build();
+        when(workOrderMapper.selectByIdForUpdate(workOrderId)).thenReturn(workOrder(workOrderId, workOrderCode, productId));
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(workOrderId))).thenReturn(List.of());
+        when(routeProductMapper.selectByItemId(productId)).thenReturn(routeProduct);
+        stubPublishedScheduleRoute(productId, routeId, routeProcessId, processId, routeVersionId, scheduleConfigId,
+                processCode, processName);
+    }
+
+    private void stubPublishedScheduleRoute(Long productId, Long routeId, Long routeProcessId, Long processId,
+                                            Long routeVersionId, Long scheduleConfigId, String processCode, String processName) {
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(routeId)
                 .code("ROUTE-" + routeId)
@@ -4620,9 +4677,6 @@ class MesProScheduleOrderServiceImplTest {
                 .versionNo("V1")
                 .active(Boolean.TRUE)
                 .build();
-        when(workOrderMapper.selectByIdForUpdate(workOrderId)).thenReturn(workOrder(workOrderId, workOrderCode, productId));
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(workOrderId))).thenReturn(List.of());
-        when(routeProductMapper.selectByItemId(productId)).thenReturn(routeProduct);
         when(routeMapper.selectById(routeId)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(routeProcess));
         when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);

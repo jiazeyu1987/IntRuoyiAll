@@ -755,6 +755,92 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void migratedReplanPreviewsWithoutWritingThenLinksTasksToNewProcesses() {
+        scheduleOrder.setRouteId(21L);
+        var next = MesProScheduleOrderDO.builder().id(501L).workOrderId(1L).productId(100L).code("SCH-001")
+                .routeId(20L).routeVersionId(700L).routeVersion("V1").scheduleConfigVersion("V1").build();
+        scheduleOrderProcess.setId(null);
+        scheduleOrderProcess.setEnabled(true);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.TEN);
+        scheduleOrderProcess.setShiftHours(BigDecimal.valueOf(8));
+        scheduleOrderProcess.setShiftCapacityTotal(BigDecimal.valueOf(80));
+        scheduleOrderProcess.setProductionQuantityFactor(BigDecimal.valueOf(2));
+        scheduleOrderProcess.setPlannedQuantity(workOrder.getQuantity().multiply(BigDecimal.valueOf(2)));
+        scheduleOrderProcess.setRemainingQuantity(scheduleOrderProcess.getPlannedQuantity());
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        var plan = new cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService.MigratedPlan(
+                next, List.of(scheduleOrderProcess));
+        when(scheduleOrderService.previewMigratedPlan(scheduleOrder, 20L)).thenReturn(plan);
+        var req = buildReplanReq();
+        var preview = autoScheduleService.replanPreview(req);
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        verify(scheduleOrderService, never()).applyMigratedPlan(any(), anyLong());
+        req.setCalendarContextToken(preview.getCalendarContextToken());
+        when(scheduleOrderService.applyMigratedPlan(scheduleOrder, 20L)).thenAnswer(call -> {
+            scheduleOrderProcess.setId(605L);
+            return plan;
+        });
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
+        doAnswer(call -> {
+            MesProTaskDO task = call.getArgument(0);
+            assertEquals(20L, task.getRouteId());
+            assertEquals(0, BigDecimal.valueOf(2).compareTo(task.getQuantity()));
+            task.setId(920L);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+        assertTrue(autoScheduleService.replanApply(req).getApplied());
+        verify(taskScheduleExtMapper).insert(org.mockito.ArgumentMatchers.argThat((MesProTaskScheduleExtDO ext) ->
+                Long.valueOf(605L).equals(ext.getScheduleOrderProcessId())));
+    }
+
+    @Test
+    void migratedPreviewCountsRepeatedProcessByRouteNodeNotNullRowId() {
+        var computation = new SchedulePlanner.ScheduleComputation();
+        computation.migratedWorkOrderIds.add(1L);
+        for (long node : List.of(3L, 4L)) {
+            var task = new SchedulePlanner.PlannedTask();
+            task.workOrderId = 1L;
+            task.processId = 300L;
+            task.routeProcessId = node;
+            task.quantity = BigDecimal.valueOf(node);
+            computation.generatedTasks.add(task);
+        }
+        scheduleOrderProcess.setId(null);
+        BigDecimal quantity = ReflectionTestUtils.invokeMethod(autoScheduleService, "sumGeneratedProcessQuantity",
+                computation, 1L, scheduleOrderProcess);
+        assertEquals(BigDecimal.valueOf(3), quantity);
+    }
+
+    @Test
+    void migrationCannotCommitWhenPlanWasBlockedOrSkipped() {
+        var computation = new SchedulePlanner.ScheduleComputation();
+        computation.migratedWorkOrderIds.add(1L);
+        assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(autoScheduleService,
+                "validateMigratedPlanApplication", computation, Set.of(1L)));
+        computation.nonBlockingSkippedWorkOrderIds.add(1L);
+        assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(autoScheduleService,
+                "validateMigratedPlanApplication", computation, Set.of()));
+    }
+
+    @Test
+    void unstartedScheduleCannotMixOldProcessesWithNewBindingAfterMigration() {
+        var computation = new SchedulePlanner.ScheduleComputation();
+        computation.workOrders = List.of(workOrder);
+        scheduleOrder.setRouteId(21L);
+        computation.scheduleOrders = List.of(scheduleOrder);
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "collectRouteContexts", computation);
+        assertTrue(computation.issues.stream().anyMatch(issue -> issue.message.contains("原排产工艺")));
+        assertTrue(computation.routeProcessesByWorkOrderId.isEmpty());
+    }
+
+    @Test
     void refreshScheduleOrderProcessesFromRouteConfig_shouldPreviewHighLowFactorsWithIndependentCapacityOverrides() {
         routeProcess.setWorkstationId(30L);
         scheduleOrder.setQuantity(new BigDecimal("2019"));

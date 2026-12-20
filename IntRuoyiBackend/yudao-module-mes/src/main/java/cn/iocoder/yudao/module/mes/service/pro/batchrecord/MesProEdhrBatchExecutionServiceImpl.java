@@ -3108,21 +3108,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private void applyFormalLossRequirement(MesProEdhrBatchExecutionTaskDO task,
                                             MesBatchExecutionProvisionCommand command) {
         if (MesProEdhrConditionalLossRequirement.isConditionalLoss(task)) {
-            Boolean actual = command.getCompletionBackfillReceipt() == null ? null
-                    : command.getCompletionBackfillReceipt().getHasActualLoss();
-            if (command.getCompletionBackfillReceipt() != null) {
-                if (StrUtil.isBlank(command.getCompletionBackfillReceipt().getLossConditionFactsJson())) {
-                    throw new IllegalStateException("正式完工回执缺少逐工序损耗条件");
-                }
-                var facts = JSON.parseArray(command.getCompletionBackfillReceipt().getLossConditionFactsJson(),
-                        cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionLossCondition.class);
-                var processFacts = facts.stream().filter(fact -> Objects.equals(task.getProcessId(), fact.getProcessId())
-                        && Objects.equals(task.getRouteProcessId(), fact.getRouteProcessId())).toList();
-                if (processFacts.isEmpty() || processFacts.stream().anyMatch(fact -> fact.getHasActualLoss() == null)) {
-                    throw new IllegalStateException("工序缺少正式完工损耗条件：" + task.getProcessId());
-                }
-                actual = processFacts.stream().anyMatch(fact -> Boolean.TRUE.equals(fact.getHasActualLoss()));
-            }
+            Boolean actual = MesProEdhrConditionalLossRequirement.processDecision(task, command.getCompletionBackfillReceipt());
             task.setRequiredFlag(MesProEdhrConditionalLossRequirement.required(task, actual));
         }
     }

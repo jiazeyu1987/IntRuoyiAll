@@ -57,6 +57,7 @@ class MesProEdhrActiveOrderPrintSourceTest {
         receipt.setFormalSourceSnapshotJson("{\"activeOrderBinding\":{\"id\":100,\"tenantId\":168,\"workOrderId\":20,\"routeId\":30,\"routeVersionId\":40},"
                 + "\"workOrderBinding\":{\"id\":20},\"productionFacts\":{\"events\":[{\"id\":901}],\"reviews\":[]},"
                 + "\"snapshots\":[],\"completions\":[],\"pqcTasks\":[],\"pqcDetails\":[]}");
+        receipt.setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]");
         receipt.setSignatureSnapshotJson("{}"); receipt.setLossConditionFactsJson("[]");
         receipt.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
                 receipt.getFormalSourceSnapshotJson(), receipt.getLossConditionFactsJson()));

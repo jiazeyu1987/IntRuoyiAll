@@ -274,6 +274,29 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .set(MesProWorkOrderDO::getRemark, snapshot.getRemark()));
     }
 
+    // 只比对锁内读到的原空值，兼容数据库中不同的空白字符。独立的放行记录也不能被绕过。
+    default int supplementBatchCode(MesProWorkOrderDO locked, String batchCode) {
+        String previous = locked.getBatchCode();
+        if (cn.hutool.core.util.StrUtil.isNotBlank(previous)) {
+            throw new IllegalArgumentException("已有批号不能补录");
+        }
+        return update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
+                .eq(MesProWorkOrderDO::getTenantId, locked.getTenantId())
+                .eq(MesProWorkOrderDO::getId, locked.getId())
+                .isNull(previous == null, MesProWorkOrderDO::getBatchCode)
+                .eq(previous != null, MesProWorkOrderDO::getBatchCode, previous)
+                .isNull(MesProWorkOrderDO::getReleaseDecisionId)
+                .isNull(MesProWorkOrderDO::getReleasedAt)
+                .isNull(MesProWorkOrderDO::getReleasedBy)
+                .notExists("SELECT 1 FROM mes_pro_edhr_release_transaction WHERE tenant_id = {0} "
+                        + "AND work_order_id = {1} AND deleted = 0 AND release_status = 'RELEASED'",
+                        locked.getTenantId(), locked.getId())
+                .notExists("SELECT 1 FROM mes_pro_edhr_release_decision WHERE tenant_id = {0} "
+                        + "AND work_order_id = {1} AND deleted = 0 AND decision_status = 'RELEASED'",
+                        locked.getTenantId(), locked.getId())
+                .set(MesProWorkOrderDO::getBatchCode, batchCode));
+    }
+
     default void updateBatchCodeIfBlank(Long id, String batchCode) {
         update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
                 .eq(MesProWorkOrderDO::getId, id)

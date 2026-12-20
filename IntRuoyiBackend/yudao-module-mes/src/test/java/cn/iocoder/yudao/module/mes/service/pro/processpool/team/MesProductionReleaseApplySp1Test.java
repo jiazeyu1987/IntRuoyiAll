@@ -429,6 +429,29 @@ class MesProductionReleaseApplySp1Test {
     }
 
     @Test
+    void emptyProductionAndInspectionOnlyCreatePqcTaskWithSameOrdersExplicitPendingReceipt() {
+        when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID))).thenReturn(List.of());
+        when(allocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of());
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(pqcTask().setTaskStatus("PENDING")));
+        when(aggregateDetailMapper.selectInitialDetails(ACTIVE_ORDER_ID, false)).thenReturn(List.of());
+        var receipt = emptyPickReceipt("PQC_INCOMPLETE").setFormalSourceSnapshotJson("""
+                {"confirmIncompleteProgress":true,"completions":[],"pqcTasks":[],"pqcDetails":[],
+                 "pendingLossSources":[{"blockerType":"LOSS_SOURCE_NOT_FORMED","routeProcessId":5001,"processId":6001,
+                 "objectType":"ROUTE_PROCESS","objectId":"5001"}],"orderExceptions":[
+                 {"code":"PRODUCTION_INCOMPLETE","message":"生产未完成"},{"code":"PQC_INCOMPLETE","message":"检验未完成"}]}
+                """);
+        when(completionReceiptPort.getByActiveOrderId(ACTIVE_ORDER_ID, TENANT_ID)).thenReturn(receipt);
+        var request = command("empty-order").setConfirmIncompleteProgress(true);
+        receipt.setWorkOrderId(555L);
+        assertThrows(MesReleaseFlowBlockerException.class, () -> generationService.generate(LEADER_USER_ID, request));
+        verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+        receipt.setWorkOrderId(WORK_ORDER_ID);
+        assertNotNull(generationService.generate(LEADER_USER_ID, request));
+        verify(applicationMapper).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+        verify(workTaskMapper).insert(any(MesProEdhrWorkTaskDO.class));
+    }
+
+    @Test
     void productionBelowOneHundredPercentBlocksBeforeAnyWrite() {
         when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID)))
                 .thenReturn(List.of(completion(BigDecimal.valueOf(9), "production-aggregate")));

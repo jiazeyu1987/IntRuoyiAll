@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesPendingReleaseFixture;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +66,18 @@ class MesReleaseOrderExceptionReaderTest {
                 new MesOrderException("OTHER", "其他差异")), reader.read(10L, 20L, 30L));
         verify(receipts).getByReceiptId(40L, 1L);
         verifyNoMoreInteractions(receipts);
+    }
+
+    @Test
+    void boundPendingLossIsVisibleButCannotBeReinterpretedAsNoLoss() {
+        var receipt = MesPendingReleaseFixture.pending(bind(MesPendingReleaseFixture.SNAPSHOT));
+        assertEquals(List.of("PRODUCTION_INCOMPLETE", "PQC_INCOMPLETE", "LOSS_SOURCE_NOT_FORMED"),
+                reader.read(10L, 20L, 30L).stream().map(MesOrderException::code).toList());
+        origin.setHasActualLoss(false);
+        assertThrows(IllegalStateException.class, () -> reader.read(10L, 20L, 30L));
+        origin.setHasActualLoss(null);
+        receipt.setLossQuantity(java.math.BigDecimal.ZERO);
+        assertThrows(IllegalArgumentException.class, () -> reader.read(10L, 20L, 30L));
     }
 
     @Test

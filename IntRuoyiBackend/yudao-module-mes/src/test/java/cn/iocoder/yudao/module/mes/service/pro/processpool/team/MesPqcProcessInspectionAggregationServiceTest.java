@@ -114,11 +114,11 @@ class MesPqcProcessInspectionAggregationServiceTest {
     }
 
     @Test
-    void partialCompletionStillRequiresConfirmedEvidenceAndValidReview() {
+    void partialCompletionSkipsUnreviewedTasksButStillRequiresValidReviewForConfirmedTask() {
         when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
                 .thenReturn(List.of(submittedTask().setSubmittedEventId(1002L)));
-        assertThrows(ServiceException.class,
-                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of()));
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of());
+        org.mockito.Mockito.verifyNoInteractions(aggregateDetailMapper, reviewMapper, pqcRecordMapper);
 
         when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
                 .thenReturn(List.of(submittedTask().setTaskStatus("CONFIRMED").setSubmittedEventId(1001L)));
@@ -126,6 +126,18 @@ class MesPqcProcessInspectionAggregationServiceTest {
         assertThrows(ServiceException.class,
                 () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of()));
         verify(aggregateDetailMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void onlyConfirmedIncompleteInspectionCanHaveNoTasksAndNullReadAlwaysFails() {
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of()).thenReturn(List.of()).thenReturn(null);
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of());
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false, Set.of()));
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of()));
+        org.mockito.Mockito.verifyNoInteractions(aggregateDetailMapper, reviewMapper, pqcRecordMapper);
     }
 
     @org.junit.jupiter.params.ParameterizedTest

@@ -264,6 +264,32 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
         verifyNoInteractions(completionPort, pickListBindingMapper);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"notConfirmed", "productionCode", "inspectionCode", "lossCode",
+            "missingBlocker", "wrongProcess", "zero", "noLoss", "record", "zeroConfirmation", "missingIds", "invalidIds"})
+    void incompleteReceiptCannotBorrowConfirmationOrFabricateLoss(String defect) {
+        var receipt = PendingCompletionFixture.receipt();
+        String json = receipt.getFormalSourceSnapshotJson();
+        switch (defect) {
+            case "notConfirmed" -> receipt.setFormalSourceSnapshotJson(json.replace("true", "false"));
+            case "productionCode" -> receipt.setFormalSourceSnapshotJson(json.replace("PRODUCTION_INCOMPLETE", "OTHER"));
+            case "inspectionCode" -> receipt.setFormalSourceSnapshotJson(json.replace("PQC_INCOMPLETE", "OTHER"));
+            case "lossCode" -> receipt.setFormalSourceSnapshotJson(json.replace("LOSS_SOURCE_NOT_FORMED", "OTHER"));
+            case "missingBlocker" -> receipt.setFormalSourceSnapshotJson(json.replace("pendingLossSources", "other"));
+            case "wrongProcess" -> receipt.setFormalSourceSnapshotJson(json.replaceFirst("201", "202"));
+            case "zero" -> receipt.setLossQuantity(java.math.BigDecimal.ZERO);
+            case "noLoss" -> receipt.setHasActualLoss(false);
+            case "record" -> receipt.setLossRecordId(1L);
+            case "zeroConfirmation" -> receipt.setZeroLossConfirmationSnapshot("{}");
+            case "missingIds" -> receipt.setBatchRecordSourceIdsJson(null);
+            case "invalidIds" -> receipt.setProcessInspectionSourceIdsJson("[null]");
+        }
+        when(completionPort.getByReceiptId(5001L, 1L)).thenReturn(receipt);
+        assertThrows(ServiceException.class, () -> resolver.resolve(new MesBatchExecutionProvisionCommand()
+                .setEntryType("ACTIVE_ORDER_COMPLETION").setSourceCredentialId("5001"), 1L));
+        verifyNoInteractions(pickListBindingMapper);
+    }
+
     private MesFlow6CompletionBackfillReceipt validActiveReceipt(Long receiptId, Long activeOrderId,
                                                                   Long workOrderId, String batchCode,
                                                                   String sourceHash) {
@@ -275,6 +301,7 @@ class MesBatchExecutionAuthoritativeContextResolverTest {
                 .setCompletionVersion(1).setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
                 .setReceiptHash("receipt-" + receiptId).setHasActualLoss(false)
                 .setBatchRecordId(100L).setProcessInspectionId(101L)
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
                 .setLossQuantity(java.math.BigDecimal.ZERO)
                 .setLossReportStatus("NOT_REQUIRED")
                 .setZeroLossConfirmationSnapshot("zero-loss-" + receiptId);

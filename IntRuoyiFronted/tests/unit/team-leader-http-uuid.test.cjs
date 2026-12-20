@@ -11,13 +11,13 @@ const page = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8')
 const script = page.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['allocationSaveRequestIdentity', 'getOrCreateAllocationSaveIdempotencyKey', 'createSimulationCopyRunId',
+const names = ['productionReportApproveRequestIdentity', 'getOrCreateProductionReportApproveIdempotencyKey', 'createSimulationCopyRunId',
   'getOrCreateActiveOrderReleaseIdempotencyKey', 'submitActiveOrderVersionUpgrade']
 const statements = ast.statements.filter(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(declaration => names.includes(declaration.name.getText(ast))))
 assert.equal(statements.length, names.length)
 const code = ts.transpileModule(statements.map(statement => statement.getText(ast)).join('\n') +
-  '\nexports.keys = { getOrCreateAllocationSaveIdempotencyKey, createSimulationCopyRunId, getOrCreateActiveOrderReleaseIdempotencyKey, submitActiveOrderVersionUpgrade };', {
+  '\nexports.keys = { getOrCreateProductionReportApproveIdempotencyKey, createSimulationCopyRunId, getOrCreateActiveOrderReleaseIdempotencyKey, submitActiveOrderVersionUpgrade };', {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 }).outputText
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -26,7 +26,7 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
   const state = { value: undefined }
   const releaseKeys = new Map(), writes = [], errors = []
   const context = {
-    exports: {}, allocationSaveIdempotencyState: state, ...loadUuid(crypto),
+    exports: {}, productionReportApproveIdempotencyState: state, ...loadUuid(crypto),
     releaseApplicationIdempotencyKeys: releaseKeys,
     requireWritableHandoff: () => true,
     activeOrderTestResetSubmitting: { value: false },
@@ -48,13 +48,13 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
   return { ...context.exports.keys, state, context, releaseKeys, writes, errors }
 }
 
-test('HTTP allocation saves reuse the same command key and replace it when the command changes', () => {
+test('HTTP production report approvals reuse the same command key and replace it when the command changes', () => {
   const keys = setup()
-  const request = { eventId: 1, leaderType: 'PRODUCTION', allocationMode: 'FIFO', allocations: [] }
-  const first = keys.getOrCreateAllocationSaveIdempotencyKey(request)
+  const request = { eventId: 1, leaderType: 'PRODUCTION', expectedVersion: 1, reviewRemark: '核对通过' }
+  const first = keys.getOrCreateProductionReportApproveIdempotencyKey(request)
   assert.match(first, uuidPattern)
-  assert.equal(keys.getOrCreateAllocationSaveIdempotencyKey({ ...request }), first)
-  const next = keys.getOrCreateAllocationSaveIdempotencyKey({ ...request, expectedVersion: 2 })
+  assert.equal(keys.getOrCreateProductionReportApproveIdempotencyKey({ ...request }), first)
+  const next = keys.getOrCreateProductionReportApproveIdempotencyKey({ ...request, expectedVersion: 2 })
   assert.match(next, uuidPattern)
   assert.notEqual(next, first)
 })
@@ -70,7 +70,7 @@ test('HTTP simulation IDs retain the prefix and timestamp with a fresh UUID v4',
 
 test('missing entropy rejects command creation without setting partial idempotency state', () => {
   const keys = setup({})
-  assert.throws(() => keys.getOrCreateAllocationSaveIdempotencyKey({ eventId: 1 }), /不支持安全随机数/)
+  assert.throws(() => keys.getOrCreateProductionReportApproveIdempotencyKey({ eventId: 1 }), /不支持安全随机数/)
   assert.equal(keys.state.value, undefined)
   assert.throws(() => keys.createSimulationCopyRunId(), /不支持安全随机数/)
 })

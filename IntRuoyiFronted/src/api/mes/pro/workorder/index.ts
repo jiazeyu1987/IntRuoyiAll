@@ -74,6 +74,7 @@ export interface ProWorkOrderVO {
   readonly outputAccountingStatus?: 'RECORDED' | 'PENDING'
   readonly outputAccountingReason?: string
   readonly outputConfirmationDecisionId?: string
+  readonly batchCodeSupplementable?: boolean
   quantityChanged: number
   quantityScheduled: number
   clientId: number
@@ -184,6 +185,7 @@ const workOrderWriteData = ({
   outputAccountingStatus: _status,
   outputAccountingReason: _reason,
   outputConfirmationDecisionId: _decisionId,
+  batchCodeSupplementable: _batchCodeSupplementable,
   ...data
 }: ProWorkOrderVO) => data
 
@@ -225,6 +227,14 @@ export const ProWorkOrderApi = {
   updateWorkOrder: async (data: ProWorkOrderVO) => {
     return await request.put({ url: `/mes/pro/work-order/update`, data: workOrderWriteData(data) })
   },
+
+  supplementBatchCode: (id: ProWorkOrderVO['id'], batchCode: string) =>
+    request.put<boolean>({
+      url: '/mes/pro/work-order/supplement-batch-code',
+      data: { id, batchCode },
+      ignoreErrorMessage: true,
+      skipAuthRefreshReplay: true
+    }),
 
   confirmOutput: (data: ConfirmWorkOrderOutputReqVO) =>
     request.put<boolean>({

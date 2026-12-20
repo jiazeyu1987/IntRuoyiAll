@@ -232,7 +232,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
                         "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess("""
-                        [[310119,"881MO091049","C","2026-03-25T00:00:00","MAT-001","Material A","Spec A",12,"2026-03-25T00:00:00","2026-03-26T00:00:00","SO-001","4","kg","千克","ERP-BATCH","组装车间","BOM-001","DRAW-001","REF-001","100","生产组织",true,"MAT-MNEMONIC","1"]]
+                        [[310119,"881MO091049","C","2026-03-25T00:00:00","MAT-001","Material A","Spec A",12,"2026-03-25T00:00:00","2026-03-26T00:00:00","SO-001","4","kg","千克","ERP-BATCH","组装车间","BOM-001","DRAW-001","REF-001","100","生产组织",true,"MAT-MNEMONIC","1","2026-03-24T08:00:00"]]
                         """, org.springframework.http.MediaType.APPLICATION_JSON));
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         when(workOrderService.createWorkOrder(any())).thenReturn(501L);
@@ -927,6 +927,26 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         assertTrue(result.getCreatedWorkOrderIds().isEmpty());
         verify(workOrderMapper, never()).updateErpSnapshot(any(MesProWorkOrderDO.class));
         verify(scheduleOrderDiffMapper, never()).insert(any(MesProScheduleOrderDiffDO.class));
+    }
+
+    @Test
+    void syncWorkOrders_blankErpBatchRetainsSupplementCommittedWhileWaitingForLock() {
+        var source = buildOrder();
+        source.setBatchNumber("  ");
+        var initial = MesProWorkOrderDO.builder().id(501L).code("881MO091049").productId(20L).build();
+        var locked = MesProWorkOrderDO.builder().id(501L).code("881MO091049").productId(20L)
+                .name("旧名称").batchCode("00106164").build();
+        when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(source));
+        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(initial);
+        when(workOrderMapper.selectByIdForUpdate(501L)).thenReturn(locked);
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+
+        syncService.syncWorkOrders();
+
+        var update = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrderMapper).updateErpSnapshot(update.capture());
+        assertEquals("00106164", update.getValue().getBatchCode());
+        assertEquals("Material A", update.getValue().getName());
     }
 
     @Test

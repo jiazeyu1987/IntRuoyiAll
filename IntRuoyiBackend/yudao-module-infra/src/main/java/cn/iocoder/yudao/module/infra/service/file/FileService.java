@@ -21,6 +21,9 @@ import java.util.List;
  */
 public interface FileService {
 
+    /** 只用于新租户复制：由服务端生成独立路径，事务回滚时清理本次上传。 */
+    Long createTenantCopyFile(byte[] content, String name, String type);
+
     /**
      * 获得文件分页
      *

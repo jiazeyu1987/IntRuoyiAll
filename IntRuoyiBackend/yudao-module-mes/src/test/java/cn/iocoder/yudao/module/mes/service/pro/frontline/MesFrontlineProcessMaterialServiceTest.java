@@ -124,6 +124,26 @@ class MesFrontlineProcessMaterialServiceTest {
     }
 
     @Test
+    void openingVerifiedV1UsesOriginalUnitFactorAndRejectsInvalidMarker() {
+        configureFrozenProcess("{\"inputMaterialIds\":[],\"outputMaterialIds\":[501]}");
+        var snapshot = processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        snapshot.setProductionConfigMigrationSource("ROUTE_VERSION").setOutputV1LastEventId(300L);
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {"routeId":101,"configSnapshots":{"batchUseConfigs":[
+                {"routeProcessId":1001,"inputMaterialIds":[],"outputMaterialIds":[501]}]}}
+                """));
+        when(itemMapper.selectListByIds(anyCollection())).thenReturn(List.of(item(501L, "A001", "产出物料")));
+        var material = service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID).get(0);
+        assertEquals(BigDecimal.ONE, material.quantityFactor());
+        assertEquals(new BigDecimal("1000"), material.plannedQuantity());
+        snapshot.setProductionConfigMigrationSource("OTHER");
+        assertThrows(ServiceException.class, () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
+        snapshot.setOutputV1LastEventId(null);
+        assertThrows(ServiceException.class, () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
+        verifyNoInteractions(batchQueryService);
+    }
+
+    @Test
     void openingProductionDoesNotRequireOrQueryPickListBatches() {
         configureFrozenProcess("{\"inputMaterialIds\":[503],\"outputMaterialIds\":[501],"
                 + "\"outputMaterialQuantityFactors\":{\"501\":1}}");

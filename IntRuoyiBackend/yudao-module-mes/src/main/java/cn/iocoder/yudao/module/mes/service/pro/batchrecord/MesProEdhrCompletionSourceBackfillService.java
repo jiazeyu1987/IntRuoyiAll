@@ -82,6 +82,7 @@ public class MesProEdhrCompletionSourceBackfillService {
         if (context == null) return;
         requireMapping(context, task);
         MesProBatchRecordExecutionDO execution = requireExecution(batch, task);
+        if (missingProduction(context, batch, task)) return;
         if (readApplied(context, task) != null) return;
         if (!Integer.valueOf(MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_DRAFT).equals(execution.getStatus())) {
             throw sourceRequired("已提交或批准的批记录禁止自动回填，taskId=" + task.getId());
@@ -195,6 +196,9 @@ public class MesProEdhrCompletionSourceBackfillService {
                 throw sourceRequired("自动完工物化仅支持已配置的生产数量SUM空格写入，ruleId=" + rule.getId());
             }
         }
+        if (missingProduction(context, batch, task)) {
+            return new ProvisionedResult(task.getId(), "PENDING", task.getExecutionId(), 0);
+        }
         if (task.getExecutionId() != null) {
             MesProBatchRecordExecutionDO execution = requireExecution(batch, task);
             ReadResult applied = readApplied(context, task);
@@ -209,26 +213,46 @@ public class MesProEdhrCompletionSourceBackfillService {
         return new ProvisionedResult(task.getId(), "APPLIED", task.getExecutionId(), context.rules().size());
     }
 
-    private void write(Context context, MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task) {
-        JsonNode frozen = JsonUtils.parseTree(context.receipt().getFormalSourceSnapshotJson());
-        Long executionNode = task.getRouteProcessId();
-        MesProcessPoolActiveOrderProcessSnapshotDO mapped = null;
-        for (JsonNode node : frozen.path("snapshots")) {
-            if (node.hasNonNull("publishedRouteProcessId")
-                    && Objects.equals(nullableLong(node.get("publishedRouteProcessId")), task.getRouteProcessId())) {
-                var snapshot = JsonUtils.parseObject(node.toString(), MesProcessPoolActiveOrderProcessSnapshotDO.class);
-                if (mapped != null || snapshot.getRouteProcessId() == null
-                        || !Objects.equals(snapshot.getWorkOrderId(), batch.getWorkOrderId())
-                        || !Objects.equals(snapshot.getActiveOrderId(), context.receipt().getActiveOrderId())
-                        || !Objects.equals(snapshot.getRouteVersionId(), batch.getRouteVersionId())
-                        || !Objects.equals(snapshot.getProcessId(), task.getProcessId())) {
-                    throw sourceRequired("冻结工序映射不唯一或不属于当前订单，taskId=" + task.getId());
-                }
-                mapped = snapshot;
-                executionNode = snapshot.getRouteProcessId();
+    private boolean missingProduction(Context context, MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task) {
+        String json = context.receipt().getFormalSourceSnapshotJson();
+        if (!MesOrderException.confirmedIncomplete(json, MesOrderException.PRODUCTION_INCOMPLETE)) return false;
+        var frozen = JsonUtils.parseTree(json);
+        var snapshot = processSnapshot(context, batch, task, frozen);
+        if (snapshot == null) throw sourceRequired("缺少冻结报工工序，taskId=" + task.getId());
+        // A partial submission must still pass the normal allocation, review and signature checks below.
+        for (String key : List.of("completions", "allocations")) {
+            if (!frozen.path(key).isArray()) throw sourceRequired("缺少冻结报工来源集合：" + key);
+            for (var row : frozen.get(key)) {
+                if (Objects.equals(snapshot.getRouteProcessId(), nullableLong(row.get("routeProcessId")))) return false;
             }
         }
-        final Long sourceNode = executionNode;
+        if (hasSourceAudit(task, AUDIT_REASON_PREFIX)) throw sourceRequired("缺少报工的工序不能重用回填审计");
+        return true;
+    }
+
+    private MesProcessPoolActiveOrderProcessSnapshotDO processSnapshot(Context context, MesProEdhrBatchExecutionDO batch,
+            MesProEdhrBatchExecutionTaskDO task, JsonNode frozen) {
+        MesProcessPoolActiveOrderProcessSnapshotDO mapped = null;
+        for (JsonNode node : frozen.path("snapshots")) {
+            String routeKey = node.hasNonNull("publishedRouteProcessId") ? "publishedRouteProcessId" : "routeProcessId";
+            if (!Objects.equals(nullableLong(node.get(routeKey)), task.getRouteProcessId())) continue;
+            var snapshot = JsonUtils.parseObject(node.toString(), MesProcessPoolActiveOrderProcessSnapshotDO.class);
+            if (mapped != null || snapshot.getRouteProcessId() == null
+                    || !Objects.equals(snapshot.getWorkOrderId(), batch.getWorkOrderId())
+                    || !Objects.equals(snapshot.getActiveOrderId(), context.receipt().getActiveOrderId())
+                    || !Objects.equals(snapshot.getRouteVersionId(), batch.getRouteVersionId())
+                    || !Objects.equals(snapshot.getProcessId(), task.getProcessId())) {
+                throw sourceRequired("冻结工序映射不唯一或不属于当前订单，taskId=" + task.getId());
+            }
+            mapped = snapshot;
+        }
+        return mapped;
+    }
+
+    private void write(Context context, MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task) {
+        JsonNode frozen = JsonUtils.parseTree(context.receipt().getFormalSourceSnapshotJson());
+        var mapped = processSnapshot(context, batch, task, frozen);
+        Long sourceNode = mapped == null ? task.getRouteProcessId() : mapped.getRouteProcessId();
         List<MesProcessPoolReportAllocationDO> allocations = rows(frozen.path("allocations"),
                 MesProcessPoolReportAllocationDO.class).stream()
                 .filter(row -> Objects.equals(row.getWorkOrderId(), batch.getWorkOrderId())
@@ -246,7 +270,10 @@ public class MesProEdhrCompletionSourceBackfillService {
             throw sourceRequired("冻结来源缺少唯一工序完工及分配，taskId=" + task.getId());
         }
         MesProcessPoolOrderProcessCompletionDO completion = completions.get(0);
-        if (!"COMPLETED".equals(completion.getCompletionStatus()) || completion.getLastEventId() == null) {
+        boolean confirmedPartial = MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS.equals(completion.getCompletionStatus())
+                && MesOrderException.confirmedIncomplete(context.receipt().getFormalSourceSnapshotJson(),
+                        MesOrderException.PRODUCTION_INCOMPLETE);
+        if (!("COMPLETED".equals(completion.getCompletionStatus()) || confirmedPartial) || completion.getLastEventId() == null) {
             throw sourceRequired("冻结工序未正式完工，taskId=" + task.getId());
         }
         Set<Long> eventIds = new LinkedHashSet<>();
@@ -333,6 +360,10 @@ public class MesProEdhrCompletionSourceBackfillService {
         if (context.problem() != null) return new ReadResult(evidence(context, "CONFIGURATION_MISSING")
                 .setMessage(context.problem()), "[]");
         MesProBatchRecordExecutionDO execution = task.getExecutionId() == null ? null : requireExecution(batch, task);
+        if (missingProduction(context, batch, task)) {
+            return new ReadResult(evidence(context, "PENDING").setAppliedFieldCount(0)
+                    .setMessage("完工时已确认本工序缺少报工来源，未回填生产数据"), "[]");
+        }
         ReadResult applied = readApplied(context, task);
         if (context.onlyMissingPickList()) {
             return new ReadResult(evidence(context, "PENDING").setAppliedFieldCount(0)

@@ -34,7 +34,7 @@ test('normal workbench preserves order creation and completion eligibility', () 
   const subject = evaluate(leader, ['handoffReadOnly','requireWritableHandoff','openActiveOrderDialog','canApplyActiveOrderRelease'], context)
   subject.openActiveOrderDialog()
   assert.equal(context.activeOrderAddDialogVisible.value, true)
-  assert.equal(subject.canApplyActiveOrderRelease({ productionProgressPercent: 100, inspectionProgressPercent: 100 }), true)
+  assert.equal(subject.canApplyActiveOrderRelease({ batchCode: 'LOT-1', productionProgressPercent: 100, inspectionProgressPercent: 100 }), true)
 })
 test('historical dossier remains locked even when a formal upload task exists', () => {
   const context = { props: { handoffReadOnly: true, readOnly: true }, dossierFiles: { value: { uploadTasks: [{}] } }, computed: fn => ({ get value() { return fn() } }) }

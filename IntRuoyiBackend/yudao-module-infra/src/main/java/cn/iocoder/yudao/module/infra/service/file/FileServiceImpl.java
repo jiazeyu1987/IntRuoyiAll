@@ -32,6 +32,9 @@ import lombok.Data;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import cn.iocoder.yudao.module.infra.framework.file.core.client.db.DBFileClient;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 import java.io.InputStream;
@@ -95,6 +98,34 @@ public class FileServiceImpl implements FileService {
     @Override
     public PageResult<FileDO> getFilePage(FilePageReqVO pageReqVO) {
         return fileMapper.selectPage(pageReqVO);
+    }
+
+    @Override
+    @SneakyThrows
+    public Long createTenantCopyFile(byte[] content, String name, String type) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive() || !TransactionSynchronizationManager.isSynchronizationActive())
+            throw new IllegalStateException("租户附件必须在复制事务内创建");
+        if (StrUtil.isBlank(name) || name.contains("/") || name.contains("\\") || name.equals("..") || name.equals("."))
+            throw new IllegalArgumentException("租户附件名称不能包含路径");
+        String directory = "tenant-copy/" + TenantContextHolder.getRequiredTenantId() + "/" + java.util.UUID.randomUUID();
+        FileCreateContext context = buildFileCreateContext(content, name, directory, type);
+        String path = context.getPath();
+        FileClient client = fileConfigService.getMasterFileClient();
+        Assert.notNull(client, "客户端(master) 不能为空");
+        String url = client.upload(content, path, context.getType());
+        // DB storage already participates in the transaction. External storage does not.
+        if (!(client instanceof DBFileClient)) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (status != STATUS_ROLLED_BACK) return;
+                    try { client.delete(path); }
+                    catch (Exception ex) { throw new IllegalStateException("租户复制回滚后附件清理失败：" + directory, ex); }
+                }
+            });
+        }
+        FileDO file = buildFileDO(client.getId(), context, url, content.length);
+        if (fileMapper.insert(file) != 1 || file.getId() == null) throw new IllegalStateException("新租户附件未入库");
+        return file.getId();
     }
 
     @Override

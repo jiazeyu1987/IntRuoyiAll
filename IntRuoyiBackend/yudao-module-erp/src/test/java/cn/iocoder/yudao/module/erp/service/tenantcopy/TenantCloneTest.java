@@ -221,7 +221,27 @@ class TenantCloneTest {
         assertEquals(2,count("system_users",2));
     }
 
-    @Test void localRehearsalReusesContactAndAddsOnlyItsBusinessGrants() {
+    @Test void businessCopyUsesSelectedSourceAndRejectsPlatformExistingNamesAndImpersonation() {
+        var provisioner = new BusinessTenantProvisioner(service,
+                new TenantCloneOrganization(db,new BCryptPasswordEncoder(4),permissions,mock(ApprovalAuthorityApi.class)),
+                tenants,packages,config,db);
+        var business=new TenantDO().setId(2L).setName("任意业务公司").setContactUserId(11L).setPackageId(9L).setAccountCount(20);
+        when(tenants.getTenant(2L)).thenReturn(business);
+        var plan=provisioner.inspect(2L,"独立副本",false);
+        assertEquals(2L,plan.source());
+        assertEquals(9L,plan.packageId());
+        assertEquals("任意业务公司",plan.sourceName());
+        assertEquals(2,plan.users());
+        assertThrows(IllegalStateException.class,()->provisioner.inspect(1L,"禁止平台副本",false));
+        when(tenants.getTenantByName("已有租户")).thenReturn(business);
+        assertThrows(IllegalStateException.class,()->provisioner.inspect(2L,"已有租户",false));
+        assertThrows(IllegalStateException.class,()->provisioner.inspect(2L," 名称 ",false));
+        login(2L,11L);
+        assertThrows(org.springframework.security.access.AccessDeniedException.class,()->provisioner.inspect(2L,"独立副本",false));
+        verify(tenants,never()).createTenant(any());
+    }
+
+    @Test void businessCopyReusesContactAndAddsOnlyItsBusinessGrants() {
         var authority = mock(ApprovalAuthorityApi.class);
         when(authority.lockTenantApprovalAuthority(3L)).thenReturn(new ApprovalAuthorityRevisionDTO(3L,1L));
         var org = new TenantCloneOrganization(db,new BCryptPasswordEncoder(4),permissions,authority);
@@ -235,7 +255,7 @@ class TenantCloneTest {
             }
             return null;
         }).when(permissions).initializeContactBusinessRoles(eq(3L),eq(31L),anySet(),anyString(),anyString());
-        var ids = tx.execute(status -> ErpTenantCopyService.inTenant(3L, () -> org.write(data,2L,3L,"1",11L,31L)));
+        var ids = tx.execute(status -> ErpTenantCopyService.inTenant(3L, () -> org.write(data,2L,3L,"1",11L,31L))).get("system_users");
         assertEquals(31L,ids.get(11L));
         assertEquals(2,count("system_users",3));
         assertEquals(3,count("system_user_role",3));

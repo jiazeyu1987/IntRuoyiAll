@@ -39,6 +39,7 @@ public class MesCompletionBackfillReceipt {
     private Long processInspectionId;
     private Boolean hasActualLoss;
     private String lossConditionFactsJson;
+    private String formalSourceSnapshotJson;
     private String lossDecision;
     private String lossReportStatus;
     private Long lossRecordId;
