@@ -28,8 +28,7 @@ public class MesReleaseUpstreamStatePortImpl implements MesReleaseUpstreamStateP
             result.setActiveOrderId(command.getActiveOrderId()).setActiveOrderStatus("CLOSED");
         }
         if (command.getWorkOrderId() != null) {
-            workOrderService.finishWorkOrderForRelease(command.getWorkOrderId(),
-                    command.getReleaseDecisionId(), command.getActorUserId());
+            workOrderService.finishWorkOrderForRelease(command);
             result.setWorkOrderId(command.getWorkOrderId()).setWorkOrderStatus("FINISHED");
         }
         return result;

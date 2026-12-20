@@ -1099,6 +1099,8 @@ CREATE TABLE mes_pro_work_order (
   product_id bigint DEFAULT NULL,
   quantity decimal(14,2) DEFAULT NULL,
   quantity_produced decimal(14,2) DEFAULT NULL,
+  output_accounting_status varchar(16) DEFAULT NULL,
+  output_accounting_reason varchar(255) DEFAULT NULL,
   quantity_changed decimal(14,2) DEFAULT NULL,
   quantity_scheduled decimal(14,2) DEFAULT NULL,
   client_id bigint DEFAULT NULL,

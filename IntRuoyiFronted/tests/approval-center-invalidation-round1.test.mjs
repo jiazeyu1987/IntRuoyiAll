@@ -344,6 +344,7 @@ const releaseHarness = () => {
     handoffReadOnly: ref(false), isActiveOrderReleaseApplicationLocked: id => runtime.releaseApplicationLocks.has(id), resolveActiveOrderReleaseApplyDisabledReason: () => 'locked',
     getTeamLeaderActiveOrderRelease: async id => { reads++; assert.equal(id, '9007199254740993'); return receipt() },
     ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
+    ActiveOrderOutputSelection: 'active-order-output-selection',
     getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
     applyTeamLeaderActiveOrderRelease: async payload => { writes++; payloads.push(payload); return receipt() },
     loadActiveOrders: async () => { refreshes++ }, activeOrderOptions: ref([]),

@@ -2336,6 +2336,8 @@ CREATE TABLE IF NOT EXISTS "mes_pro_work_order" (
     "material_specification" varchar(512) DEFAULT NULL,
     "quantity" decimal(24,6) DEFAULT NULL,
     "quantity_produced" decimal(24,6) DEFAULT NULL,
+    "output_accounting_status" varchar(16) DEFAULT NULL,
+    "output_accounting_reason" varchar(255) DEFAULT NULL,
     "quantity_changed" decimal(24,6) DEFAULT NULL,
     "quantity_scheduled" decimal(24,6) DEFAULT NULL,
     "client_id" bigint DEFAULT NULL,

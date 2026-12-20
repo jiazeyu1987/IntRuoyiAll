@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkO
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseUpstreamClosureCommand;
 import jakarta.validation.Valid;
 
 import java.math.BigDecimal;
@@ -131,7 +132,7 @@ public interface MesProWorkOrderService {
      */
     void finishWorkOrder(Long id);
 
-    void finishWorkOrderForRelease(Long id, Long releaseDecisionId, Long actorUserId);
+    void finishWorkOrderForRelease(MesReleaseUpstreamClosureCommand command);
 
     /**
      * 取消工单

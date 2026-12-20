@@ -194,6 +194,11 @@ public class MesProWorkOrderController {
             MesProWorkOrderDO workOrder = workOrderMap.get(vo.getId());
             if (workOrder != null) {
                 vo.setProductSpecification(workOrder.getMaterialSpecification());
+                if (workOrder.getReleaseDecisionId() != null && workOrder.getOutputAccountingStatus() == null
+                        && (workOrder.getQuantityProduced() == null || workOrder.getQuantityProduced().signum() == 0)) {
+                    vo.setOutputAccountingStatus("PENDING");
+                    vo.setOutputAccountingReason("历史订单待核实");
+                }
             }
             if (erpSyncRecordByWorkOrderId.containsKey(vo.getId())) {
                 // An ERP-linked order must show the ERP timestamp, including null for historical rows not yet resynced.

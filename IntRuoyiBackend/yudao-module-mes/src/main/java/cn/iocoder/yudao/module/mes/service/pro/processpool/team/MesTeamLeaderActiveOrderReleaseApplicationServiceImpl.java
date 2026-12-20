@@ -207,8 +207,7 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
             Long batchExecutionId = requirePersistedP2BatchExecutionId(leaderUserId, command);
             return bindExistingWithAudit(leaderUserId, command.getActiveOrderId(), existing, batchExecutionId, "apply");
         }
-        MesTeamLeaderActiveOrderCompletionResult completion = completionService.completeForRelease(
-                leaderUserId, command.getActiveOrderId(), releaseIdempotencyKey, command.getConfirmNoReplenishmentInfo(), command.getConfirmIncompleteProgress());
+        MesTeamLeaderActiveOrderCompletionResult completion = completionService.completeForRelease(leaderUserId, command);
         Map<String, Object> affectedBefore = affectedStates.capture(
                 affectedStates.completionBatchId(completion.getCompletionReceiptId()), null, null, null, true);
         Long batchExecutionId = completionBatchExecutionService.openOrCreate(

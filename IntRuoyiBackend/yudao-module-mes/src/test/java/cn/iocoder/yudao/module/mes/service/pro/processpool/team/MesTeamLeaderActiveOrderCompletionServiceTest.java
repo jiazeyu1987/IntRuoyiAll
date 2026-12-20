@@ -85,9 +85,10 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
 
     @Test
     void previewReadsOnlyLocalFactsAndDoesNotTreatPartialInspectionAsPassed() {
-        var order = order();
+        var order = order().setReworkSourceActiveOrderId(9L);
+        var candidates = java.util.List.of(new MesFinishedOutputCalculator.Candidate(101L, "包装"));
         when(activeOrderMapper.selectById(10L)).thenReturn(order);
-        when(progressPort.preview(20L, order)).thenReturn(progress()
+        when(progressPort.preview(20L, order)).thenReturn(progress().setOutputCandidates(candidates)
                 .setProductionProgressPercent(BigDecimal.valueOf(98))
                 .setInspectionProgressPercent(BigDecimal.valueOf(80))
                 .setOrderExceptions(java.util.List.of(new MesOrderException("DEVIATION_OPEN", "偏差待关闭"))));
@@ -96,6 +97,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         var view = service.completionExceptions(20L, 10L);
         assertEquals(java.util.List.of("DEVIATION_OPEN", "PICK_LIST_MISSING", "PRODUCTION_INCOMPLETE", "PQC_INCOMPLETE"),
                 view.orderExceptions().stream().map(MesOrderException::code).toList());
+        assertEquals(candidates, view.outputCandidates());
+        org.junit.jupiter.api.Assertions.assertTrue(view.rework());
         org.junit.jupiter.api.Assertions.assertNull(view.completedAt());
         verify(pickListCompletionSourceService, never()).freezeForCompletion(any(), any(), any());
         org.mockito.Mockito.verifyNoInteractions(backfillPort, gxpAuditService);
@@ -455,7 +458,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         when(receiptMapper.selectByIdempotencyKey("original-completion-key")).thenReturn(existing);
         org.mockito.Mockito.lenient().when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
-        var result = service.completeForRelease(20L, 10L, "release-key", null, null);
+        var result = service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("release-key"));
 
         var locks = org.mockito.Mockito.inOrder(gxpAuditService, activeOrderMapper, receiptMapper);
         locks.verify(gxpAuditService).acquireLedgerLock();
@@ -480,7 +484,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
         MesTeamLeaderActiveOrderCompletionResult result =
-                service.completeForRelease(20L, 10L, "release-key", null, null);
+                service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("release-key"));
 
         assertEquals(99L, result.getCompletionReceiptId());
         verify(backfillPort).matchesReceiptSources(anyLong(), any(), any(), any());

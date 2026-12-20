@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,8 @@ public class MesProWorkOrderMapperTest extends BaseDbUnitTest {
         return randomPojo(MesProWorkOrderDO.class, workOrder -> {
             workOrder.setQuantity(new BigDecimal("10.00"));
             workOrder.setQuantityProduced(BigDecimal.ZERO);
+            workOrder.setOutputAccountingStatus(null);
+            workOrder.setOutputAccountingReason(null);
             workOrder.setQuantityChanged(BigDecimal.ZERO);
             workOrder.setQuantityScheduled(BigDecimal.ZERO);
             workOrder.setTemporaryFrozen(Boolean.FALSE);
@@ -35,6 +39,27 @@ public class MesProWorkOrderMapperTest extends BaseDbUnitTest {
             workOrder.setRequestDate(LocalDateTime.of(2026, 5, 16, 0, 0));
             consumer.accept(workOrder);
         });
+    }
+
+    @Test
+    void selectPage_preservesAccountingAfterOrdinaryUpdate() {
+        MesProWorkOrderDO order = createWorkOrder(row -> row.setCode("WO-ACCOUNTING")
+                .setReleaseDecisionId(100L).setOutputAccountingStatus("PENDING").setOutputAccountingReason("数量待核实"));
+        workOrderMapper.insert(order);
+        MesProWorkOrderSaveReqVO save = BeanUtils.toBean(order, MesProWorkOrderSaveReqVO.class);
+        save.setRemark("更新备注");
+        MesProWorkOrderDO update = BeanUtils.toBean(save, MesProWorkOrderDO.class);
+        assertNull(update.getOutputAccountingStatus());
+        assertNull(update.getOutputAccountingReason());
+        assertEquals(1, workOrderMapper.updateById(update));
+
+        MesProWorkOrderPageReqVO request = new MesProWorkOrderPageReqVO();
+        request.setCode(order.getCode());
+        MesProWorkOrderDO actual = workOrderMapper.selectPageByProductIds(request, null).getList().get(0);
+        assertEquals("更新备注", actual.getRemark());
+        assertEquals(order.getReleaseDecisionId(), actual.getReleaseDecisionId());
+        assertEquals("PENDING", actual.getOutputAccountingStatus());
+        assertEquals("数量待核实", actual.getOutputAccountingReason());
     }
 
     @Test
@@ -73,6 +98,8 @@ public class MesProWorkOrderMapperTest extends BaseDbUnitTest {
             workOrder.setPlannedStartTime(LocalDateTime.of(2026, 10, 1, 0, 0));
             workOrder.setPlannedEndTime(LocalDateTime.of(2026, 10, 2, 0, 0));
             workOrder.setQuantityProduced(new BigDecimal("3.00"));
+            workOrder.setOutputAccountingStatus("PENDING");
+            workOrder.setOutputAccountingReason("缺少产量凭据");
             workOrder.setQuantityScheduled(new BigDecimal("7.00"));
             workOrder.setTemporaryFrozen(Boolean.TRUE);
         });
@@ -106,6 +133,8 @@ public class MesProWorkOrderMapperTest extends BaseDbUnitTest {
         assertEquals(existing.getClientId(), actual.getClientId());
         assertEquals(existing.getVendorId(), actual.getVendorId());
         assertEquals(0, actual.getQuantityProduced().compareTo(new BigDecimal("3.00")));
+        assertEquals("PENDING", actual.getOutputAccountingStatus());
+        assertEquals("缺少产量凭据", actual.getOutputAccountingReason());
         assertEquals(0, actual.getQuantityScheduled().compareTo(new BigDecimal("7.00")));
         assertTrue(actual.getTemporaryFrozen());
         assertEquals(0, workOrderMapper.updateErpSnapshot(snapshot.setId(Long.MAX_VALUE)));

@@ -12,6 +12,10 @@ public class MesTeamLeaderActiveOrderReleaseApplyCommand {
 
     /** 用户明确确认按当前实际进度完工。 */
     private Boolean confirmIncompleteProgress;
+    /** 本轮成品计量工序快照，数量只能由服务端从已复核产出计算。 */
+    private Long outputSnapshotId;
+    /** 仅整单返工经组长明确确认时使用本轮产出替代前轮。 */
+    private Boolean wholeOrderRework;
     private String idempotencyKey;
     private String applyRemark;
 }

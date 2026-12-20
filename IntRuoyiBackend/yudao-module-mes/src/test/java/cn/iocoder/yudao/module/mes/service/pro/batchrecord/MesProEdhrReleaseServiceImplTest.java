@@ -277,7 +277,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var precheck = insertPendingApprovalRelease(batch);
         clearInvocations(gxpAuditService);
         var jdbc = new JdbcTemplate(dataSource);
-        jdbc.update("INSERT INTO mes_pro_work_order (id, code, status, tenant_id) VALUES (?, 'SCOPE-WO', ?, 0)",
+        jdbc.update("INSERT INTO mes_pro_work_order (id, code, product_id, quantity, quantity_produced, status, tenant_id) VALUES (?, 'SCOPE-WO', 901, 10, 0, ?, 0)",
                 batch.getWorkOrderId(), alreadyFinished ? 2 : 1);
         jdbc.update("INSERT INTO mes_pro_task (id, work_order_id, status, tenant_id) VALUES (991001, ?, ?, 0)",
                 batch.getWorkOrderId(), alreadyFinished ? 4 : 1);
@@ -287,6 +287,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var realWorkOrders = new cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderServiceImpl();
         org.springframework.test.util.ReflectionTestUtils.setField(realWorkOrders, "workOrderMapper", releaseScopeWorkOrders);
         org.springframework.test.util.ReflectionTestUtils.setField(realWorkOrders, "taskService", realTasks);
+        org.springframework.test.util.ReflectionTestUtils.setField(realWorkOrders, "dataSource", dataSource);
         var realUpstream = new cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseUpstreamStatePortImpl();
         org.springframework.test.util.ReflectionTestUtils.setField(realUpstream, "workOrderService", realWorkOrders);
         org.springframework.test.util.ReflectionTestUtils.setField(realUpstream, "activeOrderService", org.mockito.Mockito.mock(
@@ -308,6 +309,8 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             MesReleaseFinalizationCommand command = invocation.getArgument(0);
             command.setPickListSources(List.of(pickSource));
             return new MesReleaseFinalizationEvidence().setMaterialGateReceipt(command.getMaterialGateReceipt())
+                    .setFinishedOutput(new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFinishedOutputFact(
+                            100L, 901L, null, false, new java.math.BigDecimal("9.123456"), null))
                     .setCompletionBackfillReceipt(new CompletionBackfillReceipt().setReceiptId("completion-scope")
                             .setTenantId(TenantContextHolder.getRequiredTenantId()).setActiveOrderId(991004L).setWorkOrderId(batch.getWorkOrderId())
                             .setPickListSources(List.of(pickSource)).setSourceSnapshotHash(command.getSourceSnapshotHash())
@@ -337,6 +340,11 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         assertEquals(alreadyFinished ? 2 : 1, priorOrder.getIntValue("status"));
         assertEquals(null, priorOrder.getLong("releaseDecisionId"));
         assertEquals(persistedWorkOrder.getReleaseDecisionId(), currentOrder.getLong("releaseDecisionId"));
+        assertEquals("RECORDED", persistedWorkOrder.getOutputAccountingStatus());
+        assertEquals(new java.math.BigDecimal("9.123456"), persistedWorkOrder.getQuantityProduced());
+        assertEquals(0, priorOrder.getBigDecimal("quantityProduced").signum());
+        assertEquals("RECORDED", currentOrder.getString("outputAccountingStatus"));
+        assertEquals(0, persistedWorkOrder.getQuantityProduced().compareTo(currentOrder.getBigDecimal("quantityProduced")));
         assertEquals(10001L, currentOrder.getLong("releasedBy"));
         assertNotNull(currentOrder.get("releasedAt"));
         assertEquals(alreadyFinished ? 4 : 1, releaseScopeRow(before, "productionTasks", 991001L).getIntValue("status"));

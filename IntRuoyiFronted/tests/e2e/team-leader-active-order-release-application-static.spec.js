@@ -27,14 +27,17 @@ const applyRequest = extractInterface(api, 'TeamLeaderActiveOrderReleaseApplyReq
 const requestFields = [...applyRequest.matchAll(/^\s*(\w+)\??\s*:/gm)].map((match) => match[1])
 assert.deepStrictEqual(
   requestFields,
-  ['activeOrderId', 'idempotencyKey', 'applyRemark', 'confirmNoReplenishmentInfo', 'confirmIncompleteProgress'],
-  'release apply request contains the original identity fields and explicit no-replenishment confirmation.'
+  ['activeOrderId', 'idempotencyKey', 'applyRemark', 'confirmNoReplenishmentInfo', 'confirmIncompleteProgress',
+    'outputSnapshotId', 'wholeOrderRework'],
+  'release apply accepts the selected snapshot and rework confirmation, never a client-supplied quantity.'
 )
 assert.match(applyRequest, /activeOrderId:\s*number/)
 assert.match(applyRequest, /idempotencyKey:\s*string/)
 assert.match(applyRequest, /applyRemark\?:\s*string/)
 assert.match(applyRequest, /confirmNoReplenishmentInfo\?:\s*boolean/)
 assert.match(applyRequest, /confirmIncompleteProgress\?:\s*boolean/)
+assert.match(applyRequest, /outputSnapshotId\?:\s*number\s*\|\s*string/)
+assert.match(applyRequest, /wholeOrderRework\?:\s*boolean/)
 assert.doesNotMatch(
   api,
   /clientRequestId/,

@@ -34,6 +34,7 @@ function harness(failure) {
     h: () => ({}), ElMessageBox: { confirm: async () => {} },
     ElMessage: { error: value => errors.push(value), success: value => successes.push(value) },
     ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
+    ActiveOrderOutputSelection: 'active-order-output-selection',
     getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
     applyTeamLeaderActiveOrderRelease: async () => { writes++; throw failure },
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) },

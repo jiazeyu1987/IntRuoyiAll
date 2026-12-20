@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.productionrelease.core;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFinishedOutputFact;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -10,6 +11,8 @@ import lombok.experimental.Accessors;
 @Data
 @Accessors(chain = true)
 public class MesReleaseFinalizationEvidence {
+
+    private MesFinishedOutputFact finishedOutput;
 
     private CompletionBackfillReceipt completionBackfillReceipt;
     private IndependentBatchPrerequisiteReceipt independentPrerequisiteReceipt;

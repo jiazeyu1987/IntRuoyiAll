@@ -35,6 +35,8 @@ import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProducti
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -117,6 +119,32 @@ class MesProWorkOrderControllerTest {
         assertTrue(commandCaptor.getValue().isForceInitialWindowStart());
         assertNotNull(commandCaptor.getValue().getInitialWindowStart());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+            "10, NULL,     NULL,     NULL,       PENDING,  历史订单待核实",
+            "10, 0.000000, NULL,     NULL,       PENDING,  历史订单待核实",
+            "10, 0.000001, NULL,     NULL,       NULL,     NULL",
+            "10, -1,       NULL,     NULL,       NULL,     NULL",
+            "NULL, 0,      NULL,     NULL,       NULL,     NULL",
+            "10, 0,        RECORDED, NULL,       RECORDED, NULL",
+            "10, 0,        PENDING,  缺少产量凭据, PENDING,  缺少产量凭据"
+    })
+    void getWorkOrderPage_displaysAccountingWithoutChangingOrder(Long decisionId, BigDecimal produced,
+            String status, String reason, String expectedStatus, String expectedReason) {
+        MesProWorkOrderDO order = MesProWorkOrderDO.builder().id(1001L).releaseDecisionId(decisionId)
+                .quantityProduced(produced).outputAccountingStatus(status).outputAccountingReason(reason).build();
+        when(workOrderService.getWorkOrderPage(any())).thenReturn(new PageResult<>(List.of(order), 1L));
+
+        MesProWorkOrderRespVO row = controller.getWorkOrderPage(new MesProWorkOrderPageReqVO())
+                .getData().getList().get(0);
+
+        assertEquals(expectedStatus, row.getOutputAccountingStatus());
+        assertEquals(expectedReason, row.getOutputAccountingReason());
+        assertEquals(produced, row.getQuantityProduced());
+        assertEquals(status, order.getOutputAccountingStatus());
+        assertEquals(reason, order.getOutputAccountingReason());
     }
 
     @Test void getWorkOrderPage_shouldExposeProductionMaterialListSummary() {

@@ -207,7 +207,7 @@ public class MesCompletionAggregationAuditTransactionTest {
                 sessions.getMapper(MesProcessPoolActiveOrderCompletionBackfillMapper.class), null, null, null, null);
         { org.springframework.test.util.ReflectionTestUtils.setField(actualBackfill, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         var sourceBoundary = mock(MesTeamLeaderActiveOrderCompletionBackfillPort.class);
-        when(sourceBoundary.prepare(anyLong(), any(), any())).thenAnswer(invocation -> draft());
+        when(sourceBoundary.prepare(anyLong(), any(), any())).thenAnswer(invocation -> draft(invocation.getArgument(2)));
         when(sourceBoundary.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
         doAnswer(invocation -> {
             actualBackfill.write(invocation.getArgument(0), invocation.getArgument(1));
@@ -366,10 +366,17 @@ public class MesCompletionAggregationAuditTransactionTest {
         assertThrows(RuntimeException.class, () -> completionService.complete(20L, completionCommand()));
         assertEquals(before, businessRows());
         assertAuditRollback();
-        completionService.complete(20L, completionCommand().setConfirmIncompleteProgress(true));
+        completionService.complete(20L, completionCommand().setConfirmIncompleteProgress(true)
+                .setOutputSnapshotId(101L).setWholeOrderRework(true));
         var after = JSON.parseObject(jdbc.queryForObject("SELECT after_state_json FROM gxp_audit_event "
                 + "WHERE idempotency_key NOT LIKE '%:ROWS:%'", String.class));
         assertTrue(after.getBooleanValue("confirmIncompleteProgress"));
+        var receipt = completionReceiptMapper.selectById(after.getLongValue("completionReceiptId"));
+        var source = JSON.parseObject(receipt.getFormalSourceSnapshotJson());
+        assertEquals(101L, source.getJSONObject("finishedOutput").getLongValue("snapshotId"));
+        assertTrue(source.getJSONObject("finishedOutput").getBooleanValue("wholeOrderRework"));
+        assertEquals(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                receipt.getFormalSourceSnapshotJson(), receipt.getLossConditionFactsJson()), after.getString("sourceSnapshotHash"));
         assertEquals(0, new BigDecimal("80.5").compareTo(after.getBigDecimal("productionProgressPercent")));
         assertEquals(0, new BigDecimal("90").compareTo(after.getBigDecimal("inspectionProgressPercent")));
         assertEquals(1, count(RECEIPT));
@@ -561,7 +568,7 @@ public class MesCompletionAggregationAuditTransactionTest {
                 .setIdempotencyKey("current-completion-test").setConfirmNoReplenishmentInfo(true);
     }
 
-    private MesTeamLeaderActiveOrderCompletionBackfillDraft draft() {
+    private MesTeamLeaderActiveOrderCompletionBackfillDraft draft(MesTeamLeaderActiveOrderCompletionCommand command) {
         var draft=new MesTeamLeaderActiveOrderCompletionBackfillDraft().setTenantId(1L).setWorkOrderId(30L)
                 .setBatchCode("BATCH30").setRouteId(40L).setRouteVersionId(41L).setSourceSnapshotHash("fixture-source")
                 .setFormalSourceSnapshotJson("{\"fixtureSource\":true}").setSignatureSnapshotJson("{\"fixtureSignatureBoundary\":true}")
@@ -570,6 +577,12 @@ public class MesCompletionAggregationAuditTransactionTest {
                 .setHasActualLoss(false).setLossQuantity(BigDecimal.ZERO).setZeroLossConfirmationSnapshot("{\"confirmed\":true}")
                 .setLossConditionFactsJson("[{\"processId\":43,\"status\":\"NO_LOSS\",\"hasActualLoss\":false,\"lossQuantity\":0,"
                         + "\"zeroLossConfirmationSnapshot\":\"{\\\"confirmed\\\":true}\",\"sourceHash\":\"loss-source\"}]");
+        if (command.getOutputSnapshotId() != null) {
+            var output = new MesFinishedOutputFact(command.getOutputSnapshotId(), 501L, 9L,
+                    Boolean.TRUE.equals(command.getWholeOrderRework()), new BigDecimal("8.25"), null);
+            draft.setFormalSourceSnapshotJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                    Map.of("fixtureSource", true, "finishedOutput", output)));
+        }
         draft.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
                 draft.getFormalSourceSnapshotJson(),draft.getLossConditionFactsJson()));
         draft.setLossSourceHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(

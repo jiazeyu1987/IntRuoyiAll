@@ -1117,7 +1117,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             diagnostic.stage("APPEND_RELEASE_DECISION");
             appendReleaseDecision(command, decision);
             diagnostic.stage("CLOSE_UPSTREAM");
-            closeUpstreamAfterRelease(command, released, decision);
+            closeUpstreamAfterRelease(command, released, decision, evidence);
             diagnostic.stage("REFRESH_REPORT_SUMMARY");
             reportManagementSummaryService.refreshByReleaseTransactionId(command.getReleaseTransactionId());
             diagnostic.stage("APPEND_MARKET_RELEASE_AUDIT");
@@ -1169,7 +1169,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         diagnostic.stage("LEGACY_CLOSE_BATCH");
         closeBatchAfterFinalRelease(batch, transaction, command, occurredAt);
         diagnostic.stage("LEGACY_CLOSE_UPSTREAM");
-        closeUpstreamAfterRelease(command, transaction, decision);
+        closeUpstreamAfterRelease(command, transaction, decision, evidence);
         if (approvalTask != null && approvalTask.getId() != null) {
             workTaskService.completeReleaseApprovalTask(approvalTask.getId(), transaction.getId(),
                     EVENT_TYPE_APPROVE, opinion);
@@ -2289,11 +2289,13 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
     private void closeUpstreamAfterRelease(MesReleaseFinalizationCommand command,
                                            MesProEdhrReleaseTransactionDO transaction,
-                                           MesProEdhrReleaseDecisionDO decision) {
+                                           MesProEdhrReleaseDecisionDO decision,
+                                           MesReleaseFinalizationEvidence evidence) {
         if (command.getOrigin() != MesReleaseOrigin.ACTIVE_ORDER) {
             return;
         }
         upstreamStatePort.closeAfterRelease(new MesReleaseUpstreamClosureCommand()
+                .setFinishedOutput(evidence.getFinishedOutput())
                 .setReleaseDecisionId(decision.getId())
                 .setActiveOrderId(command.getActiveOrderId())
                 .setActiveOrderExpectedVersion(command.getActiveOrderExpectedVersion())

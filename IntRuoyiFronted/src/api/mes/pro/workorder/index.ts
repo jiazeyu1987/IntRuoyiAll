@@ -70,7 +70,9 @@ export interface ProWorkOrderVO {
   productSpecification: string
   unitMeasureName: string
   quantity: number
-  quantityProduced: number
+  quantityProduced: number | string
+  readonly outputAccountingStatus?: 'RECORDED' | 'PENDING'
+  readonly outputAccountingReason?: string
   quantityChanged: number
   quantityScheduled: number
   clientId: number
@@ -169,6 +171,9 @@ export interface ProWorkOrderPageReqVO extends PageParam {
   quickFilter?: TableQuickFilterValue
 }
 
+// 详情会回填编辑表单，计量结果只由服务端维护。
+const workOrderWriteData = ({ outputAccountingStatus: _status, outputAccountingReason: _reason, ...data }: ProWorkOrderVO) => data
+
 export const ProWorkOrderApi = {
   simulateLocalTestUpstreamVoid: async (runId: string, workOrderId: string) => {
     return await request.post({ url: '/mes/pro/work-order/local-test-data/simulate-upstream-void', params: { runId, workOrderId } })
@@ -201,11 +206,11 @@ export const ProWorkOrderApi = {
   },
 
   createWorkOrder: async (data: ProWorkOrderVO) => {
-    return await request.post({ url: `/mes/pro/work-order/create`, data })
+    return await request.post({ url: `/mes/pro/work-order/create`, data: workOrderWriteData(data) })
   },
 
   updateWorkOrder: async (data: ProWorkOrderVO) => {
-    return await request.put({ url: `/mes/pro/work-order/update`, data })
+    return await request.put({ url: `/mes/pro/work-order/update`, data: workOrderWriteData(data) })
   },
 
   deleteWorkOrder: async (id: number) => {

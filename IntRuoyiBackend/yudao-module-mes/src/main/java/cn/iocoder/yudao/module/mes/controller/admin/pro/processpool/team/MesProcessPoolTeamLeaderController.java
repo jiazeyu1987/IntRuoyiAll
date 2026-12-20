@@ -615,6 +615,8 @@ public class MesProcessPoolTeamLeaderController {
                 SecurityFrameworkUtils.getLoginUserId(), new MesTeamLeaderActiveOrderCompletionCommand()
                         .setConfirmNoReplenishmentInfo(reqVO.getConfirmNoReplenishmentInfo())
                         .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
+                        .setOutputSnapshotId(reqVO.getOutputSnapshotId())
+                        .setWholeOrderRework(reqVO.getWholeOrderRework())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setExpectedVersion(reqVO.getExpectedVersion())
                         .setIdempotencyKey(reqVO.getIdempotencyKey()));
@@ -717,6 +719,8 @@ public class MesProcessPoolTeamLeaderController {
                 new MesTeamLeaderActiveOrderReleaseApplyCommand()
                         .setConfirmNoReplenishmentInfo(reqVO.getConfirmNoReplenishmentInfo())
                         .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
+                        .setOutputSnapshotId(reqVO.getOutputSnapshotId())
+                        .setWholeOrderRework(reqVO.getWholeOrderRework())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setIdempotencyKey(reqVO.getIdempotencyKey())
                         .setApplyRemark(reqVO.getApplyRemark()));

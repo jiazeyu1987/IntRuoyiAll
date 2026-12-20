@@ -105,7 +105,8 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                 MesOutputMaterialProgressCalculator.approvedAllocations(allocations,
                         reviewIds.isEmpty() ? List.of() : lock ? reviewMapper.selectListByIdsForUpdate(reviewIds)
                         : reviewMapper.selectByIds(reviewIds));
-        var issues = new java.util.ArrayList<>(inspector.inspect(activeOrder));
+        Long productId = inspector.requireProductId(activeOrder);
+        var issues = new java.util.ArrayList<>(inspector.inspect(activeOrder, productId));
         var approvedIds = approvedAllocations.stream().map(MesProcessPoolReportAllocationDO::getId)
                 .collect(java.util.stream.Collectors.toSet());
         for (var row : allocations) {
@@ -151,6 +152,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
         var concessionTaskIds = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
         return new MesTeamLeaderActiveOrderCompletionProgress()
                 .setOrderExceptions(List.copyOf(issues))
+                .setOutputCandidates(lock ? List.of() : MesFinishedOutputCalculator.candidates(activeOrder, productId, snapshots))
                 .setConcessionTaskIds(concessionTaskIds)
                 .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
                 .setInspectionProgressPercent(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress

@@ -4009,6 +4009,7 @@ import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalD
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
 import ActiveOrderCompletionExceptions from './components/ActiveOrderCompletionExceptions.vue'
+import ActiveOrderOutputSelection from './components/ActiveOrderOutputSelection.vue'
 import ActiveOrderProcessProgress from './components/ActiveOrderProcessProgress.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
 useWorkflowInteractionLog('TEAM_LEADER')
@@ -9931,6 +9932,8 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     canApplyActiveOrderRelease(row) && !isActiveOrderReleaseApplicationLocked(row.id)
   let request: ReturnType<typeof freezeActiveOrderReleaseRequest>
   let preview: TeamLeaderActiveOrderCompletionExceptionsRespVO | undefined
+  let outputSnapshotId: number | string | undefined
+  let wholeOrderRework = false
   let confirmed = false
   releaseApplicationSubmittingId.value = row.id
   try {
@@ -9940,6 +9943,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       isRequestContextCurrent: isCurrent
     })
     if (!canContinue()) return
+    if (preview.outputCandidates?.length === 1) outputSnapshotId = preview.outputCandidates[0].snapshotId
     const action = confirmIncompleteProgress ? '确认完工' : '申请放行'
     await ElMessageBox.confirm(
       h('div', { class: 'active-order-completion' }, [
@@ -9969,6 +9973,14 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
             h('div', '确认按实际完成数量申请完工吗？系统会先检查报工和复核记录，通过后提交生产放行审核。')
           ])
         ])] : []),
+        h(ActiveOrderOutputSelection, {
+          result: preview,
+          initialSnapshotId: outputSnapshotId,
+          onChange: (id: number | string | undefined, wholeOrder: boolean) => {
+            outputSnapshotId = id
+            wholeOrderRework = wholeOrder
+          }
+        }),
         h(ActiveOrderCompletionExceptions, { result: preview, confirming: true })
       ]),
       confirmIncompleteProgress ? '确认完工' : '提交生产放行申请',
@@ -10003,6 +10015,8 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       activeOrderId: request.activeOrderId,
       idempotencyKey: request.idempotencyKey,
       confirmIncompleteProgress,
+      ...(outputSnapshotId !== undefined ? { outputSnapshotId } : {}),
+      ...(preview.rework === true && wholeOrderRework ? { wholeOrderRework: true } : {}),
       applyRemark: confirmIncompleteProgress ? '生产组长确认按当前实际进度完工并提交生产放行申请' : '生产组长提交生产放行申请'
     }, { isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     if (!result) {

@@ -245,14 +245,24 @@
             v-bind="sortColumnAttrs('scheduleStatus')"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isWorkOrderColumnVisible('quantityProduced')"
             label="已生产数量"
             align="center"
             prop="quantityProduced"
             :width="getWorkOrderColumnWidthString('quantityProduced', 110)"
             v-bind="sortColumnAttrs('quantityProduced')"
-          />
+          >
+            <template #default="{ row }">
+              <template v-if="row.outputAccountingStatus === 'PENDING'">
+                <div v-if="Number(row.quantityProduced)">{{ row.quantityProduced }}</div>
+                <el-tooltip :content="row.outputAccountingReason" :disabled="!row.outputAccountingReason">
+                  <el-tag type="warning" size="small" tabindex="0">待核实</el-tag>
+                </el-tooltip>
+              </template>
+              <template v-else-if="row.outputAccountingStatus === 'RECORDED'">{{ row.quantityProduced }}</template>
+              <template v-else>{{ formatErpListInteger(row.quantityProduced) }}</template>
+            </template>
+          </el-table-column>
           <el-table-column
             v-if="isWorkOrderColumnVisible('status')"
             label="工单状态"
