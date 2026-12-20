@@ -1,0 +1,88 @@
+package cn.iocoder.yudao.module.mes.service.pro.route;
+
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper;
+import org.apache.ibatis.annotations.Select;
+import org.junit.jupiter.api.Test;
+
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class MesMigratedScheduleEligibilityTest {
+    @Test
+    void onlyAppliedMigrationAndUntouchedPlanCanRebuild() throws Exception {
+        String eligibility = String.join(" ", MesProRouteProductMigrationMapper.class
+                .getMethod("selectMigratedUnstartedPlan", Long.class, Long.class, Long.class)
+                .getAnnotation(Select.class).value()).replace("#{id}", "77").replace("#{source}", "1").replace("#{target}", "2");
+        String conflict = String.join(" ", MesProRouteProductMigrationMapper.class
+                .getMethod("lockUnmatchedSchedule", Long.class, Long.class).getAnnotation(Select.class).value())
+                .replace("#{itemId}", "30").replace("#{source}", "1");
+        try (var db = DriverManager.getConnection("jdbc:h2:mem:migrated_schedule;MODE=MySQL");
+             var sql = db.createStatement()) {
+            sql.execute("""
+                    CREATE TABLE mes_pro_schedule_order(tenant_id INT,id INT,deleted INT,work_order_id INT,product_id INT,
+                      route_id INT,route_version_id INT,status INT,frozen INT,quantity INT,removed_from_schedule INT,
+                      reentry_blocked INT,manual_finished INT,completed_quantity INT,progress_percent INT);
+                    CREATE TABLE mes_pro_work_order(tenant_id INT,id INT,deleted INT,product_id INT,status INT,
+                      quantity INT,quantity_produced INT,released_at TIMESTAMP,release_decision_id INT);
+                    CREATE TABLE mes_pro_route_version(tenant_id INT,id INT,deleted INT,route_id INT,lifecycle_status VARCHAR);
+                    CREATE TABLE mes_pro_route_product(tenant_id INT,item_id INT,deleted INT,route_id INT);
+                    CREATE TABLE mes_pro_route_product_migration(tenant_id INT,item_id INT,deleted INT,source_route_id INT,
+                      target_route_id INT,published_target_version_id INT,status VARCHAR,future_only INT);
+                    CREATE TABLE mes_pro_schedule_order_process(tenant_id INT,schedule_order_id INT,deleted INT,
+                      reported_quantity INT,progress_percent INT,actual_start_time TIMESTAMP,actual_end_time TIMESTAMP);
+                    CREATE TABLE mes_pro_work_order_route_pin(tenant_id INT,work_order_id INT);
+                    CREATE TABLE mes_pro_process_pool_active_order(tenant_id INT,work_order_id INT,deleted INT,
+                      id INT,active_status VARCHAR,route_id INT,route_version_id INT);
+                    CREATE TABLE mes_pro_edhr_batch_execution(tenant_id INT,work_order_id INT,deleted INT,status INT);
+                    CREATE TABLE mes_pro_task(tenant_id INT,work_order_id INT,deleted INT,status INT,produced_quantity INT);
+                    CREATE TABLE mes_pro_feedback(tenant_id INT,work_order_id INT,deleted INT,schedule_order_id INT);
+                    INSERT INTO mes_pro_schedule_order VALUES(9,77,0,88,30,1,10,1,0,50,0,0,0,NULL,NULL);
+                    INSERT INTO mes_pro_work_order VALUES(9,88,0,30,1,50,0,NULL,NULL);
+                    INSERT INTO mes_pro_route_version VALUES(9,10,0,1,'SUPERSEDED');
+                    INSERT INTO mes_pro_schedule_order_process VALUES(9,77,0,0,NULL,NULL,NULL);
+                    INSERT INTO mes_pro_route_product VALUES(9,30,0,2);
+                    INSERT INTO mes_pro_feedback VALUES(99,88,0,77);
+                    """);
+            assertFalse(matches(sql, conflict));
+            assertFalse(matches(sql, eligibility));
+            sql.execute("INSERT INTO mes_pro_route_product_migration VALUES(9,30,0,1,2,21,'APPLIED',1)");
+            assertTrue(matches(sql, eligibility));
+            db.setAutoCommit(false);
+            for (String change : List.of(
+                    "UPDATE mes_pro_route_product_migration SET status='PENDING'",
+                    "UPDATE mes_pro_route_product_migration SET future_only=0",
+                    "UPDATE mes_pro_route_product SET route_id=3",
+                    "UPDATE mes_pro_schedule_order SET frozen=1",
+                    "INSERT INTO mes_pro_edhr_batch_execution VALUES(9,88,0,10)",
+                    "INSERT INTO mes_pro_process_pool_active_order VALUES(9,88,0,55,'ACTIVE',1,10)",
+                    "INSERT INTO mes_pro_process_pool_active_order VALUES(9,88,0,55,'CLOSED',1,10)")) {
+                sql.execute(change);
+                assertFalse(matches(sql, eligibility), change);
+                db.rollback();
+            }
+            for (String change : List.of(
+                    "UPDATE mes_pro_schedule_order_process SET reported_quantity=1",
+                    "UPDATE mes_pro_schedule_order_process SET actual_start_time=CURRENT_TIMESTAMP",
+                    "UPDATE mes_pro_schedule_order_process SET deleted=1",
+                    "INSERT INTO mes_pro_work_order_route_pin VALUES(9,88)",
+                    "INSERT INTO mes_pro_feedback VALUES(9,88,0,77)",
+                    "INSERT INTO mes_pro_task VALUES(9,88,0,1,0)",
+                    "UPDATE mes_pro_work_order SET release_decision_id=11")) {
+                sql.execute(change);
+                assertFalse(matches(sql, eligibility), change);
+                assertTrue(matches(sql, conflict), change);
+                db.rollback();
+            }
+        }
+    }
+
+    private boolean matches(Statement sql, String query) throws SQLException {
+        try (var rows = sql.executeQuery(query)) {
+            return rows.next();
+        }
+    }
+}

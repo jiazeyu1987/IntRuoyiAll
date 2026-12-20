@@ -35,6 +35,33 @@ import static org.mockito.Mockito.*;
 class MesFrontlineReturnCorrectionServiceTest {
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
 
+    @Test void correctionReadsVerifiedOriginalV1UnitsOnly() {
+        var f = new Fixture();
+        f.event.setRouteProcessId(301L);
+        f.event.setProcessId(302L);
+        f.event.setRawPayload("""
+                {"activeOrderId":413,"activeOrderProcess":{"activeOrderId":413,"routeProcessId":301,
+                "processId":302,"activeOrderProcessSnapshotId":303},"materialDetails":[{"materialId":501}]}
+                """);
+        String config = "{\"outputMaterialIds\":[501]}";
+        var snapshot = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO()
+                .setId(303L).setActiveOrderId(413L).setRouteId(920001L).setWorkOrderId(990274L)
+                .setRouteProcessId(301L).setProcessId(302L).setRouteVersionId(1L)
+                .setProductionConfigSnapshotJson(config).setProductionConfigMigrationSource("ROUTE_VERSION")
+                .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(config))
+                .setOutputV1LastEventId(120L);
+        snapshot.setTenantId(1L);
+        var mapper = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper.class);
+        when(mapper.selectById(303L)).thenReturn(snapshot);
+        var resolver = new MesProcessPoolProductionOutputQuantityResolver();
+        org.springframework.test.util.ReflectionTestUtils.setField(resolver, "snapshotMapper", mapper);
+        assertEquals(java.util.Map.of(501L, java.math.BigDecimal.ONE), resolver.requireOutputMaterialFactors(f.event));
+        snapshot.setProductionConfigSnapshotSha256("changed");
+        assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+        snapshot.setOutputV1LastEventId(null);
+        assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+    }
+
     @Test void ownSystemSignerCanCorrectExactRejectedRound() {
         Fixture f = new Fixture();
         var context = f.service.requireOwnReturned(176L, 413L, 91L, 0L, 342L, "PRODUCTION");

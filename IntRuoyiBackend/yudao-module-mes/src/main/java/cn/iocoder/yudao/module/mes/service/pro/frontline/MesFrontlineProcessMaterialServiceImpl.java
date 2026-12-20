@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOutputMaterialProgressCalculator;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -116,7 +117,11 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         JSONObject factors = config.getJSONObject("outputMaterialQuantityFactors");
         Set<String> expected = effectiveOutputs.stream().map(String::valueOf)
                 .collect(java.util.stream.Collectors.toSet());
-        if ((!expected.isEmpty() && factors == null)
+        boolean unitContract = frozenProcess.getOutputV1LastEventId() != null;
+        if (unitContract && !MesOutputMaterialProgressCalculator.verifiedV1Output(frozenProcess, config)) {
+            throw invalid("旧版产出计量核验标记与快照不符");
+        }
+        if ((!unitContract && !expected.isEmpty() && factors == null)
                 || (factors != null && !expected.equals(factors.keySet()))) {
             throw invalid("输出物料系数与冻结物料不一致");
         }
@@ -128,7 +133,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         final java.math.BigDecimal frozenOrderQuantity = orderQuantity;
         result = result.stream().map(material -> {
             if (!MesFrontlineProcessMaterial.ROLE_OUTPUT.equals(material.materialRole())) return material;
-            java.math.BigDecimal factor = frozenFactors == null ? null
+            java.math.BigDecimal factor = unitContract ? java.math.BigDecimal.ONE
                     : frozenFactors.getBigDecimal(String.valueOf(material.materialId()));
             if (factor == null || factor.signum() <= 0) throw invalid("输出物料系数缺失或不大于 0");
             return new MesFrontlineProcessMaterial(material.materialId(), material.materialCode(), material.materialName(),

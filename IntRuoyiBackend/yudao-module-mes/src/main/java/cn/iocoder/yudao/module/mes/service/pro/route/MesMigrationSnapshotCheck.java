@@ -113,6 +113,8 @@ class MesMigrationSnapshotCheck {
                 || quantity.multiply(factor).setScale(6, RoundingMode.HALF_UP).compareTo(p.getPlannedQuantitySnapshot()) != 0)
             return "工序计划数量与冻结数量、生产系数不符";
         if (!"FROZEN".equals(p.getParameterSnapshotState())) return "工序参数未冻结";
+        if (p.getProductionConfigMigrationSource() == null || p.getProductionConfigMigratedAt() == null)
+            return "生产配置冻结来源或时间缺失";
         if (!intact(p.getProductionConfigSnapshotJson(), p.getProductionConfigSnapshotSha256())) return "生产配置快照缺失或校验值不符";
         if (!intact(p.getParameterSnapshotJson(), p.getParameterSnapshotSha256())) return "参数快照缺失或校验值不符";
         if (!intact(p.getLossReasonSnapshotJson(), p.getLossReasonSnapshotSha256())) return "损耗原因快照缺失或校验值不符";

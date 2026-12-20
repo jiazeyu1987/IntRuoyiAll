@@ -75,6 +75,7 @@ class MesMigrationSnapshotCheckTest {
                 .parameterSnapshotJson("[]").parameterSnapshotSha256(hash).parameterSnapshotState("FROZEN")
                 .deviceSelectionSnapshotJson("[]").deviceSelectionSnapshotSha256(hash)
                 .lossReasonSnapshotJson("[]").lossReasonSnapshotSha256(hash).overagePercentSnapshot(BigDecimal.ZERO)
+                .productionConfigMigrationSource("ROUTE_VERSION").productionConfigMigratedAt(java.time.LocalDateTime.now())
                 .productionConfigSnapshotJson(config).productionConfigSnapshotSha256(DigestUtil.sha256Hex(config)).build();
         row.setTenantId(9L);
         return row;
@@ -170,9 +171,16 @@ class MesMigrationSnapshotCheckTest {
         blocked();
         first.setOutputV1LastEventId(600L).setProductionConfigMigrationSource(null);
         blocked();
-        first.setOutputV1LastEventId(null);
+        first.setOutputV1LastEventId(null).setProductionConfigMigrationSource("ROUTE_VERSION");
         assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
                 .getMessage().contains("冻结输出系数不完整"));
+    }
+
+    @Test
+    void migrationRejectsMissingProductionProvenanceRequiredByFrontline() {
+        first.setProductionConfigMigratedAt(null);
+        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+                .getMessage().contains("生产配置冻结来源或时间缺失"));
     }
 
     private void blocked() { assertThrows(ServiceException.class, () -> check.requireComplete(30L, order)); }

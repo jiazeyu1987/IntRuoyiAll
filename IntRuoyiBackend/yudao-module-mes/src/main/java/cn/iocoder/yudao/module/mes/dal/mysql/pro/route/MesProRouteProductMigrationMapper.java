@@ -87,22 +87,8 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
             """)
     Long lockUnmatchedBatch(Long itemId);
 
-    // 排产不等同于加入活跃池。已入池必须精确匹配原版本；未入池只接受有有效来源且无生产事实的计划。
-    // 新排产单尚未汇总时表头进度可为空；须有工序明细且逐项证实未报工，不能只看页面进度。
-    // 不固定这类工单的工艺：以后加入活跃池时仍按届时的产品绑定。
-    @Select("""
-            SELECT x.id FROM mes_pro_schedule_order x
-            LEFT JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
-            LEFT JOIN mes_pro_process_pool_active_order a ON a.tenant_id=x.tenant_id AND a.work_order_id=x.work_order_id
-              AND a.deleted=0 AND (a.active_status IS NULL OR a.active_status NOT IN ('CLOSED','REMOVED'))
-            LEFT JOIN mes_pro_route_version v ON v.tenant_id=x.tenant_id AND v.id=x.route_version_id
-              AND v.route_id=x.route_id AND v.deleted=0 AND v.lifecycle_status IN ('ACTIVE','SUPERSEDED')
-            WHERE x.deleted=0 AND (x.product_id=#{itemId} OR w.product_id=#{itemId})
-              AND (x.status IS NULL OR x.status NOT IN (3,4))
-              AND CASE
-                WHEN x.product_id IS NULL OR w.product_id IS NULL OR x.product_id<>w.product_id OR v.id IS NULL THEN 1
-                WHEN a.active_status='ACTIVE' AND a.route_id=x.route_id AND a.route_version_id=x.route_version_id THEN 0
-                WHEN a.id IS NULL AND x.route_id=#{source} AND x.status IN (0,1) AND w.status=1
+    String UNSTARTED_PLAN = """
+                  x.status IN (0,1) AND w.status=1
                   AND x.removed_from_schedule=0 AND x.reentry_blocked=0 AND x.manual_finished=0
                   AND w.quantity_produced=0 AND x.quantity>0
                   AND (x.completed_quantity IS NULL OR x.completed_quantity=0)
@@ -121,7 +107,45 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
                   AND NOT EXISTS (SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
                       AND t.deleted=0 AND (t.status IN (1,4) OR t.produced_quantity<>0))
                   AND NOT EXISTS (SELECT 1 FROM mes_pro_feedback f WHERE f.tenant_id=w.tenant_id AND f.deleted=0
-                      AND (f.work_order_id=w.id OR f.schedule_order_id=x.id)) THEN 0
+                      AND (f.work_order_id=w.id OR f.schedule_order_id=x.id))
+            """;
+
+    // 重排只处理已生效的保留式产品迁移。原计划的版本必须可追溯，且重新检查入池、批次和生产事实。
+    @Select("""
+            SELECT x.id FROM mes_pro_schedule_order x
+            JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
+            JOIN mes_pro_route_version v ON v.tenant_id=x.tenant_id AND v.id=x.route_version_id
+              AND v.route_id=x.route_id AND v.deleted=0 AND v.lifecycle_status IN ('ACTIVE','SUPERSEDED')
+            JOIN mes_pro_route_product r ON r.tenant_id=x.tenant_id AND r.item_id=x.product_id AND r.deleted=0
+            WHERE x.id=#{id} AND x.deleted=0 AND x.frozen=0 AND x.product_id=w.product_id AND x.quantity=w.quantity
+              AND x.route_id=#{source} AND r.route_id=#{target} AND x.route_id<>r.route_id
+              AND EXISTS (SELECT 1 FROM mes_pro_route_product_migration m WHERE m.tenant_id=x.tenant_id
+                AND m.deleted=0 AND m.status='APPLIED' AND m.future_only=1 AND m.item_id=x.product_id
+                AND m.source_route_id=x.route_id AND m.target_route_id=r.route_id AND m.published_target_version_id IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM mes_pro_edhr_batch_execution b WHERE b.tenant_id=w.tenant_id
+                AND b.work_order_id=w.id AND b.deleted=0 AND (b.status IS NULL OR b.status NOT IN (30,40,50,60)))
+              AND
+            """ + UNSTARTED_PLAN)
+    Long selectMigratedUnstartedPlan(@Param("id") Long id, @Param("source") Long source, @Param("target") Long target);
+
+    // 排产不等同于加入活跃池。已入池必须精确匹配原版本；未入池只接受有有效来源且无生产事实的计划。
+    // 新排产单尚未汇总时表头进度可为空；须有工序明细且逐项证实未报工，不能只看页面进度。
+    // 不固定这类工单的工艺：以后加入活跃池时仍按届时的产品绑定。
+    @Select("""
+            SELECT x.id FROM mes_pro_schedule_order x
+            LEFT JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
+            LEFT JOIN mes_pro_process_pool_active_order a ON a.tenant_id=x.tenant_id AND a.work_order_id=x.work_order_id
+              AND a.deleted=0 AND (a.active_status IS NULL OR a.active_status NOT IN ('CLOSED','REMOVED'))
+            LEFT JOIN mes_pro_route_version v ON v.tenant_id=x.tenant_id AND v.id=x.route_version_id
+              AND v.route_id=x.route_id AND v.deleted=0 AND v.lifecycle_status IN ('ACTIVE','SUPERSEDED')
+            WHERE x.deleted=0 AND (x.product_id=#{itemId} OR w.product_id=#{itemId})
+              AND (x.status IS NULL OR x.status NOT IN (3,4))
+              AND CASE
+                WHEN x.product_id IS NULL OR w.product_id IS NULL OR x.product_id<>w.product_id OR v.id IS NULL THEN 1
+                WHEN a.active_status='ACTIVE' AND a.route_id=x.route_id AND a.route_version_id=x.route_version_id THEN 0
+                WHEN a.id IS NULL AND x.route_id=#{source} AND
+            """ + UNSTARTED_PLAN + """
+                THEN 0
                 ELSE 1 END=1
             ORDER BY x.id LIMIT 1 FOR UPDATE
             """)
