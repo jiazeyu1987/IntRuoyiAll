@@ -103,6 +103,15 @@
               @click="emit('read-reference', row.reference, 'trace')"
               >只读追溯</el-button
             >
+            <el-button
+              v-if="canDelete"
+              link
+              type="danger"
+              data-testid="dcc-controlled-file-delete"
+              :disabled="loading"
+              @click="emit('delete', row.file)"
+              >删除</el-button
+            >
           </template>
           <template v-else>
             <el-button v-if="canDownload" link @click="emit('download', row.file)"
@@ -129,6 +138,15 @@
               @click="emit('operation', row.file)"
               >操作面板</el-button
             >
+            <el-button
+              v-if="canDelete"
+              link
+              type="danger"
+              data-testid="dcc-controlled-file-delete"
+              :disabled="loading"
+              @click="emit('delete', row.file)"
+              >删除</el-button
+            >
           </template>
         </div>
       </template></el-table-column
@@ -148,6 +166,7 @@ const props = defineProps<{
   canDownload?: boolean
   readOnly?: boolean
   canManage?: (file: FileCandidate) => boolean
+  canDelete?: boolean
   files: FileCandidate[]
   resolveRows?: (rows: FolderFileRow[]) => FolderFileRow[]
   references: ReferenceRow[]
@@ -166,6 +185,7 @@ const emit = defineEmits<{
   relations: [row: FileCandidate]
   download: [row: FileCandidate]
   operation: [row: FileCandidate]
+  delete: [row: FileCandidate]
   usage: [file: FileCandidate | ReferenceRow['selectedVersion']]
 }>()
 const rows = computed(() =>

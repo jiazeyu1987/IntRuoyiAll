@@ -224,6 +224,7 @@
                 :version-view="state.versionView"
                 :loading="state.loading || loading || busy"
                 :can-reference="state.canReference"
+                :can-delete="canDeleteControlledFiles"
                 :selected-reference="selectedReference"
                 :reading-reference-id="readingReferenceId"
                 @select-reference="selectReference"
@@ -231,13 +232,14 @@
                 @preview="previewRow"
                 @relations="openRelationsRow"
                 @operation="openOperationRow"
+                @delete="deleteControlledFile"
                 @usage="openUsage"
               />
             </template>
           </DccProjectReferences>
           <ProjectFolderFileTable
             v-else
-            :read-only="Boolean(libraryScope)" :can-manage="libraryScope ? canManageLibraryFile : undefined" :can-download="Boolean(libraryScope) && libraryCanEdit" @download="downloadLibraryFile"
+            :read-only="Boolean(libraryScope)" :can-manage="libraryScope ? canManageLibraryFile : undefined" :can-download="Boolean(libraryScope) && libraryCanEdit" :can-delete="canDeleteControlledFiles" @download="downloadLibraryFile" @delete="deleteControlledFile"
             :resolve-rows="resolveRows"
             :files="state.rows"
             :references="[]"
@@ -249,6 +251,7 @@
             @preview="previewRow"
             @relations="openRelationsRow"
             @operation="openOperationRow"
+            @delete="deleteControlledFile"
             @usage="openUsage"
           />
         </template>
@@ -283,7 +286,7 @@ import { referenceIdentity, type ReferenceRow } from '../relations/project-refer
 import { buildControlledFileViewerPath, buildControlledFileTraceabilityPath } from '../view/presentation'
 import { serializeDccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
 import request from '@/config/axios'
-import { triggerControlledFileVariantDownload } from '@/api/dcc/controlledFile/workflow'
+import { deleteControlledFileFromBrowser, triggerControlledFileVariantDownload } from '@/api/dcc/controlledFile/workflow'
 const props=defineProps<{libraryScope?: 'QMS' | 'GENERAL'}>()
 const libraryCanEdit=ref(false)
 import { ProjectBrowserState, PROJECT_BROWSER_VERSION_VIEWS } from './project-browser'
@@ -309,6 +312,8 @@ const fileFilterDefinitions: ListColumnFilterDefinition[] = [
   { key: 'projectCount', label: '引用情况', type: 'text', getValue: row => `${row.reference ? '引用 ' : ''}${row.projectCount} 个项目` }
 ]
 const route = useRoute(), router = useRouter(), user = useUserStore()
+const message = useMessage()
+const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin', 'doc_control'].includes(role)))
 const state = reactive(new ProjectBrowserState(referenceIdentity(getVisitTenantId() || getTenantId()), referenceIdentity(user.getUser.id)))
 const versionViewGroups = [
   ...new Set(PROJECT_BROWSER_VERSION_VIEWS.map((option) => option.group))
@@ -539,6 +544,17 @@ const previewRow = async (row: FileCandidate) => {
   }
 }
 const downloadLibraryFile=async(row:FileCandidate)=>{try {await triggerControlledFileVariantDownload(row.controlledFileId,'original')} catch(e:any){state.error=e.message||'下载失败'}}
+const deleteControlledFile = async (row: FileCandidate) => {
+  if (!canDeleteControlledFiles.value) return
+  try {
+    await message.delConfirm('删除后，该文件将从所有文件夹中移除，且无法在文件夹列表中恢复。')
+    await deleteControlledFileFromBrowser(row.controlledFileId)
+    message.success('删除成功')
+    await state.referencesChanged()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') throw error
+  }
+}
 const openOperationRow = async (row: FileCandidate) => {
   try {
     await openOperation([row])

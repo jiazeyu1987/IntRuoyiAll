@@ -854,6 +854,14 @@ public class DccControlledFileController {
         return success(true);
     }
 
+    @DeleteMapping("/{id:\\d+}/browser-entry")
+    @Operation(summary = "Delete a controlled file and all its versions from folders")
+    @PreAuthorize("@ss.hasAnyRoles('super_admin', 'tenant_admin', 'doc_control')")
+    public CommonResult<Boolean> deleteControlledFileFromBrowser(@PathVariable("id") Long id) {
+        workflowService.deleteControlledFileFromBrowser(id);
+        return success(true);
+    }
+
     @PostMapping("/{id:\\d+}/resubmit")
     @Operation(summary = "Prepare withdrawn native application for review and confirmation")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:edit','dcc:controlled-file:submit')")
