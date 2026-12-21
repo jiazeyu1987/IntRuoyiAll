@@ -248,6 +248,41 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
                 ReflectionTestUtils.invokeMethod(query,"toNameOnlyResponseWithHistory",99L,files.selectById(20L),false,List.of(),new HashMap<Long,Boolean>());
         assertTrue(detail.getVersionHistory().stream().anyMatch(row->row.getId().equals(26L)));
     }
+    @Test void qmsOrdersAfterFilteringAndBeforePagingInBothBrowserScopes() {
+        jdbc.update("UPDATE dcc_project_code SET library_scope='QMS' WHERE id=5");
+        var project = new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
+        project.setId(5L); project.setTenantId(1L); project.setLibraryScope("QMS");
+        var mapper = (cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper)
+                ReflectionTestUtils.getField(query, "projectCodeMapper");
+        when(mapper.selectById(5L)).thenReturn(project);
+        for (long n : List.of(10L, 9L, 2L)) {
+            long id = 110 - n;
+            master(id,5,id,id);
+            file(id,id,5,5,"A/0","ACTIVE");
+            jdbc.update("UPDATE dcc_controlled_file SET file_number=? WHERE id=?", "INT/PD/7." + n,id);
+            jdbc.update("INSERT INTO dcc_project_file_placement(id,tenant_id,project_code_id,project_folder_id,controlled_file_id,storage_directory_id) VALUES(?,1,5,500,?,5)",id,id);
+        }
+        file(109,108,5,5,"A/1","SUPERSEDED");
+        jdbc.update("UPDATE dcc_controlled_file SET file_number='INT/PD/7.2',activated_time=controlled_time WHERE id=109");
+        jdbc.update("INSERT INTO dcc_project_file_placement(id,tenant_id,project_code_id,project_folder_id,controlled_file_id,storage_directory_id) VALUES(109,1,5,500,109,5)");
+        for (String browserScope : List.of("GLOBAL","PROJECT_FOLDER")) {
+            var request = new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO();
+            request.setDccProjectCodeId(5L); request.setBrowserScope(browserScope);
+            if ("PROJECT_FOLDER".equals(browserScope)) request.setProjectFolderId(500L);
+            request.setKeyword("INT/PD/7."); request.setLatestVersionOnly(true);
+            request.setPageSize(2); request.setPageNo(1);
+            var first = query.getControlledFileBrowserPage(99L,request);
+            assertEquals(3L,first.getTotal());
+            assertEquals(List.of(108L,101L),first.getList().stream().map(row->row.getId()).toList());
+            request.setPageNo(2);
+            assertEquals(100L,query.getControlledFileBrowserPage(99L,request).getList().get(0).getId());
+            request.setLatestVersionOnly(false);
+            var second = query.getControlledFileBrowserPage(99L,request);
+            assertEquals(4L,second.getTotal());
+            assertEquals(List.of(101L,100L),second.getList().stream().map(row->row.getId()).toList());
+        }
+    }
+
     @Test void globalExcludesOtherLibrariesButExplicitLibraryIdsRemainQueryable() {
         jdbc.update("UPDATE dcc_project_code SET library_scope='QMS' WHERE id=6");
         jdbc.update("INSERT INTO dcc_project_code(id,tenant_id,project_name,project_code,status,library_scope) VALUES(7,1,'通用库','G7','ENABLE','GENERAL')");

@@ -71,7 +71,9 @@ public class DccControlledFileHistoricalImportService {
     public record Folder(Long id,Long parentId,String name) {}
     public record FileType(Long categoryId,Long fileTypeTaxonomyId,String label,String uploadBlocker) {}
     public record Department(Long id,String name) {}
-    public record Options(List<Project> projects,List<Folder> folders,List<FileType> fileTypes,List<Department> departments) {}
+    public record QmsFolder(Long id,Long projectCodeId,Long parentId,String name,Integer sortOrder,Boolean active) {}
+    public record Options(List<Project> projects,List<Folder> folders,List<FileType> fileTypes,List<Department> departments,
+                          List<QmsFolder> qmsFolders) {}
     public record Result(Long id,String fileName,String versionNo,String status,LocalDateTime controlledTime,
                          LocalDateTime effectiveTime,String importSource,Long importedBy,LocalDateTime importedTime) {}
 
@@ -102,10 +104,16 @@ public class DccControlledFileHistoricalImportService {
                         && Objects.equals(p.getTenantId(),TenantContextHolder.getRequiredTenantId()))
                 .filter(p->projectAccess.hasProjectEditorOrOwner(actor,p.getId()))
                 .map(p->new Project(p.getId(),p.getProjectCode(),p.getProjectName())).toList();
-        if(projectId==null) return new Options(allowed,List.of(),List.of(),List.of());
-        return new Options(allowed,folders.listByProject(projectId).stream().filter(f->Boolean.TRUE.equals(f.getActive()))
+        if(projectId==null) return new Options(allowed,List.of(),List.of(),List.of(),List.of());
+        // Use the same tenant-scoped folder snapshot for display and upload eligibility.
+        // Importers do not necessarily have the separate browser menu permission.
+        var rows=folders.listByProject(projectId);
+        List<QmsFolder> tree="QMS".equals(selected.getLibraryScope()) ? rows.stream()
+                .map(f->new QmsFolder(f.getId(),f.getProjectCodeId(),f.getParentId(),f.getName(),f.getSortOrder(),f.getActive()))
+                .toList() : List.of();
+        return new Options(allowed,rows.stream().filter(f->Boolean.TRUE.equals(f.getActive()))
                 .map(f->new Folder(f.getId(),f.getParentId(),f.getName())).toList(),types,
-                deptService.getSimpleDeptList().stream().map(d->new Department(d.getId(),d.getName())).toList());
+                deptService.getSimpleDeptList().stream().map(d->new Department(d.getId(),d.getName())).toList(),tree);
     }
 
     // Conversion callbacks read the separately committed temporary source before the formal import commits.

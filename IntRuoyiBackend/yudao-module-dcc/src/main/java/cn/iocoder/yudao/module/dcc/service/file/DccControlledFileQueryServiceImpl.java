@@ -768,12 +768,26 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         var filters=cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(request,
                 folderUnion ? cn.iocoder.yudao.module.dcc.dal.mysql.file.DccBrowserListFilterSql.folderUnionFields()
                         : cn.iocoder.yudao.module.dcc.dal.mysql.file.DccBrowserListFilterSql.projectFields());
-        long total=folderUnion ? projectBrowserMapper.countFolderUnion(tenant,request,permission,filters)
-                : projectBrowserMapper.countScoped(tenant,request,permission,filters);
-        if (total==0) return PageResult.empty(0L);
         long offset=Math.multiplyExact((long)request.getPageNo()-1,request.getPageSize());
-        var selected=folderUnion ? projectBrowserMapper.selectFolderUnionPage(tenant,request,permission,filters,request.getPageSize(),offset)
-                : projectBrowserMapper.selectScopedPage(tenant,request,permission,filters,request.getPageSize(),offset);
+        var browseProject=request.getDccProjectCodeId()==null ? null : projectCodeMapper.selectById(request.getDccProjectCodeId());
+        boolean qms=browseProject!=null && Objects.equals(tenant,browseProject.getTenantId())
+                && "QMS".equals(browseProject.getLibraryScope());
+        long total;
+        List<DccControlledFileSelectorRecord> selected;
+        if (qms) {
+            var matches=folderUnion
+                    ? projectBrowserMapper.selectFolderUnionList(tenant,request,permission,filters)
+                    : projectBrowserMapper.selectScopedList(tenant,request,permission,filters);
+            total=matches.size();
+            selected=DccQmsClauseOrder.page(matches,offset,request.getPageSize());
+        } else {
+            total=folderUnion ? projectBrowserMapper.countFolderUnion(tenant,request,permission,filters)
+                    : projectBrowserMapper.countScoped(tenant,request,permission,filters);
+            if (total==0) return PageResult.empty(0L);
+            selected=folderUnion ? projectBrowserMapper.selectFolderUnionPage(tenant,request,permission,filters,request.getPageSize(),offset)
+                    : projectBrowserMapper.selectScopedPage(tenant,request,permission,filters,request.getPageSize(),offset);
+        }
+        if (total==0) return PageResult.empty(0L);
         var referenceIds=selected.stream().map(DccControlledFileSelectorRecord::getReferenceId).filter(Objects::nonNull).toList();
         var referenceRows=referenceIds.isEmpty() ? Map.<Long,cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.ReferenceListView>of()
                 : projectReferences.listSelected(userId,request.getDccProjectCodeId(),request.getProjectFolderId(),referenceIds).stream()

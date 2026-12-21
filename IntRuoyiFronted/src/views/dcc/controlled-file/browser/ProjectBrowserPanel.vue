@@ -256,7 +256,6 @@
             @preview="previewRow"
             @relations="openRelationsRow"
             @operation="openOperationRow"
-            @delete="deleteControlledFile"
             @usage="openUsage"
           />
         </template>
