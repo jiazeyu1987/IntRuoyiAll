@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
@@ -56,6 +57,16 @@ class MesProductionPickListSourceServiceImplTest {
         service = new MesProductionPickListSourceServiceImpl(routeDccProjectBindingMapper, routeProductMapper,
                 routeProductBomMapper, routeProcessMapper, itemMapper, productionMaterialListMapper,
                 pickListMapper, pickListItemMapper, pickListBindingMapper, pickListBindingItemMapper);
+    }
+
+    @Test
+    void emptyBindingSetIsNeverAResolvedMaterialValue() {
+        var command = new MesProductionPickListSourceService.ResolveAllCommand(7001L, 5001L, 3101L, 8001L,
+                List.of(), "MO-9001", "material.3201.lotNumber");
+        assertThrows(ServiceException.class, () -> service.resolveValueFromAll(command));
+        MesProductionPickListSourceServiceImpl.validateSourceFieldCode(command.sourceFieldCode());
+        assertThrows(ServiceException.class, () ->
+                MesProductionPickListSourceServiceImpl.validateSourceFieldCode("materialCode.!.lotNumber"));
     }
 
     @Test
@@ -157,6 +168,31 @@ class MesProductionPickListSourceServiceImplTest {
         assertThrows(ServiceException.class, () -> service.resolveValue(
                 new MesProductionPickListSourceService.ResolveCommand(7001L, 5001L, 3101L, 8001L, 8801L,
                         "MO-9001", "material.3201.lotNumber")));
+    }
+
+    @Test
+    void pinnedPickListRequiresItsOwnFrozenProcessAndCannotUseNewProductRoute() {
+        when(routeDccProjectBindingMapper.selectCurrentByRouteId(7001L))
+                .thenReturn(MesRouteDccProjectBindingDO.builder().routeId(7001L).dccProjectCodeId(8001L).build());
+        var pin = new MesWorkOrderRoutePin();
+        pin.setWorkOrderId(3301L);
+        pin.setItemId(3101L);
+        pin.setRouteId(7001L);
+        pin.setRouteVersionId(70L);
+        var bound = binding();
+        bound.setWorkOrderId(3301L);
+        when(pickListBindingMapper.selectById(8801L)).thenReturn(bound);
+        when(routeProductMapper.selectOrderPin(3301L)).thenReturn(pin);
+        when(routeProductMapper.countPinnedOrderProcess(pin, 7701L, 5001L)).thenReturn(0, 1);
+        var command = new MesProductionPickListSourceService.ResolveCommand(7001L, 5001L, 3101L, 8001L,
+                8801L, "MO-9001", "materialCode.TUFULTAwMQ.lotNumber");
+        assertThrows(ServiceException.class, () -> service.resolveValue(command));
+        when(routeProcessMapper.selectByIdIgnoreDeleted(5001L))
+                .thenReturn(MesProRouteProcessDO.builder().id(5001L).routeId(7001L).processId(6001L).build());
+        when(itemMapper.selectById(3101L)).thenReturn(MesMdItemDO.builder().id(3101L).code("AW.107.02.01.2010").build());
+        when(pickListBindingMapper.selectListByActiveOrderId(7701L)).thenReturn(List.of(bound));
+        when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(bindingItem(9101L, "10", "LOT-FIRST")));
+        assertEquals("LOT-FIRST", service.resolveValue(command).value());
     }
 
     @Test

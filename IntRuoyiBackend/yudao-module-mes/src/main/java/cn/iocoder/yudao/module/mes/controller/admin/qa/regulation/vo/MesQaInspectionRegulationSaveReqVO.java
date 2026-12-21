@@ -12,7 +12,7 @@ import java.util.List;
 
 @Schema(description = "管理后台 - MES QA 检验规程保存/发布 Request VO")
 @Data
-public class MesQaInspectionRegulationSaveReqVO {
+public class MesQaInspectionRegulationSaveReqVO implements MesQaInspectionRegulationContent {
 
     @Schema(description = "QA 检验规程 ID")
     private Long regulationId;
@@ -29,6 +29,20 @@ public class MesQaInspectionRegulationSaveReqVO {
 
     @Schema(description = "按顺序保存到草稿快照的通用规程版本列表；空列表清空，未传保留已有版本选择；无快照时沿用正式绑定；发布后才生效")
     private List<Long> commonRegulationVersionIds;
+
+    @Schema(description = "产品规程批量操作范围；空数组明确表示不分段")
+    private List<BatchRange> batchRanges;
+
+    @Data
+    public static class BatchRange {
+        private String name;
+        private String mode;
+        private String startKey;
+        private String endKey;
+        private Boolean includeStart;
+        private Boolean includeEnd;
+        private List<String> processKeys;
+    }
 
     @Schema(description = "规程编码", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotBlank(message = "规程编码不能为空")
@@ -75,7 +89,7 @@ public class MesQaInspectionRegulationSaveReqVO {
     }
 
     @Data
-    public static class InspectionProcess {
+    public static class InspectionProcess implements MesQaInspectionRegulationContent.ProcessContent {
         private String processCode;
         private String processName;
         private Integer sort;
@@ -83,8 +97,9 @@ public class MesQaInspectionRegulationSaveReqVO {
         private List<InspectionItem> items;
     }
 
+    @Schema(description = "产品 QA 草稿只要求项目排序、编码和名称。未确定的检验内容留空，发布时必须补齐。")
     @Data
-    public static class InspectionItem {
+    public static class InspectionItem implements MesQaInspectionRegulationContent.ItemContent {
         private Integer itemSort;
         private String itemCode;
         private String itemName;

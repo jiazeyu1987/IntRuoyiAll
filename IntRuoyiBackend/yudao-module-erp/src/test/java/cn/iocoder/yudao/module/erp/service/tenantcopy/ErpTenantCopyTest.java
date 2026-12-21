@@ -71,6 +71,20 @@ class ErpTenantCopyTest {
 
     @AfterEach void cleanup() { SecurityContextHolder.clearContext(); TenantContextHolder.clear(); }
 
+    @Test void bulkCopyRetainsOnlyRequestedLeafIdsAndRejectsMissingOnes() {
+        jdbc.update("INSERT INTO erp_kingdee_inventory_list(id,tenant_id) VALUES(11,2),(12,2),(13,4)");
+        String name="erp_kingdee_inventory_list";
+        var engine=new ErpTenantCopyEngine(jdbc,List.of(ErpTenantCopyTable.of(name,"库存明细")));
+        var ids=new HashMap<String,Map<Long,Long>>();
+        engine.copy(2,3,"9",ids,Set.of(),Map.of(name,Set.of(12L)),Map.of());
+        assertEquals(Set.of(12L),ids.get(name).keySet());
+        assertEquals(2,count(name,3));
+        var tx=new org.springframework.transaction.support.TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(status ->
+                engine.copy(2,5,"9",new HashMap<>(),Set.of(),Map.of(name,Set.of(13L)),Map.of())));
+        assertEquals(0,count(name,5));
+    }
+
     @Test void copiesIdentityGraphAndSourceKeysThenAllowsIndependentUpdatesAndMissingRows() {
         seedSales();
         jdbc.update("INSERT INTO erp_kingdee_sync_watermark(tenant_id) VALUES(2)");

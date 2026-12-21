@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
 public class ProcessPoolTimelineEventReadDO {
 
     private Long id;
+    /** 报工管理在分页前统计的匹配总数，不作为单条报工字段返回。 */
+    private Long workbenchTotal;
     private String eventType;
     private Long processPoolId;
     private LocalDateTime submittedAt;
@@ -50,6 +52,7 @@ public class ProcessPoolTimelineEventReadDO {
     private Long activeOrderId;
     private Long batchExecutionId;
     private Boolean released;
+    private Boolean productionReportLocked;
     private Long pqcTaskId;
     private String inspectionType;
     private LocalDate pqcBusinessDate;

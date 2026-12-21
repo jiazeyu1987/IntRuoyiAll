@@ -34,6 +34,14 @@ public class MesProcessPoolActiveOrderProcessSnapshotDO extends TenantBaseDO {
     private Long routeId;
     private Long routeVersionId;
     private Long routeProcessId;
+    /** 更新时保留原报工节点；同时记录新版正式节点。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Long publishedRouteProcessId;
+
+    public Long publishedNodeId() {
+        return publishedRouteProcessId == null ? routeProcessId : publishedRouteProcessId;
+    }
+
     private Long processId;
     private String processCodeSnapshot;
     private String processNameSnapshot;

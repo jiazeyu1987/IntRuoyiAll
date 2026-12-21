@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTraceLinkMapper;
@@ -15,9 +16,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEv
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolPqcRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPqcProcessInspectionAggregationService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionReceiptHash;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderScopeService;
@@ -126,6 +129,12 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
                 .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED).setSubmittedEventId(5101L);
         task.setTenantId(1L);
         when(tasks.selectById(8001L)).thenReturn(task);
+        when(tasks.selectInitialByIdForUpdate(8001L)).thenReturn(task);
+        var orders = mock(MesProcessPoolActiveOrderMapper.class);
+        when(orders.selectByIdForUpdate(6001L)).thenReturn(MesProcessPoolActiveOrderDO.builder().id(6001L)
+                .activeStatus("ACTIVE").businessStatus("PRODUCING").build());
+        ReflectionTestUtils.setField(producer, "activeOrderMapper", orders);
+        ReflectionTestUtils.setField(producer, "releaseStateService", mock(MesReportAllocationReleaseStateService.class));
         ReflectionTestUtils.setField(producer, "gxpAuditService", audit);
         org.springframework.test.util.ReflectionTestUtils.setField(producer, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         ReflectionTestUtils.setField(producer, "affectedStateCollector",
@@ -599,6 +608,8 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
         String json = JsonUtils.toJsonString(Map.of("activeOrderBinding", Map.of("id", 6001L, "tenantId", 1L,
                         "workOrderId", 1001L, "routeId", 2001L, "routeVersionId", 2002L),
                 "workOrderBinding", Map.of("id", 1001L), "allocations", List.of(),
+                "confirmIncompleteProgress", true,
+                "orderExceptions", List.of(Map.of("code", "PRODUCTION_INCOMPLETE", "message", "无报工")),
                 "productionFacts", Map.of("formatVersion", 1, "events", List.of(), "reviews", List.of()),
                 "pqcTasks", List.of(Map.of("id", 8001L, "tenantId", 1L, "activeOrderId", 6001L,
                         "workOrderId", 1001L, "routeId", 2001L, "routeVersionId", 2002L,
@@ -616,6 +627,7 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
         var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setId(8101L).setActiveOrderId(6001L)
                 .setWorkOrderId(1001L).setRouteId(2001L).setRouteVersionId(2002L).setCompletedVersion(1)
                 .setFormalSourceSnapshotJson(json).setLossConditionFactsJson("[]")
+                .setBatchRecordSourceIdsJson("[]").setProcessInspectionSourceIdsJson("[8001]")
                 .setReceiptStatus(MesProcessPoolActiveOrderCompletionReceiptDO.RECEIPT_STATUS_BACKFILL_SUCCEEDED)
                 .setCompletionStatus("SUCCESS").setBatchRecordStatus("SUCCESS").setProcessInspectionStatus("SUCCESS")
                 .setBatchRecordId(8201L).setProcessInspectionId(8301L);

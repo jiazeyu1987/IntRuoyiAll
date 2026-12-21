@@ -113,14 +113,15 @@ public class MesActiveOrderTransferTraceServiceImpl implements MesActiveOrderTra
             MesProcessPoolActiveOrderDO activeOrder) {
         Objects.requireNonNull(activeOrder, "activeOrder");
         requireActiveOrderIdentity(activeOrder);
-        var resolution = pickListSourceResolver.resolveSelected(activeOrder);
+        var resolution = pickListSourceResolver.inspectForCompletion(activeOrder, false);
         var bindings = pickListBindingMapper.selectListByActiveOrderId(activeOrder.getId());
-        if (bindings == null || bindings.isEmpty() || resolution.sources().isEmpty()) {
+        if (bindings == null || bindings.isEmpty()) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrder.pickListTrace.binding");
         }
         Map<Long, MesProcessPoolActiveOrderPickListBindingDO> byPickListId = new LinkedHashMap<>();
         for (var binding : bindings) {
             if (binding == null || binding.getId() == null || binding.getPickListId() == null
+                    || !Objects.equals(binding.getTenantId(), activeOrder.getTenantId())
                     || !Objects.equals(binding.getActiveOrderId(), activeOrder.getId())
                     || !Objects.equals(binding.getWorkOrderId(), activeOrder.getWorkOrderId())
                     || !"BOUND".equals(binding.getBindingStatus())
@@ -128,11 +129,10 @@ public class MesActiveOrderTransferTraceServiceImpl implements MesActiveOrderTra
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrder.pickListTrace.binding");
             }
         }
-        Set<Long> sourceIds = new LinkedHashSet<>();
+        // 旧绑定仍是冻结证据。没有当前可用单据时不补造轨迹，也不跳过上面的绑定身份校验。
         List<MesProcessPoolActiveOrderTransferTraceDO> traces = new ArrayList<>();
         for (var source : resolution.sources()) {
             var header = source.header();
-            sourceIds.add(header.getId());
             var binding = byPickListId.get(header.getId());
             if (binding == null) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrder.pickListTrace.binding");

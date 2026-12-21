@@ -182,7 +182,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionReaderImpl
         if (MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA.equals(regulation.getOwnerModule())) {
             return Objects.equals(lockedDccQa.project().getId(), regulation.getDccProjectCodeId())
                     && Objects.equals(lockedDccQa.qaRegulationId(), regulation.getId())
-                    && Objects.equals(lockedDccQa.qaRegulationVersionId(), version.getId());
+                    && Objects.equals(lockedDccQa.qaRegulationVersionId(), task.currentRegulationVersionId());
         }
         return MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON.equals(regulation.getOwnerModule());
     }

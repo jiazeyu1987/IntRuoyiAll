@@ -12,11 +12,14 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTraceLinkMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTraceManifestMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,7 +44,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 @RequiredArgsConstructor
 public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTraceabilityService {
 
-    private static final Set<String> REPEATABLE_TRACE_LINK_TYPES = Set.of(
+    private static final Set<String> MATERIAL_LINK_TYPES = Set.of(
             MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE,
             MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE);
 
@@ -55,8 +58,15 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrBatchTraceabilityRespVO capture(MesProEdhrBatchTraceCaptureCommand command) {
+        return captureFromTxC(command, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrBatchTraceabilityRespVO captureFromTxC(MesProEdhrBatchTraceCaptureCommand command,
+                                                            MesProEdhrBatchTraceFormalSourceResolver.ActiveSources verified) {
         requireBatch(command == null ? null : command.getBatchExecutionId());
-        MesProEdhrBatchTraceValidationResult validation = validator.validate(command);
+        MesProEdhrBatchTraceValidationResult validation = validator.validate(command, verified);
         if (!validation.valid()) {
             throw exception(TRACE_CAPTURE_BLOCKED, validation.blockerCode() + ":" + validation.blockerScope());
         }
@@ -92,6 +102,7 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                 .sourceCredentialId(command.getSourceCredentialId()).sourceCredentialHash(command.getSourceCredentialHash())
                 .sourceBundleHash(command.getSourceBundleHash())
                 .idempotencyKey(command.getIdempotencyKey()).relationStatus("CAPTURED")
+                .relationReason(verified != null && verified.missingPickList() ? MesOrderException.PICK_LIST_MISSING : null)
                 .capturedBy(command.getCapturedBy()).capturedAt(now).build();
         if (originMapper.insert(origin) != 1 || origin.getId() == null) {
             throw exception(TRACE_PERSIST_FAILED);
@@ -346,6 +357,8 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                 MesProEdhrBatchExecutionOriginDO::getId,
                 MesProEdhrBatchExecutionOriginDO::getBatchExecutionId));
         Map<Long, Set<String>> linkTypesByOrigin = new LinkedHashMap<>();
+        Set<Long> missingPickListOrigins = new HashSet<>();
+        Map<Long, MesCompletionSourceGaps> gapsByOrigin = new LinkedHashMap<>();
         for (MesProEdhrBatchExecutionTraceLinkDO link : links) {
             if (link == null || link.getOriginId() == null || !originIds.contains(link.getOriginId())
                     || isBlank(link.getLinkType())
@@ -353,15 +366,30 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                     || !isTraceLinkIntegrityValid(link)) {
                 return false;
             }
+            if (MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType())) {
+                if (MesOrderException.hasMissingPickList(link.getSnapshotJson())) missingPickListOrigins.add(link.getOriginId());
+                var gaps = MesCompletionSourceGaps.fromEvidence(link.getSnapshotJson());
+                if (gaps == null) return false;
+                gapsByOrigin.put(link.getOriginId(), gaps);
+            }
             Set<String> linkTypes = linkTypesByOrigin.computeIfAbsent(link.getOriginId(), ignored -> new HashSet<>());
-            if (!linkTypes.add(link.getLinkType()) && !REPEATABLE_TRACE_LINK_TYPES.contains(link.getLinkType())) {
+            if (!linkTypes.add(link.getLinkType()) && !MATERIAL_LINK_TYPES.contains(link.getLinkType())) {
                 return false;
             }
         }
         for (MesProEdhrBatchExecutionOriginDO origin : origins) {
             Set<String> linkTypes = linkTypesByOrigin.get(origin.getId());
-            if (linkTypes == null || !linkTypes.containsAll(
-                    MesProEdhrBatchTraceabilityValidator.requiredLinkTypesFor(origin.getEntryType()))) {
+            boolean missingPickList = MesOrderException.PICK_LIST_MISSING.equals(origin.getRelationReason());
+            var gaps = gapsByOrigin.getOrDefault(origin.getId(), MesCompletionSourceGaps.NONE);
+            if (missingPickList != missingPickListOrigins.contains(origin.getId())
+                    || linkTypes == null || !MesProEdhrBatchTraceabilityValidator.hasRequiredLinks(
+                            origin.getEntryType(), missingPickList, gaps, linkTypes)) {
+                return false;
+            }
+            if (missingPickList && (linkTypes.stream().anyMatch(MATERIAL_LINK_TYPES::contains)
+                    || origin.getPickListBindingId() != null || origin.getPickListId() != null
+                    || origin.getPickListBindingVersion() != null)) return false;
+            if ((missingPickList || !gaps.equals(MesCompletionSourceGaps.NONE)) && !hasBoundExceptionEvidence(origin, links)) {
                 return false;
             }
             if (!isLossRelationConsistent(origin, links)) {
@@ -369,6 +397,42 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
             }
         }
         return true;
+    }
+
+    // A gap is valid only with the original content-hashed link, receipt witness and complete bundle.
+    private static boolean hasBoundExceptionEvidence(MesProEdhrBatchExecutionOriginDO origin,
+                                                       List<MesProEdhrBatchExecutionTraceLinkDO> links) {
+        if (!MesProEdhrBatchTraceEntryType.ACTIVE_ORDER_COMPLETION.equals(origin.getEntryType())
+                || origin.getActiveOrderId() == null
+                || origin.getCompletionBackfillReceiptId() == null || isBlank(origin.getCompletionBackfillReceiptHash())
+                || isBlank(origin.getSourceSnapshotHash())) {
+            return false;
+        }
+        boolean active = false, receipt = false;
+        List<MesProEdhrBatchTraceSource> captured = new ArrayList<>();
+        for (var link : links) {
+            if (!origin.getId().equals(link.getOriginId())
+                    || MesProEdhrBatchTraceLinkType.RELEASE_DECISION.equals(link.getLinkType())) {
+                continue;
+            }
+            captured.add(new MesProEdhrBatchTraceSource().setLinkType(link.getLinkType())
+                    .setSourceObjectType(link.getSourceObjectType()).setSourceObjectId(link.getSourceObjectId())
+                    .setSourceLineId(link.getSourceLineId()).setSourceEventId(link.getSourceEventId())
+                    .setSourceVersion(link.getSourceVersion()).setSnapshotHash(link.getSnapshotHash())
+                    .setRelationStatus(link.getRelationStatus()).setRelationReason(link.getRelationReason()));
+            if (MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType())) {
+                var snapshot = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(link.getSnapshotJson());
+                active = origin.getActiveOrderId().equals(link.getSourceObjectId())
+                        && origin.getActiveOrderId().toString().equals(snapshot.path("sourceId").asText())
+                        && origin.getSourceSnapshotHash().equals(snapshot.path("witnessHash").textValue());
+            }
+            if (MesProEdhrBatchTraceLinkType.COMPLETION_BACKFILL_RECEIPT.equals(link.getLinkType())) {
+                receipt = origin.getCompletionBackfillReceiptId().equals(link.getSourceObjectId())
+                        && origin.getCompletionBackfillReceiptHash().equals(link.getSnapshotHash());
+            }
+        }
+        return active && receipt && new MesProEdhrBatchTraceabilityValidator().calculateSourceBundleHash(captured)
+                .equals(origin.getSourceBundleHash());
     }
 
     static boolean isLossRelationConsistent(MesProEdhrBatchExecutionOriginDO origin,
@@ -405,7 +469,10 @@ public class MesProEdhrBatchTraceabilityServiceImpl implements MesProEdhrBatchTr
                     .anyMatch(link -> "NO_LOSS".equals(link.getRelationStatus())
                             || "NO_LOSS_CONFIRMED".equals(link.getRelationStatus()));
         }
-        return false;
+        return !hasLossFact && !hasLossReport && !hasNoLossFact && originLinks.stream()
+                .filter(link -> MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(link.getLinkType()))
+                .map(link -> MesCompletionSourceGaps.fromEvidence(link.getSnapshotJson()))
+                .anyMatch(gaps -> gaps != null && gaps.pendingLoss());
     }
 
     static boolean isManifestHistoryValid(List<MesProEdhrBatchExecutionTraceManifestDO> manifests) {

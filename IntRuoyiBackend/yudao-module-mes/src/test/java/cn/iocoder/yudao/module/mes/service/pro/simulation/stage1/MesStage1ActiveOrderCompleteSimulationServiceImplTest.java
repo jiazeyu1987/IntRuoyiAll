@@ -199,6 +199,17 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
     private MesStage1ActiveOrderCompleteSimulationServiceImpl service;
 
     @Test
+    void anotherP1RunCannotReplaceTheRunOfExistingSubmissions() {
+        TenantContextHolder.setTenantId(1L);
+        var original = activeOrder(328L).setSimulated(true).setSimulationStage("STAGE1").setSimulationRunId("original");
+        when(activeOrderMapper.selectByIdForUpdate(328L)).thenReturn(original);
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.simulate(command(328L)));
+        assertEquals("original", original.getSimulationRunId());
+        org.mockito.Mockito.verifyNoInteractions(fixedTestPickListInitializer, activeOrderSimulationService);
+    }
+
+    @Test
     void reworkP1DoesNotTreatPreviousCycleBatchAsCurrentSideEffect() {
         TenantContextHolder.setTenantId(1L);
         var order = activeOrder(329L).setReworkSourceActiveOrderId(328L).setReworkReviewId(77L);
@@ -226,6 +237,19 @@ class MesStage1ActiveOrderCompleteSimulationServiceImplTest {
         var error = assertThrows(IllegalStateException.class,
                 () -> ReflectionTestUtils.invokeMethod(service, "assertNoDownstreamSideEffects", order));
         assertEquals("STAGE1_BATCH_EXECUTION_SIDE_EFFECT", error.getMessage());
+    }
+
+    @Test
+    void sameProcessItemsMustBeConfirmedIndependently() {
+        var first = confirmedPqcTask().setQaItemCode("A").setInspectionItemPlanJson("{\"A\":1}");
+        var second = confirmedPqcTask().setId(6102L).setQaItemCode("B").setInspectionItemPlanJson("{\"B\":1}")
+                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
+        BigDecimal progress = ReflectionTestUtils.invokeMethod(service, "calculateStage1InspectionProgressPercent",
+                328L, List.of(first, second));
+        assertEquals(0, BigDecimal.valueOf(50).compareTo(progress));
+        second.setInspectionItemPlanJson("{\"A\":1}");
+        assertThrows(IllegalStateException.class, () -> ReflectionTestUtils.invokeMethod(service,
+                "calculateStage1InspectionProgressPercent", 328L, List.of(first, second)));
     }
 
     @AfterEach

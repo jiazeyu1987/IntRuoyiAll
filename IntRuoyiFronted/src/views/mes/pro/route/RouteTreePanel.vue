@@ -81,6 +81,8 @@
           <template v-if="selected.activeRouteVersionId">
           <el-button type="primary" v-if="hasPermission(['mes:pro-route:version-create'])" @click="emit('edit', selected)"><Icon icon="ep:edit" />修改</el-button>
           <el-button @click="emit('view', selected.id)"><Icon icon="ep:view" />查看</el-button>
+          <el-button v-if="['mes:pro-route:version-query', 'mes:qc-template:query', 'mes:pro-route:batch-record-config:query'].every(p => hasPermission([p]))"
+            :disabled="saving || publishing || deleting || productBusy || quickConfigBusy" @click="emit('checkFiles', selected)">文件一致性检查</el-button>
           <el-button v-if="hasPermission(['mes:pro-route:version-query'])" @click="emit('versions', selected)"><Icon icon="ep:collection" />版本</el-button>
           </template>
           <template v-if="selected.nodeType === 'GROUP'">
@@ -190,7 +192,7 @@ import { hasPermission } from '@/directives/permission/hasPermi'
 import { submitRouteVersionWithTreeReview } from './routeTreePublish'
 import { authContextRevision, getTenantId, getVisitTenantId } from '@/utils/auth'
 import { CommonStatusEnum } from '@/utils/constants'
-const emit = defineEmits<{ edit: [row: ProRouteVO]; view: [id?: number]; versions: [row: ProRouteVO]; changed: [] }>()
+const emit = defineEmits<{ edit: [row: ProRouteVO]; view: [id?: number]; versions: [row: ProRouteVO]; checkFiles: [row: ProRouteVO]; changed: [] }>()
 const message = useMessage()
 const rows = ref<RouteTreeNode[]>([]), selected = ref<RouteTreeNode>(), loading = ref(false), saving = ref(false), error = ref('')
 const filter = ref(''), treeRef = ref<TreeInstance>()

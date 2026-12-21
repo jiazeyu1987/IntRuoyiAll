@@ -33,8 +33,12 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemBatchConfigService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseUpstreamClosureCommand;
 import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFinishedOutputFact;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationOrderChangeService;
+import org.slf4j.event.Level;
+import org.springframework.jdbc.core.JdbcTemplate;
 import cn.iocoder.yudao.module.mes.service.wm.barcode.MesWmBarcodeService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -62,12 +66,15 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
  *
  * @author 瑛泰源码
  */
+@lombok.extern.slf4j.Slf4j
 @Service
 @Validated
 public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
+    @Resource
+    private javax.sql.DataSource dataSource;
 
     @Resource
     private MesProWorkOrderBomService workOrderBomService;
@@ -145,6 +152,10 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
         // 2. 判断产品或数量是否变更，如果变更则重新生成 BOM（updated=true 会先清理旧数据）
         boolean productChanged = ObjUtil.notEqual(oldWorkOrder.getProductId(), updateReqVO.getProductId());
+        if (productChanged && routeProductMapper.selectOrderPin(oldWorkOrder.getId()) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "该工单已保留原工艺，不能更换产品");
+        }
         boolean quantityChanged = oldWorkOrder.getQuantity().compareTo(updateReqVO.getQuantity()) != 0;
         if (oldWorkOrder.getQuantity().compareTo(updateReqVO.getQuantity()) > 0) {
             reportAllocationOrderChangeService.reduceWorkOrderAllocations(updateReqVO.getId(),
@@ -426,36 +437,73 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void finishWorkOrderForRelease(Long id, Long releaseDecisionId, Long actorUserId) {
-        if (id == null || releaseDecisionId == null || actorUserId == null) {
+    public void finishWorkOrderForRelease(MesReleaseUpstreamClosureCommand command) {
+        Long id = command.getWorkOrderId();
+        Long decisionId = command.getReleaseDecisionId();
+        Long actorId = command.getActorUserId();
+        if (id == null || decisionId == null || actorId == null) {
             throw exception(PRO_WORK_ORDER_NOT_EXISTS, id);
         }
-        MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(id);
-        if (workOrder == null) {
-            throw exception(PRO_WORK_ORDER_NOT_EXISTS, id);
-        }
-        if (MesProWorkOrderStatusEnum.FINISHED.getStatus().equals(workOrder.getStatus())) {
-            if (workOrder.getReleaseDecisionId() != null
-                    && !releaseDecisionId.equals(workOrder.getReleaseDecisionId())) {
-                throw exception(PRO_WORK_ORDER_NOT_CONFIRMED);
-            }
-            workOrderMapper.updateById(new MesProWorkOrderDO().setId(id)
-                    .setReleaseDecisionId(releaseDecisionId)
-                    .setReleasedBy(actorUserId)
-                    .setReleasedAt(workOrder.getReleasedAt() == null ? LocalDateTime.now() : workOrder.getReleasedAt()));
-            return;
-        }
-        if (!MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(workOrder.getStatus())) {
+        MesProWorkOrderDO order = workOrderMapper.selectByIdForUpdate(id);
+        if (order == null) throw exception(PRO_WORK_ORDER_NOT_EXISTS, id);
+        boolean finished = MesProWorkOrderStatusEnum.FINISHED.getStatus().equals(order.getStatus());
+        if (order.getReleaseDecisionId() != null) {
+            // 决定已生效时不再记账，也不借重放补改历史数量、签署人或时间。
+            if (finished && decisionId.equals(order.getReleaseDecisionId())) return;
             throw exception(PRO_WORK_ORDER_NOT_CONFIRMED);
         }
-        taskService.finishTaskByOrderId(id);
-        LocalDateTime releasedAt = LocalDateTime.now();
-        workOrderMapper.updateById(new MesProWorkOrderDO().setId(id)
-                .setStatus(MesProWorkOrderStatusEnum.FINISHED.getStatus())
-                .setFinishDate(releasedAt)
-                .setReleaseDecisionId(releaseDecisionId)
-                .setReleasedBy(actorUserId)
-                .setReleasedAt(releasedAt));
+        if (!finished && !MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(order.getStatus())) {
+            throw exception(PRO_WORK_ORDER_NOT_CONFIRMED);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        var update = new MesProWorkOrderDO().setId(id).setReleaseDecisionId(decisionId).setReleasedBy(actorId)
+                .setReleasedAt(order.getReleasedAt() == null ? now : order.getReleasedAt());
+        if (!finished) {
+            taskService.finishTaskByOrderId(id);
+            update.setStatus(MesProWorkOrderStatusEnum.FINISHED.getStatus()).setFinishDate(now);
+        }
+        var output = command.getFinishedOutput();
+        String reason = outputPendingReason(order, output);
+        if (reason == null) {
+            update.setQuantityProduced(output.quantity()).setOutputAccountingStatus("RECORDED");
+        } else {
+            // 仅计量证据不足时允许关单；不清空已有产量，不吞持久化或质量审核异常。
+            update.setOutputAccountingStatus("PENDING").setOutputAccountingReason(reason);
+        }
+        if (workOrderMapper.updateById(update) != 1) {
+            throw new IllegalStateException("上市放行更新工单失败，工单ID=" + id + "，决定ID=" + decisionId);
+        }
+        log.atLevel(reason == null ? Level.INFO : Level.WARN)
+                .log("[finished-output] staged tenantId={} workOrderId={} code={} activeOrderId={} decisionId={} "
+                                + "snapshotId={} productId={} wholeOrderRework={} before={} approvedOutput={} after={} status={} reason={}",
+                        order.getTenantId(), id, order.getCode(), command.getActiveOrderId(), decisionId,
+                        output == null ? null : output.snapshotId(), order.getProductId(),
+                        output == null ? null : output.wholeOrderRework(), order.getQuantityProduced(),
+                        output == null ? null : output.quantity(), reason == null ? output.quantity() : order.getQuantityProduced(),
+                        update.getOutputAccountingStatus(), reason);
+    }
+
+    private String outputPendingReason(MesProWorkOrderDO order,
+            MesFinishedOutputFact output) {
+        if (output == null) return "完工时未指定成品计量工序，未自动记账";
+        if (output.reason() != null) return output.reason();
+        if (output.snapshotId() == null || output.productId() == null || output.quantity() == null
+                || output.quantity().signum() < 0) return "成品计量证据不完整";
+        if (!output.productId().equals(order.getProductId())) return "工单产品与完工时的成品物料不一致";
+        if ((output.reworkSourceActiveOrderId() != null) != output.wholeOrderRework()) return "返工范围待核实";
+        if (order.getQuantityProduced() != null && order.getQuantityProduced().signum() != 0) {
+            return "工单已有其他来源的产量，本次未覆盖或累加";
+        }
+        // 已部署库存在 DECIMAL(14,2) 和 (24,6) 两种建表版本，按当前库真实列精度判断，不允许舍入。
+        var quantity = output.quantity().stripTrailingZeros();
+        return new JdbcTemplate(dataSource).query(
+                "SELECT quantity_produced FROM mes_pro_work_order WHERE 1=0", rs -> {
+                    var metadata = rs.getMetaData();
+                    int scale = metadata.getScale(1);
+                    int integral = metadata.getPrecision(1) - scale;
+                    return quantity.scale() <= scale && quantity.precision() - quantity.scale() <= integral
+                            ? null : "成品产量超出工单字段精度，未自动取整";
+                });
     }
 
     @Override
@@ -546,10 +594,26 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateProducedQuantity(Long id, BigDecimal incrQuantityProduced) {
-        // 校验工单存在
-        validateWorkOrderExists(id);
-        // 更新数量
+        // 与上市放行锁定同一工单，避免先读未放行、等放行记账后再追加同一批产量。
+        MesProWorkOrderDO order = validateWorkOrderExistsForUpdate(id);
+        if (order.getReleaseDecisionId() != null && order.getOutputAccountingStatus() != null) {
+            if (incrQuantityProduced.signum() == 0) return;
+            // 仅处理已完成本次核算的新单，保留原报工/外协单据和已记录数量，不重复累加。
+            if ("RECORDED".equals(order.getOutputAccountingStatus())) {
+                var pending = new MesProWorkOrderDO().setId(id).setOutputAccountingStatus("PENDING")
+                        .setOutputAccountingReason("放行后收到其他来源的产量，未重复累加，请核对原单据");
+                if (workOrderMapper.updateById(pending) != 1) {
+                    throw new IllegalStateException("放行后产量冲突记录失败，工单ID=" + id);
+                }
+            }
+            log.warn("[finished-output] late source tenantId={} workOrderId={} code={} decisionId={} "
+                            + "retained={} incoming={} status=PENDING",
+                    order.getTenantId(), id, order.getCode(), order.getReleaseDecisionId(),
+                    order.getQuantityProduced(), incrQuantityProduced);
+            return;
+        }
         workOrderMapper.updateProducedQuantity(id, incrQuantityProduced);
     }
 

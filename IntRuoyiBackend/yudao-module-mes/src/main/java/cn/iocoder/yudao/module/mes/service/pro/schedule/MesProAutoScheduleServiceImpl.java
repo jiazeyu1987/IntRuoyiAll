@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesPinnedScheduleRoute;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProReplanRequestMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProReplanRequestDO;
@@ -272,13 +273,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
-        ScheduleComputation computation = computeSchedule(reqVO);
+        ScheduleComputation computation = computeSchedule(reqVO, false);
         return buildPreviewResp(computation);
     }
 
     @Override
     public MesProAutoScheduleReplanPreviewRespVO replanPreview(MesProAutoScheduleReplanReqVO reqVO) {
-        ScheduleComputation computation = computeSchedule(reqVO);
+        ScheduleComputation computation = computeSchedule(reqVO, false);
         return buildReplanPreviewResp(computation);
     }
 
@@ -327,7 +328,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (!lockedScope.isEmpty()) {
             workOrderMapper.selectListByIdsForUpdate(lockedScope);
         }
-        ScheduleComputation computation = computeSchedule(reqVO);
+        ScheduleComputation computation = computeSchedule(reqVO, true);
         if (reqVO.getWorkOrderIds() != null && !lockedScope.containsAll(reqVO.getWorkOrderIds())) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
                     "排产范围已变化，请重新预览后提交");
@@ -344,6 +345,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         List<Long> applyWorkOrderIds = reqVO.getWorkOrderIds().stream()
                 .filter(workOrderId -> !blockedWorkOrderIds.contains(workOrderId))
                 .toList();
+
+        validateMigratedPlanApplication(computation, blockedWorkOrderIds);
 
         // 试算只修改内存；只有实际参与本次应用的工单才能提交新快照。
         for (MesProScheduleOrderDO order : computation.scheduleOrders) {
@@ -488,6 +491,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             insertReplanExplanationSnapshot(reqVO, computation, respVO, requestId, replanTriggerSource);
         }
         return respVO;
+    }
+
+    private void validateMigratedPlanApplication(ScheduleComputation computation, Set<Long> blocked) {
+        for (Long id : computation.migratedWorkOrderIds) {
+            if (blocked.contains(id) || computation.nonBlockingSkippedWorkOrderIds.contains(id)
+                    || computation.latestStartRejectedPlans.containsKey(id) || CollUtil.isEmpty(computation.finalSteps.get(id))
+                    || computation.generatedTasks.stream().noneMatch(task -> id.equals(task.workOrderId))
+                    || computation.preservedTasks.stream().anyMatch(task -> id.equals(task.getWorkOrderId()))) {
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                        "工单 {} 无法完整按新工艺重排，本次重排未应用，请核对受保护任务和预览结果", id);
+            }
+        }
     }
 
     private void prepareApplyReason(MesProAutoSchedulePreviewReqVO reqVO, String operationType) {
@@ -1162,7 +1177,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
     }
 
-    private void resolveScheduleOrderScope(ScheduleComputation computation, MesProAutoSchedulePreviewReqVO reqVO) {
+    private void resolveScheduleOrderScope(ScheduleComputation computation, MesProAutoSchedulePreviewReqVO reqVO,
+                                           boolean applying) {
         List<MesProScheduleOrderDO> scheduleOrders;
         if (CollUtil.isNotEmpty(reqVO.getScheduleOrderIds())) {
             List<Long> requestedIds = reqVO.getScheduleOrderIds().stream()
@@ -1189,7 +1205,22 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             scheduleOrderMap.putIfAbsent(scheduleOrder.getId(), scheduleOrder);
         }
         Map<Long, List<MesProScheduleOrderProcessDO>> processMap = new LinkedHashMap<>();
-        for (MesProScheduleOrderDO scheduleOrder : scheduleOrderMap.values()) {
+        for (var entry : scheduleOrderMap.entrySet()) {
+            var scheduleOrder = entry.getValue();
+            if (computation.replanMode && scheduleOrder.getProductId() != null
+                    && routeProductService.getOrderPin(scheduleOrder.getWorkOrderId()) == null) {
+                var product = routeProductService.getRouteProductByItemId(scheduleOrder.getProductId());
+                if (product != null && product.getRouteId() != null && scheduleOrder.getRouteId() != null
+                        && !product.getRouteId().equals(scheduleOrder.getRouteId())) {
+                    // 不刷新旧工序。试算只读；应用时在同一排产事务中重建，后续阻断则整笔回滚。
+                    var plan = applying ? scheduleOrderService.applyMigratedPlan(scheduleOrder, product.getRouteId())
+                            : scheduleOrderService.previewMigratedPlan(scheduleOrder, product.getRouteId());
+                    entry.setValue(plan.order());
+                    processMap.put(scheduleOrder.getId(), plan.processes());
+                    computation.migratedWorkOrderIds.add(scheduleOrder.getWorkOrderId());
+                    continue;
+                }
+            }
             List<MesProScheduleOrderProcessDO> pendingUpdates = new ArrayList<>();
             computation.pendingProcessSnapshotUpdatesByOrderId.put(scheduleOrder.getId(), pendingUpdates);
             processMap.put(scheduleOrder.getId(), refreshScheduleOrderProcessesFromRouteConfig(scheduleOrder,
@@ -1211,6 +1242,24 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             MesProScheduleOrderDO scheduleOrder, List<MesProScheduleOrderProcessDO> processes,
             List<MesProScheduleOrderProcessDO> pendingUpdates) {
         if (scheduleOrder == null || CollUtil.isEmpty(processes)) {
+            return processes;
+        }
+        var pin = routeProductService.getOrderPin(scheduleOrder.getWorkOrderId());
+        if (pin != null) {
+            pin.requireVersion(scheduleOrder.getProductId(), routeVersionMapper.selectById(scheduleOrder.getRouteVersionId()));
+            if (!pin.getRouteId().equals(scheduleOrder.getRouteId())) {
+                throw exception(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED, scheduleOrder.getId());
+            }
+            // 旧排产可能曾单独刷新工序参数。核实各自版本仍属于原路线，不改写表头或明细。
+            for (Long versionId : processes.stream().map(MesProScheduleOrderProcessDO::getRouteVersionId).distinct().toList()) {
+                if (pin.getRouteVersionId().equals(versionId)) continue;
+                var version = versionId == null ? null : routeVersionMapper.selectById(versionId);
+                if (version == null || !pin.getRouteId().equals(version.getRouteId())
+                        || !("SUPERSEDED".equals(version.getLifecycleStatus()) || "ACTIVE".equals(version.getLifecycleStatus()))) {
+                    throw exception(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED, scheduleOrder.getId());
+                }
+            }
+            // 保留已入池的工序、产能、系数和拓扑，不能用最新版本重算。
             return processes;
         }
         MesProRouteVersionDO routeVersion = resolveLatestPublishedRouteVersion(scheduleOrder);
@@ -1848,14 +1897,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return null;
     }
 
-    private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO) {
+    private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO, boolean applying) {
         ScheduleInputAssembler.ScheduleInputContext inputContext = scheduleInputAssembler.assemble(reqVO);
         ScheduleComputation computation = new ScheduleComputation();
         computation.replanMode = inputContext.replanMode();
         computation.capacityMode = inputContext.capacityMode();
         computation.requestStartTime = inputContext.requestStartTime();
         computation.preserveManualLockedTasks = inputContext.preserveManualLockedTasks();
-        resolveScheduleOrderScope(computation, reqVO);
+        resolveScheduleOrderScope(computation, reqVO, applying);
         if (CollUtil.isEmpty(computation.scheduleOrders)) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
         }
@@ -1917,13 +1966,30 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (hasBlockingIssueForWorkOrder(computation.issues, workOrder.getId())) {
                 continue;
             }
-            MesProRouteProductDO routeProduct = routeProductService.getRouteProductByItemId(workOrder.getProductId());
+            var pin = routeProductService.getOrderPin(workOrder.getId());
+            MesPinnedScheduleRoute frozen = null;
+            MesProRouteProductDO routeProduct;
+            if (pin == null) {
+                routeProduct = routeProductService.getRouteProductByItemId(workOrder.getProductId());
+            } else {
+                var version = pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(pin.getRouteVersionId()));
+                frozen = MesPinnedScheduleRoute.read(version);
+                routeProduct = routeProductService.getRouteProductListByRouteId(pin.getRouteId(), version.getId()).stream()
+                        .filter(p -> pin.getItemId().equals(p.getItemId())).findFirst()
+                        .orElseThrow(() -> exception(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED, workOrder.getId()));
+            }
             if (routeProduct == null) {
                 computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
                         "工单未配置工艺路线"));
                 continue;
             }
             MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
+            // 产品迁移不改写原计划。不能把原排产工序和新绑定的工艺路线拼成一份重排结果。
+            if (scheduleOrder != null && !Objects.equals(scheduleOrder.getRouteId(), routeProduct.getRouteId())) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
+                        "原排产工艺与工单当前工艺不同，请核对排产计划后再重排"));
+                continue;
+            }
             List<MesProScheduleOrderProcessDO> scheduleOrderProcesses = scheduleOrder == null
                     ? null
                     : computation.scheduleOrderProcessesByOrderId.get(scheduleOrder.getId());
@@ -1933,7 +1999,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         "工艺路线已被禁用"));
                 continue;
             }
-            List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeProduct.getRouteId())
+            List<MesProRouteProcessDO> routeProcesses = (frozen == null
+                    ? routeProcessService.getRouteProcessListByRouteId(routeProduct.getRouteId()) : frozen.processes())
                     .stream()
                     .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
                     .toList();
@@ -2286,6 +2353,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             protectedTasks.forEach(task -> preserveTask(computation, entry.getKey(), task));
         }
 
+        for (var task : computation.preservedTasks) {
+            if (computation.migratedWorkOrderIds.contains(task.getWorkOrderId())) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED, task.getWorkOrderId(),
+                        task.getProcessId(), null, null, "原工艺存在受保护任务，不能按新工艺重排"));
+            }
+        }
         hydrateProtectedTaskWorkstations(computation);
         collectLineAvailabilityFromExistingTasks(computation);
     }
@@ -4765,8 +4838,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                    MesProScheduleOrderProcessDO process) {
         return computation.generatedTasks.stream()
                 .filter(plan -> ObjUtil.equal(plan.workOrderId, workOrderId))
-                .filter(plan -> ObjUtil.equal(plan.scheduleOrderProcessId, process.getId())
-                        || (plan.scheduleOrderProcessId == null && ObjUtil.equal(plan.processId, process.getProcessId())))
+                .filter(plan -> {
+                    // 迁移试算的新工序尚无数据库编号，同一工艺可多次使用同一基础工序，按路线节点核对。
+                    if (computation.migratedWorkOrderIds.contains(workOrderId) && process.getId() == null) {
+                        return plan.routeProcessId != null && plan.routeProcessId.equals(process.getRouteProcessId());
+                    }
+                    return plan.scheduleOrderProcessId != null ? plan.scheduleOrderProcessId.equals(process.getId())
+                            : ObjUtil.equal(plan.processId, process.getProcessId());
+                })
                 .map(plan -> ObjUtil.defaultIfNull(plan.quantity, BigDecimal.ZERO))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }

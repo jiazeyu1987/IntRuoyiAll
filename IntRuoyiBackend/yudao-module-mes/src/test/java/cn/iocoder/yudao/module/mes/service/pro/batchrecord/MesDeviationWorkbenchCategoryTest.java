@@ -82,8 +82,8 @@ class MesDeviationWorkbenchCategoryTest {
                     }
                     assertFalse(sql.contains("$.activeOrderJoin"), statement);
                     assertTrue(sql.contains("h.status='TODO' AND h.notification_only=0"), statement);
-                    assertTrue(sql.contains("ao.active_status='ACTIVE'"), statement);
-                    assertTrue(sql.contains("pt.task_status='PENDING'"), statement);
+                    assertTrue(sql.contains("CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY)"), statement);
+                    assertTrue(sql.contains("CAST(t.task_status AS BINARY)=CAST('PENDING' AS BINARY)"), statement);
                     if (!statement.endsWith("exportHandoff")) assertTrue(sql.contains("FIND_IN_SET(?,h.candidate_user_snapshot)>0"), statement);
                     assertEquals(Set.of("PRODUCTION_HANDOFF", "PQC_HANDOFF", "PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
                             visible, statement);

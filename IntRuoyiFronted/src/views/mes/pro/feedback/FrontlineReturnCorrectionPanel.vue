@@ -52,32 +52,37 @@
             <span class="return-rejection-divider" aria-hidden="true"></span>
             <div>
               <p><b>驳回原因：</b>{{ draft.row.rejectionReason }}</p>
-              <small>驳回时间：{{ draft.row.rejectedAt }}</small>
+              <small><template v-if="draft.production">驳回人：{{ draft.rejectedByName }}　</template>驳回时间：{{ formatDateTimeValue(draft.row.rejectedAt) }}</small>
             </div>
           </div>
-          <details class="return-rejection-detail">
-            <summary>查看详情 <span aria-hidden="true">›</span></summary>
-            <div>
-              <p><WorkOrderCodeLink :code="draft.row.workOrderCode" /> · {{ draft.row.formName }}</p>
-              <p data-own-return-formal-identity>原事件：{{ draft.row.eventId }}；退回轮次：{{ draft.row.rejectedReviewId }}；原修订：{{ draft.row.expectedRevisionId }}</p>
-              <template v-if="draft.production">
-                <p v-for="loss in draft.production.lossDetails" :key="loss.reasonId">损耗原因编号：{{ loss.reasonId }}</p>
-                <p v-for="material in draft.production.materialDetails" :key="material.materialId">物料编号：{{ material.materialId }}</p>
-                <p v-for="reading in draft.production.deviceParameterReadings" :key="reading.deviceId + reading.parameterCode">设备编号：{{ reading.deviceId }}；参数编码：{{ reading.parameterCode }}</p>
-              </template>
-            </div>
-          </details>
         </section>
 
         <fieldset :disabled="busy" class="return-correction-workspace">
           <section class="return-data-card return-product-card" aria-label="产品报工">
             <header class="return-card-heading">
               <h2><span class="return-card-icon" aria-hidden="true"><Icon icon="ep:box" :size="32" /></span>产品报工</h2>
-              <div v-if="draft.production" class="return-card-total">本次报工 <strong>{{ draft.production.outputQuantity }}</strong> 件</div>
+              <div v-if="materialProgress" class="return-card-total">折算工序进度 <strong>{{ materialProgress.quantity ?? '—' }}</strong> 件</div>
+              <div v-else-if="draft.production" class="return-card-total">本次报工 <strong>{{ draft.production.outputQuantity }}</strong> 件</div>
               <div v-else-if="draft.pqc" class="return-card-total">检验数量 <strong>{{ draft.pqc.actualInspectionQuantity }}</strong> 件</div>
             </header>
-            <div class="return-table-heading"><span>序号</span><span>产品名称</span><span>本次报工（件）</span></div>
-            <template v-if="draft.production">
+            <div class="return-table-heading">
+              <span>序号</span><span>{{ materialProgress ? '物料名称' : '产品名称' }}</span>
+              <span>{{ materialProgress ? '产出数量（件）' : '本次报工（件）' }}</span>
+            </div>
+            <template v-if="draft.production && materialProgress">
+              <div v-for="(material, index) in draft.production.materialDetails" :key="material.materialId" class="return-product-row is-rejected">
+                <span class="return-row-number">{{ String(index + 1).padStart(2, '0') }}</span>
+                <div class="return-product-name"><strong>{{ materialLabel(material.materialId) }}</strong></div>
+                <div class="return-stepper">
+                  <button type="button" :aria-label="materialLabel(material.materialId) + '产出数量减少'" :disabled="material.outputQuantity <= 0" @click="material.outputQuantity--">−</button>
+                  <input v-model.number="material.outputQuantity" type="number" min="0" step="1" :aria-label="materialLabel(material.materialId) + '产出数量'" />
+                  <button type="button" :aria-label="materialLabel(material.materialId) + '产出数量增加'" @click="material.outputQuantity++">＋</button>
+                  <span>件</span>
+                </div>
+              </div>
+              <p class="return-field-error" role="status">{{ materialProgress.error || '请核对产出数量' }}</p>
+            </template>
+            <template v-else-if="draft.production">
               <div class="return-product-row" :class="{ 'is-rejected': outputQuantityRejected }">
                 <span class="return-row-number">01</span>
                 <div class="return-product-name">
@@ -135,13 +140,12 @@
                 </div>
               </label>
               <article v-for="material in draft.production.materialDetails" :key="`material-loss:${material.materialId}`" class="return-material-loss">
-                <h3>{{ recordedObjectLabel('materials', material.materialId, '物料') }}</h3>
+                <h3>{{ materialLabel(material.materialId) }}</h3>
                 <label class="return-loss-row"><span>物料损耗数量</span><input v-model.number="material.lossQuantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" /></label>
                 <label v-for="loss in material.lossDetails" :key="`material-reason:${material.materialId}:${loss.reasonId}`" class="return-loss-row">
                   <span>{{ recordedObjectLabel('lossReasons', loss.reasonId, '损耗原因') }}</span>
                   <input v-model.number="loss.quantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" />
                 </label>
-                <label class="return-loss-row"><span>物料完成数量</span><input v-model.number="material.outputQuantity" type="number" min="0" step="1" aria-label="更正物料完成数量" /></label>
               </article>
               <p v-if="draft.production.lossDetails.length === 0 && draft.production.materialDetails.length === 0" class="return-empty">原报工未记录损耗</p>
             </template>
@@ -158,7 +162,7 @@
               <div v-if="!recordedDevices.length" class="return-empty">原报工未记录设备</div>
               <div class="return-parameter-heading"><h2><span class="return-card-icon" aria-hidden="true"><Icon icon="ep:operation" :size="30" /></span>工艺参数</h2></div>
               <template v-for="material in draft.production.materialDetails" :key="`parameters:${material.materialId}`">
-                <h3 v-if="material.deviceParameterReadings.length" class="return-parameter-group">{{ recordedObjectLabel('materials', material.materialId, '物料') }}</h3>
+                <h3 v-if="material.deviceParameterReadings.length" class="return-parameter-group">{{ materialLabel(material.materialId) }}</h3>
                 <label v-for="reading in material.deviceParameterReadings" :key="`${reading.deviceId}:${reading.parameterCode}`" class="return-parameter-row">
                   <span>{{ recordedParameterLabel(reading.deviceId, reading.parameterCode) }}</span>
                   <input v-if="reading.value != null" v-model.number="reading.value" type="number" step="any" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
@@ -189,32 +193,23 @@
         <footer class="return-correction-footer">
           <div class="return-footer-confirmation"><strong>提交前确认</strong><span>核对原退回记录，填写更正原因并本人签名</span></div>
           <button type="button" :disabled="busy" class="return-reset-button" @click="resetCorrection">撤销修改</button>
-          <button type="button" :disabled="busy" class="return-submit-button" @click="resubmit"><span aria-hidden="true">✓</span>{{ busy ? '正在提交' : '重新提交' }}</button>
+          <button type="button" :disabled="busy || !!materialProgress?.error" class="return-submit-button" @click="resubmit"><span aria-hidden="true">✓</span>{{ busy ? '正在提交' : '重新提交' }}</button>
         </footer>
       </template>
-      <section v-else-if="!errorText" class="return-list-page" aria-label="本人退回待办">
-        <header class="return-list-heading"><h1>本人退回待修改</h1><button type="button" @click="close">关闭</button></header>
-        <el-table v-loading="busy" :data="rows" empty-text="当前没有属于本人的有效退回待办">
-          <el-table-column prop="workOrderCode" label="订单"><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" /></template></el-table-column>
-          <el-table-column prop="formName" label="表单" />
-          <el-table-column prop="rejectionReason" label="退回原因" />
-          <el-table-column prop="rejectedAt" label="退回时间" />
-          <el-table-column label="操作" width="130"><template #default="{ row }"><el-button :disabled="busy" @click="navigateToTask(row)">进入对应工序</el-button></template></el-table-column>
-        </el-table>
-      </section>
+      <p v-else-if="busy" role="status">正在读取上次报工…</p>
     </main>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
-import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import { computed, ref, watch, onBeforeUnmount, onDeactivated } from 'vue'
 import { useRouter } from 'vue-router'
 const router = useRouter()
+import { formatDateTimeValue } from '@/utils/formatTime'
 import { checkPermi } from '@/utils/permission'
 import {
   listOwnReturns,
@@ -226,6 +221,7 @@ import {
   type OwnReturnCorrectionResult,
   type OwnReturnPqcItem
 } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
+import type { ReturnedMaterialProgress } from './productionRejectedReport'
 interface ReturnCorrectionContext {
   activeOrderId?: number
   routeProcessId?: number
@@ -238,10 +234,9 @@ interface ReturnCorrectionContext {
   processSubmittedQuantity?: string
   employeeName?: string
 }
-const props = defineProps<{ mode: 'production' | 'pqc'; context?: ReturnCorrectionContext }>()
+const props = defineProps<{ mode: 'production' | 'pqc'; context?: ReturnCorrectionContext; resolveProgress: ReturnedMaterialProgress }>()
 const emit = defineEmits<{
   corrected: [result: OwnReturnCorrectionResult]
-  navigate: [row: OwnReturnRow]
 }>()
 const leaderType = computed(() =>
   props.mode === 'pqc' ? ('PQC' as const) : ('PRODUCTION' as const)
@@ -292,6 +287,10 @@ const contextForDraft = computed(() => {
       String(context.routeProcessId) !== String(row.routeProcessId) ||
       !context.employeeId || context.employeeId !== row.actualEmployeeId) return undefined
   return context
+})
+const materialProgress = computed(() => {
+  const details = draft.value?.production?.materialDetails
+  return details?.length ? props.resolveProgress(details, draft.value?.outputMaterialFactors) : undefined
 })
 const outputQuantityRejected = computed(() =>
   props.mode === 'production' && /报工数量|完成数量|产量/.test(draft.value?.row.rejectionReason ?? '')
@@ -381,7 +380,8 @@ const choose = async (row: OwnReturnRow) => {
     if (!isCurrent()) return
     if (
       !detail?.row ||
-      ['returnTaskId', 'eventId', 'activeOrderId', 'rejectedReviewId', 'expectedRevisionId'].some(
+      ['returnTaskId', 'eventId', 'activeOrderId', 'rejectedReviewId', 'expectedRevisionId',
+        'workOrderId', 'routeId', 'routeProcessId', 'processId', 'actualEmployeeId'].some(
         (key) => detail.row[key as keyof OwnReturnRow] !== selectedRow[key as keyof OwnReturnRow]
       )
     )
@@ -441,10 +441,11 @@ const openTask = async (query: Record<string, unknown>) => {
   }
   await choose(matches[0])
 }
-const navigateToTask = (row: OwnReturnRow) => {
+const openSelected = async (row: OwnReturnRow) => {
   if (busy.value) return
-  visible.value = false
-  emit('navigate', row)
+  resetContext()
+  visible.value = true
+  await choose(row)
 }
 const resubmit = async () => {
   if (busy.value) return
@@ -478,6 +479,11 @@ const resubmit = async () => {
         rejectedReviewId: detail.row.rejectedReviewId,
         expectedRevisionId: detail.row.expectedRevisionId
       }
+    const progress = materialProgress.value
+    if (detail.production && progress) {
+      if (progress.quantity === undefined) throw new Error(progress.error)
+      detail.production.outputQuantity = progress.quantity
+    }
     const signed = {
       eventId: detail.row.eventId,
       changeReason: reason.value.trim(),
@@ -514,8 +520,12 @@ const resubmit = async () => {
       throw Error('重提结果缺少正式修订或业务差异，请核对后操作')
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
     if (!isCurrent()) return
-    result.value = saved
-    rows.value = rows.value.filter((row) => row.eventId !== saved.eventId)
+    if (props.mode === 'production') {
+      resetContext()
+    } else {
+      result.value = saved
+      rows.value = rows.value.filter((row) => row.eventId !== saved.eventId)
+    }
     emit('corrected', saved)
   } catch (error) {
     if (isCurrent()) errorText.value = errorMessage(error)
@@ -524,7 +534,7 @@ const resubmit = async () => {
     if (isCurrent()) busy.value = false
   }
 }
-defineExpose({ open, openTask })
+defineExpose({ openSelected, openTask })
 
 const recordedObjectLabel = (group: 'materials' | 'lossReasons' | 'devices', id: number | string, kind: string) => {
   if (!draft.value?.productionDisplayNames) return '原记录名称信息未返回，请刷新或联系管理员'
@@ -532,6 +542,7 @@ const recordedObjectLabel = (group: 'materials' | 'lossReasons' | 'devices', id:
   if (!recorded?.name) return `历史未记录${kind}名称，请展开技术标识核查`
   return group === 'lossReasons' || !recorded.code ? recorded.name : `${recorded.name}（${recorded.code}）`
 }
+const materialLabel = (id: number | string) => recordedObjectLabel('materials', id, '物料')
 const recordedParameterLabel = (deviceId: string, code: string) => {
   if (!draft.value?.productionDisplayNames) return '原记录参数名称信息未返回，请刷新或联系管理员'
   const recorded = draft.value.productionDisplayNames.parameters?.[`${deviceId}:${code}`]
@@ -581,7 +592,6 @@ const recordedParameterLabel = (deviceId: string, code: string) => {
 .return-data-card,
 .return-correction-credentials,
 .return-correction-footer,
-.return-list-page,
 .return-result-card {
   border: 1px solid #d7e2dd;
   border-radius: 18px;
@@ -608,7 +618,7 @@ const recordedParameterLabel = (deviceId: string, code: string) => {
 .return-exit-button { min-height: 48px; padding: 0 18px; border: 1px solid #cbd7d1; border-radius: 12px; background: #fff; color: #3e4d49; font-size: 16px; cursor: pointer; }
 .return-rejection-banner {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
+  grid-template-columns: 58px minmax(0, 1fr);
   align-items: center;
   gap: 18px;
   min-height: 88px;
@@ -621,13 +631,8 @@ const recordedParameterLabel = (deviceId: string, code: string) => {
 .return-rejection-copy > strong { flex: 0 0 auto; color: #c8192e; font-size: clamp(22px, 2vw, 34px); white-space: nowrap; }
 .return-rejection-divider { align-self: stretch; width: 1px; min-height: 44px; background: #e76a76; }
 .return-rejection-copy p, .return-rejection-copy small { margin: 0; }
-.return-rejection-copy p { font-size: clamp(15px, 1.35vw, 22px); font-weight: 650; line-height: 1.4; }
+.return-rejection-copy p { max-height: 4.2em; overflow: auto; overflow-wrap: anywhere; font-size: clamp(15px, 1.35vw, 22px); font-weight: 650; line-height: 1.4; }
 .return-rejection-copy small { display: block; margin-top: 4px; color: #667079; font-size: 14px; }
-.return-rejection-detail { position: relative; }
-.return-rejection-detail summary { padding: 9px 14px; border: 1px solid #d91f32; border-radius: 10px; color: #c8192e; cursor: pointer; font-weight: 650; white-space: nowrap; list-style: none; }
-.return-rejection-detail summary::-webkit-details-marker { display: none; }
-.return-rejection-detail > div { position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: min(420px, 80vw); padding: 12px 16px; border: 1px solid #e6c4c7; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgb(40 30 30 / 14%); }
-.return-rejection-detail p { margin: 4px 0; }
 .return-correction-workspace { display: grid; grid-template-columns: 1.12fr .85fr 1fr; gap: clamp(8px, 1vw, 14px); min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; }
 .return-data-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; padding: clamp(12px, 1vw, 18px); }
 .return-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px; margin-bottom: 10px; }
@@ -682,10 +687,9 @@ const recordedParameterLabel = (deviceId: string, code: string) => {
 .return-submit-button { border: 0; color: #fff; background: #078b68; font-size: clamp(22px, 2.1vw, 36px); font-weight: 750; }
 .return-submit-button span { margin-right: 12px; }
 .return-reset-button:disabled, .return-submit-button:disabled { opacity: .65; cursor: wait; }
-.return-result-card, .return-list-page { align-self: start; padding: 22px; }
-.return-result-card h1, .return-list-heading h1 { margin: 0 0 8px; }
-.return-list-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.return-list-heading button { padding: 8px 18px; border: 1px solid #ccd8d3; border-radius: 8px; background: #fff; cursor: pointer; }
+.return-result-card { align-self: start; padding: 22px; }
+.return-result-card h1 { margin: 0 0 8px; }
+
 .return-error { position: fixed; z-index: 10000; top: 12px; left: 50%; box-sizing: border-box; width: min(720px, calc(100vw - 32px)); margin: 0; padding: 9px 14px; transform: translateX(-50%); border: 1px solid #f2b4ba; border-radius: 8px; color: #b42318; background: #fff1f2; white-space: pre-wrap; }
 .return-inline-field { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
 .return-inline-field input { width: 110px; min-height: 38px; padding: 6px; border: 1px solid #cbd7d3; border-radius: 8px; }
@@ -709,7 +713,6 @@ const recordedParameterLabel = (deviceId: string, code: string) => {
   .return-rejection-icon { width: 38px; height: 38px; font-size: 28px; }
   .return-rejection-copy { align-items: flex-start; flex-direction: column; gap: 6px; }
   .return-rejection-divider { display: none; }
-  .return-rejection-detail { grid-column: 2; justify-self: start; }
   .return-correction-workspace { display: flex; flex-direction: column; overflow: visible; }
   .return-data-card { min-height: 180px; overflow: visible; }
   .return-product-row { grid-template-columns: 34px minmax(90px, 1fr); }

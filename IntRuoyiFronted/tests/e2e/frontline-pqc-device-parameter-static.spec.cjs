@@ -7,11 +7,8 @@ const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'u
 
 const api = read('src/api/mes/pro/feedback/index.ts')
 const panel = read('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const pqcSubmitPayloadStart = panel.indexOf('const buildPqcInspectionSubmitPayloadForTask =')
-const pqcSubmitPayloadEnd = panel.indexOf('function buildPqcInspectionSubmitPayloads', pqcSubmitPayloadStart)
-assert.ok(pqcSubmitPayloadStart >= 0 && pqcSubmitPayloadEnd > pqcSubmitPayloadStart, 'PQC submit payload builder must be locatable.')
-const pqcSubmitPayloadBlock = panel.slice(pqcSubmitPayloadStart, pqcSubmitPayloadEnd)
-
+const { declaration } = require('./frontline-production-panel.cjs')
+const pqcSubmitPayloadBlock = declaration('buildPqcInspectionSubmitPayloadForTask')
 assert.match(
   api,
   /export interface FrontlinePqcEquipmentOptionVO[\s\S]*parameters\?: FrontlinePqcDeviceParameterVO\[\]/,
@@ -28,8 +25,8 @@ assert.match(
   'Frontline PQC page must render a selected-equipment parameter summary.'
 )
 assert.match(
-  panel,
-  /getPqcSelectedEquipmentParameters[\s\S]*getPqcSelectedEquipmentOption\(item\)\?\.parameters \|\| \[\]/,
+  declaration('getPqcSelectedEquipmentParameters'),
+  /getPqcSelectedEquipmentOption\(item, taskOption\)\?\.parameters \|\| \[\]/,
   'Frontline PQC page must read parameters from the selected formal equipment option.'
 )
 assert.match(

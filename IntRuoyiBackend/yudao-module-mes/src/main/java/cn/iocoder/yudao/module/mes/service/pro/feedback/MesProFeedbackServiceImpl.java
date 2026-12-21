@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackSplitPayload.FrontlineFeedback;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -100,7 +101,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Long createFrontlineFeedback(MesProFeedbackSaveReqVO createReqVO) {
+    public Long createFrontlineFeedback(FrontlineFeedback createReqVO) {
         validateFrontlineFeedbackData(createReqVO);
         MesProFeedbackDO feedback = BeanUtils.toBean(createReqVO, MesProFeedbackDO.class)
                 .setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus());
@@ -359,7 +360,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         return task;
     }
 
-    private void validateFrontlineFeedbackData(MesProFeedbackSaveReqVO reqVO) {
+    private void validateFrontlineFeedbackData(FrontlineFeedback reqVO) {
         requireFrontlineFeedbackContext(reqVO, "request");
         requireFrontlineFeedbackContext(reqVO.getCode(), "code");
         requireFrontlineFeedbackContext(reqVO.getType(), "type");
@@ -371,9 +372,15 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         requireFrontlineFeedbackContext(reqVO.getFeedbackTime(), "feedbackTime");
         requireFrontlineFeedbackContext(reqVO.getApproveUserId(), "approveUserId");
 
-        FeedbackRouteContext routeContext = resolveFeedbackRouteContext(reqVO, false);
+        // 活跃订单执行节点在路线重新发布后仍承接原报工，不能改按当前路线重新选工序。
+        requireFrontlineFeedbackContext(reqVO.getRouteProcessId(), "routeProcessId");
+        MesProRouteProcessDO frozen = routeProcessService.resolveFrozenRouteProcess(
+                reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
+        if (ObjUtil.notEqual(frozen.getProcessId(), reqVO.getProcessId())) {
+            throw exception(PRO_FRONTLINE_FEEDBACK_SUBMIT_CONTEXT_REQUIRED, "activeOrderProcessSnapshot.processId");
+        }
         MesMdWorkstationDO workstation = workstationService.validateWorkstationExists(reqVO.getWorkstationId());
-        if (ObjUtil.notEqual(workstation.getProcessId(), routeContext.relationProcessId())) {
+        if (ObjUtil.notEqual(workstation.getProcessId(), frozen.getProcessId())) {
             throw exception(PRO_WORKSTATION_PROCESS_MISMATCH);
         }
         validateFrontlineFeedbackQuantity(reqVO);

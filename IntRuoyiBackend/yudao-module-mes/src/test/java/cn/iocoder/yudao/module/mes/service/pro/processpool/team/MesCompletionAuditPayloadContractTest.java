@@ -122,7 +122,10 @@ class MesCompletionAuditPayloadContractTest {
                 new cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditAppendResult(
                         882L, 2L, "main-audit-hash", false));
         ReflectionTestUtils.invokeMethod(service, "appendCompletionGxpAudit", order, receipt,
-                JsonUtils.toJsonString(beforeRows));
+                JsonUtils.toJsonString(beforeRows),
+                new MesTeamLeaderActiveOrderCompletionCommand(), new MesTeamLeaderActiveOrderCompletionProgress()
+                        .setProductionProgressPercent(java.math.BigDecimal.valueOf(100))
+                        .setInspectionProgressPercent(java.math.BigDecimal.valueOf(100)));
         var captor = ArgumentCaptor.forClass(GxpAuditCommand.class);
         verify(audits, times(2)).append(captor.capture());
         lastCommands = captor.getAllValues();

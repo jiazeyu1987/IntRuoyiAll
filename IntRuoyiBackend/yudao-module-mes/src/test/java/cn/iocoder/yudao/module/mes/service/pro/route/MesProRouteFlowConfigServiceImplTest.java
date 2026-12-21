@@ -98,6 +98,8 @@ class MesProRouteFlowConfigServiceImplTest {
     private MesProRouteFlowConfigServiceImpl service;
 
     @Mock
+    private cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService itemService;
+    @Mock
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
@@ -2307,6 +2309,38 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
+    void saveAndReopenMaterialGroupsPreservesBothDirectionsAndExplicitModels() {
+        var version = draftRouteVersion(1002L);
+        when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder().id(10L).code("R").name("工艺").build());
+        when(routeVersionMapper.selectById(1002L)).thenReturn(version);
+        when(itemService.getItemMap(anyCollection())).thenAnswer(invocation -> {
+            java.util.Collection<Long> ids = invocation.getArgument(0);
+            return ids.stream().collect(java.util.stream.Collectors.toMap(id -> id,
+                    id -> cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().id(id).build()));
+        });
+        var row = JSON.parseObject("""
+                {"routeProcessId":100,"enabled":true,"inputMaterialIds":[11,12,13],"outputMaterialIds":[21,22],
+                 "inputMaterialGroups":[{"mode":"ALL","materialIds":[11]},{"mode":"ANY","materialIds":[12,13]}],
+                 "outputMaterialGroups":[{"mode":"MODEL","materialIds":[21,22],"modelByMaterialId":{"21":"A","22":"B"}}]}
+                """, MesProRouteFlowProcessConfigSaveReqVO.class);
+        var req = new MesProRouteFlowConfigSaveReqVO().setRouteId(10L).setRouteVersionId(1002L)
+                .setUseType(MesProRouteFlowConfigTypeEnum.BATCH.getType()).setProcessConfigs(List.of(row));
+        service.saveRouteFlowConfig(req);
+        var saved = ArgumentCaptor.forClass(Object.class);
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"), saved.capture());
+        var root = JSON.parseObject(version.getRouteSnapshotJson());
+        root.getJSONObject("configSnapshots").put("batchUseConfigs", saved.getValue());
+        version.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(root));
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+        var reopened = service.getRouteFlowProcessConfigList(10L, req.getUseType(), 1002L).get(0);
+        assertEquals(2, reopened.getInputMaterialGroups().size());
+        assertEquals("ANY", reopened.getInputMaterialGroups().get(1).getMode());
+        assertEquals(Map.of("21", "A", "22", "B"), reopened.getOutputMaterialGroups().get(0).getModelByMaterialId());
+        assertEquals(Map.of(21L, BigDecimal.ONE, 22L, BigDecimal.ONE), reopened.getOutputMaterialQuantityFactors());
+    }
+
+    @Test
     void saveRouteFlowConfig_shouldPreserveFormalBatchRecordReportsInDraftCandidateSnapshot() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         when(routeMapper.selectById(10L)).thenReturn(route);
@@ -2365,6 +2399,69 @@ class MesProRouteFlowConfigServiceImplTest {
                         && snapshot.toString().contains("FB-USER")
                         && snapshot.toString().contains("executionMode=SEQUENTIAL")));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"same", "replace", "delete", "add", "edit"})
+    void draftQuantitySaveKeepsOnlyUnchangedServerBindings(String operation) {
+        var version = draftRouteVersion(1002L,
+                MesProRouteProcessDO.builder().id(100L).processId(1000L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(101L).processId(1001L).sort(2).build());
+        var root = JSON.parseObject(version.getRouteSnapshotJson());
+        var original = JSON.parseArray("""
+                [{"routeProcessId":100,"enabled":false,"id":333,"outputMaterialIds":[21],"outputMaterialQuantityFactors":{"21":1},
+                  "batchRecordReports":[{"batchRecordReportId":"A","reportId":"A","formSlotType":"MAIN",
+                  "recordCategory":"BATCH_RECORD","validationProfile":"CONTROLLED_BATCH","reportSort":1,
+                  "reportName":"原始报表","batchRecordDefinitionId":10,"batchRecordVersionId":11,
+                  "recordCategorySnapshotHash":"original","slotConfigSnapshotHash":"stored"}]},
+                 {"routeProcessId":101,"formBindings":[],
+                  "batchRecordReports":[{"batchRecordReportId":"B","batchRecordVersionId":12}]}]
+                """);
+        root.getJSONObject("configSnapshots").put("batchUseConfigs", original);
+        version.setRouteSnapshotJson(root.toJSONString());
+        when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder().id(10L).build());
+        when(routeVersionMapper.selectById(1002L)).thenReturn(version);
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(21L,
+                cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.builder().id(21L).build()));
+        var same = mainBatchRecord("A", 1).setInstanceScope("PROCESS").setRecordbookEnabled(true)
+                .setSlotConfigSnapshotHash("untrusted");
+        var row = new MesProRouteFlowProcessConfigSaveReqVO().setRouteProcessId(100L).setEnabled(true)
+                .setOutputMaterialIds(List.of(21L)).setOutputMaterialQuantityFactors(Map.of(21L, BigDecimal.valueOf(2)))
+                .setBatchRecordReports(switch (operation) {
+                    case "replace" -> List.of(mainBatchRecord("C", 1));
+                    case "delete" -> List.of();
+                    case "add" -> List.of(same, mainBatchRecord("C", 2));
+                    case "edit" -> List.of(same.setRemark("已修改"));
+                    default -> List.of(same);
+                });
+        service.saveRouteFlowConfig(new MesProRouteFlowConfigSaveReqVO().setRouteId(10L).setRouteVersionId(1002L)
+                .setUseType("BATCH").setMaterialsAndBindingsOnly(true).setProcessConfigs(List.of(row)));
+        var saved = ArgumentCaptor.forClass(Object.class);
+        verify(routeCandidateConfigService).saveConfigSnapshot(eq(1002L), eq("batchUseConfigs"), saved.capture());
+        var result = JSON.parseArray(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(saved.getValue()));
+        assertEquals(original.get(1), result.get(1));
+        assertEquals(333L, result.getJSONObject(0).getLongValue("id"));
+        assertEquals(Boolean.FALSE, result.getJSONObject(0).getBoolean("enabled"));
+        assertFalse(result.getJSONObject(0).containsKey("remark"));
+        assertEquals(2, result.getJSONObject(0).getJSONObject("outputMaterialQuantityFactors").getIntValue("21"));
+        var bindings = result.getJSONObject(0).getJSONArray("batchRecordReports");
+        assertTrue(result.getJSONObject(0).getJSONArray("formBindings").isEmpty());
+        switch (operation) {
+            case "delete" -> assertTrue(bindings.isEmpty());
+            case "replace" -> {
+                assertEquals("C", bindings.getJSONObject(0).getString("batchRecordReportId"));
+                assertFalse(bindings.getJSONObject(0).containsKey("batchRecordVersionId"));
+            }
+            case "edit" -> {
+                assertEquals("已修改", bindings.getJSONObject(0).getString("remark"));
+                assertFalse(bindings.getJSONObject(0).containsKey("slotConfigSnapshotHash"));
+            }
+            default -> {
+                assertEquals(original.getJSONObject(0).getJSONArray("batchRecordReports").get(0), bindings.get(0));
+                if (operation.equals("add")) assertFalse(bindings.getJSONObject(1).containsKey("batchRecordVersionId"));
+            }
+        }
+    }
+
 
     private MesProRouteVersionDO activeRouteVersion(Long versionId) {
         return MesProRouteVersionDO.builder()

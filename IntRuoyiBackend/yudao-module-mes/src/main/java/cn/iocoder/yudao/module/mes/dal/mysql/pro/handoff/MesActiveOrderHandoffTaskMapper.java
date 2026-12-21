@@ -3,44 +3,23 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.handoff;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import org.apache.ibatis.annotations.*;
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
 public interface MesActiveOrderHandoffTaskMapper extends BaseMapperX<MesActiveOrderHandoffTaskDO> {
-    /** Only initial inspection reception is actionable; signed history and correction tasks are independent. */
-    static String initialPqcHandoffSourceSql() {
-        return "EXISTS (SELECT 1 FROM mes_pqc_inspection_task t"
-                + " JOIN mes_pro_process_pool_active_order ao ON ao.id=t.active_order_id"
-                + " AND ao.tenant_id=t.tenant_id AND ao.deleted=0"
-                + " WHERE t.id=mes_active_order_handoff_task.source_id"
-                + " AND t.tenant_id=mes_active_order_handoff_task.tenant_id AND t.deleted=0"
-                + " AND t.active_order_id=mes_active_order_handoff_task.active_order_id"
-                + " AND CAST(t.task_status AS BINARY)=CAST('PENDING' AS BINARY)"
-                + " AND t.work_order_id=mes_active_order_handoff_task.work_order_id"
-                + " AND ao.work_order_id=mes_active_order_handoff_task.work_order_id"
-                + " AND CAST(mes_active_order_handoff_task.source_type AS BINARY)"
-                + " =CAST('PQC_INSPECTION_TASK' AS BINARY)"
-                + " AND " + MesPqcInspectionTaskMapper.INITIAL_TASK_SCOPE_SQL.formatted("t") + ")";
+    /** Completed tasks are evidence; only pending rows must match the live execution. */
+    static String visibleHandoffSql() {
+        return "(CAST(status AS BINARY) <> CAST('TODO' AS BINARY) OR " + MesHandoffExecutionScope.CURRENT_SQL + ")";
     }
 
-    static String actionablePqcHandoffSql() {
-        return "(COALESCE(CAST(task_type AS BINARY) <> CAST('PQC_HANDOFF' AS BINARY), TRUE) OR "
-                + initialPqcHandoffSourceSql() + ")";
-    }
-
-    static String visiblePqcHandoffSql() {
-        return "(COALESCE(CAST(status AS BINARY) <> CAST('TODO' AS BINARY), TRUE) OR "
-                + actionablePqcHandoffSql() + ")";
-    }
-
-    default boolean isInitialPqcHandoffSource(Long tenant, Long taskId) {
+    default boolean isCurrentTodo(Long tenant, Long taskId) {
         return selectCount(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
                 .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
                 .eq(MesActiveOrderHandoffTaskDO::getId, taskId)
-                .apply(initialPqcHandoffSourceSql())) > 0;
+                .eq(MesActiveOrderHandoffTaskDO::getStatus, "TODO")
+                .apply(MesHandoffExecutionScope.CURRENT_SQL)) > 0;
     }
 
     @Select("SELECT h.* FROM mes_active_order_handoff_task h WHERE h.tenant_id=#{tenant} AND h.deleted=FALSE"
@@ -67,16 +46,12 @@ public interface MesActiveOrderHandoffTaskMapper extends BaseMapperX<MesActiveOr
         query.apply("COALESCE(CAST(task_type AS BINARY) NOT IN (CAST('PRODUCTION_REVIEW' AS BINARY), CAST('PQC_REVIEW' AS BINARY)), TRUE)");
         if (!done) {
             query.apply("CAST(task_type AS BINARY) <> CAST('QA_DECISION_HANDOFF' AS BINARY)");
-            query.apply(actionablePqcHandoffSql());
+            query.apply(MesHandoffExecutionScope.CURRENT_SQL);
         }
         if (!global) {
             query.apply("FIND_IN_SET({0}, candidate_user_snapshot) > 0", actor);
             if (done) query.eq(MesActiveOrderHandoffTaskDO::getCompletedBy, actor);
         }
-        if (!done) query.apply("EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order ao"
-                + " WHERE ao.id = mes_active_order_handoff_task.active_order_id"
-                + " AND ao.tenant_id = mes_active_order_handoff_task.tenant_id"
-                + " AND ao.deleted = 0 AND CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY))");
         if (keyword != null && !keyword.isBlank()) {
             String labels = cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffContract.TYPES.stream()
                     .sorted().map(type -> "WHEN '" + type + "' THEN '"
@@ -133,16 +108,58 @@ public interface MesActiveOrderHandoffTaskMapper extends BaseMapperX<MesActiveOr
                 .eq(MesActiveOrderHandoffTaskDO::getTaskType,type).eq(MesActiveOrderHandoffTaskDO::getSourceType,source)
                 .eq(MesActiveOrderHandoffTaskDO::getSourceId,sourceId).eq(MesActiveOrderHandoffTaskDO::getRoundId,roundId));
     }
+    /** 仅供本人更正使用，不给员工开放班长工作台或其他人的交接。 */
+    default List<MesActiveOrderHandoffTaskDO> productionReturnsForSigner(Long tenant, Long signer, Long eventId) {
+        return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
+                .eq(MesActiveOrderHandoffTaskDO::getTaskType, "PRODUCTION_REVIEW")
+                .eq(MesActiveOrderHandoffTaskDO::getSourceType, "PROCESS_POOL_EVENT_REJECTED_REVIEW")
+                .eq(eventId != null, MesActiveOrderHandoffTaskDO::getSourceId, eventId)
+                .eq(MesActiveOrderHandoffTaskDO::getStatus, "TODO")
+                .eq(MesActiveOrderHandoffTaskDO::getNotificationOnly, false)
+                .apply(MesHandoffExecutionScope.CURRENT_SQL)
+                .apply("""
+                        EXISTS (SELECT 1 FROM mes_pro_process_pool_event e
+                            WHERE e.id=mes_active_order_handoff_task.source_id AND e.deleted=0
+                              AND e.tenant_id=mes_active_order_handoff_task.tenant_id
+                              AND e.work_order_id=mes_active_order_handoff_task.work_order_id
+                              AND e.route_process_id=mes_active_order_handoff_task.route_process_id
+                              AND e.event_type='PRODUCTION_SUBMIT' AND e.actual_employee_id={0} AND e.signature_user_id={0})
+                        """, signer));
+    }
+
+    default List<MesActiveOrderHandoffTaskDO> pendingProductionReturns(Long tenant, Long activeOrderId, Long routeProcessId) {
+        return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
+                .eq(MesActiveOrderHandoffTaskDO::getActiveOrderId, activeOrderId)
+                .eq(MesActiveOrderHandoffTaskDO::getRouteProcessId, routeProcessId)
+                .eq(MesActiveOrderHandoffTaskDO::getStatus, "TODO")
+                .eq(MesActiveOrderHandoffTaskDO::getNotificationOnly, false)
+                .and(q -> q.eq(MesActiveOrderHandoffTaskDO::getTaskType, "PRODUCTION_REVIEW")
+                        .eq(MesActiveOrderHandoffTaskDO::getSourceType, "PROCESS_POOL_EVENT_REJECTED_REVIEW")
+                        .or(r -> r.eq(MesActiveOrderHandoffTaskDO::getTaskType, "PRODUCTION_RETURN")
+                                .eq(MesActiveOrderHandoffTaskDO::getSourceType, "PROCESS_POOL_EVENT")))
+                .apply(MesHandoffExecutionScope.CURRENT_SQL));
+    }
+
     default List<MesActiveOrderHandoffTaskDO> own(Long tenant, Long actor) {
         return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
                 .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
                 .eq(MesActiveOrderHandoffTaskDO::getDeleted, false)
                 .apply("FIND_IN_SET({0},candidate_user_snapshot)>0", actor)
-                .apply(visiblePqcHandoffSql())
+                .apply(visibleHandoffSql())
                 .orderByDesc(MesActiveOrderHandoffTaskDO::getCreateTime, MesActiveOrderHandoffTaskDO::getId));
     }
-    @Select("SELECT * FROM mes_active_order_handoff_task h WHERE h.tenant_id=#{tenant} AND h.deleted=FALSE AND FIND_IN_SET(#{actor},h.candidate_user_snapshot)>0 AND (h.status IN ('DONE','CANCELED') OR h.notification_only=1 OR EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order a WHERE a.tenant_id=h.tenant_id AND a.id=h.active_order_id AND a.deleted=0 AND a.active_status='CLOSED')) ORDER BY create_time DESC,id DESC")
-    List<MesActiveOrderHandoffTaskDO> ownHistory(@Param("tenant") Long tenant,@Param("actor") Long actor);
+    default List<MesActiveOrderHandoffTaskDO> ownHistory(Long tenant, Long actor) {
+        return selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId, tenant)
+                .eq(MesActiveOrderHandoffTaskDO::getDeleted, false)
+                .apply("FIND_IN_SET({0},candidate_user_snapshot)>0", actor)
+                .and(q -> q.in(MesActiveOrderHandoffTaskDO::getStatus, "DONE", "CANCELED")
+                        .or().eq(MesActiveOrderHandoffTaskDO::getNotificationOnly, true)
+                        .or().apply("status='TODO' AND NOT " + MesHandoffExecutionScope.CURRENT_SQL))
+                .orderByDesc(MesActiveOrderHandoffTaskDO::getCreateTime, MesActiveOrderHandoffTaskDO::getId));
+    }
     @Update("UPDATE mes_active_order_handoff_task SET status='TODO',completed_by=NULL,completion_source_id=NULL,completed_at=NULL,row_version=row_version+1,update_time=NOW() WHERE tenant_id=#{tenant} AND id=#{id} AND row_version=#{version} AND status='CANCELED' AND task_type='PQC_HANDOFF' AND deleted=FALSE")
     int reopen(@Param("tenant") Long tenant,@Param("id") Long id,@Param("version") Integer version);
     @Update("UPDATE mes_active_order_handoff_task SET status=#{status},completed_by=#{actor},completion_source_id=#{source},completed_at=#{at},row_version=row_version+1,update_time=#{at} WHERE tenant_id=#{tenant} AND id=#{id} AND row_version=#{version} AND status='TODO' AND deleted=FALSE")

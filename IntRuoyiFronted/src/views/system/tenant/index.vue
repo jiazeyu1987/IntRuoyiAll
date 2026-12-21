@@ -179,7 +179,16 @@
             type="primary"
             @click="cloneRef?.open(scope.row)"
           >
-            克隆租户
+            按模板克隆
+          </el-button>
+          <el-button
+            v-if="scope.row.status === 0 && scope.row.packageId > 0 && canClone()"
+            v-hasPermi="['system:tenant:update']"
+            link
+            type="primary"
+            @click="businessCopyRef?.open(scope.row)"
+          >
+            复制租户
           </el-button>
           <el-button
             v-if="scope.row.status === 0 && checkRole(['super_admin'])"
@@ -222,6 +231,7 @@
   <!-- 表单弹窗：添加/修改 -->
   <TenantForm ref="formRef" @success="getList" />
   <ErpTenantCopy ref="erpCopyRef" />
+  <BusinessTenantCopy ref="businessCopyRef" :packages="packageList" @success="getList" />
   <TenantClone ref="cloneRef" :packages="packageList" @success="getList" />
 </template>
 <script lang="ts" setup>
@@ -234,6 +244,7 @@ import * as TenantPackageApi from '@/api/system/tenantPackage'
 import TenantForm from './TenantForm.vue'
 import ErpTenantCopy from './ErpTenantCopy.vue'
 import TenantClone from './TenantClone.vue'
+import BusinessTenantCopy from './BusinessTenantCopy.vue'
 import { checkPermi, checkRole } from '@/utils/permission'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 
@@ -247,6 +258,7 @@ const canClone = () =>
   checkRole(['super_admin']) &&
   checkPermi(['system:tenant:create']) &&
   (!getVisitTenantId() || getVisitTenantId() === getTenantId())
+const businessCopyRef = ref<InstanceType<typeof BusinessTenantCopy>>()
 const cloneRef = ref<InstanceType<typeof TenantClone>>()
 const erpCopyRef = ref<InstanceType<typeof ErpTenantCopy>>()
 const total = ref(0) // 列表的总页数

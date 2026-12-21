@@ -2,8 +2,14 @@ import request from '@/config/axios'
 import type { TeamLeaderActiveOrderDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 
+export interface ReleaseOrderException {
+  code: string
+  message: string
+}
+
 export const getPqcProductionReleaseOrderDetail = async (applicationId: string, options?: { ignoreErrorMessage?: boolean; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
   return await request.get<{
+    orderExceptions?: ReleaseOrderException[]
     detail: TeamLeaderActiveOrderDetailRespVO
     productionMaterialLists: ErpProductionMaterialListVO[]
   }>({ ignoreErrorMessage: options?.ignoreErrorMessage, isRequestContextCurrent: options?.isRequestContextCurrent,
@@ -68,6 +74,7 @@ export interface MesPqcProductionReleaseRejectReqVO {
 }
 
 export interface MesPqcProductionReleaseDecisionRespVO {
+  orderExceptions?: ReleaseOrderException[]
   applicationId: string
   pqcReleaseWorkTaskId: string
   decision?: 'APPROVE' | 'REJECT' | 'NONCONFORMANCE_REWORK' | 'NONCONFORMANCE_VOID'

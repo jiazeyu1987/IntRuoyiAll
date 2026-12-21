@@ -73,7 +73,7 @@ assert.doesNotMatch(
 const initialize = extractFunction(panel, 'const initializeProductionSelection =')
 assert.match(
   initialize,
-  /loadFrontlineProductionActiveOrders\(deviceState\)[\s\S]*const\s+initialActiveOrder\s*=\s*activeOrders\.find\(\(order\) => !order\.readBlocked\)[\s\S]*await handleSelectActiveOrder\(/,
+  /loadFrontlineProductionActiveOrders\(deviceState, \(\) => epoch === initialHandoffEpoch\)[\s\S]*const\s+initialActiveOrder\s*=\s*activeOrders\.find\(\(order\) =>\s*order\.activeOrderId === lastSelectedActiveOrderId && !order\.readBlocked\s*\) \|\| activeOrders\.find\(\(order\) => !order\.readBlocked\)[\s\S]*await handleSelectActiveOrder\(/,
   'initialization must choose the current selectable realtime order and use the same refresh workflow.'
 )
 assert.doesNotMatch(

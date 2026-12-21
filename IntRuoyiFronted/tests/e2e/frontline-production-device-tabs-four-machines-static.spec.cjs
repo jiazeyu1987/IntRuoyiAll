@@ -1,18 +1,7 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { panel, element, assertStyle } = require('./frontline-production-panel.cjs')
 
-const panelPath = path.resolve(
-  __dirname,
-  '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
-)
-const panel = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-const deviceTabsStart = panel.indexOf('class="frontline-production-device-tabs device-tabs"')
-assert.ok(deviceTabsStart >= 0, 'production device tabs must exist.')
-const deviceTabsEnd = panel.indexOf('</div>', deviceTabsStart)
-assert.ok(deviceTabsEnd > deviceTabsStart, 'production device tabs block must close.')
-const deviceTabsBlock = panel.slice(deviceTabsStart, deviceTabsEnd)
+const deviceTabsBlock = element('frontline-production-device-tabs')
 
 assert.match(
   deviceTabsBlock,
@@ -36,21 +25,13 @@ assert.doesNotMatch(
   'visible devices must not be truncated to the first three runtime devices.'
 )
 
-const deviceTabsStyleStart = panel.indexOf('.frontline-production-device-tabs {')
-assert.ok(deviceTabsStyleStart >= 0, 'production device tabs styles must exist.')
-const deviceTabsStyleEnd = panel.indexOf('\n}', deviceTabsStyleStart)
-assert.ok(deviceTabsStyleEnd > deviceTabsStyleStart, 'production device tabs style block must close.')
-const deviceTabsStyleBlock = panel.slice(deviceTabsStyleStart, deviceTabsStyleEnd + 2)
-
-assert.doesNotMatch(
-  deviceTabsStyleBlock,
-  /grid-template-columns:\s*repeat\(3,/,
-  'device tabs CSS must not hard-code three columns, otherwise A03274 is clipped on 单包装.'
-)
-assert.match(
-  deviceTabsStyleBlock,
-  /grid-template-columns:\s*repeat\(var\(--frontline-device-tab-count,\s*1\),\s*minmax\(0,\s*1fr\)\)/,
-  'device tabs CSS must allocate one column per visible device so four 单包装 machines fit in the first row.'
-)
-
-console.log('PASS: frontline production device tabs render four formal machines')
+// Two columns, two rows and one gutter fit four machines. More machines remain scrollable.
+assertStyle('.frontline-production-device-tabs', { display: 'grid' })
+assertStyle('.frontline-production-stage .frontline-production-device-tabs', {
+  'grid-template-columns': 'repeat(2, minmax(0, 1fr))',
+  'grid-auto-rows': '86px',
+  gap: '6px',
+  'max-height': '178px',
+  overflow: 'auto'
+})
+assertStyle('.frontline-production-stage .frontline-production-device-card', { height: '86px' })

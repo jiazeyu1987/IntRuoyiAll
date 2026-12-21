@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOutputMaterialProgressCalculator;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -69,6 +71,11 @@ public class MesProcessPoolProductionOutputQuantityResolver {
 
         JsonNode config = parseObject(snapshot.getProductionConfigSnapshotJson(),
                 "productionOutputQuantity.productionConfigSnapshot");
+        if (config.hasNonNull(MesRouteMaterialGroups.INPUT) || config.hasNonNull(MesRouteMaterialGroups.OUTPUT)
+                || config.hasNonNull("materialGroupSelections")) {
+            MesRouteMaterialGroups.validateSnapshot(com.alibaba.fastjson.JSON.parseObject(
+                    snapshot.getProductionConfigSnapshotJson()), snapshot);
+        }
         JsonNode rawIds = config.get("outputMaterialIds");
         if (rawIds == null || !rawIds.isArray()) {
             throw invalid("productionOutputQuantity.outputMaterialIds");
@@ -94,6 +101,14 @@ public class MesProcessPoolProductionOutputQuantityResolver {
             throw invalid("productionOutputQuantity.submittedMaterialIdentity");
         }
 
+        if (snapshot.getOutputV1LastEventId() != null) {
+            if (!MesOutputMaterialProgressCalculator.verifiedV1Output(snapshot,
+                    com.alibaba.fastjson.JSON.parseObject(snapshot.getProductionConfigSnapshotJson()))) {
+                throw invalid("productionOutputQuantity.v1Marker");
+            }
+            return configuredIds.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                    id -> id, id -> BigDecimal.ONE));
+        }
         JsonNode rawFactors = config.get("outputMaterialQuantityFactors");
         if (configuredIds.isEmpty()) {
             if (rawFactors != null && (!rawFactors.isObject() || !rawFactors.isEmpty())) {

@@ -23,6 +23,10 @@ public interface MesTeamLeaderActiveOrderService {
 
     MesTeamLeaderActiveOrderRebuildPreview previewRebuildActiveOrder(Long leaderUserId, Long activeOrderId);
 
+    MesActiveOrderUpdate.Preview previewUpdate(Long leaderUserId, MesActiveOrderUpdate.Request request);
+
+    void updateActiveOrder(Long leaderUserId, MesActiveOrderUpdate.Request request);
+
     int recalculateOutputRules(Long leaderUserId, Long activeOrderId, Integer expectedVersion);
 
     MesTeamLeaderActiveOrderRebuildResult rebuildActiveOrder(MesTeamLeaderActiveOrderRebuildReqBO reqBO);

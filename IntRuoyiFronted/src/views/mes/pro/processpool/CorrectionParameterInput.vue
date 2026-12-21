@@ -10,7 +10,7 @@
   <el-input v-else-if="valueType === 'TEXT_STANDARD'" :model-value="value" @update:model-value="update" />
   <div v-else class="numeric-reading" :class="{ 'is-out-of-range': warning }">
     <el-input-number :aria-label="String($attrs['aria-label'] ?? '')" :model-value="typeof value === 'number' ? value : undefined"
-      :precision="valueType === 'INTEGER' ? 0 : undefined" :controls="false" @update:model-value="update" />
+      :precision="!rangeDescription && valueType === 'INTEGER' ? 0 : undefined" :controls="false" @update:model-value="update" />
     <small aria-live="polite">{{ warning ? warning + '，' : '' }}{{ rangeText }}</small>
   </div>
 </template>
@@ -22,6 +22,8 @@ const props = defineProps<{
   value?: number | string
   valueType?: string
   options: string[]
+  rangeDescription?: string
+  outsideRanges?: boolean
   lowerLimit?: number | string
   upperLimit?: number | string
   standardText?: string
@@ -33,12 +35,14 @@ const low = computed(() => bound(props.lowerLimit))
 const high = computed(() => bound(props.upperLimit))
 const warning = computed(() => {
   if (typeof props.value !== 'number') return ''
+  if (props.rangeDescription) return props.outsideRanges ? '超出范围' : ''
   if (low.value !== undefined && props.value < low.value) return '低于下限'
   if (high.value !== undefined && props.value > high.value) return '高于上限'
   return ''
 })
 const rangeText = computed(() => {
   const unit = props.unit || ''
+  if (props.rangeDescription) return `${props.rangeDescription} ${unit}`.trim()
   if (low.value !== undefined && high.value !== undefined) return `阈值范围：${low.value}–${high.value}${unit}`
   if (low.value === undefined && high.value === undefined) {
     return props.standardText ? `标准：${props.standardText}（未设上下限）` : '未设上下限'

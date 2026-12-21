@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -94,8 +95,12 @@ public class MesBatchExecutionEntryContractService {
                 || receipt.getRouteVersionId() == null || blank(receipt.getBatchCode())
                 || blank(receipt.getSourceSnapshotHash()) || blank(receipt.getReceiptHash())
                 || receipt.getBatchRecordId() == null || receipt.getProcessInspectionId() == null
-                || receipt.getHasActualLoss() == null || receipt.getLossQuantity() == null) {
+                || MesCompletionSourceGaps.fromReceipt(receipt) == null
+                || receipt.getHasActualLoss() != null && receipt.getLossQuantity() == null) {
             throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
+        }
+        if (command.isTrustedActiveOrderCompletion()) {
+            validateCompletionIdentity(command, receipt);
         }
         validatePickListSources(command, receipt, bindings, tenantId);
         if (Boolean.TRUE.equals(receipt.getHasActualLoss())
@@ -110,14 +115,35 @@ public class MesBatchExecutionEntryContractService {
         }
     }
 
+    private void validateCompletionIdentity(MesBatchExecutionProvisionCommand command,
+                                            MesFlow6CompletionBackfillReceipt receipt) {
+        if (!"ACTIVE_ORDER_COMPLETION".equals(command.getEntryType())
+                || !ACTIVE_RECEIPT_TYPE.equals(command.getSourceCredentialType())
+                || receipt.getActiveOrderId() == null || !receipt.getActiveOrderId().equals(command.getActiveOrderId())
+                || !receipt.getWorkOrderId().equals(command.getWorkOrderId())
+                || !receipt.getBatchCode().equals(command.getBatchCode())
+                || !receipt.getRouteId().equals(command.getRouteId())
+                || !receipt.getRouteVersionId().equals(command.getRouteVersionId())
+                || receipt.getReceiptId() == null
+                || !receipt.getReceiptId().toString().equals(command.getCompletionBackfillReceiptId())
+                || !receipt.getReceiptHash().equals(command.getCompletionBackfillReceiptHash())
+                || !receipt.getSourceSnapshotHash().equals(command.getSourceSnapshotHash())
+                || !receipt.getSourceSnapshotHash().equals(command.getSourceContextHash())) {
+            throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
+        }
+    }
+
     private void validatePickListSources(MesBatchExecutionProvisionCommand command,
                                          MesFlow6CompletionBackfillReceipt receipt,
                                          List<MesProcessPoolActiveOrderPickListBindingDO> bindings,
                                          Long tenantId) {
-        if (bindings == null || bindings.isEmpty()
-                || command.getPickListSources() == null || command.getPickListSources().isEmpty()
+        if (bindings == null || command.getPickListSources() == null
                 || command.getPickListSources().size() != bindings.size()) {
             throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
+        }
+        if (bindings.isEmpty()) {
+            validateMissingPickList(command, receipt);
+            return;
         }
         for (MesProcessPoolActiveOrderPickListBindingDO binding : bindings) {
             if (binding == null || binding.getId() == null || binding.getPickListId() == null
@@ -134,6 +160,30 @@ public class MesBatchExecutionEntryContractService {
                             && Objects.equals(source.getSourceSnapshotHash(), binding.getSourceSnapshotHash()))) {
                 throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
             }
+        }
+    }
+
+    /** 只豁免空领料集合；回执、真实查询结果、建批命令和审计证据都必须一致。 */
+    private void validateMissingPickList(MesBatchExecutionProvisionCommand command,
+                                         MesFlow6CompletionBackfillReceipt receipt) {
+        MesCompletionBackfillReceipt canonical = command.getCompletionBackfillReceipt();
+        if (!command.isTrustedActiveOrderCompletion() || blank(receipt.getFormalSourceSnapshotJson())
+                || receipt.getPickListSources() == null || !receipt.getPickListSources().isEmpty()
+                || canonical == null || canonical.getPickListSources() == null || !canonical.getPickListSources().isEmpty()
+                || !sameLegacyPickListFields(command, canonical) || command.getBatchPickListRelationId() != null
+                || canonical.getPickListBindingId() != null || canonical.getPickListId() != null
+                || canonical.getBindingVersion() != null || canonical.getBatchPickListRelationId() != null
+                || canonical.getPickListHeaderSnapshotHash() != null || canonical.getPickListLineSnapshotHash() != null
+                || command.getSourceEvidence() == null || command.getSourceEvidence().isEmpty()
+                || command.getSourceEvidence().stream().anyMatch(source -> source == null
+                        || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE.equals(source.getSourceType())
+                        || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE.equals(source.getSourceType()))) {
+            throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
+        }
+        List<MesOrderException> exceptions = MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
+        if (!exceptions.equals(command.getOrderExceptions()) || !exceptions.equals(canonical.getOrderExceptions())
+                || exceptions.stream().noneMatch(item -> MesOrderException.PICK_LIST_MISSING.equals(item.code()))) {
+            throw exception(PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
         }
     }
 

@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.*;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListItemMapper;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
 import java.util.List;
+import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -45,6 +46,39 @@ class OrderPickMaterialCatalogTest {
         for (long id : List.of(11L,12L)) when(items.selectById(id)).thenReturn(MesMdItemDO.builder().id(id).code("M"+id).name("物料"+id).unitMeasureId(30L).build());
         when(units.selectById(30L)).thenReturn(MesMdUnitMeasureDO.builder().id(30L).name("件").build());
     }
+    @Test void nonSelectedInputCannotBeAddedBackByTheOrderList() {
+        var snapshot = process(1, "[11]", "[]");
+        String json = """
+                {"routeProcessId":1,"processId":101,"inputMaterialIds":[11],"outputMaterialIds":[],
+                 "inputMaterialGroups":[{"mode":"ANY","materialIds":[11,12]}],
+                 "inputGroupMaterialCodes":{"11":"M11","12":"M12"},
+                 "materialGroupWorkOrderId":9,"materialGroupVersionId":20,
+                 "materialGroupSelections":{"20:1:inputMaterialGroups:0":{"materialId":11}}}
+                """;
+        snapshot.setProductionConfigSnapshotJson(json).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(json));
+        when(processes.selectListByActiveOrderId(7L)).thenReturn(List.of(snapshot));
+        when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
+                .productionOrderNo("MO-9").childMaterialCode("M12").childUnitName("件").build()));
+        var other = items.selectById(12L);
+        when(items.selectByCode("M12")).thenReturn(other);
+        assertEquals(List.of(11L), catalog.list(order).stream().map(OrderPickMaterialCatalog.Material::materialId).toList());
+        assertEquals(List.of(11L), catalog.frozenInputs(order).stream().map(OrderPickMaterialCatalog.Material::materialId).toList());
+        assertDoesNotThrow(() -> catalog.validateGroupedIssues(order, () -> java.util.Set.of("M11")));
+        assertThrows(ServiceException.class, () -> catalog.validateGroupedIssues(order, () -> java.util.Set.of()));
+        assertThrows(ServiceException.class, () -> catalog.validateGroupedIssues(order, () -> java.util.Set.of("M11", "M12")));
+        var issues = catalog.inspectForCompletion(order, "MO-9", Set.of("M12"));
+        assertEquals(2, issues.size());
+        assertTrue(issues.stream().anyMatch(i -> "PICK_LIST_MATERIAL_CONFLICT".equals(i.code()) && i.message().contains("M12")));
+        assertTrue(issues.stream().anyMatch(i -> "PICK_LIST_MATERIAL_MISSING".equals(i.code()) && i.message().contains("M11")));
+        var registrations = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations", registrations);
+        var wip = new OrderPickMaterialCatalog.Material(11L,"M11","半成品",null,"件",List.of());
+        var registration = new OrderMaterialRegistrationService.Selection(1,"MES-BOM-1","MO-9",1L,
+                java.time.LocalDateTime.now(),"流转",List.of(new OrderMaterialRegistrationService.Line(1L,wip,"TRANSFER",null)));
+        when(registrations.latest(order.getTenantId(),7L)).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(registration));
+        assertDoesNotThrow(() -> catalog.validateGroupedIssues(order, () -> java.util.Set.of()));
+        assertTrue(catalog.inspectForCompletion(order, "MO-9", Set.of()).isEmpty());
+    }
     @Test void confirmedManualListOnlyExposesWarehouseMaterialsToPicking() {
         var registrations = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class);
         org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations", registrations);
@@ -56,6 +90,9 @@ class OrderPickMaterialCatalogTest {
         when(registrations.latest(order.getTenantId(),7L)).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(selection));
         assertEquals(List.of(raw),catalog.list(order));
         verifyNoInteractions(lists,picks,processes);
+        assertTrue(catalog.inspectForCompletion(order, "MO-9", Set.of("M11")).isEmpty());
+        assertThrows(ServiceException.class, () -> catalog.inspectForCompletion(order, "OTHER", Set.of()));
+        verifyNoInteractions(lists, picks, pickListHistory);
     }
 
     @Test void manualProductionListUsesOnlyFrozenInputsWithoutReadingErpDocuments() {
@@ -113,10 +150,34 @@ class OrderPickMaterialCatalogTest {
         when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(
                 ErpKingdeeProductionPickListItemDO.builder().productionOrderNo("MO-9").materialNumber("M11").unitName("件").build()));
         assertEquals("件",catalog.list(order).get(0).unit());
+        assertTrue(catalog.inspectForCompletion(order, "MO-9", Set.of("M11")).isEmpty());
         when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(
                 ErpKingdeeProductionPickListItemDO.builder().productionOrderNo("MO-9").materialNumber("M11").unitName("件").build(),
                 ErpKingdeeProductionPickListItemDO.builder().productionOrderNo("MO-9").materialNumber("M11").unitName("盒").build()));
         assertThrows(ServiceException.class,()->catalog.list(order));
+        var issues = catalog.inspectForCompletion(order, "MO-9", Set.of("M11"));
+        assertEquals(List.of("PICK_LIST_MATERIAL_CONFLICT"), issues.stream().map(MesOrderException::code).toList());
+    }
+    @Test void historyCannotSubstituteForProductionListAndSharesManualEntryUnitChecks() {
+        var trace = MesProcessPoolActiveOrderTransferTraceDO.builder().routeId(10L).routeVersionId(20L)
+                .sourceSnapshotJson("{\"pickListItem\":{\"materialNumber\":\"M11\",\"unitName\":\"盒\"}}")
+                .build();
+        when(pickListHistory.selectPickListHistoryByRoute(10L,20L)).thenReturn(List.of(trace));
+        when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(ErpKingdeeProductionPickListItemDO.builder()
+                .productionOrderNo("MO-9").materialNumber("M11").unitName("件").build()));
+        assertEquals(List.of("MATERIAL_LIST_MISSING"), catalog.inspectForCompletion(order, "MO-9", Set.of("M11"))
+                .stream().map(MesOrderException::code).toList());
+        when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
+                .productionOrderNo("MO-9").childMaterialCode("M11").childUnitName("件").build()));
+        var conflict = catalog.inspectForCompletion(order, "MO-9", Set.of("M11"));
+        assertEquals(List.of("PICK_LIST_MATERIAL_CONFLICT"), conflict.stream().map(MesOrderException::code).toList());
+        assertEquals(conflict.get(0).message(), assertThrows(ServiceException.class, () -> catalog.list(order)).getMessage());
+    }
+    @Test void materialListIdentityMismatchStillBlocksEvenWhenInputsAreEmpty() {
+        when(processes.selectListByActiveOrderId(7L)).thenReturn(List.of(process(1, "[]", "[]")));
+        when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
+                .productionOrderNo("MO-9").workOrderId(10L).childMaterialCode("M11").childUnitName("件").build()));
+        assertThrows(ServiceException.class, () -> catalog.inspectForCompletion(order, "MO-9", Set.of()));
     }
     @Test void missingProcessConfigurationDoesNotUseErpOrLatestRoute() {
         when(processes.selectListByActiveOrderId(7L)).thenReturn(List.of());

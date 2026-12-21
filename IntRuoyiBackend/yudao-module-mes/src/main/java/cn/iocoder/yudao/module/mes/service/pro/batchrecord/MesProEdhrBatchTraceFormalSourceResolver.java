@@ -1,9 +1,13 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -25,18 +29,36 @@ public final class MesProEdhrBatchTraceFormalSourceResolver {
         return entryType != null && ACTIVE_ORDER_ENTRY_TYPES.contains(entryType);
     }
 
-    public static JSONArray resolveActive(Long tenantId, MesFlow6CompletionBackfillReceipt receipt,
-                                          JSONObject metadata, JSONArray persistedEvidence) {
+    record ActiveSources(Long receiptId, String receiptHash, String sourceBundleHash,
+                         List<MesBatchExecutionPickListSource> pickListSources, List<MesOrderException> exceptions,
+                         MesCompletionSourceGaps gaps) {
+        boolean matches(MesProEdhrBatchTraceCaptureCommand command) {
+            return Objects.equals(receiptId, command.getCompletionBackfillReceiptId())
+                    && Objects.equals(receiptHash, command.getCompletionBackfillReceiptHash())
+                    && Objects.equals(sourceBundleHash, command.getSourceBundleHash())
+                    && pickListSources.equals(command.getPickListSources());
+        }
+
+        boolean missingPickList() {
+            return exceptions.stream().anyMatch(row -> MesOrderException.PICK_LIST_MISSING.equals(row.code()));
+        }
+    }
+
+    static ActiveSources resolveActive(Long tenantId, MesFlow6CompletionBackfillReceipt receipt,
+                                       JSONObject metadata, JSONArray persistedEvidence,
+                                       List<MesBatchExecutionPickListSource> sources) {
         if (receipt == null) {
             throw blocked("FORMAL_SOURCE_RECEIPT_REQUIRED", "Flow 4 completion receipt is missing");
         }
-        if (!Objects.equals(tenantId, receipt.getTenantId())
+        if (tenantId == null || receipt.getReceiptId() == null || !Objects.equals(tenantId, receipt.getTenantId())
                 || !MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED.equals(receipt.getStatus())) {
             throw blocked("FORMAL_SOURCE_RECEIPT_REQUIRED", "Flow 4 completion receipt is not tenant-visible and successful");
         }
         require(metadata, "sourceCredentialId");
         require(metadata, "completionBackfillReceiptHash");
-        if (!Objects.equals(String.valueOf(receipt.getReceiptId()), metadata.getString("sourceCredentialId"))
+        if (!isActiveOrderEntryType(metadata.getString("entryType"))
+                || !Objects.equals(receipt.getReceiptId(), metadata.getLong("completionBackfillReceiptId"))
+                || !Objects.equals(String.valueOf(receipt.getReceiptId()), metadata.getString("sourceCredentialId"))
                 || !Objects.equals(receipt.getReceiptHash(), metadata.getString("completionBackfillReceiptHash"))) {
             throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Flow 4 receipt witness does not match Flow 6 context");
         }
@@ -45,14 +67,74 @@ public final class MesProEdhrBatchTraceFormalSourceResolver {
                 || !Objects.equals(receipt.getActiveOrderId(), metadata.getLong("activeOrderId"))) {
             throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Flow 4 receipt identity or snapshot changed");
         }
-        if (metadata.getBoolean("hasActualLoss") != null
-                && !Objects.equals(receipt.getHasActualLoss(), metadata.getBoolean("hasActualLoss"))) {
+        var gaps = MesCompletionSourceGaps.fromReceipt(receipt);
+        if (gaps == null || !Objects.equals(receipt.getHasActualLoss(), metadata.get("hasActualLoss"))) {
             throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "loss decision changed after Flow 4 completion");
         }
-        return requireEvidence(persistedEvidence);
+        requireEvidence(persistedEvidence);
+        List<MesOrderException> exceptions = MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson());
+        if (!exceptions.equals(MesOrderException.fromSnapshot(metadata.toJSONString()))
+                || !matchesFrozenSources(receipt, sources, exceptions)) {
+            throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Flow 6 exceptions or pick lists differ from the receipt");
+        }
+        if (sources.isEmpty() && (!ACTIVE_ORDER_COMPLETION.equals(metadata.getString("entryType"))
+                || !"CompletionBackfillReceipt".equals(metadata.getString("sourceCredentialType"))
+                || !(metadata.get("pickListSources") instanceof JSONArray rows) || !rows.isEmpty()
+                || !Integer.valueOf(0).equals(metadata.get("activeOrderPickListBindingCount"))
+                || metadata.get("pickListBindingId") != null || metadata.get("pickListId") != null
+                || metadata.get("bindingVersion") != null || metadata.get("batchPickListRelationId") != null
+                || metadata.get("pickListHeaderSnapshotHash") != null || metadata.get("pickListLineSnapshotHash") != null)) {
+            throw blocked("FLOW1_BINDING_REQUIRED", "Missing pick-list exception conflicts with provision metadata");
+        }
+        boolean hasActiveEvidence = false;
+        for (Object raw : persistedEvidence) {
+            JSONObject item = (JSONObject) raw;
+            String type = item.getString("sourceType");
+            if (sources.isEmpty() && (MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE.equals(type)
+                    || MesProEdhrBatchTraceLinkType.MATERIAL_ISSUE_LINE.equals(type))) {
+                throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Unexpected material evidence without a pick list");
+            }
+            if (gaps.excludes(type)) {
+                throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Unexpected evidence for absent completion source");
+            }
+            if (MesProEdhrBatchTraceLinkType.ACTIVE_ORDER.equals(type)) {
+                if (!exceptions.equals(MesOrderException.fromSnapshot(item.getString("snapshotJson")))
+                        || !gaps.equals(MesCompletionSourceGaps.fromEvidence(item.getString("snapshotJson")))) {
+                    throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Active-order evidence differs from the receipt");
+                }
+                hasActiveEvidence = true;
+            }
+        }
+        if ((sources.isEmpty() || !gaps.equals(MesCompletionSourceGaps.NONE)) && !hasActiveEvidence) {
+            throw blocked("FORMAL_SOURCE_EVIDENCE_REQUIRED", "Missing active-order exception evidence");
+        }
+        return new ActiveSources(receipt.getReceiptId(), receipt.getReceiptHash(), metadata.getString("sourceBundleHash"),
+                List.copyOf(sources), exceptions, gaps);
     }
 
-    private static JSONArray requireEvidence(JSONArray evidence) {
+    // The owning port validates the receipt hash and decodes the immutable binding set.
+    static boolean matchesFrozenSources(MesFlow6CompletionBackfillReceipt receipt,
+                                        List<MesBatchExecutionPickListSource> sources, List<MesOrderException> exceptions) {
+        List<MesBatchExecutionPickListSource> frozen = receipt.getPickListSources();
+        if (frozen == null || sources == null || frozen.size() != sources.size()
+                || !new HashSet<>(frozen).equals(new HashSet<>(sources))) {
+            return false;
+        }
+        boolean missing = exceptions.stream().anyMatch(row -> MesOrderException.PICK_LIST_MISSING.equals(row.code()));
+        if (!missing) {
+            return !sources.isEmpty();
+        }
+        var snapshot = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(
+                receipt.getFormalSourceSnapshotJson());
+        return sources.isEmpty() && snapshot.path("pickListBindings").isArray()
+                && snapshot.path("pickListBindings").isEmpty() && snapshot.path("pickListBindingItems").isObject()
+                && snapshot.path("pickListBindingItems").isEmpty() && receipt.getPickListBindingId() == null
+                && receipt.getPickListId() == null && receipt.getBatchPickListRelationId() == null
+                && receipt.getBindingVersion() == null && receipt.getPickListHeaderSnapshotHash() == null
+                && receipt.getPickListLineSnapshotHash() == null;
+    }
+
+    private static void requireEvidence(JSONArray evidence) {
         if (evidence == null || evidence.isEmpty()) {
             throw blocked("FORMAL_SOURCE_EVIDENCE_REQUIRED",
                     "Flow 6 persisted sourceEvidence is missing; client evidence is not accepted");
@@ -69,7 +151,6 @@ public final class MesProEdhrBatchTraceFormalSourceResolver {
             require(item, "sourceIdentityKey");
             require(item, "relationStatus");
         }
-        return evidence;
     }
 
     private static void require(JSONObject object, String key) {

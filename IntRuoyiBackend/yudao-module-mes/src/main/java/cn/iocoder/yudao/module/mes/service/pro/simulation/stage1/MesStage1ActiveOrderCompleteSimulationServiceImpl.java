@@ -83,6 +83,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.wm.warehouse.MesWmWarehouseMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.MesWmProductIssueStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderSimulationResult;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionPickListSourceResolver;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderSimulationService;
@@ -281,6 +282,12 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
         MesProcessPoolActiveOrderDO templateActiveOrder = activeOrderMapper
                 .selectByIdForUpdate(validated.getActiveOrderId());
         requireTemplate(templateActiveOrder, validated.getActorUserId());
+        // 重复 P1 会保留已完成的报工；旧页面不得用新的运行号覆盖这些报工对应的模拟批次。
+        if (STAGE.equals(templateActiveOrder.getSimulationStage())
+                && !validated.getSimulationRunId().equals(templateActiveOrder.getSimulationRunId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "当前订单的 P1 模拟批次已变化，请刷新后沿用原批次，勿重新生成");
+        }
         MesProWorkOrderDO templateWorkOrder = requireWorkOrder(templateActiveOrder.getWorkOrderId());
 
         fixedTestPickListInitializer.prepare(templateWorkOrder.getCode(), validated.getActorUserId());
@@ -1510,7 +1517,7 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
                 || task.getProcessId() != null
                 || task.getRegulationVersionId() == null
                 || task.getQaProcessId() == null
-                || !blank(task.getQaItemCode())
+                || !MesPqcInspectionItemPlan.matchesTaskItem(task)
                 || blank(task.getInspectionRuleKey())
                 || blank(task.getInspectionType())
                 || task.getBusinessDate() == null
@@ -2147,12 +2154,13 @@ public class MesStage1ActiveOrderCompleteSimulationServiceImpl
                                          LocalDateTime sourceModifyTime, Map<String, Object> trace) {
     }
 
-    private record PqcStage1ProgressIdentity(Long regulationVersionId, Long qaProcessId,
+    private record PqcStage1ProgressIdentity(Long regulationVersionId, Long qaProcessId, String qaItemCode,
                                              String inspectionRuleKey, String inspectionType,
                                              LocalDate businessDate, String shiftCode, Integer roundNo) {
 
         private static PqcStage1ProgressIdentity of(MesPqcInspectionTaskDO task) {
             return new PqcStage1ProgressIdentity(task.getRegulationVersionId(), task.getQaProcessId(),
+                    task.getQaItemCode() == null ? "" : task.getQaItemCode().trim(),
                     task.getInspectionRuleKey().trim(),
                     normalizeStage1PqcInspectionType(task.getInspectionType()), task.getBusinessDate(),
                     task.getShiftCode().trim(), task.getRoundNo());

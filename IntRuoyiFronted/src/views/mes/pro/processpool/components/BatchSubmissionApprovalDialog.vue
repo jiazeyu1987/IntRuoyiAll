@@ -9,6 +9,9 @@
     destroy-on-close
     data-team-leader-batch-approval-dialog
   >
+    <p v-if="leaderType === 'PQC' && pendingRows[0]?.batchRangeName">
+      检验范围：{{ pendingRows[0].batchRangeName }}（{{ pendingRows.length }} 条提交）
+    </p>
     <el-table :data="pendingRows" border max-height="360" row-key="id">
       <el-table-column label="提交人" prop="actualEmployeeUserName" min-width="140" />
       <el-table-column label="提交的工序" min-width="220">
@@ -148,6 +151,10 @@ const submit = async () => {
   let completedCount = 0
   submitting.value = true
   try {
+    if (leaderType === 'PQC' && rows.some(row => row.batchRangeName) && rows.some(row =>
+      row.activeOrderId !== rows[0].activeOrderId || row.batchRangeName !== rows[0].batchRangeName)) {
+      throw new Error('所选提交不属于同一订单和检验范围，请重新勾选')
+    }
     // Check the entire selection before sending the first signed review.
     const approvals = new Map<number, TeamLeaderProductionReportApproveReqVO>()
     for (const row of rows) {

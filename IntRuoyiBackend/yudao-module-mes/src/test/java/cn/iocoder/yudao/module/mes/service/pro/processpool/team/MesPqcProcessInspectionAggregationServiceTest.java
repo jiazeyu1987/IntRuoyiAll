@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -81,13 +82,13 @@ class MesPqcProcessInspectionAggregationServiceTest {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord(), pendingRecord());
         when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(approvedPqcReview());
         when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
-        when(pqcTaskMapper.selectById(8001L)).thenReturn(confirmedTask);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(8001L)).thenReturn(confirmedTask);
         when(pieceDetailMapper.selectListByTaskId(8001L)).thenReturn(pieceDetails());
         when(aggregateDetailMapper.insertBatch(any())).thenReturn(true);
         when(pqcRecordMapper.updateProcessInspectionAggregatedIfPending(eq(100L), eq(1001L), eq(7001L),
                 org.mockito.ArgumentMatchers.any(LocalDateTime.class))).thenReturn(1);
 
-        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false);
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false, Set.of());
 
         verify(reviewMapper).selectLatestByEventIdForUpdate(1001L);
         verify(aggregateDetailMapper).insertBatch(any());
@@ -105,7 +106,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
         when(aggregateDetailMapper.selectListByEventId(1001L))
                 .thenReturn(List.of(MesPqcProcessInspectionAggregateDetailDO.builder().id(1L).build()));
 
-        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true);
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of());
 
         verify(pqcRecordMapper, never()).selectByEventId(1002L);
         verify(reviewMapper, never()).selectLatestByEventIdForUpdate(any());
@@ -113,18 +114,52 @@ class MesPqcProcessInspectionAggregationServiceTest {
     }
 
     @Test
-    void partialCompletionStillRequiresConfirmedEvidenceAndValidReview() {
+    void partialCompletionSkipsUnreviewedTasksButStillRequiresValidReviewForConfirmedTask() {
         when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
                 .thenReturn(List.of(submittedTask().setSubmittedEventId(1002L)));
-        assertThrows(ServiceException.class,
-                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true));
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of());
+        org.mockito.Mockito.verifyNoInteractions(aggregateDetailMapper, reviewMapper, pqcRecordMapper);
 
         when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
                 .thenReturn(List.of(submittedTask().setTaskStatus("CONFIRMED").setSubmittedEventId(1001L)));
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
         assertThrows(ServiceException.class,
-                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true));
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of()));
         verify(aggregateDetailMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void onlyConfirmedIncompleteInspectionCanHaveNoTasksAndNullReadAlwaysFails() {
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of()).thenReturn(List.of()).thenReturn(null);
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of());
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false, Set.of()));
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true, Set.of()));
+        org.mockito.Mockito.verifyNoInteractions(aggregateDetailMapper, reviewMapper, pqcRecordMapper);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void formalConcessionDoesNotInventAnApprovalOrAggregate(boolean partial) {
+        var conceded = submittedTask().setSubmittedEventId(1001L);
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(conceded));
+
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, partial, Set.of(conceded.getId()));
+
+        assertEquals("SUBMITTED", conceded.getTaskStatus());
+        verify(pqcTaskMapper, never()).updateConfirmedIfSubmitted(any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(aggregateDetailMapper, reviewMapper, pqcRecordMapper);
+    }
+
+    @Test
+    void historicTaskCannotBeAggregatedFromAnOldEvent() {
+        when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
+        when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
+        when(pqcTaskMapper.selectInitialByIdForUpdate(8001L)).thenReturn(null);
+        assertThrows(ServiceException.class, () -> service.aggregateApprovedPqcSubmission(1001L, 7001L));
+        org.mockito.Mockito.verifyNoInteractions(aggregateDetailMapper, pieceDetailMapper);
     }
 
     @Test
@@ -134,7 +169,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
 
         assertThrows(ServiceException.class,
-                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false));
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false, Set.of()));
         verify(aggregateDetailMapper, never()).insertBatch(any());
     }
 
@@ -142,7 +177,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
     void shouldPersistStructuredAggregateDetailsAndMarkRecordAggregatedByApprovedReview() {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
         when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
-        when(pqcTaskMapper.selectById(8001L)).thenReturn(submittedTask());
+        when(pqcTaskMapper.selectInitialByIdForUpdate(8001L)).thenReturn(submittedTask());
         when(pieceDetailMapper.selectListByTaskId(8001L)).thenReturn(pieceDetails());
         when(aggregateDetailMapper.insertBatch(any())).thenReturn(true);
         when(pqcRecordMapper.updateProcessInspectionAggregatedIfPending(eq(100L), eq(1001L), eq(7001L),
@@ -249,7 +284,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
     void shouldRejectConcurrentDuplicateAggregationWhenPendingWasConsumed() {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
         when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
-        when(pqcTaskMapper.selectById(8001L)).thenReturn(submittedTask());
+        when(pqcTaskMapper.selectInitialByIdForUpdate(8001L)).thenReturn(submittedTask());
         when(pieceDetailMapper.selectListByTaskId(8001L)).thenReturn(pieceDetails());
         when(pqcRecordMapper.updateProcessInspectionAggregatedIfPending(eq(100L), eq(1001L), eq(7001L),
                 org.mockito.ArgumentMatchers.any(LocalDateTime.class))).thenReturn(0);
@@ -267,7 +302,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
     void shouldFailFastWhenSubmittedTaskCannotBeConfirmedAfterApprovedAggregation() {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
         when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
-        when(pqcTaskMapper.selectById(8001L)).thenReturn(submittedTask());
+        when(pqcTaskMapper.selectInitialByIdForUpdate(8001L)).thenReturn(submittedTask());
         when(pieceDetailMapper.selectListByTaskId(8001L)).thenReturn(pieceDetails());
         when(pqcRecordMapper.updateProcessInspectionAggregatedIfPending(eq(100L), eq(1001L), eq(7001L),
                 org.mockito.ArgumentMatchers.any(LocalDateTime.class))).thenReturn(1);
@@ -301,7 +336,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
     void shouldRejectAggregationWhenFormalPqcPieceDetailsAreMissing() {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
         when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
-        when(pqcTaskMapper.selectById(8001L)).thenReturn(submittedTask());
+        when(pqcTaskMapper.selectInitialByIdForUpdate(8001L)).thenReturn(submittedTask());
         when(pieceDetailMapper.selectListByTaskId(8001L)).thenReturn(List.of());
 
         ServiceException ex = assertThrows(ServiceException.class,

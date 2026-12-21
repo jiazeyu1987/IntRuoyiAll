@@ -1211,6 +1211,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             if (materialSnapshot != null) {
                 config.put("inputMaterialIds", materialSnapshot.inputMaterialIds());
                 config.put("outputMaterialIds", materialSnapshot.outputMaterialIds());
+                materialSnapshot.writeGroups(config);
                 config.put(MesOutputCompletionRule.MODE, materialSnapshot.outputCompletionMode());
                 config.put("outputMaterialQuantityFactors", materialSnapshot.outputMaterialQuantityFactors());
             }
@@ -1244,9 +1245,11 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             if (routeProcessId == null || routeProcessId <= 0) {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersionId);
             }
+            MesRouteMaterialGroups.validateRoute(config);
             if ((config.containsKey("inputMaterialIds") || config.containsKey("outputMaterialIds"))
                     && result.put(routeProcessId, new RouteProcessMaterialSnapshot(
                     config.get("inputMaterialIds"), config.get("outputMaterialIds"),
+                    config.get(MesRouteMaterialGroups.INPUT), config.get(MesRouteMaterialGroups.OUTPUT),
                     MesOutputCompletionRule.mode(config),
                     resolveOutputMaterialQuantityFactors(config, routeVersionId,
                             batchOutputMaterialQuantityFactor))) != null) {
@@ -1257,8 +1260,13 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private record RouteProcessMaterialSnapshot(Object inputMaterialIds, Object outputMaterialIds,
+                                                Object inputGroups, Object outputGroups,
                                                 String outputCompletionMode,
                                                 JSONObject outputMaterialQuantityFactors) {
+        void writeGroups(JSONObject config) {
+            if (inputGroups != null) config.put(MesRouteMaterialGroups.INPUT, inputGroups);
+            if (outputGroups != null) config.put(MesRouteMaterialGroups.OUTPUT, outputGroups);
+        }
     }
 
     private JSONObject resolveOutputMaterialQuantityFactors(JSONObject config, Long versionId,
@@ -1548,6 +1556,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             materials.put("routeProcessId", targetProcessId);
             materials.put("inputMaterialIds", JSON.parseArray(inputs.toJSONString()));
             materials.put("outputMaterialIds", JSON.parseArray(outputs.toJSONString()));
+            MesRouteMaterialGroups.validateRoute(sourceConfig);
+            for (String side : List.of(MesRouteMaterialGroups.INPUT, MesRouteMaterialGroups.OUTPUT)) {
+                if (sourceConfig.get(side) != null) materials.put(side, sourceConfig.get(side));
+            }
             materials.put(MesOutputCompletionRule.MODE, MesOutputCompletionRule.mode(sourceConfig));
             materials.put("outputMaterialQuantityFactors", validateOutputMaterialQuantityFactors(sourceConfig,
                     sourceVersion.getId()));
@@ -1593,6 +1605,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             }
             target.put("inputMaterialIds", material.inputMaterialIds());
             target.put("outputMaterialIds", material.outputMaterialIds());
+            material.writeGroups(target);
             target.put(MesOutputCompletionRule.MODE, material.outputCompletionMode());
             target.put("outputMaterialQuantityFactors", material.outputMaterialQuantityFactors());
         }

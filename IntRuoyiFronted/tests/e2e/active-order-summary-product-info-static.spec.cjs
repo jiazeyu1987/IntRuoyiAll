@@ -39,7 +39,7 @@ assert.match(
 )
 assert.match(
   component,
-  /submittedQuantityText:\s*formatTraceQuantity\(process\.submittedQuantity\)/,
+  /submittedQuantityText:\s*process\.submissions\?\.length\s*\? formatTraceQuantity\(process\.submittedQuantity\)\s*: '缺少报工记录，待核实'/,
   '总表报工总数量必须使用详情接口中按当前活跃订单分配汇总的工序报工量。'
 )
 assert.match(

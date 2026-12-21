@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamDeviceMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamEmployeeProfileMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamProcessDeviceMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterSnapshotCodec;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterSnapshotRule;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceSelectionSnapshotCodec;
@@ -283,7 +284,14 @@ class MesFrontlineRuntimeConfigServiceTest {
                 .defaultValue(new BigDecimal("5"))
                 .valueType("DECIMAL")
                 .standardText("0-10MPa，目标5MPa")
+                .build(), MesDeviceParameterSnapshotRule.builder()
+                .routeProcessId(ROUTE_PROCESS_ID).processId(PROCESS_ID).deviceId(7001L)
+                .parameterCode("temperature").parameterName("温度").valueType("INTEGER").standardText("按型号")
+                .validationMode("REQUIRED").ranges(List.of(
+                        new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ZERO, "M1"),
+                        new MesDeviceParameterRange(BigDecimal.ONE, BigDecimal.TEN, "M2")))
                 .build()));
+        frozenJson = MesDeviceParameterSnapshotCodec.freezeForOrder(frozenJson, ROUTE_PROCESS_ID, PROCESS_ID, "M1");
         String deviceSelectionJson = MesDeviceSelectionSnapshotCodec.canonicalize(
                 List.of(processDevice(LOGIN_USER_ID, 7001L)), PROCESS_ID);
         when(processSnapshotMapper.selectByActiveOrderAndProcess(8101L, ROUTE_PROCESS_ID, PROCESS_ID))
@@ -303,6 +311,10 @@ class MesFrontlineRuntimeConfigServiceTest {
                 ROUTE_PROCESS_ID, PROCESS_ID);
 
         assertEquals(new BigDecimal("10"), config.devices().get(0).parameters().get(0).upperLimit());
+        var temperature = config.devices().get(0).parameters().get(1);
+        assertEquals("REQUIRED", temperature.validationMode());
+        assertEquals(List.of(new MesDeviceParameterRange(BigDecimal.ZERO, BigDecimal.ZERO, "M1")), temperature.ranges());
+        assertNull(temperature.defaultValue());
         assertEquals(5101L, config.productionSubmitContext().activeOrderProcessSnapshotId());
         assertEquals(List.of(MesFrontlineDefectReasonOption.OTHER_LOSS), config.defectReasons());
         assertEquals(MesDeviceParameterSnapshotCodec.STATE_FROZEN,

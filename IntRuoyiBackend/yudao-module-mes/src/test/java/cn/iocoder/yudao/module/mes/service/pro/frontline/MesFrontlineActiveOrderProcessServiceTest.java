@@ -18,7 +18,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -120,16 +122,36 @@ class MesFrontlineActiveOrderProcessServiceTest {
     }
 
     @Test
+    void listProcesses_showsFullProgressWhenOneReportedGaugeReachesTarget() {
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion());
+        var snapshot = processSnapshotWithOutputMaterialConfig().setProductionConfigSnapshotJson("""
+                {"outputCompletionMode":"REPORT_ANY","outputMaterialIds":[9001,9002],"outputMaterialQuantityFactors":{"9001":1,"9002":1}}
+                """);
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(snapshot));
+        var allocation = reportAllocation().setAllocatedQuantity(new BigDecimal("1220"));
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(allocation));
+        var event = productionSubmitEvent().setReportOutputQuantity(new BigDecimal("1220")).setRawPayload("""
+                {"lossQuantity":0,"materialDetails":[{"materialId":9001,"outputQuantity":1220},{"materialId":9002,"outputQuantity":0}]}
+                """);
+        when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(event));
+        var process = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
+        assertTrue(process.reportAnyOutput());
+        assertEquals(new BigDecimal("1220.000000"), process.submittedQuantity());
+        assertEquals(0, process.outputSubmittedQuantities().get(9002L).signum());
+    }
+
+    @Test
     void listProcesses_distinguishesMaterialTotalsFromProcessMinimumAndRefreshesAfterRemainingMaterial() {
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
         when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion());
         var snapshot = processSnapshotWithOutputMaterialConfig()
-                .setProductionConfigSnapshotJson("{\"outputMaterialIds\": [9001, 9002]}");
+                .setProductionConfigSnapshotJson("{\"outputMaterialIds\": [9001, 9002],\"outputMaterialQuantityFactors\":{\"9001\":1,\"9002\":1}}");
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(snapshot));
         var allocation = reportAllocation().setAllocatedQuantity(new BigDecimal("5000"));
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(allocation));
         var event = productionSubmitEvent().setReportOutputQuantity(new BigDecimal("5000"))
-                .setRawPayload("{\"lossQuantity\":3,\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000}]}");
+                .setRawPayload("{\"lossQuantity\":3,\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000},{\"materialId\":9002,\"outputQuantity\":0}]}");
         when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(event));
         var first = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
         assertEquals(new BigDecimal("0.000000"), first.submittedQuantity());
@@ -139,6 +161,34 @@ class MesFrontlineActiveOrderProcessServiceTest {
         var completed = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
         assertEquals(new BigDecimal("5000.000000"), completed.submittedQuantity());
         assertEquals(0, new BigDecimal("5000.000000").compareTo(completed.outputSubmittedQuantities().get(9002L)));
+    }
+
+    @Test
+    void lastOutputQuantitiesUseOneLatestSubmissionIncludingZeroRatherThanCumulativeOrConvertedValues() {
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion());
+        var snapshot = processSnapshotWithOutputMaterialConfig().setProductionConfigSnapshotJson("""
+                {"outputMaterialIds":[9001,9002],"outputMaterialQuantityFactors":{"9001":2,"9002":1}}
+                """);
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(snapshot));
+        assertTrue(service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0).lastOutputQuantities().isEmpty());
+
+        var latest = productionSubmitEvent().setRawPayload("""
+                {"lossQuantity":0,"materialDetails":[{"materialId":9002,"outputQuantity":0},{"materialId":9001,"outputQuantity":80}]}
+                """);
+        var other = productionSubmitEvent().setId(8802L).setServerSubmitTime(latest.getServerSubmitTime().minusMinutes(1))
+                .setRawPayload("""
+                {"lossQuantity":0,"materialDetails":[{"materialId":9001,"outputQuantity":20},{"materialId":9002,"outputQuantity":40}]}
+                """);
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(
+                reportAllocation(), reportAllocation().setEventId(other.getId())));
+        when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID, other.getId()))).thenReturn(List.of(latest, other));
+        var process = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
+        assertEquals(0, new BigDecimal("100").compareTo(process.outputSubmittedQuantities().get(9001L)));
+        assertEquals(Map.of(9001L, new BigDecimal("80"), 9002L, BigDecimal.ZERO), process.lastOutputQuantities());
+        other.setServerSubmitTime(latest.getServerSubmitTime());
+        assertEquals(Map.of(9001L, new BigDecimal("20"), 9002L, new BigDecimal("40")),
+                service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0).lastOutputQuantities());
     }
 
     @Test
@@ -192,6 +242,24 @@ class MesFrontlineActiveOrderProcessServiceTest {
                 () -> service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID));
         assertTrue(exception.getMessage().contains("activeOrderId=" + ACTIVE_ORDER_ID));
         assertTrue(exception.getMessage().contains("冻结编码或名称"));
+    }
+
+    @Test
+    void updatedProcessReadsNewSopAndKeepsOriginalReportedQuantity() {
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
+        var version = routeVersion();
+        version.setRouteSnapshotJson(version.getRouteSnapshotJson().replace("980645", "980999")
+                .replace("\"sort\": 10", "\"sopFileUrl\":\"/files/v2.pdf\",\"sort\": 10"));
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(version);
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                processSnapshotWithOutputMaterialConfig().setPublishedRouteProcessId(980999L)));
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(reportAllocation()));
+        when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(productionSubmitEvent()));
+        var process = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
+        assertEquals(FROZEN_ROUTE_PROCESS_ID, process.routeProcessId());
+        assertEquals(980999L, process.publishedNodeId());
+        assertEquals(new BigDecimal("40.000000"), process.submittedQuantity());
+        assertEquals("/files/v2.pdf", frozenSop());
     }
 
     @Test
@@ -321,7 +389,7 @@ class MesFrontlineActiveOrderProcessServiceTest {
         return processSnapshot()
                 .setProductionConfigSnapshotJson("""
                         {
-                          "outputMaterialIds": [9001]
+                          "outputMaterialIds": [9001], "outputMaterialQuantityFactors": {"9001": 1}
                         }
                         """);
     }
@@ -343,6 +411,7 @@ class MesFrontlineActiveOrderProcessServiceTest {
         return MesProProcessPoolEventDO.builder()
                 .id(PRODUCTION_EVENT_ID)
                 .eventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                .serverSubmitTime(LocalDateTime.of(2026, 12, 18, 10, 0))
                 .reportOutputQuantity(new BigDecimal("40.000000"))
                 .workOrderId(1001L)
                 .routeId(ROUTE_ID)

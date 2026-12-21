@@ -1,42 +1,7 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { panel, element, assertStyle } = require('./frontline-production-panel.cjs')
 
-const frontendRoot = path.resolve(__dirname, '../..')
-const panelPath = path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
-const panel = fs.readFileSync(panelPath, 'utf8').replace(/\r\n/g, '\n')
-
-function extractBlock(source, startNeedle, endNeedle) {
-  const start = source.indexOf(startNeedle)
-  assert.ok(start >= 0, startNeedle + ' must exist.')
-  const end = source.indexOf(endNeedle, start)
-  assert.ok(end > start, startNeedle + ' block must close before ' + endNeedle + '.')
-  return source.slice(start, end)
-}
-
-function extractCssBlock(source, selector) {
-  const start = source.indexOf(selector + ' {')
-  assert.ok(start >= 0, selector + ' style block must exist.')
-  const open = source.indexOf('{', start)
-  let depth = 0
-  for (let index = open; index < source.length; index += 1) {
-    if (source[index] === '{') {
-      depth += 1
-    } else if (source[index] === '}') {
-      depth -= 1
-      if (depth === 0) {
-        return source.slice(start, index + 1)
-      }
-    }
-  }
-  throw new Error(selector + ' style block must close.')
-}
-
-const deviceTabsBlock = extractBlock(
-  panel,
-  'class="frontline-production-device-tabs device-tabs"',
-  'class="frontline-production-device-empty device-empty"'
-)
+const deviceTabsBlock = element('frontline-production-device-tabs')
 
 assert.match(
   deviceTabsBlock,
@@ -120,36 +85,22 @@ assert.match(
   'the bottom global clearance confirmations must only keep workplace, material, and cleaning.'
 )
 
-const tabsStyleBlock = extractCssBlock(panel, '.frontline-production-device-tabs')
-assert.match(
-  tabsStyleBlock,
-  /grid-template-columns:\s*repeat\(var\(--frontline-device-tab-count,\s*1\),\s*minmax\(0,\s*1fr\)\)/,
-  'device tabs CSS must allocate one column per visible device.'
-)
-assert.doesNotMatch(
-  tabsStyleBlock,
-  /grid-template-columns:\s*repeat\(3,/,
-  'device tabs CSS must not hard-code three columns.'
-)
+assertStyle('.frontline-production-stage .frontline-production-device-card', {
+  'grid-template-rows': '44px 40px',
+  height: '86px',
+  'border-width': '1px'
+})
+assertStyle('.frontline-production-device-card', { overflow: 'hidden' })
+assertStyle('.frontline-production-stage .frontline-production-device-header', { 'grid-row': '1' })
+assertStyle('.frontline-production-stage .frontline-production-device-metering-validity', {
+  'grid-row': '2',
+  'min-height': '40px'
+})
+assertStyle('.frontline-production-stage .frontline-production-device-card.active', {
+  'border-color': '#0b8c6e',
+  background: '#e8f6f1'
+})
 
-const cardStyleBlock = extractCssBlock(panel, '.frontline-production-device-card')
-for (const token of [
-  'grid-template-rows: minmax(0, 1fr) 36px;',
-  'height: 110px;',
-  'overflow: hidden;'
-]) {
-  assert.ok(cardStyleBlock.includes(token), 'device card style must include ' + token)
-}
-const activeCardStyleBlock = extractCssBlock(cardStyleBlock, '&.active')
-assert.match(
-  activeCardStyleBlock,
-  /border-color:\s*#15815f;/,
-  'selected device card border must use the same green selection color as other frontline selected states.'
+console.log(
+  'PASS: frontline production device cards keep metering validity while global validity is removed'
 )
-assert.doesNotMatch(
-  activeCardStyleBlock,
-  /border-color:\s*var\(--frontline-dark\)/,
-  'selected device card border must not keep the dark header color.'
-)
-
-console.log('PASS: frontline production device cards keep metering validity while global validity is removed')

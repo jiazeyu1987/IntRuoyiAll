@@ -7,7 +7,7 @@ const ts = require('typescript')
 const panel = fs.readFileSync(path.join(__dirname, 'FrontlineFixedTemplatePanel.vue'), 'utf8')
 const source = panel.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true)
-const names = ['assertProductionWholeQuantity', 'updateProductionOutputQuantity',
+const names = ['reportAnyOutput', 'isOtherOutputSelected', 'assertProductionWholeQuantity', 'updateProductionOutputQuantity',
   'productionMaterialOutputQuantity', 'buildProductionMaterialDetailsPayload',
   'tryResolveProductionProgressQuantity', 'displayedProductionProgressQuantity',
   'adjustProductionOutputQuantity', 'assertProductionSubmissionReady', 'resolveProductionProgressQuantity']
@@ -19,7 +19,7 @@ const declarations = names.map(name => {
 })
 const code = ts.transpileModule(declarations.join('\n') + `\nreturn {${names.join(',')}}`,
   { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
-function page(materials = [], productionQuantity = 100) {
+function page(materials = [], productionQuantity = 100, reportAnyOutput = false) {
   materials.forEach((material, index) => {
     material.materialId ??= index + 1
     material.key = String(material.materialId)
@@ -27,6 +27,8 @@ function page(materials = [], productionQuantity = 100) {
     material.selectedDeviceKeys = []
   })
   const deps = {
+    deviceState: { selectedProcess: { reportAnyOutput } },
+    isFrontlineProductionProcess: () => true,
     configuredProductionMaterials: { value: materials },
     submittedProductionQuantity: { value: productionQuantity },
     productionMaterialDrafts: Object.fromEntries(materials.map(m => [m.key, m])),
@@ -65,6 +67,23 @@ test('five entries and one untouched material show progress and submit all six q
   view.updateProductionOutputQuantity('2', { target: { value: '', validity: { badInput: false } } })
   assert.deepEqual(view.assertProductionSubmissionReady().map(d => d.outputQuantity), [12, 0, 12, 12, 12, 0])
   assert.throws(() => view.resolveProductionProgressQuantity(details.slice(0, 5)), /缺少输出物料明细：齿条/)
+})
+
+test('报工任选一种：只填一个压力表即可提交，清空后才能切换，不能同时填两个', () => {
+  const gauges = [{ materialName: '压力表 106' }, { materialName: '压力表 107' }]
+  const view = page(gauges, 1220, true)
+  assert.throws(() => view.assertProductionSubmissionReady(), /请填写一种物料/)
+  gauges[0].outputQuantity = 1220
+  assert.equal(view.isOtherOutputSelected('1'), false)
+  assert.equal(view.isOtherOutputSelected('2'), true)
+  assert.deepEqual(view.assertProductionSubmissionReady().map(d => d.outputQuantity), [1220, 0])
+  gauges[1].outputQuantity = 1220
+  assert.equal(view.isOtherOutputSelected('1'), false)
+  assert.equal(view.isOtherOutputSelected('2'), false)
+  assert.throws(() => view.assertProductionSubmissionReady(), /请填写一种物料/)
+  gauges[0].outputQuantity = undefined
+  assert.equal(view.isOtherOutputSelected('2'), false)
+  assert.deepEqual(view.assertProductionSubmissionReady().map(d => d.outputQuantity), [0, 1220])
 })
 
 test('material progress is the floored maximum and does not use manual process quantity', () => {

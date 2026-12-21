@@ -9,30 +9,42 @@
           <time>{{ formatDateTimeValue(record.event.submissionReviewedAt).slice(0, 16) }}</time>
         </div>
       </div>
-      <button type="button" class="details" @click="openDialog('detail')">查看详情 <Icon icon="ep:arrow-right" :size="24" /></button>
     </section>
     <section class="columns">
       <section class="card product">
         <header>
           <h2><Icon icon="ep:box" :size="38" />产品报工</h2>
-          <span>本次报工 <b>{{ draft.outputQuantity }}</b> 件</span>
+          <span v-if="materialProgress">折算工序进度 <b>{{ materialProgress.quantity ?? '—' }}</b> 件</span>
+          <span v-else>本次报工 <b>{{ draft.outputQuantity }}</b> 件</span>
         </header>
-        <div class="product-grid titles"><span>序号</span><span>产品名称</span><span>本次报工（件）</span></div>
-        <div class="product-grid attention">
-          <span class="index">01</span>
-          <div class="name">{{ product }}<small>订单数量：{{ quantity }} 件</small></div>
-          <div>
+        <template v-if="materialProgress">
+          <div class="product-grid titles"><span>序号</span><span>物料名称</span><span>产出数量（件）</span></div>
+          <div v-for="(item, index) in draft.materials" :key="item.materialId" class="product-grid attention">
+            <span class="index">{{ String(index + 1).padStart(2, '0') }}</span>
+            <div class="name">{{ item.name }}</div>
             <div class="stepper">
-              <button type="button" aria-label="减少报工数量" :disabled="draft.outputQuantity <= 1" @click="draft.outputQuantity--">−</button>
-              <input v-model.number="draft.outputQuantity" type="number" min="1" step="1" aria-label="更正报工数量" />
-              <button type="button" aria-label="增加报工数量" @click="draft.outputQuantity++">+</button>
+              <button type="button" :aria-label="item.name + '产出数量减少'" :disabled="item.outputQuantity <= 0" @click="item.outputQuantity--">−</button>
+              <input v-model.number="item.outputQuantity" type="number" min="0" step="1" :aria-label="item.name + '产出数量'" />
+              <button type="button" :aria-label="item.name + '产出数量增加'" @click="item.outputQuantity++">+</button>
             </div>
-            <strong class="verify"><Icon icon="ep:warning-filled" :size="28" />请核对报工数量</strong>
           </div>
-        </div>
-        <label v-for="item in draft.materials" :key="item.materialId" class="material">
-          {{ item.name }}产出数量<input v-model.number="item.outputQuantity" type="number" min="0" />
-        </label>
+          <strong class="verify" role="status"><Icon icon="ep:warning-filled" :size="28" />{{ materialProgress.error || '请核对产出数量' }}</strong>
+        </template>
+        <template v-else>
+          <div class="product-grid titles"><span>序号</span><span>产品名称</span><span>本次报工（件）</span></div>
+          <div class="product-grid attention">
+            <span class="index">01</span>
+            <div class="name">{{ product }}<small>订单数量：{{ quantity }} 件</small></div>
+            <div>
+              <div class="stepper">
+                <button type="button" aria-label="减少报工数量" :disabled="draft.outputQuantity <= 1" @click="draft.outputQuantity--">−</button>
+                <input v-model.number="draft.outputQuantity" type="number" min="1" step="1" aria-label="更正报工数量" />
+                <button type="button" aria-label="增加报工数量" @click="draft.outputQuantity++">+</button>
+              </div>
+              <strong class="verify"><Icon icon="ep:warning-filled" :size="28" />请核对报工数量</strong>
+            </div>
+          </div>
+        </template>
       </section>
       <section class="card loss">
         <header>
@@ -106,22 +118,15 @@
         </button>
       </div>
       <button type="button" class="undo" @click="undo"><Icon icon="ep:refresh-left" :size="38" />撤销修改</button>
-      <button type="button" class="submit" @click="openDialog('sign')"><Icon icon="ep:check" :size="54" />重新提交</button>
+      <button type="button" class="submit" :disabled="!!materialProgress?.error" @click="openDialog('sign')"><Icon icon="ep:check" :size="54" />修改并重新提交</button>
     </footer>
     <div v-if="dialog" class="mask" @click.self="closeDialog" @keydown.esc.stop="closeDialog">
       <section class="popup card" role="dialog" aria-modal="true" aria-labelledby="return-dialog-title">
         <header>
-          <h2 id="return-dialog-title">{{ dialog === 'sign' ? '确认重新提交' : dialog === 'detail' ? '驳回详情' : check?.label + '确认' }}</h2>
+          <h2 id="return-dialog-title">{{ dialog === 'sign' ? '确认重新提交' : check?.label + '确认' }}</h2>
           <button ref="closeButton" type="button" :disabled="saving" aria-label="关闭" @click="closeDialog"><Icon icon="ep:close" :size="28" /></button>
         </header>
-        <template v-if="dialog === 'detail'">
-          <p>生产订单：{{ record.event.workOrderCode }}</p>
-          <p>{{ record.event.processName }} · {{ record.event.actualEmployeeUserName }} · 原报工 {{ record.event.outputQuantity }} 件</p>
-          <p>驳回原因：{{ record.event.submissionReviewRemark }}</p>
-          <p>驳回人：{{ record.event.submissionReviewLeaderUserName }}　{{ formatDateTimeValue(record.event.submissionReviewedAt) }}</p>
-          <button type="button" class="ordinary" @click="emit('ordinary')">返回普通填报</button>
-        </template>
-        <template v-else-if="dialog === 'check'">
+        <template v-if="dialog === 'check'">
           <p>原报工：{{ check?.confirmed ? '已确认' : '未确认' }}</p><p>{{ check?.description }}</p>
         </template>
         <template v-else>
@@ -147,20 +152,26 @@ import { correctProcessPoolProductionReport } from '@/api/mes/pro/processpool/ev
 import type { ProcessPoolTimelineDeviceParameterReadingVO } from '@/api/mes/pro/processpool'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
+import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import { formatDateTimeValue } from '@/utils/formatTime'
-import { buildReturnRequest, createReturnDraft, isProductionReturnTask, type ProductionReturn, type ProductionReturnScope } from './productionRejectedReport'
+import { buildReturnRequest, createReturnDraft, isProductionReturnTask, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
 
 const props = defineProps<{
   record: ProductionReturn
   scope: ProductionReturnScope
   reasons: { key: string; label: string }[]
+  resolveProgress: ReturnedMaterialProgress
+  materialFactors: Record<string, number | null | undefined>
   product: string
   quantity: string
 }>()
-const emit = defineEmits<{ corrected: []; ordinary: []; lock: [value: boolean] }>()
+const emit = defineEmits<{ corrected: []; lock: [value: boolean] }>()
 const approval = useApprovalCenterInvalidationStore()
 const original = createReturnDraft(props.record, props.reasons)
 const draft = ref(createReturnDraft(props.record, props.reasons))
+const materialProgress = computed(() => draft.value.materials.length
+  ? props.resolveProgress(draft.value.materials, props.materialFactors)
+  : undefined)
 const employeeSigns = props.scope.identityDomain === 'SYSTEM_USER'
 const { activeOrderId, routeId, routeProcessId, processId, actualEmployeeId, identityDomain } = props.scope
 const signatureScope = { activeOrderId, routeId, routeProcessId, processId, actualEmployeeId, identityDomain }
@@ -174,6 +185,10 @@ const lossGroups = computed(() => [
 const totalLoss = computed(() => Number(lossGroups.value.flatMap(group => group.rows)
   .reduce((sum, item) => sum + Number(item.quantity), 0).toFixed(3)))
 const range = (row: ProcessPoolTimelineDeviceParameterReadingVO) => {
+  if (row.ranges) {
+    const outside = row.value != null && row.value !== '' && !inParameterRanges(row.ranges, Number(row.value))
+    return formatParameterRanges(row) + (outside ? '（已越界）' : '')
+  }
   const { lowerLimit, upperLimit } = row
   if (lowerLimit != null && upperLimit != null) return lowerLimit + ' - ' + upperLimit
   if (lowerLimit != null) return '≥ ' + lowerLimit
@@ -185,7 +200,8 @@ const differences = computed(() => {
   const compare = (label: string, before: unknown, after: unknown) => {
     if (String(before) !== String(after)) lines.push(label + '：' + before + ' → ' + after)
   }
-  compare('报工数量', original.outputQuantity, draft.value.outputQuantity)
+  if (materialProgress.value) compare('折算工序进度', original.outputQuantity, materialProgress.value.quantity)
+  else compare('报工数量', original.outputQuantity, draft.value.outputQuantity)
   draft.value.losses.forEach((row, i) => compare('损耗 · ' + row.name, original.losses[i].quantity, row.quantity))
   draft.value.materials.forEach((item, i) => {
     const before = original.materials[i]
@@ -198,7 +214,7 @@ const differences = computed(() => {
   })
   return lines
 })
-const dialog = ref<'sign' | 'detail' | 'check'>()
+const dialog = ref<'sign' | 'check'>()
 const check = ref<NonNullable<ProductionReturn['snapshot']['clearanceConfirmations']>[number]>()
 const closeButton = ref<HTMLButtonElement>()
 const reason = ref('')
@@ -238,7 +254,15 @@ const submit = async () => {
   error.value = ''
   try {
     const { task, event } = props.record
-    const request = buildReturnRequest(props.record, draft.value, reason.value, password.value)
+    for (const row of draft.value.parameters.values()) {
+      if (!row.ranges || row.value == null || row.value === '') continue
+      const issue = parameterReadingError(row, Number(row.value))
+      if (issue) throw new Error(`${row.parameterName || row.parameterCode}：${issue}`)
+    }
+    const progress = materialProgress.value
+    if (progress && progress.quantity === undefined) throw new Error(progress.error)
+    const correction = progress ? { ...draft.value, outputQuantity: progress.quantity } : draft.value
+    const request = buildReturnRequest(props.record, correction, reason.value, password.value)
     const success = approval.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', event.id)
     const context = await handoffNavigationContext(task.id)
     if (!active || !approval.isCurrent(success.session.key)) return
@@ -248,7 +272,7 @@ const submit = async () => {
       throw new Error('该次报工的整改待办已变化，请刷新核对。')
     }
     const revision = await correctProcessPoolProductionReport(request)
-    if (!revision) throw new Error('未收到报工更正结果，请核对报工历史。')
+    if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error('未收到有效的报工更正结果，请联系班长核对。')
     approval.publishEdhrSuccess(success)
     if (active && approval.isCurrent(success.session.key)) emit('corrected')
   } catch (cause) {
@@ -275,9 +299,8 @@ const submit = async () => {
   .badge { display: flex; align-items: center; gap: 20px; font-size: 50px; line-height: 1.05; white-space: nowrap; }
   .badge::after { content: ''; height: 54px; width: 1px; margin-left: 25px; background: #e55565; }
   .review { min-width: 0; flex: 1; color: #454e55; font-size: 25px; line-height: 1.35; }
-  .review strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 33px; color: #151c26; }
+  .review strong { display: block; max-height: 2.7em; overflow: auto; overflow-wrap: anywhere; font-size: 25px; color: #151c26; }
   .review time { margin-left: 48px; }
-  .details { flex: none; height: 60px; padding: 0 26px; border: 2px solid currentColor; background: white; border-radius: 15px; color: #d11328; font-size: 28px; }
   .columns { display: grid; gap: 15px; grid-template-columns: minmax(0, 1.08fr) minmax(0, .8fr) minmax(0, 1fr); min-height: 0; }
   .columns .card { padding: 0 19px 14px; overflow: auto; }
   header, header span, h2, .verify, .checks { display: flex; align-items: center; gap: 12px; }
@@ -287,7 +310,7 @@ const submit = async () => {
   b { font-size: 44px; line-height: 1.1; }
   .loss h2 :deep(.el-icon), .loss b { color: #f29404; }
   .loss b { border: 1px solid #efa44a; border-radius: 10px; padding: 5px 18px; background: #fff9f0; font-size: 34px; }
-  .product-grid, .loss-grid, .parameter, .material { display: grid; align-items: center; gap: 12px; }
+  .product-grid, .loss-grid, .parameter { display: grid; align-items: center; gap: 12px; }
   .product-grid { grid-template-columns: 61px minmax(0, 1fr) 270px; }
   .loss-grid { grid-template-columns: minmax(0, 1fr) 204px; }
   .titles { min-height: 52px; border-radius: 10px; background: #ebf2f5; padding: 0 14px; color: #3a474e; font-weight: 600; }
@@ -305,8 +328,7 @@ const submit = async () => {
   .attention .stepper button:first-child, .verify, .invalid { color: #cf162b; }
   .attention input { color: #131919; background: white; font-size: 36px; }
   .verify { margin: 8px 0 0 6px; font-size: 23px; }
-  .loss-row, .material { margin-top: 12px; padding: 5px 13px; border: 1px solid #d8e3df; border-radius: 12px; background: #f8fbfa; }
-  .material { grid-template-columns: 1fr 160px; }
+  .loss-row { margin-top: 12px; padding: 5px 13px; border: 1px solid #d8e3df; border-radius: 12px; background: #f8fbfa; }
   .loss-row .stepper > * { height: 44px; background: white; font-size: 25px; }
   .equipment { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 13px; }
   .equipment header { min-height: 56px; }
@@ -332,7 +354,7 @@ const submit = async () => {
   .popup header { border-bottom: 1px solid #d1ded8; }
   .popup textarea { display: block; width: 100%; margin: 8px 0 16px; font: inherit; border: 1px solid #c2d2cb; border-radius: 8px; padding: 10px; }
   .popup .submit { width: 100%; margin-top: 20px; font-size: 30px; }
-  .popup .ordinary { padding: 12px 20px; border: 1px solid #bccdc5; border-radius: 8px; font-size: inherit; }
+
   .popup :deep(.signature-credential-input) { font-size: 20px; }
 }
 </style>

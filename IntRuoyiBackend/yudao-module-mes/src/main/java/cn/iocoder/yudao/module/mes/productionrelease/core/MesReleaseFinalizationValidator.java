@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.productionrelease.core;
 
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchExecutionPickListSource;
 
 import java.time.Clock;
@@ -58,12 +60,21 @@ public final class MesReleaseFinalizationValidator {
                             && Objects.equals(command.getCompletionEventId(), receipt.getCompletionEventId()),
                     MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
                     "active-order finalization must match flow 1 bindings and flow 4 completion event");
-            require(Boolean.TRUE.equals(command.getDualProgressCompleted()),
+            if (receipt.incompleteProgress() || receipt.missingBackfillFacts()) {
+                require(!materialGateRequired && EdhrReleaseContentVersions.hasSignedDossier(command.getApprovalContentPolicyVersion())
+                                && command.getSignatureId() != null && command.getSignatureId() > 0
+                                && command.getSignedDossierManifestJson() != null && !command.getSignedDossierManifestJson().isBlank()
+                                && command.getReleaseApplicationId() != null && command.getWorkTaskId() != null
+                                && Objects.equals(command.getWorkOrderId(), receipt.getWorkOrderId()),
+                        MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                        "completion exceptions require a signed managed active-order dossier");
+            }
+            require(Objects.equals(command.getDualProgressCompleted(), !receipt.incompleteProgress()),
                     MesReleaseFlowBlockerType.PRODUCTION_PROGRESS_NOT_COMPLETED,
-                    "active-order dual progress must be 100% before finalization");
-            require(Boolean.TRUE.equals(command.getThreeBackfillsSucceeded()),
+                    "progress must match the verified completion exceptions");
+            require(Objects.equals(command.getThreeBackfillsSucceeded(), !receipt.missingBackfillFacts()),
                     MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
-                    "three same-node backfills must be successful before finalization");
+                    "backfill status must match the verified completion sources");
             require(command.getActiveOrderExpectedVersion() != null,
                     MesReleaseFlowBlockerType.STATE_VERSION_CONFLICT,
                     "active-order owner version is required for controlled release closure");
@@ -139,6 +150,18 @@ public final class MesReleaseFinalizationValidator {
     private static void validatePickListSources(
             MesReleaseFinalizationCommand command,
             CompletionBackfillReceipt receipt) {
+        boolean missingPickPolicy = EdhrReleaseContentVersions.MISSING_PICK_V3.equals(command.getApprovalContentPolicyVersion());
+        if (receipt.isVerifiedMissingPickList() || missingPickPolicy) {
+            // isSuccessfulFor has checked the owner receipt's empty list and absence of binding IDs.
+            require(missingPickPolicy && receipt.isVerifiedMissingPickList()
+                            && command.getReleaseApplicationId() != null && command.getWorkTaskId() != null
+                            && Objects.equals(command.getWorkOrderId(), receipt.getWorkOrderId())
+                            && command.getPickListSources() != null && command.getPickListSources().isEmpty()
+                            && command.getPickListBindingId() == null && command.getPickListId() == null,
+                    MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                    "missing pick list must match the signed active-order completion evidence");
+            return;
+        }
         require(samePickListSources(command.getPickListSources(), receipt.getPickListSources()),
                 MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
                 "active-order finalization must match every flow 1 pick-list binding");
@@ -190,6 +213,7 @@ public final class MesReleaseFinalizationValidator {
 
     private static void require(boolean condition, MesReleaseFlowBlockerType type, String reason) {
         if (!condition) {
+            ApprovalReviewDiagnostics.checkpoint(type.name());
             throw new MesReleaseFlowBlockerException("release finalization precondition failed",
                     new MesReleaseFlowFailureRespVO()
                             .setStage(MesReleaseFlowStage.SP_4)

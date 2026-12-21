@@ -1,3 +1,4 @@
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 import type {
@@ -17,9 +18,30 @@ export type DeviceParameterValueType =
 
 const STAGE1_SIMULATION_REQUEST_TIMEOUT = 120000
 
+export interface LeaderEntrySetting {
+  productionRequired: boolean
+  packagingRequired: boolean
+}
+
+export interface LeaderEntryPolicy {
+  packagingLeader: boolean
+  signatureRequired: boolean
+}
+
+const entryUrl = '/mes/pro/process-pool/team-leader/production-entry'
+
+export const getLeaderEntrySetting = () =>
+  request.get<LeaderEntrySetting>({ url: `${entryUrl}/setting`, ignoreErrorMessage: true })
+
+export const updateLeaderEntrySetting = (data: LeaderEntrySetting) =>
+  request.put<boolean>({ url: `${entryUrl}/setting`, data, ignoreErrorMessage: true })
+
+export const getLeaderEntryPolicy = () =>
+  request.get<LeaderEntryPolicy>({ url: `${entryUrl}/policy`, ignoreErrorMessage: true })
+
 export const verifyProductionLeaderEntry = (signaturePassword: string) =>
   request.post<boolean>({
-    url: '/mes/pro/process-pool/team-leader/production-entry/verify',
+    url: `${entryUrl}/verify`,
     data: { signaturePassword },
     ignoreErrorMessage: true
   })
@@ -152,12 +174,14 @@ export interface TeamDeviceParameterRuleSaveReqVO {
 }
 
 export interface TeamLeaderActiveOrderAddReqVO {
+  materialSelections?: Record<string, string>
   workOrderId: number | string
 }
 
 export type TeamLeaderActiveOrderCandidateState = 'ADDABLE' | 'REUSABLE' | 'RECOVERABLE' | 'BLOCKED'
 
 export interface TeamLeaderActiveOrderCandidateRespVO {
+  materialChoices?: { key: string; label: string; options: Record<string, string> }[]
   workOrderId: number | string
   workOrderCode: string
   projectCode?: string
@@ -315,6 +339,7 @@ export interface TeamLeaderDataCleanupResultRespVO {
 }
 
 export interface Stage2_5BackfillBatchExecutionSimulationReqVO {
+  simulationLossReviewKey?: string
   simulationRunId: string
   activeOrderId: number | string
   expectedVersion: number
@@ -538,7 +563,7 @@ export interface ReleasedParameterEntry {
   signedAt: string | number
 }
 
-export interface TeamLeaderActiveOrderSubmissionDeviceParameterRespVO {
+export interface TeamLeaderActiveOrderSubmissionDeviceParameterRespVO extends DeviceParameterRanges {
   correctionKey?: string
   correctionBlockedReason?: string
   correctionHistory?: ReleasedParameterEntry[]
@@ -696,6 +721,7 @@ export interface TeamLeaderActiveOrderPqcSubmissionDetailRespVO {
   shiftCode?: string
   roundNo?: number
   reviewStatuses?: string[]
+  qaConcessionClosed?: boolean
   inspectionGroupNo?: number
   actualInspectionQuantity?: number
   scrapQuantity?: number
@@ -740,7 +766,14 @@ export interface FormalProductionLossSummary {
     lossQuantity: number | string
     lossDetails: Array<{ reasonId: number | string; reasonCode: string; reasonName: string; quantity: number | string }>
   }>
-  blockers: Array<{ reason: string; suggestion?: string; objectCode?: string }>
+  blockers: Array<{
+    blockerType: string
+    routeProcessId?: number | string
+    processId?: number | string
+    reason: string
+    suggestion?: string
+    objectCode?: string
+  }>
 }
 
 export interface TeamLeaderActiveOrderDetailRespVO {
@@ -907,12 +940,26 @@ export interface TeamLeaderActiveOrderRespVO {
   stage1GeneratedWorkOrderCode?: string
 }
 
+export interface TeamLeaderActiveOrderCompletionExceptionsRespVO {
+  lossBlockers?: Array<{ code: string; message: string }>
+  simulationLossReviewKey?: string
+  outputSelectionIssue?: string
+  outputCandidates?: { snapshotId: number | string; processName: string }[]
+  rework?: boolean
+  orderExceptions: Array<{ code: string; message: string }>
+  completedAt?: string | number
+  completedBy?: number
+}
+
 export interface TeamLeaderActiveOrderReleaseApplyReqVO {
   activeOrderId: number | string
   idempotencyKey: string
   applyRemark?: string
   confirmNoReplenishmentInfo?: boolean
   confirmIncompleteProgress?: boolean
+  outputSnapshotId?: number | string
+  wholeOrderRework?: boolean
+  simulationLossReviewKey?: string
 }
 
 export interface TeamLeaderActiveOrderReleaseBlockerRespVO {
@@ -1122,6 +1169,35 @@ export const reviewTeamLeaderSubmission = async (
   })
 }
 
+export interface WorkOrderAbnormalDisposition {
+  activeOrderId: string
+  workOrderCode: string
+  batchCode?: string
+  abnormalId: string
+  abnormalDescription: string
+  reportedAt: string | number
+  expectedVersion: string
+}
+
+export const getWorkOrderAbnormalDisposition = (activeOrderId: string) =>
+  request.get<WorkOrderAbnormalDisposition>({
+    url: '/mes/pro/process-pool/team-leader/work-order/abnormal/disposition',
+    params: { activeOrderId },
+    ignoreErrorMessage: true
+  })
+
+export const closeWorkOrderAbnormal = (data: {
+  activeOrderId: string
+  abnormalId: string
+  expectedVersion: string
+  closeRemark: string
+  signaturePassword: string
+}) => request.post<boolean>({
+  url: '/mes/pro/process-pool/team-leader/work-order/abnormal/close',
+  data,
+  ignoreErrorMessage: true
+})
+
 export const markAndReportWorkOrderAbnormal = async (data: WorkOrderAbnormalReportReqVO) => {
   return await request.post<number>({
     url: '/mes/pro/process-pool/team-leader/work-order/abnormal/report',
@@ -1270,6 +1346,49 @@ export const deleteActiveOrderDossierFile = async (data: ActiveOrderDossierFileD
   })
 }
 
+export const getTeamLeaderActiveOrderCompletionExceptions = async (
+  activeOrderId: number | string,
+  options?: { isRequestContextCurrent?: () => boolean }
+) => {
+  const result = await request.get<TeamLeaderActiveOrderCompletionExceptionsRespVO>({
+    url: '/mes/pro/process-pool/team-leader/active-order/completion-exceptions',
+    params: { activeOrderId },
+    isRequestContextCurrent: options?.isRequestContextCurrent,
+    ignoreErrorMessage: true
+  })
+  if (
+    !Array.isArray(result?.orderExceptions) ||
+    result.orderExceptions.some(item =>
+      typeof item?.code !== 'string' || !item.code.trim() ||
+      typeof item.message !== 'string' || !item.message.trim()
+    )
+  ) {
+    throw new Error('完工异常清单缺失或格式错误')
+  }
+  if (result.lossBlockers != null && (!Array.isArray(result.lossBlockers) || result.lossBlockers.some(item =>
+    typeof item?.code !== 'string' || !item.code.trim() || typeof item.message !== 'string' || !item.message.trim()
+  ))) throw new Error('损耗来源检查结果格式错误')
+  const simulationWarning = result.orderExceptions.some(item => item.code === 'STAGE1_SIMULATION_ZERO_REVIEW')
+  if (result.completedAt == null && result.completedBy == null && (
+    simulationWarning !== (result.simulationLossReviewKey != null) ||
+    (simulationWarning && (typeof result.simulationLossReviewKey !== 'string' || !/^[a-f0-9]{64}$/.test(result.simulationLossReviewKey)))
+  )) throw new Error('模拟损耗核对信息不完整，请刷新后重新预览')
+  if (result.outputCandidates != null && (
+    !Array.isArray(result.outputCandidates) || result.outputCandidates.some(item =>
+      typeof item?.processName !== 'string' || !item.processName.trim() ||
+      (typeof item.snapshotId === 'number'
+        ? !Number.isSafeInteger(item.snapshotId) || item.snapshotId <= 0
+        : typeof item.snapshotId !== 'string' || !/^[1-9]\d{0,18}$/.test(item.snapshotId) ||
+          (item.snapshotId.length === 19 && item.snapshotId > '9223372036854775807'))
+    ) || new Set(result.outputCandidates.map(item => String(item.snapshotId))).size !== result.outputCandidates.length
+  )) {
+    // 计量异常不影响正式完工检查。不能只过滤异常项，否则可能误选剩下的唯一工序。
+    console.warn('[finished-output] invalid output candidates', { activeOrderId })
+    return { ...result, outputCandidates: [], outputSelectionIssue: '成品计量工序信息异常，可继续提交，产量待核实。' }
+  }
+  return result
+}
+
 export const applyTeamLeaderActiveOrderRelease = async (
   data: TeamLeaderActiveOrderReleaseApplyReqVO,
   options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }
@@ -1332,6 +1451,39 @@ export const moveTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderMoveR
     data
   })
 }
+
+export interface ActiveOrderUpdateScope {
+  activeOrderId: string
+  expectedVersion: number
+  route: boolean
+  qa: boolean
+  materialSelections: Record<string, string>
+}
+
+export interface ActiveOrderUpdatePreview {
+  routeFrom: string
+  routeTo: string
+  qaFrom: string
+  qaTo: string
+  materialChoices: { key: string; label: string; options: Record<string, string> }[]
+  changes: { subject: string; action: string; impact: string }[]
+  previewHash: string | null
+}
+
+export const previewActiveOrderUpdate = (data: ActiveOrderUpdateScope) =>
+  request.post<ActiveOrderUpdatePreview>({
+    url: '/mes/pro/process-pool/team-leader/active-order/update/preview',
+    data,
+    ignoreErrorMessage: true
+  })
+
+export const updateActiveOrder = (
+  data: ActiveOrderUpdateScope & { previewHash: string; reason: string; confirmed: true }
+) => request.post<boolean>({
+  url: '/mes/pro/process-pool/team-leader/active-order/update',
+  data,
+  ignoreErrorMessage: true
+})
 
 export const recalculateTeamLeaderOutputRules = async (activeOrderId: string, expectedVersion: number) => {
   return await request.post<number>({

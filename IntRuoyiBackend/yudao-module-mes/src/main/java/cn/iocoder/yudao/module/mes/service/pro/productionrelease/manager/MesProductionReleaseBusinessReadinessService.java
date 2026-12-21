@@ -23,6 +23,10 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExec
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrApprovalStatusMapping;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPendingLossFacts;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcReleaseCorrectionService;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import org.springframework.stereotype.Service;
@@ -58,6 +62,8 @@ public class MesProductionReleaseBusinessReadinessService {
     private final MesProBatchRecordExecutionSignatureMapper executionSignatureMapper;
     private final FormActionInstanceMapper formActionInstanceMapper;
     private final MesOrderReleaseCompletenessService releaseCompletenessService;
+    @jakarta.annotation.Resource private MesReleaseOrderExceptionReader orderExceptionReader;
+    @jakarta.annotation.Resource private MesPqcReleaseCorrectionService correctionService;
 
     public MesProductionReleaseBusinessReadinessService(
             MesProEdhrBatchExecutionTaskMapper batchExecutionTaskMapper,
@@ -108,7 +114,7 @@ public class MesProductionReleaseBusinessReadinessService {
             MesProEdhrBatchExecutionDO batch,
             MesProcessPoolActiveOrderReleaseApplicationDO application) {
         if (batch == null || batch.getId() == null || application == null
-                || application.getId() == null
+                || application.getId() == null || application.getActiveOrderId() == null
                 || application.getBatchExecutionId() == null
                 || !Objects.equals(batch.getId(), application.getBatchExecutionId())
                 || StrUtil.hasBlank(application.getWorkOrderCode(), application.getBatchCode(),
@@ -118,14 +124,42 @@ public class MesProductionReleaseBusinessReadinessService {
                 || application.getPqcDecidedAt() == null) {
             throw new IllegalArgumentException("active order formal facts are required for release readiness");
         }
+        var exceptions = orderExceptionReader.read(batch.getId(), application.getActiveOrderId(), application.getWorkOrderId());
+        var codes = exceptions.stream().map(MesOrderException::code).collect(java.util.stream.Collectors.toSet());
+        boolean materialIssue = codes.stream().anyMatch(code -> code.startsWith("PICK_LIST_") || code.equals("MATERIAL_LIST_MISSING"));
+        boolean recordIssue = codes.stream().anyMatch(code -> Set.of("ROUTE_CHANGED", "ROUTE_VERSION_CHANGED",
+                "REPORT_UNAPPROVED", "PRODUCTION_INCOMPLETE", "PRODUCTION_OVER_LIMIT").contains(code));
         List<MesOrderReleaseCompletenessCheck> checks = List.of(
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_DHR_COMPLETENESS, "DHR 完整性检查"),
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT, "检验结果检查"),
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_DEVIATION_CLOSED, "偏差关闭检查"),
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_REWORK_CLOSED, "返工关闭检查"),
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_SCRAP_RECORDED, "报废记录检查"),
-                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_INVENTORY_CONSISTENCY, "库存一致性检查"));
+                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_DHR_COMPLETENESS, "DHR 完整性检查", CATEGORY_DHR, recordIssue),
+                activeOrderInspectionCheck(batch, application, exceptions),
+                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_DEVIATION_CLOSED, "偏差关闭检查", "DEVIATION", codes.contains("DEVIATION_OPEN")),
+                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_REWORK_CLOSED, "返工关闭检查", "REWORK", false),
+                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_SCRAP_RECORDED, "报废记录检查", "SCRAP",
+                        codes.contains(MesPendingLossFacts.NOT_FORMED)),
+                activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_INVENTORY_CONSISTENCY, "库存一致性检查", "INVENTORY", materialIssue));
         return buildReadiness(batch, checks, "ACTIVE_ORDER_FORMAL_FACTS");
+    }
+
+    // PQC 交接和上市签批都从本轮回执及正式检验任务重新核验，不能用签名或补件代替检验。
+    private MesOrderReleaseCompletenessCheck activeOrderInspectionCheck(MesProEdhrBatchExecutionDO batch,
+            MesProcessPoolActiveOrderReleaseApplicationDO application, List<MesOrderException> exceptions) {
+        if (exceptions.stream().anyMatch(issue -> MesOrderException.PQC_INCOMPLETE.equals(issue.code()))
+                && !correctionService.hasCompletedResubmission(application)) {
+            return new MesOrderReleaseCompletenessCheck(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT,
+                    "检验结果检查", "INSPECTION", MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, SEVERITY_BLOCKER,
+                    "MES_ACTIVE_ORDER", "ACTIVE_ORDER_RELEASE_APPLICATION", application.getId().toString(),
+                    application.getWorkOrderCode(), "完工回执记录必检未完成，尚无本轮正式补正重提记录",
+                    "请退回补正，完成必检或适用的 QA 正式让步处置后重新提交");
+        }
+        var check = releaseCompletenessService.evaluateInspectionResult(batch);
+        validateCheckItem(check);
+        if (!MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT.equals(check.checkCode())
+                || MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE.equals(check.checkResult())
+                || (MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS.equals(check.checkResult())
+                    && !application.getActiveOrderId().toString().equals(check.sourceObjectId()))) {
+            throw new IllegalStateException("必检结果缺失或与本次放行的活跃订单不一致");
+        }
+        return check;
     }
 
     private MesOrderReleaseCompletenessCheck buildDhrCompletenessCheck(MesProEdhrBatchExecutionDO batch) {
@@ -147,27 +181,28 @@ public class MesProductionReleaseBusinessReadinessService {
                 suggestion);
     }
 
-    private MesOrderReleaseCompletenessCheck activeOrderFactCheck(String code, String name) {
-        return new MesOrderReleaseCompletenessCheck(
-                code,
-                name,
-                CATEGORY_DHR,
-                MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS,
-                SEVERITY_INFO,
-                "MES_ACTIVE_ORDER",
-                "ACTIVE_ORDER_RELEASE_APPLICATION",
-                "ACTIVE_ORDER_FORMAL_FACTS",
-                "ACTIVE_ORDER_FORMAL_FACTS",
-                "活跃订单详情正式事实已冻结并完成PQC复核",
-                "无需处理");
+    private MesOrderReleaseCompletenessCheck activeOrderFactCheck(String code, String name, String category,
+                                                                   boolean warning) {
+        boolean pendingLoss = warning && MesProEdhrReleaseServiceImpl.CHECK_SCRAP_RECORDED.equals(code);
+        return new MesOrderReleaseCompletenessCheck(code, name, category,
+                warning ? MesProEdhrReleaseServiceImpl.CHECK_RESULT_WARNING : MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS,
+                warning ? "WARNING" : SEVERITY_INFO, "MES_ACTIVE_ORDER", "ACTIVE_ORDER_RELEASE_APPLICATION",
+                "ACTIVE_ORDER_FORMAL_FACTS", "ACTIVE_ORDER_FORMAL_FACTS",
+                pendingLoss ? "缺少正式生产反馈，整单损耗待核实，不能按零损耗处理"
+                        : warning ? "完工时存在相关异常，详见本批次完工回执" : "活跃订单详情正式事实已冻结并完成PQC复核",
+                warning ? "请核对完工异常和实际处置结果后再决定是否放行" : "无需处理");
     }
 
     private MesProductionReleaseBusinessReadiness buildReadiness(
             MesProEdhrBatchExecutionDO batch,
             List<MesOrderReleaseCompletenessCheck> checks,
             String sourceType) {
-        int failedCount = (int) checks.stream().filter(this::isFailedCheck).count();
-        int blockingCount = (int) checks.stream().filter(this::isBlockingCheck).count();
+        // Only locally produced, non-inspection warnings are informational. Other precheck paths stay strict.
+        var required = checks.stream().filter(item -> !MesProEdhrReleaseServiceImpl.CHECK_RESULT_WARNING.equals(item.checkResult())
+                || MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT.equals(item.checkCode())
+                || !"WARNING".equals(item.severity())).toList();
+        int failedCount = (int) required.stream().filter(this::isFailedCheck).count();
+        int blockingCount = (int) required.stream().filter(this::isBlockingCheck).count();
         String snapshotJson = buildSnapshotJson(batch, checks, LocalDateTime.now(), sourceType);
         return new MesProductionReleaseBusinessReadiness(
                 resultOf(checks, MesProEdhrReleaseServiceImpl.CHECK_DHR_COMPLETENESS),

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -36,7 +37,14 @@ public class MesSharedProductionReportCorrectionGuard {
             var config = JSON.parseObject(snapshot.getProductionConfigSnapshotJson());
             require(config != null && config.getJSONArray("outputMaterialIds") != null, "报工更正缺少工序产出配置");
             var selected = config.getJSONArray("outputMaterialIds").toJavaList(Long.class);
+            MesRouteMaterialGroups.validateSnapshot(config, snapshot);
+            if (config.get(MesRouteMaterialGroups.OUTPUT) != null) {
+                require(details.size() == selected.size() && selected.stream().allMatch(id ->
+                        details.stream().anyMatch(detail -> id.equals(detail.getMaterialId()))), "更正产出必须与订单冻结物料完全一致");
+            }
             MesOutputCompletionRule.candidates(config, selected);
+            MesOutputCompletionRule.validateReport(config,
+                    details.stream().filter(detail -> detail.getOutputQuantity().signum() > 0).count());
             if (MesOutputCompletionRule.ANY.equals(config.getString(MesOutputCompletionRule.MODE))) {
                 for (var detail : details) {
                     require(selected.contains(detail.getMaterialId()) || detail.getOutputQuantity().signum() == 0,

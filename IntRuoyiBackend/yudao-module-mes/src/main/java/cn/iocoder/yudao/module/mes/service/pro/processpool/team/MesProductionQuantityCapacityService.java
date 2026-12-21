@@ -4,6 +4,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.*;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
+import com.alibaba.fastjson.JSON;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
@@ -40,9 +42,18 @@ public class MesProductionQuantityCapacityService {
         var eventIds = rows.stream().map(row -> row.getEventId()).distinct().toList();
         var sourceEvents = eventIds.isEmpty() ? List.<cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO>of()
                 : events.selectProductionSubmitsByIdsForUpdate(eventIds);
+        BigDecimal requested = request.getFeedbackPayload().getOutputQuantity();
+        var config = JSON.parseObject(snapshot.getProductionConfigSnapshotJson());
+        if (MesOutputCompletionRule.REPORT_ANY.equals(config.getString(MesOutputCompletionRule.MODE))) {
+            var positive = request.getMaterialDetails().stream().filter(detail -> detail.getOutputQuantity().signum() > 0).toList();
+            MesOutputCompletionRule.validateReport(config, positive.size());
+            var selected = positive.get(0);
+            var projection = MesOutputMaterialProgressCalculator.projectSingleOutput(order, snapshot, sourceEvents,
+                    rows, selected.getMaterialId(), selected.getOutputQuantity());
+            return new Capacity(order, projection.previous(), requested, projection.projected(), range.upper());
+        }
         BigDecimal previous = MesOutputMaterialProgressCalculator.calculateMaximumProcessQuantity(
                 order, snapshot, sourceEvents, rows);
-        BigDecimal requested = request.getFeedbackPayload().getOutputQuantity();
         BigDecimal projected = previous.add(requested);
         return new Capacity(order, previous, requested, projected, range.upper());
     }

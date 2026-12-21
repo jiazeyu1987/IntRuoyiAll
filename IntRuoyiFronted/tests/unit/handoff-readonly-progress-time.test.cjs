@@ -34,7 +34,7 @@ test('normal workbench preserves order creation and completion eligibility', () 
   const subject = evaluate(leader, ['handoffReadOnly','requireWritableHandoff','openActiveOrderDialog','canApplyActiveOrderRelease'], context)
   subject.openActiveOrderDialog()
   assert.equal(context.activeOrderAddDialogVisible.value, true)
-  assert.equal(subject.canApplyActiveOrderRelease({ productionProgressPercent: 100, inspectionProgressPercent: 100 }), true)
+  assert.equal(subject.canApplyActiveOrderRelease({ batchCode: 'LOT-1', productionProgressPercent: 100, inspectionProgressPercent: 100 }), true)
 })
 test('historical dossier remains locked even when a formal upload task exists', () => {
   const context = { props: { handoffReadOnly: true, readOnly: true }, dossierFiles: { value: { uploadTasks: [{}] } }, computed: fn => ({ get value() { return fn() } }) }
@@ -86,6 +86,24 @@ test('production picker caps progress without hiding excess quantities or roundi
   assert.equal(summary(1010).progress, '50%')
   assert.equal(summary(0).progress, '0%')
   assert.equal(summary(undefined).progress, '数据缺失')
+})
+
+test('production rows show the last submitted material quantity, distinguishing zero from no report', () => {
+  const file = 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
+  const panel = fs.readFileSync(path.join(root, file), 'utf8')
+  assert.match(panel, /<span title="上次报工数量（件）">上次<\/span>/)
+  assert.match(panel, /data-production-last-output-quantity>\{\{ productionLastOutputQuantity\(material\) \}\}/)
+  const process = { lastOutputQuantities: {} }
+  const { productionLastOutputQuantity } = evaluate(declarations(file),
+    ['formatProductionSubmittedQuantity', 'productionLastOutputQuantity'],
+    { deviceState: { selectedProcess: process }, isFrontlineProductionProcess: () => true })
+  const first = { materialId: 9001, quantityFactor: 2 }
+  assert.equal(productionLastOutputQuantity(first), '—')
+  process.lastOutputQuantities = { 9001: 80, 9002: 0 }
+  assert.equal(productionLastOutputQuantity(first), '80')
+  assert.equal(productionLastOutputQuantity({ materialId: '9002' }), '0')
+  delete process.lastOutputQuantities
+  assert.throws(() => productionLastOutputQuantity(first), /上次报工数据缺失/)
 })
 
 test('output rows distinguish duplicate names and show each material’s own submitted and planned quantities', () => {

@@ -840,6 +840,7 @@
                         <configuration>
                             <testIncludes>
                                 <testInclude>**/MesTeamLeaderRuntimeConfigServiceTest.java</testInclude>
+                                <testInclude>**/MesMachineryExecutionDeviceTest.java</testInclude>
                                 <testInclude>**/MesTeamLeaderProcessConfigServiceTest.java</testInclude>
                                 <testInclude>**/MesFrontlineRuntimeConfigServiceTest.java</testInclude>
                                 <testInclude>**/MesFrontlineRuntimeConfigControllerTest.java</testInclude>
@@ -854,6 +855,7 @@
                         <configuration>
                             <includes>
                                 <include>**/MesTeamLeaderRuntimeConfigServiceTest.java</include>
+                                <include>**/MesMachineryExecutionDeviceTest.java</include>
                                 <include>**/MesTeamLeaderProcessConfigServiceTest.java</include>
                                 <include>**/MesFrontlineRuntimeConfigServiceTest.java</include>
                                 <include>**/MesFrontlineRuntimeConfigControllerTest.java</include>

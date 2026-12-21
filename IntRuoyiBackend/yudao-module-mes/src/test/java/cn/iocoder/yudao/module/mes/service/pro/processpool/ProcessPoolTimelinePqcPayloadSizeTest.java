@@ -32,7 +32,7 @@ class ProcessPoolTimelinePqcPayloadSizeTest {
         var mapper = mock(MesProProcessPoolTimelineReadMapper.class);
         when(mapper.selectTimelineCount(any(), any())).thenReturn(1L);
         when(mapper.selectTimelinePage(any(), any())).thenReturn(List.of(event));
-        when(mapper.selectPqcSubmissionGroupPayloadsByGroupIds(List.of("g"))).thenReturn(List.of(event));
+        when(mapper.selectPqcSubmissionGroupPayloadsByGroupIds(List.of("g"), false)).thenReturn(List.of(event));
         var req = ProcessPoolTimelineTestSupport.pageReq().setEventType("PQC_INSPECTION").setEventIds(Set.of(101L));
         var row = ProcessPoolTimelineTestSupport.service(mapper).getTimelinePage(req).getList().get(0);
         assertEquals(event.getOriginalPayloadJson(), row.getOriginalPayloadJson());
@@ -57,7 +57,7 @@ class ProcessPoolTimelinePqcPayloadSizeTest {
         var mapper = mock(MesProProcessPoolTimelineReadMapper.class);
         when(mapper.selectTimelineCount(any(), any())).thenReturn(1L);
         when(mapper.selectTimelinePage(any(), any())).thenReturn(List.of(second));
-        when(mapper.selectPqcSubmissionGroupPayloadsByGroupIds(List.of("g"))).thenReturn(List.of(first, second));
+        when(mapper.selectPqcSubmissionGroupPayloadsByGroupIds(List.of("g"), false)).thenReturn(List.of(first, second));
         var req = ProcessPoolTimelineTestSupport.pageReq().setEventType("PQC_INSPECTION").setEventIds(Set.of(101L, 102L));
         var row = ProcessPoolTimelineTestSupport.service(mapper).getTimelinePage(req).getList().get(0);
         assertEquals(List.of(first.getOriginalPayloadJson(), second.getOriginalPayloadJson()), row.getGroupedOriginalPayloadJsons());

@@ -59,7 +59,7 @@ class WorkbenchModuleSqlContractTest {
    assertTrue(value.contains("UNION ALL"));assertTrue(value.contains("CONCAT('EDHR_WORK_TASK:handoff:',h.id)"));
    for(String type:List.of("PRODUCTION_HANDOFF","PRODUCTION_REVIEW","PRODUCTION_RETURN","PQC_HANDOFF","PQC_REVIEW","PQC_RETURN","QA_DECISION_HANDOFF","QA_REVIEW"))assertTrue(value.contains("'"+type+"'"),type);
    assertTrue(value.contains("h.status='TODO' AND h.notification_only=0"));
-   assertTrue(value.contains("FIND_IN_SET(?,h.candidate_user_snapshot)>0"));assertTrue(value.contains("ao.active_status='ACTIVE'"));
+   assertTrue(value.contains("FIND_IN_SET(?,h.candidate_user_snapshot)>0"));assertTrue(value.contains("CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY)"));
    assertTrue(value.contains("frozen.status=15"));assertTrue(value.contains("('FILL','REVIEW','APPROVE','REWORK','ARCHIVE','CLOSE')"));
    assertTrue(value.contains("THEN '批次冻结，暂不可处理'"));
   }

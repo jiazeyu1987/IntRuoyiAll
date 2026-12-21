@@ -80,6 +80,16 @@ public final class MesDeviceParameterSnapshotCodec {
         return List.copyOf(rules);
     }
 
+    public static String freezeForOrder(String routeRulesJson, Long routeProcessId, Long processId,
+                                        String productSpecification) {
+        List<MesDeviceParameterSnapshotRule> selected = parse(routeRulesJson).stream()
+                .filter(rule -> Objects.equals(routeProcessId, rule.getRouteProcessId()))
+                .filter(rule -> Objects.equals(processId, rule.getProcessId()))
+                .map(rule -> rule.toBuilder().ranges(MesDeviceParameterRanges.forOrder(rule, productSpecification))
+                        .build()).toList();
+        return canonicalizeSnapshotRules(selected, routeProcessId, processId);
+    }
+
     public static String canonicalizeSnapshotRules(
             List<MesDeviceParameterSnapshotRule> rules, Long routeProcessId, Long processId) {
         List<MesDeviceParameterSnapshotRule> exactRules = rules == null ? List.of() : rules.stream()
@@ -104,22 +114,7 @@ public final class MesDeviceParameterSnapshotCodec {
                 throw new IllegalStateException("Duplicate device parameter canonical key " + canonicalKey
                         + " for routeProcessId=" + routeProcessId + ", processId=" + processId);
             }
-            normalizedRules.add(MesDeviceParameterSnapshotRule.builder()
-                    .routeProcessId(routeProcessId)
-                    .processId(processId)
-                    .deviceId(rule.getDeviceId())
-                    .parameterCode(parameterCode)
-                    .parameterName(rule.getParameterName())
-                    .unit(rule.getUnit())
-                    .lowerLimit(rule.getLowerLimit())
-                    .upperLimit(rule.getUpperLimit())
-                    .defaultValue(rule.getDefaultValue())
-                    .valueType(rule.getValueType())
-                    .standardText(rule.getStandardText())
-                    .optionValuesJson(rule.getOptionValuesJson())
-                    .defaultText(rule.getDefaultText())
-                    .decimalScale(rule.getDecimalScale())
-                    .build());
+            normalizedRules.add(rule.toBuilder().parameterCode(parameterCode).build());
         }
         return JsonUtils.toJsonString(normalizedRules);
     }

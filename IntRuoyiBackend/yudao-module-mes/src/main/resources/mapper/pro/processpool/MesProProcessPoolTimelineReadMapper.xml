@@ -50,6 +50,15 @@
         END
     </sql>
 
+    <!-- 退回后可能不再有 CURRENT 分配，此时由原始提交的活跃订单确定周期，不按工单号跨周期匹配。 -->
+    <sql id="ProductionReportOrderId">
+        CASE WHEN current_line.id IS NOT NULL THEN current_line.active_order_id
+             WHEN JSON_VALID(submitted.raw_payload) THEN
+                 CASE WHEN JSON_TYPE(JSON_EXTRACT(submitted.raw_payload, '$.activeOrderId')) IN ('INTEGER', 'UNSIGNED INTEGER')
+                      THEN CAST(JSON_UNQUOTE(JSON_EXTRACT(submitted.raw_payload, '$.activeOrderId')) AS DECIMAL(20, 0)) END
+        END
+    </sql>
+
     <sql id="TimelineColumns">
         pool_event.id AS id,
         pool_event.event_type AS eventType,
@@ -119,6 +128,21 @@
               AND release_application.active_order_id = pqc_task.active_order_id
               AND release_application.deleted = 0
         ) THEN TRUE ELSE FALSE END AS released,
+        CASE WHEN pool_event.event_type = 'PRODUCTION_SUBMIT' AND EXISTS (
+            SELECT 1
+            FROM mes_pro_process_pool_event submitted
+            LEFT JOIN mes_pro_process_pool_report_allocation current_line
+              ON current_line.tenant_id = submitted.tenant_id AND current_line.event_id = submitted.id
+             AND current_line.deleted = 0 AND current_line.lifecycle_status = 'CURRENT'
+            LEFT JOIN mes_pro_process_pool_active_order_completion_receipt receipt
+              ON receipt.tenant_id = submitted.tenant_id AND receipt.deleted = 0
+             AND receipt.active_order_id = <include refid="ProductionReportOrderId"/>
+            LEFT JOIN mes_pro_process_pool_active_order_release_application application
+              ON application.tenant_id = submitted.tenant_id AND application.deleted = 0
+             AND application.active_order_id = <include refid="ProductionReportOrderId"/>
+            WHERE submitted.tenant_id = pool_event.tenant_id AND submitted.id = pool_event.id
+              AND (receipt.active_order_id IS NOT NULL OR application.active_order_id IS NOT NULL)
+        ) THEN TRUE ELSE FALSE END AS productionReportLocked,
         pqc_task.id AS pqcTaskId,
         pqc_task.inspection_type AS inspectionType,
         pqc_task.business_date AS pqcBusinessDate,
@@ -153,7 +177,16 @@
             WHEN review_copy_summary.review_copy_count IS NULL THEN '审核副本待生成'
             ELSE CONCAT('审核副本已提交，字段 ', COALESCE(review_copy_summary.field_count, 0), ' 个')
         END AS auditCopySummary,
-        <include refid="DisplayedReviewContextColumns"/>
+        <choose>
+            <when test="_parameter.containsKey('reqVO') and reqVO.productionWorkbench()">
+                latest_submission_review.workbench_total AS workbenchTotal,
+                COALESCE(latest_submission_review.original_status, 'PENDING') AS displayedReviewStatus,
+                COALESCE(latest_submission_review.review_id, 0) AS displayedReviewId,
+                COALESCE(latest_submission_review.review_round, 0) AS displayedReviewRound,
+                <include refid="DisplayedVersionColumns"/>
+            </when>
+            <otherwise><include refid="DisplayedReviewContextColumns"/></otherwise>
+        </choose>
         latest_submission_review.review_status AS submissionReviewStatus,
         latest_submission_review.review_remark AS submissionReviewRemark,
         latest_submission_review.leader_user_id AS submissionReviewLeaderUserId,
@@ -171,6 +204,39 @@
                     THEN JSON_EXTRACT(list_filter_base.payload,'$.rawPayload') ELSE list_filter_base.payload END AS root_payload
             ) list_filter_payload ON TRUE
         </if>
+    </sql>
+
+    <!-- Match the formal event source used by review writes, not a date or round from the payload. -->
+    <sql id="CurrentPqcReviewSource">
+        <bind name="initialReviewTaskScope" value="@cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper@INITIAL_REVIEW_TASK_SCOPE_SQL"/>
+        EXISTS (
+            SELECT 1
+            FROM mes_pqc_inspection_task review_task
+            INNER JOIN mes_pro_process_pool_active_order ao
+              ON ao.id = review_task.active_order_id
+             AND ao.tenant_id = review_task.tenant_id AND ao.deleted = 0
+            WHERE ${eventAlias}.feedback_source_type = 'MES_PQC_INSPECTION_TASK'
+              AND review_task.id = ${eventAlias}.feedback_source_id
+              AND review_task.tenant_id = ${eventAlias}.tenant_id AND review_task.deleted = 0
+              AND review_task.submitted_event_id = ${eventAlias}.id
+              AND review_task.task_status != 'CANCELLED'
+              AND ${initialReviewTaskScope}
+              AND ao.active_status = 'ACTIVE'
+              AND ao.business_status NOT IN ('COMPLETED', 'RELEASED')
+              AND ao.release_decision_id IS NULL AND ao.released_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM mes_pro_process_pool_active_order_release_application release_application
+                  INNER JOIN mes_pro_edhr_release_transaction release_transaction
+                    ON release_transaction.id = release_application.release_transaction_id
+                   AND release_transaction.tenant_id = release_application.tenant_id
+                   AND release_transaction.deleted = 0
+                   AND release_transaction.release_status = 'RELEASED'
+                  WHERE release_application.tenant_id = ao.tenant_id
+                    AND release_application.active_order_id = ao.id
+                    AND release_application.deleted = 0
+              )
+        )
     </sql>
 
     <sql id="TimelineFilters">
@@ -249,6 +315,9 @@
         </if>
         <if test="reqVO.submissionReviewStatus != null and reqVO.submissionReviewStatus != ''">
             <choose>
+                <when test="reqVO.productionWorkbench() and reqVO.submissionReviewStatus == 'PENDING'">
+                    AND COALESCE(latest_submission_review.review_status, 'PENDING') = 'PENDING'
+                </when>
                 <when test="reqVO.submissionReviewStatus == 'PENDING'">
                     AND (latest_submission_review.review_status IS NULL OR latest_submission_review.review_status = 'PENDING')
                 </when>
@@ -262,8 +331,10 @@
             AND pool_event.report_management_status IN (
                 'UNALLOCATED', 'PARTIALLY_ALLOCATED', 'PENDING_RELEASE'
             )
-            AND (latest_submission_review.review_status IS NULL
-                 OR latest_submission_review.review_status NOT IN ('APPROVED', 'REJECTED'))
+            <if test="reqVO.submissionReviewStatus != 'PENDING'">
+                AND (latest_submission_review.review_status IS NULL
+                     OR latest_submission_review.review_status NOT IN ('APPROVED', 'REJECTED'))
+            </if>
         </if>
         <if test="reqVO.allocationView == 'HISTORY'">
             AND pool_event.event_type = 'PRODUCTION_SUBMIT'
@@ -272,18 +343,7 @@
             AND pool_event.event_type = 'PQC_INSPECTION'
             AND (latest_submission_review.review_status IS NULL
                  OR latest_submission_review.review_status = 'PENDING')
-            AND NOT EXISTS (
-                SELECT 1
-                FROM mes_pro_process_pool_active_order_release_application release_application
-                INNER JOIN mes_pro_edhr_release_transaction release_transaction
-                  ON release_transaction.id = release_application.release_transaction_id
-                 AND release_transaction.tenant_id = release_application.tenant_id
-                 AND release_transaction.deleted = 0
-                 AND release_transaction.release_status = 'RELEASED'
-                WHERE release_application.tenant_id = pqc_task.tenant_id
-                  AND release_application.active_order_id = pqc_task.active_order_id
-                  AND release_application.deleted = 0
-            )
+            AND <include refid="CurrentPqcReviewSource"><property name="eventAlias" value="pool_event"/></include>
         </if>
         <if test="reqVO.pqcFormView == 'HISTORY'">
             AND pool_event.event_type = 'PQC_INSPECTION'
@@ -334,6 +394,10 @@
                          AND group_review.event_id = group_event.id
                         WHERE group_event.deleted = 0
                           AND group_event.event_type = 'PQC_INSPECTION'
+                        <if test="reqVO.pqcFormView == 'CURRENT'">
+                            <!-- 巡检纠轮保留原提交组号；历史成员不参与当前组代表的排名。 -->
+                            AND <include refid="CurrentPqcReviewSource"><property name="eventAlias" value="group_event"/></include>
+                        </if>
                           AND JSON_VALID(group_event.raw_payload)
                           AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, '$.pqcSubmissionGroupId')), '') IS NOT NULL
                         <if test="reqVO.eventIds != null and reqVO.eventIds.size() == 0">
@@ -377,14 +441,18 @@
         COALESCE((SELECT rr.review_status FROM mes_pro_process_pool_submission_review rr
           WHERE rr.event_id=pool_event.id AND rr.tenant_id=pool_event.tenant_id AND rr.deleted=0
           ORDER BY rr.reviewed_at DESC, rr.id DESC LIMIT 1),'PENDING') AS displayedReviewStatus,
-        COALESCE((SELECT a.current_version FROM mes_pro_process_pool_report_allocation_state a
-          WHERE a.event_id=pool_event.id AND a.tenant_id=pool_event.tenant_id AND a.deleted=0),0) AS displayedAllocationVersion,
         COALESCE((SELECT rr.id FROM mes_pro_process_pool_submission_review rr
           WHERE rr.event_id=pool_event.id AND rr.tenant_id=pool_event.tenant_id AND rr.deleted=0
           ORDER BY rr.reviewed_at DESC, rr.id DESC LIMIT 1),0) AS displayedReviewId,
         COALESCE((SELECT rr.review_round FROM mes_pro_process_pool_submission_review rr
           WHERE rr.event_id=pool_event.id AND rr.tenant_id=pool_event.tenant_id AND rr.deleted=0
           ORDER BY rr.reviewed_at DESC, rr.id DESC LIMIT 1),0) AS displayedReviewRound,
+        <include refid="DisplayedVersionColumns"/>
+    </sql>
+
+    <sql id="DisplayedVersionColumns">
+        COALESCE((SELECT a.current_version FROM mes_pro_process_pool_report_allocation_state a
+          WHERE a.event_id=pool_event.id AND a.tenant_id=pool_event.tenant_id AND a.deleted=0),0) AS displayedAllocationVersion,
         COALESCE((SELECT rv.id FROM mes_pro_process_pool_event_revision rv
           WHERE rv.event_id=pool_event.id AND rv.tenant_id=pool_event.tenant_id AND rv.deleted=0
             AND rv.revision_status='EFFECTIVE'
@@ -450,6 +518,9 @@
             SELECT ranked_review.tenant_id,
                    ranked_review.event_id,
                    ranked_review.leader_user_id,
+                   ranked_review.id AS review_id,
+                   ranked_review.review_round,
+                   ranked_review.review_status AS original_status,
                    CASE WHEN (ranked_review.review_status = 'REJECTED'
                         OR (ranked_review.review_status = 'APPROVED' AND ranked_review.leader_type = 'PRODUCTION'
                             AND review_event.event_type = 'PRODUCTION_SUBMIT'))
@@ -545,14 +616,15 @@
                                               AND correction.modified_by_user_id = ranked_review.leader_user_id
                                               AND correction.revision_signature_user_id = ranked_review.leader_user_id
                                               AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'APPROVED_PRODUCTION_CORRECTION')
-                                           OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
-                                              AND correction.modified_by_user_id = review_event.actual_employee_id
-                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'OWN_RETURN_CORRECTION')
-                                           OR ((<include refid="ProductionLeaderCorrectionIdentity"/>)
-                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PRODUCTION_CORRECTION')
-                                           OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'MES_EMPLOYEE_PROFILE'
-                                              AND correction.modified_by_user_id = ranked_review.leader_user_id
-                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PROFILE_CORRECTION'))
+                                           OR (ranked_review.review_status = 'REJECTED'
+                                               AND ((JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
+                                                  AND correction.modified_by_user_id = review_event.actual_employee_id
+                                                  AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'OWN_RETURN_CORRECTION')
+                                               OR ((<include refid="ProductionLeaderCorrectionIdentity"/>)
+                                                  AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PRODUCTION_CORRECTION')
+                                               OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'MES_EMPLOYEE_PROFILE'
+                                                  AND correction.modified_by_user_id = ranked_review.leader_user_id
+                                                  AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PROFILE_CORRECTION'))))
                                         AND CAST(correction_task.candidate_user_snapshot AS BINARY) = CAST(CAST(ranked_review.leader_user_id AS CHAR) AS BINARY)
                                   )
                               ))
@@ -566,6 +638,7 @@
                        review_log.leader_user_id,
                        review_log.leader_type,
                        review_log.review_status,
+                       review_log.review_round,
                        review_log.review_remark,
                        review_log.reviewed_at
                 FROM mes_pro_process_pool_submission_review review_log
@@ -647,6 +720,15 @@
         <if test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
             WITH production_page AS (
                 SELECT pool_event.id, pool_event.tenant_id
+                <if test="reqVO.productionWorkbench()">
+                    <!-- One filtered set for both the total and the page. Keep the signed decision
+                         separate from its effective status after a correction. -->
+                    , COUNT(*) OVER () AS workbench_total,
+                      latest_submission_review.review_id, latest_submission_review.review_round,
+                      latest_submission_review.original_status, latest_submission_review.review_status,
+                      latest_submission_review.leader_user_id, latest_submission_review.review_remark,
+                      latest_submission_review.reviewed_at
+                </if>
                 FROM mes_pro_process_pool_event pool_event
                 LEFT JOIN mes_pro_work_order work_order
                   ON work_order.id = pool_event.work_order_id
@@ -673,10 +755,17 @@
         </if>
         SELECT <include refid="TimelineColumns"/>
         FROM mes_pro_process_pool_event pool_event
-        <if test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
-            INNER JOIN production_page page_head
-              ON page_head.id = pool_event.id AND page_head.tenant_id = pool_event.tenant_id
-        </if>
+        <choose>
+            <when test="reqVO.productionWorkbench()">
+                INNER JOIN production_page latest_submission_review
+                  ON latest_submission_review.id = pool_event.id
+                 AND latest_submission_review.tenant_id = pool_event.tenant_id
+            </when>
+            <when test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
+                INNER JOIN production_page page_head
+                  ON page_head.id = pool_event.id AND page_head.tenant_id = pool_event.tenant_id
+            </when>
+        </choose>
         LEFT JOIN mes_pro_work_order work_order
           ON work_order.id = pool_event.work_order_id
          AND work_order.tenant_id = pool_event.tenant_id
@@ -728,6 +817,7 @@
           ON review_copy_summary.event_id = pool_event.id
          AND review_copy_summary.tenant_id = pool_event.tenant_id
         <choose>
+            <when test="reqVO.productionWorkbench()"><!-- Already projected by production_page. --></when>
             <when test="reqVO.eventType == 'PRODUCTION_SUBMIT' or reqVO.eventType == 'PQC_INSPECTION'">
                 LEFT JOIN (
                     <include refid="ScopedSubmissionReviewRows">
@@ -836,6 +926,9 @@
              No derived latest-review join is needed for this projection. -->
         WHERE pool_event.deleted = 0
           AND pool_event.event_type = 'PQC_INSPECTION'
+        <if test="currentReview">
+            AND <include refid="CurrentPqcReviewSource"><property name="eventAlias" value="pool_event"/></include>
+        </if>
           AND JSON_VALID(pool_event.raw_payload)
           AND JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload, '$.pqcSubmissionGroupId')) IN
         <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">

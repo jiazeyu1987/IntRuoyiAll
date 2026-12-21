@@ -5,6 +5,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewCommand;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewPrepareDO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.List;
+import static org.mockito.Mockito.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -138,6 +142,50 @@ class ApprovalReviewDiagnosticsTest {
         appender.list.clear();
         ApprovalReviewDiagnostics.observe("REVIEW_REQUEST", 9L, key, prepare, "617", diagnostic -> true);
         assertFalse(logs().contains("attemptId=" + attempts.get(0)));
+    }
+
+    @Test void previewLinksTheSavedPrepareAndSeparatesStorageFailureFromContentFailure() {
+        var resolver = mock(ApprovalContentResolver.class);
+        var prepares = mock(ApprovalReviewPrepareService.class);
+        when(resolver.moduleCode()).thenReturn(ApprovalModuleCode.EDHR);
+        var service = new ApprovalReviewPreviewService(new ApprovalContentResolverRegistry(List.of(resolver)), prepares);
+        var content = mock(PreparedApprovalContent.class);
+        when(resolver.prepare(9L, "EDHR_WORK_TASK", "82", null)).thenReturn(content);
+        var row = new BpmApprovalReviewPrepareDO();
+        row.setPrepareId(prepare);
+        row.setExpiresAt(java.time.LocalDateTime.of(2026, 12, 20, 1, 0));
+        var failure = new IllegalStateException("private-storage-data");
+        when(prepares.insert(9L, content)).thenReturn(row).thenThrow(failure);
+        assertEquals(prepare, service.preview(9L, ApprovalModuleCode.EDHR, "EDHR_WORK_TASK", "82", null).prepareId());
+        assertTrue(logs().contains("event=PREVIEW_CREATED stage=PERSIST_PREVIEW createdPrepareId=" + prepare));
+        appender.list.clear();
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> service.preview(9L, ApprovalModuleCode.EDHR, "EDHR_WORK_TASK", "82", null)));
+        assertTrue(logs().contains("taskId=82 event=FAILED stage=PERSIST_PREVIEW"));
+        assertFalse(logs().contains("PREVIEW_CREATED"));
+        assertFalse(logs().contains("private-storage-data"));
+    }
+
+    @Test void failureCheckpointsBelongOnlyToTheirOwnStageAndSpan() {
+        assertThrows(IllegalStateException.class, () -> ApprovalReviewDiagnostics.observe("OUTER", 9L, key, prepare, "82", outer -> {
+            ApprovalReviewDiagnostics.checkpoint("PREVIOUS_STAGE");
+            outer.stage("RESOLVE_CONTENT");
+            return ApprovalReviewDiagnostics.observe("INNER", 9L, null, null, "82", inner -> {
+                ApprovalReviewDiagnostics.checkpoint("SCHEMA_TOO_FEW_ITEMS", "$.items[2].pickListSources");
+                throw new IllegalStateException("sensitive");
+            });
+        }));
+        assertTrue(logs().contains("check=SCHEMA_TOO_FEW_ITEMS field=$.items[2].pickListSources"));
+        assertEquals(1, appender.list.stream().filter(e -> e.getFormattedMessage().contains(" check=")).count());
+        assertFalse(logs().contains("PREVIOUS_STAGE"));
+        assertThrows(IllegalArgumentException.class, () -> ApprovalReviewDiagnostics.observe("RETRY", 9L, key, prepare, "82", retry -> {
+            ApprovalReviewDiagnostics.checkpoint("secret\nforged", "$.secret\nforged");
+            retry.previewCreated("secret-prepare");
+            throw new IllegalArgumentException("secret");
+        }));
+        assertFalse(logs().contains("secret"));
+        assertTrue(logs().contains("check=INVALID"));
+        assertTrue(logs().contains("createdPrepareId=INVALID"));
     }
 
     private DriverManagerDataSource source() {

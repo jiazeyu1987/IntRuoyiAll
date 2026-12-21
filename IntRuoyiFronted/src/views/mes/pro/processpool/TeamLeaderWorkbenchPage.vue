@@ -604,6 +604,11 @@
         <span v-if="showPqcItemRows" class="text-12px text-secondary whitespace-nowrap">
           本页 {{ pqcPageItemCount }} 项检验，按提交筛选、分页和复核
         </span>
+        <el-select v-if="showBatchApproval && pqcApprovalRanges.length" v-model="pqcApprovalRange"
+          aria-label="本页检验范围" placeholder="选择订单和检验范围" style="width: 260px" filterable
+          :disabled="loading || batchApprovalVisible" @change="clearApprovalSelection">
+          <el-option v-for="option in pqcApprovalRanges" :key="option.key" :label="option.label" :value="option.key" />
+        </el-select>
         <el-button
           v-if="showBatchApproval"
           v-hasPermi="['mes:pro-process-pool-team-leader:review']"
@@ -633,6 +638,7 @@
         <el-table
           v-loading="loading"
           data-user-table-column-explicit
+          ref="approvalTable"
           data-user-table-key="mes.processPool.teamLeader.submissions"
           class="team-leader-workbench__submission-table"
           :class="{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' }"
@@ -643,7 +649,7 @@
           stripe
           :show-overflow-tooltip="true"
           @header-dragend="handleSubmissionHeaderDragend"
-          @selection-change="selectedApprovalRows = $event.map(submissionEvent)"
+          @selection-change="selectedApprovalRows = $event.filter(canBatchApproveSubmission).map(submissionEvent)"
         >
           <el-table-column
             v-if="showBatchApproval"
@@ -1355,7 +1361,7 @@
                   修改
                 </el-button>
                 <el-button
-                  v-if="isProductionLeader && activeProductionModuleTab === 'report'"
+                  v-if="canDeleteOrphanSubmission(row)"
                   v-hasPermi="['mes:pro-process-pool-team-leader:review']"
                   link
                   type="danger"
@@ -1568,6 +1574,18 @@
       :title="activeOrderTestDataReceipt.message"
       data-team-leader-test-data-result
     />
+    <el-alert
+      v-if="releaseApplicationErrorMessage"
+      class="mb-12px"
+      :title="releaseApplicationErrorMessage"
+      type="warning"
+      :closable="true"
+      show-icon
+      data-team-leader-active-order-release-error
+      @close="releaseApplicationErrorMessage = ''"
+    >
+      <span v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</span>
+    </el-alert>
     <UnifiedListTemplate
       table-key="mes.processPool.teamLeader.activeOrders"
       :query-model="activeOrderQuery"
@@ -1687,7 +1705,10 @@
             </template>
           </el-table-column>
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('batchCode')" label="批次号" prop="batchCode" min-width="180">
-            <template #default="{ row }"><ProductionBatchCodeLink :code="row.batchCode" /></template>
+            <template #default="{ row }">
+              <ProductionBatchCodeLink v-if="row.batchCode?.trim()" :code="row.batchCode" />
+              <el-text v-else type="danger">{{ missingProductionBatchHint }}</el-text>
+            </template>
           </el-table-column>
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('productName')" label="产品名称" prop="productName" min-width="200" />
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('routeName')" label="路线名称" prop="routeName" min-width="200" />
@@ -1739,7 +1760,7 @@
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('joinedAt')" label="加入时间" min-width="170">
             <template #default="{ row }">{{ formatDateTime(row.joinedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="200" fixed="right">
+          <el-table-column label="操作" width="250" fixed="right">
             <template #default="{ row }">
               <div v-if="row.readBlocked" data-active-order-read-error>
                 订单数据异常<span v-if="row.readBlockReason">：{{ row.readBlockReason }}</span>
@@ -1754,6 +1775,29 @@
                 详情
               </el-button>
               <el-button
+                v-if="!handoffReadOnly"
+                v-hasPermi="['mes:pro-process-pool-team-leader:maintain']"
+                link
+                type="primary"
+                :disabled="!!updateBlockedReason(row)"
+                :title="updateBlockedReason(row)"
+                data-team-leader-active-order-update
+                @click="updateTarget = row"
+              >
+                更新
+              </el-button>
+              <el-button
+                v-if="canDisposeAbnormal(row)"
+                link
+                type="warning"
+                data-team-leader-close-active-order-abnormal
+                :disabled="abnormalSubmitting || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined"
+                @click="openAbnormalDisposition(row)"
+              >
+                处置异常
+              </el-button>
+              <el-button
+                v-else-if="!handoffReadOnly"
                 link
                 type="warning"
                 :disabled="isActiveOrderNcrClosed(row) || row.abnormal || row.readBlocked || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined"
@@ -1761,7 +1805,6 @@
                 :title="
                   isActiveOrderNcrClosed(row) ? '该生产周期已由QA处置结束，仅可查看' : row.abnormal ? row.abnormalReason || '该订单已报异常' : '针对该活跃订单报异常'
                 "
-                v-if="!handoffReadOnly"
                 data-team-leader-report-active-order-abnormal
                 @click="openAbnormalDialog(row)"
               >
@@ -1772,6 +1815,7 @@
                 type="primary"
                 :disabled="
                   !canApplyActiveOrderRelease(row) || isActiveOrderReleaseApplicationLocked(row.id)
+                    || releaseApplicationSubmittingId !== undefined
                     || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined
                 "
                 :loading="releaseApplicationSubmittingId === row.id"
@@ -1928,44 +1972,6 @@
       </template>
     </UnifiedListTemplate>
     <el-alert
-      v-if="releaseApplicationErrorMessage"
-      class="mt-12px"
-      title="完工及生产放行申请未完成"
-      type="error"
-      :closable="true"
-      show-icon
-      data-team-leader-active-order-release-error
-      @close="releaseApplicationErrorMessage = ''"
-    >
-      <p v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</p>
-      <p>{{ releaseApplicationErrorMessage }}</p>
-    </el-alert>
-    <el-alert
-      v-if="releaseApplicationBlockers.length"
-      class="mt-12px"
-      title="申请放行阻塞"
-      type="warning"
-      :closable="true"
-      show-icon
-      @close="releaseApplicationBlockers = []"
-    >
-      <div
-        v-for="blocker in releaseApplicationBlockers"
-        :key="`${blocker.blockerType}-${blocker.objectType}-${blocker.objectId}`"
-        data-team-leader-active-order-release-blocker
-      >
-        <el-tag
-          size="small"
-          type="warning"
-          effect="plain"
-          data-team-leader-active-order-release-blocker-type
-        >
-          待处理
-        </el-tag>
-        <span> {{ blocker.reason }}；{{ blocker.suggestion }}</span>
-      </div>
-    </el-alert>
-    <el-alert
       v-if="releaseApplicationUncertainMessage"
       class="mt-12px"
       :title="releaseApplicationUncertainMessage"
@@ -2081,6 +2087,22 @@
             {{ activeOrderCandidateError }}
           </div>
         </el-form-item>
+        <el-form-item
+          v-for="group in activeOrderSelectedCandidate?.materialChoices"
+          :key="group.key"
+          label="任选物料"
+          required
+        >
+          <span>{{ group.label }}</span>
+          <el-select
+            v-model="activeOrderMaterialSelections[group.key]"
+            :aria-label="group.label"
+            placeholder="请选择一种物料，加入后锁定"
+            :disabled="maintenanceSubmitting"
+          >
+            <el-option v-for="(label, id) in group.options" :key="id" :label="label" :value="String(id)" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="ERP订单号">
           <el-input
             v-model="activeOrderErpCode"
@@ -2117,6 +2139,42 @@
           @click="submitAddActiveOrder"
         >
           {{ activeOrderSubmitLabel }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      :model-value="!!disposition"
+      title="处置工单异常"
+      width="540px"
+      destroy-on-close
+      :close-on-click-modal="false"
+      :close-on-press-escape="!abnormalSubmitting"
+      :show-close="!abnormalSubmitting"
+      @close="resetDisposition"
+    >
+      <template v-if="disposition">
+        <el-descriptions :column="1" border>
+          <el-descriptions-item label="生产订单">{{ disposition.workOrderCode }}</el-descriptions-item>
+          <el-descriptions-item label="批次号">{{ disposition.batchCode }}</el-descriptions-item>
+          <el-descriptions-item label="异常编号">{{ disposition.abnormalId }}</el-descriptions-item>
+          <el-descriptions-item label="上报时间">{{ formatDateTime(disposition.reportedAt) }}</el-descriptions-item>
+          <el-descriptions-item label="异常原因">{{ disposition.abnormalDescription }}</el-descriptions-item>
+        </el-descriptions>
+        <el-alert type="warning" :closable="false" title="签名后仅解除本条工单异常。检验、复核及放行条件仍须满足。" />
+        <el-form label-position="top">
+          <el-form-item label="处置结论" required>
+            <el-input v-model="closeRemark" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="abnormalSubmitting" />
+          </el-form-item>
+          <el-form-item label="电子签名" required>
+            <SignatureCredentialInput v-model="closeCredential" :disabled="abnormalSubmitting" />
+          </el-form-item>
+        </el-form>
+      </template>
+      <template #footer>
+        <el-button :disabled="abnormalSubmitting" @click="resetDisposition">取消</el-button>
+        <el-button type="warning" :disabled="!closeRemark.trim() || !closeCredential.trim()" :loading="abnormalSubmitting" @click="submitDisposition">
+          签名并解除异常
         </el-button>
       </template>
     </el-dialog>
@@ -3697,6 +3755,8 @@
                           <CorrectionParameterInput
                             :value="parameterRow.value"
                             :value-type="parameterRow.valueType"
+                            :range-description="formatParameterRanges(parameterRow)"
+                            :outside-ranges="!!parameterRow.ranges && !inParameterRanges(parameterRow.ranges, Number(parameterRow.value))"
                             :lower-limit="parameterRow.lowerLimit"
                             :upper-limit="parameterRow.upperLimit"
                             :standard-text="parameterRow.standardText"
@@ -3734,6 +3794,8 @@
           <CorrectionParameterInput
             :value="parameterRow.value"
             :value-type="parameterRow.valueType"
+            :range-description="formatParameterRanges(parameterRow)"
+            :outside-ranges="!!parameterRow.ranges && !inParameterRanges(parameterRow.ranges, Number(parameterRow.value))"
             :lower-limit="parameterRow.lowerLimit"
             :upper-limit="parameterRow.upperLimit"
             :standard-text="parameterRow.standardText"
@@ -3843,6 +3905,13 @@
     </template>
   </el-dialog>
 
+  <ActiveOrderUpdateDialog
+    v-if="updateTarget && !handoffReadOnly"
+    :order="updateTarget"
+    :error-message="resolveErrorMessage"
+    @close="updateTarget = undefined"
+    @updated="handleOrderUpdated"
+  />
   <el-dialog v-model="activeOrderVersionUpgradeDialogVisible" title="版本升级重启" width="760px">
     <div v-if="activeOrderVersionUpgradePreview" class="active-order-version-upgrade">
       <el-alert
@@ -3940,7 +4009,10 @@ const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
+import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
+import ActiveOrderCompletionExceptions from './components/ActiveOrderCompletionExceptions.vue'
+import ActiveOrderOutputSelection from './components/ActiveOrderOutputSelection.vue'
 import ActiveOrderProcessProgress from './components/ActiveOrderProcessProgress.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
 useWorkflowInteractionLog('TEAM_LEADER')
@@ -3986,6 +4058,7 @@ import {
   getTeamLeaderResponsibleRouteList,
   getProductionPersonnelList,
   deleteTeamProductionEmployee,
+  getTeamLeaderActiveOrderCompletionExceptions,
   getTeamLeaderActiveOrderDetail,
   getTeamLeaderActiveOrderList,
   getTeamLeaderActiveOrderPage,
@@ -3995,6 +4068,9 @@ import {
   linkPqcFormalEmployee,
   linkFormalTeamEmployee,
   markAndReportWorkOrderAbnormal,
+  getWorkOrderAbnormalDisposition,
+  closeWorkOrderAbnormal,
+  type WorkOrderAbnormalDisposition,
   previewTeamLeaderActiveOrderRebuild,
   rebuildTeamLeaderActiveOrder,
   submitTeamLeaderActiveOrderVersionUpgrade,
@@ -4030,9 +4106,9 @@ import {
   type SubmissionReviewStatus,
   type TeamLeaderActiveOrderCandidateRespVO,
   type TeamLeaderActiveOrderCommitAction,
+  type TeamLeaderActiveOrderCompletionExceptionsRespVO,
   type TeamLeaderActiveOrderReleaseApplyRespVO,
   type TeamLeaderActiveOrderReleaseApplicationStatus,
-  type TeamLeaderActiveOrderReleaseBlockerRespVO,
   type TeamLeaderActiveOrderReleaseFailureRespVO,
   type TeamLeaderActiveOrderRespVO,
   type TeamLeaderActiveOrderSimulationCopyRespVO,
@@ -4060,6 +4136,8 @@ import {
   correctProcessPoolPqcInspection,
   correctProcessPoolProductionReport
 } from '@/api/mes/pro/processpool/eventRevision'
+import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import CorrectionParameterInput from './CorrectionParameterInput.vue'
 import { MdItemApi } from '@/api/mes/md/item'
 import { formatDateTimeValue, formatDate } from '@/utils/formatTime'
@@ -4250,7 +4328,8 @@ interface ProductionReportCorrectionMaterialRow {
   deviceParameterReadings: ProductionReportCorrectionParameterRow[]
 }
 
-interface ProductionReportCorrectionParameterRow {
+interface ProductionReportCorrectionParameterRow extends DeviceParameterRanges {
+  decimalScale?: number
   deviceId: string
   deviceCode?: string
   deviceName?: string
@@ -4266,7 +4345,7 @@ interface ProductionReportCorrectionParameterRow {
   displayConfig?: Record<string, unknown>
   lowerLimit?: number | string
   upperLimit?: number | string
-  parameterStatus?: 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER'
+  parameterStatus?: 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER' | 'OUT_OF_RANGE'
 }
 
 interface PqcInspectionCorrectionItemRow {
@@ -4410,6 +4489,8 @@ const activeOrderVersionUpgradeReason = ref('')
 const activeOrderVersionUpgradeConfirmRestart = ref(false)
 const activeOrderCandidateOptions = ref<TeamLeaderActiveOrderCandidateRespVO[]>([])
 const activeOrderSelectedCandidate = ref<TeamLeaderActiveOrderCandidateRespVO>()
+const activeOrderMaterialSelections = ref<Record<string, string>>({})
+watch(activeOrderSelectedCandidate, () => { activeOrderMaterialSelections.value = {} }, { flush: 'sync' })
 const activeOrderCandidateKeyword = ref('')
 const activeOrderCandidateLoading = ref(false)
 const activeOrderCandidateError = ref('')
@@ -4418,7 +4499,6 @@ const activeOrderErpSyncing = ref(false)
 const activeOrderSyncedCandidates = ref<TeamLeaderActiveOrderCandidateRespVO[]>([])
 let activeOrderCandidateRequest = 0
 const releaseApplicationSubmittingId = ref<number | string>()
-const releaseApplicationBlockers = ref<TeamLeaderActiveOrderReleaseBlockerRespVO[]>([])
 const releaseApplicationErrorMessage = ref('')
 const releaseApplicationErrorOrder = ref<TeamLeaderActiveOrderRespVO>()
 const releaseApplicationIdempotencyKeys = new Map<number | string, string>()
@@ -4862,25 +4942,43 @@ const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) 
   return raw?.signatureIdentityDomain === 'SYSTEM_USER'
 }
 
+// 完工只读与最终放行是不同状态；生产报工只有明确未锁定时才允许操作。
+const isProductionReportOpen = (row: ProcessPoolTimelineEventVO) =>
+  row.productionReportLocked === false
+
 const canCorrectSubmission = (row: ProcessPoolTimelineEventVO) =>
   checkPermi(['mes:pro-process-pool:event-revision:update']) &&
   route.query.handoffReadOnly !== '1' &&
   !isPqcFormHistoryTab.value &&
   !row.released &&
   !(row.reportAllocations || []).some((allocation) => allocation.released) &&
+  (!isProductionLeader.value || isProductionReportOpen(row)) &&
   Boolean(row.id)
 
-const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
-  route.query.handoffReadOnly !== '1' &&
-  isProductionLeader.value &&
-  (!isProductionReportHistoryTab.value || row.submissionReviewStatus === 'APPROVED') &&
+const canManageProductionReport = (row: ProcessPoolTimelineEventVO) =>
+  route.query.handoffReadOnly !== '1' && isProductionLeader.value &&
+  !isProductionReportHistoryTab.value && isProductionReportOpen(row) &&
   !row.released && !(row.reportAllocations || []).some((allocation) => allocation.released) &&
-  Boolean(row.id) &&
+  Boolean(row.id)
+
+const canDeleteOrphanSubmission = (row: ProcessPoolTimelineEventVO) =>
+  activeProductionModuleTab.value === 'report' && canManageProductionReport(row)
+
+const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
+  canManageProductionReport(row) &&
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
 const batchApprovalVisible = ref(false)
 const batchReviewStatus = ref<SubmissionReviewStatus>('APPROVED')
 const openBatchReview = (status: SubmissionReviewStatus) => {
+  if (isProductionLeader.value && !selectedApprovalRows.value.every(canApproveProductionSubmission)) {
+    ElMessage.warning('所选报工已不可批准，请刷新后重新选择')
+    return
+  }
+  if (!selectedApprovalRows.value.length || !selectedApprovalRows.value.every(inApprovalRange)) {
+    ElMessage.warning('请重新勾选当前检验范围内的提交')
+    return
+  }
   batchReviewStatus.value = status
   batchApprovalVisible.value = true
 }
@@ -4888,10 +4986,27 @@ const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
 const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
   (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
+const approvalTable = ref<{ clearSelection: () => void }>()
+const pqcApprovalRange = ref<string>()
+const approvalRangeKey = (row: ProcessPoolTimelineEventVO) => JSON.stringify([row.activeOrderId, row.batchRangeName])
+const pqcApprovalRanges = computed(() => {
+  if (activeLeaderTab.value !== 'PQC' || !submissionList.value.some(row => row.batchRangeName)) return []
+  const options = new Map<string, string>()
+  for (const row of submissionList.value) {
+    options.set(approvalRangeKey(row), `${row.workOrderCode} · ${row.batchRangeName || '不分段'}（订单 ${row.activeOrderId}）`)
+  }
+  return Array.from(options, ([key, label]) => ({ key, label }))
+})
+const inApprovalRange = (row: ProcessPoolTimelineEventVO) =>
+  !pqcApprovalRanges.value.length || approvalRangeKey(row) === pqcApprovalRange.value
+const clearApprovalSelection = () => {
+  selectedApprovalRows.value = []
+  approvalTable.value?.clearSelection()
+}
 const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
   isProductionLeader.value
     ? canApproveProductionSubmission(row)
-    : isSubmissionHead(row) && canReviewSubmission(row)
+    : inApprovalRange(row) && isSubmissionHead(row) && canReviewSubmission(row)
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
@@ -4901,12 +5016,7 @@ watch([activeLeaderTab, activeProductionModuleTab, activePqcModuleTab], () => {
 })
 
 const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
-  route.query.handoffReadOnly !== '1' &&
-  isProductionLeader.value &&
-  !isProductionReportHistoryTab.value &&
-  row.submissionReviewStatus !== 'REJECTED' &&
-  Boolean(row.id) &&
-  !(row.reportAllocations || []).some((allocation) => allocation.released)
+  canManageProductionReport(row) && row.submissionReviewStatus !== 'REJECTED'
 
 const hasSubmissionOperation = (row: ProcessPoolTimelineEventVO) =>
   // 非生产报工保留详情入口；生产报工显示批准或驳回操作。
@@ -5223,6 +5333,10 @@ const normalizeCorrectionParameterSubmitValue = (
     return value ? { textValue: value } : undefined
   }
   const value = optionalCorrectionNumber(parameterRow.value)
+  if (value !== undefined && parameterRow.ranges) {
+    const issue = parameterReadingError(parameterRow, value)
+    if (issue) throw new Error(`设备参数“${parameterRow.parameterName || parameterRow.parameterCode}”：${issue}`)
+  }
   return value === undefined ? undefined : { value }
 }
 
@@ -5669,10 +5783,12 @@ const isActiveOrderNcrClosed = (row: TeamLeaderActiveOrderRespVO) =>
 const isActiveOrderReleaseApplicationLocked = (activeOrderId: number | string) =>
   releaseApplicationLocks.has(activeOrderId)
 
+const missingProductionBatchHint = '缺少正式生产批号，请到「数据同步 → 生产订单」补录批号后刷新。'
+
 const canApplyActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   if (handoffReadOnly.value || row.readBlocked || row.abnormal) return false
   if (row.releaseApplicationStatus) return false
-  return !row.releaseApplyBlockReason
+  return Boolean(row.batchCode?.trim()) && !row.releaseApplyBlockReason
 }
 
 const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrderRespVO) => {
@@ -5686,6 +5802,7 @@ const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrder
   if (row.releaseApplicationStatus) {
     return `已进入${formatActiveOrderReleaseStatus(row.releaseApplicationStatus)}`
   }
+  if (!row.batchCode?.trim()) return missingProductionBatchHint
   if (row.releaseApplyBlockReason) return row.releaseApplyBlockReason
   return '确认完工并提交生产放行申请'
 }
@@ -7172,7 +7289,7 @@ const resolvePqcPayloadPair = (row: Pick<ProcessPoolTimelineEventVO, 'originalPa
 const normalizeProductionParameterStatus = (
   value: unknown
 ): ProductionReportCorrectionParameterRow['parameterStatus'] => {
-  return value === 'BELOW_LOWER' || value === 'ABOVE_UPPER' ? value : 'NORMAL'
+  return value === 'BELOW_LOWER' || value === 'ABOVE_UPPER' || value === 'OUT_OF_RANGE' ? value : 'NORMAL'
 }
 
 const requireCorrectionDeviceId = (value: unknown): string => requireExactJavaLong(value, '设备编号')
@@ -7204,6 +7321,9 @@ const toCorrectionParameterRow = (
     valueType,
     optionValues: normalizeCorrectionOptionValues(reading.optionValues ?? reading.optionValuesJson),
     displayConfig: isRecord(reading.displayConfig) ? reading.displayConfig : undefined,
+    validationMode: reading.validationMode as DeviceParameterRanges['validationMode'],
+    ranges: reading.ranges as DeviceParameterRanges['ranges'],
+    decimalScale: reading.decimalScale as number | undefined,
     lowerLimit: reading.lowerLimit as number | string | undefined,
     upperLimit: reading.upperLimit as number | string | undefined,
     parameterStatus: normalizeProductionParameterStatus(reading.parameterStatus)
@@ -7285,8 +7405,8 @@ const mergeCorrectionParameterSnapshot = (
         : parameterRow.value ?? snapshot?.value,
     textValue: parameterRow.textValue || snapshot?.textValue,
     displayConfig: parameterRow.displayConfig || snapshot?.displayConfig,
-    lowerLimit: range?.lowerLimit ?? undefined,
-    upperLimit: range?.upperLimit ?? undefined,
+    lowerLimit: parameterRow.ranges ? undefined : range?.lowerLimit ?? undefined,
+    upperLimit: parameterRow.ranges ? undefined : range?.upperLimit ?? undefined,
     parameterStatus: parameterRow.parameterStatus || snapshot?.parameterStatus || 'NORMAL'
   }
   enriched.originalValue = enriched.value
@@ -7438,7 +7558,7 @@ const resolveCorrectionMaterialNames = async (
       }
       const material = await MdItemApi.getItem(item.materialId)
       const materialName = String(material?.name || '').trim()
-      if (!materialName) {
+      if (!materialName || isPlaceholderMaterialName(materialName)) {
         throw new Error('所选物料缺少真实名称，不能修改，请核对物料主数据')
       }
       return { ...item, materialName }
@@ -7465,7 +7585,7 @@ const enrichSubmissionMaterialNames = async (rows: ProcessPoolTimelineEventVO[])
   )
   const resolvedEntries = uniqueMaterialRows.map((item) => {
     const materialName = String(materialNames[String(item.materialId)] || '').trim()
-    if (!materialName) {
+    if (!materialName || isPlaceholderMaterialName(materialName)) {
       throw new Error('报工物料缺少真实名称，不能展示明细，请核对物料主数据')
     }
     return [String(item.materialId), materialName] as const
@@ -8059,6 +8179,7 @@ const resolveProductionParameterItems = (
         const parameterStatus = formatSubmissionText(item.parameterStatus, 'NORMAL')
         const unit = formatSubmissionText(item.unit, '')
         const abnormal =
+          parameterStatus === 'OUT_OF_RANGE' ||
           parameterStatus === 'ABOVE_UPPER' ||
           parameterStatus === 'BELOW_LOWER' ||
           isValueOutOfRange(item.value, item.lowerLimit, item.upperLimit)
@@ -8071,7 +8192,8 @@ const resolveProductionParameterItems = (
             .filter(Boolean)
             .join(' · '),
           valueText: `${formatSubmissionParameterValueText(item)}${unit}`,
-          metaText: formatParameterRangeText(item.lowerLimit, item.upperLimit, unit),
+          metaText: item.ranges ? `${formatParameterRanges(item as DeviceParameterRanges)} ${unit}`.trim()
+            : formatParameterRangeText(item.lowerLimit, item.upperLimit, unit),
           outOfRange: abnormal,
           parameterStatus
         }
@@ -8432,6 +8554,7 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
 
 const deletingSubmissionId = ref<number>()
 const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
+  if (!canDeleteOrphanSubmission(row)) return
   try {
     await ElMessageBox.confirm('确认删除这条报工记录？仅用于清理孤儿数据；活跃订单中存在对应生产订单时不能删除。', '删除报工记录', { type: 'warning' })
   } catch (action) {
@@ -8450,12 +8573,23 @@ const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
 
 let submissionReadGeneration = 0
 async function getSubmissionList() {
-  selectedApprovalRows.value = []
+  pqcApprovalRange.value = undefined
+  clearApprovalSelection()
   const generation = ++submissionReadGeneration
+  // 切换到报工/检验列表时，分页组件挂载后才会回填每页条数。用最终分页参数发起查询。
+  const context = () => JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
+  const initialContext = context()
+  await nextTick()
+  if (generation !== submissionReadGeneration) return false
+  if (initialContext !== context()) {
+    loading.value = false
+    return false
+  }
   const diagnosticId = `pqc-submission-${Date.now()}-${generation}`
   const startedAt = Date.now()
-  const scope = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
-  const isCurrent = () => generation === submissionReadGeneration && scope === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
+  const params = buildSubmissionParams()
+  const scope = JSON.stringify(params)
+  const isCurrent = () => generation === submissionReadGeneration && initialContext === context() && scope === JSON.stringify(buildSubmissionParams())
   loading.value = true
   console.info('[PQC_LIST] start', { requestId: diagnosticId, generation, leaderType: activeLeaderTab.value, pageNo: queryParams.pageNo, pageSize: queryParams.pageSize })
   const slowTimer = window.setTimeout(() => {
@@ -8463,7 +8597,7 @@ async function getSubmissionList() {
   }, 30000)
   loadError.value = ''
   try {
-    const data = await getTeamLeaderSubmissionPage(buildSubmissionParams())
+    const data = await getTeamLeaderSubmissionPage(params)
     if (!isCurrent()) {
       console.warn('[PQC_LIST] stale_response', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt })
       return false
@@ -8486,7 +8620,7 @@ async function getSubmissionList() {
   } finally {
     window.clearTimeout(slowTimer)
     console.info('[PQC_LIST] finish', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, current: isCurrent() })
-    if (isCurrent()) loading.value = false
+    if (generation === submissionReadGeneration) loading.value = false
   }
 }
 
@@ -9254,6 +9388,75 @@ const submitCorrection = async () => {
   }
 }
 
+const disposition = ref<WorkOrderAbnormalDisposition>()
+const closeRemark = ref('')
+const closeCredential = ref('')
+let dispositionScope = ''
+
+const resetDisposition = () => {
+  disposition.value = undefined
+  closeRemark.value = ''
+  closeCredential.value = ''
+  dispositionScope = ''
+}
+
+const canDisposeAbnormal = (row: TeamLeaderActiveOrderRespVO) =>
+  isProductionLeader.value && !handoffReadOnly.value && row.abnormal && !row.readBlocked &&
+  isOwnedActiveOrder(row) && !isActiveOrderFrozen(row) && !isActiveOrderNcrClosed(row) &&
+  row.activeStatus === 'ACTIVE' && row.businessStatus === 'ACTIVE' && !row.releaseApplicationStatus &&
+  checkPermi(['mes:pro-process-pool-team-leader:abnormal']) &&
+  checkPermi(['mes:pro-process-pool-team-leader:review'])
+
+const openAbnormalDisposition = async (row: TeamLeaderActiveOrderRespVO) => {
+  if (abnormalSubmitting.value || !canDisposeAbnormal(row)) return
+  const scope = activeOrderReadScope()
+  abnormalSubmitting.value = true
+  try {
+    // 旧汇总没有异常编号。仅使用当前所属订单现场读取的处置版本。
+    const detail = await getWorkOrderAbnormalDisposition(String(row.id))
+    if (scope !== activeOrderReadScope() || !canDisposeAbnormal(row)) return
+    if (detail.activeOrderId !== String(row.id) || detail.workOrderCode !== row.workOrderCode ||
+        detail.batchCode !== row.batchCode || !detail.abnormalId || !detail.expectedVersion) {
+      throw new Error('订单或异常信息已变更，请刷新列表')
+    }
+    dispositionScope = scope
+    disposition.value = detail
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, '读取工单异常失败'))
+  } finally {
+    abnormalSubmitting.value = false
+  }
+}
+
+const submitDisposition = async () => {
+  const detail = disposition.value
+  if (abnormalSubmitting.value || !detail || !closeRemark.value.trim() || !closeCredential.value.trim()) return
+  if (dispositionScope !== activeOrderReadScope() || !requireWritableHandoff()) {
+    resetDisposition()
+    return
+  }
+  abnormalSubmitting.value = true
+  try {
+    const closed = await closeWorkOrderAbnormal({
+      activeOrderId: detail.activeOrderId,
+      abnormalId: detail.abnormalId,
+      expectedVersion: detail.expectedVersion,
+      closeRemark: closeRemark.value.trim(),
+      signaturePassword: closeCredential.value
+    })
+    if (closed !== true) throw new Error('未收到异常解除回执，请刷新核对')
+    if (dispositionScope !== activeOrderReadScope()) return
+    resetDisposition()
+    ElMessage.success('本条工单异常已解除')
+    await handleRefreshActiveOrders()
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, '解除工单异常失败，请刷新核对'))
+  } finally {
+    closeCredential.value = ''
+    abnormalSubmitting.value = false
+  }
+}
+
 const resetAbnormalForm = () => {
   abnormalForm.activeOrderId = 0
   abnormalForm.abnormalDescription = ''
@@ -9530,9 +9733,15 @@ const submitAddActiveOrder = async () => {
     const workOrderId = await requireSelectedActiveOrderCandidateWorkOrderId()
     const approvalEvent = approvalInvalidation.captureHandoffSourceSuccess('WORK_ORDER', workOrderId)
     if (!requireWritableHandoff()) return
-    const receipt = await addTeamLeaderActiveOrder({
-      workOrderId
-    })
+    const materialSelections: Record<string, string> = {}
+    for (const choice of activeOrderSelectedCandidate.value.materialChoices ?? []) {
+      const id = activeOrderMaterialSelections.value[choice.key]
+      if (!id || !Object.prototype.hasOwnProperty.call(choice.options, id)) {
+        throw new Error(`${choice.label}请选择一种物料`)
+      }
+      materialSelections[choice.key] = id
+    }
+    const receipt = await addTeamLeaderActiveOrder({ workOrderId, materialSelections })
     writeCompleted = true
     if (receipt.action === 'ADD') approvalInvalidation.publishEdhrSuccess(approvalEvent)
     requirePositiveNumber(receipt.activeOrderId, '活跃订单提交回执未关联订单')
@@ -9717,7 +9926,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   leaderReleaseGuard.invalidate()
   const guardIsCurrent = leaderReleaseGuard.capture()
   let frozenSourceKey = ''
-  const rowSourceKey = () => JSON.stringify([String(row.id), String(row.workOrderId), String(row.routeId), String(row.routeVersionId), row.version, row.productionProgressPercent, row.inspectionProgressPercent])
+  const rowSourceKey = () => JSON.stringify([String(row.id), String(row.workOrderId), String(row.routeId), String(row.routeVersionId), row.version, row.batchCode, row.productionProgressPercent, row.inspectionProgressPercent])
   const isCurrent = () => guardIsCurrent() && (!frozenSourceKey || frozenSourceKey === rowSourceKey())
   if (!canApplyActiveOrderRelease(row) || isActiveOrderReleaseApplicationLocked(row.id)) {
     ElMessage.warning(resolveActiveOrderReleaseApplyDisabledReason(row))
@@ -9725,10 +9934,31 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   }
   const confirmIncompleteProgress = !isActiveOrderProgressComplete(row.productionProgressPercent) ||
     !isActiveOrderProgressComplete(row.inspectionProgressPercent)
+  const canContinue = () => isCurrent() && !activeOrderTestResetSubmitting.value &&
+    canApplyActiveOrderRelease(row) && !isActiveOrderReleaseApplicationLocked(row.id)
   let request: ReturnType<typeof freezeActiveOrderReleaseRequest>
+  let preview: TeamLeaderActiveOrderCompletionExceptionsRespVO | undefined
+  let outputSnapshotId: number | string | undefined
+  let wholeOrderRework = false
+  let confirmed = false
+  releaseApplicationSubmittingId.value = row.id
   try {
     request = freezeActiveOrderReleaseRequest(row)
     frozenSourceKey = rowSourceKey()
+    preview = await getTeamLeaderActiveOrderCompletionExceptions(request.activeOrderId, {
+      isRequestContextCurrent: isCurrent
+    })
+    if (!canContinue()) return
+    if (preview.lossBlockers?.length) {
+      await ElMessageBox.alert(
+        h(ActiveOrderCompletionExceptions, { result: preview }),
+        `工单 ${row.workOrderCode} · 请先核实损耗来源`,
+        { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: '返回核实' }
+      )
+      return
+    }
+    if (preview.outputCandidates?.length === 1) outputSnapshotId = preview.outputCandidates[0].snapshotId
+    const action = confirmIncompleteProgress ? '确认完工' : '申请放行'
     await ElMessageBox.confirm(
       h('div', { class: 'active-order-completion' }, [
         h('div', { class: 'active-order-completion__order' }, [
@@ -9754,23 +9984,43 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
           h('span', { class: 'active-order-completion__warning-icon', 'aria-hidden': 'true' }, '!'),
           h('div', [
             h('strong', '当前尚未达到双 100%'),
-            h('div', '允许按当前实际完成数量（包括零产出）确认完工。提交后进入生产放行审核，确认完工不等于批准放行。确认继续吗？')
+            h('div', '确认按实际完成数量申请完工吗？系统会先检查报工和复核记录，通过后提交生产放行审核。')
           ])
         ])] : []),
+        h(ActiveOrderOutputSelection, {
+          result: preview,
+          initialSnapshotId: outputSnapshotId,
+          onChange: (id: number | string | undefined, wholeOrder: boolean) => {
+            outputSnapshotId = id
+            wholeOrderRework = wholeOrder
+          }
+        }),
+        h(ActiveOrderCompletionExceptions, { result: preview, confirming: true })
       ]),
       confirmIncompleteProgress ? '确认完工' : '提交生产放行申请',
-      { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: confirmIncompleteProgress ? '确认完工' : '申请放行', cancelButtonText: '取消' }
+      {
+        type: 'warning',
+        customClass: 'active-order-completion-confirm',
+        confirmButtonText: preview.simulationLossReviewKey
+          ? '确认模拟零损耗并提交'
+          : preview.orderExceptions.length ? `确认 ${preview.orderExceptions.length} 条异常并继续` : action,
+        cancelButtonText: '取消'
+      }
     )
-  } catch (confirmationAction) {
+    if (!canContinue()) return
+    confirmed = true
+  } catch (error) {
     if (!isCurrent()) return
-    if (confirmationAction === 'cancel' || confirmationAction === 'close') return
-    ElMessage.error(resolveErrorMessage(confirmationAction, '申请确认弹窗打开失败'))
+    if (!preview) {
+      ElMessage.error(`完工异常预览失败，未提交申请：${resolveErrorMessage(error, '请重试')}`)
+    } else if (error !== 'cancel' && error !== 'close') {
+      ElMessage.error(resolveErrorMessage(error, '申请确认弹窗打开失败'))
+    }
     return
+  } finally {
+    if (!confirmed && guardIsCurrent()) releaseApplicationSubmittingId.value = undefined
   }
-  if (!isCurrent() || activeOrderTestResetSubmitting.value) return
-  releaseApplicationSubmittingId.value = row.id
   releaseApplicationLocks.set(request.rowId, 'UNCERTAIN')
-  releaseApplicationBlockers.value = []
   releaseApplicationErrorMessage.value = ''
   releaseApplicationErrorOrder.value = undefined
   releaseApplicationUncertainMessage.value = ''
@@ -9781,6 +10031,9 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       activeOrderId: request.activeOrderId,
       idempotencyKey: request.idempotencyKey,
       confirmIncompleteProgress,
+      ...(preview.simulationLossReviewKey ? { simulationLossReviewKey: preview.simulationLossReviewKey } : {}),
+      ...(outputSnapshotId !== undefined ? { outputSnapshotId } : {}),
+      ...(preview.rework === true && wholeOrderRework ? { wholeOrderRework: true } : {}),
       applyRemark: confirmIncompleteProgress ? '生产组长确认按当前实际进度完工并提交生产放行申请' : '生产组长提交生产放行申请'
     }, { isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     if (!result) {
@@ -9805,11 +10058,22 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       if (!isCurrent()) return
       const failure = resolveActiveOrderReleaseFailure(writeError)
       releaseApplicationErrorOrder.value = { ...row }
-      releaseApplicationBlockers.value = failure?.blockers ?? []
-      releaseApplicationErrorMessage.value = failure?.blockers[0].reason ?? resolveErrorMessage(writeError, '生产完工或放行申请失败')
+      if (failure) {
+        // 先补报工，再处理复核和数量问题。同类问题按工序顺序只显示一项。
+        const blocker = failure.blockers.find(item => item.fieldCode === 'PRODUCTION_REPORT_REQUIRED')
+          ?? failure.blockers[0]
+        const isReportIssue = blocker.fieldCode === 'PRODUCTION_REPORT_REQUIRED' ||
+          blocker.fieldCode === 'PRODUCTION_COMPLETION' ||
+          blocker.fieldCode === 'PRODUCTION_COMPLETION_SOURCE_ALLOCATIONS'
+        releaseApplicationErrorMessage.value = isReportIssue
+          ? blocker.suggestion
+          : `${blocker.reason}；${blocker.suggestion}`
+      } else {
+        releaseApplicationErrorMessage.value = resolveErrorMessage(writeError, '生产完工或放行申请失败')
+        ElMessage.error(releaseApplicationErrorMessage.value)
+      }
       releaseApplicationLocks.delete(request.rowId)
       releaseApplicationUncertainMessage.value = ''
-      ElMessage.error(releaseApplicationErrorMessage.value)
       releaseApplicationSubmittingId.value = undefined
       return
     }
@@ -9946,6 +10210,26 @@ const handleCleanupLatestSimulationActiveOrder = async (row: TeamLeaderActiveOrd
   }
 }
 
+// 独立 P2 和“模拟完工”也由操作人确认，不在服务端自动代签或重新运行 P1。
+const confirmSimulationCompletion = async (row: TeamLeaderActiveOrderRespVO, title: string, text: string, action: string) => {
+  const isCurrent = leaderReleaseGuard.capture()
+  const preview = await getTeamLeaderActiveOrderCompletionExceptions(row.id, { isRequestContextCurrent: isCurrent })
+  if (!isCurrent() || !requireWritableHandoff() || activeOrderTestResetSubmitting.value) return null
+  if (preview.lossBlockers?.length) {
+    await ElMessageBox.alert(h(ActiveOrderCompletionExceptions, { result: preview }),
+      `工单 ${row.workOrderCode} · 请先核实损耗来源`,
+      { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: '返回核实' })
+    return null
+  }
+  const key = preview.simulationLossReviewKey
+  await ElMessageBox.confirm(h('div', [h('p', text), h(ActiveOrderCompletionExceptions, { result: preview })]), title, {
+    type: 'warning', customClass: 'active-order-completion-confirm',
+    confirmButtonText: key ? '确认模拟零损耗并继续' : action, cancelButtonText: '取消'
+  })
+  if (!isCurrent() || !requireWritableHandoff() || activeOrderTestResetSubmitting.value) return null
+  return key ? { simulationLossReviewKey: key } : {}
+}
+
 const handleSimulateStage1 = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff()) return
   if (activeOrderTestResetSubmitting.value) return
@@ -9953,14 +10237,16 @@ const handleSimulateStage1 = async (row: TeamLeaderActiveOrderRespVO) => {
   let writeCompleted = false
   try {
     await ElMessageBox.confirm(
-      '系统将按当前点击的活跃订单，通过正式生产和PQC提交、复核链路形成生产进度和检验进度均为100%的事实。指定固定测试工单会先按芋道源码重建领料单、补料单和生产用料清单。不会打开或生成批记录表单、完工、上传资料或放行。',
+      '本次仅生成测试用的生产和 PQC 模拟记录，目标为双 100%。重复操作沿用原模拟批次。指定固定测试工单会先重建领料单、补料单和生产用料清单。不会打开或生成批记录表单、完工、上传资料或放行。',
       '确认P1双100',
       { type: 'warning', confirmButtonText: '开始模拟', cancelButtonText: '取消' }
     )
     const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
     if (!requireWritableHandoff()) return
+    const simulationRunId = row.simulationStage === 'STAGE1' ? row.simulationRunId : `STAGE1-${Date.now()}`
+    if (!simulationRunId?.trim()) throw new Error('本单缺少原 P1 模拟批次，请核对后再操作')
     const result = await simulateStage1ActiveOrderCompletion({
-      simulationRunId: `STAGE1-${Date.now()}`,
+      simulationRunId,
       activeOrderId
     })
     assertStage1SimulationDouble100(result)
@@ -9994,13 +10280,11 @@ const handleGenerateStage1Forms = async (row: TeamLeaderActiveOrderRespVO) => {
   activeOrderSimulationSubmittingId.value = row.id
   let writeCompleted = false
   try {
-    await ElMessageBox.confirm(
-      '本次将基于P1已形成的生产、PQC提交，以及正式物料单据和工单，回填批记录和过程检验记录。不会重新模拟生产或PQC数据。',
-      '确认P2生成',
-      { type: 'warning', confirmButtonText: '开始生成', cancelButtonText: '取消' }
-    )
-    if (!requireWritableHandoff()) return
+    const review = await confirmSimulationCompletion(row, '确认P2生成',
+      '本次将基于P1已形成的生产、PQC提交，以及正式物料单据和工单，回填批记录和过程检验记录。不会重新模拟生产或PQC数据。', '开始生成')
+    if (!review) return
     await simulateStage2_5BackfillBatchExecution({
+      ...review,
       simulationRunId: 'STAGE2_5-' + Date.now(),
       activeOrderId,
       expectedVersion: row.version
@@ -10025,13 +10309,11 @@ const handleSimulateStage2_5 = async (row: TeamLeaderActiveOrderRespVO) => {
   }
   activeOrderSimulationSubmittingId.value = row.id
   try {
-    await ElMessageBox.confirm(
-      '本次将复用真实活跃订单完工逻辑，统一回填批记录、过程检验记录和必要的损耗单，随后创建或打开真实批次执行并进入详情页。不会上传来料检、灭菌或成品检文件，也不会最终放行。',
-      '确认模拟完工',
-      { type: 'warning', confirmButtonText: '开始模拟', cancelButtonText: '取消' }
-    )
-    if (!requireWritableHandoff()) return
+    const review = await confirmSimulationCompletion(row, '确认模拟完工',
+      '本次将复用真实活跃订单完工逻辑，统一回填批记录、过程检验记录和必要的损耗单，随后创建或打开真实批次执行并进入详情页。不会上传来料检、灭菌或成品检文件，也不会最终放行。', '开始模拟')
+    if (!review) return
     const result = await simulateStage2_5BackfillBatchExecution({
+      ...review,
       simulationRunId: 'STAGE2_5-' + Date.now(),
       activeOrderId: row.id,
       expectedVersion: row.version
@@ -10082,6 +10364,28 @@ const handlePushGeneratedPqcRelease = async (row: TeamLeaderActiveOrderRespVO) =
   }
 }
 
+const updateTarget = ref<TeamLeaderActiveOrderRespVO>()
+const updateBlockedReason = (row: TeamLeaderActiveOrderRespVO) => {
+  if (!isOwnedActiveOrder(row)) return ownerOnlyActionReason(row)
+  if (row.readBlocked || row.simulated || row.businessStatus !== 'ACTIVE' || row.releaseApplicationId) {
+    return '仅可更新未完工、未申请放行的正式在制订单'
+  }
+  if (isActiveOrderFrozen(row)) return '请先处理冻结或不合格评审'
+  if (maintenanceSubmitting.value || activeOrderTestResetSubmitting.value ||
+    activeOrderSimulationSubmittingId.value != null || releaseApplicationSubmittingId.value != null) return '正在处理订单'
+  return undefined
+}
+
+const handleOrderUpdated = async () => {
+  updateTarget.value = undefined
+  try {
+    await loadActiveOrders()
+    ElMessage.success('订单已更新，可继续生产和检验')
+  } catch (error) {
+    ElMessage.error(`订单已更新，列表刷新失败：${resolveErrorMessage(error, '请手动刷新')}`)
+  }
+}
+
 const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff() || !isOwnedActiveOrder(row) || maintenanceSubmitting.value) return
   maintenanceSubmitting.value = true
@@ -10091,7 +10395,7 @@ const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) =>
     const version = row.version
     if (version == null) throw new Error('未取得订单版本，请刷新列表')
     await ElMessageBox.confirm(
-      `将按生产用料清单，为订单 ${row.workOrderCode} 中新设为“任一完成”的工序重算进度。原报工、审批记录和其他工序配置不变。`,
+      `将按已发布的“报工任选一种”或“按用料清单选一种”规则重算订单 ${row.workOrderCode} 的产出进度。原报工、审批记录和其他工序配置不变。`,
       '重算产出进度',
       { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
     )
@@ -10463,8 +10767,10 @@ const requireProductionHandoffDetail = (
 }
 
 watch(() => route.fullPath, () => {
+  updateTarget.value = undefined
   activeOrderAddDialogVisible.value = false
   abnormalDialogVisible.value = false
+  resetDisposition()
   activeOrderVersionUpgradeDialogVisible.value = false
   activeOrderDeviationTarget.value = undefined
   reviewVisible.value = false

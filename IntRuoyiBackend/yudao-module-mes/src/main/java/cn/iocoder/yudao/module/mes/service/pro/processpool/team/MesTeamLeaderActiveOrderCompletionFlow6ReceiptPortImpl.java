@@ -159,9 +159,15 @@ public class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl
                 && frozenId(workOrder.get("id")) == receipt.getWorkOrderId()
                 && receipt.getBatchCode().equals(frozenText(workOrder.get("batchCode"))));
         JsonNode bindings = seed.get("pickListBindings");
-        requireFrozen(bindings != null && bindings.isArray() && !bindings.isEmpty());
+        requireFrozen(bindings != null && bindings.isArray());
+        if (bindings.isEmpty()) {
+            JsonNode items = seed.get("pickListBindingItems");
+            requireFrozen(items != null && items.isObject() && items.isEmpty()
+                    && MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson()));
+        }
         JsonNode sourceIds = ApprovalContentJson.parse(receipt.getBatchRecordSourceIdsJson());
-        requireFrozen(sourceIds.isArray() && !sourceIds.isEmpty());
+        requireFrozen(sourceIds.isArray() && (!sourceIds.isEmpty() || MesOrderException.confirmedIncomplete(
+                receipt.getFormalSourceSnapshotJson(), MesOrderException.PRODUCTION_INCOMPLETE)));
         var batchSourceIds = new HashSet<Long>();
         for (JsonNode id : sourceIds) requireFrozen(batchSourceIds.add(frozenId(id)));
         var bindingIds = new HashSet<Long>();
@@ -207,6 +213,7 @@ public class MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl
     }
 
     private static boolean lossFactsAreValid(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        if (MesPendingLossFacts.isPending(receipt)) return true;
         if (receipt.getHasActualLoss() == null || receipt.getLossQuantity() == null
                 || receipt.getLossQuantity().signum() < 0 || receipt.getLossConditionFactsJson() == null
                 || receipt.getLossConditionFactsJson().isBlank()) {

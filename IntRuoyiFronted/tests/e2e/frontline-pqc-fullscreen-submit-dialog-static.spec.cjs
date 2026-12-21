@@ -4,25 +4,21 @@ const path = require('node:path')
 
 const root = process.cwd()
 const source = fs
-  .readFileSync(path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')
+  .readFileSync(
+    path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
+    'utf8'
+  )
   .replace(/\r\n/g, '\n')
 
 const rootStart = source.indexOf('<section')
 const rootOpenEnd = source.indexOf('>', rootStart)
-const rootOpenTag = rootStart >= 0 && rootOpenEnd > rootStart ? source.slice(rootStart, rootOpenEnd) : ''
+const rootOpenTag =
+  rootStart >= 0 && rootOpenEnd > rootStart ? source.slice(rootStart, rootOpenEnd) : ''
 const scriptStart = source.indexOf('\n<script')
 const signatureModalIndex = source.indexOf('class="frontline-pqc-signature-modal"')
 const signatureDialogDataIndex = source.indexOf('data-pqc-signature-dialog')
-const signatureModalBlock =
-  signatureModalIndex >= 0
-    ? source.slice(Math.max(0, signatureModalIndex - 180), signatureModalIndex + 900)
-    : ''
-const signatureStylesIndex = source.indexOf('.frontline-pqc-signature-modal')
-const signatureStylesBlock =
-  signatureStylesIndex >= 0
-    ? source.slice(signatureStylesIndex, signatureStylesIndex + 420)
-    : ''
-
+const { element, assertStyle } = require('./frontline-production-panel.cjs')
+const signatureModalBlock = element('frontline-pqc-signature-modal')
 assert.ok(rootStart >= 0, 'PQC panel template must have a root section.')
 assert.match(
   rootOpenTag,
@@ -47,10 +43,12 @@ assert.doesNotMatch(
   /<teleport\b|to=["']body["']|append-to-body(?!="false")|:append-to-body(?!="false")/,
   'PQC signature dialog must not teleport or append to body because body overlays are hidden behind browser fullscreen.'
 )
+assertStyle('.frontline-pqc-signature-modal', { position: 'absolute', inset: '0', 'z-index': '70' })
 assert.match(
-  signatureStylesBlock,
-  /position:\s*absolute[\s\S]*inset:\s*0[\s\S]*z-index:\s*70/,
-  'PQC signature modal must cover the fullscreen root content with the existing absolute overlay.'
+  signatureModalBlock,
+  /<SignatureCredentialInput[\s\S]*:credential-type="pqcSignatureCredentialType"[\s\S]*@keyup.enter="handleConfirmPqcSubmit"/
 )
-
-console.log('PASS: frontline PQC fullscreen submit dialog static contract')
+assert.match(
+  signatureModalBlock,
+  /data-pqc-submit-confirm-accept\s+@click="handleConfirmPqcSubmit"/
+)

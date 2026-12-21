@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.enums.dv.MesDvMachineryStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolDefectReasonDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolDeviceParameterRuleDO;
@@ -35,6 +38,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_DEFECT_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_DEVICE_PARAMETER_LIMIT_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
@@ -514,6 +518,55 @@ public class MesTeamLeaderRuntimeConfigServiceImpl implements MesTeamLeaderRunti
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ExecutionDeviceLink linkMachinery(Long machineryId, String code, String name, Long operatorId) {
+        if (machineryId == null || operatorId == null || isBlank(code) || isBlank(name)) {
+            throw invalidParamException("设备台账或操作人信息不完整");
+        }
+        MesDvMachineryDO machine = lockMachinery(code);
+        if (machine == null || !machineryId.equals(machine.getId()) || !code.equals(machine.getCode())
+                || !name.equals(machine.getName())) {
+            throw invalidParamException("设备台账不存在或已变更，请刷新后重试");
+        }
+        if (!MesDvMachineryStatusEnum.PRODUCING.getStatus().equals(machine.getStatus())) {
+            throw invalidParamException("仅生产中的设备可关联执行设备");
+        }
+        if (!code.equals(code.trim()) || code.length() > 64 || name.length() > 128) {
+            throw invalidParamException("请核对设备编码（无首尾空格，最多64字）和名称（最多128字）");
+        }
+        var existing = lockExecutionDevices(machine.getCode());
+        if (existing.size() > 1) {
+            throw invalidParamException("该编码存在多个执行设备，请先核对已有记录");
+        }
+        if (!existing.isEmpty()) {
+            var device = existing.get(0);
+            if (!code.equals(device.getDeviceCode()) || !name.equals(device.getDeviceName())) {
+                throw invalidParamException("已有执行设备与台账编码或名称不一致，请先核对");
+            }
+            if (!Boolean.TRUE.equals(device.getEnabled()) || !DEVICE_STATUS_ENABLED.equals(device.getDeviceStatus())) {
+                throw invalidParamException("已有执行设备未启用或正在维修，请先核对设备状态");
+            }
+            return new ExecutionDeviceLink(device.getId(), false);
+        }
+        // 与解析发布一致：只用当前操作人建档，不代替其他组长，不绑定工序或修改路线。
+        Long id = insertDevice(MesTeamDeviceSaveReqBO.builder().leaderUserId(operatorId)
+                .deviceCode(machine.getCode()).deviceName(machine.getName()).deviceStatus(DEVICE_STATUS_ENABLED).build());
+        return new ExecutionDeviceLink(id, true);
+    }
+
+    private MesDvMachineryDO lockMachinery(String code) {
+        var machines = deviceMapper.lockMachinery(TenantContextHolder.getRequiredTenantId(), code);
+        if (machines.size() > 1) throw invalidParamException("设备台账编码不唯一，请先核对");
+        return machines.isEmpty() ? null : machines.get(0);
+    }
+
+    private List<MesProcessPoolTeamDeviceDO> lockExecutionDevices(String code) {
+        return deviceMapper.selectList(new LambdaQueryWrapperX<MesProcessPoolTeamDeviceDO>()
+                .eq(MesProcessPoolTeamDeviceDO::getDeviceCode, code).last("FOR UPDATE"));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long createDevice(MesTeamDeviceSaveReqBO reqBO) {
         if (reqBO == null || reqBO.getLeaderUserId() == null || isBlank(reqBO.getDeviceCode())
                 || isBlank(reqBO.getDeviceName()) || isBlank(reqBO.getDeviceStatus())) {
@@ -522,6 +575,14 @@ public class MesTeamLeaderRuntimeConfigServiceImpl implements MesTeamLeaderRunti
         if (!DEVICE_STATUSES.contains(reqBO.getDeviceStatus())) {
             throw exception(PRO_PROCESS_POOL_TEAM_DEVICE_STATUS_INVALID, reqBO.getDeviceStatus());
         }
+        String code = reqBO.getDeviceCode().trim();
+        if (lockMachinery(code) != null && !lockExecutionDevices(code).isEmpty()) {
+            throw invalidParamException("该台账已有执行设备，不能重复创建");
+        }
+        return insertDevice(reqBO);
+    }
+
+    private Long insertDevice(MesTeamDeviceSaveReqBO reqBO) {
         MesProcessPoolTeamDeviceDO device = MesProcessPoolTeamDeviceDO.builder()
                 .leaderUserId(reqBO.getLeaderUserId())
                 .deviceCode(reqBO.getDeviceCode())
@@ -530,7 +591,9 @@ public class MesTeamLeaderRuntimeConfigServiceImpl implements MesTeamLeaderRunti
                 .enabled(!DEVICE_STATUS_DISABLED.equals(reqBO.getDeviceStatus()))
                 .statusChangedAt(LocalDateTime.now())
                 .build();
-        deviceMapper.insert(device);
+        if (deviceMapper.insert(device) != 1 || device.getId() == null) {
+            throw new IllegalStateException("执行设备创建失败");
+        }
         TeamMaintenanceAuditSupport.insertAudit(auditMapper, reqBO.getLeaderUserId(), "CREATE_TEAM_DEVICE",
                 "TEAM_DEVICE", device.getId(), null, device.toString());
         return device.getId();

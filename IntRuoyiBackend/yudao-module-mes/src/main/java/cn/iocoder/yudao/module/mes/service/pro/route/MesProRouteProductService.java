@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesWorkOrderRoutePin;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductCopyReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -60,6 +61,8 @@ public interface MesProRouteProductService {
      * @return 工艺路线产品，如果未配置则返回 null
      */
     MesProRouteProductDO getRouteProductByItemId(Long itemId);
+
+    MesWorkOrderRoutePin getOrderPin(Long workOrderId);
 
     /**
      * 按产品（物料）保存工艺路线绑定

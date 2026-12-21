@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolWorkOrderAbnormalMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +43,7 @@ import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -60,6 +62,8 @@ class MesOrderReleaseCompletenessServiceTest {
     private MesProcessPoolActiveOrderMapper activeOrderMapper;
     @Mock
     private MesPqcInspectionTaskMapper pqcInspectionTaskMapper;
+    @Mock
+    private MesPqcConcessionProgressResolver concessionProgressResolver;
     @Mock
     private MesProcessPoolActiveOrderProcessSnapshotMapper processSnapshotMapper;
     @Mock
@@ -335,6 +339,78 @@ class MesOrderReleaseCompletenessServiceTest {
         assertTrue(result.failureReason().contains("共 120 个"));
         assertTrue(result.failureReason().contains("示例"));
         assertTrue(result.failureReason().length() <= 500);
+    }
+
+    @Test
+    void allConcededTasksKeepFailedSubmissionsWithoutLeaderReviewOrAggregation() {
+        var batch = batch();
+        var tasks = mockInspectionGroupWithConcessions(batch, Set.of(10L, 11L, 12L));
+
+        var result = service.evaluateInspectionResult(batch);
+
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, result.checkResult(), result.failureReason());
+        for (var task : tasks) {
+            assertEquals(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED, task.getTaskStatus());
+            var record = pqcRecordMapper.selectByEventId(task.getSubmittedEventId());
+            assertEquals(MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE, record.getInspectionResult());
+            assertNull(record.getProcessInspectionReviewId());
+            assertNull(record.getProcessInspectionAggregatedAt());
+            verify(aggregateDetailMapper, never()).selectListByEventId(task.getSubmittedEventId());
+        }
+    }
+
+    @Test
+    void mixedConcessionsStillRequireAggregationForConfirmedTasks() {
+        var batch = batch();
+        var tasks = mockInspectionGroupWithConcessions(batch, Set.of(10L));
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, service.evaluateInspectionResult(batch).checkResult());
+        verify(aggregateDetailMapper, never()).selectListByEventId(tasks.get(0).getSubmittedEventId());
+
+        when(aggregateDetailMapper.selectListByEventId(tasks.get(1).getSubmittedEventId())).thenReturn(List.of());
+        var result = service.evaluateInspectionResult(batch);
+
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
+        assertTrue(result.failureReason().contains("缺少 PQC 组长聚合明细"), result.failureReason());
+    }
+
+    @Test
+    void oneConcessionDoesNotCoverAnotherSubmittedTask() {
+        var batch = batch();
+        var tasks = mockInspectionGroupWithConcessions(batch, Set.of(10L));
+        tasks.get(1).setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED);
+
+        var result = service.evaluateInspectionResult(batch);
+
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
+        assertTrue(result.failureReason().endsWith("[" + tasks.get(1).getId() + "]"), result.failureReason());
+    }
+
+    @Test
+    void concessionDoesNotReplaceOriginalSignedSubmission() {
+        var batch = batch();
+        var task = mockInspectionGroupWithConcessions(batch, Set.of(10L)).get(0);
+        pqcRecordMapper.selectByEventId(task.getSubmittedEventId()).setSignatureId(null);
+
+        var result = service.evaluateInspectionResult(batch);
+
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
+        assertTrue(result.failureReason().contains("正式提交事件或检验结论记录"), result.failureReason());
+    }
+
+    @Test
+    void concessionStillRequiresCompleteAndConsistentPieceEvidence() {
+        var batch = batch();
+        var task = mockInspectionGroupWithConcessions(batch, Set.of(10L)).get(0);
+        pqcPieceDetailMapper.selectListByTaskId(task.getId()).get(0)
+                .setJudgement(MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS);
+        var mismatch = service.evaluateInspectionResult(batch);
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, mismatch.checkResult());
+        assertTrue(mismatch.failureReason().contains("检验结论与逐件判定不一致"), mismatch.failureReason());
+
+        when(pqcPieceDetailMapper.selectListByTaskId(task.getId())).thenReturn(List.of());
+        var missing = service.evaluateInspectionResult(batch);
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, missing.checkResult());
+        assertTrue(missing.failureReason().contains("缺少逐件判定明细"), missing.failureReason());
     }
 
     @Test
@@ -897,6 +973,27 @@ class MesOrderReleaseCompletenessServiceTest {
                 .build();
     }
 
+    private List<MesPqcInspectionTaskDO> mockInspectionGroupWithConcessions(MesProEdhrBatchExecutionDO batch,
+                                                                            Set<Long> concessionTaskIds) {
+        var order = activeOrder(batch);
+        var tasks = completeInspectionGroup(1);
+        when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
+                batch.getRouteVersionId())).thenReturn(order);
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(order.getId())).thenReturn(tasks);
+        when(concessionProgressResolver.completedTaskIds(order, tasks)).thenReturn(concessionTaskIds);
+        for (var task : tasks) {
+            if (concessionTaskIds.contains(task.getId())) {
+                task.setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED);
+                mockFormalPqcEvidence(task, MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE,
+                        "{\"scrapQuantity\":0,\"inspectionResult\":\"FAILURE\"}",
+                        MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE);
+            } else {
+                mockFormalSuccessEvidence(List.of(task));
+            }
+        }
+        return tasks;
+    }
+
     private void mockFormalSuccessEvidence(List<MesPqcInspectionTaskDO> tasks) {
         for (MesPqcInspectionTaskDO task : tasks) {
             mockFormalPqcEvidence(task,
@@ -923,11 +1020,8 @@ class MesOrderReleaseCompletenessServiceTest {
                 .inspectionResult(inspectionResult)
                 .serverSubmitTime(aggregatedAt.minusMinutes(5))
                 .rawPayload(rawPayload)
-                .processInspectionAggregationStatus(
-                        MesProProcessPoolPqcRecordDO.PROCESS_INSPECTION_AGGREGATION_STATUS_AGGREGATED)
-                .processInspectionReviewId(40000L + task.getId())
-                .processInspectionAggregatedAt(aggregatedAt)
                 .build();
+        String measured = MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE.equals(pieceJudgement) ? "NG" : "OK";
         MesPqcInspectionPieceDetailDO pieceDetail = MesPqcInspectionPieceDetailDO.builder()
                 .id(50000L + task.getId())
                 .taskId(task.getId())
@@ -937,10 +1031,21 @@ class MesOrderReleaseCompletenessServiceTest {
                 .inspectionMethod("目视")
                 .standardText("合格")
                 .resultType("TEXT")
-                .itemResult("OK")
-                .measuredValue("OK")
+                .itemResult(measured)
+                .measuredValue(measured)
                 .judgement(pieceJudgement)
                 .build();
+        lenient().when(pqcRecordMapper.selectByEventId(task.getSubmittedEventId())).thenReturn(record);
+        lenient().when(pqcPieceDetailMapper.selectListByTaskId(task.getId())).thenReturn(List.of(pieceDetail));
+        if (MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())) {
+            record.setProcessInspectionAggregationStatus(
+                    MesProProcessPoolPqcRecordDO.PROCESS_INSPECTION_AGGREGATION_STATUS_PENDING);
+            return;
+        }
+        record.setProcessInspectionAggregationStatus(
+                        MesProProcessPoolPqcRecordDO.PROCESS_INSPECTION_AGGREGATION_STATUS_AGGREGATED)
+                .setProcessInspectionReviewId(40000L + task.getId())
+                .setProcessInspectionAggregatedAt(aggregatedAt);
         MesPqcProcessInspectionAggregateDetailDO aggregateDetail = MesPqcProcessInspectionAggregateDetailDO.builder()
                 .id(60000L + task.getId())
                 .sourcePqcRecordId(record.getId())
@@ -971,8 +1076,6 @@ class MesOrderReleaseCompletenessServiceTest {
                 .judgement(pieceDetail.getJudgement())
                 .aggregatedAt(aggregatedAt)
                 .build();
-        lenient().when(pqcRecordMapper.selectByEventId(task.getSubmittedEventId())).thenReturn(record);
-        lenient().when(pqcPieceDetailMapper.selectListByTaskId(task.getId())).thenReturn(List.of(pieceDetail));
         lenient().when(aggregateDetailMapper.selectListByEventId(task.getSubmittedEventId()))
                 .thenReturn(List.of(aggregateDetail));
     }

@@ -284,6 +284,7 @@
     <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
       <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
+      <ReleaseOrderExceptions :order-exceptions="releaseContext?.orderExceptions" />
       <MarketReleaseNegativeDecision
         v-if="releaseContext && !releaseLoading && !releaseResultUncertain && !releaseCompletedReadOnly"
         :active="releaseDialogVisible"
@@ -877,6 +878,7 @@ import {
   type EdhrRehearsalReadinessResult
 } from '@/api/mes/pro/edhr/batchExecution'
 import { getApprovalReviewPreview, reviewApprovalTask, type ApprovalReviewPreview, type ApprovalDecisionReceipt } from '@/api/approval-center'
+import ReleaseOrderExceptions from '../production-release/components/ReleaseOrderExceptions.vue'
 import MarketReleaseReceipt from './components/MarketReleaseReceipt.vue'
 import MarketReleaseNegativeDecision from '@/views/mes/pro/production-release/components/MarketReleaseNegativeDecision.vue'
 import { getMarketReleaseAccess } from '@/api/mes/pro/edhr/marketReleaseHandover'
@@ -1791,6 +1793,19 @@ const openReleaseDialog = async (
       context = (result.list || []).find(
         (item) => String(item.batchExecutionId) === String(row.id)
       )
+      // The page locates the transaction; only its detail carries completion exceptions.
+      if (context?.releaseTransactionId) {
+        const detail = await getEdhrRelease(String(context.releaseTransactionId), {
+          ignoreErrorMessage: true, isRequestContextCurrent: isCurrent
+        })
+        if (!isCurrent()) return
+        if (String(detail.releaseTransactionId) !== String(context.releaseTransactionId) ||
+          String(detail.batchExecutionId) !== String(row.id) ||
+          String(detail.releaseApprovalWorkTaskId) !== String(context.releaseApprovalWorkTaskId)) {
+          throw new Error('上市放行事务、批次或工作任务与列表不一致，请刷新后重新核对。')
+        }
+        context = detail
+      }
     }
     if (!context) {
       throw new Error('未查询到此批次的放行状态，请刷新列表后重试。')
@@ -1837,7 +1852,7 @@ const openCompletedReleaseHistory = async () => {
   }
   await router.push({
     path: '/mes/pro/feedback/edhr-batch-execution/active-order-detail',
-    query: { batchExecutionId: String(batch.id), from: '/mes/pro/feedback/edhr-batch-history' }
+    query: { batchExecutionId: String(batch.id), releaseTransactionId: context.releaseTransactionId, from: '/mes/pro/feedback/edhr-batch-history' }
   })
 }
 
@@ -2002,7 +2017,7 @@ const openActiveOrderDetail = async (row: EdhrBatchExecutionRespVO) => {
   }
   await router.push({
     path: '/mes/pro/feedback/edhr-batch-execution/active-order-detail',
-    query: { batchExecutionId: String(row.id), from: 'execution' }
+    query: { batchExecutionId: String(row.id), releaseTransactionId: row.releaseTransactionId, from: 'execution' }
   })
 }
 

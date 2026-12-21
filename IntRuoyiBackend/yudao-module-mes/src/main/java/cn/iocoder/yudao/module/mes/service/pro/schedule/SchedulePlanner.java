@@ -883,6 +883,7 @@ public class SchedulePlanner {
         plan.workOrderId = workOrder.getId();
         plan.routeId = routeProduct.getRouteId();
         plan.processId = routeProcess.getProcessId();
+        plan.routeProcessId = routeProcess.getId();
         plan.scheduleOrderProcessId = scheduleOrderProcess == null ? null : scheduleOrderProcess.getId();
         plan.itemId = workOrder.getProductId();
         plan.clientId = workOrder.getClientId();
@@ -971,6 +972,7 @@ public class SchedulePlanner {
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = new LinkedHashMap<>();
         Map<Long, List<MesProScheduleOrderProcessDO>> scheduleOrderProcessesByOrderId = new LinkedHashMap<>();
         Map<Long, List<MesProScheduleOrderProcessDO>> pendingProcessSnapshotUpdatesByOrderId = new LinkedHashMap<>();
+        final Set<Long> migratedWorkOrderIds = new LinkedHashSet<>();
         Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
         Map<Long, MesProRouteDO> routeMap = new LinkedHashMap<>();
         Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
@@ -1035,6 +1037,7 @@ public class SchedulePlanner {
         Long workOrderId;
         Long routeId;
         Long processId;
+        Long routeProcessId;
         Long scheduleOrderProcessId;
         Long itemId;
         Long clientId;

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flowconfig;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -52,6 +53,12 @@ public class MesProRouteDeviceParameterRuleSaveReqVO {
 
     @Schema(description = "上限")
     private BigDecimal upperLimit;
+
+    @Schema(description = "数值校验：REFERENCE 参考，REQUIRED 强制；未设置时沿用原单区间规则")
+    private String validationMode;
+
+    @Schema(description = "数值闭区间；上下限相同为固定值，可按产品规格型号区分")
+    private List<MesDeviceParameterRange> ranges;
 
     @Schema(description = "目标值")
     private BigDecimal targetValue;

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
+import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
@@ -72,6 +73,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalization
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationValidator;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseAuthoritativeContextPort;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationEvidence;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
 import cn.iocoder.yudao.module.mes.productionrelease.core.CompletionBackfillReceipt;
 import cn.iocoder.yudao.module.mes.productionrelease.core.IndependentBatchPrerequisiteReceipt;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlocker;
@@ -145,6 +147,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     public static final String ITEM_STATUS_SUPERSEDED = "SUPERSEDED";
 
     public static final String CHECK_RESULT_PASS = "PASS";
+    public static final String CHECK_RESULT_WARNING = "WARNING";
     public static final String CHECK_RESULT_FAIL = "FAIL";
     public static final String CHECK_RESULT_BLOCKER = "BLOCKER";
     public static final String CHECK_RESULT_NOT_APPLICABLE = "NOT_APPLICABLE";
@@ -219,6 +222,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private MesProEdhrCandidateResolver candidateResolver;
     @Resource
     private MesOrderReleaseCompletenessService releaseCompletenessService;
+    @Resource private MesReleaseOrderExceptionReader orderExceptionReader;
     @Resource
     private MesProductionReportManagementSummaryService reportManagementSummaryService;
     @Resource
@@ -285,6 +289,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         }
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(transaction.getBatchExecutionId());
         var result = toResp(batch, transaction);
+        result.setOrderExceptions(result.getActiveOrderId() == null ? List.of()
+                : orderExceptionReader.read(batch.getId(), result.getActiveOrderId(), batch.getWorkOrderId()));
         if (transaction.getReleaseDecisionId() != null) {
             var decision = releaseDecisionMapper.selectById(transaction.getReleaseDecisionId());
             result.setSignedDossierManifestJson(signedDossierReader.read(decision, transaction.getId(), batch.getId(),
@@ -693,8 +699,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
     @Override
     public cn.iocoder.yudao.module.mes.approval.content.MesEdhrApprovalFinalizationGraph readForApproval(Long workTaskId, Long actorId, boolean locked) {
+        ApprovalReviewDiagnostics.checkpoint("TASK_AND_RELEASE_AUTHORITY");
         ApprovalReviewGraph observed = readApprovalReviewGraph(actorId, workTaskId);
         if (locked) {
+            ApprovalReviewDiagnostics.checkpoint("LOCK_AND_RECHECK_TASK");
             gxpAuditService.acquireLedgerLock();
         approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
             batchExecutionMapper.selectByTenantIdAndIdForUpdate(observed.tenantId(), observed.batch().getId());
@@ -702,19 +710,24 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             workTaskMapper.selectByIdAndTenantForUpdate(workTaskId, observed.tenantId());
             observed = readApprovalReviewGraph(actorId, workTaskId);
         }
+        ApprovalReviewDiagnostics.checkpoint("RESOLVE_RELEASE_ORIGIN");
         boolean managed = managerApprovalService.isManagedReleaseTransaction(observed.transaction().getId());
         var origins = batchExecutionOriginMapper.selectListByBatchExecutionId(observed.batch().getId());
         if (origins == null || origins.size() != 1) throw new IllegalStateException("APPROVAL_SOURCE_ORIGIN_NOT_UNIQUE");
         var origin = origins.get(0);
+        ApprovalReviewDiagnostics.checkpoint("TRACE_SOURCE_PRECHECK");
         var source = batchTraceabilityService.resolveSourcePrecheck(new MesProEdhrBatchTraceSourcePrecheckCommand().setBatchExecutionId(observed.batch().getId()));
         if (!Objects.equals(origin.getTenantId(), observed.tenantId()) || !Objects.equals(origin.getSourceSnapshotHash(), source.getSourceSnapshotHash()))
             throw new IllegalStateException("APPROVAL_SOURCE_ORIGIN_MISMATCH");
         if (!"ACTIVE_ORDER_COMPLETION".equals(origin.getEntryType())) {
             throw new IllegalStateException("独立凭证功能已删除，请使用活跃订单完工来源");
         }
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_COMPLETION_CREATION");
         MesEdhrSourceCreationEvidence provenance = sourceCreation.requireCompletionCreation(
                 observed.tenantId(), origin.getCompletionBackfillReceiptId());
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_PQC_AND_ASSIGNMENT");
         var selection = materialSelection.requireCurrentVerified(observed.tenantId(), observed.transaction(), observed.task(), managed);
+        ApprovalReviewDiagnostics.checkpoint("VERIFY_APPLICATION_AND_ORDER");
         var applications = releaseApplicationMapper.selectListByReleaseTransactionId(observed.transaction().getId());
         if (managed && (applications == null || applications.size() != 1)) throw new IllegalStateException("MANAGED_APPLICATION_REQUIRED");
         Long applicationId = managed ? applications.get(0).getId() : null;
@@ -771,7 +784,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setMaterialGateRequired(graph.activeOrderFact()==null)
                 .setSourceSnapshotHash(origin.getSourceSnapshotHash()).setEntryType(origin.getEntryType());
         command.setApprovalContentPolicyVersion(approvalContent.path("contentPolicyVersion").asText());
-        if ("approval-content-active-order-v2".equals(command.getApprovalContentPolicyVersion())) {
+        if (EdhrReleaseContentVersions.hasSignedDossier(command.getApprovalContentPolicyVersion())) {
             command.setSignedDossierManifestJson(cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson.canonical(
                     approvalContent.at("/finalization/materialManifest")));
         }
@@ -913,15 +926,22 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             MesProEdhrFourMaterialGateResult currentGate = command.isMaterialGateRequired()
                     ? fourMaterialGateService.requireMaterialsReady(command.getBatchExecutionId()) : null;
             diagnostic.stage("AUTHORITATIVE_EVIDENCE");
+            diagnostic.businessReference("activeOrderId", command.getActiveOrderId());
+            diagnostic.businessReference("applicationId", command.getReleaseApplicationId());
             MesReleaseFinalizationEvidence evidence = command.isMaterialGateRequired()
                     ? authoritativeContextPort.require(command)
                     : authoritativeContextPort.require(command);
+            ApprovalReviewDiagnostics.checkpoint("APPLY_AUTHORITATIVE_EVIDENCE");
             hydrateFromAuthoritativeEvidence(command, evidence);
             if (currentGate != null
                     && !Objects.equals(currentGate.manifestHash(), command.getMaterialGateManifestHash())) {
                 throw exception(PRO_EDHR_RELEASE_MATERIAL_MANIFEST_STALE);
             }
             diagnostic.stage("VALIDATE_FINALIZATION");
+            var completionEvidence = evidence == null ? null : evidence.getCompletionBackfillReceipt();
+            if (completionEvidence != null) {
+                diagnostic.businessReference("verifiedMissingPick", completionEvidence.isVerifiedMissingPickList() ? 1 : 0);
+            }
             MesReleaseFinalizationValidator.validate(command, evidence, java.time.Clock.systemUTC(),
                     command.isMaterialGateRequired());
             diagnostic.stage("WRITE_APPROVAL");
@@ -1061,7 +1081,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 return toResp(prepared.getBatchExecution(), prepared.getReleaseTransaction());
             }
             if (command.getOrigin() == MesReleaseOrigin.ACTIVE_ORDER
-                    && (!"approval-content-active-order-v2".equals(command.getApprovalContentPolicyVersion())
+                    && (!EdhrReleaseContentVersions.hasSignedDossier(command.getApprovalContentPolicyVersion())
                     || StrUtil.isBlank(command.getSignedDossierManifestJson()))) {
                 throw new IllegalStateException("请在审批中心或上市放行待办中预览资料后签署放行");
             }
@@ -1097,7 +1117,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             diagnostic.stage("APPEND_RELEASE_DECISION");
             appendReleaseDecision(command, decision);
             diagnostic.stage("CLOSE_UPSTREAM");
-            closeUpstreamAfterRelease(command, released, decision);
+            closeUpstreamAfterRelease(command, released, decision, evidence);
             diagnostic.stage("REFRESH_REPORT_SUMMARY");
             reportManagementSummaryService.refreshByReleaseTransactionId(command.getReleaseTransactionId());
             diagnostic.stage("APPEND_MARKET_RELEASE_AUDIT");
@@ -1114,7 +1134,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             return get(command.getReleaseTransactionId());
         }
         if (command.getOrigin() == MesReleaseOrigin.ACTIVE_ORDER
-                && (!"approval-content-active-order-v2".equals(command.getApprovalContentPolicyVersion())
+                && (!EdhrReleaseContentVersions.ACTIVE_V2.equals(command.getApprovalContentPolicyVersion())
                 || StrUtil.isBlank(command.getSignedDossierManifestJson()))) {
             throw new IllegalStateException("请在审批中心或上市放行待办中预览资料后签署放行");
         }
@@ -1149,7 +1169,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         diagnostic.stage("LEGACY_CLOSE_BATCH");
         closeBatchAfterFinalRelease(batch, transaction, command, occurredAt);
         diagnostic.stage("LEGACY_CLOSE_UPSTREAM");
-        closeUpstreamAfterRelease(command, transaction, decision);
+        closeUpstreamAfterRelease(command, transaction, decision, evidence);
         if (approvalTask != null && approvalTask.getId() != null) {
             workTaskService.completeReleaseApprovalTask(approvalTask.getId(), transaction.getId(),
                     EVENT_TYPE_APPROVE, opinion);
@@ -2269,11 +2289,13 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
     private void closeUpstreamAfterRelease(MesReleaseFinalizationCommand command,
                                            MesProEdhrReleaseTransactionDO transaction,
-                                           MesProEdhrReleaseDecisionDO decision) {
+                                           MesProEdhrReleaseDecisionDO decision,
+                                           MesReleaseFinalizationEvidence evidence) {
         if (command.getOrigin() != MesReleaseOrigin.ACTIVE_ORDER) {
             return;
         }
         upstreamStatePort.closeAfterRelease(new MesReleaseUpstreamClosureCommand()
+                .setFinishedOutput(evidence.getFinishedOutput())
                 .setReleaseDecisionId(decision.getId())
                 .setActiveOrderId(command.getActiveOrderId())
                 .setActiveOrderExpectedVersion(command.getActiveOrderExpectedVersion())
@@ -2778,11 +2800,15 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             MesProEdhrBatchExecutionDO batch,
             cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadiness readiness,
             cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrVerifiedActiveOrderReleaseFact fact) {
-        if (readiness.hasBlockingChecks() || readiness.checks().size()!=6 || !Objects.equals(fact.batchExecutionId(),batch.getId()))
+        if (readiness.hasBlockingChecks() || readiness.checks().size()!=6 || !Objects.equals(fact.batchExecutionId(),batch.getId())
+                || !CHECK_RESULT_PASS.equals(readiness.inspectionStatus())
+                || readiness.checks().stream().noneMatch(check -> CHECK_INSPECTION_RESULT.equals(check.checkCode())
+                        && CHECK_RESULT_PASS.equals(check.checkResult()) && !SEVERITY_BLOCKER.equals(check.severity())))
             throw exception(PRO_EDHR_RELEASE_PRECHECK_REQUIRED);
         releaseCheckItemMapper.closeOpenByReleaseTransactionId(transaction.getId());
         LocalDateTime checkedAt=now();
         var items=readiness.checks().stream().map(check -> buildCompletenessSourceItem(transaction.getId(),batch,checkedAt,check)
+                .setSourceObjectType("ACTIVE_ORDER_RELEASE_APPLICATION")
                 .setSourceObjectId(fact.applicationId().toString()).setSourceObjectCode(fact.formalFactsHash())
                 .setEvidenceHash(DigestUtil.sha256Hex(check.checkCode()+"|"+fact.formalFactsHash()+"|"+fact.pqcEvidenceHash()))).toList();
         if(items.stream().map(MesProEdhrReleaseCheckItemDO::getCheckCode).distinct().count()!=6)

@@ -13,6 +13,13 @@
             <Icon icon="ep:back" :size="18" />
           </el-button>
         </el-tooltip>
+        <MarketReleaseTraceExceptions
+          v-if="detail && hasBatchExecutionId && typeof route.query.releaseTransactionId === 'string' && hasPermission(['mes:pro-edhr-release:query'])"
+          class="edhr-batch-order-exceptions"
+          :release-transaction-id="route.query.releaseTransactionId"
+          :batch-execution-id="batchExecutionId"
+          :active-order-id="detail.activeOrderId"
+        />
         <div class="market-release-readonly">
         <ActiveOrderSubmissionDetailPanel
           :detail="detail"
@@ -55,6 +62,8 @@ import { canReverseTrace, readReverseTraceState, reverseTraceHistoryPath } from 
 import { getEdhrBatchActiveOrderDetail, getEdhrBatchActiveOrderProductionMaterialLists, type EdhrRouteId } from '@/api/mes/pro/edhr/batchExecution'
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 import type { TeamLeaderActiveOrderDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
+import { hasPermission } from '@/directives/permission/hasPermi'
+import MarketReleaseTraceExceptions from '../production-release/components/MarketReleaseTraceExceptions.vue'
 
 defineOptions({ name: 'MesProEdhrBatchExecutionActiveOrderDetail' })
 
@@ -271,6 +280,9 @@ watch(
   top: 18px;
   right: 0;
   z-index: 2;
+}
+.edhr-batch-order-exceptions {
+  max-width: calc(100% - 44px);
 }
 .edhr-batch-active-order-detail__actions {
   display: flex;

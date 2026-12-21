@@ -17,12 +17,14 @@ import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegula
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService;
+import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffContract;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionSignatureIdentityReader;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import com.fasterxml.jackson.databind.JsonNode;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import jakarta.annotation.Resource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -61,10 +63,12 @@ public class MesFrontlineReturnCorrectionService {
     private final MesReportAllocationReleaseStateService releaseState;
     private final MesActiveOrderHandoffService handoff;
     @Resource private MesProWorkOrderMapper workOrders;
+    @Resource private MesProcessPoolProductionOutputQuantityResolver outputQuantities;
     @Resource private MesProProcessPoolEventRevisionDiffMapper revisionDiffs;
     @Resource private MesProProcessMapper processes;
     @Resource private MesQaInspectionRegulationProcessMapper qaProcesses;
     @Resource private GxpAuditService gxpAuditService;
+    @Resource private AdminUserApi adminUserApi;
 
     public record ReturnContext(MesProProcessPoolEventDO event, MesProcessPoolSubmissionReviewDO review,
                                 Long activeOrderId, Long expectedRevisionId, String returnTaskId) { }
@@ -86,7 +90,8 @@ public class MesFrontlineReturnCorrectionService {
                                          Map<String, RecordedObjectName> devices,
                                          Map<String, RecordedObjectName> parameters) { }
     public record ReturnDetail(ReturnRow row, ProductionFields production, PqcFields pqc,
-                               ProductionDisplayNames productionDisplayNames) { }
+                               ProductionDisplayNames productionDisplayNames,
+                               Map<Long, BigDecimal> outputMaterialFactors, String rejectedByName) { }
     public record ChangedField(String fieldName,String beforeValue,String afterValue) { }
     public record CorrectionResult(Long eventId,Long revisionId,List<ChangedField> changes) { }
 
@@ -113,7 +118,9 @@ public class MesFrontlineReturnCorrectionService {
         gxpAuditService.acquireLedgerLock();
         List<ReturnRow> result = new ArrayList<>();
         for (var pending : handoff.listOwnReturnTasks(actor, leaderType)) {
-            require("PROCESS_POOL_EVENT".equals(pending.getSourceType()), "returnTask.source");
+            require("PROCESS_POOL_EVENT".equals(pending.getSourceType()) || ("PRODUCTION".equals(leaderType)
+                    && "PRODUCTION_REVIEW".equals(pending.getTaskType())
+                    && MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW.equals(pending.getSourceType())), "returnTask.source");
             Long revision = latestRevisionId(pending.getSourceId());
             ReturnContext context = requireOwnReturned(pending.getSourceId(), pending.getActiveOrderId(),
                     pending.getRoundId(), revision, actor, leaderType);
@@ -127,9 +134,24 @@ public class MesFrontlineReturnCorrectionService {
                                        Long expectedRevisionId, Long actor, String leaderType) {
         gxpAuditService.acquireLedgerLock();
         ReturnContext context=requireOwnReturned(eventId,activeOrderId,rejectedReviewId,expectedRevisionId,actor,leaderType);
-        return new ReturnDetail(toRow(context), "PRODUCTION".equals(leaderType) ? productionFields(context.event()) : null,
+        ProductionFields production = "PRODUCTION".equals(leaderType) ? productionFields(context.event()) : null;
+        // 本人待办可从通知直接打开，折算系数必须取原报工对应的工序快照。
+        return new ReturnDetail(toRow(context), production,
                 "PQC".equals(leaderType) ? pqcFields(context.event()) : null,
-                "PRODUCTION".equals(leaderType) ? productionDisplayNames(context.event()) : null);
+                production != null ? productionDisplayNames(context.event()) : null,
+                production != null && !production.materialDetails().isEmpty()
+                        ? outputQuantities.requireOutputMaterialFactors(context.event()) : Map.of(),
+                production != null ? productionReviewerName(context) : null);
+    }
+
+    private String productionReviewerName(ReturnContext context) {
+        Long reviewerId = context.review().getLeaderUserId();
+        require(positive(reviewerId), "ownReturn.reviewerId");
+        var reviewer = adminUserApi.getUser(reviewerId);
+        require(reviewer != null && Objects.equals(reviewer.getTenantId(), context.event().getTenantId())
+                && Objects.equals(reviewer.getId(), reviewerId) && reviewer.getNickname() != null
+                && !reviewer.getNickname().isBlank(), "ownReturn.reviewerName");
+        return reviewer.getNickname();
     }
 
     /** Called under the correction transaction; all ownership/round facts are locked before signing. */

@@ -35,6 +35,33 @@ import static org.mockito.Mockito.*;
 class MesFrontlineReturnCorrectionServiceTest {
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
 
+    @Test void correctionReadsVerifiedOriginalV1UnitsOnly() {
+        var f = new Fixture();
+        f.event.setRouteProcessId(301L);
+        f.event.setProcessId(302L);
+        f.event.setRawPayload("""
+                {"activeOrderId":413,"activeOrderProcess":{"activeOrderId":413,"routeProcessId":301,
+                "processId":302,"activeOrderProcessSnapshotId":303},"materialDetails":[{"materialId":501}]}
+                """);
+        String config = "{\"outputMaterialIds\":[501]}";
+        var snapshot = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO()
+                .setId(303L).setActiveOrderId(413L).setRouteId(920001L).setWorkOrderId(990274L)
+                .setRouteProcessId(301L).setProcessId(302L).setRouteVersionId(1L)
+                .setProductionConfigSnapshotJson(config).setProductionConfigMigrationSource("ROUTE_VERSION")
+                .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(config))
+                .setOutputV1LastEventId(120L);
+        snapshot.setTenantId(1L);
+        var mapper = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper.class);
+        when(mapper.selectById(303L)).thenReturn(snapshot);
+        var resolver = new MesProcessPoolProductionOutputQuantityResolver();
+        org.springframework.test.util.ReflectionTestUtils.setField(resolver, "snapshotMapper", mapper);
+        assertEquals(java.util.Map.of(501L, java.math.BigDecimal.ONE), resolver.requireOutputMaterialFactors(f.event));
+        snapshot.setProductionConfigSnapshotSha256("changed");
+        assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+        snapshot.setOutputV1LastEventId(null);
+        assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+    }
+
     @Test void ownSystemSignerCanCorrectExactRejectedRound() {
         Fixture f = new Fixture();
         var context = f.service.requireOwnReturned(176L, 413L, 91L, 0L, 342L, "PRODUCTION");
@@ -193,6 +220,42 @@ class MesFrontlineReturnCorrectionServiceTest {
         when(f.pieces.selectListByTaskIdForUpdate(51L)).thenReturn(samples);
         assertThrows(ServiceException.class,()->f.service.getOwnReturned(176L,413L,91L,0L,342L,"PQC"));
         verify(f.handoff,never()).completeReturnAndScheduleReview(anyLong(),anyLong(),anyLong(),anyLong());
+    }
+
+    @Test void ownMaterialReturnIncludesFrozenFactorsOutsideSignedFields() {
+        Fixture f = new Fixture();
+        f.event.setProcessId(61L).setRawPayload("""
+                {"activeOrderId":413,"signatureIdentityDomain":"SYSTEM_USER","outputQuantity":5,
+                 "materialDetails":[{"materialId":7,"materialName":"弹簧","outputQuantity":11,"lossQuantity":0}],"lossDetails":[]}
+                """);
+        var orders = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper.class);
+        var order = cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
+                .id(990274L).code("RETURN-MATERIAL").build();
+        order.setTenantId(1L);
+        when(orders.selectById(990274L)).thenReturn(order);
+        var processes = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper.class);
+        when(processes.selectById(61L)).thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                .id(61L).name("粗洗").build());
+        var resolver = mock(MesProcessPoolProductionOutputQuantityResolver.class);
+        var factors = java.util.Map.of(7L, java.math.BigDecimal.valueOf(2));
+        when(resolver.requireOutputMaterialFactors(f.event)).thenReturn(factors);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.service, "workOrders", orders);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.service, "processes", processes);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.service, "outputQuantities", resolver);
+        f.review.setLeaderUserId(341L);
+        var users = mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
+        var reviewer = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        reviewer.setId(341L);
+        reviewer.setTenantId(1L);
+        reviewer.setNickname("张组长");
+        when(users.getUser(341L)).thenReturn(reviewer);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.service, "adminUserApi", users);
+        var detail = f.service.getOwnReturned(176L, 413L, 91L, 0L, 342L, "PRODUCTION");
+        assertEquals("张组长", detail.rejectedByName());
+        reviewer.setTenantId(2L);
+        assertThrows(ServiceException.class, () -> f.service.getOwnReturned(176L, 413L, 91L, 0L, 342L, "PRODUCTION"));
+        assertEquals(factors, detail.outputMaterialFactors());
+        assertEquals(java.math.BigDecimal.valueOf(11), detail.production().materialDetails().get(0).getOutputQuantity());
     }
 
     @Test void productionDisplayUsesTheFormalEventNamesWithoutChangingSignedPayload() {

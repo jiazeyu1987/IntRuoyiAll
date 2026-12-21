@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeP
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionPickListSourceResolver;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolPqcRecordDO;
@@ -61,7 +63,6 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
     private static final String MODULE_MES = "MES";
     private static final String MODULE_WMS = "WMS";
     private static final String STATUS_CLOSED = "CLOSED";
-    private static final String PQC_STATUS_CONFIRMED = "CONFIRMED";
     private static final int PQC_DEFAULT_ROUND_NO = 1;
     private static final Set<String> PQC_INSPECTION_RESULTS = Set.of(
             MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS,
@@ -91,6 +92,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
     private MesProcessPoolActiveOrderMapper activeOrderMapper;
     @Resource
     private MesPqcInspectionTaskMapper pqcInspectionTaskMapper;
+    @Resource
+    private MesPqcConcessionProgressResolver concessionProgressResolver;
     @Resource
     private cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper qaProcessMapper;
     @Resource
@@ -129,15 +132,16 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     String.valueOf(activeOrder.getId()), "未找到该活跃订单的正式 PQC 检验任务",
                     "先按发布 QA 规程生成并提交/确认 PQC 检验任务");
         }
-        List<Long> notConfirmed = tasks.stream()
-                .filter(task -> !Objects.equals(PQC_STATUS_CONFIRMED, task.getTaskStatus()))
+        Set<Long> concessionTaskIds = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
+        List<Long> incomplete = tasks.stream()
+                .filter(task -> !MesPqcInspectionProgress.isCompleted(task, concessionTaskIds))
                 .map(MesPqcInspectionTaskDO::getId)
                 .toList();
-        if (!notConfirmed.isEmpty()) {
+        if (!incomplete.isEmpty()) {
             return blocker(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT, "检验结果检查",
                     "INSPECTION", MODULE_QMS, "PQC_INSPECTION_TASK", String.valueOf(activeOrder.getId()),
-                    String.valueOf(activeOrder.getId()), summarizeIds("存在未确认 PQC 检验任务", notConfirmed),
-                    "PQC 组长确认最终修订后重新预检");
+                    String.valueOf(activeOrder.getId()), summarizeIds("存在未完成 PQC 检验任务", incomplete),
+                    "完成 PQC 组长确认或对应任务的 QA 正式让步处置后重新预检");
         }
         List<String> missingTaskIdentities = missingExpectedPqcTaskIdentities(activeOrder, tasks);
         if (!missingTaskIdentities.isEmpty()) {
@@ -146,13 +150,13 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     String.valueOf(activeOrder.getId()), summarizeText("缺少预期 PQC 检验任务身份", missingTaskIdentities),
                     "按发布 QA 规程重新生成 首检、有效巡检轮次及已开启工序的末检 任务后重新预检");
         }
-        List<String> missingResultEvidence = missingFormalPqcInspectionResultEvidence(activeOrder, tasks);
+        List<String> missingResultEvidence = missingFormalPqcInspectionResultEvidence(activeOrder, tasks, concessionTaskIds);
         if (!missingResultEvidence.isEmpty()) {
             return blocker(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT, "检验结果检查",
                     "INSPECTION", MODULE_QMS, "PQC_INSPECTION_TASK", String.valueOf(activeOrder.getId()),
                     String.valueOf(activeOrder.getId()),
                     summarizeText("PQC 检验结果证据不完整", missingResultEvidence),
-                    "补齐正式 PQC 提交、逐件判定、PQC 组长汇集和必要不合格处置依据后重新预检");
+                    "补齐正式 PQC 提交、逐件判定、非让步任务的组长汇集和必要不合格处置依据后重新预检");
         }
         return pass(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT, "检验结果检查",
                 "INSPECTION", MODULE_QMS, "PQC_INSPECTION_TASK", String.valueOf(activeOrder.getId()),
@@ -444,7 +448,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         record StageOccurrence(String stage, LocalDate businessDate, int roundNo) {}
         Map<StageOccurrence, Set<String>> itemsByStageOccurrence = new LinkedHashMap<>();
         for (MesPqcInspectionTaskDO task : tasks) {
-            String identity = pqcStageIdentity(task.getRegulationVersionId(), task.getQaProcessId(), task.getInspectionRuleKey());
+            String identity = pqcStageIdentity(task.currentRegulationVersionId(), task.currentQaProcessId(), task.getInspectionRuleKey());
             var expectedStage = expectedStages.get(identity);
             if (expectedStage == null) {
                 missing.add(fullPqcTaskIdentity(task) + " 不属于冻结QA阶段任务集合");
@@ -457,7 +461,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 missing.add(fullPqcTaskIdentity(task) + " 与冻结QA阶段身份不一致");
                 continue;
             }
-            Map<String, Integer> taskItemPlan = requirePqcTaskItemPlan(activeOrder, task);
+            Map<String, Integer> taskItemPlan = requirePqcTaskItemPlan(task);
             boolean finalInspection = "FINAL".equals(expectedStage.inspectionType());
             var occurrence = new StageOccurrence(identity, finalInspection ? null : task.getBusinessDate(), task.getRoundNo());
             Set<String> coveredItems = itemsByStageOccurrence.computeIfAbsent(occurrence, ignored ->
@@ -473,7 +477,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                         missing.add(fullPqcTaskIdentity(task) + " 首检轮次必须为1");
                     } else {
                         firstProcessesByDate.computeIfAbsent(task.getBusinessDate(), ignored -> new LinkedHashSet<>())
-                                .add(pqcProcessIdentity(task.getRegulationVersionId(), task.getQaProcessId()));
+                                .add(pqcProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId()));
                     }
                 }
                 case "PATROL" -> {
@@ -483,7 +487,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                         patrolProcessesByDateAndRound
                                 .computeIfAbsent(task.getBusinessDate(), ignored -> new LinkedHashMap<>())
                                 .computeIfAbsent(task.getRoundNo(), ignored -> new LinkedHashSet<>())
-                                .add(pqcProcessIdentity(task.getRegulationVersionId(), task.getQaProcessId()));
+                                .add(pqcProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId()));
                     }
                 }
                 case "FINAL" -> finalTasksByStage.computeIfAbsent(identity, ignored -> new ArrayList<>()).add(task);
@@ -579,8 +583,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     }
                     String identity = versionId + "|" + process.getId() + "|" + stage.ruleKey();
                     expected.add(identity);
-                    var matches = tasks.stream().filter(task -> Objects.equals(versionId, task.getRegulationVersionId())
-                            && Objects.equals(process.getId(), task.getQaProcessId())
+                    var matches = tasks.stream().filter(task -> Objects.equals(versionId, task.currentRegulationVersionId())
+                            && Objects.equals(process.getId(), task.currentQaProcessId())
                             && Objects.equals(stage.ruleKey(), task.getInspectionRuleKey())
                             && Objects.equals(stage.inspectionType(), task.getInspectionType())
                             && Objects.equals(stage.shiftCode(), task.getShiftCode())
@@ -598,7 +602,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                                 cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.normalizeType(item.getInspectionType())))
                                 .map(item -> item.getItemCode().trim()).collect(Collectors.toSet());
                         for (var match : matches) {
-                            if (!requirePqcTaskItemPlan(activeOrder, match)
+                            if (!requirePqcTaskItemPlan(match)
                                     .keySet().equals(expectedItems)) missing.add(identity + " 冻结检验项目集合不完整");
                         }
                         if (Objects.equals("PATROL", stage.inspectionType())) {
@@ -614,7 +618,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
         }
         for (var task : tasks) {
-            if (!expected.contains(task.getRegulationVersionId() + "|" + task.getQaProcessId() + "|" + task.getInspectionRuleKey())) {
+            if (!expected.contains(task.currentRegulationVersionId() + "|" + task.currentQaProcessId() + "|" + task.getInspectionRuleKey())) {
                 missing.add(fullPqcTaskIdentity(task) + " 不属于冻结QA阶段任务集合");
             }
         }
@@ -647,14 +651,14 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (task == null || task.getId() == null || task.getActiveOrderId() == null
                 || task.getInspectionGroupNo() == null || task.getInspectionGroupNo() < 1
                 || task.getRouteProcessId() != null || task.getProcessId() != null
-                || task.getRegulationVersionId() == null || task.getQaProcessId() == null
+                || task.currentRegulationVersionId() == null || task.currentQaProcessId() == null
                 || StrUtil.isBlank(task.getInspectionRuleKey())
                 || StrUtil.isBlank(task.getInspectionType()) || task.getBusinessDate() == null
                 || StrUtil.isBlank(task.getShiftCode()) || task.getRoundNo() == null) {
             return "taskId=" + (task == null ? null : task.getId()) + " PQC 任务真实身份字段不完整";
         }
         try {
-            var plan = requirePqcTaskItemPlan(activeOrder, task);
+            var plan = requirePqcTaskItemPlan(task);
             if (StrUtil.isNotBlank(task.getQaItemCode()) && !plan.keySet().equals(Set.of(task.getQaItemCode()))) {
                 return "taskId=" + task.getId() + " 检验项目编码与冻结抽样计划不一致";
             }
@@ -665,7 +669,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
     }
 
     private List<String> missingFormalPqcInspectionResultEvidence(MesProcessPoolActiveOrderDO activeOrder,
-                                                                    List<MesPqcInspectionTaskDO> tasks) {
+                                                                   List<MesPqcInspectionTaskDO> tasks,
+                                                                   Set<Long> concessionTaskIds) {
         List<String> missing = new ArrayList<>();
         for (MesPqcInspectionTaskDO task : tasks) {
             String taskText = fullPqcTaskIdentity(task);
@@ -684,12 +689,16 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 missing.add(taskText + " " + pieceDetailReason);
                 continue;
             }
-            List<MesPqcProcessInspectionAggregateDetailDO> aggregateDetails =
-                    aggregateDetailMapper.selectListByEventId(task.getSubmittedEventId());
-            String aggregateReason = invalidAggregateDetailsReason(task, record, pieceDetails, aggregateDetails);
-            if (aggregateReason != null) {
-                missing.add(taskText + " " + aggregateReason);
-                continue;
+            // 正式让步已核实任务级 QA 处置，不要求组长汇集，也不改变原始检验结论。
+            boolean conceded = MesPqcInspectionProgress.isConceded(task, concessionTaskIds);
+            if (!conceded) {
+                List<MesPqcProcessInspectionAggregateDetailDO> aggregateDetails =
+                        aggregateDetailMapper.selectListByEventId(task.getSubmittedEventId());
+                String aggregateReason = invalidAggregateDetailsReason(task, record, pieceDetails, aggregateDetails);
+                if (aggregateReason != null) {
+                    missing.add(taskText + " " + aggregateReason);
+                    continue;
+                }
             }
             FormalScrapQuantityEvidence scrapQuantityEvidence = formalScrapQuantityEvidence(task, record);
             if (scrapQuantityEvidence.invalidReason() != null) {
@@ -702,9 +711,11 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                         + ", actual=" + record.getInspectionResult());
                 continue;
             }
-            String dispositionReason = invalidNonconformanceDispositionReason(task);
-            if (dispositionReason != null) {
-                missing.add(taskText + " " + dispositionReason);
+            if (!conceded) {
+                String dispositionReason = invalidNonconformanceDispositionReason(task);
+                if (dispositionReason != null) {
+                    missing.add(taskText + " " + dispositionReason);
+                }
             }
         }
         return missing;
@@ -766,7 +777,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (CollUtil.isEmpty(pieceDetails)) {
             return "缺少逐件判定明细";
         }
-        Map<String, Integer> plan = requirePqcTaskItemPlan(activeOrder, task);
+        Map<String, Integer> plan = requirePqcTaskItemPlan(task);
         Set<String> actualItems = pieceDetails.stream().map(MesPqcInspectionPieceDetailDO::getItemCode).collect(Collectors.toSet());
         var actualQuantities = pieceDetails.stream().collect(Collectors.groupingBy(
                 MesPqcInspectionPieceDetailDO::getItemCode, Collectors.summingInt(detail -> 1)));
@@ -808,12 +819,10 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         return null;
     }
 
-    private Map<String, Integer> requirePqcTaskItemPlan(MesProcessPoolActiveOrderDO activeOrder,
-                                                         MesPqcInspectionTaskDO task) {
-        if (!pqcSamplingRecalculation.requiresCurrentStandardFallback(task)) {
-            return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
+    private Map<String, Integer> requirePqcTaskItemPlan(MesPqcInspectionTaskDO task) {
+        if (pqcSamplingRecalculation.usesTableOnePatrolPlan(task)) {
+            pqcSamplingRecalculation.validateHistoricalSamplingEvidence(task);
         }
-        pqcSamplingRecalculation.validateHistoricalSamplingEvidence(task);
         return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
     }
 

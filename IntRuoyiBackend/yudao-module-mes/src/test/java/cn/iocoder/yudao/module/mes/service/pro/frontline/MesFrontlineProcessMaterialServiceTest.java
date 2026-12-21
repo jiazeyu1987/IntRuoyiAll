@@ -79,6 +79,33 @@ class MesFrontlineProcessMaterialServiceTest {
     }
 
     @Test
+    void executionUsesFrozenInputAndOutputInsteadOfAllRouteCandidates() {
+        String groups = """
+                "inputMaterialGroups":[{"mode":"ANY","materialIds":[503,504]}],
+                "outputMaterialGroups":[{"mode":"MODEL","materialIds":[501,502],"modelByMaterialId":{"501":"A","502":"B"}}]
+                """;
+        String config = """
+                {"routeProcessId":1001,"processId":201,"inputMaterialIds":[503],"outputMaterialIds":[502],
+                 "inputGroupMaterialCodes":{"503":"M503","504":"M504"},"outputGroupMaterialCodes":{"501":"M501","502":"M502"},
+                 "materialGroupVersionId":627,"materialGroupWorkOrderId":4101,
+                 "materialGroupSelections":{"627:1001:inputMaterialGroups:0":{"materialId":503},
+                 "627:1001:outputMaterialGroups:0":{"materialId":502,"model":"B"}},
+                 "outputMaterialQuantityFactors":{"502":2},%s}
+                """.formatted(groups);
+        configureFrozenProcess(config);
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {"routeId":101,"configSnapshots":{"batchUseConfigs":[
+                {"routeProcessId":1001,"inputMaterialIds":[503,504],"outputMaterialIds":[501,502],%s}]}}
+                """.formatted(groups)));
+        when(itemMapper.selectListByIds(List.of(503L, 502L))).thenReturn(List.of(
+                item(503L, "M503", "已选原料"), item(502L, "M502", "型号B产出")));
+        var materials = service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        assertEquals(List.of(503L, 502L), materials.stream().map(MesFrontlineProcessMaterial::materialId).toList());
+        assertEquals(0, new BigDecimal("2000").compareTo(materials.get(1).plannedQuantity()));
+        verifyNoInteractions(batchQueryService);
+    }
+
+    @Test
     void selectedSpecificationAloneAppearsInFrontlineAndRetainsItsOwnFactor() {
         configureFrozenProcess("""
                 {"inputMaterialIds":[],"outputMaterialIds":[502],"outputCandidateMaterialIds":[501,502],
@@ -93,6 +120,26 @@ class MesFrontlineProcessMaterialServiceTest {
         assertEquals(1, materials.size());
         assertEquals(502L, materials.get(0).materialId());
         assertEquals(0, new BigDecimal("2000").compareTo(materials.get(0).plannedQuantity()));
+        verifyNoInteractions(batchQueryService);
+    }
+
+    @Test
+    void openingVerifiedV1UsesOriginalUnitFactorAndRejectsInvalidMarker() {
+        configureFrozenProcess("{\"inputMaterialIds\":[],\"outputMaterialIds\":[501]}");
+        var snapshot = processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        snapshot.setProductionConfigMigrationSource("ROUTE_VERSION").setOutputV1LastEventId(300L);
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {"routeId":101,"configSnapshots":{"batchUseConfigs":[
+                {"routeProcessId":1001,"inputMaterialIds":[],"outputMaterialIds":[501]}]}}
+                """));
+        when(itemMapper.selectListByIds(anyCollection())).thenReturn(List.of(item(501L, "A001", "产出物料")));
+        var material = service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID).get(0);
+        assertEquals(BigDecimal.ONE, material.quantityFactor());
+        assertEquals(new BigDecimal("1000"), material.plannedQuantity());
+        snapshot.setProductionConfigMigrationSource("OTHER");
+        assertThrows(ServiceException.class, () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
+        snapshot.setOutputV1LastEventId(null);
+        assertThrows(ServiceException.class, () -> service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID));
         verifyNoInteractions(batchQueryService);
     }
 
@@ -290,6 +337,7 @@ class MesFrontlineProcessMaterialServiceTest {
                         .setRouteProcessId(ROUTE_PROCESS_ID)
                         .setProcessId(PROCESS_ID)
                         .setErpFixedQuantitySnapshot(new BigDecimal("1000"))
+                        .setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(productionConfigJson))
                         .setProductionConfigSnapshotJson(productionConfigJson));
     }
 

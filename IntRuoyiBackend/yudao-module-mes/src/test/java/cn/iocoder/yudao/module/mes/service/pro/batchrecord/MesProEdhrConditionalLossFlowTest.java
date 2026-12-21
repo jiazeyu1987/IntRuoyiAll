@@ -51,6 +51,30 @@ class MesProEdhrConditionalLossFlowTest {
     }
 
     @Test
+    void pendingProcessRemainsRequiredWhileAnotherProcessKeepsItsConfirmedZero() {
+        String snapshot = PendingCompletionFixture.SNAPSHOT.replaceFirst("201}]",
+                "201},{\"routeProcessId\":102,\"publishedRouteProcessId\":110,\"processId\":201}]");
+        String facts = """
+                [{"processId":201,"routeProcessId":102,"status":"NO_LOSS","hasActualLoss":false,"lossQuantity":0,
+                  "determinationMode":"APPROVED_PRODUCTION_LOSS_V1","eventId":1,"feedbackId":2,"reviewId":3,
+                  "lossDetails":[],"zeroLossConfirmationSnapshot":"{\\"confirmed\\":true}","sourceHash":"hash"}]
+                """;
+        assertNotNull(MesCompletionSourceGaps.fromReceipt(PendingCompletionFixture.receipt()
+                .setFormalSourceSnapshotJson(snapshot).setLossConditionFactsJson(facts).setBatchRecordSourceIdsJson("[1]")));
+        var receipt = new MesCompletionBackfillReceipt().setLossReportStatus("PENDING")
+                .setFormalSourceSnapshotJson(snapshot).setLossConditionFactsJson(facts);
+        var command = new MesBatchExecutionProvisionCommand().setCompletionBackfillReceipt(receipt);
+        var pending = loss();
+        ReflectionTestUtils.invokeMethod(service, "applyFormalLossRequirement", pending, command);
+        assertTrue(pending.getRequiredFlag());
+        var known = loss().setRouteProcessId(110L);
+        ReflectionTestUtils.invokeMethod(service, "applyFormalLossRequirement", known, command);
+        assertFalse(known.getRequiredFlag());
+        assertThrows(IllegalStateException.class, () -> MesProEdhrConditionalLossRequirement.processDecision(
+                loss().setRouteProcessId(103L), receipt));
+    }
+
+    @Test
     void noLossTaskNeverCreatesACompanionFillTodo() {
         var workService = new MesProEdhrWorkTaskServiceImpl();
         ReflectionTestUtils.setField(workService, "batchExecutionOriginMapper", origins);

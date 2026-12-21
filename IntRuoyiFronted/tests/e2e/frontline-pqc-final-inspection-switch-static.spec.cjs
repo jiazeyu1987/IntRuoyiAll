@@ -5,31 +5,12 @@ const path = require('node:path')
 const frontendRoot = path.resolve(__dirname, '../..')
 const read = (filePath) => fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n')
 
-const viewSource = read(path.join(
-  frontendRoot,
-  'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
-))
+const viewSource = read(
+  path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
+)
 const feedbackApiSource = read(path.join(frontendRoot, 'src/api/mes/pro/feedback/index.ts'))
 
-const extractConstFunctionBlock = (source, name) => {
-  const start = source.indexOf(`const ${name} = async`)
-  assert.ok(start >= 0, `missing function: ${name}`)
-  const openIndex = source.indexOf('{', start)
-  assert.ok(openIndex > start, `missing function body: ${name}`)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) {
-        return source.slice(openIndex + 1, index)
-      }
-    }
-  }
-  assert.fail(`unterminated function: ${name}`)
-}
-
+const { declaration, loadPanelFunctions } = require('./frontline-production-panel.cjs')
 assert.match(
   feedbackApiSource,
   /pqcTaskOptions: FrontlinePqcTaskOptionVO\[\]/,
@@ -50,21 +31,25 @@ assert.doesNotMatch(
   /@click="selectPqcInspectionType\('FINAL'\)"/,
   'One-line PQC page must not hard-code a FINAL button outside formal task options.'
 )
-assert.doesNotMatch(
-  viewSource,
-  /isFinalInspectionSelectable|finalInspectionApplicable === true/,
-  'One-line PQC page must not gate task visibility on a frontend final-inspection fallback.'
+assert.match(
+  declaration('pqcRouteInspectionRows'),
+  /ruleKey !== 'FINAL' \|\| process.finalInspectionApplicable/
 )
 assert.match(
-  viewSource,
-  /@select-rule="selectPqcInspectionRule"/,
-  'Selecting a configured inspection button must pass the formal rule key.'
+  declaration('activatePqcInspectionRow'),
+  /handleSelectProcess\(process, false, row\)[\s\S]*applyPqcInspectionRowContext\(row\)[\s\S]*task.pqcTaskId === option.pqcTaskId[\s\S]*applyPqcTaskOptionToSelectedProcess\(currentOption\)/
 )
-const selectRuleBlock = extractConstFunctionBlock(viewSource, 'selectPqcInspectionRule')
-assert.match(
-  selectRuleBlock,
-  /selectedPqcInspectionRuleKey\.value = ruleKey[\s\S]*(?:applyPqcTaskOptionToSelectedProcess\(currentRuleOption\)|handleSelectProcess\(targetProcess\))/,
-  'Selecting a configured inspection rule must keep the rule selected and apply or jump to the matching task option snapshot.'
+const state = {
+  selectedPqcInspectionRuleKey: {},
+  selectedPqcPatrolRound: {},
+  selectedPqcInspectionKey: {}
+}
+const { applyPqcInspectionRowContext: select } = loadPanelFunctions(
+  ['applyPqcInspectionRowContext'],
+  state
 )
-
-console.log('PASS: frontline PQC final inspection displays only from formal task options')
+select({ ruleKey: 'PATROL', taskOption: { roundNo: 3 }, item: { key: 'A' } })
+assert.equal(state.selectedPqcPatrolRound.value, 3)
+select({ ruleKey: 'FINAL', item: { key: 'B' } })
+assert.equal(state.selectedPqcInspectionRuleKey.value, 'FINAL')
+assert.equal(state.selectedPqcInspectionKey.value, 'B')

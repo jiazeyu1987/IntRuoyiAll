@@ -85,6 +85,7 @@ class MesProAdmissionListQueryTest {
             var statement = connection.createStatement();
             statement.execute("CREATE TABLE mes_pro_work_order(id BIGINT,tenant_id BIGINT,deleted INT,product_id BIGINT,status INT,temporary_frozen INT)");
             statement.execute("CREATE TABLE mes_md_item(id BIGINT,tenant_id BIGINT,deleted INT,code VARCHAR,name VARCHAR,specification VARCHAR)");
+            statement.execute("CREATE TABLE mes_pro_work_order_route_pin(tenant_id BIGINT,work_order_id BIGINT,item_id BIGINT,route_id BIGINT,route_version_id BIGINT)");
             statement.execute("CREATE TABLE mes_pro_route_product(tenant_id BIGINT,item_id BIGINT,deleted INT)");
             statement.execute("CREATE TABLE mes_pro_schedule_order(id BIGINT,tenant_id BIGINT,deleted INT,work_order_id BIGINT,removed_from_schedule INT,reentry_blocked INT)");
             statement.execute("CREATE TABLE mes_pro_feedback(tenant_id BIGINT,deleted INT,schedule_order_id BIGINT,status INT)");

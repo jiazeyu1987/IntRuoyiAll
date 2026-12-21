@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductMigrationDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMigrationMapper;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -289,6 +291,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteProductMigrationMapper migrationMapper;
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
@@ -696,6 +700,116 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertTrue(batchTaskMapper.selectList().isEmpty());
     }
 
+    @Test
+    void onlyInternalCompletionUsesTheOriginalRouteWhenTheCurrentRouteIsDisabledAndRenamed() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var requests = completionEntryRequests(fixture, 8287L, 287L);
+        var version = routeVersionMapper.selectById(fixture.routeVersionId());
+        var snapshot = JSON.parseObject(version.getRouteSnapshotJson());
+        var route = routeMapper.selectById(fixture.routeId());
+        route.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        route.setCode("CHANGED-" + fixture.routeId());
+        route.setName("当前已停用的工艺");
+        routeMapper.updateById(route);
+        routeVersionMapper.updateById(MesProRouteVersionDO.builder()
+                .id(version.getId()).active(false).lifecycleStatus("SUPERSEDED").build());
+
+        // 同一回执、同一 entryType，普通请求仍须通过产品当前路线校验。
+        var ordinary = JSON.parseObject(JSON.toJSONString(requests.formal()), EdhrBatchExecutionOpenOrCreateReqVO.class);
+        assertServiceException(() -> openBatchFixture(ordinary), PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_BINDING_REQUIRED);
+        assertTrue(provisioningRecords.isEmpty());
+        var batch = batchExecutionMapper.selectById(openBatchFixture(requests.formal()).getId());
+        assertEquals(fixture.routeId(), batch.getRouteId());
+        assertEquals(version.getId(), batch.getRouteVersionId());
+        assertEquals(version.getVersionNo(), batch.getRouteVersionNo());
+        assertEquals(version.getRouteSnapshotJson(), batch.getRouteSnapshotJson());
+        assertEquals(snapshot.getString("routeCode"), batch.getRouteCode());
+        assertEquals(snapshot.getString("routeName"), batch.getRouteName());
+        assertEquals(batch.getId(), openBatchFixture(requests.formal()).getId());
+    }
+
+    @Test
+    void internalCompletionRejectsIncompleteOrCrossRouteSnapshotsInsteadOfReadingCurrentNames() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var request = completionEntryRequests(fixture, 8287L, 287L).formal();
+        for (String invalid : List.of("{}", JSON.toJSONString(Map.of("routeId", fixture.routeId() + 1,
+                "routeCode", "OTHER", "routeName", "其他路线")))) {
+            routeVersionMapper.updateById(MesProRouteVersionDO.builder()
+                    .id(fixture.routeVersionId()).routeSnapshotJson(invalid).build());
+            assertServiceException(() -> openBatchFixture(request), PRO_EDHR_BATCH_EXECUTION_ROUTE_SNAPSHOT_REQUIRED);
+        }
+        assertTrue(provisioningRecords.isEmpty());
+    }
+
+    @Test
+    void missingPickListRequiresInternalCompletionAndPreservesAllOriginalExceptionsWithoutMaterialEvidence() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var requests = completionEntryRequests(fixture, 8287L, 287L);
+        String message = "原单 WO-17 未找到领料单，保留原始说明：\"请核对\"。";
+        var issues = List.of(Map.of("code", "PICK_LIST_MISSING", "message", message),
+                Map.of("code", "ROUTE_CHANGED", "message", "工艺已变更"));
+        requests.withoutPickLists(JSON.toJSONString(Map.of("orderExceptions", issues,
+                "pickListBindings", List.of(), "pickListBindingItems", Map.of())));
+        var ordinary = JSON.parseObject(JSON.toJSONString(requests.formal()), EdhrBatchExecutionOpenOrCreateReqVO.class);
+        assertServiceException(() -> openBatchFixture(ordinary),
+                MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
+        assertTrue(provisioningRecords.isEmpty());
+
+        Long batchId = openBatchFixture(requests.formal()).getId();
+        assertNotNull(batchId);
+        verify(operationAuditService, atLeastOnce()).recordInCallerTransaction(argThat(command -> {
+            if (!"OPEN".equals(command.getOperationType())) return false;
+            var metadata = JSON.parseObject(command.getMetadataJson());
+            var sources = metadata.getJSONArray("sourceEvidence");
+            return issues.equals(metadata.getJSONArray("orderExceptions"))
+                    && metadata.getJSONArray("pickListSources").isEmpty()
+                    && Integer.valueOf(0).equals(metadata.getInteger("activeOrderPickListBindingCount"))
+                    && metadata.getLong("pickListId") == null && metadata.getLong("pickListBindingId") == null
+                    && metadata.getLong("batchPickListRelationId") == null
+                    && sources.stream().map(item -> ((JSONObject) item).getString("sourceType"))
+                    .noneMatch(type -> type.startsWith("MATERIAL_ISSUE"));
+        }));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO().setId(batchId)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_VOIDED));
+        assertEquals("COMPLETION_PROVISIONED_BATCH_MISSING_OR_VOIDED",
+                assertThrows(IllegalStateException.class, () -> openBatchFixture(requests.formal())).getMessage());
+    }
+
+    @Test
+    void missingPickListDoesNotWaiveReceiptHashOrWorkOrderStatusChecks() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var requests = completionEntryRequests(fixture, 8287L, 287L);
+        requests.withoutPickLists(JSON.toJSONString(Map.of("pickListBindings", List.of(),
+                "pickListBindingItems", Map.of(), "orderExceptions",
+                List.of(Map.of("code", "PICK_LIST_MISSING", "message", "无领料单")))));
+        requests.formal().setCompletionBackfillReceiptHash("changed");
+        assertServiceException(() -> openBatchFixture(requests.formal()),
+                MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ENTRY_RECEIPT_INVALID);
+        requests.formal().setCompletionBackfillReceiptHash(requests.receipt().getReceiptHash());
+        workOrderMapper.updateById(new MesProWorkOrderDO().setId(fixture.workOrderId())
+                .setStatus(MesProWorkOrderStatusEnum.CANCELED.getStatus()));
+        assertServiceException(() -> openBatchFixture(requests.formal()), PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
+        assertTrue(provisioningRecords.isEmpty());
+    }
+
+    @Test
+    void emptyPickListsDoNotAcceptMissingNestedOrUnrelatedExceptionsOrAnActualBinding() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var requests = completionEntryRequests(fixture, 8287L, 287L);
+        var missing = List.of(Map.of("code", "PICK_LIST_MISSING", "message", "确无领料"));
+        requests.receipt().setFormalSourceSnapshotJson(JSON.toJSONString(Map.of("orderExceptions", missing,
+                "pickListBindings", List.of(), "pickListBindingItems", Map.of()))).setPickListSources(List.of());
+        assertServiceException(() -> openBatchFixture(requests.formal()),
+                MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED);
+        for (String snapshot : List.of("{}", JSON.toJSONString(Map.of("nested", Map.of("orderExceptions", missing))),
+                JSON.toJSONString(Map.of("orderExceptions", List.of(Map.of("code", "OTHER", "message", "缺少领料单")))))) {
+            requests.withoutPickLists(snapshot);
+            assertServiceException(() -> openBatchFixture(requests.formal()),
+                    MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED);
+        }
+        assertTrue(provisioningRecords.isEmpty());
+    }
+
     private CompletionEntryRequests completionEntryRequests(Fixture fixture, Long activeOrderId, Long receiptId) {
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
         MesFlow6CompletionBackfillReceipt formalReceipt = new MesFlow6CompletionBackfillReceipt()
@@ -708,6 +822,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setSourceSnapshotHash("source:" + receiptId).setReceiptHash("receipt:" + receiptId)
                 .setStatus(MesFlow6CompletionBackfillReceipt.STATUS_BACKFILL_SUCCEEDED)
                 .setBatchRecordId(receiptId + 1000).setProcessInspectionId(receiptId + 2000)
+                .setBatchRecordSourceIdsJson("[11]").setProcessInspectionSourceIdsJson("[12]")
                 .setHasActualLoss(false).setLossQuantity(java.math.BigDecimal.ZERO)
                 .setLossReportStatus("NOT_REQUIRED").setZeroLossConfirmationSnapshot("{\"confirmed\":true}");
         MesProcessPoolActiveOrderPickListBindingDO binding = MesProcessPoolActiveOrderPickListBindingDO.builder()
@@ -715,6 +830,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .pickListId(receiptId + 4000).bindingVersion(1).bindingStatus("BOUND")
                 .sourceSnapshotHash("pick-list:" + receiptId).build();
         binding.setTenantId(1L);
+        formalReceipt.setFormalSourceSnapshotJson("{}")
+                .setPickListSources(List.of(new MesBatchExecutionPickListSource()
+                        .setPickListBindingId(binding.getId()).setPickListId(binding.getPickListId())
+                        .setBindingVersion(binding.getBindingVersion().longValue())
+                        .setSourceSnapshotHash(binding.getSourceSnapshotHash())));
         MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort receiptPort =
                 mock(MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort.class);
         MesProcessPoolActiveOrderPickListBindingMapper bindingMapper =
@@ -750,11 +870,17 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         EdhrBatchExecutionOpenOrCreateReqVO formal = ReflectionTestUtils.invokeMethod(
                 new MesTeamLeaderActiveOrderCompletionBatchExecutionService(null, null, null, null),
                 "buildOpenRequest", 1L, activeOrderId, workOrder, formalReceipt);
-        return new CompletionEntryRequests(p2, formal);
+        return new CompletionEntryRequests(p2, formal, formalReceipt, bindingMapper);
     }
 
     private record CompletionEntryRequests(EdhrBatchExecutionOpenOrCreateReqVO p2,
-                                           EdhrBatchExecutionOpenOrCreateReqVO formal) {
+                                           EdhrBatchExecutionOpenOrCreateReqVO formal,
+                                           MesFlow6CompletionBackfillReceipt receipt,
+                                           MesProcessPoolActiveOrderPickListBindingMapper bindings) {
+        void withoutPickLists(String snapshot) {
+            receipt.setFormalSourceSnapshotJson(snapshot).setPickListSources(List.of());
+            when(bindings.selectListByActiveOrderId(receipt.getActiveOrderId())).thenReturn(List.of());
+        }
     }
 
     @Test
@@ -822,7 +948,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     + "VALUES (8288,9908090341,?,?,?,'ACTIVE','IN_PROGRESS',0,1)",
                     fixture.workOrderId(), fixture.routeId(), fixture.routeVersionId());
             var completion = mock(MesTeamLeaderActiveOrderCompletionService.class);
-            when(completion.completeForRelease(eq(9908090341L), eq(8288L), any(), any(), any())).thenAnswer(invocation -> {
+            when(completion.completeForRelease(eq(9908090341L), org.mockito.ArgumentMatchers.argThat(
+                    req -> Long.valueOf(8288L).equals(req.getActiveOrderId())))).thenAnswer(invocation -> {
                 outerConnection[0] = DataSourceUtils.getConnection(testDataSource);
                 jdbc.update("UPDATE mes_pro_process_pool_active_order SET active_status='COMPLETED',version=1 WHERE id=8288");
                 return new MesTeamLeaderActiveOrderCompletionResult().setActiveOrderId(8288L).setCompletionReceiptId(288L);
@@ -1217,6 +1344,112 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         EdhrBatchExecutionRespVO row = page.getList().get(0);
         assertEquals(createdAt, row.getCreateTime());
         assertEquals(createdAt, row.getUpdateTime());
+    }
+
+    @Test
+    void unstartedScheduleIsNotAnActiveOrderAndCannotPinFutureAdmission() {
+        var fixture = insertRouteFixture(true, true);
+        var work = fixture.workOrderId();
+        var route = fixture.routeId();
+        var item = workOrderMapper.selectById(work).getProductId();
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_work_order SET quantity_produced=0, quantity_scheduled=20 WHERE id=?", work);
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        jdbc.update("INSERT INTO mes_pro_schedule_order (tenant_id, work_order_id, product_id, route_id, route_version_id, "
+                + "status, quantity, completed_quantity, progress_percent) VALUES (1,?,?,?,?,1,20,0,0)",
+                work, item, route, fixture.routeVersionId());
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route)); // 缺少工序明细
+        jdbc.update("INSERT INTO mes_pro_schedule_order_process (tenant_id, schedule_order_id, reported_quantity) "
+                + "SELECT tenant_id, id, 0 FROM mes_pro_schedule_order WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order SET completed_quantity=NULL,progress_percent=NULL WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route)); // 新排产单尚未汇总
+        jdbc.update("UPDATE mes_pro_schedule_order_process SET reported_quantity=1 WHERE schedule_order_id IN "
+                + "(SELECT id FROM mes_pro_schedule_order WHERE work_order_id=?)", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order_process SET reported_quantity=0 WHERE schedule_order_id IN "
+                + "(SELECT id FROM mes_pro_schedule_order WHERE work_order_id=?)", work);
+        assertNull(routeProductMapper.selectOrderPin(work));
+        assertNotNull(migrationMapper.lockSchedule(item)); // 普通迁移仍然拦截
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route + 1));
+        jdbc.update("UPDATE mes_pro_schedule_order SET completed_quantity=0.000001 WHERE work_order_id=?", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order SET completed_quantity=0, status=2 WHERE work_order_id=?", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_schedule_order SET status=0 WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("INSERT INTO mes_pro_task (tenant_id, work_order_id, status) VALUES (1,?,1)", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_task SET status=0 WHERE work_order_id=?", work);
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("INSERT INTO mes_pro_feedback (tenant_id, work_order_id, status) VALUES (1,?,4)", work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+    }
+
+    @Test
+    void migrationLocksOnlyActiveOrdersAndRechecksPinsWithinTenant() {
+        var fixture = insertRouteFixture(true, true);
+        var workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        var item = workOrder.getProductId();
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        assertNull(migrationMapper.lockUnmatchedBatch(item));
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_work_order SET quantity_produced=1 WHERE id=?", workOrder.getId());
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        jdbc.update("INSERT INTO mes_pro_process_pool_active_order "
+                + "(id,leader_user_id,work_order_id,route_id,route_version_id,active_status,business_status,version,tenant_id) "
+                + "VALUES (8288,9908090341,?,?,?,'ACTIVE','COMPLETED',0,1)",
+                fixture.workOrderId(), fixture.routeId(), fixture.routeVersionId());
+        jdbc.update("INSERT INTO mes_pro_schedule_order (tenant_id, work_order_id, product_id, route_id, route_version_id, status) "
+                + "VALUES (1,?,?,?,?,1)", workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId());
+        jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (tenant_id, batch_execution_code, batch_code, work_order_id, product_id, route_id, route_version_id) "
+                + "VALUES (1,'MIGRATION','OLD',?,?,?,?)", workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId());
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));
+        assertNull(migrationMapper.lockUnmatchedBatch(item));
+        assertEquals(fixture.routeVersionId(), routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
+        jdbc.update("UPDATE mes_pro_route_product SET deleted=1 WHERE item_id=?", item);
+        assertNull(routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
+        var orders = migrationMapper.lockMigrationOrders(item);
+        assertEquals(List.of(new MesProRouteProductMigrationMapper.OrderRoute(fixture.workOrderId(), fixture.routeId(),
+                fixture.routeVersionId(), 8288L, 1, 0)), orders);
+        var row = new MesProRouteProductMigrationDO();
+        row.setId(888L);
+        row.setItemId(item);
+        assertEquals(1, migrationMapper.insertOrderPins(1L, row, orders));
+        assertEquals(1, migrationMapper.lockMigrationOrders(item).get(0).pinned());
+        jdbc.update("UPDATE mes_pro_schedule_order SET route_version_id=NULL WHERE product_id=?", item);
+        jdbc.update("UPDATE mes_pro_edhr_batch_execution SET product_id=NULL WHERE work_order_id=?", workOrder.getId());
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));
+        assertNotNull(migrationMapper.lockUnmatchedBatch(item));
+        jdbc.update("UPDATE mes_pro_process_pool_active_order SET active_status='VERSION_UPGRADE_PENDING' WHERE id=8288");
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        assertEquals(fixture.routeVersionId(), routeProductMapper.lockAdmissionVersion(workOrder.getId(), item, fixture.routeId(), fixture.routeVersionId()));
+        assertEquals(fixture.routeVersionId(), routeProductMapper.selectOrderPin(fixture.workOrderId()).getRouteVersionId());
+        assertEquals(List.of(item), routeProductMapper.selectPinnedItemIds(List.of(fixture.routeId())));
+        try {
+            TenantContextHolder.setTenantId(2L);
+            assertNull(routeProductMapper.selectOrderPin(fixture.workOrderId()));
+            assertTrue(routeProductMapper.selectOrderPins(List.of(fixture.workOrderId())).isEmpty());
+            assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        } finally {
+            TenantContextHolder.setTenantId(1L);
+        }
+    }
+
+    @Test
+    void pinnedWorkOrderOnlyOffersOriginalRouteEvenWhenProductHasMoved() {
+        Fixture fixture = insertRouteFixture(true, true);
+        var workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        var version = routeVersionMapper.selectActiveByRouteId(fixture.routeId());
+        var other = insertExecutableRoute("新工单路线", "RPT-PIN");
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_route_product SET route_id=? WHERE item_id=? AND tenant_id=1", other.getId(), workOrder.getProductId());
+        jdbc.update("INSERT INTO mes_pro_work_order_route_pin (tenant_id,work_order_id,item_id,route_id,route_version_id,migration_id) VALUES (1,?,?,?,?,7)",
+                fixture.workOrderId(), workOrder.getProductId(), fixture.routeId(), version.getId());
+        assertEquals(List.of(fixture.routeId()), batchExecutionService.listRouteOptionsByWorkOrder(fixture.workOrderId()).stream()
+                .map(EdhrBatchExecutionRouteOptionRespVO::getRouteId).toList());
     }
 
     @Test

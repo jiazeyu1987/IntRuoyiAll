@@ -21,6 +21,9 @@ public class MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand {
 
     private List<Long> pickListBindingIds;
 
+    /** Verified completion evidence for an explicitly empty pick-list set. */
+    private MesFlow6CompletionBackfillReceipt completionReceipt;
+
     private Long workOrderId;
 
     private Long routeId;

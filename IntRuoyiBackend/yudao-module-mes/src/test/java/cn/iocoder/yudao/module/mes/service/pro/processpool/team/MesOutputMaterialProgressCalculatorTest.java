@@ -283,6 +283,29 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
+    void reportedChoiceUsesEitherGaugeButNeverAddsDifferentSpecifications() {
+        var rule = JSON.parseObject(GAUGES);
+        rule.put("outputCompletionMode", "REPORT_ANY");
+        String config = rule.toJSONString();
+        String first = """
+                {"materialId":501,"outputQuantity":1220},{"materialId":502,"outputQuantity":0}
+                """;
+        String second = """
+                {"materialId":501,"outputQuantity":0},{"materialId":502,"outputQuantity":1220}
+                """;
+        assertEquals(0, approvedGaugeOutput(GAUGES, first, 1220).signum());
+        assertEquals(new BigDecimal("1220.000000"), approvedGaugeOutput(config, first, 1220));
+        assertEquals(new BigDecimal("1220.000000"), approvedGaugeOutput(config, second, 1220));
+        rule.getJSONObject("outputMaterialQuantityFactors").put("502", 2);
+        var events = List.of(productionSubmit(401L, 30L, "610", "{\"materialDetails\":[" + first.replace("1220", "610") + "]}"),
+                productionSubmit(402L, 30L, "610", "{\"materialDetails\":[" + second + "]}"));
+        var allocations = List.of(allocation(201L, 10L, 30L, 401L, "610"), allocation(202L, 10L, 30L, 402L, "610"));
+        assertEquals(new BigDecimal("610.000000"), MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                activeOrder(10L, 30L), snapshot(10L, 30L, rule.toJSONString()), events, allocations));
+        assertThrows(ServiceException.class, () -> MesOutputCompletionRule.mode("REPORT_ANY", 1));
+    }
+
+    @Test
     void approvedOrder881MO102723RecalculatesFromThreeToFourOfFourteenWithoutChangingTheReport() {
         String signed = """
                 {"materialId":501,"outputQuantity":2020},{"materialId":502,"outputQuantity":0}
@@ -296,6 +319,29 @@ class MesOutputMaterialProgressCalculatorTest {
             assertEquals(recalculate ? "28.571428" : "21.428571",
                     MesOutputMaterialProgressCalculator.productionProgressPercent(ratios).toPlainString());
         }
+    }
+
+    @Test
+    void groupedCompletionRequiresEveryChosenOutputAdjustedByItsOwnFactor() {
+        String config = """
+                {"routeProcessId":101,"processId":1,"inputMaterialIds":[],"outputMaterialIds":[501,503],
+                 "outputMaterialGroups":[{"mode":"ALL","materialIds":[501]},{"mode":"ANY","materialIds":[502,503]}],
+                 "outputGroupMaterialCodes":{"501":"M501","502":"M502","503":"M503"},
+                 "materialGroupVersionId":70,"materialGroupWorkOrderId":30,
+                 "materialGroupSelections":{"70:101:outputMaterialGroups:1":{"materialId":503}},
+                 "outputMaterialQuantityFactors":{"501":1,"503":2}}
+                """;
+        var frozen = snapshot(10L, 30L, config).setRouteVersionId(70L)
+                .setProductionConfigSnapshotSha256(MesDeviceSelectionSnapshotCodec.sha256(config));
+        java.util.function.Function<String, BigDecimal> progress = details ->
+                MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder(10L, 30L), frozen,
+                        List.of(productionSubmit(401L, 30L, "100", "{materialDetails:[" + details + "]}")),
+                        List.of(allocation(201L, 10L, 30L, 401L, "100")));
+        String first = "{materialId:501,outputQuantity:100}";
+        assertEquals("75.000000", progress.apply(first + ",{materialId:503,outputQuantity:150}").toPlainString());
+        assertEquals("100.000000", progress.apply(first + ",{materialId:503,outputQuantity:200}").toPlainString());
+        assertThrows(ServiceException.class, () -> progress.apply(first));
+        assertThrows(ServiceException.class, () -> progress.apply(first + ",{materialId:502,outputQuantity:200}"));
     }
 
     @Test

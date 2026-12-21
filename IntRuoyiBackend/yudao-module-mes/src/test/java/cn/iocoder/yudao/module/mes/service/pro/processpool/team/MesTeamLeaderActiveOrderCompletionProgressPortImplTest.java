@@ -45,7 +45,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     @BeforeEach
     void setUp() {
         port = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshotMapper, allocationMapper, taskMapper,
-                eventMapper);
+                eventMapper, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         org.springframework.test.util.ReflectionTestUtils.setField(port, "reviewMapper", reviewMapper);
         org.mockito.Mockito.lenient().when(reviewMapper.selectListByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
                 .thenAnswer(invocation -> invocation.<List<Long>>getArgument(0).stream()
@@ -62,6 +62,26 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     }
 
     @Test
+    void previewChecksLossWithoutLockAndNamesAffectedProcess() {
+        var reader = org.mockito.Mockito.mock(MesTeamLeaderActiveOrderReleaseLossSourceReader.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "lossReader", reader);
+        var snapshot = snapshotWithOutputMaterials(101L, 10, 501L).setProcessNameSnapshot("粗洗");
+        when(snapshotMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(snapshot));
+        when(allocationMapper.selectListByActiveOrderIds(List.of(10L))).thenReturn(List.of());
+        when(taskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(List.of(task(301L, 901L)));
+        when(reader.readOnly(org.mockito.ArgumentMatchers.argThat(cmd -> cmd.isCompletionCheck()
+                && cmd.getActiveOrderId().equals(10L) && cmd.getProcessSnapshots().equals(List.of(snapshot)))))
+                .thenReturn(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult().setBlockers(List.of(
+                        new MesTeamLeaderActiveOrderReleaseBlocker().setBlockerType("LOSS_SOURCE_INVALID")
+                                .setRouteProcessId(101L).setProcessId(1L).setObjectId("401").setObjectType("PRODUCTION_EVENT")
+                                .setReason("缺少归属").setSuggestion("请核对报工"))));
+        var preview = port.preview(20L, order());
+        assertEquals(1, preview.getLossBlockers().size());
+        assertEquals("粗洗（PRODUCTION_EVENT #401）：缺少归属。请核对报工", preview.getLossBlockers().get(0).message());
+        org.mockito.Mockito.verify(reader, org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void completionProgressCountsExplicitConcessionWithoutConfirmingTask() {
         readsLockedFormalSourcesAndReturnsDualHundred();
         var task = MesPqcInspectionTaskDO.builder().id(301L).activeOrderId(10L).workOrderId(30L)
@@ -73,7 +93,9 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
         when(concessions.completedTaskIds(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn(java.util.Set.of(301L));
         org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver", concessions);
-        assertEquals(new BigDecimal("100.000000"), port.read(20L, order()).getInspectionProgressPercent());
+        var result = port.read(20L, order());
+        assertEquals(new BigDecimal("100.000000"), result.getInspectionProgressPercent());
+        assertEquals(java.util.Set.of(301L), result.getConcessionTaskIds());
         assertEquals("SUBMITTED", task.getTaskStatus());
     }
 

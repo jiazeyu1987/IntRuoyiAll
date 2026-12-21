@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
+import java.util.List;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -20,6 +22,7 @@ public class MesTeamLeaderActiveOrderCandidateRespVO {
 
     @Schema(description = "产品名称")
     private String productName;
+    private List<MesRouteMaterialGroups.Choice> materialChoices;
 
     @Schema(description = "候选动作状态", requiredMode = Schema.RequiredMode.REQUIRED,
             allowableValues = {"ADDABLE", "REUSABLE", "RECOVERABLE", "BLOCKED"}, example = "RECOVERABLE")

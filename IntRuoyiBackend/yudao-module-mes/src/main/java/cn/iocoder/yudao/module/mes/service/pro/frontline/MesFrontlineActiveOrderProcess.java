@@ -22,7 +22,10 @@ public record MesFrontlineActiveOrderProcess(Long activeOrderId,
                                              BigDecimal submittedQuantity,
                                              BigDecimal totalLossQuantity,
                                              Boolean checkFlag,
-                                             Map<Long, BigDecimal> outputSubmittedQuantities) {
+                                             Map<Long, BigDecimal> outputSubmittedQuantities,
+                                             Map<Long, BigDecimal> lastOutputQuantities,
+                                             boolean reportAnyOutput,
+                                             Long publishedNodeId) {
 
     public MesFrontlineActiveOrderProcess(Long activeOrderId,
                                           Long routeId,
@@ -41,7 +44,7 @@ public record MesFrontlineActiveOrderProcess(Long activeOrderId,
                                           BigDecimal targetQuantity) {
         this(activeOrderId, routeId, routeVersionId, routeCode, routeName, routeProcessId, processId, processCode,
                 processName, sort, workstationId, workstationCode, workstationName, lossCoefficient,
-                targetQuantity, BigDecimal.ZERO, BigDecimal.ZERO, Boolean.FALSE, Map.of());
+                targetQuantity, BigDecimal.ZERO, BigDecimal.ZERO, Boolean.FALSE, Map.of(), Map.of(), false, routeProcessId);
     }
 
     public MesFrontlineActiveOrderProcess(Long activeOrderId,
@@ -62,7 +65,7 @@ public record MesFrontlineActiveOrderProcess(Long activeOrderId,
                                           Boolean checkFlag) {
         this(activeOrderId, routeId, routeVersionId, routeCode, routeName, routeProcessId, processId, processCode,
                 processName, sort, workstationId, workstationCode, workstationName, lossCoefficient,
-                targetQuantity, BigDecimal.ZERO, BigDecimal.ZERO, checkFlag, Map.of());
+                targetQuantity, BigDecimal.ZERO, BigDecimal.ZERO, checkFlag, Map.of(), Map.of(), false, routeProcessId);
     }
 
     public MesFrontlineRouteProcessCandidate toRouteProcessCandidate() {

@@ -4,11 +4,112 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterSnapshotCodec;
 import com.alibaba.fastjson.*;
 import org.junit.jupiter.api.Test;
+import java.math.BigDecimal;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftParameters.*;
 
 class MesProCraftParametersTest {
+    @Test
+    void differentDeviceSchemesAndOrderModelsRemainDistinctThroughJsonAndHashing() {
+        JSONArray byModel = JSON.parseArray("""
+            [{"parameterCode":"TEMP","parameterName":"温度","valueType":"DECIMAL","decimalScale":1,
+              "standardText":"分型号","validationMode":"REQUIRED","ranges":[
+                {"productSpecification":"M1","lowerLimit":-2.5,"upperLimit":0},
+                {"productSpecification":"M1","lowerLimit":3,"upperLimit":3},
+                {"productSpecification":"M2","lowerLimit":5,"upperLimit":6}]}]
+            """);
+        JSONArray common = JSON.parseArray("""
+            [{"parameterCode":"TEMP","parameterName":"温度","valueType":"DECIMAL",
+              "standardText":"通用","validationMode":"REFERENCE","ranges":[{"lowerLimit":0,"upperLimit":0}]}]
+            """);
+        MesProCraftService.validateDefinitions(22L, byModel);
+        MesProCraftService.validateDefinitions(22L, common);
+        JSONObject route = config();
+        bindAll(route, List.of(new Binding(1L, "A", byModel, List.of(31L)), new Binding(2L, "B", common, List.of(32L))));
+        var reopened = JSON.parseObject(route.toJSONString());
+        assertEquals(2, extractSchemes(reopened).size());
+        var rules = reopened.getJSONArray("parameterRules").toJSONString();
+        String first = MesDeviceParameterSnapshotCodec.freezeForOrder(rules, 11L, 22L, "M1");
+        String second = MesDeviceParameterSnapshotCodec.freezeForOrder(rules, 11L, 22L, "M2");
+        var frozen = MesDeviceParameterSnapshotCodec.parse(first);
+        assertEquals(31L, frozen.get(0).getDeviceId());
+        assertEquals("REQUIRED", frozen.get(0).getValidationMode());
+        assertEquals(2, frozen.get(0).getRanges().size());
+        assertEquals(new BigDecimal("-2.5"), frozen.get(0).getRanges().get(0).getLowerLimit());
+        assertEquals(32L, frozen.get(1).getDeviceId());
+        assertEquals("REFERENCE", frozen.get(1).getValidationMode());
+        assertEquals(1, frozen.get(1).getRanges().size());
+        assertEquals("M2", MesDeviceParameterSnapshotCodec.parse(second).get(0).getRanges().get(0).getProductSpecification());
+        assertFalse(MesDeviceParameterSnapshotCodec.matchesCanonicalSnapshot(first, second, 11L, 22L));
+        assertFalse(MesDeviceParameterSnapshotCodec.matchesCanonicalSnapshot(first, first.replace("REQUIRED", "REFERENCE"), 11L, 22L));
+        assertTrue(MesDeviceParameterSnapshotCodec.matchesCanonicalSnapshot(first, JSON.parseArray(first).toJSONString(), 11L, 22L));
+        assertThrows(ServiceException.class, () -> MesDeviceParameterSnapshotCodec.freezeForOrder(rules, 11L, 22L, "M"));
+        assertThrows(ServiceException.class, () -> MesDeviceParameterSnapshotCodec.freezeForOrder(rules, 11L, 22L, null));
+        String originalHash = fingerprint(22L, byModel);
+        byModel.getJSONObject(0).getJSONArray("ranges").getJSONObject(0).put("lowerLimit", -4);
+        assertNotEquals(originalHash, fingerprint(22L, byModel));
+        assertEquals(first, MesDeviceParameterSnapshotCodec.freezeForOrder(rules, 11L, 22L, "M1"));
+    }
+
+    @Test
+    void noDefaultIsNotAZeroStandardAndOtherProcessesDoNotChooseTheOrderModel() throws Exception {
+        var request = new com.fasterxml.jackson.databind.ObjectMapper().readValue("""
+            {"name":"热合","processId":22,"reason":"新增","parameters":[
+              {"parameterCode":"TEMP","parameterName":"温度","valueType":"INTEGER","standardText":"按型号",
+               "validationMode":"REFERENCE","ranges":[{"productSpecification":"M1","lowerLimit":0,"upperLimit":0}]}]}
+            """, cn.iocoder.yudao.module.mes.controller.admin.pro.craft.vo.MesProCraftSaveReqVO.class);
+        var parameters = request.getParameters();
+        MesProCraftService.validateDefinitions(22L, parameters);
+        var rules = expand(config(), parameters, List.of(31L));
+        var other = JSON.parseObject(rules.getJSONObject(0).toJSONString());
+        other.put("routeProcessId", 999L);
+        other.getJSONArray("ranges").getJSONObject(0).put("productSpecification", "M2");
+        rules.add(other);
+        var frozen = MesDeviceParameterSnapshotCodec.parse(
+                MesDeviceParameterSnapshotCodec.freezeForOrder(rules.toJSONString(), 11L, 22L, "M1"));
+        assertEquals(1, frozen.size());
+        assertNull(frozen.get(0).getDefaultValue());
+        assertEquals(BigDecimal.ZERO, frozen.get(0).getRanges().get(0).getUpperLimit());
+        assertThrows(ServiceException.class, () -> MesDeviceParameterSnapshotCodec.freezeForOrder(
+                rules.toJSONString(), 11L, 22L, "   "));
+        for (String standard : Arrays.asList(null, "", "   ")) {
+            parameters.getJSONObject(0).put("standardText", standard);
+            assertValidationMessage(parameters, "标准说明", "TEMP");
+            rules.getJSONObject(0).put("standardText", standard);
+            assertThrows(ServiceException.class, () -> MesDeviceParameterSnapshotCodec.freezeForOrder(
+                    rules.toJSONString(), 11L, 22L, "M1"));
+        }
+    }
+
+    @Test
+    void invalidRangeContractsAndDisjointDefaultsNeverEnterACraft() {
+        for (String fields : List.of(
+                "'ranges':[{'lowerLimit':1,'upperLimit':2}]",
+                "'validationMode':'REQUIRED'",
+                "'validationMode':'REQUIRED','ranges':[]",
+                "'validationMode':'REFERENCE','ranges':[null]",
+                "'validationMode':'REFERENCE','ranges':[{'lowerLimit':0,'upperLimit':null}]",
+                "'validationMode':'REFERENCE','ranges':[{'lowerLimit':'0','upperLimit':1}]",
+                "'validationMode':'REFERENCE','ranges':[{'lowerLimit':0,'upperLimit':1,'productSpecification':' '}]",
+                "'validationMode':'UNKNOWN','ranges':[{'lowerLimit':1,'upperLimit':2}]",
+                "'validationMode':'REFERENCE','ranges':[{'lowerLimit':5,'upperLimit':2}]",
+                "'validationMode':'REFERENCE','ranges':[{'lowerLimit':1}]",
+                "'validationMode':'REQUIRED','ranges':[{'lowerLimit':1.5,'upperLimit':2}]",
+                "'validationMode':'REQUIRED','lowerLimit':0,'ranges':[{'lowerLimit':1,'upperLimit':2}]",
+                "'validationMode':'REQUIRED','ranges':[{'lowerLimit':1,'upperLimit':2,'deviceId':3}]",
+                "'validationMode':'REQUIRED','ranges':[{'productSpecification':'M1','lowerLimit':1,'upperLimit':2},{'lowerLimit':3,'upperLimit':4}]",
+                "'validationMode':'REQUIRED','defaultValue':2,'ranges':[{'productSpecification':'M1','lowerLimit':1,'upperLimit':2},{'productSpecification':'M2','lowerLimit':3,'upperLimit':4}]",
+                "'validationMode':'REQUIRED','defaultValue':2,'ranges':[{'lowerLimit':1,'upperLimit':1},{'lowerLimit':3,'upperLimit':4}]")) {
+            var p = JSON.parseArray("[{'parameterCode':'count','parameterName':'次数','valueType':'INTEGER','standardText':'次数'," + fields + "}]");
+            assertThrows(ServiceException.class, () -> MesProCraftService.validateDefinitions(22L, p), fields);
+        }
+        var historical = expand(config(), definitions(), List.of(31L)).toJSONString();
+        String frozen = MesDeviceParameterSnapshotCodec.freezeForOrder(historical, 11L, 22L, null);
+        assertFalse(frozen.contains("ranges"));
+        assertFalse(frozen.contains("validationMode"));
+    }
+
     @Test void booleanDefaultsExplainHowToFixTheParameter() {
         JSONArray parameters = definitions();
         JSONObject valid = parameters.getJSONObject(2);

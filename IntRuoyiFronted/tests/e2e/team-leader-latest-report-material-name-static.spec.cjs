@@ -35,7 +35,7 @@ assert.match(
 )
 assert.match(
   page,
-  /throw new Error\(`物料 \$\{item\.materialId\} 缺少真实物料名称，不能展示报工明细`\)/,
+  /if \(!materialName \|\| isPlaceholderMaterialName\(materialName\)\) \{\s*throw new Error\('报工物料缺少真实名称，不能展示明细，请核对物料主数据'\)/,
   'missing formal material names must fail visibly instead of silently falling back to placeholders'
 )
 

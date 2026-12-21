@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOutputMaterialProgressCalculator;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -76,7 +77,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
         Set<ProcessIdentity> snapshotIdentities = new LinkedHashSet<>();
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : processSnapshots) {
             if (snapshot == null || snapshot.getRouteProcessId() == null || snapshot.getProcessId() == null
-                    || !snapshotIdentities.add(new ProcessIdentity(snapshot.getRouteProcessId(),
+                    || !snapshotIdentities.add(new ProcessIdentity(snapshot.publishedNodeId(),
                     snapshot.getProcessId()))) {
                 throw snapshotInvalid(activeOrderId, "逐工序目标快照身份缺失或重复");
             }
@@ -123,7 +124,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
         }
         JSONObject node = parseProcessNodes(activeOrder,
                 parseRouteSnapshot(activeOrder, requireLockedRouteVersion(activeOrder)))
-                .get(new ProcessIdentity(routeProcessId, processId));
+                .get(new ProcessIdentity(process.publishedNodeId(), processId));
         if (node == null || !node.containsKey("sopFileUrl")) {
             throw snapshotInvalid(activeOrderId, "冻结工序缺少 SOP 文件绑定字段");
         }
@@ -210,7 +211,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 || snapshot.getPlannedQuantitySnapshot() == null) {
             throw snapshotInvalid(activeOrder.getId(), "逐工序目标快照身份或数量字段不完整");
         }
-        JSONObject node = nodes.get(new ProcessIdentity(snapshot.getRouteProcessId(), snapshot.getProcessId()));
+        JSONObject node = nodes.get(new ProcessIdentity(snapshot.publishedNodeId(), snapshot.getProcessId()));
         if (node == null) {
             throw snapshotInvalid(activeOrder.getId(), "逐工序目标快照不属于锁定工艺版本");
         }
@@ -234,10 +235,17 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 normalize(node.getString("workstationName")),
                 cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.frozen(snapshot.getProductionConfigSnapshotJson()),
                 cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityRange.of(snapshot).lower(), progress.quantity(), progress.lossQuantity(),
-                Boolean.TRUE.equals(node.getBoolean("checkFlag")), progress.outputQuantities());
+                Boolean.TRUE.equals(node.getBoolean("checkFlag")), progress.outputQuantities(),
+                progress.lastOutputQuantities(), MesOutputCompletionRule.REPORT_ANY.equals(
+                        JSON.parseObject(snapshot.getProductionConfigSnapshotJson()).getString(MesOutputCompletionRule.MODE)),
+                snapshot.publishedNodeId());
     }
 
-    private record ProcessProgress(BigDecimal quantity, BigDecimal lossQuantity, Map<Long, BigDecimal> outputQuantities) {}
+    private record ProcessProgress(BigDecimal quantity, BigDecimal lossQuantity,
+                                   Map<Long, BigDecimal> outputQuantities, Map<Long, BigDecimal> lastOutputQuantities) {}
+
+    private static final Comparator<MesProProcessPoolEventDO> SUBMIT_ORDER = Comparator
+            .comparing(MesProProcessPoolEventDO::getServerSubmitTime).thenComparing(MesProProcessPoolEventDO::getId);
 
     private Map<ProcessIdentity, ProcessProgress> resolveSubmittedQuantities(
             MesProcessPoolActiveOrderDO activeOrder,
@@ -259,25 +267,33 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                     ? MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder, snapshot,
                             productionEvents, currentAllocations)
                     : zeroSubmittedQuantity(snapshot);
-            result.put(identity, new ProcessProgress(quantity, totalLossQuantity(activeOrder, identity, currentAllocations, productionEvents),
-                    MesOutputMaterialProgressCalculator.cumulativeOutputQuantities(activeOrder, snapshot,
-                            productionEvents, currentAllocations)));
+            Map<Long, BigDecimal> outputs = MesOutputMaterialProgressCalculator.cumulativeOutputQuantities(
+                    activeOrder, snapshot, productionEvents, currentAllocations);
+            result.put(identity, processProgress(activeOrder, identity, currentAllocations, productionEvents,
+                    quantity, outputs));
         }
         return result;
     }
 
-    private BigDecimal totalLossQuantity(MesProcessPoolActiveOrderDO order, ProcessIdentity identity,
-                                         List<MesProcessPoolReportAllocationDO> allocations,
-                                         List<MesProProcessPoolEventDO> events) {
+    private ProcessProgress processProgress(MesProcessPoolActiveOrderDO order, ProcessIdentity identity,
+                                            List<MesProcessPoolReportAllocationDO> allocations,
+                                            List<MesProProcessPoolEventDO> events,
+                                            BigDecimal quantity, Map<Long, BigDecimal> outputs) {
         Set<Long> ids = new LinkedHashSet<>();
+        Set<Long> outputEventIds = new LinkedHashSet<>();
         for (MesProcessPoolReportAllocationDO allocation : allocations) {
             if (Objects.equals(identity.routeProcessId(), allocation.getRouteProcessId())
                     && Objects.equals(identity.processId(), allocation.getProcessId())) {
                 if (allocation.getEventId() == null) throw snapshotInvalid(order.getId(), "损耗统计缺少正式事件编号");
                 ids.add(allocation.getEventId());
+                if (!outputs.isEmpty() && allocation.getAllocatedQuantity().signum() > 0) {
+                    outputEventIds.add(allocation.getEventId());
+                }
             }
         }
         BigDecimal total = BigDecimal.ZERO;
+        MesProProcessPoolEventDO latest = null;
+        JSONObject latestPayload = null;
         for (MesProProcessPoolEventDO event : events) {
             if (!ids.remove(event.getId())) continue;
             if (!Objects.equals(order.getRouteId(), event.getRouteId())
@@ -290,9 +306,26 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
             BigDecimal loss = payload == null ? null : payload.getBigDecimal("lossQuantity");
             if (loss == null || loss.signum() < 0) throw snapshotInvalid(order.getId(), "正式生产事件缺少有效损耗总量");
             total = total.add(loss);
+            if (outputEventIds.contains(event.getId())) {
+                if (event.getServerSubmitTime() == null) throw snapshotInvalid(order.getId(), "正式生产事件缺少提交时间");
+                if (latest == null || SUBMIT_ORDER.compare(event, latest) > 0) {
+                    latest = event;
+                    latestPayload = payload;
+                }
+            }
         }
         if (!ids.isEmpty()) throw snapshotInvalid(order.getId(), "损耗统计正式事件不存在");
-        return total;
+        // 累计计算已校验物料明细。上次取同一笔报工的原始值，包括填报为 0 的行，不按系数折算。
+        Map<Long, BigDecimal> lastOutputs = new LinkedHashMap<>();
+        if (latestPayload != null) {
+            JSONArray details = latestPayload.getJSONArray("materialDetails");
+            for (int i = 0; i < details.size(); i++) {
+                JSONObject detail = details.getJSONObject(i);
+                Long materialId = detail.getLong("materialId");
+                if (outputs.containsKey(materialId)) lastOutputs.put(materialId, detail.getBigDecimal("outputQuantity"));
+            }
+        }
+        return new ProcessProgress(quantity, total, outputs, lastOutputs);
     }
 
     private static boolean hasSubmittedAllocation(

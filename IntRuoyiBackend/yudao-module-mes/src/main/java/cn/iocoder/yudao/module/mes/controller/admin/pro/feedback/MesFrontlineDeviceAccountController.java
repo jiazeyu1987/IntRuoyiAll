@@ -335,6 +335,8 @@ public class MesFrontlineDeviceAccountController {
         respVO.setSubmittedQuantity(process.submittedQuantity());
         respVO.setTotalLossQuantity(process.totalLossQuantity());
         respVO.setOutputSubmittedQuantities(process.outputSubmittedQuantities());
+        respVO.setLastOutputQuantities(process.lastOutputQuantities());
+        respVO.setReportAnyOutput(process.reportAnyOutput());
         return respVO;
     }
 
@@ -499,6 +501,8 @@ public class MesFrontlineDeviceAccountController {
                 parameterItem.setParameterCode(parameter.parameterCode());
                 parameterItem.setParameterName(parameter.parameterName());
                 parameterItem.setUnit(parameter.unit());
+                parameterItem.setValidationMode(parameter.validationMode());
+                parameterItem.setRanges(parameter.ranges());
                 parameterItem.setLowerLimit(parameter.lowerLimit());
                 parameterItem.setUpperLimit(parameter.upperLimit());
                 parameterItem.setDefaultValue(parameter.defaultValue());

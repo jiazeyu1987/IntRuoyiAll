@@ -51,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -144,8 +145,12 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
         ReflectionTestUtils.setField(submissionReviewService, "affectedStateCollector",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(submissionReviewService, "pqcTaskMapper", pqcTaskMapper);
-        lenient().when(pqcTaskMapper.selectById(5101L)).thenReturn(MesPqcInspectionTaskDO.builder()
-                .id(5101L).activeOrderId(8101L).build());
+        ReflectionTestUtils.setField(submissionReviewService, "activeOrderMapper", activeOrderMapper);
+        ReflectionTestUtils.setField(submissionReviewService, "releaseStateService", mock(MesReportAllocationReleaseStateService.class));
+        lenient().when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(activeOrder().setBusinessStatus("ACTIVE"));
+        var reviewTask = pqcTask(80).setActiveOrderId(8101L).setSubmittedEventId(EVENT_ID);
+        lenient().when(pqcTaskMapper.selectById(5101L)).thenReturn(reviewTask);
+        lenient().when(pqcTaskMapper.selectInitialByIdForUpdate(5101L)).thenReturn(reviewTask);
         MesTeamLeaderFifoAllocationService fifoAllocationService =
                 new MesTeamLeaderFifoAllocationService(activeOrderMapper, workOrderMapper, allocationMapper,
                         orderProcessTargetService, abnormalStateService, eventMapper, snapshotMapper);
@@ -437,7 +442,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
                 .routeId(4001L)
                 .routeProcessId(5001L)
                 .processId(6001L)
-                .feedbackSourceId(5101L)
+                .feedbackSourceType("MES_PQC_INSPECTION_TASK").feedbackSourceId(5101L)
                 .actualEmployeeId(2001L)
                 .rawPayload("{\"inspectionResult\":\"SUCCESS\"}")
                 .serverSubmitTime(LocalDateTime.of(2026, 8, 3, 9, 5))

@@ -297,7 +297,7 @@ public class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterImpl
                 || !Objects.equals(command.getActiveOrderId(), task.getActiveOrderId())
                 || !Objects.equals(command.getWorkOrderId(), task.getWorkOrderId())
                 || !Objects.equals(command.getRouteId(), task.getRouteId())
-                || !Objects.equals(command.getRouteVersionId(), task.getRouteVersionId())
+                || !Objects.equals(command.getRouteVersionId(), task.currentRouteVersionId())
                 || task.getRegulationVersionId() == null
                 || !MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())
                 || details == null || details.isEmpty()) {

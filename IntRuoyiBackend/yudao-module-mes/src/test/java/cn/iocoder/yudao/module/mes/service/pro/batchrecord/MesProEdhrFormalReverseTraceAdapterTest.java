@@ -1353,11 +1353,17 @@ class MesProEdhrFormalReverseTraceAdapterTest {
             }
             parsed.put("productionFacts", java.util.Map.of("formatVersion", 1, "events", eventRows, "reviews", reviewRows));
         }
+        boolean noEvents = parsed.getJSONObject("productionFacts").getJSONArray("events").isEmpty();
+        if (noEvents) {
+            parsed.put("confirmIncompleteProgress", true);
+            parsed.put("orderExceptions", List.of(java.util.Map.of("code", "PRODUCTION_INCOMPLETE", "message", "无报工")));
+        }
         snapshot = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(parsed);
         MesProcessPoolActiveOrderCompletionReceiptDO receipt = new MesProcessPoolActiveOrderCompletionReceiptDO()
                 .setId(8101L).setActiveOrderId(6001L).setWorkOrderId(batch.getWorkOrderId())
                 .setRouteId(batch.getRouteId()).setRouteVersionId(routeVersionId)
-                .setFormalSourceSnapshotJson(snapshot).setLossConditionFactsJson("[]")
+                .setFormalSourceSnapshotJson(snapshot).setBatchRecordSourceIdsJson(noEvents ? "[]" : "[11]").setProcessInspectionSourceIdsJson("[12]")
+                .setLossConditionFactsJson("[]")
                 .setReceiptStatus(MesProcessPoolActiveOrderCompletionReceiptDO.RECEIPT_STATUS_BACKFILL_SUCCEEDED)
                 .setCompletionStatus(MesProcessPoolActiveOrderCompletionReceiptDO.STATUS_SUCCESS)
                 .setBatchRecordStatus(MesProcessPoolActiveOrderCompletionReceiptDO.BACKFILL_STATUS_SUCCESS)

@@ -23,6 +23,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
   const route = reactive({ fullPath: '/pqc', path: '/pqc', query: returned ? { returnTaskId: 7, handoffType: 'PQC_RETURN' } : {} })
   const noop = () => {}
   const d = {
+    FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
     pqcRouteContextFullPath: ref(route.fullPath), pqcRowSignatureTaskId: ref(), pqcBatchSignatureTaskIds: ref([]),
     allSwitchablePqcProcessOptions: { get value() { return state.processOptions } },
     getPqcTaskDraftKey: task => `${task.pqcTaskId}:${task.quantitySourceEventId}`, pqcTaskDrafts: {},

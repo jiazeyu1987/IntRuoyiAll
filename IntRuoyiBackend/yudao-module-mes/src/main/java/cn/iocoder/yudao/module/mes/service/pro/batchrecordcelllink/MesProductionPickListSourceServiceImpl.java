@@ -167,17 +167,6 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
             throw contextRequired("申请放行缺少路线、工序、产品、DCC 项目、领料绑定、生产订单号或来源字段");
         }
         requireRouteDccBinding(command.routeId(), command.dccProjectCodeId());
-        MesProRouteProductDO routeProduct = routeProductMapper.selectByRouteIdAndItemId(
-                command.routeId(), command.productId());
-        if (routeProduct == null) {
-            throw contextRequired("当前产品不属于 DCC 项目对应的工艺路线，productId=" + command.productId());
-        }
-        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(command.routeProcessId());
-        if (routeProcess == null || !Objects.equals(command.routeId(), routeProcess.getRouteId())
-                || routeProcess.getProcessId() == null) {
-            throw contextRequired("当前工序不属于 DCC 项目对应的工艺路线，routeProcessId=" + command.routeProcessId());
-        }
-        ParsedField parsedField = parseField(command.sourceFieldCode());
         MesProcessPoolActiveOrderPickListBindingDO binding = pickListBindingMapper.selectById(command.pickListBindingId());
         if (binding == null || !Objects.equals(binding.getId(), command.pickListBindingId())
                 || binding.getPickListId() == null || StrUtil.isBlank(binding.getSourceSnapshotHash())) {
@@ -186,6 +175,26 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
         if (!StrUtil.equals("BOUND", StrUtil.trim(binding.getBindingStatus()))) {
             throw sourceRequired("领料绑定不是已绑定状态，pickListBindingId=" + binding.getId());
         }
+        var pin = binding.getWorkOrderId() == null ? null : routeProductMapper.selectOrderPin(binding.getWorkOrderId());
+        MesProRouteProcessDO routeProcess;
+        if (pin == null) {
+            if (routeProductMapper.selectByRouteIdAndItemId(command.routeId(), command.productId()) == null) {
+                throw contextRequired("当前产品不属于 DCC 项目对应的工艺路线，productId=" + command.productId());
+            }
+            routeProcess = routeProcessMapper.selectById(command.routeProcessId());
+        } else {
+            if (!pin.getItemId().equals(command.productId()) || !pin.getRouteId().equals(command.routeId())
+                    || binding.getActiveOrderId() == null || routeProductMapper.countPinnedOrderProcess(
+                    pin, binding.getActiveOrderId(), command.routeProcessId()) != 1) {
+                throw contextRequired("领料绑定与该工单原工艺不一致，workOrderId=" + binding.getWorkOrderId());
+            }
+            routeProcess = routeProcessMapper.selectByIdIgnoreDeleted(command.routeProcessId());
+        }
+        if (routeProcess == null || !Objects.equals(command.routeId(), routeProcess.getRouteId())
+                || routeProcess.getProcessId() == null) {
+            throw contextRequired("当前工序不属于 DCC 项目对应的工艺路线，routeProcessId=" + command.routeProcessId());
+        }
+        ParsedField parsedField = parseField(command.sourceFieldCode());
         List<BindingSnapshot> bindingSnapshots = loadBoundPickListSnapshots(binding);
         String materialCode = resolveFormalMaterialCode(command, routeProcess, parsedField,
                 bindingSnapshots.stream().flatMap(snapshot -> snapshot.items().stream()).toList());
@@ -424,7 +433,15 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
         return parsedField.materialCode();
     }
 
-    private ParsedField parseField(String fieldCode) {
+    /** Missing material evidence never excuses an invalid field mapping. No source is resolved here. */
+    public static void validateSourceFieldCode(String fieldCode) {
+        parseField(fieldCode);
+    }
+
+    private static ParsedField parseField(String fieldCode) {
+        if (StrUtil.isBlank(fieldCode)) {
+            throw sourceRequired("领料单来源字段不能为空");
+        }
         String normalized = StrUtil.trim(fieldCode);
         String[] parts = normalized.split("\\.");
         if (parts.length != 3) {
@@ -514,7 +531,7 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
         return MATERIAL_CODE_FIELD_PREFIX + encodeMaterialCode(materialCode) + "." + property;
     }
 
-    private String encodeMaterialCode(String materialCode) {
+    private static String encodeMaterialCode(String materialCode) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(StrUtil.trim(materialCode).getBytes(StandardCharsets.UTF_8));
     }
@@ -528,7 +545,7 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
                 reason);
     }
 
-    private RuntimeException sourceRequired(String reason) {
+    private static RuntimeException sourceRequired(String reason) {
         return exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_PICK_LIST_SOURCE_VALUE_REQUIRED,
                 reason);
     }

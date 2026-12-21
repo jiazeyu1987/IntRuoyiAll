@@ -21,7 +21,7 @@ public interface MesProProcessPoolTimelineReadMapper {
             @Param("eventIds") List<Long> eventIds);
 
     List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(
-            @Param("groupIds") List<String> groupIds);
+            @Param("groupIds") List<String> groupIds, @Param("currentReview") boolean currentReview);
 
     List<ProcessPoolTimelineReportAllocationReadDO> selectReportAllocationsByEventIds(
             @Param("eventIds") List<Long> eventIds);

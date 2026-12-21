@@ -9,6 +9,10 @@ public interface MesProEdhrBatchTraceabilityService {
 
     MesProEdhrBatchTraceabilityRespVO capture(MesProEdhrBatchTraceCaptureCommand command);
 
+    /** Only Tx-C supplies independently resolved receipt evidence; the HTTP capture command cannot carry it. */
+    MesProEdhrBatchTraceabilityRespVO captureFromTxC(MesProEdhrBatchTraceCaptureCommand command,
+                                                     MesProEdhrBatchTraceFormalSourceResolver.ActiveSources verified);
+
     MesProEdhrBatchTraceabilityRespVO getTraceability(Long batchExecutionId);
 
     List<MesProEdhrBatchTraceabilityRespVO> listTraceability(Long activeOrderId, Long workOrderId,

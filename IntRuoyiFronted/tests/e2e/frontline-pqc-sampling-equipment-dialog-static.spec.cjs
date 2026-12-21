@@ -38,7 +38,7 @@ const frontlineContextSource = read(
   `${backendRoot}/service/pro/frontline/MesFrontlinePqcContextServiceImpl.java`
 )
 const frontlineVoSource = read(
-  `${backendRoot}/controller/admin/pro/feedback/vo/frontline/MesFrontlineRouteProcessRespVO.java`
+  `${backendRoot}/controller/admin/pro/feedback/vo/frontline/MesFrontlinePqcProcessRespVO.java`
 )
 const frontlineControllerSource = read(
   `${backendRoot}/controller/admin/pro/feedback/MesFrontlineDeviceAccountController.java`
@@ -60,18 +60,26 @@ const qaSaveMapping = blockBetween(
 )
 assert.match(
   qaSaveMapping,
-  /inspectionTool:\s*resolveRequiredText\(item\.inspectionTool,/,
+  /const content =[\s\S]*=> draftOnly\s*\? value\?\.trim\(\) \|\| undefined\s*: resolveRequiredText\(value, itemName \+ label\)/
+)
+assert.match(
+  qaSaveMapping,
+  /inspectionTool:\s*content\(item\.inspectionTool,/,
   'QA save payload must persist the inspection-tool text from the current inspection item row.'
 )
 assert.match(
   qaSaveMapping,
-  /samplingPlanText:\s*resolveRequiredText\(item\.samplingPlanText,/,
+  /samplingPlanText:\s*content\(item\.samplingPlanText,/,
   'QA save payload must persist the sampling-plan text from the current inspection item row.'
 )
 
 for (const source of [qaSaveVoSource, qaItemDoSource, qaPublishedVoSource]) {
   assert.match(source, /String inspectionTool;/, 'Backend QA contract must carry inspectionTool.')
-  assert.match(source, /String samplingPlanText;/, 'Backend QA contract must carry samplingPlanText.')
+  assert.match(
+    source,
+    /String samplingPlanText;/,
+    'Backend QA contract must carry samplingPlanText.'
+  )
 }
 assert.match(
   qaServiceSource,
@@ -85,10 +93,20 @@ assert.match(
 )
 assert.match(
   qaServiceSource,
-  /validateItem\([\s\S]*StrUtil\.isBlank\(item\.getInspectionTool\(\)\)[\s\S]*StrUtil\.isBlank\(item\.getSamplingPlanText\(\)\)[\s\S]*QA_INSPECTION_REGULATION_ITEM_INVALID/,
-  'The service boundary must reject missing exact QA display fields before persistence.'
+  /if \(StrUtil.isBlank\(item.getSamplingPlanText\(\)\)\) add.accept\("samplingPlanText"/
 )
-
+assert.match(
+  qaServiceSource,
+  /if \(StrUtil.isBlank\(item.getInspectionTool\(\)\)\) add.accept\("inspectionTool"/
+)
+assert.match(
+  qaServiceSource,
+  /missingFields\(reqVO\);\s*if \(!allowMissing && !missing.isEmpty\(\)\) \{\s*throw exception\(QA_INSPECTION_REGULATION_ITEM_INVALID/
+)
+assert.match(
+  qaServiceSource,
+  /missingFields\(version\);\s*if \(!missing.isEmpty\(\)\) \{\s*throw exception\(QA_INSPECTION_REGULATION_SNAPSHOT_INVALID/
+)
 assert.match(
   frontlineItemSource,
   /String inspectionTool,[\s\S]*String samplingPlanText,/,
@@ -101,7 +119,7 @@ assert.match(
 )
 assert.match(
   frontlineContextSource,
-  /item\.getInspectionTool\(\),\s*item\.getSamplingPlanText\(\),/,
+  /item\.setInspectionTool\(source\.getInspectionTool\(\)\)[\s\S]*item\.setSamplingPlanText\(source\.getSamplingPlanText\(\)\)/,
   'Runtime item mapping must read both fields directly from the published QA item row.'
 )
 assert.match(frontlineVoSource, /private String inspectionTool;/)
@@ -135,10 +153,8 @@ assert.doesNotMatch(
   'Exact QA display fields must not be downgraded to frontend defaults.'
 )
 
-const methodDialog = blockBetween(
-  panelSource,
-  'data-pqc-facts-dialog',
-  '<main class="frontline-operator-main is-pqc'
+const methodDialog = require('./frontline-production-panel.cjs').element(
+  'frontline-pqc-fact-dialog'
 )
 assert.match(
   methodDialog,
@@ -166,4 +182,6 @@ assert.doesNotMatch(
   'The dialog must keep the QA method and standard fields in the compact detail view.'
 )
 
-console.log('PASS: frontline PQC method dialog reads sampling plan and equipment text from QA items')
+console.log(
+  'PASS: frontline PQC method dialog reads sampling plan and equipment text from QA items'
+)

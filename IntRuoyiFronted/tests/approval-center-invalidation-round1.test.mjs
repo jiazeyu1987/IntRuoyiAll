@@ -88,6 +88,7 @@ const productionFixture = () => {
     productionSubmitReceipts: receipts, productionSubmitReceiptRevision: revision,
     productionSubmitReadPending: computed(() => receipts.has(key)), payloadLoading: ref(false), productionActionInProgress: ref(false),
     hasReturnNotification: ref(false), submitConfirmationOpen: ref(false), productionSubmitSuccessOpen: ref(false),
+    showingProductionReturn: ref(false), returnReadPending: ref(false), productionProcessLoading: ref(false),
     deviceState: { selectedActiveOrder: { activeOrderId: 33 }, selectedProcess: { activeOrderId: 33, routeProcessId: 5 }, lastError: undefined },
     isFrontlineProductionProcess: p => Boolean(p?.routeProcessId), isSameProcess: (a, b) => a.routeProcessId === b.routeProcessId,
     context: {}, draft: { fieldValues: {} }, productionSignaturePassword: ref('pw'), quantityDraftId: ref(undefined), quantityDraftMessage: ref(''),
@@ -340,8 +341,11 @@ const releaseHarness = () => {
       publishEdhrSuccess: event => { events.push(event); state.publish(event) }
     },
     leaderReleaseGuard: createFormalActionGuard(() => JSON.stringify([session.key, routeKey])),
-    canApplyActiveOrderRelease: () => true, isActiveOrderReleaseApplicationLocked: id => runtime.releaseApplicationLocks.has(id), resolveActiveOrderReleaseApplyDisabledReason: () => 'locked',
+    handoffReadOnly: ref(false), isActiveOrderReleaseApplicationLocked: id => runtime.releaseApplicationLocks.has(id), resolveActiveOrderReleaseApplyDisabledReason: () => 'locked',
     getTeamLeaderActiveOrderRelease: async id => { reads++; assert.equal(id, '9007199254740993'); return receipt() },
+    ActiveOrderCompletionExceptions: 'active-order-completion-exceptions',
+    ActiveOrderOutputSelection: 'active-order-output-selection',
+    getTeamLeaderActiveOrderCompletionExceptions: async () => ({ orderExceptions: [] }),
     applyTeamLeaderActiveOrderRelease: async payload => { writes++; payloads.push(payload); return receipt() },
     loadActiveOrders: async () => { refreshes++ }, activeOrderOptions: ref([]),
     requirePositiveNumber: (value, message) => { if (!(typeof value === 'number' && Number.isFinite(value) && value > 0)) throw Error(message); return value },
@@ -349,6 +353,7 @@ const releaseHarness = () => {
     ElMessage: { success: x => notices.push(x), error: x => notices.push(x), warning: x => notices.push(x) }
   }
   const file = 'processpool/TeamLeaderWorkbenchPage.vue'
+  execute(extract(file, 'canApplyActiveOrderRelease', 'resolveActiveOrderReleaseApplyDisabledReason'), ['canApplyActiveOrderRelease'], runtime)
   execute(extract(file, 'getOrCreateActiveOrderReleaseIdempotencyKey', 'leaderReleaseGuard') + extract(file, 'assertActiveOrderReleaseApplicationReceipt', 'submitActiveOrderVersionUpgrade'), ['freezeActiveOrderReleaseRequest', 'confirmActiveOrderReleaseApplicationReceipt', 'recoverUncertainActiveOrderReleaseApplication', 'submitActiveOrderReleaseApplication', 'requireActiveOrderReleaseIdentity', 'isActiveOrderReleaseTransportTimeout'], runtime)
   return { runtime, row, receipt, events, notices, payloads, state, counts: () => ({ reads, writes, refreshes }), route: () => { routeKey = 'order2'; runtime.leaderReleaseGuard.invalidate() }, account: () => { session = { key: 's2', tenantId: '2', loginUserId: '8' }; state.setSession(session.key) } }
 }
@@ -389,6 +394,8 @@ for (const variant of ['match', 'old-key', 'missing-key', 'empty-key', 'empty-re
   test(`actual release submit timeout receipt: ${variant}`, async () => {
     const h = releaseHarness(), { runtime, row } = h
     runtime.applyTeamLeaderActiveOrderRelease = async payload => { h.payloads.push(payload); throw transportTimeout() }
+    let lockDuringRefresh
+    runtime.loadActiveOrders = async () => { lockDuringRefresh = runtime.releaseApplicationLocks.get(row.id) }
     const originalRead = runtime.getTeamLeaderActiveOrderRelease
     runtime.getTeamLeaderActiveOrderRelease = async id => {
       const r = await originalRead(id)
@@ -414,11 +421,14 @@ for (const variant of ['match', 'old-key', 'missing-key', 'empty-key', 'empty-re
     await runtime.submitActiveOrderReleaseApplication(row)
     assert.equal(h.payloads.length, 1); assert.equal(h.payloads[0].activeOrderId, row.id)
     assert.equal(h.counts().reads, 1); assert.equal(h.events.length, variant === 'match' ? 1 : 0)
-    assert.equal(runtime.releaseApplicationLocks.get(row.id), variant === 'match' ? 'CONFIRMED' : 'UNCERTAIN')
+    assert.equal(lockDuringRefresh, variant === 'match' ? 'CONFIRMED' : undefined)
+    assert.equal(runtime.releaseApplicationLocks.get(row.id), variant === 'match' ? undefined : 'UNCERTAIN')
     assert.equal(runtime.releaseApplicationIdempotencyKeys.has(row.id), variant !== 'match')
     assert.equal(row.releaseApplicationId, variant === 'match' ? '11' : undefined)
     assert.equal(runtime.releaseApplicationSubmittingId.value, undefined)
-    if (variant !== 'match') { await runtime.submitActiveOrderReleaseApplication(row); assert.equal(h.payloads.length, 1) }
+    // 刷新成功后由正式放行状态防重；未确认时仍由 UNCERTAIN 锁防重。
+    await runtime.submitActiveOrderReleaseApplication(row)
+    assert.equal(h.payloads.length, 1)
   })
 }
 for (const [name, error] of [

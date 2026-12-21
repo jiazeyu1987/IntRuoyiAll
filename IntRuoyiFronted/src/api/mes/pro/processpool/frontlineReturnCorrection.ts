@@ -21,7 +21,7 @@ export interface OwnReturnRow {
   workOrderCode: string
   formName: string
   rejectionReason: string
-  rejectedAt: string
+  rejectedAt: string | number
 }
 export interface OwnReturnPqcItem {
   itemCode: string
@@ -48,7 +48,9 @@ export interface OwnReturnProductionDisplayNames {
 }
 export interface OwnReturnDetail {
   row: OwnReturnRow
+  rejectedByName?: string
   productionDisplayNames?: OwnReturnProductionDisplayNames
+  outputMaterialFactors?: Record<string, number>
   production?: Pick<
     ProcessPoolProductionReportCorrectionReqVO,
     'outputQuantity' | 'materialDetails' | 'lossDetails' | 'deviceParameterReadings'

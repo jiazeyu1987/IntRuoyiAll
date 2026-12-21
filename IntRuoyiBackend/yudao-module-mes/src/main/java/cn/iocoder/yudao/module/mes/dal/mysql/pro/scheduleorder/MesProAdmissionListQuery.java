@@ -19,7 +19,11 @@ public final class MesProAdmissionListQuery {
     private MesProAdmissionListQuery() {}
 
     public record Outcome(Long productId, String admissionStatus, String severity, String reasonCode,
-                          String message, String ownerRole, boolean selectable) {}
+                          String message, String ownerRole, boolean selectable, Long pinnedVersionId) {
+        public Outcome(Long productId, String status, String severity, String code, String message, String role, boolean selectable) {
+            this(productId, status, severity, code, message, role, selectable, null);
+        }
+    }
 
     public static final List<Outcome> BASE_OUTCOMES = List.of(
             new Outcome(null, "BLOCKED", "BLOCKED", "BLOCKED_WORK_ORDER_FROZEN",
@@ -136,8 +140,15 @@ public final class MesProAdmissionListQuery {
     }
 
     public static String products() {
-        return "<script>SELECT DISTINCT q.product_id FROM (" + baseProjection() + ") q WHERE q.base_reason_code IS NULL"
+        return "<script>SELECT DISTINCT q.product_id FROM (" + baseProjection() + ") q WHERE q.base_reason_code IS NULL AND q.pinned_version_id IS NULL"
                 + "</script>";
+    }
+
+    public static String pinnedProducts() {
+        return "<script>SELECT MIN(q.id) AS work_order_id, q.product_id AS item_id, q.pinned_route_id AS route_id,"
+                + " q.pinned_version_id AS route_version_id FROM (" + baseProjection() + ") q"
+                + " WHERE q.base_reason_code IS NULL AND q.pinned_version_id IS NOT NULL"
+                + " GROUP BY q.product_id,q.pinned_route_id,q.pinned_version_id</script>";
     }
 
     public static String summary() {
@@ -165,10 +176,12 @@ public final class MesProAdmissionListQuery {
                 + " WHEN x.status IS NULL OR x.status&lt;&gt;" + MesProWorkOrderStatusEnum.CONFIRMED.getStatus() + " THEN 'BLOCKED_WORK_ORDER_STATUS'"
                 + " WHEN x.blocking_schedule_order_id IS NOT NULL THEN 'ALREADY_ADMITTED'"
                 + " WHEN x.route_binding_count=0 THEN 'BLOCKED_MISSING_ROUTE' WHEN x.route_binding_count>1 THEN 'BLOCKED_ROUTE_PRODUCT_AMBIGUOUS' ELSE NULL END AS base_reason_code"
-                + " FROM (SELECT w.*,COALESCE(rp.route_binding_count,0) AS route_binding_count,bs.blocking_schedule_order_id"
+                + " FROM (SELECT w.*,p.route_id AS pinned_route_id,p.route_version_id AS pinned_version_id,"
+                + "CASE WHEN p.work_order_id IS NULL THEN COALESCE(rp.route_binding_count,0) WHEN p.item_id=w.product_id THEN 1 ELSE 0 END AS route_binding_count,bs.blocking_schedule_order_id"
                 + " FROM (SELECT q.* FROM (SELECT w.*,i.code AS product_code,i.name AS product_name,i.specification AS product_specification"
                 + " FROM mes_pro_work_order w LEFT JOIN mes_md_item i ON i.id=w.product_id AND i.tenant_id=w.tenant_id AND i.deleted=0"
                 + " WHERE w.tenant_id=#{tenantId} AND w.deleted=0) q WHERE 1=1" + baseWhere() + ") w"
+                + " LEFT JOIN mes_pro_work_order_route_pin p ON p.tenant_id=w.tenant_id AND p.work_order_id=w.id"
                 + " LEFT JOIN (SELECT tenant_id,item_id,COUNT(*) AS route_binding_count FROM mes_pro_route_product WHERE tenant_id=#{tenantId} AND deleted=0 GROUP BY tenant_id,item_id) rp ON rp.item_id=w.product_id AND rp.tenant_id=w.tenant_id"
                 + " LEFT JOIN (" + blockingScheduleOrders() + ") bs ON bs.work_order_id=w.id AND bs.tenant_id=w.tenant_id) x";
     }
@@ -191,16 +204,16 @@ public final class MesProAdmissionListQuery {
                 + "COALESCE(bo.message,ro.message) AS message,COALESCE(bo.owner_role,ro.owner_role) AS owner_role,"
                 + "COALESCE(bo.selectable,ro.selectable) AS selectable FROM (" + baseProjection() + ") b"
                 + " LEFT JOIN " + outcomeTable("baseOutcomes", "bo") + " ON bo.reason_code=b.base_reason_code"
-                + " LEFT JOIN " + outcomeTable("routeOutcomes", "ro") + " ON b.base_reason_code IS NULL AND ro.product_id&lt;=&gt;b.product_id";
+                + " LEFT JOIN " + outcomeTable("routeOutcomes", "ro") + " ON b.base_reason_code IS NULL AND ro.product_id&lt;=&gt;b.product_id AND ro.pinned_version_id&lt;=&gt;b.pinned_version_id";
     }
 
     private static String outcomeTable(String parameter, String alias) {
         return "(<choose><when test=\"" + parameter + " != null and !" + parameter + ".isEmpty()\">"
                 + "<foreach collection=\"" + parameter + "\" item=\"outcome\" separator=\" UNION ALL \">"
-                + "SELECT #{outcome.productId} AS product_id,#{outcome.admissionStatus} AS admission_status,"
+                + "SELECT #{outcome.productId} AS product_id,#{outcome.pinnedVersionId} AS pinned_version_id,#{outcome.admissionStatus} AS admission_status,"
                 + "#{outcome.severity} AS severity,#{outcome.reasonCode} AS reason_code,#{outcome.message} AS message,"
                 + "#{outcome.ownerRole} AS owner_role,#{outcome.selectable} AS selectable"
-                + "</foreach></when><otherwise>SELECT NULL AS product_id,NULL AS admission_status,NULL AS severity,"
+                + "</foreach></when><otherwise>SELECT NULL AS product_id,NULL AS pinned_version_id,NULL AS admission_status,NULL AS severity,"
                 + "NULL AS reason_code,NULL AS message,NULL AS owner_role,NULL AS selectable WHERE 1=0</otherwise></choose>) " + alias;
     }
 }

@@ -24,17 +24,22 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseCompletionSources;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlocker;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerType;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureRespVO;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStage;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordWriteResult;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBatchRecordWriter;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBlocker;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6CompletionBackfillReceipt;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderBatchRecordBackfillCommand;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseLossReportPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseLossReportPlanCommand;
@@ -70,6 +75,8 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
     private final MesTeamLeaderActiveOrderReleaseLossReportWriter lossReportWriter;
     private final MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher sourceSnapshotHasher;
     private final MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort completionReceiptPort;
+    @jakarta.annotation.Resource
+    private MesPqcConcessionProgressResolver concessionProgressResolver;
 
     public MesPqcReleaseDossierPortImpl(
             MesProcessPoolActiveOrderMapper activeOrderMapper,
@@ -138,12 +145,8 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
             boolean lockSnapshots) {
         Long tenantId = TenantContextHolder.getTenantId();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectById(application.getActiveOrderId());
-        List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings = list(
-                pickListBindingMapper.selectListByActiveOrderId(application.getActiveOrderId()));
-        if (pickListBindings.isEmpty() || pickListBindings.stream().anyMatch(binding -> binding.getId() == null)) {
-            throw blocker(MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED, application, null,
-                    "active order lacks formal pick-list binding");
-        }
+        List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings =
+                pickListBindingMapper.selectListByActiveOrderId(application.getActiveOrderId());
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(application.getWorkOrderId());
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = list(lockSnapshots
                 ? processSnapshotMapper.selectListByActiveOrderIdForUpdate(application.getActiveOrderId())
@@ -155,16 +158,24 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails = list(
                 aggregateDetailMapper.selectInitialDetails(application.getActiveOrderId(), false));
         requireApplicationSources(application, tenantId, activeOrder, workOrder, snapshots);
+        MesFlow6CompletionBackfillReceipt completionBackfillReceipt =
+                requireCompletionBackfillDossier(application, tenantId);
+        requirePickListSources(application, pickListBindings, completionBackfillReceipt);
+        var concessions = concessionProgressResolver.evidenceByTaskId(activeOrder, inspectionTasks);
+        // 与申请生成一致，只采用完工回执中冻结的不足进度确认。
+        if (MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(completionBackfillReceipt.getFormalSourceSnapshotJson()).path("confirmIncompleteProgress").asBoolean(false)) {
+            inspectionTasks = inspectionTasks.stream().filter(task -> task != null
+                    && MesPqcInspectionProgress.isCompleted(task, concessions.keySet())).toList();
+        }
         String currentSourceHash = sourceSnapshotHasher.hash(
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
                         tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,
-                        inspectionTasks, inspectionDetails));
+                        inspectionTasks, inspectionDetails, List.copyOf(concessions.values())));
         if (!Objects.equals(application.getSourceSnapshotHash(), currentSourceHash)) {
             throw blocker(MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED, application, null,
                     "authoritative production or inspection sources changed after SP-1");
         }
-        MesFlow6CompletionBackfillReceipt completionBackfillReceipt =
-                requireCompletionBackfillDossier(application, tenantId);
         return new MesPqcReleaseDossierPlan()
                 .setSourceSnapshotHash(currentSourceHash)
                 .setCompletionBackfillDossier(true)
@@ -176,12 +187,10 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         Long tenantId = TenantContextHolder.getTenantId();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderId == null ? null
                 : activeOrderMapper.selectById(activeOrderId);
-        List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings = activeOrderId == null ? List.of()
-                : list(pickListBindingMapper.selectListByActiveOrderId(activeOrderId));
-        if (activeOrder == null || pickListBindings.isEmpty()
-                || pickListBindings.stream().anyMatch(binding -> binding.getId() == null)) {
+        if (activeOrder == null) {
             throw new IllegalStateException("STAGE2_5_FIXTURE_INVALID");
         }
+        var pickListBindings = pickListBindingMapper.selectListByActiveOrderId(activeOrderId);
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(activeOrder.getWorkOrderId());
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = list(
                 processSnapshotMapper.selectListByActiveOrderIdForUpdate(activeOrderId));
@@ -191,10 +200,6 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                 pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrderId));
         List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails = list(
                 aggregateDetailMapper.selectInitialDetails(activeOrderId, false));
-        String currentSourceHash = sourceSnapshotHasher.hash(
-                new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
-                        tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,
-                        inspectionTasks, inspectionDetails));
         MesProcessPoolActiveOrderReleaseApplicationDO application =
                 new MesProcessPoolActiveOrderReleaseApplicationDO()
                         .setActiveOrderId(activeOrder.getId())
@@ -203,13 +208,22 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                         .setRouteId(activeOrder.getRouteId())
                         .setRouteVersionId(activeOrder.getRouteVersionId())
                         .setProductId(workOrder == null ? null : workOrder.getProductId())
-                        .setBatchCode(workOrder == null ? null : workOrder.getBatchCode())
-                        .setSourceSnapshotHash(currentSourceHash);
+                        .setBatchCode(workOrder == null ? null : workOrder.getBatchCode());
         requireApplicationSources(application, tenantId, activeOrder, workOrder, snapshots);
+        var receipt = pickListBindings != null && pickListBindings.isEmpty()
+                ? requireCompletionBackfillDossier(application, tenantId) : null;
+        requirePickListSources(application, pickListBindings, receipt);
+        String currentSourceHash = sourceSnapshotHasher.hash(
+                new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher.Input(
+                        tenantId, activeOrder, workOrder, pickListBindings, snapshots, completions,
+                        inspectionTasks, inspectionDetails,
+                        List.copyOf(concessionProgressResolver.evidenceByTaskId(activeOrder, inspectionTasks).values())));
+        application.setSourceSnapshotHash(currentSourceHash);
         MesTeamLeaderActiveOrderReleaseBatchRecordPlan batchPlan = batchRecordWriter.plan(
                 new MesTeamLeaderActiveOrderReleaseBatchRecordPlanCommand()
                         .setTenantId(tenantId)
                         .setActiveOrderId(activeOrderId)
+                        .setCompletionReceipt(receipt)
                         .setPickListBindingIds(pickListBindings.stream()
                                 .map(MesProcessPoolActiveOrderPickListBindingDO::getId).toList())
                         .setWorkOrderId(activeOrder.getWorkOrderId())
@@ -295,6 +309,17 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
         }
     }
 
+    private void requirePickListSources(MesProcessPoolActiveOrderReleaseApplicationDO application,
+                                        List<MesProcessPoolActiveOrderPickListBindingDO> bindings,
+                                        MesFlow6CompletionBackfillReceipt receipt) {
+        if (bindings == null || (bindings.isEmpty() && !MesTeamLeaderBatchRecordBackfillCommand.hasMissingPickList(receipt))
+                || bindings.stream().anyMatch(binding -> binding == null || binding.getId() == null
+                || binding.getPickListId() == null || StrUtil.isBlank(binding.getSourceSnapshotHash()))) {
+            throw blocker(MesReleaseFlowBlockerType.FROZEN_ROUTE_SOURCE_REQUIRED, application, null,
+                    "活跃订单缺少完整领料绑定或正式缺领料回执");
+        }
+    }
+
     private MesFlow6CompletionBackfillReceipt requireCompletionBackfillDossier(
             MesProcessPoolActiveOrderReleaseApplicationDO application, Long tenantId) {
         if (completionReceiptPort == null) {
@@ -332,10 +357,12 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                 || StrUtil.isBlank(receipt.getFormalSourceSnapshotJson())
                 || StrUtil.isBlank(receipt.getSignatureSnapshotJson())
                 || StrUtil.isBlank(receipt.getBatchRecordSourceIdsJson())
-                || StrUtil.isBlank(receipt.getProcessInspectionSourceIdsJson())
-                || receipt.getHasActualLoss() == null
-                || receipt.getLossQuantity() == null
-                || receipt.getLossQuantity().signum() < 0) {
+                || StrUtil.isBlank(receipt.getProcessInspectionSourceIdsJson())) {
+            return false;
+        }
+        var sources = requireCompletionSources(receipt);
+        if (sources.pendingLoss()) return true;
+        if (receipt.getLossQuantity() == null || receipt.getLossQuantity().signum() < 0) {
             return false;
         }
         if (Boolean.TRUE.equals(receipt.getHasActualLoss())) {
@@ -351,24 +378,34 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                 && StrUtil.isNotBlank(receipt.getZeroLossConfirmationSnapshot());
     }
 
+    private MesReleaseCompletionSources requireCompletionSources(MesFlow6CompletionBackfillReceipt receipt) {
+        try {
+            return MesReleaseCompletionSources.read(receipt);
+        } catch (IllegalArgumentException ex) {
+            var failure = blocker(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED, null, null,
+                    "完工回执的生产、检验或损耗来源不一致");
+            failure.initCause(ex);
+            throw failure;
+        }
+    }
+
     private MesPqcReleaseDossierWriteResult writeCompletionBackfillDossier(MesPqcReleaseDossierPlan plan) {
         MesFlow6CompletionBackfillReceipt receipt = plan.getCompletionBackfillReceipt();
         if (receipt == null) {
             throw blocker(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED, null, null,
                     "P2 completion/backfill receipt is missing from the release dossier plan");
         }
+        var sources = requireCompletionSources(receipt);
         return new MesPqcReleaseDossierWriteResult()
-                .setBatchRecordEvidenceIds(List.of(receipt.getBatchRecordId()))
-                .setProcessInspectionEvidenceIds(List.of(receipt.getProcessInspectionId()))
+                .setBatchRecordEvidenceIds(sources.productionEmpty() ? List.of() : List.of(receipt.getBatchRecordId()))
+                .setProcessInspectionEvidenceIds(sources.inspection().isEmpty() ? List.of() : List.of(receipt.getProcessInspectionId()))
                 .setProcessInspectionFormCenterInstanceIds(List.of())
                 .setLossReportEvidenceIds(Boolean.TRUE.equals(receipt.getHasActualLoss())
                         ? List.of(receipt.getLossRecordId()) : List.of())
                 .setLossReportFormCenterInstanceIds(List.of())
                 .setLossReportFieldAuditIds(List.of())
                 .setLossReportFieldAuditHeadHashes(List.of())
-                .setLossReportStatus(Boolean.TRUE.equals(receipt.getHasActualLoss())
-                        ? MesProcessPoolActiveOrderCompletionReceiptDO.LOSS_REPORT_STATUS_SUCCESS
-                        : MesProcessPoolActiveOrderCompletionReceiptDO.LOSS_REPORT_STATUS_NOT_REQUIRED)
+                .setLossReportStatus(receipt.getLossReportStatus())
                 .setHasActualLoss(receipt.getHasActualLoss())
                 .setLossQuantity(receipt.getLossQuantity())
                 .setSourceSnapshotHash(plan.getSourceSnapshotHash());

@@ -4,7 +4,6 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -74,7 +73,7 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
     void setup() {
         TenantContextHolder.setTenantId(1L);
         String routeJson = """
-                {"routeId":40,"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":15,"processId":50}]},
+                {"routeId":40,"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":15,"processId":50,"sopFileUrl":null}]},
                 "batchUseConfigs":[{"routeProcessId":15,"useType":"BATCH",
                 "batchRecordReports":[{"routeBindingId":70,"batchRecordReportId":"BR-15",
                 "batchRecordDefinitionId":55,"batchRecordVersionId":173,"instanceScope":"PROCESS",
@@ -208,11 +207,10 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
                 .setRouteVersionId(749L).setBatchCode("B-20");
     }
 
-    @Test void actualTaskProducerKeepsProductInformationMemberOutsideDirectQuantityFanout() throws Exception {
+    @Test void activeOrderProvisioningReferencesOfficialEvidenceWithoutCopyingQuantitiesToGeneratedTasks() throws Exception {
         quantityRules();
         var producer = new MesProEdhrBatchExecutionServiceImpl();
         List<MesProEdhrBatchExecutionTaskDO> generated = generatedTasksWithProductInfoMember(producer);
-        var generatedAuditItems = configureGeneratedQuantityEvidence(generated);
         var processTask = generated.get(0);
         var memberTask = generated.get(1);
         assertEquals(70L, processTask.getRouteBindingId());
@@ -227,166 +225,37 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         assertEquals(80, memberTask.getBatchRecordSort());
         ReflectionTestUtils.setField(producer, "completionSourceBackfillService", service);
         ReflectionTestUtils.setField(producer, "batchTaskMapper", taskMapper);
-        when(taskMapper.selectByIdForUpdate(200L)).thenReturn(processTask);
-        when(taskMapper.selectByIdForUpdate(201L)).thenReturn(memberTask);
-        for (var generatedTask : generated.subList(2, generated.size())) {
-            when(taskMapper.selectByIdForUpdate(generatedTask.getId())).thenReturn(generatedTask);
-        }
-        for (String defect : List.of("missing", "duplicate", "report", "binding", "routeProcess", "definition",
-                "version", "sourceHash", "scope", "category", "slot", "process", "batch", "taskId",
-                "lockedMissing", "lockedIdentity")) {
-            List<MesProEdhrBatchExecutionTaskDO> candidates = new ArrayList<>(generated.stream()
-                    .map(row -> JsonUtils.parseObject(JsonUtils.toJsonString(row), MesProEdhrBatchExecutionTaskDO.class)).toList());
-            var last = candidates.get(candidates.size() - 1);
-            switch (defect) {
-                case "missing" -> candidates.remove(last);
-                case "duplicate" -> candidates.add(last);
-                case "report" -> last.setBatchRecordReportId("WRONG");
-                case "binding" -> last.setRouteBindingId(999L);
-                case "routeProcess" -> last.setRouteProcessId(999L);
-                case "definition" -> last.setBatchRecordDefinitionId(99L);
-                case "version" -> last.setBatchRecordVersionId(99L);
-                case "sourceHash" -> last.setMaterialSourceSnapshotHash("wrong");
-                case "scope" -> last.setInstanceScope("BATCH");
-                case "category" -> last.setRecordCategory("OTHER");
-                case "slot" -> last.setFormSlotType("PROCESS_INSPECTION");
-                case "process" -> last.setProcessId(99L);
-                case "batch" -> last.setBatchExecutionId(99L);
-                case "taskId" -> last.setId(candidates.get(0).getId());
-                case "lockedMissing", "lockedIdentity" -> { }
-                default -> throw new AssertionError(defect);
+        for (String entry : List.of("ACTIVE_ORDER_COMPLETION", "ACTIVE_ORDER_PQC")) {
+            var command = provisionCommand().setEntryType(entry);
+            String json = ReflectionTestUtils.invokeMethod(producer, "completionRecordAuditMetadata",
+                    batch, command, 6000L);
+            var metadata = JsonUtils.parseTree(json);
+            assertEquals("ACTIVE_ORDER_DETAIL", metadata.path("officialRecordSource").asText());
+            assertEquals(command.getActiveOrderId().longValue(), metadata.path("officialRecordActiveOrderId").asLong());
+            assertFalse(metadata.has("completionSourceMaterializations"));
+            for (String defect : List.of("missingOrder", "invalidOrder", "receipt", "hash", "workOrder", "routeVersion")) {
+                var invalid = provisionCommand().setEntryType(entry);
+                switch (defect) {
+                    case "missingOrder" -> invalid.setActiveOrderId(null);
+                    case "invalidOrder" -> invalid.setActiveOrderId(0L);
+                    case "receipt" -> invalid.setCompletionBackfillReceiptId(null);
+                    case "hash" -> invalid.setCompletionBackfillReceiptHash(" ");
+                    case "workOrder" -> invalid.setWorkOrderId(99L);
+                    case "routeVersion" -> invalid.setRouteVersionId(99L);
+                    default -> throw new AssertionError(defect);
+                }
+                assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(producer,
+                        "completionRecordAuditMetadata", batch, invalid, 6000L), defect);
             }
-            for (var candidate : candidates) {
-                when(taskMapper.selectByIdForUpdate(candidate.getId())).thenReturn(candidate);
-            }
-            if ("lockedMissing".equals(defect)) when(taskMapper.selectByIdForUpdate(last.getId())).thenReturn(null);
-            if ("lockedIdentity".equals(defect)) when(taskMapper.selectByIdForUpdate(last.getId()))
-                    .thenReturn(new MesProEdhrBatchExecutionTaskDO().setId(999L));
-            assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(producer,
-                    "materializeProvisionedCompletionSources", batch, candidates, provisionCommand(), 6000L), defect);
-            verifyNoInteractions(backfill, singleExecution, auditService);
-            assertNull(persistedAudit, defect);
         }
-        for (var generatedTask : generated) {
-            when(taskMapper.selectByIdForUpdate(generatedTask.getId())).thenReturn(generatedTask);
-        }
-        String frozenSnapshot = batch.getRouteSnapshotJson();
-        for (String defect : List.of("missingBinding", "duplicateBinding", "malformedReports", "missingConfigs")) {
-            var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(frozenSnapshot);
-            var config = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.path("configSnapshots")
-                    .path("batchUseConfigs").get(0);
-            var reports = (com.fasterxml.jackson.databind.node.ArrayNode) config.path("batchRecordReports");
-            switch (defect) {
-                case "missingBinding" -> reports.remove(reports.size() - 1);
-                case "duplicateBinding" -> reports.add(reports.get(0).deepCopy());
-                case "malformedReports" -> config.put("batchRecordReports", "invalid");
-                case "missingConfigs" -> ((com.fasterxml.jackson.databind.node.ObjectNode) snapshot.path("configSnapshots"))
-                        .remove("batchUseConfigs");
-                default -> throw new AssertionError(defect);
-            }
-            batch.setRouteSnapshotJson(snapshot.toString());
-            assertThrows(ServiceException.class, () -> ReflectionTestUtils.invokeMethod(producer,
-                    "materializeProvisionedCompletionSources", batch, generated, provisionCommand(), 6000L), defect);
-            verifyNoInteractions(backfill, singleExecution, auditService);
-            assertNull(persistedAudit, defect);
-        }
-        for (String optionalReports : List.of("absent", "null", "empty")) {
-            var snapshot = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(frozenSnapshot);
-            var config = (com.fasterxml.jackson.databind.node.ObjectNode) snapshot.path("configSnapshots")
-                    .path("batchUseConfigs").get(0);
-            var slotBinding = config.path("batchRecordReports").get(0).deepCopy();
-            ((com.fasterxml.jackson.databind.node.ObjectNode) slotBinding).put("formSlotType", "PROCESS_INSPECTION");
-            config.putArray("formBindings").add(slotBinding);
-            switch (optionalReports) {
-                case "absent" -> config.remove("batchRecordReports");
-                case "null" -> config.putNull("batchRecordReports");
-                case "empty" -> config.putArray("batchRecordReports");
-                default -> throw new AssertionError(optionalReports);
-            }
-            batch.setRouteSnapshotJson(snapshot.toString());
-            var slotTask = JsonUtils.parseObject(JsonUtils.toJsonString(processTask), MesProEdhrBatchExecutionTaskDO.class)
-                    .setFormSlotType("PROCESS_INSPECTION");
-            String noQuantityMetadata = ReflectionTestUtils.invokeMethod(producer, "materializeProvisionedCompletionSources",
-                    batch, List.of(slotTask), provisionCommand(), 6000L);
-            assertEquals(0, JsonUtils.parseTree(noQuantityMetadata).path("completionSourceMaterializations").size(), optionalReports);
-            verifyNoInteractions(backfill, singleExecution, auditService);
-            assertNull(persistedAudit, optionalReports);
-        }
-        batch.setRouteSnapshotJson(frozenSnapshot);
-        clearInvocations(taskMapper);
-        String metadata = ReflectionTestUtils.invokeMethod(producer, "materializeProvisionedCompletionSources",
-                batch, generated, provisionCommand(), 6000L);
-        var materializations = JsonUtils.parseTree(metadata).path("completionSourceMaterializations");
-        assertEquals(15, materializations.size());
-        assertEquals(200L, materializations.get(0).path("taskId").asLong());
-        for (int index = 0; index < 10; index++) {
-            assertEquals("APPLIED", materializations.get(index).path("status").asText());
-            assertEquals(3, materializations.get(index).path("appliedFieldCount").asInt());
-        }
-        for (int index = 10; index < materializations.size(); index++) {
-            assertEquals("SKIPPED_NO_SOURCE_RULES", materializations.get(index).path("status").asText());
-            var skippedExecution = materializations.get(index).path("executionId");
-            assertTrue(skippedExecution.isNull() || skippedExecution.isMissingNode());
-            assertEquals(0, materializations.get(index).path("appliedFieldCount").asInt());
-        }
-        assertEquals(10, generatedAuditItems.size());
-        assertEquals(30, generatedAuditItems.values().stream().mapToInt(List::size).sum());
         assertNull(memberTask.getExecutionId());
-        verify(taskMapper, never()).selectByIdForUpdate(201L);
-        verify(singleExecution, times(10)).openOrCreateForCompletionSource(any());
-        verify(singleExecution, never()).openOrCreateForCompletionSource(argThat(req -> req.getTaskId().equals(201L)));
+        assertNull(persistedAudit);
+        verifyNoInteractions(taskMapper, backfill, singleExecution, auditService);
         persistedOpens = List.of(openEvidence("APPLIED"));
         when(routeVersions.selectSnapshotIdentityEnforcementReady()).thenReturn(0);
         assertThrows(ServiceException.class, () -> service.preview(batch, memberTask));
         verify(routeVersions, never()).selectSnapshotIdentityEnforcementReady();
         verifyNoInteractions(operationAudits);
-    }
-
-    private Map<Long, List<MesProBatchRecordExecutionFieldAuditItemDO>> configureGeneratedQuantityEvidence(
-            List<MesProEdhrBatchExecutionTaskDO> generated) {
-        Map<Long, MesProBatchRecordExecutionDO> generatedExecutions = new HashMap<>();
-        Map<Long, MesProBatchRecordExecutionFieldAuditBatchDO> generatedAudits = new HashMap<>();
-        Map<Long, List<MesProBatchRecordExecutionFieldAuditItemDO>> generatedItems = new HashMap<>();
-        for (var generatedTask : generated) {
-            String reportId = generatedTask.getBatchRecordReportId();
-            if (!"BR-15".equals(reportId) && !reportId.startsWith("BR-QUANTITY-")) continue;
-            List<MesProBatchRecordCellLinkRuleDO> reportRules = rules.stream()
-                    .map(row -> JsonUtils.parseObject(JsonUtils.toJsonString(row), MesProBatchRecordCellLinkRuleDO.class)
-                            .setTargetReportId(reportId)).toList();
-            when(ruleMapper.selectEnabledListByScopeAndTargetReport("ROUTE_VERSION", 173L, reportId, 15L))
-                    .thenReturn(reportRules);
-            var generatedExecution = JsonUtils.parseObject(JsonUtils.toJsonString(execution), MesProBatchRecordExecutionDO.class)
-                    .setId(100L + generatedTask.getId()).setTaskId(generatedTask.getId())
-                    .setRouteBindingId(generatedTask.getRouteBindingId()).setBatchRecordReportId(reportId);
-            generatedExecutions.put(generatedExecution.getId(), generatedExecution);
-        }
-        when(executions.selectById(anyLong())).thenAnswer(i -> generatedExecutions.get(i.<Long>getArgument(0)));
-        when(singleExecution.openOrCreateForCompletionSource(any())).thenAnswer(i -> {
-            MesProBatchRecordExecutionOpenOrCreateByContextReqVO req = i.getArgument(0);
-            return new MesProBatchRecordExecutionOpenOrCreateByContextRespVO().setId(100L + req.getTaskId());
-        });
-        when(audits.selectListByExecutionId(anyLong())).thenAnswer(i -> {
-            var audit = generatedAudits.get(i.<Long>getArgument(0));
-            return audit == null ? List.of() : List.of(audit);
-        });
-        when(items.selectListByBatchId(anyLong())).thenAnswer(i -> generatedItems.get(i.<Long>getArgument(0)));
-        when(auditService.verifyChain(anyLong())).thenReturn(MesProBatchRecordExecutionFieldAuditHashVerification.valid(
-                "c".repeat(64), "c".repeat(64), 1, 3));
-        doAnswer(i -> {
-            MesProBatchRecordExecutionFieldAuditSaveChangesCommand command = i.getArgument(0);
-            Long auditId = 1000L + command.getExecutionId();
-            generatedAudits.put(command.getExecutionId(), new MesProBatchRecordExecutionFieldAuditBatchDO()
-                    .setId(auditId).setTenantId(1L).setExecutionId(command.getExecutionId())
-                    .setIdempotencyKey(command.getIdempotencyKey()).setReasonText(command.getReasonText())
-                    .setFieldCount(command.getChanges().size()).setNewHeadHash("c".repeat(64)));
-            generatedItems.put(auditId, command.getChanges().stream().map(change -> new MesProBatchRecordExecutionFieldAuditItemDO()
-                    .setAuditBatchId(auditId).setExecutionId(command.getExecutionId()).setRowIndex(change.getRowIndex())
-                    .setColumnIndex(change.getColumnIndex()).setFieldPath(change.getFieldPath()).setFieldKey(change.getFieldKey())
-                    .setReasonText(command.getReasonText()).setNewValueJson(JsonUtils.toJsonString(change.getNewValueJson()))).toList());
-            return new MesProBatchRecordExecutionFieldAuditSaveResult().setAuditBatchId(auditId)
-                    .setChangedFieldCount(command.getChanges().size()).setFieldAuditHeadHash("c".repeat(64));
-        }).when(auditService).saveSystemCellLinkChanges(any());
-        return generatedItems;
     }
 
     private List<MesProEdhrBatchExecutionTaskDO> generatedTasksWithProductInfoMember(
@@ -835,6 +704,58 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         verifyNoInteractions(backfill, taskMapper, auditService, singleExecution);
     }
 
+    private void confirmIncompleteProduction() {
+        source.put("confirmIncompleteProgress", true);
+        source.put("orderExceptions", List.of(Map.of("code", "PRODUCTION_INCOMPLETE", "message", "报工未完成")));
+        source.put("snapshots", List.of(Map.of("routeProcessId", 15L, "processId", 50L,
+                "activeOrderId", 437L, "workOrderId", 20L, "routeVersionId", 749L)));
+    }
+
+    @Test void confirmedEmptyProcessNeverCreatesQuantitiesOrSourceAudit() {
+        confirmIncompleteProduction();
+        source.put("allocations", List.of());
+        source.put("completions", List.of());
+        source.put("productionFacts", Map.of("events", List.of(), "reviews", List.of()));
+        receipt.setBatchRecordSourceIdsJson("[]");
+        service.materialize(batch, task);
+        var preview = service.preview(batch, task);
+        assertEquals("PENDING", preview.evidence().getStatus());
+        assertEquals(0, preview.evidence().getAppliedFieldCount());
+        assertEquals("[]", preview.cellValuesJson());
+        source.put("confirmIncompleteProgress", false);
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill);
+        verify(auditService, never()).saveSystemCellLinkChanges(any());
+    }
+
+    @Test void partialProductionRequiresConfirmationAndSignedProductionReview() {
+        ((MesProcessPoolOrderProcessCompletionDO) ((List<?>) source.get("completions")).get(0)).setCompletionStatus("IN_PROGRESS");
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        confirmIncompleteProduction();
+        review.setReviewSignatureId(null);
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill);
+        review.setReviewSignatureId(900L);
+        service.materialize(batch, task);
+        assertEquals(List.of("10", "2", "12"), persistedItems.stream().limit(3)
+                .map(MesProBatchRecordExecutionFieldAuditItemDO::getNewValueJson).toList());
+    }
+
+    @Test void updatedOrderMapsOriginalReportToNewBindingWithoutRewritingEvidence() {
+        source.put("snapshots", List.of(Map.of("routeProcessId", 14L, "publishedRouteProcessId", 15L,
+                "processId", 50L, "activeOrderId", 437L, "workOrderId", 20L, "routeId", 40L, "routeVersionId", 749L)));
+        event.setRouteProcessId(14L);
+        ((MesProcessPoolReportAllocationDO) ((List<?>) source.get("allocations")).get(0)).setRouteProcessId(14L);
+        ((MesProcessPoolOrderProcessCompletionDO) ((List<?>) source.get("completions")).get(0)).setRouteProcessId(14L);
+        service.materialize(batch, task);
+        var capture = org.mockito.ArgumentCaptor.forClass(MesTeamLeaderBatchRecordBackfillCommand.class);
+        verify(backfill).backfillCompletedProcess(capture.capture());
+        assertEquals(14L, capture.getValue().getEvent().getRouteProcessId());
+        assertEquals(15L, capture.getValue().getRouteBinding().getRouteProcessId());
+        assertEquals(15L, execution.getRouteProcessId());
+        assertEquals(7, persistedItems.size());
+    }
+
     @Test void mapsQualifiedOutputLossTotalAndIndependentProductionIdentitiesThroughRealBackfill() {
         service.materialize(batch, task);
         assertEquals(List.of("10", "2", "12", "342", "341", "341", "342"), persistedItems.stream()
@@ -889,6 +810,96 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         review.setLeaderType("PQC").setReviewSignatureUserId(343L);
         assertThrows(ServiceException.class, () -> service.materialize(batch, task));
         verifyNoInteractions(backfill);
+    }
+
+    private void freezeMissingPickList() {
+        receipt.setPickListSources(List.of());
+        source.put("pickListBindings", List.of());
+        source.put("pickListBindingItems", Map.of());
+        source.put("orderExceptions", List.of(Map.of("code", "PICK_LIST_MISSING", "message", "未找到领料单")));
+    }
+
+    @Test void missingPickListLeavesOnlyItsCellUntouchedAndReplaysOnlyActualValues() {
+        freezeMissingPickList();
+        rules.get(2).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("material.3201.actualQuantity");
+        execution.setCellValuesJson("""
+                [{"rowIndex":2,"columnIndex":0,"value":99}]
+                """);
+        service.materialize(batch, task);
+        service.materialize(batch, task);
+        assertEquals(List.of("10", "2", "342", "341", "341", "342"), persistedItems.stream()
+                .map(MesProBatchRecordExecutionFieldAuditItemDO::getNewValueJson).toList());
+        var preview = service.preview(batch, task);
+        assertEquals("APPLIED", preview.evidence().getStatus());
+        assertEquals(6, preview.evidence().getAppliedFieldCount());
+        assertTrue(preview.evidence().getMessage().contains("领料字段未回填"));
+        JsonUtils.parseTree(preview.cellValuesJson()).forEach(cell -> assertNotEquals(2, cell.path("rowIndex").asInt()));
+        verify(auditService, times(1)).saveSystemCellLinkChanges(any());
+        verifyNoInteractions(pickLists);
+        persistedItems.get(0).setRowIndex(2);
+        assertThrows(ServiceException.class, () -> service.preview(batch, task));
+    }
+
+    @Test void onlyMissingPickListDoesNotCreateAnAuditOrClaimApplied() {
+        freezeMissingPickList();
+        rules.subList(1, rules.size()).clear();
+        rules.get(0).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("materialCode.TUFULTAwMQ.actualQuantity");
+        service.materialize(batch, task);
+        var preview = service.preview(batch, task);
+        assertEquals("PENDING", preview.evidence().getStatus());
+        assertEquals(0, preview.evidence().getAppliedFieldCount());
+        assertNull(preview.evidence().getAuditBatchId());
+        assertEquals("[]", preview.cellValuesJson());
+        verifyNoInteractions(pickLists, auditService);
+    }
+
+    @Test void missingPickListDoesNotChangeProductionOnlyMappings() {
+        freezeMissingPickList();
+        service.materialize(batch, task);
+        assertEquals(7, persistedItems.size());
+        assertEquals("APPLIED", service.preview(batch, task).evidence().getStatus());
+        verifyNoInteractions(pickLists);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"absent", "nested", "other", "bindings", "items", "noItems", "noBindings",
+            "noProjection", "sources", "singleBinding"})
+    void missingPickListRequiresExplicitTopLevelExceptionAndConsistentEmptySources(String defect) {
+        freezeMissingPickList();
+        rules.get(0).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("material.3201.actualQuantity");
+        switch (defect) {
+            case "absent" -> source.remove("orderExceptions");
+            case "nested" -> source.put("other", Map.of("orderExceptions", source.remove("orderExceptions")));
+            case "other" -> source.put("orderExceptions", List.of(Map.of("code", "PICK_LIST_UNAPPROVED", "message", "未审核")));
+            case "bindings" -> source.put("pickListBindings", List.of(Map.of("id", 901L)));
+            case "items" -> source.put("pickListBindingItems", Map.of("901", List.of()));
+            case "noItems" -> source.remove("pickListBindingItems");
+            case "noBindings" -> source.remove("pickListBindings");
+            case "noProjection" -> receipt.setPickListSources(null);
+            case "sources" -> receipt.setPickListSources(List.of(new MesBatchExecutionPickListSource().setPickListBindingId(901L)));
+            case "singleBinding" -> receipt.setPickListBindingId(901L);
+            default -> fail(defect);
+        }
+        assertEquals("CONFIGURATION_MISSING", service.preview(batch, task).evidence().getStatus());
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill, pickLists, auditService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"field", "target", "collision", "production", "review"})
+    void missingPickListDoesNotWaiveOtherErrors(String defect) {
+        freezeMissingPickList();
+        var pick = rules.get(2).setSourceType("PRODUCTION_PICK_LIST").setSourceFieldCode("material.3201.actualQuantity");
+        switch (defect) {
+            case "field" -> pick.setSourceFieldCode("material.3201.unknown");
+            case "target" -> pick.setTargetRowIndex(99);
+            case "collision" -> pick.setTargetRowIndex(0);
+            case "production" -> rules.get(0).setSourceFieldCode("nonexistentSource");
+            case "review" -> review.setLeaderType("PQC");
+            default -> fail(defect);
+        }
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(pickLists, auditService);
     }
 
     @Test void pickListConsumerReportsMissingFrozenSelectionContractOnlyWhenConsumed() {

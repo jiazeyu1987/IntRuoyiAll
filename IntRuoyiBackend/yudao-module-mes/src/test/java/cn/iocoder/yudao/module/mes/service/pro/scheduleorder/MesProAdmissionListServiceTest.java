@@ -120,6 +120,7 @@ class MesProAdmissionListServiceTest {
             assertEquals(103, result.getSummary().getBlockedCount());
             verify(fixture.routeProduct).selectListByItemId(21L);
             verify(fixture.routeProduct).selectListByItemId(22L);
+            verify(fixture.routeProduct).selectOrderPins(List.of(102L, 101L));
             verifyNoMoreInteractions(fixture.routeProduct);
             verify(fixture.workOrder).selectListByIds(List.of(102L, 101L));
             verifyNoMoreInteractions(fixture.workOrder);

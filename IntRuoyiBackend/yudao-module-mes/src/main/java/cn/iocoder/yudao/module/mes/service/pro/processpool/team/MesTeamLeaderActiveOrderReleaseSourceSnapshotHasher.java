@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolOrderProcessCompletionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.ConcessionEvidence;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -37,6 +38,11 @@ public class MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher {
         root.put("productionCompletions", productionCompletions(input.productionCompletions()));
         root.put("inspectionTasks", inspectionTasks(input.inspectionTasks()));
         root.put("inspectionDetails", inspectionDetails(input.inspectionDetails()));
+        // 无让步时保持既有 V1 快照逐字节不变。
+        if (!input.pqcConcessions().isEmpty()) {
+            root.put("pqcConcessions", input.pqcConcessions().stream()
+                    .sorted(Comparator.comparing(ConcessionEvidence::taskId)).toList());
+        }
         return DigestUtil.sha256Hex(JsonUtils.toJsonString(root));
     }
 
@@ -99,6 +105,9 @@ public class MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher {
                     value.put("routeId", snapshot.getRouteId());
                     value.put("routeVersionId", snapshot.getRouteVersionId());
                     value.put("routeProcessId", snapshot.getRouteProcessId());
+                    if (snapshot.getPublishedRouteProcessId() != null) {
+                        value.put("publishedRouteProcessId", snapshot.getPublishedRouteProcessId());
+                    }
                     value.put("processId", snapshot.getProcessId());
                     return value;
                 }).toList();
@@ -148,6 +157,13 @@ public class MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher {
                     value.put("processId", task.getProcessId());
                     value.put("qaProcessId", task.getQaProcessId());
                     value.put("regulationVersionId", task.getRegulationVersionId());
+                    // 既保留签署时的来源，也锁定更新后承接该结果的计划；未更新订单的 V1 摘要不变。
+                    if (task.getPlanRouteVersionId() != null || task.getPlanRegulationVersionId() != null
+                            || task.getPlanQaProcessId() != null) {
+                        value.put("planRouteVersionId", task.getPlanRouteVersionId());
+                        value.put("planRegulationVersionId", task.getPlanRegulationVersionId());
+                        value.put("planQaProcessId", task.getPlanQaProcessId());
+                    }
                     value.put("inspectionItemPlanJson", task.getInspectionItemPlanJson());
                     value.put("inspectionSamplingPlanJson", task.getInspectionSamplingPlanJson());
                     value.put("taskStatus", task.getTaskStatus());
@@ -195,7 +211,8 @@ public class MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher {
             List<MesProcessPoolActiveOrderProcessSnapshotDO> processSnapshots,
             List<MesProcessPoolOrderProcessCompletionDO> productionCompletions,
             List<MesPqcInspectionTaskDO> inspectionTasks,
-            List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails) {
+            List<MesPqcProcessInspectionAggregateDetailDO> inspectionDetails,
+            List<ConcessionEvidence> pqcConcessions) {
 
         public Input {
             Objects.requireNonNull(tenantId, "tenantId is required");
@@ -206,6 +223,7 @@ public class MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher {
             productionCompletions = List.copyOf(productionCompletions);
             inspectionTasks = List.copyOf(inspectionTasks);
             inspectionDetails = List.copyOf(inspectionDetails);
+            pqcConcessions = List.copyOf(pqcConcessions);
         }
     }
 }

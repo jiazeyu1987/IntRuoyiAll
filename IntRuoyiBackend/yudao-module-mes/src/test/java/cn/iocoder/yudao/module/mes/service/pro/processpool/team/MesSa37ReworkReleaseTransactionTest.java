@@ -52,6 +52,7 @@ class MesSa37ReworkReleaseTransactionTest {
     private MesPqcProcessInspectionAggregateDetailMapper details;
     private MesProcessPoolOrderProcessCompletionMapper completions;
     private MesProcessPoolActiveOrderCompletionReceiptMapper receipts;
+    private final MesTeamLeaderActiveOrderPickListCompletionSourceService picks = mock(MesTeamLeaderActiveOrderPickListCompletionSourceService.class);
     private MesProcessPoolActiveOrderCompletionBackfillMapper backfills;
     private MesProcessPoolActiveOrderReleaseApplicationMapper applications;
     private MesProEdhrBatchExecutionMapper batches;
@@ -107,10 +108,10 @@ class MesSa37ReworkReleaseTransactionTest {
                 db.mapper(MesProcessPoolReportAllocationStateMapper.class),db.mapper(MesProcessPoolReportAllocationAdjustmentAuditMapper.class),
                 mock(MesReportAllocationReleaseStateService.class),new MesTeamLeaderOrderProcessTargetService(snapshots),
                 mock(MesReportAllocationQuantityFragmentService.class),aggregation,mock(MesProductionReportManagementSummaryService.class));
-        progress=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events);
+        progress=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         ReflectionTestUtils.setField(progress,"reviewMapper",reviews);
-        ReflectionTestUtils.setField(progress,"concessionProgressResolver",
-                new MesPqcConcessionProgressResolver(mock(MesProEdhrNonconformanceReviewMapper.class)));
+        var concessionResolver = new MesPqcConcessionProgressResolver(mock(MesProEdhrNonconformanceReviewMapper.class));
+        ReflectionTestUtils.setField(progress,"concessionProgressResolver",concessionResolver);
         var pqcCoverage=mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class);
         when(pqcCoverage.missingExpectedPqcTaskIdentities(any(),any())).thenAnswer(call -> {
             List<MesPqcInspectionTaskDO> actualTasks=call.getArgument(1);
@@ -136,9 +137,10 @@ class MesSa37ReworkReleaseTransactionTest {
         });
         backfill=new MesTeamLeaderActiveOrderCompletionBackfillPortImpl(snapshots,allocations,completions,tasks,details,
                 workOrders,loss,backfills,bindings,bindingItems,events,reviews);
+        ReflectionTestUtils.setField(backfill,"concessionProgressResolver",concessionResolver);
         org.springframework.test.util.ReflectionTestUtils.setField(backfill, "replenishmentQuery", org.mockito.Mockito.mock(MesActiveOrderReplenishmentQueryService.class));
         var completion=new MesTeamLeaderActiveOrderCompletionServiceImpl(orders,receipts,progress,backfill,
-                mock(MesTeamLeaderActiveOrderPickListCompletionSourceService.class),mock(MesActiveOrderTransferTraceService.class),
+                picks,mock(MesActiveOrderTransferTraceService.class),
                 mock(MesPqcProcessInspectionAggregationService.class));
         var audit=mock(GxpAuditService.class);var sequence=new AtomicLong(8000);
         var completionAudits=new java.util.HashMap<Long,GxpAuditAppendResult>();
@@ -183,6 +185,9 @@ class MesSa37ReworkReleaseTransactionTest {
                 details,allocations,applications,db.mapper(MesProEdhrWorkTaskMapper.class),persistence,candidates,
                 new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher(),bindings,mock(MesProEdhrNonconformanceReviewService.class));
         ReflectionTestUtils.setField(generation,"pqcCoverageService",pqcCoverage);
+        ReflectionTestUtils.setField(generation,"completionReceiptPort",
+                new MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl(receipts,verifier));
+        ReflectionTestUtils.setField(generation,"concessionProgressResolver",concessionResolver);
         ReflectionTestUtils.setField(generation,"productionEventMapper",events);
         var batchBoundary=mock(MesTeamLeaderActiveOrderCompletionBatchExecutionService.class);
         when(batchBoundary.openOrCreate(anyLong(),anyLong(),anyLong(),anyString())).thenAnswer(call -> {
@@ -204,8 +209,9 @@ class MesSa37ReworkReleaseTransactionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"0,false","1,false","0,true","1,true"})
-    void reworkUsesFormalCycleDespiteOlderOrEqualApprovalAndReleasesThroughRealBackfill(int laterHours, boolean sameSource) {
+    @CsvSource({"0,false,false","1,false,false","0,true,false","1,true,false","1,true,true"})
+    void reworkUsesFormalCycleDespiteOlderOrEqualApprovalAndReleasesThroughRealBackfill(
+            int laterHours, boolean sameSource, boolean missingPick) {
         TenantUtils.execute(1L, () -> db.transaction.executeWithoutResult(status -> {
             seed(laterHours,sameSource);
             String oldAllocation=JsonUtils.toJsonString(allocations.selectById(201L));
@@ -221,9 +227,14 @@ class MesSa37ReworkReleaseTransactionTest {
             details.insert(MesPqcProcessInspectionAggregateDetailDO.builder().id(801L).activeOrderId(next).workOrderId(30L)
                     .routeId(40L).routeVersionId(41L).regulationVersionId(42L).pqcTaskId(task.getId()).itemCode("ITEM-1").sampleNo(1)
                     .actualInspectionQuantity(1).sourcePqcRecordId(901L).sourcePieceDetailId(1801L).eventId(450L).reviewId(650L).build());
-            var binding=MesProcessPoolActiveOrderPickListBindingDO.builder().id(8801L).activeOrderId(next).workOrderId(30L)
-                    .pickListId(9901L).sourceSnapshotHash("pick-hash").build();bindings.insert(binding);
-            bindingItems.insert(MesProcessPoolActiveOrderPickListBindingItemDO.builder().id(8811L).bindingId(8801L).pickListItemId(9911L).build());
+            if (missingPick) {
+                when(picks.freezeForCompletion(any(), anyLong(), anyString())).thenReturn(List.of(
+                        new MesOrderException(MesOrderException.PICK_LIST_MISSING, "本周期未查询到领料单")));
+            } else {
+                var binding=MesProcessPoolActiveOrderPickListBindingDO.builder().id(8801L).activeOrderId(next).workOrderId(30L)
+                        .pickListId(9901L).sourceSnapshotHash("pick-hash").build();bindings.insert(binding);
+                bindingItems.insert(MesProcessPoolActiveOrderPickListBindingItemDO.builder().id(8811L).bindingId(8801L).pickListItemId(9911L).build());
+            }
             aggregation.reconcileAffectedAllocations(events.selectById(401L),List.of(current));
             assertCurrentSources("[202]","10");
             // A second source can join the current cycle even when its confirmation is earlier.
@@ -252,6 +263,8 @@ class MesSa37ReworkReleaseTransactionTest {
                     .setIdempotencyKey("sa37-release").setConfirmNoReplenishmentInfo(true));
             var receipt=receipts.selectByActiveOrderIdForUpdate(next);
             assertEquals("BACKFILL_SUCCEEDED",receipt.getReceiptStatus());
+            assertEquals(missingPick, MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson()));
+            assertEquals(missingPick, bindings.selectListByActiveOrderId(next).isEmpty());
             assertNotNull(backfills.selectById(receipt.getBatchRecordId()));
             assertNotNull(backfills.selectById(receipt.getProcessInspectionId()));
             assertEquals(result.getBatchExecutionId(),applications.selectById(result.getApplicationId()).getBatchExecutionId());

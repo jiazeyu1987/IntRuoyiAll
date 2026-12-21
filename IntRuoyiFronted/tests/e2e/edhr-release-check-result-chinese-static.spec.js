@@ -18,6 +18,7 @@ const api = read('src/api/mes/pro/edhr/release.ts')
 
 for (const [code, label] of [
   ['PASS', '通过'],
+  ['WARNING', '有异常'],
   ['FAIL', '失败'],
   ['BLOCKER', '阻塞'],
   ['NOT_APPLICABLE', '不适用'],

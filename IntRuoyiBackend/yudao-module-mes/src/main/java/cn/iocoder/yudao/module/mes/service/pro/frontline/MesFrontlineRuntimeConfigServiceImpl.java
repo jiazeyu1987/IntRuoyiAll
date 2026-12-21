@@ -293,13 +293,13 @@ public class MesFrontlineRuntimeConfigServiceImpl implements MesFrontlineRuntime
             JSONArray lossReasons = JSON.parseArray(snapshot.getLossReasonSnapshotJson());
             JSONArray deviceGroups = JSON.parseArray(snapshot.getDeviceSelectionSnapshotJson());
             if (envelope == null
-                    || !Objects.equals(process.routeProcessId(), envelope.getLong("routeProcessId"))
+                    || !Objects.equals(snapshot.publishedNodeId(), envelope.getLong("routeProcessId"))
                     || !Objects.equals(process.processId(), envelope.getLong("processId"))
                     || !compareProductionConfigOverage(snapshot.getOveragePercentSnapshot(),
                     envelope.getBigDecimal("overagePercent"))
                     || !Objects.equals(lossReasons, envelope.getJSONArray("lossReasons"))
                     || !productionParameterRulesMatch(snapshot.getParameterSnapshotJson(),
-                    envelope.getJSONArray("parameterRules"), process.routeProcessId(), process.processId())
+                    envelope.getJSONArray("parameterRules"), snapshot.publishedNodeId(), process.processId())
                     || !Objects.equals(deviceGroups, envelope.getJSONArray("deviceSelectionGroups"))
                     || !Objects.equals(snapshot.getLossReasonSnapshotSha256(),
                     DigestUtil.sha256Hex(snapshot.getLossReasonSnapshotJson()))
@@ -563,7 +563,8 @@ public class MesFrontlineRuntimeConfigServiceImpl implements MesFrontlineRuntime
                                         rule.getLowerLimit(), rule.getUpperLimit(),
                                         resolveParameterDefaultValue(rule), rule.getValueType(),
                                         rule.getStandardText(), parseOptionValues(rule.getOptionValuesJson()),
-                                        rule.getDefaultText(), rule.getDecimalScale()),
+                                        rule.getDefaultText(), rule.getDecimalScale(),
+                                        rule.getValidationMode(), rule.getRanges()),
                                 Collectors.toList())));
     }
 

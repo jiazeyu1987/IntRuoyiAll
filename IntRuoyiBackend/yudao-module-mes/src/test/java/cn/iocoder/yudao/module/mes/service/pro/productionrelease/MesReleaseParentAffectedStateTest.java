@@ -20,6 +20,12 @@ import cn.iocoder.yudao.module.mes.service.pro.productionrelease.notification.Me
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseManagerStageInitializer;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseManagerStageInitializationResult;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCandidates;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRequiredCandidateResolver;
+import cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi;
+import cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner;
+import cn.iocoder.yudao.module.system.api.signature.dto.SignatureAuthenticationOutcome;
+import cn.iocoder.yudao.module.system.api.signature.dto.SignatureAuthenticationRequest;
+import cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import com.alibaba.fastjson.JSON;
@@ -76,6 +82,14 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     @MockitoBean private MesProcessPoolActiveOrderCompletionReceiptMapper receipts;
     @MockitoBean private MesProcessPoolActiveOrderMapper activeOrders;
     @MockitoBean private MesPqcReleaseDossierPort dossier;
+    @MockitoBean private MesReleaseOrderExceptionReader orderExceptionReader;
+    @MockitoBean private MesPackagingLeaderAccess packagingAccess;
+    @MockitoBean private ApprovalAuthorityApi approvalAuthority;
+    @MockitoBean private MesProductionReleaseRequiredCandidateResolver candidateResolver;
+    @MockitoBean private SystemSignatureAuthenticationService signatureAuthentication;
+    @MockitoBean private MesPqcReleaseAuthenticatedSignatureService authenticatedSignatures;
+    @MockitoBean private MesPqcReleaseCorrectionService correctionService;
+    @MockitoBean private MesReleaseAttachmentUploadService attachmentUploads;
     @MockitoBean private MesProductionReleaseBatchExecutionPort batchPort;
     @MockitoBean private MesProductionReleaseManagerStageInitializer managerStage;
     @MockitoBean private MesReleaseFlowAuditRecorder specializedAudit;
@@ -87,13 +101,15 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
 
     @BeforeEach
     void fixtures() {
-        // This existing BaseDbUnitTest fixture has tenant_id=0 defaults, without the tenant plugin.
-        TenantContextHolder.setTenantId(0L);
+        // SignatureAuthenticationRequest requires a positive tenant. The task DO relies on the
+        // tenant plugin in production; use the same tenant for inserts in this private H2 fixture.
+        TenantContextHolder.setTenantId(1L);
         jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("ALTER TABLE mes_pro_edhr_work_task ALTER COLUMN tenant_id SET DEFAULT 1");
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource("sql/release-parent-ncr-fixture.sql"))
                 .execute(dataSource);
-        jdbc.update("INSERT INTO mes_pro_work_order (id, code, status, tenant_id) VALUES (9300, 'RELEASE-SCOPE-WO', 1, 0)");
+        jdbc.update("INSERT INTO mes_pro_work_order (id, code, status, tenant_id) VALUES (9300, 'RELEASE-SCOPE-WO', 1, 1)");
         when(activeOrders.selectByIdForUpdate(9200L)).thenReturn(new MesProcessPoolActiveOrderDO()
                 .setId(9200L).setWorkOrderId(9300L).setVersion(4)
                 .setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED"));
@@ -101,18 +117,19 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
 
     @AfterEach
     void removeOwnedApplicationFixture() {
-        jdbc.update("DELETE FROM mes_pro_process_pool_active_order_release_application WHERE active_order_id=9200 AND tenant_id=0");
+        jdbc.update("DELETE FROM mes_pro_process_pool_active_order_release_application WHERE active_order_id=9200 AND tenant_id=1");
     }
 
     @Test
     void applyAuditIncludesPersistedBatchBindingAndFrozenPqcCandidates() {
-        when(completion.completeForRelease(20L, 9200L, "release-scope-apply", true, null))
+        when(completion.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(9200L).setConfirmNoReplenishmentInfo(true).setIdempotencyKey("release-scope-apply")))
                 .thenReturn(new MesTeamLeaderActiveOrderCompletionResult().setCompletionReceiptId(9400L));
         when(completionBatch.openOrCreate(20L, 9200L, 9400L, "release-scope-apply")).thenAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
             insertBatch();
-            jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_task (id, batch_execution_id, route_process_sort, route_binding_id, form_binding_key, batch_record_version_id, tenant_id) VALUES (9501, 9500, 1, 9510, 'formal-binding', 9511, 0)");
-            jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_origin (id, batch_execution_id, entry_type, origin_key, active_order_id, work_order_id, completion_backfill_receipt_id, source_snapshot_hash, batch_provision_receipt_id, batch_provision_status, source_bundle_hash, idempotency_key, relation_status, captured_at, tenant_id) VALUES (9502, 9500, 'ACTIVE_ORDER_COMPLETION', 'scope-origin', 9200, 9300, 9400, 'formal-source', 9503, 'SUCCESS', 'bundle-hash', 'scope-origin-key', 'ACTIVE', CURRENT_TIMESTAMP, 0)");
+            jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_task (id, batch_execution_id, route_process_sort, route_binding_id, form_binding_key, batch_record_version_id, tenant_id) VALUES (9501, 9500, 1, 9510, 'formal-binding', 9511, 1)");
+            jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_origin (id, batch_execution_id, entry_type, origin_key, active_order_id, work_order_id, completion_backfill_receipt_id, source_snapshot_hash, batch_provision_receipt_id, batch_provision_status, source_bundle_hash, idempotency_key, relation_status, captured_at, tenant_id) VALUES (9502, 9500, 'ACTIVE_ORDER_COMPLETION', 'scope-origin', 9200, 9300, 9400, 'formal-source', 9503, 'SUCCESS', 'bundle-hash', 'scope-origin-key', 'ACTIVE', CURRENT_TIMESTAMP, 1)");
             tasks.insert(task(9504L, "FILL", "BATCH_TASK", 9501L).setBatchTaskId(9501L));
             return 9500L;
         });
@@ -195,6 +212,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
         pqcService.approve(7101L, approveCommand());
         verify(audit).append(any());
         verify(managerStage).initializeManagerReleaseStage(any());
+        verify(authenticatedSignatures).record(any(), eq(9500L), eq(9600L), eq("正式放行"), anyString());
         assertEquals(managerTaskId, applications.selectById(9600L).getReleaseApprovalWorkTaskId());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_edhr_work_task WHERE business_scope_type='RELEASE_TRANSACTION' AND business_scope_id=?", Integer.class, transactionId));
     }
@@ -249,8 +267,21 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
                     invocation.getArgument(2), invocation.getArgument(3), invocation.getArgument(4), JSON.toJSONString(receipt),
                     invocation.getArgument(0), invocation.getArgument(1));
         }).when(applications).handoffReportsToManager(eq(9600L), eq(2), any(), anyLong(), anyLong(), eq("manager-candidates"));
-        if (promote) jdbc.update("INSERT INTO mes_pro_edhr_release_transaction (id, release_code, batch_execution_id, work_order_id, release_status, version, precheck_snapshot_json, last_precheck_at, dhr_status, inspection_status, deviation_status, rework_status, scrap_status, inventory_status, required_check_count, failed_check_count, blocking_check_count, tenant_id) VALUES (9800, 'PRIOR-SCOPE-PRECHECK', 9500, 9300, 'PRECHECK_PASSED', 7, '{\"prior\":true}', ?, 'PASS', 'PASS', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'PASS', 5, 0, 0, 0)", PRIOR_PRECHECK_AT);
-        when(signatures.recordPqcReleaseSignature(eq(7101L), eq(9500L), eq(9600L), any(), any())).thenReturn(9900L);
+        if (promote) jdbc.update("INSERT INTO mes_pro_edhr_release_transaction (id, release_code, batch_execution_id, work_order_id, release_status, version, precheck_snapshot_json, last_precheck_at, dhr_status, inspection_status, deviation_status, rework_status, scrap_status, inventory_status, required_check_count, failed_check_count, blocking_check_count, tenant_id) VALUES (9800, 'PRIOR-SCOPE-PRECHECK', 9500, 9300, 'PRECHECK_PASSED', 7, '{\"prior\":true}', ?, 'PASS', 'PASS', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'PASS', 5, 0, 0, 1)", PRIOR_PRECHECK_AT);
+        when(signatureAuthentication.authenticate(any())).thenAnswer(invocation -> {
+            var request = invocation.getArgument(0, SignatureAuthenticationRequest.class);
+            assertEquals(1L, request.tenantId());
+            assertEquals(7101L, request.actorId());
+            return new SignatureAuthenticationOutcome(new AuthenticatedSigner(request.tenantId(), request.domain(),
+                    request.actorId(), request.operatorId(), "00000000-0000-0000-0000-000000000001", 1L,
+                    request.requestIdentity()), null);
+        });
+        when(authenticatedSignatures.record(any(), eq(9500L), eq(9600L), eq("正式放行"), anyString()))
+                .thenAnswer(invocation -> {
+                    assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                    assertEquals(7101L, invocation.getArgument(0, AuthenticatedSigner.class).actorId());
+                    return 9900L;
+                });
         // Match the real initializer's persisted readiness/time effects without expanding this parent fixture.
         // This seam does not prove candidate/readiness derivation or the initializer's own validation.
         when(managerStage.initializeManagerReleaseStage(any())).thenAnswer(invocation -> {
@@ -259,7 +290,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
             if (promote) {
                 assertEquals(1, jdbc.update("UPDATE mes_pro_edhr_release_transaction SET release_status='PENDING_APPROVAL', version=8, precheck_snapshot_json='{\"manager\":true}', last_precheck_at=?, dhr_status='PASS', inspection_status='PASS', deviation_status='PASS', rework_status='PASS', scrap_status='PASS', inventory_status='PASS', required_check_count=6, failed_check_count=0, blocking_check_count=0 WHERE id=9800", lastPrecheckAt));
             } else {
-                assertEquals(1, jdbc.update("INSERT INTO mes_pro_edhr_release_transaction (id, batch_execution_id, work_order_id, release_status, version, precheck_snapshot_json, last_precheck_at, dhr_status, inspection_status, deviation_status, rework_status, scrap_status, inventory_status, required_check_count, failed_check_count, blocking_check_count, tenant_id) VALUES (9800, 9500, 9300, 'PENDING_APPROVAL', 1, '{\"manager\":true}', ?, 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 6, 0, 0, 0)", lastPrecheckAt));
+                assertEquals(1, jdbc.update("INSERT INTO mes_pro_edhr_release_transaction (id, batch_execution_id, work_order_id, release_status, version, precheck_snapshot_json, last_precheck_at, dhr_status, inspection_status, deviation_status, rework_status, scrap_status, inventory_status, required_check_count, failed_check_count, blocking_check_count, tenant_id) VALUES (9800, 9500, 9300, 'PENDING_APPROVAL', 1, '{\"manager\":true}', ?, 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 6, 0, 0, 1)", lastPrecheckAt));
             }
             tasks.insert(task(9801L, "RELEASE_APPROVE", "RELEASE_TRANSACTION", 9800L)
                     .setAssigneeUserId(7201L).setCandidateUserSnapshot("7201,7202")
@@ -270,7 +301,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     }
 
     private MesProEdhrReleaseTransactionDO readManagerTransaction(Long id) {
-        return jdbc.queryForObject("SELECT * FROM mes_pro_edhr_release_transaction WHERE id=? AND tenant_id=0 AND deleted=FALSE",
+        return jdbc.queryForObject("SELECT * FROM mes_pro_edhr_release_transaction WHERE id=? AND tenant_id=1 AND deleted=FALSE",
                 BeanPropertyRowMapper.newInstance(MesProEdhrReleaseTransactionDO.class), id);
     }
 
@@ -284,11 +315,13 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     }
 
     private void insertBatch() {
-        jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (id, batch_execution_code, work_order_id, batch_code, route_id, route_version_id, tenant_id) VALUES (9500, 'SCOPE-BATCH', 9300, 'SCOPE-BATCH-CODE', 9100, 9101, 0)");
+        jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (id, batch_execution_code, work_order_id, batch_code, route_id, route_version_id, tenant_id) VALUES (9500, 'SCOPE-BATCH', 9300, 'SCOPE-BATCH-CODE', 9100, 9101, 1)");
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO application() {
-        return new MesProcessPoolActiveOrderReleaseApplicationDO().setActiveOrderId(9200L).setWorkOrderId(9300L)
+        var application = new MesProcessPoolActiveOrderReleaseApplicationDO();
+        application.setTenantId(1L);
+        return application.setActiveOrderId(9200L).setWorkOrderId(9300L)
                 .setWorkOrderCode("RELEASE-SCOPE-WO").setBatchCode("SCOPE-BATCH-CODE").setRouteId(9100L)
                 .setRouteVersionId(9101L).setApplicationStatus("PQC_RELEASE_PENDING").setVersion(1)
                 .setSourceSnapshotHash("formal-source").setAppliedBy(20L).setAppliedAt(LocalDateTime.now())

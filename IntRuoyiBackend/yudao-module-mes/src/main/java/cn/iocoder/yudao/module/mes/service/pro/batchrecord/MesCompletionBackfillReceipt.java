@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -22,6 +23,7 @@ public class MesCompletionBackfillReceipt {
     private Long pickListBindingId;
     private Long pickListId;
     private java.util.List<MesBatchExecutionPickListSource> pickListSources;
+    private java.util.List<MesOrderException> orderExceptions;
     private Long batchPickListRelationId;
     private String sourceContextHash;
     private String sourceSnapshotHash;
@@ -37,6 +39,7 @@ public class MesCompletionBackfillReceipt {
     private Long processInspectionId;
     private Boolean hasActualLoss;
     private String lossConditionFactsJson;
+    private String formalSourceSnapshotJson;
     private String lossDecision;
     private String lossReportStatus;
     private Long lossRecordId;

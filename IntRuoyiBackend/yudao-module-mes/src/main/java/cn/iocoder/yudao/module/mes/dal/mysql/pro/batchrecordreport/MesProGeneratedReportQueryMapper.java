@@ -51,7 +51,7 @@ public interface MesProGeneratedReportQueryMapper {
                 Map.entry("reportName", text("r.report_name")),
                 Map.entry("versionNo", text("r.version_no")),
                 Map.entry("formSlotType", text("CASE r.form_slot_type WHEN 'MAIN' THEN '批记录' WHEN 'FORM' THEN '表单' WHEN 'LOSS_REPORT' THEN '损耗单' WHEN 'PROCESS_INSPECTION' THEN '过程检验单' WHEN 'PARAMETER_RECORD' THEN '参数记录表' ELSE r.form_slot_type END")),
-                Map.entry("versionStatus", text("CASE r.version_status WHEN 'DRAFT' THEN '审批中' WHEN 'PRECHECK_PASSED' THEN '审批中' WHEN 'PENDING_APPROVAL' THEN '审批中' WHEN 'APPROVED' THEN '已发布' WHEN 'REJECTED' THEN '已驳回' WHEN 'VOIDED' THEN '已作废' WHEN 'OBSOLETE' THEN '已作废' ELSE COALESCE(NULLIF(r.version_status,''),'-') END")),
+                Map.entry("versionStatus", text("CASE r.version_status WHEN 'DRAFT' THEN '草稿' WHEN 'PRECHECK_PASSED' THEN '待提交' WHEN 'PRECHECK_FAILED' THEN '预检未通过' WHEN 'PENDING_APPROVAL' THEN '审批中' WHEN 'APPROVED' THEN '已发布' WHEN 'REJECTED' THEN '已驳回' WHEN 'VOIDED' THEN '已作废' WHEN 'OBSOLETE' THEN '已作废' ELSE COALESCE(NULLIF(r.version_status,''),'-') END")),
                 Map.entry("updateTime", dateTime("r.update_time"))));
     }
 

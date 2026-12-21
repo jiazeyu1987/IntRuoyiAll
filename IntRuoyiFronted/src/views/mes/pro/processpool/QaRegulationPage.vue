@@ -173,7 +173,7 @@
             :disabled="
               !selectedDccProjectCode ||
               qaCurrentConfigurationLoading ||
-              qaRegulationSaving ||
+              qaRegulationSaving || qaPublishBlockers.length > 0 ||
               qaRegulationResetting || qaEquipmentAutoSaving
             "
             @click="runQaPublishPrecheck"
@@ -484,7 +484,19 @@
           <el-tab-pane label="总览" name="overview" />
           <el-tab-pane label="检验项目" name="items" />
           <el-tab-pane label="关联" name="association" />
+          <el-tab-pane label="检验范围" name="ranges" />
         </el-tabs>
+        <details
+          v-if="qaMissingFields.length && (qaRegulationDraft.lifecycleStatus === 'DRAFT' || qaContentDirty)"
+          class="qa-regulation-page__missing" data-qa-regulation-missing-fields open
+        >
+          <summary>待补 {{ qaMissingFields.length }} 项。填好工序和项目的编码、名称后可保存草稿；补齐并发布前不能用于生产检验。</summary>
+          <ul>
+            <li v-for="issue in qaMissingFields" :key="`${issue.rowIndex}:${issue.field}`">
+              <button type="button" @click="locateQaMissingField(issue.rowIndex)">{{ issue.detail }}</button>
+            </li>
+          </ul>
+        </details>
       </ContentWrap>
 
       <ContentWrap v-if="regulationWorkspaceTab === 'common'" class="qa-regulation-page__tabs-wrap">
@@ -1486,6 +1498,18 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
       </ContentWrap>
 
       <ContentWrap
+        v-if="regulationWorkspaceTab === 'qa' && selectedDccProjectCode && qaActiveTab === 'ranges'"
+        v-loading="qaCurrentConfigurationLoading || commonRegulationBindingLoading"
+      >
+        <QaBatchRangeEditor
+          v-model="qaRegulationDraft.batchRanges"
+          :product-processes="groupQaRegulationItems"
+          :common-version-ids="commonRegulationBindingRows.map(row => row.commonRegulationVersionId)"
+          :readonly="!canEditCommonRegulationBindings || qaRegulationPublishing || qaRegulationSaving"
+        />
+      </ContentWrap>
+
+      <ContentWrap
         v-show="
           regulationWorkspaceTab === 'qa' && selectedDccProjectCode && qaActiveTab === 'overview'
         "
@@ -1553,6 +1577,9 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
             <div class="qa-regulation-page__card-head">
               <span>工序检验方法与抽样方案</span>
               <div class="qa-regulation-page__card-actions">
+                <el-checkbox v-if="qaMissingFields.length || qaRevealRequiredColumns" v-model="qaRevealRequiredColumns">
+                  展开必填列
+                </el-checkbox>
                 <UserTableColumnSettings
                   :columns="qaItemsColumns"
                   :saving="qaItemsColumnSaving"
@@ -1615,7 +1642,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                 @sort-change="handleTemplateSortChange"
               >
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('qaProcessName')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('qaProcessName')"
                   label="工序"
                   prop="qaProcessName"
                   :min-width="getQaItemsColumnMinWidthString('qaProcessName', 170)"
@@ -1638,7 +1665,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('qaProcessCode')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('qaProcessCode')"
                   label="QA工序编码"
                   prop="qaProcessCode"
                   :min-width="getQaItemsColumnMinWidthString('qaProcessCode', 150)"
@@ -1649,7 +1676,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('itemCode')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('itemCode')"
                   label="检验项目编码"
                   prop="itemCode"
                   :width="getQaItemsColumnWidthString('itemCode', 130)"
@@ -1660,7 +1687,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('itemName')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('itemName')"
                   label="检验项目"
                   prop="itemName"
                   :min-width="getQaItemsColumnMinWidthString('itemName', 170)"
@@ -1694,7 +1721,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('firstInspection')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('firstInspection')"
                   label="首检"
                   prop="firstInspection"
                   :min-width="getQaItemsColumnMinWidthString('firstInspection', 220)"
@@ -1728,7 +1755,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('patrolInspection')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('patrolInspection')"
                   label="巡检"
                   prop="patrolInspection"
                   :min-width="getQaItemsColumnMinWidthString('patrolInspection', 240)"
@@ -1756,7 +1783,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('standardText')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('standardText')"
                   label="接受标准"
                   prop="standardText"
                   :min-width="getQaItemsColumnMinWidthString('standardText', 280)"
@@ -1771,7 +1798,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('inspectionMethod')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('inspectionMethod')"
                   label="检验方法"
                   prop="inspectionMethod"
                   :min-width="getQaItemsColumnMinWidthString('inspectionMethod', 240)"
@@ -1786,7 +1813,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('inspectionTool')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('inspectionTool')"
                   label="检验器具及设备"
                   prop="inspectionTool"
                   :min-width="getQaItemsColumnMinWidthString('inspectionTool', 170)"
@@ -1905,7 +1932,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('samplingPlan')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('samplingPlan')"
                   label="原抽样方案"
                   prop="samplingPlan"
                   :min-width="getQaItemsColumnMinWidthString('samplingPlan', 240)"
@@ -1921,7 +1948,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('resultType')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('resultType')"
                   label="结果类型"
                   prop="resultType"
                   :width="getQaItemsColumnWidthString('resultType', 130)"
@@ -1984,7 +2011,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('lowerLimit')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('lowerLimit')"
                   label="下限"
                   prop="lowerLimit"
                   :width="getQaItemsColumnWidthString('lowerLimit', 120)"
@@ -2000,7 +2027,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('upperLimit')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('upperLimit')"
                   label="上限"
                   prop="upperLimit"
                   :width="getQaItemsColumnWidthString('upperLimit', 120)"
@@ -2016,14 +2043,17 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isQaItemsColumnVisible('critical')"
+                  v-if="qaRevealRequiredColumns || isQaItemsColumnVisible('critical')"
                   label="关键项"
                   prop="critical"
                   :width="getQaItemsColumnWidthString('critical', 100)"
                   v-bind="sortColumnAttrs('critical')"
                 >
                   <template #default="{ row }">
-                    <el-checkbox v-model="row.critical">关键</el-checkbox>
+                    <el-select v-model="row.critical" aria-label="是否关键项" placeholder="请选择">
+                      <el-option label="是" :value="true" />
+                      <el-option label="否" :value="false" />
+                    </el-select>
                   </template>
                 </el-table-column>
                 <el-table-column
@@ -2280,6 +2310,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
 import { hasPermission } from '@/directives/permission/hasPermi'
+import QaBatchRangeEditor from './QaBatchRangeEditor.vue'
 import CommonRegulationLibrary from './CommonRegulationLibrary.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -2325,22 +2356,23 @@ import {
   type QaInspectionRegulationItemEquipmentVO,
   type QaInspectionRegulationItemVO,
   type QaInspectionRegulationOwnerModule,
+  type QaBatchRange,
   type QaInspectionRegulationProcessVO,
   type QaInspectionRegulationPublishedVersionVO,
   type QaInspectionRegulationProjectStatusVO,
-  type QaInspectionRegulationSaveItemVO,
-  type QaInspectionRegulationSaveProcessVO,
+  type QaInspectionRegulationDraftItemVO,
+  type QaInspectionRegulationDraftReqVO,
   type QaInspectionRegulationSaveReqVO,
   type QaInspectionRegulationVersionOptionVO
 } from '@/api/mes/qc/template'
 import {
   createQaItemInspectionState,
-  isQaItemInspectionConfigurationComplete,
   resolveQaItemDisplayInspectionTypes,
   resolveQaItemInspectionPayload,
   type QaItemDisplayInspectionType,
   type QaItemInspectionState
 } from './qaRegulationItemInspection'
+import { qaRegulationMissingFields } from './qaRegulationMissingFields'
 
 const testModeEnabled = useTestMode()
 
@@ -2348,7 +2380,7 @@ defineOptions({ name: 'MesProProcessPoolQaRegulation' })
 
 type QaInspectionResultType = 'BOOLEAN' | 'NUMERIC' | 'TEXT'
 type RegulationWorkspaceTabName = 'qa' | 'common'
-type QaRegulationTabName = 'overview' | 'items' | 'association'
+type QaRegulationTabName = 'overview' | 'items' | 'association' | 'ranges'
 type CommonRegulationTabName = 'overview' | 'items' | 'versions' | 'published'
 type QaInspectionTypeValue = QaItemDisplayInspectionType
 
@@ -2377,13 +2409,13 @@ interface QaRegulationItem extends QaItemInspectionState {
   inspectionTool: string
   equipmentRequired?: boolean
   samplingPlanText?: string
-  resultType: QaInspectionResultType
+  resultType?: QaInspectionResultType
   standardText: string
   standardUnit?: string
   standardPrecision?: number
   lowerLimit?: number
   upperLimit?: number
-  critical: boolean
+  critical?: boolean
   failureRule: string
   sourceNote: string
   sourceOriginalPage?: number
@@ -2396,6 +2428,7 @@ interface QaRegulationItem extends QaItemInspectionState {
 }
 
 interface QaRegulationDraft {
+  batchRanges: QaBatchRange[]
   draftRevision?: number
   loadedVersionNo?: string
   regulationId?: number
@@ -2423,6 +2456,7 @@ interface CommonRegulationSetDocumentView extends QaCommonRegulationSetMemberVO 
 }
 
 interface CommonRegulationItem extends QaRegulationItem {
+  resultType: QaInspectionResultType
   rowKey: string
   sourceNoteRaw: string
   sourceDocumentTitle: string
@@ -2439,7 +2473,7 @@ interface CommonRegulationItem extends QaRegulationItem {
   memberInspectionTypeRules: QaInspectionTypeRule[]
 }
 
-type ProductQaRegulationSaveReqVO = QaInspectionRegulationSaveReqVO & {
+type ProductQaRegulationDraftReqVO = QaInspectionRegulationDraftReqVO & {
   ownerModule: 'MES_QA'
   dccProjectCodeId: number | string
 }
@@ -2544,6 +2578,7 @@ const {
 } = useUserTableColumns('mes.qa.regulation.items.processMethods.v3', qaItemsDefaultColumns)
 
 const createEmptyQaRegulationDraft = (): QaRegulationDraft => ({
+  batchRanges: [],
   regulationId: undefined,
   dccProjectCodeId: undefined,
   regulationCode: '',
@@ -2641,6 +2676,7 @@ const discardQaItemEquipment = (row: QaRegulationItem) => {
 }
 const qaEquipmentDirtyRows = reactive(new Set<QaRegulationItem>())
 const qaContentSnapshot = () => JSON.stringify({
+  batchRanges: qaRegulationDraft.batchRanges,
   versionNo: qaRegulationDraft.versionNo,
   items: qaRegulationItems.value.map(({ equipmentOptions, ...item }) => item),
   commonVersionIds: commonRegulationBindingRows.value.map((row) => row.commonRegulationVersionId),
@@ -3275,18 +3311,18 @@ const flattenQaRegulationProcesses = (
           itemSort: item.itemSort,
           itemCode: item.itemCode,
           itemName: item.itemName,
-          inspectionMethod: item.inspectionMethod,
-          inspectionTool: item.inspectionTool,
+          inspectionMethod: item.inspectionMethod ?? '',
+          inspectionTool: item.inspectionTool ?? '',
           equipmentRequired: item.equipmentRequired,
           equipmentUnboundReason: item.equipmentUnboundReason,
           samplingPlanText: item.samplingPlanText,
           resultType: item.resultType as QaInspectionResultType,
-          standardText: item.standardText,
+          standardText: item.standardText ?? '',
           standardUnit: item.standardUnit,
           standardPrecision: item.standardPrecision,
           lowerLimit: item.standardLowerLimit,
           upperLimit: item.standardUpperLimit,
-          critical: Boolean(item.critical),
+          critical: item.critical,
           failureRule: item.failureRule || '',
           sourceNote: item.sourceNote || '',
           sourceOriginalPage: item.sourceOriginalPage,
@@ -3350,6 +3386,9 @@ const applyQaRegulationConfiguration = (
     )
   )
   qaRegulationItems.value = flattenQaRegulationProcesses(configuration.processes)
+  qaRegulationDraft.batchRanges = (configuration.batchRanges ?? []).map(rule => ({
+    ...rule, processKeys: rule.processKeys?.slice()
+  }))
   qaConfigurationExists.value = true
   qaPublishedVersionNo.value =
     configuration.lifecycleStatus === 'PUBLISHED' ? configuration.versionNo : ''
@@ -3785,7 +3824,7 @@ const loadCurrentPublishedQaRegulationVersion = async (project?: DccProjectCodeR
     }
     if (
       resolveDccProjectId(publishedVersion.dccProjectCodeId) !== dccProjectCodeId ||
-      publishedVersion.lifecycleStatus !== 'PUBLISHED'
+      publishedVersion.lifecycleStatus !== 'PUBLISHED' || publishedVersion.missingFields?.length
     ) {
       throw new Error('已发布 QA 规程版本与当前 DCC 项目状态不一致')
     }
@@ -4602,9 +4641,7 @@ const addQaRegulationItem = () => {
     firstInspectionQuantity: undefined,
     patrolInspectionEnabled: false,
     inspectionLevel: undefined,
-    resultType: 'BOOLEAN',
     standardText: '',
-    critical: false,
     failureRule: '',
     sourceNote: '',
     equipmentOptions: []
@@ -4633,24 +4670,30 @@ const removeCommonRegulationItemByRow = (row: CommonRegulationItem) => {
 
 const buildQaRegulationSaveItem = (
   item: QaRegulationItem,
-  itemSort: number
-): QaInspectionRegulationSaveItemVO => {
+  itemSort: number,
+  draftOnly = false
+): QaInspectionRegulationDraftItemVO => {
   const itemName = resolveRequiredText(item.itemName, '检验项目名称')
   const inspectionConfiguration = resolveQaItemInspectionPayload(
     item,
     item.finalInspectionEnabled,
-    itemName
+    itemName,
+    draftOnly
   )
+  const content = (value: string | undefined, label: string) => draftOnly
+    ? value?.trim() || undefined
+    : resolveRequiredText(value, itemName + label)
+  if (!draftOnly && !item.resultType) throw new Error(itemName + '请选择结果类型')
   return {
     itemSort,
     itemCode: resolveRequiredText(item.itemCode, itemName + '编码'),
     itemName,
-    inspectionMethod: resolveRequiredText(item.inspectionMethod, itemName + '检验方法'),
-    inspectionTool: resolveRequiredText(item.inspectionTool, itemName + '检验器具及设备'),
+    inspectionMethod: content(item.inspectionMethod, '检验方法'),
+    inspectionTool: content(item.inspectionTool, '检验器具及设备'),
     equipmentRequired: item.equipmentRequired,
     equipmentUnboundReason: item.equipmentUnboundReason?.trim() || undefined,
-    samplingPlanText: resolveRequiredText(item.samplingPlanText, itemName + '抽样方案'),
-    standardText: resolveRequiredText(item.standardText, itemName + '接受标准'),
+    samplingPlanText: content(item.samplingPlanText, '抽样方案'),
+    standardText: content(item.standardText, '接受标准'),
     standardLowerLimit: item.resultType === 'NUMERIC' ? item.lowerLimit : undefined,
     standardUpperLimit: item.resultType === 'NUMERIC' ? item.upperLimit : undefined,
     standardUnit: item.standardUnit,
@@ -4699,12 +4742,12 @@ const groupQaRegulationItems = () => {
   return Array.from(groups.values()).sort((left, right) => left.sort - right.sort)
 }
 
-const buildQaRegulationProcesses = (): QaInspectionRegulationSaveProcessVO[] =>
+const buildQaRegulationProcesses = (draftOnly = false): QaInspectionRegulationDraftReqVO['processes'] =>
   groupQaRegulationItems().map((group, processIndex) => ({
     processCode: group.code,
     processName: group.name,
     sort: processIndex + 1,
-    items: group.items.map((item, itemIndex) => buildQaRegulationSaveItem(item, itemIndex + 1))
+    items: group.items.map((item, itemIndex) => buildQaRegulationSaveItem(item, itemIndex + 1, draftOnly))
   }))
 
 const qaOrderVisible = ref(false)
@@ -4912,7 +4955,7 @@ const buildCommonRegulationItemsUpgradePayload = async (): Promise<QaCommonRegul
   }
 }
 
-const buildQaRegulationSavePayload = (): ProductQaRegulationSaveReqVO => {
+const buildQaRegulationSavePayload = (draftOnly = false): ProductQaRegulationDraftReqVO => {
   if (
     qaCurrentConfigurationLoading.value || qaCurrentConfigurationLoadError.value ||
     commonRegulationBindingLoading.value || commonRegulationBindingLoadError.value ||
@@ -4926,7 +4969,9 @@ const buildQaRegulationSavePayload = (): ProductQaRegulationSaveReqVO => {
   const finalInspectionApplicable = qaRegulationItems.value.some((item) => item.finalInspectionEnabled)
   const finalInspectionNotApplicableReason = finalInspectionApplicable
     ? undefined
-    : resolveRequiredText(qaRegulationDraft.finalInspectionNotApplicableReason, '末检不适用依据')
+    : draftOnly
+      ? qaRegulationDraft.finalInspectionNotApplicableReason.trim() || undefined
+      : resolveRequiredText(qaRegulationDraft.finalInspectionNotApplicableReason, '末检不适用依据')
   return {
     regulationId: qaRegulationDraft.regulationId,
     dccProjectCodeId: resolveDccProjectId(qaRegulationDraft.dccProjectCodeId),
@@ -4936,6 +4981,7 @@ const buildQaRegulationSavePayload = (): ProductQaRegulationSaveReqVO => {
         ? qaRegulationDraft.draftRevision!
         : 0,
     ownerModule: 'MES_QA',
+    batchRanges: qaRegulationDraft.batchRanges?.map(rule => ({ ...rule, name: rule.name.trim() })),
     commonRegulationVersionIds: commonRegulationBindingRows.value.map((row) =>
       resolvePositiveId(row.commonRegulationVersionId, '通用规程版本 ID，请选择规程或删除空白行')
     ),
@@ -4948,7 +4994,20 @@ const buildQaRegulationSavePayload = (): ProductQaRegulationSaveReqVO => {
     inspectionTypeRules: qaInspectionTypeRules.map((rule) => rule.key === 'FINAL'
       ? { ...rule, required: finalInspectionApplicable, notApplicableReason: finalInspectionNotApplicableReason }
       : { ...rule }),
-    processes: buildQaRegulationProcesses()
+    processes: buildQaRegulationProcesses(draftOnly)
+  }
+}
+
+const qaMissingFields = computed(() => qaRegulationItems.value.length
+  ? qaRegulationMissingFields(qaRegulationItems.value, qaRegulationDraft.finalInspectionNotApplicableReason)
+  : [])
+
+const qaRevealRequiredColumns = ref(false)
+const locateQaMissingField = (rowIndex?: number) => {
+  qaActiveTab.value = rowIndex == null ? 'overview' : 'items'
+  if (rowIndex != null) {
+    qaRevealRequiredColumns.value = true
+    qaItemsQuery.pageNo = Math.floor(rowIndex / qaItemsQuery.pageSize) + 1
   }
 }
 
@@ -4969,33 +5028,13 @@ const qaRegulationPublishChecks = computed(() => [
   },
   {
     label: 'QA 工序与检验项目',
-    passed:
-      qaRegulationItems.value.length > 0 &&
-      qaRegulationItems.value.every((item) =>
-        Boolean(
-          item.processCode.trim() &&
-            item.processName.trim() &&
-            item.itemCode.trim() &&
-            item.itemName.trim()
-        )
-      ),
-    detail: 'QA 工序编码、名称及检验项目必须完整'
+    passed: qaRegulationItems.value.length > 0,
+    detail: '至少需要一个 QA 工序和检验项目'
   },
   {
-    label: '项目级检验规则',
-    passed:
-      qaRegulationItems.value.length > 0 &&
-      qaRegulationItems.value.every((item) =>
-        isQaItemInspectionConfigurationComplete(item, item.finalInspectionEnabled)
-      ),
-    detail: '每个检验项目至少启用一种检验类型；首检需填写固定数量，巡检需选择该项目的检验水平'
-  },
-  {
-    label: '抽样方案原文',
-    passed:
-      qaRegulationItems.value.length > 0 &&
-      qaRegulationItems.value.every((item) => Boolean(item.samplingPlanText?.trim())),
-    detail: '每个检验项目必须保留正式抽样方案原文'
+    label: '检验内容',
+    passed: qaMissingFields.value.length === 0,
+    detail: `还有 ${qaMissingFields.value.length} 项待补，请查看页面上方的清单`
   }
 ])
 
@@ -5027,9 +5066,9 @@ watch(
 const previewQaRegulationDraft = async () => {
   if (qaEquipmentAutoSaving.value) return
 
-  let payload: ProductQaRegulationSaveReqVO
+  let payload: ProductQaRegulationDraftReqVO
   try {
-    payload = buildQaRegulationSavePayload()
+    payload = buildQaRegulationSavePayload(true)
   } catch (error) {
     ElMessage.warning(resolveDccProjectCodeErrorMessage(error))
     return
@@ -5063,7 +5102,9 @@ const previewQaRegulationDraft = async () => {
     qaRegulationProjectStatusByDccId.value = statusMap
     await loadQaRegulationVersionOptions(payload.dccProjectCodeId)
     if (qaEquipmentDirtyRows.size) ElMessage.warning('草稿已保存，设备配置仍未保存，请继续点击保存设备配置')
-    ElMessage.success('QA 规程草稿已保存：' + result.versionNo + '；关联修改仍需发布后生效')
+    const pending = result.missingFields.length
+    const nextStep = pending ? `还有 ${pending} 项待补，暂不能发布` : '关联修改仍需发布后生效'
+    ElMessage.success(`QA 规程草稿已保存：${result.versionNo}；${nextStep}`)
   } catch (error) {
     ElMessage.error('QA 规程草稿保存失败：' + resolveDccProjectCodeErrorMessage(error))
   } finally {
@@ -5082,9 +5123,10 @@ const runQaPublishPrecheck = async () => {
     ElMessage.warning(qaPublishBlockers.value.map((check) => check.detail).join('；'))
     return
   }
-  let payload: ProductQaRegulationSaveReqVO
+  let payload: QaInspectionRegulationSaveReqVO & ProductQaRegulationDraftReqVO
   try {
-    payload = buildQaRegulationSavePayload()
+    // Only the strict builder runs here, after the field-by-field check above.
+    payload = buildQaRegulationSavePayload() as typeof payload
   } catch (error) {
     ElMessage.warning(resolveDccProjectCodeErrorMessage(error))
     return
@@ -5105,7 +5147,7 @@ const runQaPublishPrecheck = async () => {
   }
   try {
     await ElMessageBox.confirm(
-      `项目：${selectedDccProjectCodeLabel.value}；规程：${payload.regulationCode} / ${payload.regulationName}；源版本：${qaRegulationDraft.loadedVersionNo || '新建'}；目标版本：${payload.versionNo}；工序：${new Set(qaRegulationItems.value.map((item) => item.processCode)).size}；检验项目：${qaRegulationItems.value.length}；通用规程关联：${commonAssociationPreview}。确认后将生成不可变正式版本。`,
+      `项目：${selectedDccProjectCodeLabel.value}；规程：${payload.regulationCode} / ${payload.regulationName}；源版本：${qaRegulationDraft.loadedVersionNo || '新建'}；目标版本：${payload.versionNo}；工序：${new Set(qaRegulationItems.value.map((item) => item.processCode)).size}；检验项目：${qaRegulationItems.value.length}；检验范围：${payload.batchRanges?.map(rule => rule.name).join('、') || '不分段'}；通用规程关联：${commonAssociationPreview}。确认后将生成不可变正式版本。`,
       '发布确认预览',
       {
         confirmButtonText: '确认发布',
@@ -5466,6 +5508,31 @@ const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
   flex-shrink: 0;
   margin-left: 0;
 }
+
+.qa-regulation-page__missing {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  background: var(--el-color-warning-light-9);
+  border-left: 3px solid var(--el-color-warning);
+  font-size: 14px;
+}
+.qa-regulation-page__missing summary { cursor: pointer; }
+.qa-regulation-page__missing ul {
+  max-height: 150px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.qa-regulation-page__missing button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  padding: 4px 0;
+  color: var(--el-color-primary);
+}
+.qa-regulation-page__missing button:hover { text-decoration: underline; }
 
 .qa-regulation-page__tabs-wrap :deep(.el-card__body) {
   padding-top: 12px !important;

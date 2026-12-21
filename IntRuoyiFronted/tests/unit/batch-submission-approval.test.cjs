@@ -262,3 +262,17 @@ test('route, session, leader type or unmount invalidates the batch before its ne
     h.dispose()
   }
 })
+
+test('PQC rejects cross-range and cross-order approvals before the first signed command', async () => {
+  for (const second of [{ activeOrderId: 1, batchRangeName: '后段' }, { activeOrderId: 2, batchRangeName: '前段' }]) {
+    const h = harness({ rows: [{ ...row(1), activeOrderId: 1, batchRangeName: '前段' }, { ...row(2), ...second }] })
+    await h.submit()
+    assert.equal(h.calls.length, 0)
+    assert.match(h.errors[0], /同一订单和检验范围/)
+    h.dispose()
+  }
+  const h = harness({ rows: [1, 2].map(id => ({ ...row(id), activeOrderId: 1, batchRangeName: '前段' })) })
+  await h.submit()
+  assert.deepEqual(h.calls.map(call => call[1].eventId), [1, 2])
+  h.dispose()
+})

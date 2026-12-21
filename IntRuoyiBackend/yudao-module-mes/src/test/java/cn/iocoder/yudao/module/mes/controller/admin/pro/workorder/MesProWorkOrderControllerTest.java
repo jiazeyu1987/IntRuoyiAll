@@ -15,6 +15,8 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeSer
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
 import cn.iocoder.yudao.module.infra.dal.dataobject.job.JobDO;
 import cn.iocoder.yudao.module.infra.service.job.JobService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderConfirmOutputReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSupplementBatchCodeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
@@ -29,12 +31,19 @@ import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderOutputService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBatchCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -44,6 +53,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.List;
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -56,6 +66,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MesProWorkOrderControllerTest {
+    @Mock private MesProWorkOrderOutputService outputService;
+    @Mock private MesProWorkOrderBatchCodeService batchCodeService;
     @Mock private MesProWorkOrderService workOrderService;
     @Mock private MesKingdeeProductionOrderSyncService kingdeeProductionOrderSyncService;
     @Mock private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
@@ -81,6 +93,71 @@ class MesProWorkOrderControllerTest {
         assertManualWriteForbidden(() -> controller.finishWorkOrder(100L));
         assertManualWriteForbidden(() -> controller.cancelWorkOrder(100L));
         verifyNoInteractions(workOrderService);
+    }
+
+    @Test void supplementBatchCode_onlyAcceptsIdAndTextBatchUnderExistingUpdatePermission() throws Exception {
+        Method method = MesProWorkOrderController.class.getDeclaredMethod("supplementBatchCode",
+                MesProWorkOrderSupplementBatchCodeReqVO.class);
+        assertArrayEquals(new String[]{"/supplement-batch-code"}, method.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-work-order:update')", method.getAnnotation(PreAuthorize.class).value());
+        var request = new ObjectMapper().readValue("""
+                {"id":"9007199254740993","batchCode":"00106164"}
+                """, MesProWorkOrderSupplementBatchCodeReqVO.class);
+        assertEquals(9007199254740993L, request.id());
+        assertEquals("00106164", request.batchCode());
+        assertEquals(Boolean.TRUE, controller.supplementBatchCode(request).getData());
+        verify(batchCodeService).supplement(request);
+        verifyNoInteractions(workOrderService);
+        assertThrows(JsonProcessingException.class, () -> new ObjectMapper().readValue("""
+                {"id":1,"batchCode":106164}
+                """, MesProWorkOrderSupplementBatchCodeReqVO.class));
+    }
+
+    @Test void getWorkOrderPage_exposesBatchCodeCandidate() {
+        var row = MesProWorkOrderDO.builder().id(1L).status(1).build();
+        when(workOrderService.getWorkOrderPage(any())).thenReturn(new PageResult<>(List.of(row), 1L));
+        when(batchCodeService.isCandidate(row)).thenReturn(true);
+        var result = controller.getWorkOrderPage(new MesProWorkOrderPageReqVO()).getData().getList();
+        assertTrue(result.get(0).getBatchCodeSupplementable());
+    }
+
+    @Test void confirmOutput_usesUpdatePermissionAndPreservesDecimalAndLongIds() throws Exception {
+        Method method = MesProWorkOrderController.class.getDeclaredMethod("confirmOutput", MesProWorkOrderConfirmOutputReqVO.class);
+        assertArrayEquals(new String[]{"/confirm-output"}, method.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-work-order:update')", method.getAnnotation(PreAuthorize.class).value());
+        var request = new ObjectMapper().readValue("""
+                {"id":"9007199254740993","releaseDecisionId":"9007199254740995",
+                 "quantity":"999999999999999999.123456","evidence":"凭证 A-12"}
+                """, MesProWorkOrderConfirmOutputReqVO.class);
+        assertEquals(9007199254740993L, request.id());
+        assertEquals(9007199254740995L, request.releaseDecisionId());
+        assertEquals("999999999999999999.123456", request.quantity());
+        assertEquals(Boolean.TRUE, controller.confirmOutput(request).getData());
+        verify(outputService).confirmOutput(request);
+        verifyNoInteractions(workOrderService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"quantity\":1.01}", "{\"evidence\":123}", "{\"id\":1.5}",
+            "{\"releaseDecisionId\":9007199254740993}", "{\"id\":\"9223372036854775808\"}"})
+    void confirmOutput_rejectsJsonCoercion(String body) {
+        assertThrows(JsonProcessingException.class, () -> new ObjectMapper().readValue(body, MesProWorkOrderConfirmOutputReqVO.class));
+    }
+
+    @Test void getWorkOrderPage_exposesOnlyEligibleDecisionAsText() throws Exception {
+        var rows = List.of(MesProWorkOrderDO.builder().id(1L).releaseDecisionId(9007199254740993L)
+                        .status(2).outputAccountingStatus("PENDING").build(),
+                MesProWorkOrderDO.builder().id(2L).releaseDecisionId(22L).status(2)
+                        .outputAccountingStatus("RECORDED").outputAccountingReason("人工确认")
+                        .quantityProduced(new BigDecimal("999999999999999999.123456")).build());
+        when(workOrderService.getWorkOrderPage(any())).thenReturn(new PageResult<>(rows, 2L));
+        when(outputService.confirmableDecisionIds(rows)).thenReturn(Map.of(1L, "9007199254740993"));
+        var result = controller.getWorkOrderPage(new MesProWorkOrderPageReqVO()).getData().getList();
+        var json = new ObjectMapper().valueToTree(result);
+        assertEquals("9007199254740993", json.get(0).get("outputConfirmationDecisionId").textValue());
+        assertFalse(json.get(1).has("outputConfirmationDecisionId"));
+        assertEquals("999999999999999999.123456", json.get(1).get("quantityProduced").textValue());
+        assertEquals("人工确认", result.get(1).getOutputAccountingReason());
     }
 
     @Test void contractMappings_exposeRowTemporaryFreezeEndpoint() throws Exception {
@@ -117,6 +194,32 @@ class MesProWorkOrderControllerTest {
         assertTrue(commandCaptor.getValue().isForceInitialWindowStart());
         assertNotNull(commandCaptor.getValue().getInitialWindowStart());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "NULL", value = {
+            "10, NULL,     NULL,     NULL,       PENDING,  历史订单待核实",
+            "10, 0.000000, NULL,     NULL,       PENDING,  历史订单待核实",
+            "10, 0.000001, NULL,     NULL,       NULL,     NULL",
+            "10, -1,       NULL,     NULL,       NULL,     NULL",
+            "NULL, 0,      NULL,     NULL,       NULL,     NULL",
+            "10, 0,        RECORDED, NULL,       RECORDED, NULL",
+            "10, 0,        PENDING,  缺少产量凭据, PENDING,  缺少产量凭据"
+    })
+    void getWorkOrderPage_displaysAccountingWithoutChangingOrder(Long decisionId, BigDecimal produced,
+            String status, String reason, String expectedStatus, String expectedReason) {
+        MesProWorkOrderDO order = MesProWorkOrderDO.builder().id(1001L).releaseDecisionId(decisionId)
+                .quantityProduced(produced).outputAccountingStatus(status).outputAccountingReason(reason).build();
+        when(workOrderService.getWorkOrderPage(any())).thenReturn(new PageResult<>(List.of(order), 1L));
+
+        MesProWorkOrderRespVO row = controller.getWorkOrderPage(new MesProWorkOrderPageReqVO())
+                .getData().getList().get(0);
+
+        assertEquals(expectedStatus, row.getOutputAccountingStatus());
+        assertEquals(expectedReason, row.getOutputAccountingReason());
+        assertEquals(produced, row.getQuantityProduced());
+        assertEquals(status, order.getOutputAccountingStatus());
+        assertEquals(reason, order.getOutputAccountingReason());
     }
 
     @Test void getWorkOrderPage_shouldExposeProductionMaterialListSummary() {

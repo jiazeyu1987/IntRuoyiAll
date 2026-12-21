@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -29,9 +30,11 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
 
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -117,7 +120,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         allocations = session.getMapper(MesProcessPoolReportAllocationMapper.class);
         events = session.getMapper(MesProProcessPoolEventMapper.class);
         receipts = session.getMapper(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
-        progress = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots, allocations, tasks, events);
+        progress = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots, allocations, tasks, events, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         { org.springframework.test.util.ReflectionTestUtils.setField(progress, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(progress, "pqcCoverageService",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
@@ -365,7 +368,9 @@ public class MesActiveOrderReworkCycleTransactionTest {
     @Test
     void insertFailureRollsBackRetirementNewOrderAndAlreadyCopiedSnapshot() {
         jdbc.execute("ALTER TABLE mes_pqc_inspection_task ADD CONSTRAINT no_new_cycle CHECK (active_order_id=1)");
-        assertThrows(RuntimeException.class, () -> service.start(1L, 9L, 100L, LocalDateTime.now()));
+        var failure = assertThrows(RuntimeException.class, () -> service.start(1L, 9L, 100L, LocalDateTime.now()));
+        var cause = assertInstanceOf(SQLException.class, NestedExceptionUtils.getMostSpecificCause(failure));
+        assertTrue(cause.getMessage().toLowerCase(Locale.ROOT).contains("no_new_cycle"), cause::getMessage);
         assertEquals("COMPLETED", orders.selectById(1L).getBusinessStatus());
         assertEquals("ACTIVE", orders.selectById(1L).getActiveStatus());
         assertEquals(7, orders.selectById(1L).getVersion());
@@ -394,7 +399,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
                 .setRouteId(routeId).setRouteVersionId(routeVersionId).setQaProcessId(60L)
                 .setRegulationVersionId(6L).setTaskStatus("CONFIRMED").setPlannedInspectionQuantity(2)
                 .setQaItemCode("ITEM-1").setInspectionType("FIRST").setInspectionRuleKey("FIRST")
-                .setShiftCode("ALL").setRoundNo(1).setInspectionGroupNo(1)
+                .setShiftCode("ALL").setRoundNo(1).setInspectionGroupNo(1).setSuperseded(false)
                 .setInspectionItemPlanJson("{\"ITEM-1\":2}").setInspectionSamplingPlanJson("{}")
                 .setBusinessDate(LocalDate.of(2026, 9, 27))
                 .setActualInspectionQuantity(2).setSubmittedEventId(30L).setSubmittedContentHash("previous-hash");
@@ -408,7 +413,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         for (Class<?> current = type; current != Object.class; current = current.getSuperclass()) {
             for (var field : current.getDeclaredFields()) {
                 if (Modifier.isStatic(field.getModifiers())) continue;
-                String name = field.getName().replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+                String name = field.getName().replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
                 Class<?> fieldType = field.getType();
                 String sqlType = fieldType == Long.class ? "BIGINT" : fieldType == Integer.class ? "INT"
                         : fieldType == Boolean.class ? "BOOLEAN" : fieldType == BigDecimal.class ? "DECIMAL(24,6)"

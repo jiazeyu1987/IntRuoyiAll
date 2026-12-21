@@ -118,6 +118,7 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplicationService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseApplyCommand;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderUpdate;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderSummaryReader;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderVersionUpgradePreview;
@@ -155,6 +156,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderExceptionView;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -314,6 +316,7 @@ public class MesProcessPoolTeamLeaderController {
                 MesTeamLeaderActiveOrderAddReqBO.builder()
                 .leaderUserId(SecurityFrameworkUtils.getLoginUserId())
                 .workOrderId(reqVO.getWorkOrderId())
+                .materialSelections(reqVO.getMaterialSelections())
                 .idempotencyKey("ACTIVE_ORDER_ADD:" + SecurityFrameworkUtils.getLoginUserId()
                         + ":" + reqVO.getWorkOrderId())
                 .build());
@@ -412,6 +415,21 @@ public class MesProcessPoolTeamLeaderController {
             @RequestParam("activeOrderId") Long activeOrderId) {
         return success(toActiveOrderRebuildPreviewRespVO(activeOrderService.previewRebuildActiveOrder(
                 SecurityFrameworkUtils.getLoginUserId(), activeOrderId)));
+    }
+
+    @PostMapping("/active-order/update/preview")
+    @Operation(summary = "预览在制订单更新影响")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<MesActiveOrderUpdate.Preview> previewUpdate(@Valid @RequestBody MesActiveOrderUpdate.Request request) {
+        return success(activeOrderService.previewUpdate(SecurityFrameworkUtils.getLoginUserId(), request));
+    }
+
+    @PostMapping("/active-order/update")
+    @Operation(summary = "原单更新工艺与检验规程")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Boolean> updateActiveOrder(@Valid @RequestBody MesActiveOrderUpdate.Request request) {
+        activeOrderService.updateActiveOrder(SecurityFrameworkUtils.getLoginUserId(), request);
+        return success(true);
     }
 
     @PostMapping("/active-order/recalculate-output-rules")
@@ -535,7 +553,8 @@ public class MesProcessPoolTeamLeaderController {
         MesStage2_5BackfillBatchExecutionSimulationResult result = stage2_5SimulationService.simulate(
                 MesStage2_5BackfillBatchExecutionSimulationCommand.validate(
                         reqVO.getSimulationRunId(), reqVO.getActiveOrderId(), reqVO.getExpectedVersion(),
-                        SecurityFrameworkUtils.getLoginUserId()));
+                        SecurityFrameworkUtils.getLoginUserId())
+                        .setSimulationLossReviewKey(reqVO.getSimulationLossReviewKey()));
         return success(new MesStage2_5BackfillBatchExecutionSimulationRespVO()
                 .setSimulationRunId(result.getSimulationRunId())
                 .setCleanedSimulationRunId(result.getCleanedSimulationRunId())
@@ -580,6 +599,14 @@ public class MesProcessPoolTeamLeaderController {
                 .setTraceabilitySnapshot(result.getTraceabilitySnapshot()));
     }
 
+    @GetMapping("/active-order/completion-exceptions")
+    @Operation(summary = "查看订单完工异常，已完工订单读取原回执")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:query', 'mes:pro-process-pool-team-leader:maintain', 'mes:pro-process-pool-team-leader:release-apply')")
+    public CommonResult<MesOrderExceptionView> completionExceptions(
+            @RequestParam("activeOrderId") @jakarta.validation.constraints.Positive Long activeOrderId) {
+        return success(activeOrderCompletionService.completionExceptions(SecurityFrameworkUtils.getLoginUserId(), activeOrderId));
+    }
+
     @PostMapping("/active-order/complete")
     @Operation(summary = "完成生产组长活跃订单并统一回填三类资料")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
@@ -589,6 +616,9 @@ public class MesProcessPoolTeamLeaderController {
                 SecurityFrameworkUtils.getLoginUserId(), new MesTeamLeaderActiveOrderCompletionCommand()
                         .setConfirmNoReplenishmentInfo(reqVO.getConfirmNoReplenishmentInfo())
                         .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
+                        .setOutputSnapshotId(reqVO.getOutputSnapshotId())
+                        .setWholeOrderRework(reqVO.getWholeOrderRework())
+                        .setSimulationLossReviewKey(reqVO.getSimulationLossReviewKey())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setExpectedVersion(reqVO.getExpectedVersion())
                         .setIdempotencyKey(reqVO.getIdempotencyKey()));
@@ -691,6 +721,9 @@ public class MesProcessPoolTeamLeaderController {
                 new MesTeamLeaderActiveOrderReleaseApplyCommand()
                         .setConfirmNoReplenishmentInfo(reqVO.getConfirmNoReplenishmentInfo())
                         .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
+                        .setOutputSnapshotId(reqVO.getOutputSnapshotId())
+                        .setWholeOrderRework(reqVO.getWholeOrderRework())
+                        .setSimulationLossReviewKey(reqVO.getSimulationLossReviewKey())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setIdempotencyKey(reqVO.getIdempotencyKey())
                         .setApplyRemark(reqVO.getApplyRemark()));
@@ -1358,6 +1391,8 @@ public class MesProcessPoolTeamLeaderController {
                 .setUnit(parameter.getUnit())
                 .setValue(parameter.getValue())
                 .setTextValue(parameter.getTextValue())
+                .setValidationMode(parameter.getValidationMode())
+                .setRanges(parameter.getRanges())
                 .setLowerLimit(parameter.getLowerLimit())
                 .setUpperLimit(parameter.getUpperLimit())
                 .setParameterStatus(parameter.getParameterStatus());
@@ -1407,6 +1442,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setRoundNo(submission.getRoundNo())
                 .setInspectionGroupNo(submission.getInspectionGroupNo())
                 .setReviewStatuses(submission.getReviewStatuses())
+                .setQaConcessionClosed(submission.getQaConcessionClosed())
                 .setActualInspectionQuantity(submission.getActualInspectionQuantity())
                 .setScrapQuantity(submission.getScrapQuantity())
                 .setSubmittedInspectionQuantity(submission.getSubmittedInspectionQuantity())
@@ -1615,6 +1651,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setWorkOrderCode(candidate.getWorkOrderCode())
                 .setProjectCode(candidate.getProjectCode())
                 .setProductName(candidate.getProductName())
+                .setMaterialChoices(candidate.getMaterialChoices())
                 .setCandidateState(candidate.getCandidateState())
                 .setEligible(candidate.isEligible())
                 .setIneligibleReason(candidate.getIneligibleReason());

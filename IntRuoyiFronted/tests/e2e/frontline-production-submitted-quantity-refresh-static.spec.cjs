@@ -17,9 +17,14 @@ function declaration(source, name) {
   }
   throw Error(`Missing ${name}`)
 }
+const deviceSource = fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/frontlineDeviceEmployeeContext.ts'), 'utf8')
+const poolSource = [
+  ...['applyFrontlineProductionActiveOrders', 'isSameFrontlineActiveOrder'].map(name => declaration(deviceSource, name)),
+  ...['refreshProductionOrderPool', 'selectNextProductionOrder', 'applyActiveOrderToContext'].map(name => declaration(source, name))
+].join('\n') + '\n'
 const names = ['handleProductionFormalSubmit', 'refreshProductionSelectedProcessSubmittedQuantity', 'retryProductionSubmitRead', 'openProductionSubmitSuccessDialog', 'closeProductionSubmitSuccessDialog', 'selectedEmployeeLabel', 'productionSubmitSuccessText']
 const receiptSource = fs.readFileSync(path.join(root, 'src/store/modules/approvalCenterInvalidationState.ts'), 'utf8')
-const code = ts.transpileModule(declaration(receiptSource, 'createFormalWriteReceiptState') + '\n' + names.map(n => declaration(source,n)).join('\n') + '\nglobalThis.handlers = { handleProductionFormalSubmit, retryProductionSubmitRead, closeProductionSubmitSuccessDialog }; globalThis.receipts = createFormalWriteReceiptState(); globalThis.successText = productionSubmitSuccessText;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
+const code = ts.transpileModule(poolSource + declaration(receiptSource, 'createFormalWriteReceiptState') + '\n' + names.map(n => declaration(source,n)).join('\n') + '\nglobalThis.handlers = { handleProductionFormalSubmit, retryProductionSubmitRead, closeProductionSubmitSuccessDialog }; globalThis.receipts = createFormalWriteReceiptState(); globalThis.successText = productionSubmitSuccessText;', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
 function deferred() { let resolve,reject; const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject} }
 function fixture() {
   const read=deferred(), started=deferred(), errors=[]; let posts=0, resets=0
@@ -67,15 +72,25 @@ for(const fail of [false,true]) test(`formal receipt shown while quantity pendin
   assert.equal(c.productionSubmitSuccessOpen.value,false,'read must not reopen dismissed receipt')
 })
 
+const returns = {}
+const returnSource = fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/productionRejectedReport.ts'), 'utf8')
+Function('exports', 'require', ts.transpileModule(returnSource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+}).outputText)(returns, id => {
+  if (id === '@/utils/formatTime') return require('./production-return-time.cjs')
+  assert.equal(id, '@/utils/exactJavaLong')
+  return { requireExactJavaLong: String }
+})
 const returnNames = [
+  'selectedLeaderReturn', 'currentOwnReturn',
   'productionProcessLoading', 'isProductionSelectionSwitchLocked', 'isProductionProcessNavigationBlocked',
   'returnReadMode', 'returnReadPending', 'showReturnReadNotice', 'showingProductionReturn', 'isSubmitBlocked',
   'loadLeaderReturns', 'resetLeaderReturns', 'handleLeaderReturnCorrected', 'handleOwnReturnCorrected',
-  'refreshProductionReturnsOnFocus',
+  'refreshProductionReturnsOnFocus', 'fillableActiveOrderOptions', 'productionOrderPoolNotice', 'showProductionOrderPoolNotice',
   'refreshProductionSelectedProcessSubmittedQuantity', 'selectedProductionProcessSubmittedQuantityLabel',
   'formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity', 'isSameProcess', 'isFrontlineProductionProcess'
 ]
-const returnCode = ts.transpileModule(returnNames.map(n => declaration(source, n)).join('\n') +
+const returnCode = ts.transpileModule(poolSource + returnNames.map(n => declaration(source, n)).join('\n') +
   `\nglobalThis.handlers = { ${returnNames.join(',')} };`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
 function returnFixture() {
@@ -87,15 +102,15 @@ function returnFixture() {
     computed, deviceState: reactive({ selectedActiveOrder: { activeOrderId: 1 }, selectedProcess: current,
       selectedEmployee: { userId: 7 }, loadingEmployees: false, loadingTemplate: false, loadingProcesses: false }),
     isProductionEmployeeSwitchLocked: ref(false),
-    selectedLeaderReturn: ref(), choosingLeaderReturn: ref(false), isPqcMode: ref(false),
+    pendingProductionReturn: require('vue').shallowRef(), isPqcMode: ref(false),
     payloadLoading: ref(false), productionSubmitReadPending: ref(false), productionSubmitWritePending: ref(false),
     isInitialHandoffBlocked: ref(false), submitConfirmationOpen: ref(false), productionSubmitSuccessOpen: ref(false),
     templateModeMismatch: ref(false), templateBindingMissing: ref(false),
     ref, returnReadVersion: 0, returnReadError: ref(''),
-    leaderReturnScope: { value: {} }, leaderReturnsForSelectedEmployee: { value: [] },
-    selectedLeaderReturnId: { value: '42' }, leaderReturnsDismissed: { value: false },
+    leaderReturnScope: { value: { identityDomain: 'SYSTEM_USER', actualEmployeeId: 7, activeOrderId: 1, routeId: 2, routeProcessId: 3, processId: 4, workOrderId: 11 } },
+    checkPermi: () => true, currentLoginUserId: ref(9), firstProductionReturn: returns.firstProductionReturn,
     productionSubmitGuard: { capture: () => () => ctx.deviceState.selectedProcess === current },
-    myHandoffs: async () => [], hasReturnNotification: { value: false }, refreshOwnProductionReturns() {},
+    myHandoffs: async () => [], hasReturnNotification: { value: false }, listOwnReturns: async () => [],
     isFrontlinePqcProcess: () => false, message: { success() {} }, resolveErrorMessage: e => e.message,
     ProFeedbackApi: { getFrontlineProductionActiveOrderProcesses(id) {
       assert.equal(id, 1); started.resolve(); return read.promise
@@ -140,7 +155,7 @@ test('切换工序和后台核对时正式提交保持原文和亮度，但不�
   }
 })
 
-test('工序和员工数据未返回时允许连续导航，禁止提前提交；整改、提交和订单加载仍锁定导航', () => {
+test('整改不能另报一笔，但仍可切换其他工序；签名、提交和订单加载锁定导航', () => {
   const { ctx, handlers } = returnFixture()
   for (const flag of ['loadingEmployees', 'loadingTemplate']) {
     ctx.deviceState[flag] = true
@@ -148,11 +163,14 @@ test('工序和员工数据未返回时允许连续导航，禁止提前提交�
     assert.equal(handlers.isSubmitBlocked.value, true)
     ctx.deviceState[flag] = false
   }
-  for (const flag of [ctx.isProductionEmployeeSwitchLocked, ctx.choosingLeaderReturn, ctx.selectedLeaderReturn]) {
-    flag.value = true
-    assert.equal(handlers.isProductionProcessNavigationBlocked.value, true)
-    flag.value = false
+  for (const record of [{ own: {} }, { leader: {} }]) {
+    ctx.pendingProductionReturn.value = record
+    assert.equal(handlers.isProductionProcessNavigationBlocked.value, false)
+    assert.equal(handlers.isSubmitBlocked.value, true)
   }
+  ctx.isProductionEmployeeSwitchLocked.value = true
+  assert.equal(handlers.isProductionProcessNavigationBlocked.value, true)
+  ctx.isProductionEmployeeSwitchLocked.value = false
   ctx.deviceState.loadingProcesses = true
   assert.equal(handlers.isProductionProcessNavigationBlocked.value, true)
 })
@@ -223,7 +241,7 @@ test('工序切换期间返回的旧数量不得覆盖新选择', async () => {
 test('进入驳回整改时先核对工序数量，再展示原报工明细', async () => {
   const { ctx, current, read, started, handlers } = returnFixture()
   const task = { id: '42', sourceId: 6, roundId: 7 }
-  const record = { task, event: { id: 6, outputQuantity: 100 } }
+  const record = { task, event: { id: 6, outputQuantity: 100, submissionReviewedAt: 1000 } }
   Object.assign(ctx, {
     myHandoffs: async () => [task], isProductionReturnTask: () => true,
     getTeamLeaderSubmissionDetail: async () => record.event, matchProductionReturn: () => record,
@@ -232,11 +250,11 @@ test('进入驳回整改时先核对工序数量，再展示原报工明细', as
   })
   const pending = handlers.loadLeaderReturns()
   await started.promise
-  assert.equal(ctx.leaderReturnsForSelectedEmployee.value.length, 0)
+  assert.equal(ctx.pendingProductionReturn.value, undefined)
   read.resolve([{ ...current, submittedQuantity: 0, outputSubmittedQuantities: { 5: 0, 6: 0 } }])
   await pending
   assert.equal(handlers.selectedProductionProcessSubmittedQuantityLabel.value, '0')
-  assert.equal(ctx.leaderReturnsForSelectedEmployee.value[0], record)
+  assert.equal(handlers.selectedLeaderReturn.value, record)
   assert.equal(record.event.outputQuantity, 100)
 })
 
@@ -264,11 +282,189 @@ test('回到可见生产页时重新读取累计量，后台、整改弹窗和�
   assert.equal(handlers.isSubmitBlocked.value, true)
   assert.equal(handlers.isProductionProcessNavigationBlocked.value, false)
   assert.equal(handlers.selectedProductionProcessSubmittedQuantityLabel.value, '99')
-  read.resolve([{ ...current, submittedQuantity: 110, outputSubmittedQuantities: { 5: 110, 6: 110 } }])
+  read.resolve([{ ...current, submittedQuantity: 110, outputSubmittedQuantities: { 5: 110, 6: 110 }, lastOutputQuantities: { 5: 10, 6: 11 } }])
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(requests, 1)
   assert.equal(handlers.returnReadPending.value, false)
   assert.equal(handlers.isSubmitBlocked.value, false)
   assert.equal(handlers.selectedProductionProcessSubmittedQuantityLabel.value, '110')
   assert.equal(current.outputSubmittedQuantities[6], 110)
+  assert.equal(current.lastOutputQuantities[6], 11)
+})
+
+function setupOrderPool(ctx, orders) {
+  const { ref } = require('vue')
+  const selected = []
+  Object.assign(ctx, {
+    hasInitialHandoffQuery: ref(false), activePicker: ref(), frontlineInitializing: ref(false),
+    frontlineErrorMessage: ref(''), employeeTemplateCode: ref('previous'),
+    context: { workOrderId: 101, routeId: 2, routeProcessId: 3, processId: 4, actualEmployeeId: 7 },
+    quantityDraftId: ref(13), quantityDraftMessage: ref('旧草稿'),
+    handleSelectActiveOrder: async order => { selected.push(order.activeOrderId); ctx.deviceState.selectedActiveOrder = order }
+  })
+  ctx.productionSubmitContextKey ??= () => 'context'
+  ctx.productionSubmitReceipts ??= new Map()
+  Object.assign(ctx.deviceState, {
+    productionActiveOrdersLoaded: true, activeOrderOptions: [ctx.deviceState.selectedActiveOrder],
+    productionProcessOptions: [ctx.deviceState.selectedProcess], processOptions: [ctx.deviceState.selectedProcess],
+    runtimeConfig: {}, template: {}, employeeOptions: [ctx.deviceState.selectedEmployee]
+  })
+  ctx.ProFeedbackApi.getFrontlineProductionActiveOrders = async () => orders
+  return selected
+}
+
+for (const cause of ['原工序消失', '原活跃订单已放行']) test(`${cause}：按实时顺序选择第一条可填订单，不回写旧工序`, async () => {
+  const { ctx, handlers, read } = returnFixture()
+  const selected = setupOrderPool(ctx, [{ activeOrderId: 8, readBlocked: true }, { activeOrderId: 7 }, { activeOrderId: 6 }])
+  const pending = handlers.loadLeaderReturns('refresh')
+  if (cause === '原工序消失') read.resolve([])
+  else read.reject(Object.assign(Error('活跃订单不存在'), { code: 1040760306 }))
+  await pending
+  assert.deepEqual(selected, [7])
+  assert.equal(ctx.returnReadError.value, '')
+  assert.equal(ctx.deviceState.selectedProcess, undefined)
+  assert.equal(ctx.quantityDraftId.value, undefined)
+  assert.equal(handlers.showProductionOrderPoolNotice.value, false)
+})
+
+test('最后一单离池清空旧表单，显示没有活跃订单；再次刷新可载入新订单', async () => {
+  const { ctx, handlers, read } = returnFixture()
+  const selected = setupOrderPool(ctx, [])
+  read.resolve([])
+  await handlers.loadLeaderReturns('refresh')
+  for (const key of ['selectedActiveOrder', 'selectedProcess', 'selectedEmployee', 'template', 'runtimeConfig']) {
+    assert.equal(ctx.deviceState[key], undefined)
+  }
+  for (const key of ['processOptions', 'productionProcessOptions', 'employeeOptions']) assert.equal(ctx.deviceState[key].length, 0)
+  assert.ok(Object.values(ctx.context).every(value => value === undefined))
+  assert.equal(handlers.showReturnReadNotice.value, false)
+  assert.equal(handlers.showProductionOrderPoolNotice.value, true)
+  assert.equal(handlers.productionOrderPoolNotice.value, '没有活跃订单')
+  assert.match(template.content, /v-else-if="showProductionOrderPoolNotice"[\s\S]*?{{ productionOrderPoolNotice }}[\s\S]*?刷新订单/)
+  ctx.productionSubmitGuard.capture = () => () => true
+  ctx.ProFeedbackApi.getFrontlineProductionActiveOrders = async () => [{ activeOrderId: 9 }]
+  await handlers.loadLeaderReturns('refresh')
+  assert.deepEqual(selected, [9])
+  assert.equal(handlers.showProductionOrderPoolNotice.value, false)
+})
+
+test('订单仍活跃时不掩盖工序异常，订单池查询失败也不能当作空池', async () => {
+  const { ctx, handlers, read, current } = returnFixture()
+  const selected = setupOrderPool(ctx, [{ activeOrderId: 1 }, { activeOrderId: 2 }])
+  read.resolve([])
+  await handlers.loadLeaderReturns('refresh')
+  assert.match(ctx.returnReadError.value, /找不到当前工序/)
+  ctx.ProFeedbackApi.getFrontlineProductionActiveOrders = async () => { throw Error('查询超时') }
+  await handlers.loadLeaderReturns('refresh')
+  assert.match(ctx.returnReadError.value, /查询超时/)
+  assert.equal(ctx.deviceState.selectedProcess, current)
+  assert.deepEqual(selected, [])
+})
+
+test('查询订单池期间手动换单，过期结果不能接管新订单', async () => {
+  const { ctx, handlers, read } = returnFixture()
+  const pool = deferred(), started = deferred()
+  const selected = setupOrderPool(ctx, [])
+  ctx.ProFeedbackApi.getFrontlineProductionActiveOrders = () => { started.resolve(); return pool.promise }
+  read.resolve([])
+  const pending = handlers.loadLeaderReturns('refresh')
+  await started.promise
+  ctx.deviceState.selectedActiveOrder = { activeOrderId: 11 }
+  ctx.deviceState.selectedProcess = { activeOrderId: 11, routeProcessId: 12 }
+  pool.resolve([{ activeOrderId: 10 }])
+  await pending
+  assert.equal(ctx.deviceState.selectedActiveOrder.activeOrderId, 11)
+  assert.deepEqual(selected, [])
+})
+
+test('正式提交成功后订单离池，结清原回执，不重复报工', async () => {
+  const { ctx, read, posts, errors, started, resets } = fixture()
+  const selected = setupOrderPool(ctx, [{ activeOrderId: 2 }])
+  const pending = ctx.handlers.handleProductionFormalSubmit()
+  await started.promise
+  read.resolve([])
+  await pending
+  assert.deepEqual(errors, [])
+  assert.deepEqual(selected, [2])
+  assert.equal(posts(), 1)
+  assert.equal(resets(), 1)
+  assert.equal(ctx.productionSubmitReadPending.value, false)
+  assert.equal(ctx.deviceState.loadingProcesses, false)
+})
+
+test('首次进入须等订单池确认，区分空池和有订单但不可填写', () => {
+  const { ctx, handlers } = returnFixture()
+  setupOrderPool(ctx, [])
+  Object.assign(ctx.deviceState, { productionActiveOrdersLoaded: false, activeOrderOptions: [], selectedActiveOrder: undefined })
+  assert.equal(handlers.showProductionOrderPoolNotice.value, false)
+  ctx.deviceState.productionActiveOrdersLoaded = true
+  assert.equal(handlers.showProductionOrderPoolNotice.value, true)
+  assert.equal(handlers.productionOrderPoolNotice.value, '没有活跃订单')
+  ctx.deviceState.activeOrderOptions = [{ activeOrderId: 2, readBlocked: true, readBlockReason: '缺少产品资料' }]
+  assert.equal(handlers.productionOrderPoolNotice.value, '缺少产品资料')
+})
+
+test('指定交接只允许原订单，不自动改成其他订单', async () => {
+  const { ctx, handlers, read } = returnFixture()
+  const selected = setupOrderPool(ctx, [{ activeOrderId: 2 }])
+  ctx.hasInitialHandoffQuery.value = true
+  read.resolve([])
+  await handlers.loadLeaderReturns('refresh')
+  assert.match(ctx.returnReadError.value, /找不到当前工序/)
+  assert.deepEqual(selected, [])
+})
+
+
+test('本人待办按原工序、员工和订单自动逐笔整改，成功即隐藏，最后一笔完成后可正常报工', async () => {
+  const { ctx, current, read, handlers } = returnFixture()
+  ctx.currentLoginUserId.value = 7
+  ctx.checkPermi = () => false
+  const first = { ...ctx.leaderReturnScope.value, returnTaskId: '1900000000000000001', rejectedAt: 1000 }
+  const second = { ...first, returnTaskId: '1900000000000000002', rejectedAt: 2000 }
+  let rows = [second, first, { ...first, actualEmployeeId: 8, rejectedAt: 200 }, { ...first, activeOrderId: 2, rejectedAt: 300 }, { ...first, routeProcessId: 4, rejectedAt: 400 }]
+  ctx.listOwnReturns = async () => rows
+  read.resolve([{ ...current }])
+  const pending = handlers.loadLeaderReturns()
+  assert.equal(handlers.isSubmitBlocked.value, true)
+  await pending
+  assert.equal(handlers.currentOwnReturn.value, first)
+  for (const next of [second, undefined]) {
+    rows = rows.filter(r => r !== handlers.currentOwnReturn.value)
+    handlers.handleOwnReturnCorrected()
+    assert.equal(handlers.currentOwnReturn.value, undefined)
+    assert.equal(handlers.isSubmitBlocked.value, true)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(handlers.currentOwnReturn.value, next)
+    assert.equal(handlers.isSubmitBlocked.value, !!next)
+  }
+})
+
+test('本人待办核对失败不开放普通提交；切换工序后旧请求不得恢复原驳回', async () => {
+  const { ctx, current, handlers } = returnFixture()
+  ctx.currentLoginUserId.value = 7
+  ctx.listOwnReturns = async () => { throw Error('待办读取失败') }
+  await handlers.loadLeaderReturns()
+  assert.match(ctx.returnReadError.value, /待办读取失败/)
+  assert.equal(handlers.isSubmitBlocked.value, true)
+  const delayed = deferred()
+  ctx.listOwnReturns = () => delayed.promise
+  const pending = handlers.loadLeaderReturns()
+  ctx.deviceState.selectedProcess = { ...current, routeProcessId: 9 }
+  delayed.resolve([{ ...ctx.leaderReturnScope.value, returnTaskId: '9', rejectedAt: 100 }])
+  await pending
+  assert.equal(ctx.pendingProductionReturn.value, undefined)
+})
+
+
+test('从原退回通知成功提交后清除退回参数，不再打开旧记录', async () => {
+  const { ctx, handlers } = returnFixture()
+  const targets = []
+  ctx.hasReturnNotification.value = true
+  ctx.frontlinePagePath = '/production'
+  ctx.router = { replace: async location => { targets.push(location) } }
+  await handlers.handleOwnReturnCorrected()
+  assert.equal(targets.length, 1)
+  assert.equal(targets[0].path, '/production')
+  assert.deepEqual(Object.keys(targets[0].query), [])
+  assert.equal(handlers.returnReadPending.value, false)
 })

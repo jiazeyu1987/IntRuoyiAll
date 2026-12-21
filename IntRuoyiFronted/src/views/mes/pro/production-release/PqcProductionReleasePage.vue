@@ -4,6 +4,7 @@
       <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
         返回
       </el-button>
+      <ReleaseOrderExceptions v-if="rejectedDecision" :order-exceptions="rejectedDecision.orderExceptions" />
       <el-descriptions v-if="rejectedDecision" title="生产放行驳回回执" :column="1" border data-pqc-production-release-rejection-receipt>
         <el-descriptions-item label="处理结果">已驳回</el-descriptions-item>
         <el-descriptions-item label="申请编号">{{ rejectedDecision.applicationId }}</el-descriptions-item>
@@ -17,6 +18,7 @@
         v-else
         hide-order-summary
         :detail="orderDetail?.detail"
+        :order-exceptions="orderDetail?.orderExceptions"
         :production-material-lists="orderDetail?.productionMaterialLists || []"
         :loading="detailLoading"
         :error="detailError"
@@ -125,7 +127,7 @@
                       :disabled="row.underReview || row.approvalReady === false"
                       :title="row.approvalBlockerReason || '放行'"
                       data-pqc-production-release-approve
-                      @click="openReleaseDialog(row)"
+                      @click="selectReleaseForApproval(row)"
                     >
                       放行
                     </el-button>
@@ -166,6 +168,7 @@
           }}</el-descriptions-item>
         </el-descriptions>
 
+        <ReleaseOrderExceptions :order-exceptions="selectedRow.orderExceptions" />
         <el-alert
           v-if="releaseError"
           :title="releaseError.split('\n诊断信息：')[0]"
@@ -242,6 +245,7 @@ import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import CryptoJS from 'crypto-js'
 import { createSecureUuid } from '@/utils/uuid'
 import ActiveOrderSubmissionDetailPanel from '../processpool/components/ActiveOrderSubmissionDetailPanel.vue'
+import ReleaseOrderExceptions from './components/ReleaseOrderExceptions.vue'
 import ActiveOrderDetailLayout from '../processpool/components/ActiveOrderDetailLayout.vue'
 import {
   PQC_RELEASE_VIEW_CONCESSION_RELEASED,
@@ -256,7 +260,8 @@ import {
   getPqcProductionReleasePage,
   type MesPqcProductionReleaseDecisionRespVO,
   type MesPqcProductionReleasePageItemRespVO,
-  type MesPqcProductionReleasePageReqVO
+  type MesPqcProductionReleasePageReqVO,
+  type ReleaseOrderException
 } from '@/api/mes/pro/productionRelease'
 import { formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import { useUserStore } from '@/store/modules/user'
@@ -287,7 +292,8 @@ const releaseDialogVisible = ref(false)
 const releaseSubmitting = ref(false)
 const releaseError = ref('')
 watch(releaseError,value=>{if(value)workflowLog.blocked()})
-const selectedRow = ref<MesPqcProductionReleasePageItemRespVO>()
+type PqcReleaseReviewRow = MesPqcProductionReleasePageItemRespVO & { orderExceptions?: ReleaseOrderException[] }
+const selectedRow = ref<PqcReleaseReviewRow>()
 const releaseResult = ref<MesPqcProductionReleaseDecisionRespVO>()
 const releaseOutcomeUncertain = ref(false)
 // The Pinia owner survives page instances; every entry is keyed by the exact session/application/task.
@@ -537,6 +543,7 @@ const openPqcReleaseFromRoute = async () => {
   queryParams.pageNo = 1
   try {
     const context = readPqcReleaseRouteContext()
+    let orderExceptions: ReleaseOrderException[] | undefined
     if (!context && listReturnState) {
       if (listReturnState.session === approvalInvalidation.syncSession().key) {
         Object.assign(queryParams, listReturnState.query)
@@ -568,6 +575,7 @@ const openPqcReleaseFromRoute = async () => {
         await loadActiveOrderDetail(context.applicationId)
         return
       }
+      orderExceptions = decision.orderExceptions
       activeView.value = PQC_RELEASE_VIEW_PENDING
     }
     // A subsequent user query cancels this automatic task entry, including late failures.
@@ -586,7 +594,7 @@ const openPqcReleaseFromRoute = async () => {
     if (!userStore.permissions.has('mes:pro-production-release:pqc-approve') && !userStore.permissions.has('*:*:*')) {
       return
     }
-    openReleaseDialog(row)
+    openReleaseDialog({ ...row, orderExceptions })
   } catch (error) {
     if (!isCurrent()) return
     list.value = []
@@ -728,8 +736,12 @@ const navigatePqcReleaseSelection = (row: MesPqcProductionReleasePageItemRespVO,
   return !sameSelection
 }
 
-const openReleaseDialog = (row: MesPqcProductionReleasePageItemRespVO) => {
-  if (navigatePqcReleaseSelection(row, 'approval')) return
+const selectReleaseForApproval = (row: MesPqcProductionReleasePageItemRespVO) => {
+  // Reopening the same route still needs a fresh, task-bound decision, not the list row.
+  if (!navigatePqcReleaseSelection(row, 'approval')) void openPqcReleaseFromRoute()
+}
+
+const openReleaseDialog = (row: PqcReleaseReviewRow) => {
   resetReleaseDialog()
   selectedRow.value = row
   releaseError.value = ''

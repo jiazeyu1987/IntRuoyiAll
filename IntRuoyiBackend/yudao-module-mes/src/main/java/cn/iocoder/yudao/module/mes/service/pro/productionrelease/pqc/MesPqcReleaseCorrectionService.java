@@ -342,6 +342,28 @@ public class MesPqcReleaseCorrectionService {
         return true;
     }
 
+    /** Only the original applicant's completed correction can attest to this specific new round. */
+    public boolean hasCompletedResubmission(MesProcessPoolActiveOrderReleaseApplicationDO application) {
+        if (application.getAppliedBy() == null || StrUtil.isBlank(application.getRequestIdempotencyKey())) return false;
+        var completed = tasks.selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getTaskType, TYPE)
+                .eq(MesProEdhrWorkTaskDO::getBusinessScopeType, SCOPE)
+                .eq(MesProEdhrWorkTaskDO::getBatchExecutionId, application.getBatchExecutionId())
+                .eq(MesProEdhrWorkTaskDO::getAssigneeUserId, application.getAppliedBy())
+                .eq(MesProEdhrWorkTaskDO::getStatus, "DONE"));
+        for (var task : completed) {
+            var frozen = snapshot(task);
+            if (!Objects.equals(application.getId(), frozen.getLong("nextApplicationId"))) continue;
+            var previous = requireSource(task, application.getAppliedBy());
+            return task.getCompletedAt() != null && Boolean.TRUE.equals(task.getOwnershipLocked())
+                    && Objects.equals(previous.getActiveOrderId(), application.getActiveOrderId())
+                    && Objects.equals(previous.getWorkOrderId(), application.getWorkOrderId())
+                    && Objects.equals(application.getRequestIdempotencyKey(), frozen.getString("resubmitKey"))
+                    && StrUtil.isNotBlank(frozen.getString("correctionNote"));
+        }
+        return false;
+    }
+
     public MesProEdhrWorkTaskDO find(Long applicationId) {
         return tasks.selectOne(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getTaskType, TYPE).eq(MesProEdhrWorkTaskDO::getBusinessScopeType, SCOPE)

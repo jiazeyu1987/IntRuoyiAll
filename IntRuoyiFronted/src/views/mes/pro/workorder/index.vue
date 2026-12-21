@@ -177,7 +177,18 @@
             prop="batchCode"
             width="160"
             v-bind="sortColumnAttrs('batchCode')"
-          ><template #default="{ row }"><ProductionBatchCodeLink :code="row.batchCode" /></template></el-table-column>
+          >
+            <template #default="{ row }">
+              <el-button
+                v-if="canSupplementBatchCode(row)"
+                link
+                type="primary"
+                :disabled="loading || batchCodeBusy"
+                @click.stop="supplementBatchCode(row)"
+              >补录批号</el-button>
+              <ProductionBatchCodeLink v-else :code="row.batchCode" />
+            </template>
+          </el-table-column>
           <el-table-column
             v-if="isWorkOrderColumnVisible('workshopName')"
             label="生产车间"
@@ -245,14 +256,40 @@
             v-bind="sortColumnAttrs('scheduleStatus')"
           />
           <el-table-column
-            :formatter="erpListIntegerColumnFormatter"
             v-if="isWorkOrderColumnVisible('quantityProduced')"
             label="已生产数量"
             align="center"
             prop="quantityProduced"
             :width="getWorkOrderColumnWidthString('quantityProduced', 110)"
             v-bind="sortColumnAttrs('quantityProduced')"
-          />
+          >
+            <template #default="{ row }">
+              <template
+                v-if="
+                  row.outputAccountingStatus === 'PENDING' ||
+                  (row.outputAccountingStatus == null && row.outputConfirmationDecisionId)
+                "
+              >
+                <div v-if="Number(row.quantityProduced)">{{ row.quantityProduced }}</div>
+                <el-tooltip :content="row.outputAccountingReason" :disabled="!row.outputAccountingReason">
+                  <el-tag type="warning" size="small" tabindex="0">待核实</el-tag>
+                </el-tooltip>
+                <div v-if="canConfirmOutput(row)">
+                  <el-button
+                    link
+                    type="primary"
+                    :disabled="loading || outputBusy"
+                    :aria-label="`人工确认工单 ${row.code} 的成品数量`"
+                    @click.stop="openOutputConfirmation(row)"
+                  >
+                    人工确认
+                  </el-button>
+                </div>
+              </template>
+              <template v-else-if="row.outputAccountingStatus === 'RECORDED'">{{ row.quantityProduced }}</template>
+              <template v-else>{{ formatErpListInteger(row.quantityProduced) }}</template>
+            </template>
+          </el-table-column>
           <el-table-column
             v-if="isWorkOrderColumnVisible('status')"
             label="工单状态"
@@ -351,6 +388,64 @@
   </ContentWrap>
 
   <WorkOrderForm ref="formRef" @success="getList" />
+
+  <el-dialog
+    v-if="outputDraft"
+    :model-value="true"
+    title="人工确认成品数量"
+    width="min(540px, 94vw)"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!outputBusy"
+    :show-close="!outputBusy"
+    @close="closeOutputConfirmation"
+  >
+    <el-descriptions :column="1" border class="mb-16px" label-width="100px">
+      <el-descriptions-item label="工单编号">{{ outputDraft.code }}</el-descriptions-item>
+      <el-descriptions-item label="批次号">{{ outputDraft.batchCode || '未填写' }}</el-descriptions-item>
+      <el-descriptions-item label="待核实原因">
+        {{ outputDraft.outputAccountingReason || '未提供原因' }}
+      </el-descriptions-item>
+    </el-descriptions>
+    <el-alert
+      title="该工单已上市放行。请按原始凭证核实数量，提交成功后不可重复确认。本次操作不会修改已签署的记录。"
+      type="warning"
+      show-icon
+      :closable="false"
+      class="mb-16px"
+    />
+    <el-form label-position="top" :disabled="outputBusy" @submit.prevent>
+      <el-form-item label="实际成品数量" required>
+        <el-input
+          v-model="outputDraft.quantity"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="大于 0，整数最多 18 位，小数最多 6 位"
+        >
+          <template v-if="outputDraft.unitMeasureName" #append>{{ outputDraft.unitMeasureName }}</template>
+        </el-input>
+      </el-form-item>
+      <el-form-item label="确认依据" required>
+        <el-input
+          v-model="outputDraft.evidence"
+          type="textarea"
+          :rows="3"
+          placeholder="请填写凭证编号或核实依据（去除首尾空白后 1–300 字）"
+        />
+      </el-form-item>
+    </el-form>
+    <el-alert v-if="outputError" :title="outputError" type="error" :closable="false" show-icon />
+    <template #footer>
+      <el-button :disabled="outputBusy" @click="closeOutputConfirmation">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="outputBusy"
+        :disabled="loading || outputBusy"
+        @click="submitOutputConfirmation"
+      >
+        确认成品数量
+      </el-button>
+    </template>
+  </el-dialog>
 
   <el-dialog v-if="testModeEnabled" v-model="localTestDialog.visible" title="准备本轮虚拟数据" width="900px" :close-on-click-modal="false">
     <el-alert title="本地虚拟来源，不计入 ERP 同步。只准备本轮输入，不自动提交、审批或办理生产业务。相同 RUN 与槽位复用原 ID、保留原状态；新 RUN 独立。" type="warning" :closable="false" class="mb-16px" />
@@ -495,6 +590,8 @@ import {
 } from '@/api/mes/pro/workorder'
 import { MdItemApi, type MdItemVO } from '@/api/mes/md/item'
 import WorkOrderForm from './WorkOrderForm.vue'
+import { useOutputConfirmation } from './useOutputConfirmation'
+import { useBatchCodeSupplement } from './useBatchCodeSupplement'
 import { useTreeTableExpand } from '@/utils/treeExpand'
 import { checkRole, checkPermi } from '@/utils/permission'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
@@ -730,6 +827,19 @@ const getList = async () => {
     if (requestId === getListRequestSequence)     loading.value = false
   }
 }
+const {
+  outputDraft,
+  outputBusy,
+  outputError,
+  canConfirmOutput,
+  openOutputConfirmation,
+  closeOutputConfirmation,
+  submitOutputConfirmation
+} = useOutputConfirmation(list, loading, getList)
+const { batchCodeBusy, canSupplementBatchCode, supplementBatchCode } = useBatchCodeSupplement(
+  list, loading, getList
+)
+
 type ProductSuggestion = MdItemVO & {
   value: string
   [key: string]: unknown

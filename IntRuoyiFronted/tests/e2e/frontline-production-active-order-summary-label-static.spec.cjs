@@ -24,6 +24,8 @@ assert.match(
   'production active order card must retain the formatted accessible summary label.'
 )
 assert.match(cardTemplate, /productionOrderLabel/, 'production active order card must retain the order code.')
+assert.match(cardTemplate, /productionOrderLabel[\s\S]*?>\s*·\s*<\/span>\s*<span data-frontline-production-batch-code>/,
+  'order and batch codes must be separated by a middle dot.')
 assert.match(cardTemplate, /productionProductNameLabel/, 'production active order card must retain the product name.')
 assert.match(cardTemplate, /selectedProductionOrderQuantityLabel/, 'production active order card must show the order quantity in the dedicated area.')
 
@@ -35,11 +37,10 @@ const labelBlock = viewSource.slice(labelStart, labelEnd)
 assert.match(labelBlock, /selectedOrder\.workOrderCode\?\.trim\(\)/, 'summary must use formal work order code.')
 assert.match(labelBlock, /selectedOrder\.productName\?\.trim\(\)/, 'summary must use formal product name.')
 assert.match(labelBlock, /formatProductionQuantity\(selectedOrder\.quantity\)/, 'summary must use formatted order quantity.')
-assert.match(
-  labelBlock,
-  /`\$\{workOrderCode\}-\$\{productName\}\(\$\{quantityText\}\)`/,
-  'summary must be formatted as 编号-产品名(数量).'
-)
+assert.match(labelBlock, /\[productName, selectedOrder\.dccProjectCode, quantityText\]/,
+  'summary must present product name, project code and quantity in order.')
+assert.match(labelBlock, /`\$\{workOrderCode\} · \$\{activeOrderBatchCodeLabel\.value\}，\$\{productInfo\}`/,
+  'accessible summary must include the order, batch and product information.')
 assert.match(labelBlock, /一线活跃订单缺少正式产品名/, 'missing product name must fail fast.')
 
 console.log('PASS: frontline production active order summary label static contract')

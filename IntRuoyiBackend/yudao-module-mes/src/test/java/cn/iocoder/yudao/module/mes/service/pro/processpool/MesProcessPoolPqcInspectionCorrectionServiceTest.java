@@ -1807,6 +1807,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
             when(eventMapper.selectById(EVENT_ID)).thenReturn(event);
             when(taskMapper.selectByIdForUpdate(TASK_ID)).thenReturn(task);
             when(taskMapper.selectById(TASK_ID)).thenReturn(task);
+            when(taskMapper.selectInitialByIdForUpdate(TASK_ID)).thenReturn(task);
             activeOrder.setTenantId(1L);
             when(activeOrderMapper.selectByIdForUpdate(5001L)).thenReturn(activeOrder);
             when(releaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(5001L))).thenReturn(Set.of());

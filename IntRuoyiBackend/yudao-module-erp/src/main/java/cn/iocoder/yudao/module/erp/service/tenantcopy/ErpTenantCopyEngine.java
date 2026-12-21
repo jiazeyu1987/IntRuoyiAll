@@ -54,15 +54,31 @@ public class ErpTenantCopyEngine {
     }
 
     public Map<String, Long> copy(long source, long target, String operator) {
+        return copy(source, target, operator, new LinkedHashMap<>(), Set.of(), Map.of(), Map.of());
+    }
+
+    @FunctionalInterface
+    public interface RowReference {
+        Object remap(Map<String, Object> row, String column, java.util.function.BiFunction<String, Long, Long> resolve);
+    }
+
+    /** Share only the identity maps needed for subsequent business modules, not every detail row. */
+    public Map<String, Long> copy(long source, long target, String operator,
+                                  Map<String, Map<Long, Long>> identities, Set<String> retain,
+                                  Map<String, Set<Long>> selectedKeys, Map<String, RowReference> dynamicReferences) {
         if (source == target) throw new IllegalStateException("来源租户和目标租户不能相同");
-        Map<String, Map<Long, Long>> identities = new LinkedHashMap<>();
         Set<String> referencedTables = tables.stream().flatMap(t -> t.references().values().stream()).collect(Collectors.toSet());
+        referencedTables.addAll(retain);
         List<PendingReference> pending = new ArrayList<>();
         Map<String, Long> copied = new LinkedHashMap<>();
         for (var table : tables) {
             // Leaf/detail tables need new keys but no later row will look them up.
-            Map<Long, Long> tableIds = referencedTables.contains(table.table()) ? new HashMap<>() : null;
-            if (tableIds != null) identities.put(table.table(), tableIds);
+            // A single order may need just two rows of a multi-million-line pick list.
+            boolean keepAll = referencedTables.contains(table.table());
+            Set<Long> needed = selectedKeys.get(table.table());
+            Map<Long, Long> tableIds = keepAll || needed != null ? new HashMap<>() : null;
+            if (tableIds != null && identities.putIfAbsent(table.table(), tableIds) != null)
+                throw new IllegalStateException("重复的复制表：" + table.table());
             Set<String> generatedColumns = generatedColumns(table.table());
             // Resolve imported-order membership once. Repeating EXISTS for every page made
             // MySQL sort the entire matching order graph thousands of times.
@@ -108,11 +124,24 @@ public class ErpTenantCopyEngine {
                     table.references().forEach((column, referencedTable) -> {
                         if (!row.containsKey(column)) throw new IllegalStateException("缺少复制关联字段: " + table.table() + "." + column);
                         Object value = row.get(column);
-                        if (value == null || ((Number) value).longValue() == 0) return;
+                        if (value == null) return;
+                        if (referencedTable.startsWith("@")) {
+                            var rule = dynamicReferences.get(referencedTable);
+                            if (rule == null) throw new IllegalStateException("缺少动态关联规则：" + referencedTable);
+                            row.put(column, rule.remap(row, column, (type, key) -> requireIdentity(identities, type, key,
+                                    table.table() + "." + column)));
+                            return;
+                        }
+                        if (((Number) value).longValue() == 0) return;
                         long reference = ((Number) value).longValue();
                         if (referencedTable.equals(table.table())) {
                             deferred.put(column, reference);
-                            row.put(column, 0L);
+                            // Children sharing a display name cannot temporarily be siblings of every other child.
+                            switch (table.table()) {
+                                case "dcc_file_type_taxonomy" -> row.put(column, -reference);
+                                case "dcc_file_directory", "dcc_project_product_create_request" -> row.put(column, null);
+                                default -> row.put(column, 0L);
+                            }
                         } else {
                             row.put(column, requireIdentity(identities, referencedTable, reference, table.table() + "." + column));
                         }
@@ -123,11 +152,13 @@ public class ErpTenantCopyEngine {
                 for (int i = 0; i < batch.size(); i++) {
                     var row = batch.get(i);
                     long id = keys.get(i);
-                    if (tableIds != null) tableIds.put(row.oldId(), id);
+                    if (keepAll || (needed != null && needed.contains(row.oldId()))) tableIds.put(row.oldId(), id);
                     row.deferred().forEach((column, oldReference) -> pending.add(new PendingReference(table.table(), id, column, oldReference)));
                 }
                 count += batch.size();
             }
+            if (needed != null && !tableIds.keySet().containsAll(needed))
+                throw new ErpOperationRejectedException("指定订单的关联记录不在复制范围内：" + table.label());
             copied.put(table.table(), count);
         }
         for (var ref : pending) {
@@ -136,7 +167,12 @@ public class ErpTenantCopyEngine {
                 throw new IllegalStateException("复制后关联校验失败: " + ref.table());
         }
         for (var table : tables) {
-            Long actual = jdbc.queryForObject("SELECT COUNT(*) FROM " + table.table() + " WHERE tenant_id=?", Long.class, target);
+            // DCC creates the QMS and GENERAL library roots synchronously during tenant creation.
+            String scope = switch (table.table()) {
+                case "dcc_project_code", "dcc_project_folder" -> " AND " + table.predicate();
+                default -> "";
+            };
+            Long actual = jdbc.queryForObject("SELECT COUNT(*) FROM " + table.table() + " s WHERE s.tenant_id=?" + scope, Long.class, target);
             if (!Objects.equals(actual, copied.get(table.table()))) throw new IllegalStateException("复制数量校验失败: " + table.label());
         }
         return copied;
@@ -145,6 +181,19 @@ public class ErpTenantCopyEngine {
     private Set<String> generatedColumns(String table) {
         return jdbc.execute((ConnectionCallback<Set<String>>) connection -> {
             DatabaseMetaData metadata = connection.getMetaData();
+            // Connector/J also labels DEFAULT_GENERATED (e.g. JSON defaults) as generated.
+            // Only an actual expression column must be omitted from INSERT on MySQL.
+            if ("MySQL".equals(metadata.getDatabaseProductName())) {
+                try (var ps = connection.prepareStatement("SELECT column_name FROM information_schema.columns "
+                        + "WHERE table_schema=DATABASE() AND table_name=? AND generation_expression<>''")) {
+                    ps.setString(1, table);
+                    try (var result = ps.executeQuery()) {
+                        Set<String> fields = new HashSet<>();
+                        while (result.next()) fields.add(result.getString(1).toLowerCase(Locale.ROOT));
+                        return fields;
+                    }
+                }
+            }
             String escape = metadata.getSearchStringEscape();
             String pattern = table.replace("_", escape + "_");
             Set<String> generated = new HashSet<>();

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
@@ -287,7 +288,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
                 || task.getProcessId() != null
                 || task.getQaProcessId() == null
                 || task.getRegulationVersionId() == null
-                || StrUtil.isNotBlank(task.getQaItemCode())
+                || !MesPqcInspectionItemPlan.matchesTaskItem(task)
                 || StrUtil.isBlank(task.getInspectionType())
                 || StrUtil.isBlank(task.getInspectionRuleKey())
                 || task.getBusinessDate() == null
@@ -374,6 +375,15 @@ public class MesTeamLeaderActiveOrderSimulationService {
         payload.put("activeOrderId", activeOrder.getId());
         payload.put("routeProcessId", snapshot.getRouteProcessId());
         payload.put("processId", snapshot.getProcessId());
+        requirePositive(snapshot.getId(), "activeOrderProcessSnapshotId");
+        payload.put("activeOrderProcess", Map.of(
+                "activeOrderId", activeOrder.getId(),
+                "activeOrderProcessSnapshotId", snapshot.getId(),
+                "routeProcessId", snapshot.getRouteProcessId(),
+                "processId", snapshot.getProcessId()));
+        payload.put("hasActualLoss", false);
+        payload.put("zeroLossConfirmed", true);
+        payload.put("lossDecision", "NO_LOSS");
         payload.put("outputQuantity", quantity);
         payload.put("lossQuantity", BigDecimal.ZERO);
         payload.put("lossDetails", List.of());
@@ -431,6 +441,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
                                                                 List<Map<String, Object>> deviceParameterReadings,
                                                                 boolean progressOnly) {
         JSONObject processConfig = requireFrozenProductionConfig(activeOrder, snapshot);
+        MesRouteMaterialGroups.validateSnapshot(processConfig, snapshot);
         List<Long> inputMaterialIds = parseMaterialIds(processConfig, "inputMaterialIds");
         List<Long> outputMaterialIds = parseMaterialIds(processConfig, "outputMaterialIds");
         Map<Long, BigDecimal> outputFactors = requireOutputMaterialFactors(activeOrder, processConfig,
@@ -468,6 +479,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
                                                      SimulationDevice defaultDevice,
                                                      List<Map<String, Object>> deviceParameterReadings) {
         JSONObject processConfig = requireFrozenProductionConfig(activeOrder, snapshot);
+        MesRouteMaterialGroups.validateSnapshot(processConfig, snapshot);
         List<Long> outputMaterialIds = parseMaterialIds(processConfig, "outputMaterialIds");
         if (outputMaterialIds.isEmpty()) {
             return;
@@ -1357,6 +1369,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         return item != null
                 && Objects.equals(task.getRegulationVersionId(), item.getRegulationVersionId())
                 && Objects.equals(task.getQaProcessId(), item.getQaProcessId())
+                && (StrUtil.isBlank(task.getQaItemCode()) || Objects.equals(task.getQaItemCode(), item.getItemCode()))
                 && Objects.equals(normalizeInspectionType(task.getInspectionType()),
                 normalizeInspectionType(item.getInspectionType()));
     }

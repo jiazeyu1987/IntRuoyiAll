@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOutputMaterialProgressCalculator;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -77,7 +79,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
                 activeOrder, routeId, routeProcessId, processId);
         MesProWorkOrderDO workOrder = requireWorkOrder(activeOrder);
         MesProRouteVersionDO routeVersion = requireRouteVersion(activeOrder);
-        FrozenMaterialIds materialIds = parseFrozenMaterialIds(activeOrder, routeVersion, routeProcessId);
+        FrozenMaterialIds materialIds = parseFrozenMaterialIds(activeOrder, routeVersion, frozenProcess.publishedNodeId());
         JSONObject config;
         try {
             config = JSON.parseObject(frozenProcess.getProductionConfigSnapshotJson());
@@ -86,24 +88,40 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         }
         if (config == null) throw invalid("冻结工序生产物料配置无效");
         List<Long> effectiveOutputs = parseFrozenConfigMaterialIds(config.get("outputMaterialIds"), "输出");
-        if (!new LinkedHashSet<>(parseFrozenConfigMaterialIds(config.get("inputMaterialIds"), "输入"))
+        List<Long> effectiveInputs = parseFrozenConfigMaterialIds(config.get("inputMaterialIds"), "输入");
+        MesRouteMaterialGroups.validateSnapshot(config, frozenProcess);
+        if (!Objects.equals(materialIds.inputGroups(), config.get(MesRouteMaterialGroups.INPUT))
+                || !Objects.equals(materialIds.outputGroups(), config.get(MesRouteMaterialGroups.OUTPUT))
+                || !MesRouteMaterialGroups.candidates(config, MesRouteMaterialGroups.INPUT, effectiveInputs)
                 .equals(new LinkedHashSet<>(materialIds.inputIds()))
                 || !MesOutputCompletionRule.candidates(config, effectiveOutputs)
                 .equals(new LinkedHashSet<>(materialIds.outputIds()))) {
             throw invalid("冻结工序生产物料与工艺路线物料不一致");
         }
-        List<Long> allIds = new ArrayList<>(materialIds.inputIds());
+        List<Long> allIds = new ArrayList<>(effectiveInputs);
         allIds.addAll(effectiveOutputs);
         Map<Long, MesMdItemDO> items = requireMaterialMasters(allIds);
+        for (String key : List.of(MesRouteMaterialGroups.INPUT_CODES, MesRouteMaterialGroups.OUTPUT_CODES)) {
+            JSONObject codes = config.getJSONObject(key);
+            if (codes == null) continue;
+            for (Long id : allIds) {
+                String code = codes.getString(id.toString());
+                if (code != null && !code.equals(items.get(id).getCode())) throw invalid("物料编码与冻结记录不一致：" + code);
+            }
+        }
         List<MesFrontlineProcessMaterial> result = new ArrayList<>();
-        result.addAll(toMaterials(materialIds.inputIds(), items, workOrder.getId(),
+        result.addAll(toMaterials(effectiveInputs, items, workOrder.getId(),
                 MesFrontlineProcessMaterial.ROLE_INPUT));
         result.addAll(toMaterials(effectiveOutputs, items, workOrder.getId(),
                 MesFrontlineProcessMaterial.ROLE_OUTPUT));
         JSONObject factors = config.getJSONObject("outputMaterialQuantityFactors");
         Set<String> expected = effectiveOutputs.stream().map(String::valueOf)
                 .collect(java.util.stream.Collectors.toSet());
-        if ((!expected.isEmpty() && factors == null)
+        boolean unitContract = frozenProcess.getOutputV1LastEventId() != null;
+        if (unitContract && !MesOutputMaterialProgressCalculator.verifiedV1Output(frozenProcess, config)) {
+            throw invalid("旧版产出计量核验标记与快照不符");
+        }
+        if ((!unitContract && !expected.isEmpty() && factors == null)
                 || (factors != null && !expected.equals(factors.keySet()))) {
             throw invalid("输出物料系数与冻结物料不一致");
         }
@@ -115,7 +133,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         final java.math.BigDecimal frozenOrderQuantity = orderQuantity;
         result = result.stream().map(material -> {
             if (!MesFrontlineProcessMaterial.ROLE_OUTPUT.equals(material.materialRole())) return material;
-            java.math.BigDecimal factor = frozenFactors == null ? null
+            java.math.BigDecimal factor = unitContract ? java.math.BigDecimal.ONE
                     : frozenFactors.getBigDecimal(String.valueOf(material.materialId()));
             if (factor == null || factor.signum() <= 0) throw invalid("输出物料系数缺失或不大于 0");
             return new MesFrontlineProcessMaterial(material.materialId(), material.materialCode(), material.materialName(),
@@ -205,7 +223,9 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         if (!overlap.isEmpty()) {
             throw invalid("冻结工序输入输出物料重复：" + overlap);
         }
-        return new FrozenMaterialIds(inputIds, outputIds);
+        return new FrozenMaterialIds(inputIds, outputIds,
+                matched == null ? null : matched.get(MesRouteMaterialGroups.INPUT),
+                matched == null ? null : matched.get(MesRouteMaterialGroups.OUTPUT));
     }
 
     private List<Long> parseRoleMaterialIds(Object rawMaterialIds, String roleName) {
@@ -331,6 +351,6 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         return exception(PRO_FRONTLINE_PROCESS_MATERIAL_INVALID, detail);
     }
 
-    private record FrozenMaterialIds(List<Long> inputIds, List<Long> outputIds) {
+    private record FrozenMaterialIds(List<Long> inputIds, List<Long> outputIds, Object inputGroups, Object outputGroups) {
     }
 }

@@ -52,6 +52,7 @@ const network = (ports = {}) => {
     window: { location: { href: '/test', pathname: '/test', search: '' } },
     ...ports
   }
+  run(withoutImports(read('src/utils/errorMessage.ts')).replace(/export const /g, 'const '), runtime)
   const source = withoutImports(read('src/config/axios/service.ts')).replace(/import\.meta\.env\.VITE_APP_TENANT_ENABLE/g, '"false"')
     .replace(/export const /g, 'const ').replace(/export \{ service \}/, 'globalThis.service = service')
   run(source, runtime)

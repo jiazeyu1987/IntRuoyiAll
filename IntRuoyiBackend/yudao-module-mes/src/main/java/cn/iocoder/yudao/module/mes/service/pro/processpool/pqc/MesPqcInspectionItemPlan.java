@@ -31,41 +31,29 @@ public final class MesPqcInspectionItemPlan {
         if (!"PATROL".equals(task.getInspectionType()) && evidence != null && evidence.isEmpty()) {
             return Map.of();
         }
-        Map<String, Integer> quantities = JsonUtils.parseObject(task.getInspectionItemPlanJson(),
-                new TypeReference<LinkedHashMap<String, Integer>>() { });
-        if (evidence == null || quantities == null || !quantities.keySet().containsAll(evidence.keySet())
-                || ("PATROL".equals(task.getInspectionType()) && !evidence.keySet().equals(quantities.keySet())))
-            throw new IllegalStateException("PQC matrix sampling evidence does not match item plan");
-        if (isLegacyTableOneEvidence(task.getInspectionSamplingPlanJson(), evidence)) {
-            validateLegacyTableOneEvidence(evidence, quantities);
-            return evidence;
-        }
-        for (var entry : evidence.entrySet()) {
-            var rule = entry.getValue();
-            if (rule == null) throw new IllegalStateException("PQC matrix sampling evidence is empty");
-            var expected = MesQcSamplingPlan.calculate(
-                    java.math.BigDecimal.valueOf(rule.totalQuantity()), rule.inspectionLevel(), rule.aql());
-            if (!expected.equals(rule) || !Integer.valueOf(rule.inspectionQuantity()).equals(quantities.get(entry.getKey())))
-                throw new IllegalStateException("PQC matrix sampling evidence is inconsistent");
-        }
+        validateSampling(task, requireItems(task), evidence);
         return evidence;
     }
 
-    private static boolean isLegacyTableOneEvidence(String json,
-                                                     Map<String, MesQcSamplingPlan.Evidence> evidence) {
-        Map<String, Map<String, Object>> raw = JsonUtils.parseObject(json,
-                new TypeReference<LinkedHashMap<String, Map<String, Object>>>() { });
-        Set<String> fields = Set.of("standard", "totalQuantity", "inspectionLevel", "sampleCode",
-                "nominalSampleSize", "inspectionQuantity", "fullInspection");
-        return raw != null && !raw.isEmpty() && raw.keySet().equals(evidence.keySet())
-                && evidence.values().stream().allMatch(item -> item != null && item.aql() == null
-                && item.adjustedSampleCode() == null && item.adjustedSampleSize() == null
-                && item.aqlArrow() == null)
-                && raw.values().stream().allMatch(item -> item != null && item.keySet().equals(fields));
+    // 只有原始七字段格式才是表 1 计划。含 AQL 字段但值损坏的新版证据不能按旧版解释。
+    public static boolean isTableOnePlan(MesPqcInspectionTaskDO task, Set<String> items) {
+        String json = task.getInspectionSamplingPlanJson();
+        if (json == null || json.isBlank()) return false;
+        var raw = JsonUtils.parseTree(json);
+        if (!raw.isObject() || raw.isEmpty() || raw.size() != items.size()) return false;
+        for (String code : items) {
+            var row = raw.path(code);
+            if (row.size() != 7 || !row.path("standard").isTextual() || !row.path("inspectionLevel").isTextual()
+                    || !row.path("sampleCode").isTextual() || !row.path("fullInspection").isBoolean()
+                    || !row.path("totalQuantity").isIntegralNumber() || !row.path("nominalSampleSize").isIntegralNumber()
+                    || !row.path("inspectionQuantity").isIntegralNumber()) return false;
+        }
+        return true;
     }
 
     private static void validateLegacyTableOneEvidence(Map<String, MesQcSamplingPlan.Evidence> evidence,
                                                         Map<String, Integer> quantities) {
+        Long lot = null;
         for (var entry : evidence.entrySet()) {
             var row = entry.getValue();
             if (row == null || row.totalQuantity() <= 0 || row.aql() != null
@@ -74,6 +62,10 @@ public final class MesPqcInspectionItemPlan {
                     || row.nominalSampleSize() == null || row.inspectionQuantity() <= 0) {
                 throw new IllegalStateException("Legacy PQC Table 1 evidence is incomplete");
             }
+            if (lot != null && lot != row.totalQuantity()) {
+                throw new IllegalStateException("同一检验任务的旧版抽样批量不一致");
+            }
+            lot = row.totalQuantity();
             MesQcSamplingTable.LookupResult expected;
             try {
                 expected = MesQcSamplingTable.lookup(row.totalQuantity(),
@@ -92,19 +84,19 @@ public final class MesPqcInspectionItemPlan {
     }
 
     public static Map<String, Integer> require(MesPqcInspectionTaskDO task) {
-        return require(task, requireSampling(task));
-    }
-
-    /** Validates a recalculated sampling matrix when the task's frozen AQL is absent or invalid. */
-    public static Map<String, Integer> require(MesPqcInspectionTaskDO task,
-                                               Map<String, MesQcSamplingPlan.Evidence> samplingEvidence) {
+        requireSampling(task);
         Map<String, Integer> parsed = requireItems(task);
-        validateSampling(task, parsed, samplingEvidence);
         if (!Integer.valueOf(parsed.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
                 .equals(task.getPlannedInspectionQuantity())) {
             throw new IllegalStateException("PQC task sampling quantity does not match its frozen item plan");
         }
         return parsed;
+    }
+
+    /** 分项任务只能使用本项的冻结计划；整组任务由提交时核对全部项目。 */
+    public static boolean matchesTaskItem(MesPqcInspectionTaskDO task) {
+        String code = task.getQaItemCode();
+        return code == null || code.isBlank() || requireItems(task).keySet().equals(Set.of(code));
     }
 
     public static Map<String, Integer> requireItems(MesPqcInspectionTaskDO task) {
@@ -177,7 +169,7 @@ public final class MesPqcInspectionItemPlan {
         if (!quantities.keySet().containsAll(evidence.keySet())) {
             throw new IllegalStateException("PQC sampling evidence does not match item plan");
         }
-        if (isLegacyTableOneEvidence(task.getInspectionSamplingPlanJson(), evidence)) {
+        if (!evidence.isEmpty() && isTableOnePlan(task, evidence.keySet())) {
             validateLegacyTableOneEvidence(evidence, quantities);
             return;
         }

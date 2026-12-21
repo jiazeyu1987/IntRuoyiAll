@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -16,6 +17,7 @@ public class MesPqcProductionReleaseDecisionResult {
     private String decision;
     private String status;
     private String rejectReason;
+    private List<MesOrderException> orderExceptions;
     private Long batchExecutionId;
     private Long signatureId;
     private List<Long> batchRecordEvidenceIds;

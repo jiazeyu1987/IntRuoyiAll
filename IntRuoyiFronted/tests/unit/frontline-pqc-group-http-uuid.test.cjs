@@ -9,34 +9,50 @@ const loadUuid = require('../helpers/load-secure-uuid.cjs')
 
 const source = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')
+const availability = {}
+const availabilitySource = fs.readFileSync(path.resolve(__dirname,
+  '../../src/views/mes/pro/feedback/frontlinePqcTaskAvailability.ts'), 'utf8')
+vm.runInNewContext(ts.transpileModule(availabilitySource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+}).outputText, { exports: availability })
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit']
+const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit', 'handlePqcBatchSignatureAction',
+  'assertPqcFormalSubmissionReady', 'getPqcProcessForTaskOption', 'isFrontlinePqcProcess', 'hasPqcTaskOptionSnapshot']
 const statements = ast.statements.filter(node => ts.isFunctionDeclaration(node)
   ? names.includes(node.name.text)
   : ts.isVariableStatement(node) && node.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
 assert.equal(statements.length, names.length)
 const code = ts.transpileModule(statements.map(node => node.getText(ast)).join('\n') +
-  '\nexports.actions = { buildPqcInspectionSubmitPayloads, handleConfirmPqcSubmit };', {
+  '\nexports.actions = { buildPqcInspectionSubmitPayloads, handleConfirmPqcSubmit, handlePqcBatchSignatureAction };', {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 }).outputText
 const plain = value => JSON.parse(JSON.stringify(value))
 const pattern = /^PQC-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(bytes) }, single = false) {
-  const options = (single ? [11] : [11, 12]).map(pqcTaskId => ({ pqcTaskId, taskStatus: 'PENDING' }))
+  const options = (single ? [11] : [11, 12]).map(pqcTaskId => ({
+    pqcTaskId, taskStatus: 'PENDING', regulationVersionId: 2, qaProcessId: 3, inspectionType: 'FIRST',
+    businessDate: '2026-12-19', shiftCode: 'A', roundNo: 1, plannedInspectionQuantity: 1, inspectionItems: [{}]
+  }))
   const payloads = options.map(({ pqcTaskId }) => ({ pqcTaskId, rawPayload: { original: pqcTaskId } }))
-  const errors = [], writes = []
+  const errors = [], writes = [], warnings = []
   const batchIds = { value: [] }, rowId = { value: undefined }
   let singleBuilds = 0
   const context = {
-    exports: {}, ...loadUuid(crypto),
+    exports: {}, ...loadUuid(crypto), ...availability,
+    FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
+    message: { warning: text => warnings.push(text) },
     persistCurrentPqcTaskDraft() {}, getPqcCurrentSubmitTaskContexts: () => options.map(taskOption => ({ taskOption })),
     pqcRowSignatureTaskId: rowId, pqcBatchSignatureTaskIds: batchIds,
     pqcRouteInspectionRows: { value: options.map(taskOption => ({ taskOption })) },
     nextPqcProcess: { value: undefined },
-    allSwitchablePqcProcessOptions: { value: [{ pqcTaskOptions: options }] },
-    hasPqcTaskOptionSnapshot: option => !!option.pqcTaskId, activePqcTaskOptionId: { value: options[0].pqcTaskId },
+    allSwitchablePqcProcessOptions: { value: [{ activeOrderId: 1, regulationVersionId: 2, qaProcessId: 3, taskSummary: { totalCount: options.length }, pqcTaskOptions: options }] },
+    pqcSamplingPreviewPending: { value: false }, pqcPatrolRoundCreating: { value: false },
+    pqcPatrolQuantitySavingKeys: new Set(), pqcBatchSignatureValidating: { value: false },
+    pqcBatchSelectionMode: { value: true }, pqcMissingInspectionCell: {}, pqcTaskAvailabilityIssue: {},
+    findPqcMissingInspectionCell() {}, getSignatureSettings: () => ({ credentialType: 'PASSWORD' }),
+    activePqcTaskOptionId: { value: options[0].pqcTaskId },
     buildPqcInspectionSubmitPayloadForTask: option => payloads.find(p => p.pqcTaskId === option.pqcTaskId),
     activePqcTaskOption: { value: options[0] },
     buildPqcInspectionSubmitPayload: () => { singleBuilds++; return { ...payloads[0], itemResults: ['single-task-items'] } },
@@ -48,9 +64,10 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
       syncSession: () => ({ key: 'session' }), captureHandoffSourceSuccess: () => ({ session: { key: 'session' } }),
       publishEdhrSuccess() {}, isCurrent: () => true
     },
-    assertPqcFormalSubmissionReady() {}, assertPqcSignatureAndQuantityReady() {},
+    assertPqcSignatureAndQuantityReady() {},
     assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
-    cloneDeep: plain, deviceState: {}, pqcActionInProgress: { value: false }, pqcSignatureDialogVisible: { value: true },
+    cloneDeep: plain, deviceState: { selectedEmployee: { userId: 9 }, selectedActiveOrder: { activeOrderId: 1 } },
+    pqcActionInProgress: { value: false }, pqcSignatureDialogVisible: { value: true },
     pqcMethodKey: (_, payload) => payload.pqcTaskId, pqcMethodWrites: new Set(),
     pqcUncertainMethods: new Set(), pqcMethodReceipts: new Map(), describePqcSubmissionIdentity: p => p.pqcTaskId,
     clearFrontlineError() {}, resetPqcSubmissionDrafts() {}, resetPqcBatchSignatureState() {},
@@ -64,14 +81,56 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     }
   }
   vm.runInNewContext(code, context)
-  return { ...context.exports.actions, batchIds, rowId, errors, writes, payloads, singleBuilds: () => singleBuilds }
+  return { ...context.exports.actions, context, batchIds, rowId, errors, writes, warnings, payloads, singleBuilds: () => singleBuilds }
 }
+
+test('opening and confirming a new range ignore the previous submitted or confirmed process', async () => {
+  for (const taskStatus of ['SUBMITTED', 'CONFIRMED']) {
+    const h = setup()
+    const c = h.context
+    c.deviceState.selectedProcess = { activeOrderId: 1, regulationVersionId: 1, qaProcessId: 3,
+      taskSummary: { totalCount: 1 }, pqcTaskOptions: [{ pqcTaskId: 7, taskStatus }] }
+    c.pqcTaskAvailabilityIssue.value = availability.resolveFrontlinePqcTaskAvailabilityIssue(c.deviceState.selectedProcess)
+    assert.equal(c.pqcTaskAvailabilityIssue.value.code, 'NO_PENDING_TASK')
+    c.activePqcTaskOptionId.value = 7
+    c.activePqcTaskOption.value = c.deviceState.selectedProcess.pqcTaskOptions[0]
+    c.pqcSignatureDialogVisible.value = false
+    await h.handlePqcBatchSignatureAction([12])
+    assert.deepEqual(h.errors, [])
+    assert.equal(c.pqcSignatureDialogVisible.value, true)
+    assert.deepEqual([...h.batchIds.value], [12])
+    c.pqcSignaturePassword.value = 'test-signature'
+    await h.handleConfirmPqcSubmit()
+    assert.deepEqual(h.errors, [])
+    assert.deepEqual(h.writes.map(p => p.pqcTaskId), [12])
+  }
+})
+
+test('confirmation rechecks selected process, employee, task, range and order before writing', async () => {
+  for (const change of [
+    c => { c.allSwitchablePqcProcessOptions.value[0].taskSummary = undefined },
+    c => { c.deviceState.selectedEmployee = undefined },
+    c => { c.pqcRouteInspectionRows.value[1].taskOption.taskStatus = 'SUBMITTED' },
+    c => { c.pqcRouteInspectionRows.value[1].outsideBatchRange = true },
+    c => { c.deviceState.selectedActiveOrder.activeOrderId = 2 }
+  ]) {
+    const h = setup()
+    await h.handlePqcBatchSignatureAction([11, 12])
+    assert.deepEqual(h.errors, [])
+    h.context.pqcSignaturePassword.value = 'test-signature'
+    change(h.context)
+    await h.handleConfirmPqcSubmit()
+    assert.equal(h.errors.length, 1)
+    assert.deepEqual(h.writes, [])
+  }
+})
 
 test('batch signing keeps each selected task independent for leader review, just like row signing', async () => {
   const batch = setup()
   batch.batchIds.value = [11, 12]
   await batch.handleConfirmPqcSubmit()
   assert.deepEqual(batch.errors, [])
+  assert.deepEqual(batch.warnings, [])
   assert.deepEqual(batch.writes.map(p => p.pqcTaskId), [11, 12])
   assert.equal(batch.writes[1].quantitySourceEventId, 1011)
   for (const payload of batch.writes) {
@@ -84,6 +143,17 @@ test('batch signing keeps each selected task independent for leader review, just
   await row.handleConfirmPqcSubmit()
   assert.deepEqual(row.errors, [])
   assert.deepEqual(row.writes, [batch.writes[0]])
+})
+
+test('batch with a failed inspection warns once after both tasks are submitted', async () => {
+  const batch = setup()
+  batch.batchIds.value = [11, 12]
+  batch.payloads[1].rawPayload.inspectionResult = 'DETECTION_FAILED'
+  await batch.handleConfirmPqcSubmit()
+  assert.deepEqual(batch.errors, [])
+  assert.equal(batch.writes.length, 2)
+  assert.equal(batch.warnings.length, 1)
+  assert.match(batch.warnings[0], /检验已提交，包含不合格结果/)
 })
 
 test('HTTP PQC method payloads share one UUID v4 group and a new submission creates a fresh group', () => {

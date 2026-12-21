@@ -54,6 +54,20 @@ class MesProductionQuantityCapacityTest {
                         .rawPayload("{\"materialDetails\":[{\"materialId\":11,\"outputQuantity\":"+material11+"},{\"materialId\":12,\"outputQuantity\":"+material12+"}]}").build()));
     }
 
+    @Test void reportAnyOnlyAcceptsOnePositiveOutputPerSubmission() {
+        previous("600", "600", "0");
+        when(snapshots.selectByActiveOrderAndProcess(1L,3L,4L)).thenReturn(snapshot().setProductionConfigSnapshotJson("""
+                {"outputMaterialIds":[11,12],"outputCompletionMode":"REPORT_ANY","outputMaterialQuantityFactors":{"11":1,"12":2}}
+                """));
+        assertFalse(service.evaluate(request("100", "100", "0")).exceeded());
+        var switched = service.evaluate(request("550", "0", "1100"));
+        assertEquals(0, switched.projected().compareTo(new BigDecimal("600")));
+        assertFalse(switched.exceeded());
+        assertTrue(service.evaluate(request("550", "550", "0")).exceeded());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.evaluate(request("100", "100", "200")));
+    }
+
     @Test void ceilingIncludesPendingUnreviewedAllocationsAndAcceptsExactBoundary() {
         previous("1000", "1000", "1099.99");
         var capacity = service.evaluate(request("100", "100", "0.01"));

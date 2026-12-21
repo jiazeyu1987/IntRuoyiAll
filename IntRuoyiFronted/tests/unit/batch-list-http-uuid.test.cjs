@@ -31,7 +31,7 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     approvalInvalidation: { syncSession: () => ({ key: 'tenant:user' }), isCurrent: () => true },
     route: { fullPath: '/batches' }, message: { error() {} }, resolveErrorMessage: e => e.message,
     getEdhrReleasePage: async () => { reads.push('list'); return { list: [context] } },
-    getEdhrRelease: async () => { reads.push('task'); return context },
+    getEdhrRelease: async () => { reads.push('detail'); return context },
     getApprovalReviewPreview: async () => { reads.push('preview'); return {
       prepareId: 'prepare1', content: { canonicalBusinessContentJson: '{}', allowedActions: ['APPROVE'] }
     } }
@@ -55,7 +55,7 @@ test('HTTP list and task entry points generate UUID v4 at the existing dialog bo
   await h.openReleaseDialog(h.row, h.task)
   assert.match(h.releaseForm.idempotencyKey, uuid)
   assert.notEqual(h.releaseForm.idempotencyKey, previous)
-  assert.deepEqual(h.reads, ['list', 'preview', 'task', 'preview'])
+  assert.deepEqual(h.reads, ['list', 'detail', 'preview', 'detail', 'preview'])
 })
 
 test('an uncertain signature reuses its original key and never prepares a second decision', async () => {
@@ -67,7 +67,7 @@ test('an uncertain signature reuses its original key and never prepares a second
   assert.equal(h.releaseForm.idempotencyKey, 'original-signature-key')
   assert.equal(h.uncertainPrepareId.value, 'original-prepare')
   assert.equal(h.releaseResultUncertain.value, true)
-  assert.deepEqual(h.reads, ['task'])
+  assert.deepEqual(h.reads, ['detail'])
   h.resetMarketReleaseDialog()
   assert.equal(h.releaseForm.idempotencyKey, '')
 })
@@ -82,5 +82,5 @@ test('missing HTTP random source fails before list requests and blocks task prev
   assert.match(h.runtime.releaseError.value, /不支持安全随机数/)
   assert.equal(h.runtime.releasePreview.value, undefined)
   assert.equal(h.runtime.releaseContextLoading.value, false)
-  assert.deepEqual(h.reads, ['task'])
+  assert.deepEqual(h.reads, ['detail'])
 })

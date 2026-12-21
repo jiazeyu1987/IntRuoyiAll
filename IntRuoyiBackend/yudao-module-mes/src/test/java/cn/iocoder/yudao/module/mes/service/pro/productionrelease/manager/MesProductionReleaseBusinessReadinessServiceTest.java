@@ -17,6 +17,10 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExec
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrApprovalStatusMapping;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcReleaseCorrectionService;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +31,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,6 +50,8 @@ class MesProductionReleaseBusinessReadinessServiceTest {
     @Mock private FormActionInstanceMapper formActionInstanceMapper;
     @Mock private MesOrderReleaseCompletenessService releaseCompletenessService;
 
+    @Mock private MesReleaseOrderExceptionReader orderExceptionReader;
+    @Mock private MesPqcReleaseCorrectionService correctionService;
     private MesProductionReleaseBusinessReadinessService service;
 
     @BeforeEach
@@ -57,6 +64,8 @@ class MesProductionReleaseBusinessReadinessServiceTest {
                 attachmentMapper,
                 formActionInstanceMapper,
                 releaseCompletenessService);
+        ReflectionTestUtils.setField(service, "orderExceptionReader", orderExceptionReader);
+        ReflectionTestUtils.setField(service, "correctionService", correctionService);
     }
 
     @Test
@@ -190,18 +199,10 @@ class MesProductionReleaseBusinessReadinessServiceTest {
     @Test
     void activeOrderFormalFactsUseFrozenPqcFactsInsteadOfLegacyEdhrFormChecks() {
         MesProEdhrBatchExecutionDO batch = batch();
-        MesProcessPoolActiveOrderReleaseApplicationDO application =
-                new MesProcessPoolActiveOrderReleaseApplicationDO()
-                        .setId(701L)
-                        .setActiveOrderId(801L)
-                        .setBatchExecutionId(batch.getId())
-                        .setBatchCode(batch.getBatchCode())
-                        .setWorkOrderCode(batch.getWorkOrderCode())
-                        .setSourceSnapshotHash("active-order-source-hash")
-                        .setPqcReleaseWorkTaskId(951L)
-                        .setPqcDecision("APPROVE")
-                        .setPqcDecidedBy(7002L)
-                        .setPqcDecidedAt(LocalDateTime.of(2026, 9, 20, 10, 0));
+        var application = application(batch);
+        when(orderExceptionReader.read(901L, 801L, 301L))
+                .thenReturn(List.of());
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(passingInspection());
         MesProductionReleaseBusinessReadiness result =
                 service.resolveActiveOrderFormalFactsReadiness(batch, application);
 
@@ -215,12 +216,108 @@ class MesProductionReleaseBusinessReadinessServiceTest {
         assertEquals(0, result.failedCheckCount());
         assertEquals(0, result.blockingCheckCount());
         assertTrue(result.snapshotJson().contains("ACTIVE_ORDER_FORMAL_FACTS"));
-        verify(releaseCompletenessService, never()).evaluateInspectionResult(batch);
+        verify(releaseCompletenessService).evaluateInspectionResult(batch);
+        verify(correctionService, never()).hasCompletedResubmission(application);
         verify(releaseCompletenessService, never()).evaluateDeviationClosed(batch);
         verify(releaseCompletenessService, never()).evaluateReworkClosed(batch);
         verify(releaseCompletenessService, never()).evaluateScrapRecorded(batch);
         verify(releaseCompletenessService, never()).evaluateInventoryConsistency(batch);
         verify(batchExecutionTaskMapper, never()).selectListByBatchExecutionId(batch.getId());
+    }
+
+    @Test
+    void unresolvedFactsAreWarningsNotFalsePassesOrApprovalBlockers() {
+        var batch = batch();
+        when(orderExceptionReader.read(901L, 801L, 301L)).thenReturn(List.of(
+                new MesOrderException("PRODUCTION_INCOMPLETE", "产量不足"),
+                new MesOrderException("DEVIATION_OPEN", "偏差未关闭"),
+                new MesOrderException(MesOrderException.PICK_LIST_MISSING, "无领料单")));
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(passingInspection());
+        var result = service.resolveActiveOrderFormalFactsReadiness(batch, application(batch));
+        assertEquals("WARNING", result.dhrStatus());
+        assertEquals("WARNING", result.inventoryStatus());
+        assertEquals("WARNING", result.deviationStatus());
+        assertEquals("PASS", result.inspectionStatus());
+        assertEquals(6, result.requiredCheckCount());
+        assertEquals(3, result.checks().stream().filter(item -> "WARNING".equals(item.severity())).count());
+        assertFalse(result.hasBlockingChecks());
+        assertTrue(result.snapshotJson().contains("WARNING"));
+    }
+
+    @Test
+    void pendingLossWarnsWithoutPassingOrWaivingMandatoryInspection() {
+        var batch = batch();
+        var app = application(batch);
+        var pending = new MesOrderException("LOSS_SOURCE_NOT_FORMED", "损耗待核实");
+        when(orderExceptionReader.read(901L, 801L, 301L)).thenReturn(List.of(pending),
+                List.of(pending, new MesOrderException("PQC_INCOMPLETE", "必检未完成")));
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(passingInspection());
+        var ready = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals("WARNING", ready.scrapStatus());
+        assertFalse(ready.hasBlockingChecks());
+        var blocked = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals("WARNING", blocked.scrapStatus());
+        assertEquals("BLOCKER", blocked.inspectionStatus());
+        assertTrue(blocked.hasBlockingChecks());
+    }
+
+    @Test
+    void incompleteReceiptRequiresBothThisRoundsCorrectionAndFormalInspection() {
+        var batch = batch();
+        var app = application(batch);
+        when(orderExceptionReader.read(901L, 801L, 301L))
+                .thenReturn(List.of(new MesOrderException("PQC_INCOMPLETE", "必检未完成")));
+        when(correctionService.hasCompletedResubmission(app)).thenReturn(false, true);
+        var first = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, first.inspectionStatus());
+        assertEquals(1, first.blockingCheckCount());
+        verify(releaseCompletenessService, never()).evaluateInspectionResult(batch);
+
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(
+                check(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT,
+                        MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, "BLOCKER"), passingInspection());
+        var attachmentsOnly = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertTrue(attachmentsOnly.hasBlockingChecks());
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, attachmentsOnly.inspectionStatus());
+        var corrected = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, corrected.inspectionStatus());
+        assertEquals(0, corrected.blockingCheckCount());
+    }
+
+    @Test
+    void noCompletionFlagDoesNotWaiveInspectionOrAcceptAnotherOrdersPass() {
+        var batch = batch();
+        var app = application(batch);
+        when(orderExceptionReader.read(901L, 801L, 301L)).thenReturn(List.of());
+        String code = MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT;
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(
+                check(code, MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, "BLOCKER"),
+                check(code, MesProEdhrReleaseServiceImpl.CHECK_RESULT_NOT_APPLICABLE, "INFO"),
+                check(code, MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, "INFO"));
+        assertTrue(service.resolveActiveOrderFormalFactsReadiness(batch, app).hasBlockingChecks());
+        assertThrows(IllegalStateException.class, () -> service.resolveActiveOrderFormalFactsReadiness(batch, app));
+        assertThrows(IllegalStateException.class, () -> service.resolveActiveOrderFormalFactsReadiness(batch, app));
+    }
+
+    private static MesOrderReleaseCompletenessCheck passingInspection() {
+        return new MesOrderReleaseCompletenessCheck(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT,
+                "检验结果检查", "INSPECTION", MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, "INFO",
+                "QMS", "PQC_INSPECTION_TASK", "801", "801", "检验完成", "无需处理");
+    }
+
+    private static MesProcessPoolActiveOrderReleaseApplicationDO application(MesProEdhrBatchExecutionDO batch) {
+        return new MesProcessPoolActiveOrderReleaseApplicationDO()
+                .setId(701L)
+                .setActiveOrderId(801L)
+                .setWorkOrderId(batch.getWorkOrderId())
+                .setBatchExecutionId(batch.getId())
+                .setBatchCode(batch.getBatchCode())
+                .setWorkOrderCode(batch.getWorkOrderCode())
+                .setSourceSnapshotHash("active-order-source-hash")
+                .setPqcReleaseWorkTaskId(951L)
+                .setPqcDecision("APPROVE")
+                .setPqcDecidedBy(7002L)
+                .setPqcDecidedAt(LocalDateTime.of(2026, 9, 20, 10, 0));
     }
 
     @Test

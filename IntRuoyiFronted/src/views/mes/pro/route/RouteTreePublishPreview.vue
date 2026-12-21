@@ -63,6 +63,7 @@ const labels: Record<string, string> = {
   batchRecordAttachmentOwners: '批记录附件责任配置', status: '启用状态', description: '说明',
   code: '流程编码', remark: '备注', executionMode: '执行方式',
   overagePercent: '允许超量比例（%）', productionQuantityFactor: '生产系数',
+  validationMode: '数值校验', ranges: '数值区间', productSpecification: '产品规格型号',
   parameterRules: '设备参数', deviceSelectionGroups: '设备选择组', lossReasons: '损耗原因',
   processName: '工序名称', processCode: '工序编码', sort: '顺序', lowerLimit: '下限', upperLimit: '上限',
   keyFlag: '关键工序', checkFlag: '检验工序', routeProcessWorkstationId: '工位', sopFileUrl: 'SOP附件',
@@ -86,6 +87,10 @@ const clean = (value: unknown): unknown => Array.isArray(value) ? value.map(clea
 const displayValue = (value: unknown, field: string): unknown => {
   if (field.split('.').at(-1) === 'sopFileUrl' && typeof value === 'string' && value) {
     return resolveUrlPathFileName(value)
+  }
+  if (field.split('.').at(-1) === 'validationMode') {
+    if (value === 'REFERENCE') return '参考'
+    if (value === 'REQUIRED') return '强制'
   }
   if (Array.isArray(value)) return value.map(item => displayValue(item, field))
   if (objectValue(value)) return Object.fromEntries(Object.entries(value)
@@ -121,15 +126,19 @@ const displayChanges = (changes: TreeChange[]): TreeChange[] => changes.flatMap(
     }
     if (Array.isArray(before) && Array.isArray(after)) {
       const entries = [...before, ...after]
-      const identity = ['processId', 'routeProcessId', 'bindingKey', 'formBindingKey', 'deviceGroupKey', 'parameterCode', 'id']
-        .find(key => entries.length && entries.every(item => objectValue(item) && item[key] != null))
+      // 同一工序同一设备可能有多项参数，不能只按工序编号比较。
+      const keys = field.split('.').at(-1) === 'parameterRules' ? ['parameterCode']
+        : ['processId', 'routeProcessId', 'bindingKey', 'formBindingKey', 'deviceGroupKey', 'parameterCode', 'id']
+      const identity = keys.find(key => entries.length && entries.every(item => objectValue(item) && item[key] != null))
       if (identity) {
         const key = (item: Record<string, unknown>) => `${item.deviceId ?? ''}:${String(item[identity])}`
         const old = new Map(before.map(item => [key(item), item]))
         const next = new Map(after.map(item => [key(item), item]))
         return [...new Set([...old.keys(), ...next.keys()])].flatMap(id => {
           const item = next.get(id) || old.get(id)
-          const label = item.processName || processLabels.value.get(String(item.processId ?? item.routeProcessId))
+          const label = identity === 'parameterCode'
+            ? `${item.deviceCode || item.deviceName || '设备 ' + item.deviceId} · ${item.parameterName || item.parameterCode}`
+            : item.processName || processLabels.value.get(String(item.processId ?? item.routeProcessId))
             || item.parameterName || item.parameterCode || item.deviceGroupName || item.reasonName || item.bindingName || '配置项'
           return compare(old.get(id), next.get(id), `${field}.${label}`)
         })

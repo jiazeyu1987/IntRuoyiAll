@@ -68,6 +68,11 @@
         </div>
       </div>
 
+      <ActiveOrderFormalLossSummary
+        v-if="showSummaryTab && (detail.formalLossSummary || pqcReleaseApplicationId != null || recordScope === 'FORMAL_BATCH_SOURCE_DETAIL')"
+        :summary="detail.formalLossSummary"
+        :processes="detail.processes"
+      />
       <el-alert
         v-if="conditionalTabError"
         :title="conditionalTabError"
@@ -165,6 +170,9 @@
               class="team-leader-workbench__active-order-summary-table"
               data-active-order-summary-process-personnel-table
             >
+              <caption class="summary-report-note">
+                报工总数量按本单分配量统计，未批准的报工也计入。分项按每笔报工的最新复核状态统计，不代表完工批准产量。
+              </caption>
               <tbody>
                 <tr>
                   <th>工序名称</th>
@@ -183,6 +191,7 @@
                   <td>{{ pair.left?.processName || blankSummaryField }}</td>
                   <td data-active-order-summary-process-reported-quantity>
                     {{ pair.left?.submittedQuantityText ?? blankSummaryField }}
+                    <div v-for="line in pair.left?.reviewQuantityLines" :key="line">{{ line }}</div>
                   </td>
                   <td>
                     <button
@@ -209,6 +218,7 @@
                   <td>{{ pair.right?.processName || blankSummaryField }}</td>
                   <td data-active-order-summary-process-reported-quantity>
                     {{ pair.right?.submittedQuantityText ?? blankSummaryField }}
+                    <div v-for="line in pair.right?.reviewQuantityLines" :key="line">{{ line }}</div>
                   </td>
                   <td>
                     <button
@@ -303,6 +313,14 @@
 
 
           </section>
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="orderExceptions?.length"
+          :label="`异常（${orderExceptions.length}）`"
+          name="orderExceptions"
+          lazy
+        >
+          <ReleaseOrderExceptions list :order-exceptions="orderExceptions" />
         </el-tab-pane>
         <el-tab-pane
           v-if="showProductionSubmissionTab"
@@ -564,9 +582,9 @@
                     </template>
                   </tbody>
                 </table>
-                <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
-                <div class="team-leader-workbench__production-record-totals">
-                  <strong>工序汇总</strong>
+                <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录，报工和损耗数量待核实" />
+                <div v-if="process.submissions?.length" class="team-leader-workbench__production-record-totals">
+                  <strong>工序报工汇总（含未批准）</strong>
                   <span>生产数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}</span>
                   <span>损耗数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}</span>
                   <span>合计数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
@@ -730,7 +748,7 @@
                   </section>
                 </el-tab-pane>
               </el-tabs>
-              <el-empty v-else :image-size="56" description="暂无一线PQC提交" />
+              <el-empty v-else :image-size="56" description="暂无一线PQC提交，检验情况待核实" />
             </el-tab-pane>
             <el-tab-pane label="过程检验记录" name="processInspectionRecord">
           <section
@@ -761,6 +779,7 @@
               <div>
                 <span>累计PQC提交（含待审）</span>
                 <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次（待审 {{ pqcInspectionRecordSummary.pendingCount }} 次）</strong>
+                <small v-if="pqcInspectionRecordSummary.concessionCount">QA 已批准让步 {{ pqcInspectionRecordSummary.concessionCount }} 次</small>
               </div>
               <div>
                 <span>已批准检验项目</span>
@@ -920,7 +939,7 @@
             </table>
             <el-empty v-else :image-size="56" description="暂无PQC检验记录" />
           </section>
-          <el-empty v-else :image-size="56" description="暂无一线PQC提交" />
+          <el-empty v-else :image-size="56" description="暂无一线PQC提交，检验情况待核实" />
             </el-tab-pane>
           </el-tabs>
         </el-tab-pane>
@@ -1920,9 +1939,9 @@
               </template>
             </tbody>
           </table>
-          <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
-          <div class="team-leader-workbench__production-record-totals">
-            <strong>工序汇总</strong>
+          <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录，报工和损耗数量待核实" />
+          <div v-if="selectedProductionRecordRows.length" class="team-leader-workbench__production-record-totals">
+            <strong>工序报工汇总（含未批准）</strong>
             <span>生产数量：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
             <span>损耗数量：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
             <span>合计数量：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</span>
@@ -1961,6 +1980,7 @@
             <div>
               <span>累计PQC提交（含待审）</span>
               <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次</strong>
+              <small v-if="pqcInspectionRecordSummary.concessionCount">QA 已批准让步 {{ pqcInspectionRecordSummary.concessionCount }} 次</small>
             </div>
             <div>
               <span>已批准检验项目</span>
@@ -2259,14 +2279,19 @@ import {
 } from '@/api/mes/pro/edhr/activeOrderSignature'
 import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrderSignature'
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
+import { summaryReportReviewLines } from './activeOrderSummaryReportReview'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
+import { formatParameterRanges, inParameterRanges } from '../../shared/parameterRanges'
 import ReleasedParameterEditor from './ReleasedParameterEditor.vue'
 import ActiveOrderCorrectionHistoryPanel from './ActiveOrderCorrectionHistoryPanel.vue'
 import ActiveOrderReworkSourcePanel from './ActiveOrderReworkSourcePanel.vue'
 import { resolveUrlPathFileName } from '@/utils/fileName'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
+import ActiveOrderFormalLossSummary from './ActiveOrderFormalLossSummary.vue'
+import ReleaseOrderExceptions from '../../production-release/components/ReleaseOrderExceptions.vue'
+import type { ReleaseOrderException } from '@/api/mes/pro/productionRelease'
 import DeviationTracePane from '@/views/mes/pro/edhr/components/DeviationTracePane.vue'
 import { getDeviationPage } from '@/api/mes/pro/edhr/deviation'
 import { getActiveOrderCorrections } from '@/api/mes/pro/edhr/activeOrderCorrection'
@@ -2275,6 +2300,7 @@ import { getReleasedCorrections, getReleasedAttachmentVersions } from '@/api/mes
 
 const props = defineProps<{
   hideOrderSummary?: boolean
+  orderExceptions?: ReleaseOrderException[]
   detail?: TeamLeaderActiveOrderDetailRespVO
   sourceWorkOrder?: ProWorkOrderVO
   productionMaterialLists?: ErpProductionMaterialListVO[]
@@ -3272,6 +3298,7 @@ const formatProductionRecordParameterRange = (
   parameter?: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO
 ) => {
   const unit = parameter?.unit || ''
+  if (parameter?.ranges) return `${formatParameterRanges(parameter)} ${unit}`.trim()
   const lower = formatProductionRecordLimitText(parameter?.lowerLimit, unit)
   const upper = formatProductionRecordLimitText(parameter?.upperLimit, unit)
   if (lower && upper) return `${lower} ~ ${upper}`
@@ -3288,6 +3315,7 @@ const isProductionRecordParameterOutOfRange = (
   if (!latest && parameter.parameterStatus && parameter.parameterStatus !== 'NORMAL') return true
   const value = toNumberOrUndefined(latest?.afterValue ?? parameter.value)
   if (value === undefined) return false
+  if (parameter.ranges) return !inParameterRanges(parameter.ranges, value)
   const lowerLimit = toNumberOrUndefined(parameter.lowerLimit)
   const upperLimit = toNumberOrUndefined(parameter.upperLimit)
   return (
@@ -3825,7 +3853,9 @@ const pqcInspectionRecordSummary = computed(() => {
   const batchQuantity = formatTraceQuantity(props.detail?.workOrderQuantity)
   return {
     submissionCount: submissions.length,
-    pendingCount: submissions.filter(submission => (submission.reviewStatuses ?? []).includes('PENDING')).length,
+    pendingCount: submissions.filter(submission => !submission.qaConcessionClosed &&
+      (submission.reviewStatuses ?? []).includes('PENDING')).length,
+    concessionCount: submissions.filter(submission => submission.qaConcessionClosed).length,
     itemCount: pqcInspectionRecordRows.value.length,
     inspectionQuantityText: inspectionQuantities.length
       ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 件`
@@ -3922,6 +3952,7 @@ interface ActiveOrderSummaryProcessPersonnelRow {
   key: string
   processName: string
   submittedQuantityText: string
+  reviewQuantityLines: string[]
   operatorText: string
   assemblyDateText: string
   signature?: TeamLeaderActiveOrderSignatureDetailRespVO
@@ -4131,7 +4162,10 @@ const summaryProcessPersonnelRows = computed<ActiveOrderSummaryProcessPersonnelR
         index
       ].join('::'),
       processName: process.processName || blankSummaryField,
-      submittedQuantityText: formatTraceQuantity(process.submittedQuantity),
+      submittedQuantityText: process.submissions?.length
+        ? formatTraceQuantity(process.submittedQuantity)
+        : '缺少报工记录，待核实',
+      reviewQuantityLines: summaryReportReviewLines(process),
       operatorText: formatSummarySignatureOperator(latestSubmitterSignature),
       assemblyDateText: formatSummarySignatureDate(latestSubmitterSignature),
       signature: latestSubmitterSignature
@@ -4283,7 +4317,13 @@ const replenishmentMaterials = computed<ActiveOrderDetailReplenishmentMaterialRo
 })
 
 const resolvePqcReviewStatusText = (submission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {
-  const labels = (submission.reviewStatuses ?? []).map(status => status === 'APPROVED' ? '已批准' : status === 'REJECTED' ? '已退回' : status === 'PENDING' ? '待复核' : '复核状态未记录')
+  const labels: string[] = (submission.reviewStatuses ?? []).map(status => {
+    if (status === 'APPROVED') return '已批准'
+    if (status === 'REJECTED') return '已退回'
+    if (status === 'PENDING') return submission.qaConcessionClosed ? '未复核' : '待复核'
+    return '复核状态未记录'
+  })
+  if (submission.qaConcessionClosed) labels.push('QA 已批准让步')
   return labels.length ? [...new Set(labels)].join('、') : '复核状态未记录'
 }
 
@@ -4774,6 +4814,13 @@ span.input-material-code--unmatched {
 .team-leader-workbench__active-order-summary-table th {
   font-weight: 700;
   background: var(--el-fill-color-light);
+}
+
+.summary-report-note {
+  caption-side: bottom;
+  padding-top: 6px;
+  color: var(--el-text-color-regular);
+  text-align: left;
 }
 
 .team-leader-workbench__active-order-summary-title {

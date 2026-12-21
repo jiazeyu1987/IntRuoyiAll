@@ -109,16 +109,32 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     }
 
     @Override
+    public String previewReportJson(MesProBatchRecordParsedTable table, String reportCode) {
+        // 预览不允许排版器改变解析正文或后续入库的输入。
+        var copy = JSON.parseObject(JSON.toJSONString(table), MesProBatchRecordParsedTable.class);
+        return renderReportJson(reportLayoutCalibrator.calibrate(copy), reportCode);
+    }
+
+    private String renderReportJson(MesProBatchRecordParsedTable calibratedTable, String reportCode) {
+        String jsonStr = reportStyleEnhancer.enhance(reportJsonBuilder.build(calibratedTable, reportCode), calibratedTable);
+        JSONObject root = JSON.parseObject(jsonStr);
+        MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, reportCode);
+        return root.toJSONString();
+    }
+
+    @Override
     public MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq) {
         MesProBatchRecordParsedTable calibratedTable = reportLayoutCalibrator.calibrate(saveReq.parsedTable());
-        String jsonStr = reportStyleEnhancer.enhance(reportJsonBuilder.build(calibratedTable, saveReq.reportCode()), calibratedTable);
-        JSONObject root = JSON.parseObject(jsonStr);
-        MesProBatchRecordCellRuleSupport.applyAutomaticSuggestions(root, saveReq.reportCode());
-        jsonStr = root.toJSONString();
+        String jsonStr = renderReportJson(calibratedTable, saveReq.reportCode());
         logChecklistSnapshot(saveReq.reportCode(), calibratedTable, jsonStr);
         Date now = new Date();
+        if (saveReq.insertOnly() && (StrUtil.isNotBlank(saveReq.existingReportId())
+                || findJimuReportByCode(saveReq.reportCode()) != null)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMPORT_INTEGRITY_INVALID,
+                    "草稿报表标识冲突，禁止覆盖已有报表：" + saveReq.reportCode());
+        }
         if (StrUtil.isBlank(saveReq.existingReportId())) {
-            JimuReport reportByCode = findJimuReportByCode(saveReq.reportCode());
+            JimuReport reportByCode = saveReq.insertOnly() ? null : findJimuReportByCode(saveReq.reportCode());
             if (reportByCode != null) {
                 return updateReport(reportByCode, saveReq, jsonStr, now);
             }

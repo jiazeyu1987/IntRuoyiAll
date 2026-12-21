@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -84,7 +85,7 @@ public final class MesOutputMaterialProgressCalculator {
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
             List<MesProProcessPoolEventDO> productionEvents,
             Collection<MesProcessPoolReportAllocationDO> currentAllocations,
-            boolean requireEveryOutputMaterial) {
+            boolean calculateCompletion) {
         OutputScope scope = parseOutputScope(activeOrder, snapshot);
         List<Long> outputMaterialIds = scope.materialIds();
         Map<Long, BigDecimal> currentAllocationQuantityByEventId =
@@ -101,8 +102,17 @@ public final class MesOutputMaterialProgressCalculator {
         Map<Long, BigDecimal> factors = scope.outputV1LastEventId() != null
                 ? unitFactors(outputMaterialIds)
                 : parseRequiredOutputMaterialQuantityFactors(activeOrder, scope);
+        // 报工任选时先分规格累计并按各自系数折算，不能把两种规格拼成一份达标数量。
+        boolean requireEveryOutputMaterial = calculateCompletion
+                && !MesOutputCompletionRule.REPORT_ANY.equals(scope.config().getString(MesOutputCompletionRule.MODE));
+        return convertOutputs(snapshot, outputQuantities, factors, requireEveryOutputMaterial);
+    }
+
+    private static BigDecimal convertOutputs(MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
+                                             Map<Long, BigDecimal> outputQuantities, Map<Long, BigDecimal> factors,
+                                             boolean requireEveryOutputMaterial) {
         BigDecimal progress = null;
-        for (Long materialId : outputMaterialIds) {
+        for (Long materialId : factors.keySet()) {
             BigDecimal materialQuantity = outputQuantities.get(materialId)
                     .divide(factors.get(materialId), 0, RoundingMode.DOWN);
             progress = progress == null
@@ -110,6 +120,22 @@ public final class MesOutputMaterialProgressCalculator {
                     : requireEveryOutputMaterial ? progress.min(materialQuantity) : progress.max(materialQuantity);
         }
         return (progress == null ? zero(snapshot) : progress).setScale(scale(snapshot), RoundingMode.UNNECESSARY);
+    }
+
+    record ReportProjection(BigDecimal previous, BigDecimal projected) {}
+
+    /** 任选报工的超量提醒也按同一规格累计，不能把上次的最大值直接加到本次的另一种规格上。 */
+    static ReportProjection projectSingleOutput(MesProcessPoolActiveOrderDO order,
+            MesProcessPoolActiveOrderProcessSnapshotDO snapshot, List<MesProProcessPoolEventDO> events,
+            Collection<MesProcessPoolReportAllocationDO> allocations, Long materialId, BigDecimal quantity) {
+        OutputScope scope = parseOutputScope(order, snapshot);
+        var factors = parseRequiredOutputMaterialQuantityFactors(order, scope);
+        if (!factors.containsKey(materialId)) throw sourceMissing(order, "PRODUCTION_OUTPUT_MATERIAL_SCOPE");
+        var totals = calculateMaterialQuantities(order, snapshot, scope, events,
+                currentAllocationQuantityByEventId(order, snapshot, allocations));
+        BigDecimal previous = convertOutputs(snapshot, totals, factors, false);
+        totals.merge(materialId, quantity, BigDecimal::add);
+        return new ReportProjection(previous, convertOutputs(snapshot, totals, factors, false));
     }
 
     /** Actual per-output totals, including CURRENT submissions awaiting leader review. */
@@ -305,6 +331,17 @@ public final class MesOutputMaterialProgressCalculator {
         return Map.copyOf(factors);
     }
 
+    /** 仅已核验并带事件边界的旧版单位计量合同有效；缺少系数本身不是旧版凭据。 */
+    public static boolean verifiedV1Output(MesProcessPoolActiveOrderProcessSnapshotDO snapshot, JSONObject config) {
+        return snapshot.getOutputV1LastEventId() != null && snapshot.getOutputV1LastEventId() > 0
+                && ROUTE_VERSION_SOURCE.equals(snapshot.getProductionConfigMigrationSource())
+                && snapshot.getProductionConfigSnapshotJson() != null
+                && MesDeviceSelectionSnapshotCodec.sha256(snapshot.getProductionConfigSnapshotJson())
+                        .equals(snapshot.getProductionConfigSnapshotSha256())
+                && !config.containsKey("outputMaterialQuantityFactors")
+                && config.getJSONArray("outputMaterialIds") != null && !config.getJSONArray("outputMaterialIds").isEmpty();
+    }
+
     private static OutputScope parseOutputScope(MesProcessPoolActiveOrderDO activeOrder,
                                                  MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
         String configJson = snapshot == null ? null : snapshot.getProductionConfigSnapshotJson();
@@ -329,16 +366,10 @@ public final class MesOutputMaterialProgressCalculator {
             }
         }
         List<Long> outputs = List.copyOf(normalized);
+        MesRouteMaterialGroups.validateSnapshot(config, snapshot);
         var candidates = MesOutputCompletionRule.candidates(config, outputs);
         Long outputV1LastEventId = snapshot.getOutputV1LastEventId();
-        if (outputV1LastEventId != null
-                && (outputV1LastEventId <= 0
-                || !ROUTE_VERSION_SOURCE.equals(snapshot.getProductionConfigMigrationSource())
-                || snapshot.getProductionConfigSnapshotSha256() == null
-                || !snapshot.getProductionConfigSnapshotSha256().equals(
-                        MesDeviceSelectionSnapshotCodec.sha256(configJson))
-                || config.containsKey("outputMaterialQuantityFactors")
-                || outputs.isEmpty())) {
+        if (outputV1LastEventId != null && !verifiedV1Output(snapshot, config)) {
             throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_V1_MIGRATION_MARKER");
         }
         return new OutputScope(config, outputs,

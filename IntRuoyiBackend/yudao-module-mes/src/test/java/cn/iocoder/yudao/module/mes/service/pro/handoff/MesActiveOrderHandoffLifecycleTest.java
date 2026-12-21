@@ -29,13 +29,25 @@ class MesActiveOrderHandoffLifecycleTest {
  processSnapshot=MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(413L).workOrderId(274L).routeId(98L).routeVersionId(301L).routeProcessId(91L).processId(15L).processNameSnapshot("组装（冻结名称）").build();processSnapshot.setTenantId(1L);
  when(processSnapshots.selectListByActiveOrderId(413L)).thenReturn(List.of(processSnapshot));
  when(owners.initiatorSnapshot(anyLong(),any())).thenAnswer(i->Map.<String,Object>of("domain","SYSTEM_USER","id",i.<Long>getArgument(0),"name","实际发起人"));
- order=MesProcessPoolActiveOrderDO.builder().id(413L).workOrderId(274L).routeId(98L).routeVersionId(301L).leaderUserId(341L).activeStatus("ACTIVE").build();order.setTenantId(1L);when(orders.selectByIdForUpdate(413L)).thenReturn(order);when(orders.selectById(413L)).thenReturn(order);
+ order=MesProcessPoolActiveOrderDO.builder().id(413L).workOrderId(274L).routeId(98L).routeVersionId(301L).leaderUserId(341L).activeStatus("ACTIVE").businessStatus("ACTIVE").joinedAt(LocalDateTime.of(2026,12,16,10,0)).build();order.setTenantId(1L);when(orders.selectByIdForUpdate(413L)).thenReturn(order);when(orders.selectById(413L)).thenReturn(order);
  event=MesProProcessPoolEventDO.builder().id(176L).eventType("PRODUCTION_SUBMIT").actualEmployeeId(342L).signatureUserId(342L).signatureId(901L).deviceAccountId(1L).routeProcessId(91L).rawPayload("{\"activeOrderId\":413}").build();event.setTenantId(1L);when(events.selectById(176L)).thenReturn(event);
+ when(tasks.isCurrentTodo(eq(1L),anyLong())).thenReturn(true);
  when(tasks.insert(any(MesActiveOrderHandoffTaskDO.class))).thenReturn(1);when(owners.productionLeader(order)).thenReturn(341L);when(owners.submissionProductionLeader(event,order)).thenReturn(341L);
  when(owners.submissionIdentity(event)).thenReturn(new MesActiveOrderHandoffOwnerResolver.SubmissionIdentity("SYSTEM_USER",342L,342L));
   ReflectionTestUtils.setField(service,"deadlineService",mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrTaskDeadlineService.class));
   ReflectionTestUtils.setField(owners,"handoffTasks",tasks);ReflectionTestUtils.setField(owners,"orders",orders);
   when(owners.frozenPqcReviewers(any(),any())).thenCallRealMethod();
+ }
+ @Test void pendingReturnBlocksOnlyNewReportsForTheOriginalEmployeeOrderProcessAndIdentityDomain() {
+  when(tasks.pendingProductionReturns(1L,413L,91L)).thenReturn(List.of(new MesActiveOrderHandoffTaskDO().setSourceId(176L)));
+  var denied=assertThrows(RuntimeException.class,()->service.requireNoPendingProductionReturn(413L,91L,342L,"SYSTEM_USER"));
+  assertTrue(denied.getMessage().contains("先修改原报工"));
+  service.requireNoPendingProductionReturn(413L,91L,343L,"SYSTEM_USER");
+  service.requireNoPendingProductionReturn(413L,91L,342L,"MES_EMPLOYEE_PROFILE");
+  service.requireNoPendingProductionReturn(414L,91L,342L,"SYSTEM_USER");
+  service.requireNoPendingProductionReturn(413L,92L,342L,"SYSTEM_USER");
+  when(tasks.pendingProductionReturns(1L,413L,91L)).thenReturn(List.of());
+  service.requireNoPendingProductionReturn(413L,91L,342L,"SYSTEM_USER");
  }
  @org.junit.jupiter.params.ParameterizedTest
  @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
@@ -64,6 +76,42 @@ class MesActiveOrderHandoffLifecycleTest {
   assertEquals(MesActiveOrderHandoffContract.EVENT_SIGNED_REVISION,captured.getValue().getSourceType());
   assertEquals(800L,captured.getValue().getRoundId());assertEquals(341L,captured.getValue().getInitiatedBy());
   assertTrue(captured.getValue().getResponsibilitySnapshotJson().contains("LEADER_PRODUCTION_CORRECTION"));
+  verify(events,never()).insert(any(MesProProcessPoolEventDO.class));
+ }
+
+ @Test void originalEmployeeCanResubmitLeaderAssignedReturnWithoutOpeningLeaderReviewOrCreatingAnotherReport() {
+  event.setWorkOrderId(274L).setRawPayload("{\"activeOrderId\":413,\"supersededReviewId\":700,\"count\":3}");
+  var previous = review(700L).setLeaderType("PRODUCTION");
+  when(reviews.selectById(700L)).thenReturn(previous);
+  when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(previous);
+  var task = new MesActiveOrderHandoffTaskDO().setId(21L).setActiveOrderId(413L).setWorkOrderId(274L)
+      .setRouteProcessId(91L).setSourceId(176L).setRoundId(700L).setStatus("TODO").setRowVersion(0)
+      .setTaskType("PRODUCTION_REVIEW").setSourceType(MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW)
+      .setCandidateUserSnapshot("341").setResponsibilitySnapshotJson("{\"correctionOrigin\":\"LEADER_PRODUCTION_RETURN\"}");
+  task.setTenantId(1L);
+  when(tasks.byIdentity(413L,task.getTaskType(),task.getSourceType(),176L,700L)).thenReturn(task);
+  when(tasks.productionReturnsForSigner(eq(1L),eq(342L),nullable(Long.class))).thenReturn(List.of(task));
+  when(owners.originalActor(event)).thenReturn(342L);
+  assertEquals(List.of(task),service.listOwnReturnTasks(342L,"PRODUCTION"));
+  assertTrue(service.listOwnTasks(342L).isEmpty());
+  assertThrows(RuntimeException.class,()->service.findOwnReturn(176L,700L,343L));
+  assertThrows(RuntimeException.class,()->service.findOwnReturn(176L,701L,342L));
+  var revision = MesProProcessPoolEventRevisionDO.builder().id(800L).eventId(176L).revisionStatus("EFFECTIVE")
+      .modifiedByUserId(342L).revisionSignatureUserId(342L).revisionSignatureId(902L)
+      .revisionSignatureSnapshot("{\"signatureId\":902,\"actorId\":342,\"signedAt\":\"2026-10-05T10:30:00\"}")
+      .afterPayload(event.getRawPayload()).changeReason("修改数量").build();
+  revision.setTenantId(1L);
+  when(revisions.selectById(800L)).thenReturn(revision);
+  stubClose(task,342L,800L);
+  service.completeReturnAndScheduleReview(176L,700L,800L,342L);
+  assertEquals("DONE", task.getStatus());
+  assertEquals(342L, task.getCompletedBy());
+  assertEquals("REJECTED", previous.getReviewStatus());
+  var next = ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);
+  verify(tasks).insert(next.capture());
+  assertEquals("PRODUCTION_REVIEW",next.getValue().getTaskType());
+  assertEquals("341",next.getValue().getCandidateUserSnapshot());
+  assertEquals(800L,next.getValue().getRoundId());
   verify(events,never()).insert(any(MesProProcessPoolEventDO.class));
  }
 
@@ -150,7 +198,7 @@ class MesActiveOrderHandoffLifecycleTest {
   when(tasks.byIdentity(413L,"PQC_HANDOFF","PQC_INSPECTION_TASK",55L,55L)).thenReturn(task);
   service.pqcReady(55L,341L);verify(tasks,times(1)).insert(any(MesActiveOrderHandoffTaskDO.class));
   when(tasks.selectById(task.getId())).thenReturn(task);
-  when(tasks.isInitialPqcHandoffSource(1L,task.getId())).thenReturn(true);
+  when(tasks.isCurrentTodo(1L,task.getId())).thenReturn(true);
   assertTrue(service.navigationContext(task.getId(),344L).processable());
   assertThrows(RuntimeException.class,()->service.navigationContext(task.getId(),348L));
   source.setTaskStatus("CANCELLED");assertThrows(RuntimeException.class,()->service.navigationContext(task.getId(),344L));
@@ -177,7 +225,11 @@ class MesActiveOrderHandoffLifecycleTest {
    task.setStatus("CANCELED").setRowVersion(1).setCompletedBy(344L).setCompletionSourceId(55L);return 1;});
   source.setTaskStatus("CANCELLED");service.cancelPqcHandoff(55L,344L);assertEquals("CANCELED",task.getStatus());
   when(tasks.reopen(1L,task.getId(),1)).thenAnswer(i->{task.setStatus("TODO").setRowVersion(2).setCompletedBy(null).setCompletionSourceId(null);return 1;});
-  source.setTaskStatus("PENDING");service.restorePqcHandoff(55L,344L);
+  source.setTaskStatus("PENDING").setRoundNo(2);service.restorePqcHandoff(55L,344L);
+  verify(tasks,never()).reopen(any(),any(),any());
+  source.setRoundNo(1);task.setCompletionSourceId(900L);
+  assertThrows(RuntimeException.class,()->service.restorePqcHandoff(55L,344L));
+  task.setCompletionSourceId(55L);service.restorePqcHandoff(55L,344L);
   assertEquals("TODO",task.getStatus());assertEquals("344",task.getCandidateUserSnapshot());assertEquals(frozen,task.getResponsibilitySnapshotJson());
   verify(tasks,times(1)).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoInteractions(delivery);
  }
@@ -424,7 +476,7 @@ class MesActiveOrderHandoffLifecycleTest {
   Long actualCaller=callerTask;assertThrows(RuntimeException.class,()->service.pqcSubmitted(actualCaller,176L,344L));
   verify(tasks,never()).selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));verify(tasks,never()).close(any(),any(),any(),any(),any(),any(),any());verify(tasks,never()).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoInteractions(delivery);
  }
- MesPqcInspectionTaskDO pqcSource(){event.setEventType("PQC_INSPECTION").setRouteProcessId(null).setProcessId(null).setQaProcessId(985L).setActualEmployeeId(344L).setSignatureUserId(344L).setWorkOrderId(274L).setRouteId(98L).setFeedbackSourceType("MES_PQC_INSPECTION_TASK").setFeedbackSourceId(55L).setRawPayload("{\"activeOrderId\":413,\"pqcTaskId\":55}");var source=MesActiveOrderHandoffOwnerResolverTest.pqcTask();when(owners.pqcTask(event)).thenReturn(source);return source;}
+ MesPqcInspectionTaskDO pqcSource(){event.setEventType("PQC_INSPECTION").setRouteProcessId(null).setProcessId(null).setQaProcessId(985L).setActualEmployeeId(344L).setSignatureUserId(344L).setWorkOrderId(274L).setRouteId(98L).setFeedbackSourceType("MES_PQC_INSPECTION_TASK").setFeedbackSourceId(55L).setRawPayload("{\"activeOrderId\":413,\"pqcTaskId\":55}");var source=MesActiveOrderHandoffOwnerResolverTest.pqcTask().setBusinessDate(order.getJoinedAt().toLocalDate()).setInspectionGroupNo(1).setRoundNo(1);when(owners.pqcTask(event)).thenReturn(source);return source;}
  void stubClose(MesActiveOrderHandoffTaskDO task,Long actor,Long source){when(tasks.lock(task.getId())).thenReturn(task);when(tasks.selectById(task.getId())).thenReturn(task);when(tasks.close(eq(1L),eq(task.getId()),eq(0),eq("DONE"),eq(actor),eq(source),any())).thenAnswer(i->{task.setStatus("DONE").setRowVersion(1).setCompletedBy(actor).setCompletionSourceId(source);return 1;});}
  void assertPqcStage(MesActiveOrderHandoffTaskDO task,Long round){assertEquals(413L,task.getActiveOrderId());assertEquals(274L,task.getWorkOrderId());assertNull(task.getRouteProcessId());assertEquals(176L,task.getSourceId());assertEquals(round,task.getRoundId());var snapshot=JsonUtils.parseTree(task.getResponsibilitySnapshotJson());assertFalse(snapshot.hasNonNull("processId"));assertFalse(snapshot.hasNonNull("routeProcessId"));assertEquals("整单",snapshot.path("processName").asText());assertEquals(55L,snapshot.path("pqcTaskId").longValue());assertEquals(985L,snapshot.path("qaProcessId").longValue());assertEquals(17L,snapshot.path("routeVersionId").longValue());assertEquals(19L,snapshot.path("regulationVersionId").longValue());assertTrue(task.getReason().contains("工序：整单"));}
 
@@ -529,10 +581,14 @@ class MesActiveOrderHandoffLifecycleTest {
   }
 
   @Test void equalEventReviewAndRevisionIdsPersistIndependentRoundsAndReplaySameRound() throws Exception {
-  var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:handoff_equal_"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1","sa","");
-  var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
+  var fixture=new cn.iocoder.yudao.module.mes.service.pro.MesSa36Sa38MapperFixture();
+  var ds=fixture.dataSource;
+  var jdbc=fixture.jdbc;
+  MesActiveOrderHandoffInitialScopeMapperTest.executionTables(fixture);
+  jdbc.update("INSERT INTO mes_pro_process_pool_active_order(id,tenant_id,work_order_id,active_status,business_status) VALUES(413,1,274,'ACTIVE','ACTIVE')");
   jdbc.execute("CREATE TABLE mes_active_order_handoff_task(id BIGINT PRIMARY KEY,tenant_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,task_type VARCHAR(40),source_type VARCHAR(40),source_id BIGINT,round_id BIGINT,candidate_user_snapshot VARCHAR(100),responsibility_snapshot_json VARCHAR(5000),initiated_by BIGINT,notification_only BOOLEAN,status VARCHAR(20),action_url VARCHAR(1000),reason VARCHAR(2000),row_version INT,completed_by BIGINT,completion_source_id BIGINT,completed_at TIMESTAMP,due_time TIMESTAMP,overdue_notified_at TIMESTAMP,creator VARCHAR(64),updater VARCHAR(64),create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,deleted BOOLEAN DEFAULT FALSE,UNIQUE(tenant_id,active_order_id,task_type,source_type,source_id,round_id))");
   var config=new com.baomidou.mybatisplus.core.MybatisConfiguration();config.setMapUnderscoreToCamelCase(true);config.addMapper(MesActiveOrderHandoffTaskMapper.class);
+  config.addInterceptor(new MesActiveOrderHandoffInitialScopeMapperTest.BinaryCastForH2());
   var factory=new com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean();factory.setDataSource(ds);factory.setConfiguration(config);
   var session=new org.mybatis.spring.SqlSessionTemplate(factory.getObject());var realTasks=session.getMapper(MesActiveOrderHandoffTaskMapper.class);
   ReflectionTestUtils.setField(service,"tasks",realTasks);
@@ -552,6 +608,17 @@ class MesActiveOrderHandoffLifecycleTest {
   service.reviewed(176L,176L);service.reviewed(176L,176L);
   var returned=realTasks.byIdentity(413L,"PRODUCTION_REVIEW",MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW,176L,176L);
   assertNotNull(returned);assertEquals("TODO",returned.getStatus());assertTrue(service.navigationContext(returned.getId(),341L).profileLeaderCorrection());
+  for (var column : List.of("route_process_id", "actual_employee_id", "signature_user_id"))
+   jdbc.execute("ALTER TABLE mes_pro_process_pool_event ADD COLUMN " + column + " BIGINT");
+  jdbc.update("INSERT INTO mes_pro_process_pool_event(id,tenant_id,deleted,work_order_id,event_type,route_process_id,actual_employee_id,signature_user_id) VALUES(176,1,0,274,'PRODUCTION_SUBMIT',91,342,342)");
+  assertEquals(1,realTasks.pendingProductionReturns(1L,413L,91L).size());
+  assertTrue(realTasks.pendingProductionReturns(1L,413L,92L).isEmpty());
+  assertEquals(1,realTasks.productionReturnsForSigner(1L,342L,null).size());
+  assertTrue(realTasks.productionReturnsForSigner(1L,343L,176L).isEmpty());
+  assertTrue(realTasks.productionReturnsForSigner(1L,342L,177L).isEmpty());
+  assertTrue(realTasks.productionReturnsForSigner(2L,342L,176L).isEmpty());
+  jdbc.execute("CREATE ALIAS FIND_IN_SET FOR '"+MesActiveOrderHandoffInitialScopeMapperTest.class.getName()+".findInSet'");
+  assertTrue(service.listOwnReturnTasks(342L,"PRODUCTION").isEmpty());
   assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_task",Integer.class));
   var before=event.getRawPayload();event.setRawPayload("{\"activeOrderId\":413,\"supersededReviewId\":176,\"count\":3}");
   var revision=MesProProcessPoolEventRevisionDO.builder().id(176L).eventId(176L).revisionStatus("EFFECTIVE").modifiedByUserId(341L).revisionSignatureUserId(341L)
@@ -561,6 +628,8 @@ class MesActiveOrderHandoffLifecycleTest {
   service.completeProfileLeaderCorrection(176L,176L,176L,341L);service.completeProfileLeaderCorrection(176L,176L,176L,341L);
   var pending=realTasks.byIdentity(413L,"PRODUCTION_REVIEW",MesActiveOrderHandoffContract.EVENT_SIGNED_REVISION,176L,176L);
   assertNotNull(pending);assertNotEquals(returned.getId(),pending.getId());assertEquals("TODO",pending.getStatus());assertEquals("REJECTED",rejected.getReviewStatus());
+  assertTrue(realTasks.pendingProductionReturns(1L,413L,91L).isEmpty());
+  assertTrue(realTasks.productionReturnsForSigner(1L,342L,176L).isEmpty());
   assertTrue(pending.getResponsibilitySnapshotJson().contains("LEADER_PROFILE_CORRECTION"));assertFalse(service.navigationContext(pending.getId(),341L).profileLeaderCorrection());assertTrue(service.navigationContext(pending.getId(),341L).processable());
   assertEquals(3,jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_task",Integer.class));assertSame(revision,realResolver.find(event,rejected));verify(evidence,atLeastOnce()).require(event,revision);
   assertEquals(342L,event.getSignatureUserId());assertEquals(901L,event.getSignatureId());
@@ -595,21 +664,33 @@ class MesActiveOrderHandoffLifecycleTest {
 
   @Test void pqcReviewListQueriesLiveSourcesWithoutStaleResetTasksAndRetainsValidHistory() throws Exception {
    var fixture=new cn.iocoder.yudao.module.mes.service.pro.MesSa36Sa38MapperFixture();
-   fixture.table(MesActiveOrderHandoffTaskDO.class,"mes_active_order_handoff_task");fixture.table(MesProProcessPoolEventDO.class,"mes_pro_process_pool_event");fixture.table(MesProcessPoolActiveOrderDO.class,"mes_pro_process_pool_active_order");
+   fixture.table(MesActiveOrderHandoffTaskDO.class,"mes_active_order_handoff_task");
+   MesActiveOrderHandoffInitialScopeMapperTest.executionTables(fixture);
+   ((com.baomidou.mybatisplus.core.MybatisConfiguration)ReflectionTestUtils.getField(fixture,"configuration"))
+           .addInterceptor(new MesActiveOrderHandoffInitialScopeMapperTest.BinaryCastForH2());
    fixture.register(MesActiveOrderHandoffTaskMapper.class);var realTasks=fixture.mapper(MesActiveOrderHandoffTaskMapper.class);ReflectionTestUtils.setField(service,"tasks",realTasks);
-   for(long id=413;id<=417;id++)fixture.jdbc.update("INSERT INTO mes_pro_process_pool_active_order(id,tenant_id,active_status,deleted) VALUES(?,?,?,?)",id,id==416?2:1,id==414?"ARCHIVED":"ACTIVE",id==417);
-   for(long id=176;id<=185;id++)if(id!=178)fixture.jdbc.update("INSERT INTO mes_pro_process_pool_event(id,tenant_id,deleted) VALUES(?,?,?)",id,id==180?2:1,id==179);
+   for(long id=413;id<=417;id++)fixture.jdbc.update("INSERT INTO mes_pro_process_pool_active_order(id,tenant_id,active_status,deleted,work_order_id,business_status,joined_at) VALUES(?,?,?,?,274,'ACTIVE','2026-12-16 15:00:00')",id,id==416?2:1,id==414?"ARCHIVED":"ACTIVE",id==417);
+   for(long id=176;id<=185;id++)if(id!=178)fixture.jdbc.update("INSERT INTO mes_pro_process_pool_event(id,tenant_id,deleted,work_order_id,event_type,feedback_source_type,feedback_source_id) VALUES(?,?,?,274,'PQC_INSPECTION','MES_PQC_INSPECTION_TASK',55)",id,id==180?2:1,id==179);
+   fixture.jdbc.update("INSERT INTO mes_pqc_inspection_task(id,tenant_id,active_order_id,work_order_id,business_date,inspection_group_no,round_no,submitted_event_id,task_status) VALUES(55,1,413,274,'2026-12-16',1,1,176,'SUBMITTED')");
    var current=listReviewTask(1L,176L,413L,"TODO");var history=listReviewTask(2L,177L,414L,"DONE");
    for(var task:List.of(current,history,listReviewTask(3L,178L,413L,"DONE"),listReviewTask(4L,179L,413L,"TODO"),listReviewTask(5L,180L,413L,"TODO"),listReviewTask(6L,181L,999L,"TODO"),listReviewTask(7L,182L,416L,"DONE"),listReviewTask(8L,183L,417L,"DONE"),listReviewTask(9L,184L,414L,"TODO"),listReviewTask(10L,185L,413L,"CANCELED"),listReviewTask(11L,176L,413L,"TODO").setCandidateUserSnapshot("3343"))){assertEquals(1,realTasks.insert(task));}
-   var currentEvent=MesProProcessPoolEventDO.builder().id(176L).build();currentEvent.setTenantId(1L);var historyEvent=MesProProcessPoolEventDO.builder().id(177L).build();historyEvent.setTenantId(1L);
-   when(events.selectBatchIds(Set.of(176L,177L))).thenReturn(List.of(currentEvent,historyEvent));
-   when(owners.frozenPqcReviewEventIds(anyList(),eq(List.of(currentEvent,historyEvent)),eq(343L))).thenAnswer(i->{
-    List<MesActiveOrderHandoffTaskDO> own=i.getArgument(0);assertEquals(List.of(1L,2L),own.stream().map(MesActiveOrderHandoffTaskDO::getId).toList());
-    assertEquals(List.of(176L,177L),own.stream().map(MesActiveOrderHandoffTaskDO::getSourceId).toList());return Set.of(176L,177L);
-   });
-   assertEquals(Set.of(176L,177L),service.listOwnPqcReviewEventIds(343L));
-   verify(events).selectBatchIds(Set.of(176L,177L));verifyNoMoreInteractions(events);
-   verify(owners).frozenPqcReviewEventIds(anyList(),eq(List.of(currentEvent,historyEvent)),eq(343L));assertEquals(11,fixture.jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_task",Integer.class));
+   // A signed correction still needs its approved sibling in the authorization set, not in personal TODOs.
+   fixture.jdbc.update("INSERT INTO mes_pro_process_pool_event VALUES(186,1,274,'PQC_INSPECTION','MES_PQC_INSPECTION_TASK',56,0),(187,1,274,'PQC_INSPECTION','MES_PQC_INSPECTION_TASK',57,0)");
+   fixture.jdbc.update("INSERT INTO mes_pqc_inspection_task(id,tenant_id,active_order_id,work_order_id,business_date,inspection_group_no,round_no,submitted_event_id,task_status) VALUES(56,1,413,274,'2026-12-16',1,1,186,'CONFIRMED'),(57,1,413,274,'2026-12-16',1,2,187,'CONFIRMED')");
+   assertEquals(1, realTasks.insert(listReviewTask(12L,186L,413L,"DONE")));
+   assertEquals(1, realTasks.insert(listReviewTask(13L,187L,413L,"DONE")));
+   fixture.jdbc.execute("CREATE ALIAS FIND_IN_SET FOR '"+MesActiveOrderHandoffInitialScopeMapperTest.class.getName()+".findInSet'");
+   when(events.selectBatchIds(anyCollection())).thenAnswer(i->i.<Collection<Long>>getArgument(0).stream().map(id->new MesProProcessPoolEventDO().setId(id)).toList());
+   when(owners.frozenPqcReviewEventIds(anyList(),anyList(),eq(343L))).thenAnswer(i->i.<List<MesActiveOrderHandoffTaskDO>>getArgument(0).stream().map(MesActiveOrderHandoffTaskDO::getSourceId).collect(java.util.stream.Collectors.toSet()));
+   assertEquals(Set.of(176L,186L),service.listOwnPqcReviewEventIds(343L,null,null,null,false));
+   assertEquals(Set.of(176L,186L),service.validateOwnPqcReviewEvents(343L,Set.of(176L,186L,187L)));
+   assertEquals(List.of(176L),service.listOwnTasks(343L).stream().map(MesActiveOrderHandoffTaskDO::getSourceId).toList());
+   assertFalse(realTasks.isCurrentTodo(1L,12L));
+   assertEquals(Set.of(176L,177L,184L,185L,186L,187L),service.listOwnPqcReviewEventIds(343L,null,null,null,true));
+   assertEquals(Set.of(185L),service.listOwnPqcReviewEventIds(343L,185L,null));
+   verify(events,times(2)).selectBatchIds(Set.of(176L,186L));
+   verify(events).selectBatchIds(Set.of(176L,177L,184L,185L,186L,187L));
+   assertEquals(13,fixture.jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_task",Integer.class));
    // A live row with corrupt frozen identity is still rejected, rather than removed by the source filter.
    current.setActionUrl(current.getActionUrl().replace("roundId=176","roundId=999"));assertEquals(1,realTasks.updateById(current));
    assertThrows(RuntimeException.class,()->service.listOwnPqcReviewEventIds(343L));

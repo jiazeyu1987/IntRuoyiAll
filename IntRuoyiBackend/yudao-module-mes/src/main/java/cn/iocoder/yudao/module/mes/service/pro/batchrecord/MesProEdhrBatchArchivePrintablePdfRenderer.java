@@ -246,6 +246,10 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
         canvas.writeKeyValue("完工回执", source.getString("completionReceiptId"));
         canvas.writeKeyValue("回执校验哈希", source.getString("completionReceiptHash"));
         canvas.writeKeyValue("冻结来源哈希", source.getString("sourceSnapshotHash"));
+        if ("PENDING".equals(source.getString("lossReportStatus"))) canvas.writeKeyValue("完工损耗", "待核实");
+        for (JSONObject issue : jsonArrayObjects(frozen, "orderExceptions")) {
+            canvas.writeKeyValue("完工异常", issue.getString("message"));
+        }
         JSONObject production = frozen.getJSONObject("productionFacts");
         for (JSONObject event : jsonArrayObjects(production, "events")) {
             canvas.writeSubTitle(joinNonBlank(processNames.get(event.getLong("routeProcessId")),

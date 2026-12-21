@@ -17,6 +17,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaCommon
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaCommonRegulationSetVersionOptionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaCommonRegulationSetVersionSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaCommonRegulationVersionOptionRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationContent;
+import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationMissingFieldVO;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationProjectStatusRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationPublishedVersionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationResetRespVO;
@@ -146,13 +148,19 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesQaInspectionRegulationSaveRespVO saveDraft(MesQaInspectionRegulationSaveReqVO reqVO) {
-        DccProjectCodeDO dccProjectCode = validateRequest(reqVO);
+        var validated = validateRequest(reqVO, true);
+        // Snapshot consumers (including route comparison) read the type list directly. An empty
+        // selection must round-trip as [] in both the snapshot and the editor, never a guessed stage.
+        reqVO.getProcesses().forEach(process -> process.getItems().forEach(item -> {
+            if (item.getApplicableInspectionTypes() == null) item.setApplicableInspectionTypes(List.of());
+        }));
         // Keep association edits in the draft snapshot; only publication changes effective bindings.
-        DraftContext context = saveDraftInternal(reqVO, dccProjectCode);
+        DraftContext context = saveDraftInternal(reqVO, validated.project());
         return MesQaInspectionRegulationSaveRespVO.builder()
                 .dccProjectCodeId(context.regulation().getDccProjectCodeId())
                 .regulationId(context.regulation().getId())
                 .draftVersionId(context.version().getId())
+                .missingFields(validated.missingFields())
                 .versionNo(context.version().getVersionNo())
                 .draftRevision(context.version().getDraftRevision())
                 .lifecycleStatus(context.version().getLifecycleStatus())
@@ -219,9 +227,9 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesQaInspectionRegulationPublishedVersionRespVO publish(MesQaInspectionRegulationSaveReqVO reqVO) {
-        DccProjectCodeDO dccProjectCode = validateRequest(reqVO);
-        boolean productQa = !Objects.equals(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON,
-                reqVO.getOwnerModule());
+        // All publication paths (including imports) check the actual submitted content before any write.
+        DccProjectCodeDO dccProjectCode = validateRequest(reqVO, false).project();
+        boolean productQa = dccProjectCode != null;
         DraftContext context = saveDraftInternal(reqVO, dccProjectCode);
         if (productQa) {
             // Freeze the effective equipment configuration with the published version.
@@ -313,7 +321,8 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         if (!allowed) {
             throw exception(QA_INSPECTION_REGULATION_VERSION_NOT_PUBLISHED, version.getId());
         }
-        return buildVersionResp(regulation, version);
+        var result = buildVersionResp(regulation, version);
+        return productionCurrent ? requireProductionItems(result) : result;
     }
 
     @Override
@@ -922,7 +931,19 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         MesQaInspectionRegulationDO regulation = requireLockedRegulation(dccProjectCodeId, qaRegulationId);
         MesQaInspectionRegulationVersionDO version =
                 requireLockedVersion(regulation.getId(), qaRegulationVersionId);
-        return buildVersionResp(regulation, version);
+        return requireProductionItems(buildVersionResp(regulation, version));
+    }
+
+    // Validate the actual frozen rows for execution, not the latest editable draft. Historical
+    // detail lookups remain readable and do not re-run today's stage rules on old versions.
+    private static MesQaInspectionRegulationPublishedVersionRespVO requireProductionItems(
+            MesQaInspectionRegulationPublishedVersionRespVO version) {
+        var missing = missingFields(version);
+        if (!missing.isEmpty()) {
+            throw exception(QA_INSPECTION_REGULATION_SNAPSHOT_INVALID,
+                    "不能用于生产检验，请补齐：" + describeMissingFields(missing));
+        }
+        return version;
     }
 
     @Override
@@ -1010,7 +1031,11 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             }
         }
         if (previous != null) {
-            var previousItems = indexSnapshotItemsByCode(parseSnapshotRequest(previous));
+            var previousRequest = parseSnapshotRequest(previous);
+            if (reqVO.getBatchRanges() == null && CollUtil.isNotEmpty(previousRequest.getBatchRanges())) {
+                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "已有检验范围，请在产品 QA 规程中确认分段或明确清空");
+            }
+            var previousItems = indexSnapshotItemsByCode(previousRequest);
             for (var process : reqVO.getProcesses()) {
                 for (var item : process.getItems()) {
                     var old = previousItems.get(StrUtil.trim(item.getItemCode()));
@@ -1028,6 +1053,12 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             }
         }
         String inspectionTypeRulesJson = JSON.toJSONString(reqVO.getInspectionTypeRules());
+        if (CollUtil.isNotEmpty(reqVO.getBatchRanges())) {
+            if (Objects.equals(regulation.getOwnerModule(), MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON)) {
+                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "检验范围只能设置在产品 QA 规程上");
+            }
+            QaBatchRanges.validateDraft(reqVO, processMapper.selectListByVersionIds(reqVO.getCommonRegulationVersionIds()));
+        }
         String snapshotJson = JSON.toJSONString(reqVO);
         if (version == null) {
             version = MesQaInspectionRegulationVersionDO.builder()
@@ -1051,7 +1082,11 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                     .setFinalInspectionApplicable(reqVO.getFinalInspectionApplicable())
                     .setFinalInspectionNotApplicableReason(normalizeFinalInspectionReason(reqVO))
                     .setSnapshotJson(snapshotJson),
-                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<MesQaInspectionRegulationVersionDO>()
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<MesQaInspectionRegulationVersionDO>()
+                            // Null entity fields are skipped by MyBatis. Clearing a draft must also clear its old evidence.
+                            .set(reqVO.getEffectiveDate() == null, "effective_date", null)
+                            .set(normalizeFinalInspectionReason(reqVO) == null, "final_inspection_not_applicable_reason", null)
+                            .lambda()
                             .eq(MesQaInspectionRegulationVersionDO::getId, version.getId())
                             .eq(MesQaInspectionRegulationVersionDO::getLifecycleStatus, STATUS_DRAFT)
                             .eq(MesQaInspectionRegulationVersionDO::getDraftRevision, reqVO.getExpectedDraftRevision()));
@@ -1075,7 +1110,12 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                     .build();
             processMapper.insert(process);
             for (MesQaInspectionRegulationSaveReqVO.InspectionItem itemReq : processReq.getItems()) {
-                for (String inspectionType : normalizedInspectionTypes(itemReq.getApplicableInspectionTypes())) {
+                Set<String> types = normalizedInspectionTypes(itemReq.getApplicableInspectionTypes());
+                if (types.isEmpty()) {
+                    // Keep the draft item's identity and equipment links without inventing a stage.
+                    itemMapper.insert(toItemDO(version.getId(), process.getId(), itemReq, null));
+                }
+                for (String inspectionType : types) {
                     itemMapper.insert(toItemDO(version.getId(), process.getId(), itemReq,
                             inspectionType));
                 }
@@ -1166,7 +1206,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             throw exception(QA_INSPECTION_REGULATION_SNAPSHOT_INVALID, version.getId());
         }
         List<MesQaInspectionRegulationItemDO> items = itemMapper.selectListByVersionId(version.getId());
-        return MesQaInspectionRegulationPublishedVersionRespVO.builder()
+        var result = MesQaInspectionRegulationPublishedVersionRespVO.builder()
                 .dccProjectCodeId(regulation.getDccProjectCodeId())
                 .regulationId(regulation.getId())
                 .publishedVersionId(version.getId())
@@ -1180,6 +1220,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 .regulationName(firstNonBlank(snapshot.getString("regulationName"), regulation.getRegulationName()))
                 .finalInspectionApplicable(version.getFinalInspectionApplicable())
                 .finalInspectionNotApplicableReason(version.getFinalInspectionNotApplicableReason())
+                .batchRanges(snapshotReq.getBatchRanges())
                 .inspectionTypeRules(parseInspectionTypeRules(version))
                 .processes(buildProcessResponses(processes, items, version.getId(), snapshotItemsByCode))
                 .commonRegulationVersions(snapshotReq.getCommonRegulationVersionIds() == null ? null
@@ -1194,6 +1235,9 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                                     .lifecycleStatus(common.version().getLifecycleStatus()).build();
                         }).toList())
                 .build();
+        result.setMissingFields(STATUS_DRAFT.equals(version.getLifecycleStatus())
+                ? missingFields(result) : List.of());
+        return result;
     }
 
     private static List<MesQaInspectionRegulationPublishedVersionRespVO.InspectionProcess> buildProcessResponses(
@@ -1230,7 +1274,8 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 .sorted(Comparator.comparing(MesQaInspectionRegulationItemDO::getItemSort,
                                 Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(MesQaInspectionRegulationItemDO::getItemCode)
-                        .thenComparing(MesQaInspectionRegulationItemDO::getInspectionType))
+                        .thenComparing(MesQaInspectionRegulationItemDO::getInspectionType,
+                                Comparator.nullsLast(String::compareTo)))
                 .collect(Collectors.groupingBy(MesQaInspectionRegulationItemDO::getItemCode,
                         LinkedHashMap::new, Collectors.toList()));
         return rowsByItemCode.values().stream()
@@ -1247,6 +1292,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 snapshotItemsByCode.get(StrUtil.trim(source.getItemCode()));
         List<String> applicableTypes = rows.stream()
                 .map(MesQaInspectionRegulationItemDO::getInspectionType)
+                .filter(Objects::nonNull)
                 .distinct()
                 .sorted(Comparator.comparingInt(type -> INSPECTION_TYPE_ORDER.getOrDefault(type, 99)))
                 .toList();
@@ -1319,7 +1365,11 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         }
     }
 
-    private DccProjectCodeDO validateRequest(MesQaInspectionRegulationSaveReqVO reqVO) {
+    private record ValidatedRequest(DccProjectCodeDO project,
+                                    List<MesQaInspectionRegulationMissingFieldVO> missingFields) {
+    }
+
+    private ValidatedRequest validateRequest(MesQaInspectionRegulationSaveReqVO reqVO, boolean draft) {
         boolean common = Objects.equals(resolveOwnerModule(reqVO.getOwnerModule()),
                 MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON);
         DccProjectCodeDO dccProjectCode = common ? null : requireEnabledDccProjectCode(reqVO.getDccProjectCodeId());
@@ -1328,10 +1378,21 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 || StrUtil.isBlank(reqVO.getVersionNo())) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "regulation header");
         }
-        validateFinalInspectionApplicability(reqVO);
-        validateInspectionTypeRules(reqVO);
+        boolean allowMissing = draft && !common;
         validateProcesses(reqVO);
-        return dccProjectCode;
+        validateFinalInspectionApplicability(reqVO, allowMissing);
+        if (allowMissing && Boolean.FALSE.equals(reqVO.getFinalInspectionApplicable())
+                && StrUtil.isBlank(reqVO.getFinalInspectionNotApplicableReason())) {
+            // Production rule validation requires evidence; a draft still needs an unambiguous stage structure.
+            validateDraftStageStructure(reqVO);
+        } else {
+            validateInspectionTypeRules(reqVO);
+        }
+        var missing = missingFields(reqVO);
+        if (!allowMissing && !missing.isEmpty()) {
+            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "请补齐：" + describeMissingFields(missing));
+        }
+        return new ValidatedRequest(dccProjectCode, missing);
     }
 
     private DccProjectCodeDO requireEnabledDccProjectCode(Long dccProjectCodeId) {
@@ -1622,22 +1683,24 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         return regulation;
     }
 
-    private static void validateFinalInspectionApplicability(MesQaInspectionRegulationSaveReqVO reqVO) {
+    private static void validateFinalInspectionApplicability(MesQaInspectionRegulationSaveReqVO reqVO,
+                                                             boolean allowMissing) {
         if (reqVO.getFinalInspectionApplicable() == null) {
             throw exception(QA_INSPECTION_REGULATION_FINAL_APPLICABILITY_INVALID, "末检适用性未显式配置");
         }
         for (var process : CollUtil.emptyIfNull(reqVO.getProcesses())) {
             if (process == null || CollUtil.isEmpty(process.getItems())) continue;
             long finalCount = process.getItems().stream().filter(item -> item != null
-                    && CollUtil.emptyIfNull(item.getApplicableInspectionTypes()).contains("FINAL")).count();
+                    && normalizedInspectionTypes(item.getApplicableInspectionTypes()).contains("FINAL")).count();
             if (finalCount > 0 && process.getItems().stream().anyMatch(item -> item.getFinalInspectionQuantity() == null
-                    || item.getFinalInspectionQuantity() <= 0)) {
+                    ? !allowMissing : item.getFinalInspectionQuantity() <= 0)) {
                 throw exception(QA_INSPECTION_REGULATION_FINAL_APPLICABILITY_INVALID, process.getProcessName() + "缺少有效末检数量");
             }
-            if (finalCount > 0 && process.getItems().stream().map(item -> item.getFinalInspectionQuantity()).distinct().count() != 1) {
+            if (finalCount > 0 && process.getItems().stream().map(item -> item.getFinalInspectionQuantity())
+                    .filter(Objects::nonNull).distinct().count() > 1) {
                 throw exception(QA_INSPECTION_REGULATION_FINAL_APPLICABILITY_INVALID, process.getProcessName() + "末检数量必须按工序统一设置");
             }
-            if (finalCount > 0 && finalCount != process.getItems().size()) {
+            if (!allowMissing && finalCount > 0 && finalCount != process.getItems().size()) {
                 throw exception(QA_INSPECTION_REGULATION_FINAL_APPLICABILITY_INVALID,
                         process.getProcessName() + "的末检必须按工序统一开启或关闭");
             }
@@ -1656,7 +1719,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             throw exception(QA_INSPECTION_REGULATION_FINAL_APPLICABILITY_INVALID,
                     "末检适用时必须配置 FINAL 检验规则和检验项目");
         }
-        if (Boolean.FALSE.equals(reqVO.getFinalInspectionApplicable())
+        if (!allowMissing && Boolean.FALSE.equals(reqVO.getFinalInspectionApplicable())
                 && StrUtil.isBlank(reqVO.getFinalInspectionNotApplicableReason())) {
             throw exception(QA_INSPECTION_REGULATION_FINAL_APPLICABILITY_INVALID, "末检不适用依据不能为空");
         }
@@ -1723,33 +1786,42 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         }
     }
 
+    private static void validateDraftStageStructure(MesQaInspectionRegulationSaveReqVO request) {
+        Set<String> keys = new LinkedHashSet<>();
+        for (var rule : CollUtil.emptyIfNull(request.getInspectionTypeRules())) {
+            if (rule == null || rule.getRequired() == null || StrUtil.isBlank(rule.getKey())
+                    || !Objects.equals(rule.getKey(), rule.getInspectionType()) || !keys.add(rule.getKey())) {
+                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "检验类型规则无效");
+            }
+        }
+        if (!keys.equals(ALLOWED_INSPECTION_TYPES)) {
+            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "必须配置首检、巡检、末检三项规则");
+        }
+    }
+
+    // Missing content is editable; invalid supplied values, duplicate identities and broken references are not.
     private static void validateItem(MesQaInspectionRegulationSaveReqVO.InspectionItem item,
                                      Set<String> itemCodes, Set<Integer> itemSorts) {
         if (item == null || item.getItemSort() == null || item.getItemSort() <= 0
                 || !itemSorts.add(item.getItemSort()) || StrUtil.isBlank(item.getItemCode())
-                || !itemCodes.add(StrUtil.trim(item.getItemCode())) || StrUtil.isBlank(item.getItemName())
-                || StrUtil.isBlank(item.getInspectionMethod()) || StrUtil.isBlank(item.getInspectionTool())
-                || StrUtil.isBlank(item.getSamplingPlanText()) || StrUtil.isBlank(item.getStandardText())
-                || StrUtil.isBlank(item.getResultType()) || item.getCritical() == null) {
-            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID,
-                    item == null ? "item" : item.getItemCode());
+                || !itemCodes.add(StrUtil.trim(item.getItemCode())) || StrUtil.isBlank(item.getItemName())) {
+            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item == null ? "item" : item.getItemCode());
         }
         String resultType = StrUtil.trim(item.getResultType());
-        if (!ALLOWED_RESULT_TYPES.contains(resultType)) {
+        if (StrUtil.isNotBlank(resultType) && !ALLOWED_RESULT_TYPES.contains(resultType)) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".resultType");
         }
         Set<String> applicableTypes = normalizedInspectionTypes(item.getApplicableInspectionTypes());
-        if (applicableTypes.isEmpty()) {
-            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".applicableInspectionTypes");
-        }
-        if (applicableTypes.contains("FIRST")
-                && (item.getFirstInspectionQuantity() == null || item.getFirstInspectionQuantity() <= 0)) {
+        if (applicableTypes.contains("FIRST") && item.getFirstInspectionQuantity() != null
+                && item.getFirstInspectionQuantity() <= 0) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".firstInspectionQuantity");
         }
-        if (applicableTypes.stream().anyMatch(MesQaInspectionRegulationServiceImpl::isPatrolInspectionType)) {
+        if (applicableTypes.contains("PATROL")) {
             try {
-                MesQcSamplingPlan.requireLevel(item.getInspectionLevel());
-                cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcAqlAdjustmentTable.requireAql(item.getAql());
+                if (StrUtil.isNotBlank(item.getInspectionLevel())) MesQcSamplingPlan.requireLevel(item.getInspectionLevel());
+                if (item.getAql() != null) {
+                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcAqlAdjustmentTable.requireAql(item.getAql());
+                }
             } catch (IllegalArgumentException ex) {
                 throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".inspectionLevel/aql: " + ex.getMessage());
             }
@@ -1757,11 +1829,59 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         if (item.getAql() != null && item.getAql().signum() <= 0) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".aql");
         }
-        if (Objects.equals(resultType, "NUMERIC")
-                && (item.getStandardLowerLimit() == null || item.getStandardUpperLimit() == null)) {
-            throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".numericStandard");
-        }
         validateItemEquipmentOptions(item);
+    }
+
+    private static String describeMissingFields(List<MesQaInspectionRegulationMissingFieldVO> missing) {
+        return missing.stream().map(field -> field.processCode() == null ? field.label()
+                : field.processCode() + (field.itemCode() == null ? "" : "/" + field.itemCode()) + " · " + field.label())
+                .collect(Collectors.joining("；"));
+    }
+
+    private static List<MesQaInspectionRegulationMissingFieldVO> missingFields(MesQaInspectionRegulationContent request) {
+        List<MesQaInspectionRegulationMissingFieldVO> missing = new ArrayList<>();
+        if (Boolean.FALSE.equals(request.getFinalInspectionApplicable())
+                && StrUtil.isBlank(request.getFinalInspectionNotApplicableReason())) {
+            missing.add(new MesQaInspectionRegulationMissingFieldVO(null, null,
+                    "finalInspectionNotApplicableReason", "末检不适用依据"));
+        }
+        for (var process : CollUtil.emptyIfNull(request.getProcesses())) {
+            var items = CollUtil.emptyIfNull(process.getItems());
+            if (items.isEmpty()) {
+                missing.add(new MesQaInspectionRegulationMissingFieldVO(process.getProcessCode(), null, "items", "检验项目"));
+            }
+            boolean finalEnabled = items.stream().anyMatch(item ->
+                    normalizedInspectionTypes(item.getApplicableInspectionTypes()).contains("FINAL"));
+            for (var item : items) {
+                var types = normalizedInspectionTypes(item.getApplicableInspectionTypes());
+                java.util.function.BiConsumer<String, String> add = (field, label) -> missing.add(
+                        new MesQaInspectionRegulationMissingFieldVO(StrUtil.trim(process.getProcessCode()),
+                                StrUtil.trim(item.getItemCode()), field, label));
+                if (StrUtil.isBlank(item.getStandardText())) add.accept("standardText", "接受标准");
+                if (StrUtil.isBlank(item.getSamplingPlanText())) add.accept("samplingPlanText", "抽样方案原文");
+                if (StrUtil.isBlank(item.getInspectionMethod())) add.accept("inspectionMethod", "检验方法");
+                if (StrUtil.isBlank(item.getInspectionTool())) add.accept("inspectionTool", "检验器具及设备");
+                if (StrUtil.isBlank(item.getResultType())) add.accept("resultType", "结果类型");
+                if (item.getCritical() == null) add.accept("critical", "是否关键项");
+                if ("NUMERIC".equals(StrUtil.trim(item.getResultType()))) {
+                    if (item.getStandardLowerLimit() == null) add.accept("standardLowerLimit", "数值下限");
+                    if (item.getStandardUpperLimit() == null) add.accept("standardUpperLimit", "数值上限");
+                }
+                if (finalEnabled && !types.contains("FINAL")) add.accept("applicableInspectionTypes", "工序末检");
+                else if (types.isEmpty()) add.accept("applicableInspectionTypes", "适用检验类型");
+                if (types.contains("FIRST") && item.getFirstInspectionQuantity() == null) {
+                    add.accept("firstInspectionQuantity", "首检数量");
+                }
+                if (types.contains("PATROL")) {
+                    if (StrUtil.isBlank(item.getInspectionLevel())) add.accept("inspectionLevel", "巡检检验水平");
+                    if (item.getAql() == null) add.accept("aql", "巡检 AQL");
+                }
+                if (finalEnabled && (!types.contains("FINAL") || item.getFinalInspectionQuantity() == null)) {
+                    add.accept("finalInspectionQuantity", "末检数量");
+                }
+            }
+        }
+        return missing;
     }
 
     private static void validateItemEquipmentOptions(MesQaInspectionRegulationSaveReqVO.InspectionItem item) {
@@ -1800,7 +1920,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         LinkedHashSet<String> normalized = inspectionTypes.stream()
                 .map(MesQaInspectionRegulationServiceImpl::normalizeInspectionType)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        if (normalized.stream().anyMatch(type -> !ALLOWED_INSPECTION_TYPES.contains(type))) {
+        if (normalized.stream().anyMatch(type -> type == null || !ALLOWED_INSPECTION_TYPES.contains(type))) {
             throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "applicableInspectionTypes");
         }
         return normalized;
@@ -1835,7 +1955,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 .standardUpperLimit(item.getStandardUpperLimit())
                 .standardUnit(StrUtil.trim(item.getStandardUnit()))
                 .standardPrecision(item.getStandardPrecision())
-                .equipmentRequired(false)
+                .equipmentRequired(item.getEquipmentRequired())
                 .resultType(StrUtil.trim(item.getResultType()))
                 .firstInspectionQuantity(fixedQuantity)
                 .inspectionLevel(isPatrolInspectionType(inspectionType)

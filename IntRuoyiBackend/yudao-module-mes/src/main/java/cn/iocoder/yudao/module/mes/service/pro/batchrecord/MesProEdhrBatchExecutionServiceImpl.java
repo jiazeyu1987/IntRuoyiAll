@@ -135,6 +135,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.MesProBatchRe
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionBatchExecutionService.CompletionBatchCommand;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionPublishProjectionServiceImpl;
@@ -751,8 +752,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (reqVO == null) {
             throw exception(BAD_REQUEST);
         }
-        MesBatchExecutionProvisionCommand provisionCommand = batchExecutionEntryContractService.validate(
-                authoritativeContextResolver.resolve(toProvisionCommand(reqVO), TenantContextHolder.getRequiredTenantId()));
+        MesBatchExecutionAuthoritativeContext context = authoritativeContextResolver.resolve(
+                toProvisionCommand(reqVO), TenantContextHolder.getRequiredTenantId());
+        if (context != null && context.getProvisionCommand() != null) {
+            context.getProvisionCommand().setTrustedActiveOrderCompletion(reqVO instanceof CompletionBatchCommand);
+        }
+        MesBatchExecutionProvisionCommand provisionCommand = batchExecutionEntryContractService.validate(context);
         applyAuthoritativeContext(reqVO, provisionCommand);
         return openOrCreateInternal(reqVO, provisionCommand, false);
     }
@@ -793,9 +798,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
             }
         }
-        Long routeId = resolveRouteId(requestedRouteId, workOrder, provisionCommand, batchCode);
-        MesProRouteDO route = routeMapper.selectByIdForUpdate(routeId);
-        if (route == null) {
+        // 只有组长入口与正式完工回执核对通过，才沿用生产时的工艺，不重新选择产品当前路线。
+        boolean frozenCompletion = provisionCommand.isTrustedActiveOrderCompletion();
+        Long routeId = frozenCompletion ? provisionCommand.getRouteId()
+                : resolveRouteId(requestedRouteId, workOrder, provisionCommand, batchCode);
+        MesProRouteDO route = frozenCompletion ? null : routeMapper.selectByIdForUpdate(routeId);
+        if (!frozenCompletion && route == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
         boolean completionEntry = "ACTIVE_ORDER_COMPLETION".equals(provisionCommand.getEntryType());
@@ -807,21 +815,32 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (existing != null) {
             validateExistingEntryContext(existing, reqVO.getWorkOrderId(), batchCode,
                     routeId, requestedRouteVersionId);
+            if (frozenCompletion && (existing.getRouteId() == null || existing.getRouteVersionId() == null)) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+            }
             return openExistingBatch(existing, provisionCommand);
         }
-        if (!CommonStatusEnum.isEnable(route.getStatus())) {
+        if (!frozenCompletion && !CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        MesProRouteVersionDO activeRouteVersion = completionEntry && requestedRouteVersionId != null
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        MesProRouteVersionDO activeRouteVersion = pin != null
+                ? pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(pin.getRouteVersionId()))
+                : completionEntry && requestedRouteVersionId != null
                 ? routeVersionMapper.selectById(requestedRouteVersionId)
-                : routeVersionMapper.selectActiveByRouteId(route.getId());
+                : routeVersionMapper.selectActiveByRouteId(routeId);
         if (activeRouteVersion == null) {
-            throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, route.getId());
+            throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, routeId);
         }
-        if (!Objects.equals(activeRouteVersion.getRouteId(), route.getId()) || (requestedRouteVersionId != null
+        if (!Objects.equals(activeRouteVersion.getRouteId(), routeId) || (requestedRouteVersionId != null
                 && !Objects.equals(requestedRouteVersionId, activeRouteVersion.getId()))) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
         }
+        if (pin != null && !MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(provisionCommand.getEntryType())
+                && !hasFrozenBatchTaskConfigSnapshot(activeRouteVersion.getRouteSnapshotJson())) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
+        FrozenRouteIdentity frozen = frozenCompletion ? requireFrozenRouteIdentity(activeRouteVersion, routeId) : null;
         MesMdItemDO product = requireBatchProduct(workOrder);
         MesProEdhrBatchExecutionDO batch = new MesProEdhrBatchExecutionDO()
                 .setBatchExecutionCode("EDHRB-" + System.currentTimeMillis())
@@ -829,27 +848,26 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setWorkOrderCode(workOrder.getCode())
                 .setBatchCode(batchCode)
                 .setActiveContextKey(completionEntry ? completionContextKey
-                        : buildActiveContextKey(workOrder.getId(), batchCode, route.getId()))
+                        : buildActiveContextKey(workOrder.getId(), batchCode, routeId))
                 .setAttemptNo(1)
                 .setProductId(workOrder.getProductId())
                 .setProductCode(product.getCode())
                 .setProductName(product.getName())
-                .setRouteId(route.getId())
+                .setRouteId(routeId)
                 .setRouteVersionId(activeRouteVersion.getId())
                 .setRouteVersionNo(activeRouteVersion.getVersionNo())
                 .setRouteSnapshotJson(activeRouteVersion.getRouteSnapshotJson())
-                .setRouteCode(route.getCode())
-                .setRouteName(route.getName())
+                .setRouteCode(frozenCompletion ? frozen.routeCode() : route.getCode())
+                .setRouteName(frozenCompletion ? frozen.routeName() : route.getName())
                 .setStatus(BATCH_STATUS_CREATED)
                 .setProvisioningStatus(MesBatchProvisioningStatus.BATCH_PROVISIONING.name())
                 .setTaskApprovedCount(0)
                 .setBlockedCount(0)
                 .setRemark(reqVO.getRemark());
-        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
         List<BatchTaskConfig> taskConfigs = MesProEdhrBatchTraceFormalSourceResolver
                 .isActiveOrderEntryType(provisionCommand.getEntryType())
                 ? List.of()
-                : buildBatchTaskConfigs(route, routeProcesses, activeRouteVersion);
+                : buildBatchTaskConfigs(route, routeProcessMapper.selectListByRouteId(routeId), activeRouteVersion);
         batch.setTaskTotal(taskConfigs.size());
         batchExecutionMapper.insert(batch);
         if (!MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(provisionCommand.getEntryType())) {
@@ -1245,7 +1263,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (!CommonStatusEnum.isEnable(route.getStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        MesProRouteVersionDO activeRouteVersion = pin == null ? routeVersionMapper.selectActiveByRouteId(route.getId())
+                : pin.requireVersion(workOrder.getProductId(), routeVersionMapper.selectById(source.getRouteVersionId()));
+        if (pin != null && (!pin.getRouteId().equals(source.getRouteId()) || (!isActiveOrderDetailBatch(source)
+                && !hasFrozenBatchTaskConfigSnapshot(activeRouteVersion.getRouteSnapshotJson())))) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
         if (activeRouteVersion == null) {
             throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, route.getId());
         }
@@ -1738,7 +1762,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (workOrder.getProductId() == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_BINDING_REQUIRED);
         }
-        List<Long> productRouteIds = routeProductMapper.selectListByItemId(workOrder.getProductId()).stream()
+        var pin = routeProductMapper.selectOrderPin(workOrder.getId());
+        List<Long> productRouteIds = pin != null ? List.of(pin.requireVersion(workOrder.getProductId(),
+                routeVersionMapper.selectById(pin.getRouteVersionId())).getRouteId()) : routeProductMapper.selectListByItemId(workOrder.getProductId()).stream()
                 .map(MesProRouteProductDO::getRouteId)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -3082,21 +3108,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private void applyFormalLossRequirement(MesProEdhrBatchExecutionTaskDO task,
                                             MesBatchExecutionProvisionCommand command) {
         if (MesProEdhrConditionalLossRequirement.isConditionalLoss(task)) {
-            Boolean actual = command.getCompletionBackfillReceipt() == null ? null
-                    : command.getCompletionBackfillReceipt().getHasActualLoss();
-            if (command.getCompletionBackfillReceipt() != null) {
-                if (StrUtil.isBlank(command.getCompletionBackfillReceipt().getLossConditionFactsJson())) {
-                    throw new IllegalStateException("正式完工回执缺少逐工序损耗条件");
-                }
-                var facts = JSON.parseArray(command.getCompletionBackfillReceipt().getLossConditionFactsJson(),
-                        cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionLossCondition.class);
-                var processFacts = facts.stream().filter(fact -> Objects.equals(task.getProcessId(), fact.getProcessId())
-                        && Objects.equals(task.getRouteProcessId(), fact.getRouteProcessId())).toList();
-                if (processFacts.isEmpty() || processFacts.stream().anyMatch(fact -> fact.getHasActualLoss() == null)) {
-                    throw new IllegalStateException("工序缺少正式完工损耗条件：" + task.getProcessId());
-                }
-                actual = processFacts.stream().anyMatch(fact -> Boolean.TRUE.equals(fact.getHasActualLoss()));
-            }
+            Boolean actual = MesProEdhrConditionalLossRequirement.processDecision(task, command.getCompletionBackfillReceipt());
             task.setRequiredFlag(MesProEdhrConditionalLossRequirement.required(task, actual));
         }
     }
@@ -9362,6 +9374,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 command.getPickListSources() == null ? List.of() : command.getPickListSources())));
         metadata.put("activeOrderPickListBindingCount", command.getPickListSources() == null
                 ? 0 : command.getPickListSources().size());
+        if (command.getOrderExceptions() != null && !command.getOrderExceptions().isEmpty()) {
+            metadata.put("orderExceptions", command.getOrderExceptions().stream()
+                    .map(item -> Map.of("code", item.code(), "message", item.message())).toList());
+        }
         metadata.put("hasActualLoss", command.getCompletionBackfillReceipt() == null
                 ? null : command.getCompletionBackfillReceipt().getHasActualLoss());
         metadata.put("batchProvisionReceiptId", provisioningReceiptId);

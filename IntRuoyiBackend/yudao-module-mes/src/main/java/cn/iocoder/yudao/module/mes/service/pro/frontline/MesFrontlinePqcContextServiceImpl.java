@@ -71,6 +71,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInsp
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaBatchRanges;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -296,22 +297,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             String readBlockReason = null;
             BigDecimal inspectionProgressPercent = null;
             try {
-                MesPqcQaSources.requireVersionIds(activeOrder);
-                var tasks = new ArrayList<>(tasksByActiveOrderId.getOrDefault(activeOrder.getId(), List.of()));
-                applyCurrentStandardSamplingFallback(activeOrder, workOrder, tasks);
-                for (MesPqcInspectionTaskDO task : tasks) {
-                    try {
-                        if ("PATROL".equals(task.getInspectionType())) {
-                            samplingRecalculation.validateHistoricalSamplingEvidence(task);
-                        } else {
-                            MesPqcInspectionItemPlan.requireSampling(task);
-                        }
-                    } catch (IllegalArgumentException | IllegalStateException ex) {
-                        var blocked = exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED, activeOrder.getId(), task.getId());
-                        blocked.initCause(ex);
-                        throw blocked;
-                    }
-                }
+                var tasks = tasksByActiveOrderId.getOrDefault(activeOrder.getId(), List.of());
+                validateFrozenSampling(activeOrder, tasks);
                 var effectiveTasks = tasks.stream()
                         .filter(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())).toList();
                 int missing = pqcCoverageService.missingExpectedPqcTaskIdentities(
@@ -421,16 +408,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         return samplingRecalculation.calculate(task, total);
     }
 
-    private void applyCurrentStandardSamplingFallback(MesProcessPoolActiveOrderDO activeOrder,
-                                                       MesProWorkOrderDO workOrder,
-                                                       List<MesPqcInspectionTaskDO> tasks) {
+    private void validateFrozenSampling(MesProcessPoolActiveOrderDO activeOrder, List<MesPqcInspectionTaskDO> tasks) {
         List<Long> lockedVersionIds = MesPqcQaSources.requireVersionIds(activeOrder);
-        for (MesPqcInspectionTaskDO task : tasks) {
-            if (!samplingRecalculation.requiresCurrentStandardFallback(task)) continue;
-            if (!lockedVersionIds.contains(task.getRegulationVersionId())) {
-                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+        for (var task : tasks) {
+            try {
+                if (samplingRecalculation.usesTableOnePatrolPlan(task)
+                        && !lockedVersionIds.contains(task.currentRegulationVersionId())) {
+                    throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+                }
+                samplingRecalculation.validateHistoricalSamplingEvidence(task);
+            } catch (IllegalArgumentException | IllegalStateException ex) {
+                var blocked = exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED, activeOrder.getId(), task.getId());
+                blocked.initCause(ex);
+                throw blocked;
             }
-            samplingRecalculation.validateHistoricalSamplingEvidence(task);
         }
     }
 
@@ -601,7 +592,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         Map<PqcSourceProcessIdentity, List<MesPqcInspectionTaskDO>> tasksByQaProcess = groupLockedTasksByQaProcess(
                 activeOrderTasks, qaProcessIdsByVersionId);
         requireTasksBackedByLockedQa(activeOrder, qaProcessIdsByVersionId, tasksByQaProcess);
-        applyCurrentStandardSamplingFallback(activeOrder, workOrder, activeOrderTasks);
+        validateFrozenSampling(activeOrder, activeOrderTasks);
         List<MesFrontlineProductionSubmitCandidate> productionSubmitCandidates = List.of();
         List<MesFrontlinePqcProcessRespVO> processes = new ArrayList<>();
         for (MesQaInspectionRegulationPublishedVersionRespVO qaSource : qaSources) {
@@ -645,7 +636,17 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         routeDevicesByProcessIdentity));
             }
         }
-        return arrangePqcProcessDisplayOrder(processes);
+        var ordered = arrangePqcProcessDisplayOrder(processes);
+        var ranges = qaSources.get(0).getBatchRanges();
+        if (ranges != null && !ranges.isEmpty()) {
+            var membership = QaBatchRanges.resolve(ranges, ordered.stream().map(process ->
+                    new QaBatchRanges.Step(process.getQaProcessId(),
+                            process.getRegulationVersionId().equals(activeOrder.getQaRegulationVersionId())
+                                    ? null : process.getRegulationVersionId(),
+                            process.getQaProcessCode(), process.getQaProcessName(), process.getQaProcessSort())).toList());
+            ordered.forEach(process -> process.setBatchRangeName(membership.get(process.getQaProcessId())));
+        }
+        return ordered;
     }
 
     private List<MesQaInspectionRegulationPublishedVersionRespVO> resolveLockedQaSources(
@@ -898,8 +899,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         option.setPqcTaskId(task.getId());
         option.setRouteProcessId(task.getRouteProcessId());
         option.setProcessId(task.getProcessId());
-        option.setRegulationVersionId(task.getRegulationVersionId());
-        option.setQaProcessId(task.getQaProcessId());
+        option.setRegulationVersionId(task.currentRegulationVersionId());
+        option.setQaProcessId(task.currentQaProcessId());
         option.setQaItemCode(task.getQaItemCode());
         option.setInspectionRuleKey(task.getInspectionRuleKey());
         option.setTaskStatus(task.getTaskStatus());
@@ -2330,20 +2331,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             if (task == null || !PQC_TASK_STATUSES.contains(task.getTaskStatus())) {
                 throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
             }
-            boolean belongsToLockedQa = task.getRegulationVersionId() != null
-                    && task.getQaProcessId() != null
+            boolean belongsToLockedQa = task.currentRegulationVersionId() != null
+                    && task.currentQaProcessId() != null
                     && lockedQaProcessIdsByVersionId.getOrDefault(
-                    task.getRegulationVersionId(), Set.of()).contains(task.getQaProcessId());
+                    task.currentRegulationVersionId(), Set.of()).contains(task.currentQaProcessId());
             if (PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus()) && !belongsToLockedQa) {
                 continue;
             }
-            if (task.getQaProcessId() == null || task.getRegulationVersionId() == null) {
+            if (task.currentQaProcessId() == null || task.currentRegulationVersionId() == null) {
                 throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
             }
             lockedTasks.add(task);
         }
         return lockedTasks.stream().collect(Collectors.groupingBy(
-                task -> new PqcSourceProcessIdentity(task.getRegulationVersionId(), task.getQaProcessId()),
+                task -> new PqcSourceProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId()),
                 LinkedHashMap::new, Collectors.toList()));
     }
 
@@ -2359,9 +2360,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                     .allMatch(task -> Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                             && Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                             && Objects.equals(activeOrder.getRouteId(), task.getRouteId())
-                            && Objects.equals(activeOrder.getRouteVersionId(), task.getRouteVersionId())
-                            && Objects.equals(sourceProcess.regulationVersionId(), task.getRegulationVersionId())
-                            && Objects.equals(sourceProcess.qaProcessId(), task.getQaProcessId())
+                            && Objects.equals(activeOrder.getRouteVersionId(), task.currentRouteVersionId())
+                            && Objects.equals(sourceProcess.regulationVersionId(), task.currentRegulationVersionId())
+                            && Objects.equals(sourceProcess.qaProcessId(), task.currentQaProcessId())
                             && PQC_TASK_STATUSES.contains(task.getTaskStatus())
                             && task.getRouteProcessId() == null && task.getProcessId() == null
                             && task.getBusinessDate() != null && task.getRoundNo() != null

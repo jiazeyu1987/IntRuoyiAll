@@ -24,6 +24,14 @@ class MesProBatchRecordReportRenameServiceImplDbTest extends BaseDbUnitTest {
 
     @Resource
     private MesProBatchRecordReportService reportService;
+    @MockitoBean
+    private cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService securityFrameworkService;
+    @MockitoBean
+    private MesProBatchRecordRecognitionDeviceSyncService recognitionDeviceSyncService;
+    @MockitoBean
+    private cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionWorkflowService routeVersionWorkflowService;
+    @MockitoBean
+    private cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteControlledContentAdapter routeControlledContentAdapter;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
 

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
@@ -33,12 +34,31 @@ public class MesTeamLeaderBatchRecordBackfillCommand {
 
     private Long pickListBindingId;
 
+    /** Verified active-order completion receipt, never an operator-supplied skip flag. */
+    private MesFlow6CompletionBackfillReceipt completionReceipt;
+
+    public static boolean hasMissingPickList(MesFlow6CompletionBackfillReceipt receipt) {
+        if (receipt == null || receipt.getReceiptId() == null || receipt.getActiveOrderId() == null
+                || receipt.getPickListBindingId() != null || receipt.getPickListId() != null
+                || receipt.getPickListSources() == null || !receipt.getPickListSources().isEmpty()
+                || !MesOrderException.hasMissingPickList(receipt.getFormalSourceSnapshotJson())) {
+            return false;
+        }
+        var snapshot = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(receipt.getFormalSourceSnapshotJson());
+        var bindings = snapshot.path("pickListBindings");
+        var items = snapshot.path("pickListBindingItems");
+        return bindings.isArray() && bindings.isEmpty() && items.isObject() && items.isEmpty();
+    }
+
     private Long dccProjectCodeId;
 
     /**
      * Frozen route-version production report binding resolved by the release writer.
      * When present, backfill must use this immutable snapshot instead of current route master data.
      */
+    private MesProcessPoolActiveOrderProcessSnapshotDO processSnapshot;
+
     private MesProRouteFlowProcessBatchRecordDO routeBinding;
 
     /** Current eDHR batch context. Both fields are required for release dossier writes. */

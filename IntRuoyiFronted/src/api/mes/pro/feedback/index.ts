@@ -1,3 +1,4 @@
+import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import request from '@/config/axios'
 import type { OwnReturnDetail } from '../processpool/frontlineReturnCorrection'
 import { restoreReturnedPqcProcesses } from './pqcReturnedSubmission'
@@ -100,7 +101,7 @@ export interface ProFrontlineSelectedDeviceReqVO {
   inMeteringValidityPeriod?: boolean
 }
 
-export type ProFrontlineParameterStatus = 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER'
+export type ProFrontlineParameterStatus = 'NORMAL' | 'BELOW_LOWER' | 'ABOVE_UPPER' | 'OUT_OF_RANGE'
 export type FrontlinePqcInspectionRuleKey = 'FIRST' | 'PATROL' | 'FINAL'
 export type FrontlinePqcResultType = 'BOOLEAN' | 'NUMERIC' | 'TEXT'
 export type FrontlinePqcTaskStatus = 'PENDING' | 'SUBMITTED' | 'CONFIRMED' | 'CANCELLED'
@@ -223,7 +224,7 @@ export interface ProFrontlineFeedbackSubmitRespVO {
   auditItems: ProFrontlineParameterAuditItemVO[]
 }
 
-export interface ProFrontlineParameterAuditItemVO {
+export interface ProFrontlineParameterAuditItemVO extends DeviceParameterRanges {
   readingIndex: number
   materialId?: number
   materialName?: string
@@ -261,6 +262,8 @@ export interface FrontlineDeviceRouteProcessVO {
   submittedQuantity: number
   totalLossQuantity: number
   outputSubmittedQuantities: Record<string, number>
+  lastOutputQuantities: Record<string, number>
+  reportAnyOutput: boolean
   targetQuantity?: number
   lossCoefficient?: number
   productionSubmitCandidates?: FrontlinePqcProductionSubmitCandidateVO[]
@@ -293,6 +296,7 @@ export interface FrontlinePqcTaskSummaryVO {
 }
 
 export interface FrontlinePqcProcessVO {
+  batchRangeName?: string
   routeId: number
   routeCode?: string
   routeName?: string
@@ -576,7 +580,7 @@ export interface FrontlineRuntimeEmployeeVO {
   employeeType?: string
 }
 
-export interface FrontlineRuntimeDeviceParameterVO {
+export interface FrontlineRuntimeDeviceParameterVO extends DeviceParameterRanges {
   parameterCode: string
   parameterName?: string
   unit?: string

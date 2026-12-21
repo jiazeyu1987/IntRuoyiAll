@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
@@ -45,6 +48,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     @Mock private MesProcessPoolReportAllocationMapper allocationMapper;
     @Mock private MesProcessPoolOrderProcessCompletionMapper completionMapper;
     @Mock private MesPqcInspectionTaskMapper taskMapper;
+    @Mock private MesProEdhrNonconformanceReviewMapper nonconformanceMapper;
     @Mock private MesPqcProcessInspectionAggregateDetailMapper detailMapper;
     @Mock private MesProWorkOrderMapper workOrderMapper;
     @Mock private MesTeamLeaderActiveOrderReleaseLossSourceReader lossSourceReader;
@@ -65,6 +69,8 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
                 pickListBindingMapper, pickListBindingItemMapper,
                 eventMapper, reviewMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(port, "replenishmentQuery", replenishmentQuery);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver",
+                new MesPqcConcessionProgressResolver(nonconformanceMapper));
         { org.springframework.test.util.ReflectionTestUtils.setField(port, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         var event = new MesProProcessPoolEventDO().setId(401L).setWorkOrderId(30L).setRouteId(40L)
                 .setRouteProcessId(101L).setProcessId(1L).setEventType("PRODUCTION_SUBMIT").setRawPayload("{}")
@@ -181,7 +187,28 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
             var receipt = call.<MesProcessPoolActiveOrderCompletionReceiptDO>getArgument(0);
             receipt.setId(177L); stored.set(receipt); return 1;
         });
-        var first = service.completeForRelease(20L, 10L, "release-round-1", true, confirmedPartial);
+        if (hasLoss) {
+            snapshotMapper.selectListByActiveOrderIdForUpdate(10L).get(0)
+                    .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}");
+            allocationMapper.selectListByActiveOrderIdForUpdate(10L).get(0).setLifecycleStatus("CURRENT");
+            eventMapper.selectByIdForUpdateNowait(401L).setReportOutputQuantity(BigDecimal.TEN)
+                    .setRawPayload("{\"outputQuantity\":10,\"materialDetails\":[{\"materialId\":1001,\"outputQuantity\":8.25}]}");
+        }
+        var first = service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setOutputSnapshotId(hasLoss ? 101L : null)
+                .setActiveOrderId(10L).setIdempotencyKey("release-round-1")
+                .setConfirmNoReplenishmentInfo(true).setConfirmIncompleteProgress(confirmedPartial));
+        var flow6 = new MesFlow6CompletionBackfillReceipt().setActiveOrderId(10L).setWorkOrderId(30L)
+                .setTenantId(1L).setFormalSourceSnapshotJson(stored.get().getFormalSourceSnapshotJson());
+        var output = MesFinishedOutputFact.fromVerifiedReceipt(flow6);
+        if (hasLoss) {
+            assertEquals(101L, output.snapshotId());
+            assertEquals(1001L, output.productId());
+            assertEquals(0, new BigDecimal("8.25").compareTo(output.quantity()));
+            assertThrows(IllegalStateException.class, () -> MesFinishedOutputFact.fromVerifiedReceipt(flow6.setWorkOrderId(31L)));
+        } else {
+            org.junit.jupiter.api.Assertions.assertNull(output);
+        }
         String receiptHash = stored.get().getReceiptHash();
         assertEquals(2, auditCommands.size());
         var part = JsonUtils.parseTree(auditCommands.get(1).getAfterState().getCanonicalJson())
@@ -193,7 +220,8 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var completion = completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)).get(0);
         completion.setUpdateTime(java.time.LocalDateTime.of(2026, 9, 22, 13, 41));
         completion.setUpdater("20");
-        var second = service.completeForRelease(20L, 10L, "release-round-2", null, null);
+        var second = service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("release-round-2"));
         assertEquals(first.getCompletionReceiptId(), second.getCompletionReceiptId());
         assertEquals(receiptHash, second.getReceiptHash());
         verify(audits, org.mockito.Mockito.times(2)).append(any());
@@ -204,13 +232,16 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var changed = pickListItem();
         changed.setLotNumber("REAL-SOURCE-CHANGE");
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(changed));
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "release-round-3", null, null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("release-round-3")));
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(pickListItem()));
         completion.setBackfillExecutionId(999999L);
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "wrong-backfill-binding", null, null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("wrong-backfill-binding")));
         completion.setBackfillExecutionId(stored.get().getBatchRecordId());
         stored.get().setReceiptHash("tampered");
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "tampered-receipt", null, null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
+                .setActiveOrderId(10L).setIdempotencyKey("tampered-receipt")));
         verify(receipts, org.mockito.Mockito.times(1)).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
     }
 
@@ -229,6 +260,75 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertEquals(BigDecimal.TEN, partial.getTargetQuantity());
         assertEquals(1101L, draft.getBatchRecordId());
         assertEquals(1102L, draft.getProcessInspectionId());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void signedTaskConcessionFreezesOriginalFailedSubmissionWithoutFakeAggregate(boolean partial, boolean onlyConcession) {
+        var submitted = task(702L, 1).setSubmittedEventId(402L).setTaskStatus("SUBMITTED");
+        submitted.setTenantId(1L);
+        var inspectionTasks = new ArrayList<MesPqcInspectionTaskDO>();
+        inspectionTasks.add(submitted);
+        if (!onlyConcession) inspectionTasks.add(task());
+        if (partial) inspectionTasks.add(task(703L, 1).setTaskStatus("PENDING").setSubmittedEventId(null));
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(inspectionTasks);
+        if (onlyConcession) when(detailMapper.selectInitialDetails(10L, true)).thenReturn(List.of());
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var now = java.time.LocalDateTime.of(2026, 12, 17, 12, 30);
+        var qa = new MesProEdhrNonconformanceReviewDO().setTenantId(1L).setId(900L)
+                .setActiveOrderId(10L).setWorkOrderId(30L).setSourceType("PQC_SUBMISSION").setSourceId(402L)
+                .setDisposition("concession_release").setReviewStatus("closed").setClosedAt(now).setUnfrozenAt(now)
+                .setQaUserId(50L).setQaSignature("电子签名#60").setReviewOpinion("批准本项让步").setReviewMaterialUrl("/qa/900")
+                .setTraceSnapshotJson("""
+                    {"reviewId":900,"sourceType":"PQC_SUBMISSION","sourceId":402,"disposition":"concession_release",
+                     "reviewOpinion":"批准本项让步","nonconformanceReason":"尺寸偏差",
+                     "qaSignatureSnapshotJson":{"actionType":"QA_DISPOSITION","reviewId":900,"qaUserId":50,
+                     "disposition":"concession_release","signatureId":60,"aggregateHash":"signed-qa-hash"}}
+                    """);
+        when(nonconformanceMapper.selectLatestBySourceIds("PQC_SUBMISSION", java.util.Set.of(402L), 1L))
+                .thenReturn(List.of(qa));
+
+        var draft = port.prepare(20L, order(), command().setConfirmIncompleteProgress(partial));
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        var evidence = source.path("pqcConcessions");
+        assertEquals(1, evidence.size());
+        assertEquals(702L, evidence.get(0).path("taskId").asLong());
+        assertEquals(402L, evidence.get(0).path("submittedEventId").asLong());
+        assertEquals(900L, evidence.get(0).path("reviewId").asLong());
+        assertEquals(qa.getTraceSnapshotJson(), evidence.get(0).path("traceSnapshotJson").asText());
+        assertEquals(evidence, JsonUtils.parseTree(draft.getSignatureSnapshotJson()).path("pqcConcessions"));
+        assertEquals("SUBMITTED", source.path("pqcTasks").get(0).path("taskStatus").asText());
+        assertEquals(onlyConcession ? 1 : 2, source.path("pqcTasks").size());
+        assertEquals(onlyConcession ? 0 : 1, source.path("pqcDetails").size());
+        assertEquals(onlyConcession ? List.of(702L) : List.of(701L, 702L, 801L),
+                JsonUtils.parseArray(draft.getProcessInspectionSourceIdsJson(), Long.class));
+        draft.setMaterializedBy(20L);
+        port.write(draft, 10L);
+        assertEquals(1102L, draft.getProcessInspectionId());
+    }
+
+    @Test
+    void legacySimulationRequiresExactPreviewAndPreservesOriginalEvidence() {
+        var sources = lossSources(BigDecimal.ZERO);
+        var source = sources.getProcessSources().get(0).setDeterminationMode(MesCompletionLossCheck.LEGACY_SIMULATION)
+                .setZeroLossConfirmed(false);
+        source.getEvent().setRawPayload("{}").setSignatureSnapshot("original");
+        when(lossSourceReader.read(any())).thenReturn(sources);
+        var check = MesCompletionLossCheck.inspect(sources, List.of(snapshot()));
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command()));
+        var request = command().setSimulationLossReviewKey(check.reviewKey());
+        source.getEvent().setSignatureSnapshot("changed");
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), request));
+        org.mockito.Mockito.verifyNoInteractions(backfillMapper);
+        source.getEvent().setSignatureSnapshot("original");
+        var draft = port.prepare(20L, order(), request);
+        assertTrue(draft.getFormalSourceSnapshotJson().contains(check.reviewKey()));
+        assertTrue(draft.getFormalSourceSnapshotJson().contains(MesCompletionLossCheck.LEGACY_SIMULATION));
+        assertEquals("original", source.getEvent().getSignatureSnapshot());
+        assertEquals("NOT_REQUIRED", draft.getLossReportStatus());
+        var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setLossQuantity(draft.getLossQuantity())
+                .setHasActualLoss(false).setLossConditionFactsJson(draft.getLossConditionFactsJson());
+        assertEquals(MesCompletionLossCheck.LEGACY_SIMULATION, MesFormalProductionLossSummary.fromReceipt(receipt).getDeterminationMode());
     }
 
     @Test
@@ -357,6 +457,39 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void missingFeedbackIsPendingWhileKnownPositiveLossRemainsVisibleAndImmutable() {
+        var next = snapshot(102L, 2L).setProcessNameSnapshot("包装");
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot(), next));
+        var missing = new MesTeamLeaderActiveOrderReleaseBlocker().setBlockerType("LOSS_SOURCE_NOT_FORMED")
+                .setObjectType("ROUTE_PROCESS").setObjectId("102").setRouteProcessId(102L).setProcessId(2L);
+        var facts = lossSources(BigDecimal.ONE).setBlockers(List.of(missing));
+        facts.getProcessSources().get(0).setDeterminationMode(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE);
+        when(lossSourceReader.read(any())).thenReturn(facts);
+        var preview = MesCompletionLossCheck.inspect(facts, List.of(snapshot(), next));
+        assertTrue(preview.blockers().isEmpty());
+        assertTrue(preview.pending().get(0).message().contains("包装"));
+        var request = command().setConfirmIncompleteProgress(true).setOrderExceptions(List.of(
+                new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "未全部报工")));
+        var draft = port.prepare(20L, order(), request).setMaterializedBy(20L);
+        assertTrue(MesPendingLossFacts.isPending(draft));
+        assertEquals(null, draft.getLossQuantity());
+        assertEquals(null, draft.getHasActualLoss());
+        assertEquals(null, draft.getZeroLossConfirmationSnapshot());
+        port.write(draft, 10L);
+        verify(backfillMapper, org.mockito.Mockito.times(2)).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+        var receipt = new MesProcessPoolActiveOrderCompletionReceiptDO().setLossReportStatus(draft.getLossReportStatus())
+                .setFormalSourceSnapshotJson(draft.getFormalSourceSnapshotJson()).setLossConditionFactsJson(draft.getLossConditionFactsJson());
+        var summary = MesFormalProductionLossSummary.fromReceipt(receipt);
+        assertEquals("PENDING", summary.getStatus());
+        assertEquals(BigDecimal.ONE, summary.getSources().get(0).getLossQuantity());
+        assertEquals(102L, summary.getBlockers().get(0).getRouteProcessId());
+        assertFalse(MesPendingLossFacts.isPending(receipt.setLossQuantity(BigDecimal.ZERO)));
+        assertFalse(MesPendingLossFacts.isPending(receipt.setLossQuantity(null).setLossConditionFactsJson("[]")));
+        missing.setProcessId(99L);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), request));
+    }
+
+    @Test
     void approvedProductionLossWithoutReplenishmentMaterializesLossRecord() {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ONE));
 
@@ -416,6 +549,90 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertEquals(9901L, source.path("pickListBindings").get(0).path("pickListId").asLong());
         assertEquals(9911L, source.path("pickListBindingItems").path("8801").get(0).path("pickListItemId").asLong());
         assertFalse(source.has("formalProductIssues"));
+        assertFalse(source.has("orderExceptions"));
+    }
+
+    @Test
+    void explicitMissingPickListFreezesEmptyCollectionsAndReplaysOriginalExceptions() {
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var issues = List.of(new MesOrderException("PICK_LIST_MISSING", "无可用领料单"),
+                new MesOrderException("PICK_LIST_MATERIAL_MISSING", "缺少实领记录"));
+        var draft = port.prepare(20L, order(), command().setOrderExceptions(issues));
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        assertEquals(issues, MesOrderException.fromSnapshot(draft.getFormalSourceSnapshotJson()));
+        assertEquals("[]", source.path("pickListBindings").toString());
+        assertEquals("{}", source.path("pickListBindingItems").toString());
+        assertEquals(List.of(201L, 301L), JsonUtils.parseArray(draft.getBatchRecordSourceIdsJson(), Long.class));
+        assertEquals(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                draft.getFormalSourceSnapshotJson(), draft.getLossConditionFactsJson()), draft.getSourceSnapshotHash());
+        var changedIssues = List.of(new MesOrderException("PICK_LIST_MISSING", "不同说明"), issues.get(1));
+        var changed = port.prepare(20L, order(), command().setOrderExceptions(changedIssues));
+        org.junit.jupiter.api.Assertions.assertNotEquals(draft.getSourceSnapshotHash(), changed.getSourceSnapshotHash());
+
+        port.write(draft.setMaterializedBy(20L), 10L);
+        var receipt = MesProcessPoolActiveOrderCompletionReceiptDO.builder().batchRecordId(draft.getBatchRecordId())
+                .formalSourceSnapshotJson(draft.getFormalSourceSnapshotJson()).sourceSnapshotHash(draft.getSourceSnapshotHash())
+                .signatureSnapshotJson(draft.getSignatureSnapshotJson()).lossConditionFactsJson(draft.getLossConditionFactsJson())
+                .build();
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
+        assertTrue(port.matchesReceiptSources(20L, order(), command(), receipt));
+        assertTrue(port.matchesReceiptSources(20L, order(), command().setOrderExceptions(changedIssues), receipt));
+        org.mockito.Mockito.verifyNoInteractions(pickListBindingItemMapper);
+    }
+
+    @Test
+    void unrelatedExceptionCannotWaiveMissingPicksAndMissingPicksCannotWaiveBrokenBindings() {
+        when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of());
+        var missing = command().setOrderExceptions(List.of(new MesOrderException("PICK_LIST_MISSING", "缺少领料单")));
+        assertTrue(assertThrows(ServiceException.class, () -> port.prepare(20L, order(), missing))
+                .getMessage().contains("FORMAL_PICK_LIST_BINDING_ITEMS_REQUIRED"));
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        var unrelated = command().setOrderExceptions(List.of(new MesOrderException("PICK_LIST_CHANGED", "来源变更")));
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), unrelated));
+        when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(null);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), missing));
+        org.mockito.Mockito.verifyNoInteractions(lossSourceReader, backfillMapper);
+    }
+
+    @Test
+    void extraPendingReportIsRecordedOnceAndExcludedFromAllFormalProductionEvidence() {
+        var pending = allocation(202L, 101L).setEventId(402L).setReviewId(null).setLifecycleStatus("CURRENT");
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(allocation(), pending));
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var issues = List.of(new MesOrderException("REPORT_UNAPPROVED", "额外报工未复核"));
+        var draft = port.prepare(20L, order(), command().setOrderExceptions(issues));
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        assertEquals(issues, MesOrderException.fromSnapshot(draft.getFormalSourceSnapshotJson()));
+        assertEquals(1, source.path("allocations").size());
+        assertEquals(201L, source.at("/allocations/0/id").asLong());
+        assertEquals(1, source.at("/productionFacts/events").size());
+        assertEquals(401L, source.at("/productionFacts/events/0/id").asLong());
+        assertEquals(601L, source.at("/productionFacts/reviews/0/id").asLong());
+        assertFalse(JsonUtils.parseArray(draft.getBatchRecordSourceIdsJson(), Long.class).contains(202L));
+        verify(eventMapper, org.mockito.Mockito.never()).selectByIdForUpdateNowait(402L);
+    }
+
+    @Test
+    void pendingReportCannotBeClaimedByCompletionOrLossAndDoesNotMaskReaderFailure() {
+        var pending = allocation(202L, 101L).setEventId(402L).setReviewId(null).setLifecycleStatus("CURRENT");
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(allocation(), pending));
+        var command = command().setOrderExceptions(List.of(new MesOrderException("REPORT_UNAPPROVED", "未复核")));
+        var completion = completion().setSourceAllocationIdsJson("[201,202]");
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(completion));
+        assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command));
+        completion.setSourceAllocationIdsJson("[201]").setSourceEventIdsJson("[401,402]");
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command));
+        completion.setSourceEventIdsJson("[401]");
+        var invalid = lossSources(BigDecimal.ZERO);
+        invalid.getProcessSources().get(0).getEvent().setId(402L);
+        var failure = new IllegalStateException("loss reader failed");
+        when(lossSourceReader.read(any())).thenReturn(invalid).thenThrow(failure);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command));
+        org.junit.jupiter.api.Assertions.assertSame(failure,
+                assertThrows(IllegalStateException.class, () -> port.prepare(20L, order(), command)));
+        org.mockito.Mockito.verifyNoInteractions(backfillMapper);
     }
 
     @Test
@@ -718,6 +935,40 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
+    void distinguishesMissingReportsFromZeroOutputAndSubmittedReportsWithoutReview() {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+                snapshot().setProcessNameSnapshot("清洗工序"), snapshot(102L, 2L).setProcessNameSnapshot("单包装工序"),
+                snapshot(103L, 2L).setProcessNameSnapshot("中包装工序")));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
+                .thenReturn(List.of(completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.ZERO)));
+        when(eventMapper.selectProductionSubmitsByWorkOrderAndRoute(30L, 40L))
+                .thenReturn(List.of(new MesProProcessPoolEventDO().setRouteProcessId(103L).setProcessId(2L)));
+
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command().setConfirmIncompleteProgress(true)));
+        var blockers = error.getFailure().getBlockers();
+        assertEquals(3, blockers.size());
+        assertEquals("“清洗工序”的完成数量为 0，请在“报工管理”中核对各物料的产出数量。", blockers.get(0).getSuggestion());
+        assertEquals("PRODUCTION_REPORT_REQUIRED", blockers.get(1).getFieldCode());
+        assertEquals("请先填写“单包装工序”的报工记录。", blockers.get(1).getSuggestion());
+        assertEquals("PRODUCTION_COMPLETION", blockers.get(2).getFieldCode());
+        assertEquals("请在“报工管理”中核对“中包装工序”的组长复核记录。", blockers.get(2).getSuggestion());
+        verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
+    void orderWithoutAnyProductionReportsStillNamesTheFirstProcess() {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
+                .thenReturn(List.of(snapshot().setProcessNameSnapshot("小包装")));
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of());
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of());
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command().setConfirmIncompleteProgress(true)));
+        assertEquals("请先填写“小包装”的报工记录。", error.getFailure().getBlockers().get(0).getSuggestion());
+        verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
     void reportsEveryAffectedProcessAndEveryMissingFact() {
         when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 snapshot().setProcessNameSnapshot("清洗"), snapshot(102L, 2L).setProcessNameSnapshot("包装")));
@@ -728,6 +979,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertEquals(2, error.getFailure().getBlockers().size());
         assertEquals("工序“清洗”：缺少对应的生产报工记录；缺少组长复核确认记录",
                 error.getFailure().getBlockers().get(0).getReason());
+        assertFalse(error.getFailure().getBlockers().get(0).getSuggestion().contains("；"));
         assertEquals("工序“包装”：缺少正式生产复核记录", error.getFailure().getBlockers().get(1).getReason());
     }
 

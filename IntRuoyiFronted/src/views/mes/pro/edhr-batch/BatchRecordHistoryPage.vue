@@ -326,7 +326,7 @@ const openActiveOrderDetail = async (batch: HistoryRow) => {
     path: '/mes/pro/feedback/edhr-batch-execution/active-order-detail',
     query: {
       ...(batch.batchExecutionId
-        ? { batchExecutionId: String(batch.batchExecutionId) }
+        ? { batchExecutionId: String(batch.batchExecutionId), releaseTransactionId: batch.releaseTransactionId }
         : { activeOrderId: String(batch.activeOrderId) }),
       from: '/mes/pro/feedback/edhr-batch-history',
       historyListState

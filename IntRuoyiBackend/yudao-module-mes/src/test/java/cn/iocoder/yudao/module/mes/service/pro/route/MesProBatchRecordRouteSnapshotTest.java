@@ -173,7 +173,7 @@ class MesProBatchRecordRouteSnapshotTest {
                 .batchRecordDefinitionId(7L).batchRecordVersionId(8L).formSlotType("MAIN").build();
 
         assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(generation,
-                "buildFormalBatchRecordReportSnapshot", 1L, 101L, report, 7L, 8L));
+                "buildFormalBatchRecordReportSnapshot", 1L, 101L, report, 7L, 8L, false));
 
         verify(permissionScopes).saveRules(any());
         verifyNoInteractions(versions);
@@ -206,6 +206,7 @@ class MesProBatchRecordRouteSnapshotTest {
     private void prepareCandidate(boolean updating) {
         when(versions.selectActiveByRouteIdForUpdate(1L)).thenReturn(active);
         if (updating) {
+            when(versions.updateById(argThat((MesProRouteVersionDO row) -> Long.valueOf(3L).equals(row.getId())))).thenReturn(1);
             when(versions.selectOpenCandidateByRouteId(1L)).thenReturn(MesProRouteVersionDO.builder()
                     .id(3L).routeId(1L).sourceRouteVersionId(2L).versionNo("V2").lifecycleStatus("DRAFT")
                     .routeSnapshotJson(baseline(null)).build());

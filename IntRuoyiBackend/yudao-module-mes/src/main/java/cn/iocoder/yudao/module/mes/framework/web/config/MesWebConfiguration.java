@@ -15,6 +15,16 @@ import org.springframework.context.annotation.Configuration;
 public class MesWebConfiguration {
 
     @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter> businessTenantCopyLogMetadataFilter(
+            cn.iocoder.yudao.framework.web.config.WebProperties properties,
+            org.springframework.beans.factory.ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController> controller) {
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
+                cn.iocoder.yudao.module.mes.framework.web.core.filter.EdhrDecisionRequestLogMetadataFilter.businessTenantCopy(properties, controller));
+        registration.setOrder(cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum.API_ACCESS_LOG_FILTER - 2);
+        return registration;
+    }
+
+    @Bean
     public org.springframework.boot.web.servlet.FilterRegistrationBean<cn.iocoder.yudao.module.mes.framework.web.core.filter.MesWorkflowFailureLogFilter> mesWorkflowFailureLogFilter(
             cn.iocoder.yudao.framework.web.config.WebProperties properties,
             cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesWorkflowInteractionLog log) {

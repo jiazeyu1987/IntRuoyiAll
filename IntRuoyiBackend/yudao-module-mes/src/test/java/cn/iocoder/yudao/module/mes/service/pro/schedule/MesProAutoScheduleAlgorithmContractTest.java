@@ -81,7 +81,11 @@ import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleInputA
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCapacityLockMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -137,6 +141,7 @@ class MesProAutoScheduleAlgorithmContractTest {
 
     @Mock private MesProWorkOrderService workOrderService;
     @Mock private MesProWorkOrderMapper workOrderMapper;
+    @Mock private MesProScheduleCapacityLockMapper capacityLockMapper;
     @Mock private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Mock private MesProTaskMapper taskMapper;
     @Mock private MesMdWorkstationMapper workstationMapper;
@@ -179,8 +184,17 @@ class MesProAutoScheduleAlgorithmContractTest {
     private MesProScheduleOrderDO urgentOrder;
     private MesProScheduleOrderDO laterOrder;
 
+    @AfterEach
+    void clearSchedulingContext() {
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+        TenantContextHolder.clear();
+    }
+
     @BeforeEach
     void setUp() {
+        TenantContextHolder.setTenantId(1L);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        lenient().when(capacityLockMapper.lockTenantCapacity(1L)).thenReturn(1L);
         org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
                         org.mockito.ArgumentMatchers.anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
@@ -761,7 +775,7 @@ class MesProAutoScheduleAlgorithmContractTest {
 
     @Test
     void apply_shouldRefreshAndPersistNightShiftFromProductRouteConfigBeforeScheduling() {
-        urgentOrder = scheduleOrder(501L, 1L, LocalDate.of(2026, 5, 14), null);
+        urgentOrder = scheduleOrder(501L, 1L, LocalDate.of(2026, 5, 20), null);
         urgentOrder.setRouteVersionId(700L);
         MesProRouteProcessDO finiteRouteProcess = MesProRouteProcessDO.builder()
                 .id(30L).routeId(200L).processId(300L).sort(1).workstationId(800L)
@@ -784,10 +798,17 @@ class MesProAutoScheduleAlgorithmContractTest {
                             601L, 501L, 300L, 1, 30L, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
                             new BigDecimal("5"), null, null, false);
                     finiteProcess.setShiftHours(new BigDecimal("8"));
+                    finiteProcess.setShiftCapacityTotal(new BigDecimal("40"));
+                    finiteProcess.setRootProcessFlag(true);
+                    finiteProcess.setPredecessorRouteProcessIdsJson("[]");
                     MesProScheduleOrderProcessDO formulaProcess = scheduleOrderProcess(
                             602L, 501L, 301L, 2, 31L, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(),
                             null, new BigDecimal("3"), new BigDecimal("30"), false);
                     formulaProcess.setShiftHours(new BigDecimal("8"));
+                    formulaProcess.setShiftCapacityTotal(new BigDecimal("80"));
+                    formulaProcess.setRootProcessFlag(false);
+                    formulaProcess.setPredecessorRouteProcessId(30L);
+                    formulaProcess.setPredecessorRouteProcessIdsJson("[30]");
                     return List.of(finiteProcess, formulaProcess);
                 });
         when(routeProcessService.getRouteProcessListByRouteId(200L))
@@ -825,11 +846,6 @@ class MesProAutoScheduleAlgorithmContractTest {
                         .nightShiftEnabled(Boolean.FALSE).build()));
         when(workstationMapper.selectByIds(List.of(800L, 801L)))
                 .thenReturn(List.of(finiteWorkstation, formulaWorkstation));
-        when(workstationCapacityService.getCapacityMetricsUsingShiftHours(
-                List.of(formulaWorkstation))).thenReturn(Map.of(
-                        801L, MesMdWorkstationCapacityMetrics.builder()
-                                .configuredWorkerCount(1).currentWorkerCount(1)
-                                .todayCapacity(new BigDecimal("8")).build()));
         when(scheduleCalendarRuleMapper.selectById(1L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
                 .id(1L)
                 .skipStatutoryHolidays(false)
@@ -841,7 +857,8 @@ class MesProAutoScheduleAlgorithmContractTest {
         MesProAutoSchedulePreviewReqVO reqVO = req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0));
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
-        assertEquals(1, preview.getTasks().size());
+        assertEquals(2, preview.getSummary().getGeneratedTaskCount(), () -> preview.getIssues().toString());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), processTasks(preview, 1L, 300L).get(0).getStartDate());
         GanttDataRespVO previewTask = preview.getTasks().get(0);
         assertEquals(Integer.valueOf(301), previewTask.getType());
         assertNull(previewTask.getParent());
@@ -856,6 +873,7 @@ class MesProAutoScheduleAlgorithmContractTest {
                 .filter(process -> Long.valueOf(601L).equals(process.getId()))
                 .reduce((first, second) -> second)
                 .orElseThrow();
+        verify(capacityLockMapper).lockTenantCapacity(1L);
         assertEquals(9001L, refreshedProcess.getRouteScheduleConfigId());
         assertEquals(Boolean.TRUE, refreshedProcess.getNightShiftEnabled());
         assertEquals(1L, refreshedProcess.getCalendarRuleId());

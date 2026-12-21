@@ -123,8 +123,13 @@ public class ProcessPoolTimelineEventRespVO {
     @Schema(description = "PQC 关联活跃订单是否已放行")
     private Boolean released;
 
+    @Schema(description = "生产报工关联的任一活跃订单已有完工回执或放行申请，报工只读，不代表已上市放行")
+    private Boolean productionReportLocked;
+
     @Schema(description = "PQC 检验任务编号", example = "980001")
     private Long pqcTaskId;
+
+    private String batchRangeName;
 
     @Schema(description = "PQC 检验类型", example = "PATROL")
     private String inspectionType;
@@ -298,6 +303,9 @@ public class ProcessPoolTimelineEventRespVO {
         private Map<String, Object> displayConfig;
         private BigDecimal lowerLimit;
         private BigDecimal upperLimit;
+        private String validationMode;
+        private List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange> ranges;
+        private Integer decimalScale;
         private String parameterStatus;
     }
 

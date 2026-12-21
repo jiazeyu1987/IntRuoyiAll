@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -140,9 +141,11 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
                                 "formal source fingerprint changed after precheck");
                     }
                     MesProEdhrBatchTraceCaptureCommand capture = toCaptureCommand(command, second);
-                    MesProEdhrBatchTraceabilityRespVOWithLink trace = captureFormalMapping(capture);
+                    MesProEdhrBatchTraceabilityRespVOWithLink trace = captureFormalMapping(capture, second.activeSources);
                     markProvisioningReady(command, second.metadata);
                     event = persistSuccess(command, second, trace);
+                } catch (MesProEdhrBatchTraceFormalSourceResolver.MesProEdhrBatchTraceFormalSourceBlocked ex) {
+                    throw new TxCBusinessFailure(ex.getReasonCode(), ex.getMessage(), ex);
                 } catch (TxCBlockedException ex) {
                     throw new TxCBusinessFailure(ex.reasonCode, ex.getMessage(), ex);
                 } catch (RuntimeException ex) {
@@ -318,24 +321,40 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
         requireText(metadata, "originKey");
         requireText(metadata, "sourceSnapshotHash");
         requireText(metadata, "sourceVersion");
+        if (!Objects.equals(provisioningRecord.getSourceSnapshotHash(), metadata.getString("sourceSnapshotHash"))
+                || !Objects.equals(provisioningRecord.getSourceBundleHash(), requireText(metadata, "sourceBundleHash"))) {
+            throw blocked("SOURCE_SNAPSHOT_HASH_MISMATCH", "Provision record and OPEN evidence differ");
+        }
         JSONArray evidence = metadata.getJSONArray("sourceEvidence");
+        MesProEdhrBatchTraceFormalSourceResolver.ActiveSources activeSources;
         List<MesProcessPoolActiveOrderPickListBindingDO> bindings = List.of();
         List<MesProcessPoolActiveOrderPickListBindingItemDO> items = List.of();
         if (MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(entryType)) {
             Long credentialId = requireLong(metadata, "sourceCredentialId");
             MesFlow6CompletionBackfillReceipt receipt = completionReceiptPort.getByReceiptId(credentialId, tenantId);
-            evidence = MesProEdhrBatchTraceFormalSourceResolver.resolveActive(tenantId, receipt, metadata, evidence);
             requireLong(metadata, "activeOrderId");
             requireLong(metadata, "workOrderId");
             requireText(metadata, "completionTransactionId");
             requireLong(metadata, "completionVersion");
             requireLong(metadata, "completionBackfillReceiptId");
             List<MesBatchExecutionPickListSource> pickListSources = parsePickListSources(metadata);
-            List<MesProcessPoolActiveOrderPickListBindingDO> loadedBindings = new ArrayList<>();
+            activeSources = MesProEdhrBatchTraceFormalSourceResolver.resolveActive(
+                    tenantId, receipt, metadata, evidence, pickListSources);
+            // Query the whole set even when the audit carries []: an added binding invalidates the exception.
+            bindings = bindingMapper.selectListByActiveOrderId(metadata.getLong("activeOrderId"));
+            if (bindings == null || bindings.size() != pickListSources.size()) {
+                throw blocked("FLOW1_BINDING_REQUIRED", "current bindings differ from the frozen pick-list set");
+            }
+            Map<Long, MesProcessPoolActiveOrderPickListBindingDO> byId = new HashMap<>();
+            for (var binding : bindings) {
+                if (binding == null || byId.put(binding.getId(), binding) != null) {
+                    throw blocked("FLOW1_BINDING_REQUIRED", "invalid or duplicate formal pick-list binding");
+                }
+            }
             List<MesProcessPoolActiveOrderPickListBindingItemDO> loadedItems = new ArrayList<>();
             for (MesBatchExecutionPickListSource source : pickListSources) {
                 MesProcessPoolActiveOrderPickListBindingDO binding =
-                        bindingMapper.selectById(source.getPickListBindingId());
+                        byId.get(source.getPickListBindingId());
                 if (binding == null || !Objects.equals(binding.getTenantId(), tenantId)) {
                     throw blocked("FLOW1_BINDING_REQUIRED", "formal pick-list binding is missing or crosses tenant boundary");
                 }
@@ -355,11 +374,9 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
                     throw blocked("FLOW1_BINDING_REQUIRED",
                             "formal pick-list binding has no immutable line snapshots");
                 }
-                loadedBindings.add(binding);
                 loadedItems.addAll(bindingItems);
             }
             requirePickListEvidence(evidence, pickListSources);
-            bindings = List.copyOf(loadedBindings);
             items = List.copyOf(loadedItems);
         } else {
             throw blocked("FORMAL_ACTIVE_SOURCE_REQUIRED", "独立凭证功能已删除，请使用活跃订单完工来源");
@@ -375,7 +392,7 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
         String fingerprint = DigestUtil.sha256Hex(
                 MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(
                         JSON.toJSONString(fingerprintPayload)));
-        return new FormalInput(metadata, evidence, bindings, items, fingerprint);
+        return new FormalInput(metadata, evidence, activeSources, fingerprint);
     }
 
     private JSONObject parseMetadata(String metadataJson) {
@@ -453,7 +470,7 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
                     .setCompletionVersion(requiredInteger(metadata, "completionVersion"))
                     .setCompletionBackfillReceiptId(requiredLong(metadata, "completionBackfillReceiptId"))
                     .setCompletionBackfillReceiptHash(requiredText(metadata, "completionBackfillReceiptHash"))
-                    .setPickListSources(parsePickListSources(metadata))
+                    .setPickListSources(input.activeSources.pickListSources())
                     .setBatchProvisionReceiptId(requiredLong(metadata, "batchProvisionReceiptId"))
                     .setBatchProvisionStatus(requiredText(metadata, "batchProvisionStatus"))
                     .setHasActualLoss(metadata.getBoolean("hasActualLoss"));
@@ -466,8 +483,9 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
         return capture;
     }
 
-    private MesProEdhrBatchTraceabilityRespVOWithLink captureFormalMapping(MesProEdhrBatchTraceCaptureCommand capture) {
-        var response = traceabilityService.capture(capture);
+    private MesProEdhrBatchTraceabilityRespVOWithLink captureFormalMapping(
+            MesProEdhrBatchTraceCaptureCommand capture, MesProEdhrBatchTraceFormalSourceResolver.ActiveSources activeSources) {
+        var response = traceabilityService.captureFromTxC(capture, activeSources);
         List<MesProEdhrBatchTraceabilityRespVO.TraceLink> provisionLinks = response.getTraceLinks().stream()
                 .filter(link -> MesProEdhrBatchTraceLinkType.BATCH_PROVISION_RECEIPT.equals(link.getLinkType()))
                 .filter(link -> !"NOT_APPLICABLE".equalsIgnoreCase(link.getRelationStatus())).toList();
@@ -501,6 +519,9 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
         payload.put("sourceVersion", input.metadata.getString("sourceVersion"));
         payload.put("manifestVersion", trace.manifest.getManifestVersion());
         payload.put("sourceEvidence", input.evidence);
+        if (!input.activeSources.exceptions().isEmpty()) {
+            payload.put("orderExceptions", input.metadata.getJSONArray("orderExceptions"));
+        }
         return insertOutbox(command, SUCCESS_EVENT, MAPPING_STATUS_CAPTURED, null,
                 "formal source mapping persisted", false, trace.origin.getId(),
                 trace.provisionLink.getId(), trace.provisionLink.getSnapshotHash(),
@@ -640,8 +661,7 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
     }
 
     private List<MesBatchExecutionPickListSource> parsePickListSources(JSONObject metadata) {
-        JSONArray rawSources = metadata.getJSONArray("pickListSources");
-        if (rawSources == null || rawSources.isEmpty()) {
+        if (!(metadata.get("pickListSources") instanceof JSONArray rawSources)) {
             throw blocked("FLOW1_BINDING_REQUIRED", "formal pick-list source set is missing");
         }
         List<MesBatchExecutionPickListSource> sources = new ArrayList<>();
@@ -751,23 +771,9 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
         return value == null || value.isBlank();
     }
 
-    private static final class FormalInput {
-        private final JSONObject metadata;
-        private final JSONArray evidence;
-        private final List<MesProcessPoolActiveOrderPickListBindingDO> bindings;
-        private final List<MesProcessPoolActiveOrderPickListBindingItemDO> items;
-        private final String fingerprint;
-
-        private FormalInput(JSONObject metadata, JSONArray evidence,
-                            List<MesProcessPoolActiveOrderPickListBindingDO> bindings,
-                            List<MesProcessPoolActiveOrderPickListBindingItemDO> items,
-                            String fingerprint) {
-            this.metadata = metadata;
-            this.evidence = evidence;
-            this.bindings = bindings;
-            this.items = items;
-            this.fingerprint = fingerprint;
-        }
+    private record FormalInput(JSONObject metadata, JSONArray evidence,
+                               MesProEdhrBatchTraceFormalSourceResolver.ActiveSources activeSources,
+                               String fingerprint) {
     }
 
     private static final class MesProEdhrBatchTraceabilityRespVOWithLink {

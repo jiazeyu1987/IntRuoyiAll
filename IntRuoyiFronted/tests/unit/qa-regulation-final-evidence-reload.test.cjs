@@ -142,3 +142,16 @@ test('common set upgrade preserves each document evidence and does not invent mi
   assert.equal(payload.members[0].finalInspectionApplicable, true)
   assert.equal(payload.members[0].finalInspectionNotApplicableReason, undefined)
 })
+
+
+test('QA range rules round-trip, remain independent of the frozen version and reset on product change', () => {
+  const h = harness()
+  const rule = { name: '抽检组', mode: 'CUSTOM', processKeys: ['P:A', 'C:11:A'] }
+  h.applyQaRegulationConfiguration(configuration({ batchRanges: [rule] }))
+  assert.deepEqual(JSON.parse(JSON.stringify(h.buildQaRegulationSavePayload().batchRanges)), [rule])
+  h.context.qaRegulationDraft.batchRanges[0].processKeys.pop()
+  assert.equal(rule.processKeys.length, 2)
+  assert.equal(h.buildQaRegulationSavePayload(true).batchRanges[0].processKeys.length, 1)
+  h.applyQaRegulationConfiguration(configuration())
+  assert.equal(h.buildQaRegulationSavePayload().batchRanges.length, 0)
+})

@@ -31,16 +31,25 @@ const loadTypeScriptModule = (source, filename, requireModule = require) => {
     reportDiagnostics: true
   })
   const diagnostics = compiled.diagnostics || []
-  assert.equal(diagnostics.length, 0, 'TypeScript projection module must transpile without diagnostics.')
+  assert.equal(
+    diagnostics.length,
+    0,
+    'TypeScript projection module must transpile without diagnostics.'
+  )
   const module = { exports: {} }
-  Function('module', 'exports', 'require', compiled.outputText)(module, module.exports, requireModule)
+  Function(
+    'module',
+    'exports',
+    'require',
+    compiled.outputText
+  )(module, module.exports, requireModule)
   return module.exports
 }
 
 assert.match(
   apiSource,
-  /export type FrontlinePqcInspectionRuleKey = 'FIRST' \| 'PATROL_AM' \| 'PATROL_PM' \| 'FINAL'/,
-  'Frontend PQC API must preserve FIRST/PATROL_AM/PATROL_PM/FINAL as the formal rule-key union.'
+  /export type FrontlinePqcInspectionRuleKey = 'FIRST' \| 'PATROL' \| 'FINAL'/,
+  'Frontend PQC API must preserve FIRST/PATROL/FINAL as the formal rule-key union.'
 )
 assert.match(
   apiSource,
@@ -74,7 +83,11 @@ for (const field of [
   'taskRule',
   'releaseGate'
 ]) {
-  assert.match(ruleInterface, new RegExp(field + '\\??:'), 'Inspection type rule must retain ' + field + '.')
+  assert.match(
+    ruleInterface,
+    new RegExp(field + '\\??:'),
+    'Inspection type rule must retain ' + field + '.'
+  )
 }
 
 const summaryInterface = blockBetween(
@@ -90,7 +103,11 @@ for (const field of [
   'confirmedCount',
   'cancelledCount'
 ]) {
-  assert.match(summaryInterface, new RegExp(field + ':'), 'PQC task summary must retain ' + field + '.')
+  assert.match(
+    summaryInterface,
+    new RegExp(field + ':'),
+    'PQC task summary must retain ' + field + '.'
+  )
 }
 
 const processInterface = blockBetween(
@@ -158,8 +175,18 @@ const candidateInterface = blockBetween(
   'export interface FrontlinePqcProductionSubmitCandidateVO {',
   'export interface FrontlinePqcEquipmentOptionVO {'
 )
-for (const field of ['eventId', 'serverSubmitTime', 'activeOrderId', 'routeProcessId', 'processId']) {
-  assert.match(candidateInterface, new RegExp(field + ':'), 'Production candidate must retain ' + field + '.')
+for (const field of [
+  'eventId',
+  'serverSubmitTime',
+  'activeOrderId',
+  'routeProcessId',
+  'processId'
+]) {
+  assert.match(
+    candidateInterface,
+    new RegExp(field + ':'),
+    'Production candidate must retain ' + field + '.'
+  )
 }
 
 const itemInterface = blockBetween(
@@ -183,7 +210,11 @@ for (const field of [
   'equipmentOptions',
   'applicableInspectionTypes',
   'firstInspectionQuantity',
-  'patrolInspectionRatio',
+  'finalInspectionQuantity',
+  'inspectionLevel',
+  'aql',
+  'plannedInspectionQuantity',
+  'samplingEvidence',
   'critical',
   'failureRule',
   'sourceNote',
@@ -192,7 +223,11 @@ for (const field of [
   'sourceOriginalExcerpt',
   'sourceOriginalMethod'
 ]) {
-  assert.match(itemInterface, new RegExp(field + '\\??:'), 'PQC item projection must retain ' + field + '.')
+  assert.match(
+    itemInterface,
+    new RegExp(field + '\\??:'),
+    'PQC item projection must retain ' + field + '.'
+  )
 }
 assert.match(
   itemInterface,
@@ -210,11 +245,7 @@ assert.doesNotMatch(
   'The page must consume canonical standardText and inspectionMethod fields directly.'
 )
 assert.doesNotMatch(
-  blockBetween(
-    pageSource,
-    'const isPqcNumericResultType =',
-    'const resolvePqcNumericStep ='
-  ),
+  blockBetween(pageSource, 'const isPqcNumericResultType =', 'const resolvePqcNumericStep ='),
   /'NUMBER'|'DECIMAL'|'MEASURE'|'MEASURED_VALUE'/,
   'The page must not accept legacy numeric result-type aliases.'
 )
@@ -241,7 +272,7 @@ assert.match(
 )
 assert.match(
   helperBlock,
-  /return projectFrontlinePqcProcesses\(processes\)/,
+  /const projected = projectFrontlinePqcProcesses\(processes\)[\s\S]*await restoreReturnedPqcProcesses\(projected, activeOrderId\)[\s\S]*return projected/,
   'getPqcProcesses must apply the stable process and task projection to the network response.'
 )
 assert.doesNotMatch(
@@ -253,11 +284,6 @@ assert.doesNotMatch(
   apiSource + employeeContextSource,
   /getFrontlinePqcActiveOrderProcesses/,
   'The old helper identity must not remain in the API or its active-order consumer.'
-)
-assert.match(
-  employeeContextSource,
-  /buildFrontlinePqcActiveOrderProcessCacheKey[\s\S]{0,180}String\(activeOrder\.activeOrderId\)/,
-  'The PQC process cache must use activeOrderId as its only order identity.'
 )
 const clearPqcSelectionBlock = blockBetween(
   employeeContextSource,
@@ -281,7 +307,7 @@ assert.doesNotMatch(
 )
 assert.doesNotMatch(
   pageSource,
-  /withPqcTaskOption|process\.(?:pqcTaskId|inspectionType(?!Rules)|businessDate|shiftCode|roundNo|plannedInspectionQuantity)\b/,
+  /\bwithPqcTaskOption\b|process\.(?:pqcTaskId|inspectionType(?!Rules)|businessDate|shiftCode|roundNo|plannedInspectionQuantity)\b/,
   'The page must keep selected task identity locally and must not write task-option fields into the process DTO.'
 )
 assert.match(
@@ -318,7 +344,7 @@ assert.doesNotMatch(
 
 assert.match(
   qaTemplateSource,
-  /export type QaInspectionRegulationInspectionRuleKey = 'FIRST' \| 'PATROL_AM' \| 'PATROL_PM' \| 'FINAL'/,
+  /export type QaInspectionRegulationInspectionRuleKey = 'FIRST' \| 'PATROL' \| 'FINAL'/,
   'QA regulation frontend API must expose the same formal inspection rule-key union.'
 )
 assert.match(
@@ -339,37 +365,34 @@ assert.match(
 
 const { projectFrontlinePqcProcesses } = loadTypeScriptModule(projectionSource, 'pqcProjection.ts')
 
-const rule = (key, inspectionType) => ({
+const rule = (key) => ({
   key,
-  inspectionType,
+  inspectionType: key,
   label: key,
   roundLabel: key,
   required: true,
   taskRule: key,
   releaseGate: key
 })
-const task = (pqcTaskId, inspectionRuleKey, ruleSort, businessDate, taskStatus) => ({
+const task = (pqcTaskId, inspectionRuleKey, ruleSort, businessDate, taskStatus, roundNo = 1) => ({
   pqcTaskId,
   qaProcessId: 51,
   regulationVersionId: 61,
   inspectionRuleKey,
-  inspectionType: inspectionRuleKey.startsWith('PATROL') ? 'PATROL' : inspectionRuleKey,
+  inspectionType: inspectionRuleKey,
   businessDate,
   shiftCode: inspectionRuleKey,
-  roundNo: 1,
+  roundNo,
   plannedInspectionQuantity: pqcTaskId,
   taskStatus,
   ruleSort,
-  inspectionTypeRule: rule(
-    inspectionRuleKey,
-    inspectionRuleKey.startsWith('PATROL') ? 'PATROL' : inspectionRuleKey
-  ),
+  inspectionTypeRule: rule(inspectionRuleKey),
   inspectionItems: []
 })
 const reverseOrderedTasks = [
   task(404, 'FINAL', 40, [2026, 8, 14], 'CANCELLED'),
-  task(303, 'PATROL_PM', 30, [2026, 8, 13], 'CONFIRMED'),
-  task(202, 'PATROL_AM', 20, [2026, 8, 13], 'SUBMITTED'),
+  task(203, 'PATROL', 20, [2026, 8, 13], 'CONFIRMED', 2),
+  task(302, 'PATROL', 20, [2026, 8, 13], 'SUBMITTED'),
   task(101, 'FIRST', 10, [2026, 8, 13], 'PENDING')
 ]
 const processFixture = {
@@ -392,8 +415,8 @@ const processFixture = {
 const [projectedProcess] = projectFrontlinePqcProcesses([processFixture])
 assert.deepEqual(
   projectedProcess.pqcTaskOptions.map(({ inspectionRuleKey }) => inspectionRuleKey),
-  ['FIRST', 'PATROL_AM', 'PATROL_PM', 'FINAL'],
-  'Reverse network order must project to FIRST, AM patrol, PM patrol, FINAL without merging AM/PM.'
+  ['FIRST', 'PATROL', 'PATROL', 'FINAL'],
+  'Reverse network order must project to FIRST, patrol rounds 1 and 2, FINAL without merging rounds.'
 )
 assert.deepEqual(
   projectedProcess.pqcTaskOptions.map(({ taskStatus, plannedInspectionQuantity, pqcTaskId }) => [
@@ -403,8 +426,8 @@ assert.deepEqual(
   ]),
   [
     ['PENDING', 101, 101],
-    ['SUBMITTED', 202, 202],
-    ['CONFIRMED', 303, 303],
+    ['SUBMITTED', 302, 302],
+    ['CONFIRMED', 203, 203],
     ['CANCELLED', 404, 404]
   ],
   'Stable projection must preserve each rule task status, quantity, and task identity.'
@@ -414,10 +437,12 @@ assert.deepEqual(
   ['2026-08-13', '2026-08-13', '2026-08-13', '2026-08-14'],
   'Jackson LocalDate tuples must normalize to the formal YYYY-MM-DD page contract before sorting.'
 )
-const [stringDateProcess] = projectFrontlinePqcProcesses([{
-  ...processFixture,
-  pqcTaskOptions: [task(505, 'FINAL', 40, '2026-08-15', 'PENDING')]
-}])
+const [stringDateProcess] = projectFrontlinePqcProcesses([
+  {
+    ...processFixture,
+    pqcTaskOptions: [task(505, 'FINAL', 40, '2026-08-15', 'PENDING')]
+  }
+])
 assert.equal(
   stringDateProcess.pqcTaskOptions[0].businessDate,
   '2026-08-15',
@@ -478,12 +503,18 @@ const verifyRealConsumerIdentityAndStaleIsolation = async () => {
     employeeContextSource,
     'frontlineDeviceEmployeeContext.ts',
     (request) => {
+      if (request === '@/utils/errorMessage')
+        return loadTypeScriptModule(read('src/utils/errorMessage.ts'), 'errorMessage.ts', (id) => {
+          assert.equal(id, '../config/axios/errorCode')
+          return loadTypeScriptModule(read('src/config/axios/errorCode.ts'), 'errorCode.ts')
+        })
       assert.equal(request, '@/api/mes/pro/feedback')
       return {
         ProFeedbackApi: {
-          getPqcProcesses: (activeOrderId) => new Promise((resolve) => {
-            pendingLoads.set(activeOrderId, resolve)
-          })
+          getPqcProcesses: (activeOrderId) =>
+            new Promise((resolve) => {
+              pendingLoads.set(activeOrderId, resolve)
+            })
         }
       }
     }
@@ -508,6 +539,10 @@ const verifyRealConsumerIdentityAndStaleIsolation = async () => {
   assert.equal(employeeContext.isSameFrontlineActiveOrder(duplicateOrderA, duplicateOrderB), false)
   assert.equal(employeeContext.isSameFrontlineActiveOrder(duplicateOrderB, duplicateOrderB), true)
 
+  const key = employeeContext.buildFrontlinePqcActiveOrderProcessCacheKey
+  assert.notEqual(key(duplicateOrderA, 10), key(duplicateOrderB, 10))
+  assert.notEqual(key(duplicateOrderA, 10), key(duplicateOrderA, 11))
+  assert.notEqual(key(duplicateOrderA, 10), key(duplicateOrderA))
   const state = employeeContext.createFrontlineDeviceEmployeeState()
   const staleRequest = employeeContext.selectFrontlinePqcActiveOrder(state, duplicateOrderA)
   const currentRequest = employeeContext.selectFrontlinePqcActiveOrder(state, duplicateOrderB)
@@ -528,7 +563,7 @@ const verifyRealConsumerIdentityAndStaleIsolation = async () => {
 verifyRealConsumerIdentityAndStaleIsolation()
   .then(() => {
     console.log(
-      'PASS: frontline PQC process contract preserves full DTOs, formal identity, stable AM/PM order, and stale isolation'
+      'PASS: frontline PQC process contract preserves full DTOs, formal identity, stable patrol round order, and stale isolation'
     )
   })
   .catch((error) => {

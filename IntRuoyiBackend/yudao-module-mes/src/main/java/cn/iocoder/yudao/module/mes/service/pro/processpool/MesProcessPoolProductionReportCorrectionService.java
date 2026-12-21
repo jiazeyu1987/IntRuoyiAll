@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRange;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
@@ -958,6 +960,9 @@ public class MesProcessPoolProductionReportCorrectionService {
                 continue;
             }
             if (StrUtil.isNotBlank(change.getTextValue())) {
+                if (reading.hasNonNull("ranges") || reading.hasNonNull("validationMode")) {
+                    throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "数值参数不能更正为文本：" + parameterCode);
+                }
                 String before = StrUtil.blankToDefault(text(reading, "textValue"), text(reading, "value"));
                 String after = change.getTextValue().trim();
                 if (Objects.equals(before, after)) {
@@ -981,9 +986,12 @@ public class MesProcessPoolProductionReportCorrectionService {
                     continue;
                 }
                 reading.put("value", change.getValue());
-                reading.put("parameterStatus", resolveParameterStatus(
-                        change.getValue(), decimalOrNull(reading.get("lowerLimit")),
-                        decimalOrNull(reading.get("upperLimit"))));
+                // 更正仅使用原报工时由服务端写入的冻结标准，不能由更正请求改写。
+                reading.put("parameterStatus", MesDeviceParameterRanges.status(parameterCode, change.getValue(),
+                        decimalOrNull(reading.get("lowerLimit")), decimalOrNull(reading.get("upperLimit")),
+                        text(reading, "validationMode"), reading.hasNonNull("ranges")
+                                ? JsonUtils.parseArray(reading.get("ranges").toString(), MesDeviceParameterRange.class) : null,
+                        text(reading, "valueType"), reading.hasNonNull("decimalScale") ? reading.get("decimalScale").intValue() : null));
                 updateParameterCopies(payload, fieldValues, reading, parameterCode, change.getValue());
                 String parameterName = StrUtil.blankToDefault(text(reading, "parameterName"), parameterCode);
                 String unit = text(reading, "unit");
@@ -1143,16 +1151,6 @@ public class MesProcessPoolProductionReportCorrectionService {
             return normalized.compareTo(BigDecimal.ZERO) == 0 ? "0" : normalized.toPlainString();
         }
         return String.valueOf(value);
-    }
-
-    private String resolveParameterStatus(BigDecimal value, BigDecimal lower, BigDecimal upper) {
-        if (lower != null && value.compareTo(lower) < 0) {
-            return "BELOW_LOWER";
-        }
-        if (upper != null && value.compareTo(upper) > 0) {
-            return "ABOVE_UPPER";
-        }
-        return "NORMAL";
     }
 
     private String parameterKey(Long deviceId, String parameterCode) {

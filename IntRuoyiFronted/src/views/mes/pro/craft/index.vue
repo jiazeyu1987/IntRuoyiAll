@@ -238,10 +238,15 @@
           ><template #default="{ row }"
             ><el-input v-model="row.standardText" type="textarea" /></template
         ></el-table-column>
+        <el-table-column label="数值校验 / 型号区间" width="465">
+          <template #default="{ row }">
+            <ParameterRangesEditor v-if="numeric(row)" :parameter="row" @change="Object.assign(row, $event)" />
+          </template>
+        </el-table-column>
         <el-table-column label="下限" width="120"
           ><template #default="{ row }"
             ><el-input-number
-              v-if="numeric(row)"
+              v-if="numeric(row) && !row.validationMode"
               v-model="row.lowerLimit"
               controls-position="right"
               class="!w-100px" /></template
@@ -249,7 +254,7 @@
         <el-table-column label="上限" width="120"
           ><template #default="{ row }"
             ><el-input-number
-              v-if="numeric(row)"
+              v-if="numeric(row) && !row.validationMode"
               v-model="row.upperLimit"
               controls-position="right"
               class="!w-100px" /></template
@@ -460,6 +465,8 @@ const regroupHistory = computed<CraftRegroupImpact | undefined>(() =>
   history.value && ['MERGE', 'SPLIT'].includes(history.value.changeType) && history.value.afterJson
     ? JSON.parse(history.value.afterJson) : undefined)
 import { createSecureUuid } from '@/utils/uuid'
+import ParameterRangesEditor from '../shared/ParameterRangesEditor.vue'
+import { formatParameterRanges, validateParameterRanges } from '../shared/parameterRanges'
 import { validateCraftParameterDefaults } from './craftParameterValidation'
 import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import { changeDifferences } from '../shared/changeDifferences'
@@ -676,6 +683,8 @@ const setOptions = (p: CraftParameter, text: string) => {
   )
 }
 const resetTypeFields = (p: CraftParameter) => {
+  delete p.ranges
+  delete p.validationMode
   p.lowerLimit = null
   p.upperLimit = null
   p.defaultValue = null
@@ -708,6 +717,7 @@ const parameterText = (p?: CraftParameter) =>
         parameterTypes.find((t) => t.value === p.valueType)?.label,
         p.standardText,
         p.unit ? '单位 ' + p.unit : '',
+        formatParameterRanges(p),
         p.lowerLimit != null ? '下限 ' + p.lowerLimit : '',
         p.upperLimit != null ? '上限 ' + p.upperLimit : '',
         p.defaultValue != null
@@ -835,6 +845,18 @@ async function saveOrPreview() {
   if (!form.name.trim() || !form.processId || !form.reason.trim()) {
     editorError.value = '请填写工艺名称、所属工序和修改原因'
     return
+  }
+  for (const parameter of form.parameters) {
+    if (parameter.valueType && !parameter.standardText?.trim()) {
+      editorError.value = `参数“${parameter.parameterName || parameter.parameterCode}”：请填写标准说明`
+      return
+    }
+    if (parameter.validationMode == null && parameter.ranges == null) continue
+    const error = validateParameterRanges(parameter, parameter.defaultValue)
+    if (error) {
+      editorError.value = `参数“${parameter.parameterName || parameter.parameterCode}”：${error}`
+      return
+    }
   }
   const parameterError = validateCraftParameterDefaults(form.parameters)
   if (parameterError) {

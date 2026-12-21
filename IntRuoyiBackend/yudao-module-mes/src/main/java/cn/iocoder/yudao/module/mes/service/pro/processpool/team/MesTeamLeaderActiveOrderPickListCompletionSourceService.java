@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.hutool.core.util.IdUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -8,12 +9,16 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionPickListSourceResolver.Source;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -25,16 +30,106 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
 
     private final MesFormalProductionPickListSourceResolver sourceResolver;
+    private final OrderPickMaterialCatalog materialCatalog;
     private final MesProcessPoolActiveOrderPickListBindingMapper bindingMapper;
     private final MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper;
 
     public MesTeamLeaderActiveOrderPickListCompletionSourceService(
             MesFormalProductionPickListSourceResolver sourceResolver,
             MesProcessPoolActiveOrderPickListBindingMapper bindingMapper,
-            MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper) {
+            MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper,
+            OrderPickMaterialCatalog materialCatalog) {
+        this.materialCatalog = materialCatalog;
         this.sourceResolver = sourceResolver;
         this.bindingMapper = bindingMapper;
         this.bindingItemMapper = bindingItemMapper;
+    }
+
+    public List<MesOrderException> previewForCompletion(MesProcessPoolActiveOrderDO activeOrder) {
+        return planCompletion(activeOrder, false).exceptions();
+    }
+
+    public List<MesOrderException> freezeForCompletion(
+            MesProcessPoolActiveOrderDO activeOrder, Long actorUserId, String completionIdempotencyKey) {
+        if (actorUserId == null || StrUtil.isBlank(completionIdempotencyKey)) {
+            throw sourceMissing(activeOrder, "PICK_LIST_COMPLETION_IDENTITY_REQUIRED");
+        }
+        var plan = planCompletion(activeOrder, true);
+        if (!plan.additions().isEmpty()) {
+            insertBindings(activeOrder, actorUserId, completionIdempotencyKey, plan.additions());
+            var saved = bindingMapper.selectListByActiveOrderId(activeOrder.getId()).stream()
+                    .collect(Collectors.toMap(MesProcessPoolActiveOrderPickListBindingDO::getPickListId, b -> b));
+            for (Source source : plan.additions()) {
+                var binding = saved.get(source.header().getId());
+                if (binding == null || !source.hash().equals(binding.getSourceSnapshotHash())) {
+                    throw sourceMissing(activeOrder, "PICK_LIST_BINDING_READBACK_FAILED:" + source.header().getId());
+                }
+                readFrozenItems(activeOrder, plan.productionOrderNo(), binding, source);
+            }
+        }
+        return plan.exceptions();
+    }
+
+    private record CompletionPlan(String productionOrderNo, List<Source> additions, List<MesOrderException> exceptions) {}
+
+    private CompletionPlan planCompletion(MesProcessPoolActiveOrderDO order, boolean syncMissing) {
+        if (order == null || order.getId() == null || order.getWorkOrderId() == null) {
+            throw sourceMissing(order, "ACTIVE_ORDER_IDENTITY_REQUIRED");
+        }
+        var resolution = sourceResolver.inspectForCompletion(order, syncMissing);
+        var sources = resolution.sources().stream().collect(Collectors.toMap(s -> s.header().getId(), s -> s));
+        var current = bindingMapper.selectListByActiveOrderId(order.getId());
+        List<MesOrderException> issues = new ArrayList<>(resolution.exceptions());
+        Set<Long> bound = new HashSet<>();
+        Set<String> issued = new HashSet<>();
+        for (var binding : current) {
+            if (!bound.add(binding.getPickListId())) throw sourceMissing(order, "PICK_LIST_BINDING_DUPLICATED");
+            var source = sources.get(binding.getPickListId());
+            for (var item : readFrozenItems(order, resolution.productionOrderNo(), binding, source)) {
+                if (item.getActualQuantity() != null && item.getActualQuantity().signum() > 0) {
+                    issued.add(item.getMaterialNumber().trim());
+                }
+            }
+            if (source != null && !source.hash().equals(binding.getSourceSnapshotHash())) {
+                issues.add(new MesOrderException("PICK_LIST_CHANGED", "领料单" + binding.getSourceBillNo() + "已变更，保留原冻结记录"));
+            }
+        }
+        var additions = resolution.sources().stream().filter(s -> !bound.contains(s.header().getId())).toList();
+        if (resolution.sources().isEmpty() && issues.isEmpty()) {
+            String location = syncMissing ? "ERP" : "本地";
+            issues.add(new MesOrderException(bound.isEmpty() ? MesOrderException.PICK_LIST_MISSING : "PICK_LIST_SOURCE_ABSENT",
+                    location + "中未查询到生产订单(" + resolution.productionOrderNo() + ")对应的领料单"));
+        } else if (bound.isEmpty() && additions.isEmpty()) {
+            issues.add(0, new MesOrderException(MesOrderException.PICK_LIST_MISSING,
+                    "生产订单(" + resolution.productionOrderNo() + ")无可用领料单绑定"));
+        }
+        // 已绑定单据仅按冻结行计算，不能用 ERP 后来的变更补料。
+        additions.stream().flatMap(s -> s.items().stream())
+                .filter(item -> item.getActualQuantity() != null && item.getActualQuantity().signum() > 0)
+                .map(item -> item.getMaterialNumber().trim()).forEach(issued::add);
+        issues.addAll(materialCatalog.inspectForCompletion(order, resolution.productionOrderNo(), issued));
+        return new CompletionPlan(resolution.productionOrderNo(), additions, List.copyOf(issues));
+    }
+
+    private List<MesProcessPoolActiveOrderPickListBindingItemDO> readFrozenItems(
+            MesProcessPoolActiveOrderDO order, String number, MesProcessPoolActiveOrderPickListBindingDO binding, Source source) {
+        if (binding.getId() == null || binding.getPickListId() == null || !"BOUND".equals(binding.getBindingStatus())
+                || !Objects.equals(binding.getTenantId(), order.getTenantId())
+                || !order.getId().equals(binding.getActiveOrderId()) || !order.getWorkOrderId().equals(binding.getWorkOrderId())
+                || StrUtil.isBlank(binding.getSourceSnapshotHash())) {
+            throw sourceMissing(order, "PICK_LIST_BINDING_IDENTITY_INVALID");
+        }
+        var items = bindingItemMapper.selectListByBindingId(binding.getId());
+        if (items.isEmpty() || items.stream().anyMatch(item -> item.getId() == null || item.getPickListItemId() == null
+                || !Objects.equals(item.getTenantId(), order.getTenantId()) || !binding.getId().equals(item.getBindingId())
+                || !number.equals(StrUtil.trim(item.getProductionOrderNo())) || StrUtil.isBlank(item.getMaterialNumber())
+                || StrUtil.isBlank(item.getItemSnapshotHash()))) {
+            throw sourceMissing(order, "PICK_LIST_BINDING_ITEMS_INVALID:" + binding.getId());
+        }
+        if (source != null && source.hash().equals(binding.getSourceSnapshotHash())) {
+            validateFrozenItems(order, source, items);
+        }
+        return items;
     }
 
     public List<MesProcessPoolActiveOrderPickListBindingDO> freezeAll(
@@ -56,11 +151,33 @@ public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
         Map<Long, MesProcessPoolActiveOrderPickListBindingDO> existingByPickListId = current.stream()
                 .collect(Collectors.toMap(MesProcessPoolActiveOrderPickListBindingDO::getPickListId,
                         binding -> binding));
-        LocalDateTime boundAt = LocalDateTime.now();
-        for (MesFormalProductionPickListSourceResolver.Source source : sources) {
-            if (existingByPickListId.containsKey(source.header().getId())) {
-                continue;
+        materialCatalog.validateGroupedIssues(activeOrder, () -> {
+            // 已绑定的单据以原冻结明细为准，不能用变更后的 ERP 行替换或补足本单分组。
+            var issued = sources.stream().filter(source -> !existingByPickListId.containsKey(source.header().getId()))
+                    .flatMap(source -> source.items().stream())
+                    .filter(item -> item.getActualQuantity() != null && item.getActualQuantity().signum() > 0)
+                    .map(item -> item.getMaterialNumber().trim()).collect(Collectors.toCollection(java.util.HashSet::new));
+            for (var binding : current) {
+                for (var item : bindingItemMapper.selectListByBindingId(binding.getId())) {
+                    if (item.getActualQuantity() != null && item.getActualQuantity().signum() > 0) {
+                        issued.add(item.getMaterialNumber().trim());
+                    }
+                }
             }
+            return issued;
+        });
+        insertBindings(activeOrder, actorUserId, completionIdempotencyKey, sources.stream()
+                .filter(source -> !existingByPickListId.containsKey(source.header().getId())).toList());
+        List<MesProcessPoolActiveOrderPickListBindingDO> completed = bindingMapper
+                .selectListByActiveOrderId(activeOrder.getId());
+        validateExistingSet(activeOrder, sources, completed == null ? List.of() : completed, true);
+        return List.copyOf(completed);
+    }
+
+    private void insertBindings(MesProcessPoolActiveOrderDO activeOrder, Long actorUserId,
+                                String completionIdempotencyKey, List<Source> sources) {
+        LocalDateTime boundAt = LocalDateTime.now();
+        for (Source source : sources) {
             MesProcessPoolActiveOrderPickListBindingDO binding = MesProcessPoolActiveOrderPickListBindingDO.builder()
                     .id(IdUtil.getSnowflakeNextId()).activeOrderId(activeOrder.getId())
                     .workOrderId(activeOrder.getWorkOrderId()).pickListId(source.header().getId())
@@ -80,10 +197,6 @@ public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
                 }
             }
         }
-        List<MesProcessPoolActiveOrderPickListBindingDO> completed = bindingMapper
-                .selectListByActiveOrderId(activeOrder.getId());
-        validateExistingSet(activeOrder, sources, completed == null ? List.of() : completed, true);
-        return List.copyOf(completed);
     }
 
     private void validateExistingSet(MesProcessPoolActiveOrderDO activeOrder,
@@ -106,28 +219,32 @@ public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
                 continue;
             }
             List<MesProcessPoolActiveOrderPickListBindingItemDO> frozenItems = bindingItemMapper.selectListByBindingId(binding.getId());
-            if (!Objects.equals(binding.getSourceSnapshotHash(), source.hash())
-                    || frozenItems == null || frozenItems.size() != source.items().size()) {
+            validateFrozenItems(activeOrder, source, frozenItems);
+        }
+    }
+
+    private void validateFrozenItems(MesProcessPoolActiveOrderDO activeOrder, Source source,
+                                     List<MesProcessPoolActiveOrderPickListBindingItemDO> frozenItems) {
+        if (frozenItems == null || frozenItems.size() != source.items().size()) {
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
+                    activeOrder.getId(), "PICK_LIST_SOURCE_CHANGED:" + source.header().getId());
+        }
+        Map<Long, MesProcessPoolActiveOrderPickListBindingItemDO> frozenBySourceId = frozenItems.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(MesProcessPoolActiveOrderPickListBindingItemDO::getPickListItemId,
+                        item -> item, (left, right) -> {
+                            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
+                                    activeOrder.getId(), "PICK_LIST_FROZEN_ITEM_DUPLICATED:" + source.header().getId());
+                        }));
+        if (frozenBySourceId.size() != source.items().size()) {
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
+                    activeOrder.getId(), "PICK_LIST_FROZEN_ITEM_SET_CHANGED:" + source.header().getId());
+        }
+        for (ErpKingdeeProductionPickListItemDO sourceItem : source.items()) {
+            MesProcessPoolActiveOrderPickListBindingItemDO frozen = frozenBySourceId.get(sourceItem.getId());
+            if (!sameFrozenItem(frozen, sourceItem)) {
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
-                        activeOrder.getId(), "PICK_LIST_SOURCE_CHANGED:" + actualEntry.getKey());
-            }
-            Map<Long, MesProcessPoolActiveOrderPickListBindingItemDO> frozenBySourceId = frozenItems.stream()
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toMap(MesProcessPoolActiveOrderPickListBindingItemDO::getPickListItemId,
-                            item -> item, (left, right) -> {
-                                throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
-                                        activeOrder.getId(), "PICK_LIST_FROZEN_ITEM_DUPLICATED:" + actualEntry.getKey());
-                            }));
-            if (frozenBySourceId.size() != source.items().size()) {
-                throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
-                        activeOrder.getId(), "PICK_LIST_FROZEN_ITEM_SET_CHANGED:" + actualEntry.getKey());
-            }
-            for (ErpKingdeeProductionPickListItemDO sourceItem : source.items()) {
-                MesProcessPoolActiveOrderPickListBindingItemDO frozen = frozenBySourceId.get(sourceItem.getId());
-                if (!sameFrozenItem(frozen, sourceItem)) {
-                    throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
-                            activeOrder.getId(), "PICK_LIST_FROZEN_ITEM_CHANGED:" + sourceItem.getId());
-                }
+                        activeOrder.getId(), "PICK_LIST_FROZEN_ITEM_CHANGED:" + sourceItem.getId());
             }
         }
     }

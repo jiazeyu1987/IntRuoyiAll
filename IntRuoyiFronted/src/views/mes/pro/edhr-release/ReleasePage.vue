@@ -135,6 +135,7 @@
 
     <el-drawer v-model="signedDossierVisible" title="上市放行时签署的资料" size="82%">
       <div v-loading="signedDossierLoading">
+        <ReleaseOrderExceptions :order-exceptions="signedRelease?.orderExceptions" />
         <el-alert v-if="signedDossierError" :title="signedDossierError" type="error" :closable="false" />
         <template v-if="signedDossier">
           <p>资料修订：{{ signedDossier.revision }}</p>
@@ -164,6 +165,12 @@
         :closable="false"
         show-icon
         class="edhr-release-page__drawer-alert"
+      />
+      <MarketReleaseTraceExceptions
+        v-if="drawerVisible && currentRow?.releaseTransactionId"
+        :release-transaction-id="currentRow.releaseTransactionId"
+        :batch-execution-id="currentRow.batchExecutionId"
+        :active-order-id="currentRow.activeOrderId"
       />
       <el-table
         v-loading="checkItemLoading"
@@ -218,6 +225,8 @@ import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import MarketReleaseTraceExceptions from '../production-release/components/MarketReleaseTraceExceptions.vue'
+import ReleaseOrderExceptions from '../production-release/components/ReleaseOrderExceptions.vue'
 import MarketReleaseNegativeDecision from '../production-release/components/MarketReleaseNegativeDecision.vue'
 import {
   getEdhrRelease,
@@ -256,6 +265,7 @@ interface SignedDossier {
   manifestHash: string
   files: Array<{ fileName: string; categoryKey: string; fileId: string | number; fileSize: string | number; sha256: string }>
 }
+const signedRelease = ref<EdhrReleaseRowVO>()
 const signedDossier = ref<SignedDossier>()
 const signedDossierVisible = ref(false)
 const signedDossierLoading = ref(false)
@@ -263,6 +273,7 @@ const signedDossierError = ref('')
 let signedDossierRequest = 0
 const openSignedDossier = async (row: EdhrReleaseRowVO) => {
   const request = ++signedDossierRequest
+  signedRelease.value = undefined
   signedDossier.value = undefined
   signedDossierError.value = ''
   signedDossierVisible.value = true
@@ -271,6 +282,11 @@ const openSignedDossier = async (row: EdhrReleaseRowVO) => {
     if (!row.releaseTransactionId) throw new Error('放行记录缺少正式放行事务编号')
     const detail = await getEdhrRelease(row.releaseTransactionId)
     if (request !== signedDossierRequest) return
+    if (String(detail.releaseTransactionId) !== String(row.releaseTransactionId) ||
+      String(detail.batchExecutionId) !== String(row.batchExecutionId)) {
+      throw new Error('签署资料与当前放行记录不一致。')
+    }
+    signedRelease.value = detail
     if (!detail.signedDossierManifestJson) throw new Error('该历史放行记录未签署独立资料清单')
     signedDossier.value = parseExactIntegerJson(detail.signedDossierManifestJson)
   } catch (error) {

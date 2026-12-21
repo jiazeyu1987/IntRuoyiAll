@@ -1,3 +1,4 @@
+import type { OwnReturnRow } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import type { HandoffTask } from '@/api/mes/pro/handoff'
 import type { FrontlineSignatureScope } from '@/api/mes/pro/employeeSignatureCredential'
 import type {
@@ -5,7 +6,13 @@ import type {
   ProcessPoolTimelineLossDetailVO, ProcessPoolTimelineSelectedDeviceVO
 } from '@/api/mes/pro/processpool'
 import type { ProcessPoolProductionReportCorrectionReqVO } from '@/api/mes/pro/processpool/eventRevision'
+import { toDateTimeValue } from '@/utils/formatTime'
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
+
+export type ReturnedMaterialProgress = (
+  details: { materialId: string | number; outputQuantity: number }[],
+  factors: Record<string, number | null | undefined> | undefined
+) => { quantity: number; error?: undefined } | { error: string; quantity?: undefined }
 
 export type ProductionReturnScope = FrontlineSignatureScope & { workOrderId: number; leaderId: number }
 export type ProductionReturnLookupScope = Pick<ProductionReturnScope,
@@ -26,6 +33,29 @@ interface ProductionSnapshot {
 }
 
 const same = (a: unknown, b: unknown) => a != null && b != null && String(a) === String(b)
+
+export type PendingProductionReturn = { leader: ProductionReturn } | { own: OwnReturnRow }
+
+// 只展示当前签名人的第一笔。时间相同时按原待办编号排序，不把长编号转成 JS 数字。
+export function firstProductionReturn(scope: ProductionReturnScope, records: ProductionReturn[], rows: OwnReturnRow[]) {
+  const pending: { record: PendingProductionReturn; time: number; id: string }[] = []
+  const add = (record: PendingProductionReturn, at: string | number | Date | undefined, id: string) => {
+    const time = toDateTimeValue(at)?.getTime()
+    if (time === undefined) throw new Error('报工驳回时间无效，请联系班长核对。')
+    pending.push({ record, time, id })
+  }
+  for (const leader of records) add({ leader }, leader.event.submissionReviewedAt, String(leader.task.id))
+  for (const own of rows) {
+    if (scope.identityDomain !== 'SYSTEM_USER' || !same(own.actualEmployeeId, scope.actualEmployeeId) ||
+        !same(own.activeOrderId, scope.activeOrderId) || !same(own.routeProcessId, scope.routeProcessId)) continue
+    if (!same(own.workOrderId, scope.workOrderId) || !same(own.routeId, scope.routeId) || !same(own.processId, scope.processId)) {
+      throw new Error('退回报工与当前订单或工序不一致，请联系班长核对。')
+    }
+    add({ own }, own.rejectedAt, own.returnTaskId)
+  }
+  pending.sort((a, b) => a.time - b.time || a.id.length - b.id.length || a.id.localeCompare(b.id))
+  return pending[0]?.record
+}
 
 export const isProductionReturnTask = (task: HandoffTask, scope: ProductionReturnLookupScope) =>
   task.taskType === 'PRODUCTION_REVIEW' && task.sourceType === 'PROCESS_POOL_EVENT_REJECTED_REVIEW' &&

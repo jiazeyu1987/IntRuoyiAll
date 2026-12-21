@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import lombok.extern.slf4j.Slf4j;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -32,6 +34,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
 
 @Service
+@Slf4j
 public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         implements MesTeamLeaderActiveOrderReleaseLossSourceReader {
 
@@ -132,6 +135,7 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                     .filter(event -> matches(command, snapshot, event))
                     .toList();
             int sourcesBefore = sources.size();
+            int blockersBefore = blockers.size();
             for (MesProProcessPoolEventDO event : matchingEvents) {
                 MesProFeedbackDO feedback = feedbackById.get(event.getFeedbackSourceId());
                 MesProcessPoolReportAllocationDO allocation = uniqueAllocation(command, snapshot, event, targetAllocations);
@@ -148,14 +152,15 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                         || !String.valueOf(command.getActiveOrderId()).equals(payload.getString("activeOrderId"))
                         || payload.getJSONObject("activeOrderProcess") == null
                         || !String.valueOf(snapshot.getId()).equals(payload.getJSONObject("activeOrderProcess").getString("activeOrderProcessSnapshotId")))) continue;
+                boolean legacySimulation = MesCompletionLossCheck.legacyZeroCandidate(command, snapshot, event, allocation, payload);
                 if (payload == null || payload.getLong("activeOrderId") == null || payload.getLong("activeOrderId") <= 0
-                        || payload.getJSONObject("activeOrderProcess") == null) {
+                        || (!legacySimulation && payload.getJSONObject("activeOrderProcess") == null)) {
                     blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_EVENT", event.getId(), "activeOrderProcess",
                             "签名来源缺少订单工序归属", "请核对签名来源"));
                     continue;
                 }
-                boolean owned = payload != null && Objects.equals(command.getActiveOrderId(), payload.getLong("activeOrderId"))
-                        && Objects.equals(snapshot.getId(), payload.getJSONObject("activeOrderProcess") == null ? null : payload.getJSONObject("activeOrderProcess").getLong("activeOrderProcessSnapshotId"));
+                boolean owned = legacySimulation || (Objects.equals(command.getActiveOrderId(), payload.getLong("activeOrderId"))
+                        && Objects.equals(snapshot.getId(), payload.getJSONObject("activeOrderProcess").getLong("activeOrderProcessSnapshotId")));
                 if (payload != null && Objects.equals(command.getActiveOrderId(), payload.getLong("activeOrderId")) && !owned) {
                     blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_EVENT", event.getId(), "activeOrderProcessSnapshotId",
                             "签名损耗工序快照与当前订单工序不一致", "请核对签名来源"));
@@ -171,6 +176,10 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                         .filter(item -> "PRODUCTION".equals(item.getLeaderType()))
                         .max(Comparator.comparing(MesProcessPoolSubmissionReviewDO::getId)).orElse(null);
                 if (allocation == null && (review == null || !"APPROVED".equals(review.getReviewStatus()))) continue;
+                // Exclude only the pending extra report identified by the locked completion check.
+                // A reviewed event or an already-signed loss can never be removed via this flag.
+                if (allocation != null && allocation.getReviewId() == null && review == null
+                        && command.getPendingEventIds().contains(event.getId())) continue;
                 // Same effective revision ordering as MesProProcessPoolEventRevisionMapper.
                 var revisions = revisionMapper.selectList(new LambdaQueryWrapperX<MesProProcessPoolEventRevisionDO>()
                         .eq(MesProProcessPoolEventRevisionDO::getTenantId, command.getTenantId())
@@ -188,7 +197,7 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                         && (revision == null || (revision.getRevisionSignatureId() != null && revision.getRevisionSignatureUserId() != null
                         && revision.getServerRevisionTime() != null && StrUtil.isNotBlank(revision.getRevisionSignatureSnapshot())
                         && Objects.equals(JSON.parseObject(revision.getAfterPayload()), payload)));
-                if (!lock && (review == null || !"APPROVED".equals(review.getReviewStatus()))) continue;
+                if (!lock && !command.isCompletionCheck() && (review == null || !"APPROVED".equals(review.getReviewStatus()))) continue;
                 if (!currentRevision || !validFormalJoin(command, snapshot, event, feedback, allocation, review)) {
                     boolean correctionAwaitingReview = revision != null && review != null
                             && !Objects.equals(review.getSourceRevisionId(), revision.getId());
@@ -200,11 +209,27 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                                     : "请修复正式生产反馈追溯后重新申请"));
                     continue;
                 }
-                if (!validSignatures(feedback, event, allocation, review)) {
+                boolean signaturesValid;
+                try {
+                    signaturesValid = validSignatures(feedback, event, allocation, review);
+                } catch (ServiceException ex) {
+                    if (!command.isCompletionCheck() || !Objects.equals(ex.getCode(),
+                            MesProductionSignatureEvidenceService.EVIDENCE_INVALID.getCode())) throw ex;
+                    log.warn("[completion-loss] evidence invalid locked={} tenantId={} orderId={} workOrderId={} routeProcessId={} eventId={} reviewId={} code={}",
+                            lock, command.getTenantId(), command.getActiveOrderId(), command.getWorkOrderId(),
+                            snapshot.getRouteProcessId(), event.getId(), review.getId(), ex.getCode());
+                    if (lock) throw ex;
+                    // 预览只转换明确的证据校验错误，保留原错误码；服务异常和锁定提交仍按原错误失败。
+                    blockers.add(blocker("PRODUCTION_SIGNATURE_REQUIRED", snapshot, "PRODUCTION_EVENT", event.getId(),
+                            "signatureId", ex.getMessage() + "（" + ex.getCode() + "）", legacySimulation
+                                    ? "请核对原模拟批次和报工会话记录" : "请核对原报工签名和提交记录"));
+                    continue;
+                }
+                if (!signaturesValid || (legacySimulation && !MesCompletionLossCheck.matchesReview(event, feedback, review, revision))) {
                     blockers.add(blocker("PRODUCTION_SIGNATURE_REQUIRED", snapshot, "PRODUCTION_REVIEW",
                             review.getId(), null,
-                            "生产反馈提交或生产组长 APPROVED 复核缺少正式签名证据",
-                            "请由正式填写人和生产组长完成电子签名"));
+                            legacySimulation ? "旧模拟报工的反馈或复核证据不一致" : "生产反馈提交或生产组长 APPROVED 复核缺少正式签名证据",
+                            legacySimulation ? "请核对模拟批次、反馈损耗及组长复核记录" : "请由正式填写人和生产组长完成电子签名"));
                     continue;
                 }
                 BigDecimal quantity = owned ? payload.getBigDecimal("lossQuantity") : BigDecimal.ZERO;
@@ -213,7 +238,7 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                 if (quantity == null || quantity.signum() < 0 || details == null
                         || (owned && (feedback.getUnqualifiedQuantity() == null
                         || quantity.compareTo(feedback.getUnqualifiedQuantity()) != 0))
-                        || (owned && (!Objects.equals(quantity.signum() > 0, payload.getBoolean("hasActualLoss"))
+                        || (owned && !legacySimulation && (!Objects.equals(quantity.signum() > 0, payload.getBoolean("hasActualLoss"))
                         || !Objects.equals(quantity.signum() == 0, payload.getBoolean("zeroLossConfirmed"))
                         || !Objects.equals(quantity.signum() > 0 ? "REQUIRED" : "NO_LOSS", payload.getString("lossDecision"))))
                         || details.stream().anyMatch(item -> item == null || item.getQuantity() == null || item.getQuantity().signum() <= 0
@@ -225,12 +250,13 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                     continue;
                 }
                 sources.add(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource()
+                        .setDeterminationMode(legacySimulation ? MesCompletionLossCheck.LEGACY_SIMULATION : DETERMINATION_MODE)
                         .setSnapshot(snapshot).setFeedback(feedback).setEvent(event).setAllocation(allocation).setReview(review)
                         .setReplenishmentSources(List.of()).setFormalLossQuantity(quantity).setLossDetails(details)
-                        .setHasActualLoss(quantity.signum() > 0).setZeroLossConfirmed(quantity.signum() == 0)
+                        .setHasActualLoss(quantity.signum() > 0).setZeroLossConfirmed(!legacySimulation && quantity.signum() == 0)
                         .setLossDecision(quantity.signum() > 0 ? "REQUIRED" : "NO_LOSS"));
             }
-            if (sources.size() == sourcesBefore ) {
+            if (sources.size() == sourcesBefore && (!command.isCompletionCheck() || blockers.size() == blockersBefore)) {
                 blockers.add(blocker("LOSS_SOURCE_NOT_FORMED", snapshot, "ROUTE_PROCESS",
                         snapshot.getRouteProcessId(), null,
                         "当前活跃订单工序缺少正式生产反馈提交",
