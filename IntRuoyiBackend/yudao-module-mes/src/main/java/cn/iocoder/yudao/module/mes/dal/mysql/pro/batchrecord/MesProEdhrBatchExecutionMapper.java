@@ -160,6 +160,11 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
     }
 
     default LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> buildPageQuery(EdhrBatchExecutionPageReqVO reqVO) {
+        return buildPageQuery(reqVO, java.util.Set.of());
+    }
+
+    default LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> buildPageQuery(
+            EdhrBatchExecutionPageReqVO reqVO, java.util.Set<Long> completedFlowIds) {
         LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> queryWrapper = new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
                 .inIfPresent(MesProEdhrBatchExecutionDO::getId, reqVO.getBatchExecutionIds())
                 .likeIfPresent(MesProEdhrBatchExecutionDO::getBatchExecutionCode, reqVO.getBatchExecutionCode())
@@ -204,14 +209,18 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                     + "AND rt.release_status = 'RELEASED'");
         }
         if (Boolean.TRUE.equals(reqVO.getReleasedOnly())) {
-            queryWrapper.exists(releasedTransactionExistsSql(reqVO.getReleaseApprovedTime()));
+            queryWrapper.and(w -> w.exists(releasedTransactionExistsSql(reqVO.getReleaseApprovedTime()))
+                    .or(!completedFlowIds.isEmpty()).in(!completedFlowIds.isEmpty(),
+                            MesProEdhrBatchExecutionDO::getId, completedFlowIds));
         }
         if (Boolean.TRUE.equals(reqVO.getCompletedTraceOnly())) {
             queryWrapper.and(wrapper -> wrapper
                     .in(MesProEdhrBatchExecutionDO::getStatus,
                             BATCH_STATUS_ARCHIVED, BATCH_STATUS_REJECTED, BATCH_STATUS_VOIDED)
                     .or()
-                    .exists(releasedTransactionExistsSql()));
+                    .exists(releasedTransactionExistsSql())
+                    .or(!completedFlowIds.isEmpty()).in(!completedFlowIds.isEmpty(),
+                            MesProEdhrBatchExecutionDO::getId, completedFlowIds));
         } else {
             queryWrapper.notIn(MesProEdhrBatchExecutionDO::getStatus, BATCH_STATUS_VOIDED);
         }

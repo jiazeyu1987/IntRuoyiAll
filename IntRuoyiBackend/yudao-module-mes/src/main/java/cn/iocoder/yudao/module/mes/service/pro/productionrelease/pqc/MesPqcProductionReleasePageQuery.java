@@ -15,4 +15,6 @@ public class MesPqcProductionReleasePageQuery {
     private String batchCode;
     private Long applicationId;
     private Long pqcReleaseWorkTaskId;
+    /** 仅由服务端按已验签的本轮记录计算，不接受客户端传入。 */
+    private java.util.List<Long> signedApplicationIds = java.util.List.of();
 }

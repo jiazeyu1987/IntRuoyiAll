@@ -124,12 +124,12 @@
                       v-hasPermi="['mes:pro-production-release:pqc-approve']"
                       link
                       type="success"
-                      :disabled="row.underReview || row.approvalReady === false || !!row.rehearsal?.productionSignatureId"
+                      :disabled="row.underReview || row.approvalReady === false"
                       :title="row.approvalBlockerReason || '放行'"
                       data-pqc-production-release-approve
                       @click="selectReleaseForApproval(row)"
                     >
-                      {{ row.rehearsal?.productionSignatureId ? '测试已签名' : '放行' }}
+                      放行
                     </el-button>
                     <el-button
                       v-hasPermi="['mes:pro-edhr-nonconformance-review:create']"
@@ -155,7 +155,7 @@
     <Dialog
       v-model="releaseDialogVisible"
       data-pqc-production-release-dialog
-      title="确认生产放行"
+      :title="selectedRow?.signatureFlow ? '确认生产放行（仅流程签署）' : '确认生产放行'"
       width="540px"
       :before-close="beforeReleaseDialogClose"
     >
@@ -168,7 +168,6 @@
           }}</el-descriptions-item>
         </el-descriptions>
 
-        <el-alert v-if="selectedRow.rehearsal" title="本次为生产测试签名，不改变正式放行状态。" type="info" :closable="false" />
         <ReleaseOrderExceptions :order-exceptions="selectedRow.orderExceptions" />
         <el-alert
           v-if="releaseError"
@@ -237,8 +236,8 @@ import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPre
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
+import { productionRehearsal, signRehearsal } from '@/api/mes/pro/productionRelease/rehearsal'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
-import { getRehearsals, productionRehearsal, signRehearsal, type RehearsalItem } from '@/api/mes/pro/productionRelease/rehearsal'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('PQC_RELEASE')
@@ -298,7 +297,7 @@ const releaseDialogVisible = ref(false)
 const releaseSubmitting = ref(false)
 const releaseError = ref('')
 watch(releaseError,value=>{if(value)workflowLog.blocked()})
-type PqcReleaseReviewRow = MesPqcProductionReleasePageItemRespVO & { orderExceptions?: ReleaseOrderException[]; rehearsal?: RehearsalItem }
+type PqcReleaseReviewRow = MesPqcProductionReleasePageItemRespVO & { orderExceptions?: ReleaseOrderException[] }
 const selectedRow = ref<PqcReleaseReviewRow>()
 const releaseResult = ref<MesPqcProductionReleaseDecisionRespVO>()
 const releaseOutcomeUncertain = ref(false)
@@ -365,6 +364,7 @@ const getList = async (
   loadError.value = ''
   try {
     const data = await getPqcProductionReleasePage({
+      includeReleaseRehearsals: activeView.value === PQC_RELEASE_VIEW_PENDING,
       listFilters: queryParams.listFilters,
       pageNo: queryParams.pageNo,
       pageSize: queryParams.pageSize,
@@ -383,14 +383,10 @@ const getList = async (
     )) {
       throw new Error('未查询到唯一匹配当前申请和工作任务的生产放行记录。')
     }
-    const canApprove = userStore.permissions.has('mes:pro-production-release:pqc-approve') || userStore.permissions.has('*:*:*')
-    const items = activeView.value === PQC_RELEASE_VIEW_PENDING && canApprove && data.list?.length
-      ? await getRehearsals('pqc', current) : []
-    if (!current()) return false
-    list.value = (data.list || []).map(row => ({ ...row, rehearsal: productionRehearsal(items, row) }))
+    list.value = data.list || []
     total.value = data.total || 0
     if (!exactContext && activeView.value === PQC_RELEASE_VIEW_COMPLETED) {
-      void getPqcProductionReleasePage({ pageNo: 1, pageSize: 1, viewStatus: PQC_RELEASE_VIEW_PENDING },
+      void getPqcProductionReleasePage({ pageNo: 1, pageSize: 1, viewStatus: PQC_RELEASE_VIEW_PENDING, includeReleaseRehearsals: true },
         { ignoreErrorMessage: true, isRequestContextCurrent: current }).then(page => {
           if (current()) pendingCount.value = page.total
         }).catch(error => {
@@ -613,8 +609,16 @@ const openPqcReleaseFromRoute = async () => {
     if (!userStore.permissions.has('mes:pro-production-release:pqc-approve') && !userStore.permissions.has('*:*:*')) {
       return
     }
-    if (row.rehearsal?.productionSignatureId) return
-    openReleaseDialog({ ...row, orderExceptions: row.rehearsal ? row.rehearsal.exceptions : orderExceptions })
+    if (row.signatureFlow) {
+      const flow = productionRehearsal([row.signatureFlow], row)
+      if (!flow) throw new Error('签署对象与当前申请不一致，请刷新。')
+      if (flow.productionSignatureId) {
+        await handleDetailBack()
+        return
+      }
+      orderExceptions = flow.exceptions
+    }
+    openReleaseDialog({ ...row, orderExceptions })
   } catch (error) {
     if (!isCurrent()) return
     list.value = []
@@ -932,23 +936,26 @@ const submitRelease = async () => {
     releaseError.value = '电子签名凭据不能为空。'
     return
   }
-  if (row.rehearsal) {
+  if (row.signatureFlow) {
     releaseSubmitting.value = true
     releaseError.value = ''
     try {
-      const receipt = await signRehearsal('pqc', row.rehearsal, signaturePassword, releaseForm.approvalOpinion.trim(), isCurrent)
-      if (!isCurrent()) return
-      const original = row.rehearsal
-      list.value = list.value.map(item => item.rehearsal === original ? { ...item, rehearsal: receipt } : item)
-      releaseDialogVisible.value = false
-      message.success('生产测试签名已记录，可在上市放行页继续签名。')
+      await signRehearsal('pqc', row.signatureFlow, signaturePassword, releaseForm.approvalOpinion.trim(), isCurrent)
     } catch (error) {
-      if (!isCurrent()) return
-      releaseForm.signaturePassword = ''
-      releaseSubmitting.value = false
-      releaseOutcomeUncertain.value = true
-      releaseError.value = resolveErrorMessage(error, '未确认生产测试签名。') + ' 请刷新列表核对后再操作。'
+      if (isCurrent()) {
+        releaseForm.signaturePassword = ''
+        releaseSubmitting.value = false
+        releaseOutcomeUncertain.value = true
+        releaseError.value = resolveErrorMessage(error, '未确认生产签名。') + ' 请刷新列表核对后再操作。'
+      }
+      return
     }
+    if (!isCurrent()) return
+    releaseForm.signaturePassword = ''
+    releaseSubmitting.value = false
+    releaseDialogVisible.value = false
+    message.success('生产签名完成，已转入上市放行')
+    await handleDetailBack()
     return
   }
   const scopeKey = releaseRequestScopeKey(row)

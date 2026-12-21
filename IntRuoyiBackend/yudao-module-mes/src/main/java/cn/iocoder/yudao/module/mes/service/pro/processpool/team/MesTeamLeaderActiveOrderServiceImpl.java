@@ -229,6 +229,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private static final String SHIFT_FINAL = "FINAL";
     private static final int DEFAULT_ROUND_NO = 1;
     private static final int ACTIVE_ORDER_CANDIDATE_LIMIT = 20;
+    private static final String RELEASED_ADMISSION_REASON = "生产工单已放行，不能重新加入活跃订单";
+    private static final String MIGRATION_REPLAN_REASON = "生产工单工艺已迁移，但仍在使用旧工艺排产，请先重排后再加入活跃订单";
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR =
             BigDecimal.ONE.setScale(6, RoundingMode.HALF_UP);
     private static final String PRODUCTION_CONFIG_MIGRATION_SOURCE_ROUTE_VERSION = "ROUTE_VERSION";
@@ -467,8 +469,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 })
                 .toList();
         CandidateEligibilityContext context = buildCandidateEligibilityContext(workOrdersRequiringCurrentContext, true, pins);
+        List<Long> admissionIds = workOrdersRequiringCurrentContext.stream()
+                .map(MesProWorkOrderDO::getId).distinct().toList();
+        Set<Long> pendingReplanIds = admissionIds.isEmpty() ? Set.of()
+                : new LinkedHashSet<>(routeProductMapper.selectPendingMigrationReplanIds(admissionIds, false));
         List<MesTeamLeaderActiveOrderCandidateBO> candidates = workOrders.stream()
-                .map(workOrder -> toActiveOrderCandidate(workOrder, context, historyByWorkOrderId))
+                .map(workOrder -> toActiveOrderCandidate(workOrder, context, historyByWorkOrderId, pendingReplanIds))
                 .sorted((left, right) -> Boolean.compare(right.isEligible(), left.isEligible()))
                 .limit(ACTIVE_ORDER_CANDIDATE_LIMIT)
                 .toList();
@@ -708,8 +714,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private MesTeamLeaderActiveOrderCandidateBO toActiveOrderCandidate(MesProWorkOrderDO workOrder,
                                                                        CandidateEligibilityContext context,
-                                                                       Map<Long, List<MesProcessPoolActiveOrderDO>> historyByWorkOrderId) {
-        CandidateEligibility eligibility = evaluateCandidateEligibility(workOrder, context, historyByWorkOrderId);
+                                                                       Map<Long, List<MesProcessPoolActiveOrderDO>> historyByWorkOrderId,
+                                                                       Set<Long> pendingReplanIds) {
+        CandidateEligibility eligibility = evaluateCandidateEligibility(workOrder, context, historyByWorkOrderId,
+                pendingReplanIds);
         return MesTeamLeaderActiveOrderCandidateBO.builder()
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
@@ -721,7 +729,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private CandidateEligibility evaluateCandidateEligibility(MesProWorkOrderDO workOrder,
                                                                CandidateEligibilityContext context,
-                                                               Map<Long, List<MesProcessPoolActiveOrderDO>> historyByWorkOrderId) {
+                                                               Map<Long, List<MesProcessPoolActiveOrderDO>> historyByWorkOrderId,
+                                                               Set<Long> pendingReplanIds) {
         if (workOrder == null || workOrder.getId() == null) {
             return blockedCandidate("缺少生产工单");
         }
@@ -734,8 +743,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         List<MesProcessPoolActiveOrderDO> history = historyByWorkOrderId
                 .getOrDefault(workOrder.getId(), Collections.emptyList());
         if (!history.isEmpty()) {
-            return evaluateCandidateHistory(workOrder, context, history);
+            return evaluateCandidateHistory(workOrder, context, history, pendingReplanIds);
         }
+        if (isReleasedWorkOrder(workOrder)) return blockedCandidate(RELEASED_ADMISSION_REASON);
+        if (pendingReplanIds.contains(workOrder.getId())) return blockedCandidate(MIGRATION_REPLAN_REASON);
         RouteSourceResolution resolution = resolveProductionRouteSource(workOrder, context);
         if (resolution.source() == null) {
             return blockedCandidate(resolution.ineligibleReason());
@@ -746,7 +757,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private CandidateEligibility evaluateCandidateHistory(MesProWorkOrderDO workOrder,
                                                            CandidateEligibilityContext context,
-                                                           List<MesProcessPoolActiveOrderDO> history) {
+                                                           List<MesProcessPoolActiveOrderDO> history,
+                                                           Set<Long> pendingReplanIds) {
         if (history.stream().anyMatch(order -> "CLOSED".equals(order.getActiveStatus()))) {
             return blockedCandidate("生产工单已关闭或已放行，不能重新加入活跃订单");
         }
@@ -759,6 +771,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             return eligibleCandidate(CANDIDATE_STATE_REUSABLE);
         }
         if (STATUS_REMOVED.equals(historicalOrder.getActiveStatus())) {
+            if (isReleasedWorkOrder(workOrder)) return blockedCandidate(RELEASED_ADMISSION_REASON);
+            if (pendingReplanIds.contains(workOrder.getId())) return blockedCandidate(MIGRATION_REPLAN_REASON);
             RouteSourceResolution resolution = resolveProductionRouteSource(workOrder, context);
             if (resolution.source() == null) {
                 return blockedCandidate(resolution.ineligibleReason());
@@ -1043,15 +1057,17 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 throw new IllegalArgumentException("SIMULATION_COPY_STAGE_INVALID");
             }
         }
-        MesProWorkOrderDO workOrder = workOrderService.validateWorkOrderExists(reqBO.getWorkOrderId());
+        // 从首次校验起就使用锁定的当前工单，避免等待放行或重排后仍按旧状态入池。
+        MesProWorkOrderDO workOrder = workOrderService.validateWorkOrderExistsForUpdate(reqBO.getWorkOrderId());
         localTestRunSourceGuard.requireProductionAdmission(workOrder);
         nonconformanceReviewService.ensureWorkOrderNotFrozen(workOrder.getId(), "加入活跃订单");
         MesProcessPoolActiveOrderPickListBindingDO pickList = null;
         if (!Boolean.TRUE.equals(reqBO.getForceNewVersionUpgradeOrder())) {
-            MesTeamLeaderActiveOrderAddResult historicalResult = resolveActiveOrderHistory(reqBO, pickList);
+            MesTeamLeaderActiveOrderAddResult historicalResult = resolveActiveOrderHistory(reqBO, pickList, workOrder);
             if (historicalResult != null) {
                 return historicalResult;
             }
+            requireUnreleasedWorkOrderForAdmission(workOrder);
         }
         BigDecimal erpFixedQuantity = activeOrderQuantitySnapshot(workOrder);
         ActiveOrderRouteSource routeSource = reqBO.getTargetRouteVersionId() == null
@@ -1063,14 +1079,16 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         }
         routeStartAuthorizationService.assertCanJoinRoute(reqBO.getLeaderUserId(), routeId);
         Long routeVersionId = routeSource.routeVersionId();
-        if (reqBO.getTargetRouteVersionId() == null && !routeVersionId.equals(routeProductMapper.lockAdmissionVersion(
-                workOrder.getId(), workOrder.getProductId(), routeId, routeVersionId))) {
-            throw invalidParamException("产品工艺绑定或版本已变化，请刷新后重新加入活跃订单");
+        if (reqBO.getTargetRouteVersionId() == null) {
+            requireCurrentAdmissionVersion(workOrder, routeSource);
         }
         MesProcessPoolActiveOrderDO existing = selectExistingActiveOrder(reqBO.getWorkOrderId(), routeId,
                 routeVersionId);
         if (existing != null && !Boolean.TRUE.equals(reqBO.getForceNewVersionUpgradeOrder())) {
             return addResult(existing.getId(), ACTION_REUSE, reqBO.getWorkOrderId(), null);
+        }
+        if (!Boolean.TRUE.equals(reqBO.getForceNewVersionUpgradeOrder())) {
+            requireMigrationReplannedForAdmission(workOrder.getId());
         }
         ActiveOrderQaSource qaSource = reqBO.getTargetQaRegulationVersionId() == null
                 ? requireLatestQaSource(routeId, workOrder)
@@ -1110,7 +1128,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 return addResult(concurrentlyAdded.getId(), ACTION_REUSE, reqBO.getWorkOrderId(), null);
             }
             if (!Boolean.TRUE.equals(reqBO.getForceNewVersionUpgradeOrder())) {
-                MesTeamLeaderActiveOrderAddResult concurrentlyResolved = resolveActiveOrderHistory(reqBO, pickList);
+                MesTeamLeaderActiveOrderAddResult concurrentlyResolved = resolveActiveOrderHistory(reqBO, pickList, workOrder);
                 if (concurrentlyResolved != null) {
                     return concurrentlyResolved;
                 }
@@ -2557,11 +2575,11 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     }
 
     private ActiveOrderRebuildSnapshotSource refreshActiveOrderSnapshot(MesProcessPoolActiveOrderDO activeOrder) {
-        return refreshActiveOrderSnapshot(activeOrder, resolveActiveOrderSnapshotSource(activeOrder));
+        var workOrder = workOrderService.validateWorkOrderExists(activeOrder.getWorkOrderId());
+        return refreshActiveOrderSnapshot(activeOrder, resolveActiveOrderSnapshotSource(workOrder));
     }
 
-    private ActiveOrderRebuildSnapshotSource resolveActiveOrderSnapshotSource(MesProcessPoolActiveOrderDO activeOrder) {
-        MesProWorkOrderDO workOrder = workOrderService.validateWorkOrderExists(activeOrder.getWorkOrderId());
+    private ActiveOrderRebuildSnapshotSource resolveActiveOrderSnapshotSource(MesProWorkOrderDO workOrder) {
         BigDecimal erpFixedQuantity = activeOrderQuantitySnapshot(workOrder);
         ActiveOrderRouteSource routeSource = requireProductionRouteSourceForAdd(workOrder);
         ActiveOrderQaSource qaSource = requireLatestQaSource(routeSource.routeId(), workOrder);
@@ -3380,7 +3398,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private MesTeamLeaderActiveOrderAddResult resolveActiveOrderHistory(
             MesTeamLeaderActiveOrderAddReqBO reqBO,
-            MesProcessPoolActiveOrderPickListBindingDO pickList) {
+            MesProcessPoolActiveOrderPickListBindingDO pickList, MesProWorkOrderDO workOrder) {
         List<MesProcessPoolActiveOrderDO> history = activeOrderMapper
                 .selectHistoryByWorkOrderIdForUpdate(reqBO.getWorkOrderId());
         if (history != null) {
@@ -3405,7 +3423,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             return addResult(historicalOrder.getId(), ACTION_REUSE, reqBO.getWorkOrderId(), pickList);
         }
         if (STATUS_REMOVED.equals(historicalOrder.getActiveStatus())) {
-            return reactivateRemovedActiveOrder(reqBO, historicalOrder, pickList);
+            requireUnreleasedWorkOrderForAdmission(workOrder);
+            requireMigrationReplannedForAdmission(workOrder.getId());
+            return reactivateRemovedActiveOrder(reqBO, historicalOrder, pickList, workOrder);
         }
         throw new IllegalStateException("Unexpected active order history status: "
                 + historicalOrder.getActiveStatus() + ", activeOrderId=" + historicalOrder.getId());
@@ -3416,25 +3436,44 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 && !"REWORKED".equals(order.getBusinessStatus());
     }
 
+    private static boolean isReleasedWorkOrder(MesProWorkOrderDO workOrder) {
+        return workOrder.getReleaseDecisionId() != null || workOrder.getReleasedAt() != null;
+    }
+
+    private void requireUnreleasedWorkOrderForAdmission(MesProWorkOrderDO workOrder) {
+        if (isReleasedWorkOrder(workOrder)) throw invalidParamException(RELEASED_ADMISSION_REASON);
+    }
+
+    private void requireCurrentAdmissionVersion(MesProWorkOrderDO workOrder, ActiveOrderRouteSource source) {
+        if (!source.routeVersionId().equals(routeProductMapper.lockAdmissionVersion(
+                workOrder.getId(), workOrder.getProductId(), source.routeId(), source.routeVersionId()))) {
+            throw invalidParamException("产品工艺绑定或版本已变化，请刷新后重新加入活跃订单");
+        }
+    }
+
+    private void requireMigrationReplannedForAdmission(Long workOrderId) {
+        if (!routeProductMapper.selectPendingMigrationReplanIds(List.of(workOrderId), true).isEmpty()) {
+            throw invalidParamException(MIGRATION_REPLAN_REASON);
+        }
+    }
+
     private MesTeamLeaderActiveOrderAddResult reactivateRemovedActiveOrder(
             MesTeamLeaderActiveOrderAddReqBO reqBO,
             MesProcessPoolActiveOrderDO removed,
-            MesProcessPoolActiveOrderPickListBindingDO pickList) {
+            MesProcessPoolActiveOrderPickListBindingDO pickList, MesProWorkOrderDO workOrder) {
         nonconformanceReviewService.ensureWorkOrderNotFrozen(removed.getWorkOrderId(), "活跃订单重新加入");
         requireNoCompletionEvidence(removed.getId());
         MesTeamLeaderActiveOrderRebuildPreview recoveryPreview = buildRebuildPreview(removed);
         requireNoReleaseApplication(recoveryPreview);
         requireNoRebuildEvidence(recoveryPreview);
-        MesProcessPoolActiveOrderDO recoveryTarget = MesProcessPoolActiveOrderDO.builder()
-                .id(removed.getId())
-                .leaderUserId(reqBO.getLeaderUserId())
-                .workOrderId(removed.getWorkOrderId())
-                .version(removed.getVersion())
-                .build();
-        ActiveOrderRebuildSnapshotSource snapshotSource = resolveActiveOrderSnapshotSource(recoveryTarget);
+        ActiveOrderRebuildSnapshotSource snapshotSource = resolveActiveOrderSnapshotSource(workOrder);
         if (routeMapper.selectByIdForUpdate(snapshotSource.routeSource().routeId()) == null) {
             throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_NOT_EXISTS);
         }
+        if (!Objects.equals(removed.getRouteId(), snapshotSource.routeSource().routeId())) {
+            routeStartAuthorizationService.assertCanJoinRoute(reqBO.getLeaderUserId(), snapshotSource.routeSource().routeId());
+        }
+        requireCurrentAdmissionVersion(workOrder, snapshotSource.routeSource());
         LocalDateTime rejoinedAt = LocalDateTime.now();
         Long sortOrder = nextSortOrderForLeader(reqBO.getLeaderUserId());
         int updated = activeOrderMapper.reactivateRemovedActiveOrder(removed.getId(), reqBO.getLeaderUserId(),

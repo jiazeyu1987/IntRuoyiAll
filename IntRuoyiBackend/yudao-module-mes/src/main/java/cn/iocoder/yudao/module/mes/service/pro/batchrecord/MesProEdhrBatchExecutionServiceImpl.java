@@ -506,8 +506,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
-        var rehearsals = marketRehearsals(reqVO);
-        PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO, rehearsals.keySet());
+        var signed = marketRehearsals(reqVO);
+        var rehearsals = new LinkedHashMap<>(signed);
+        rehearsals.values().removeIf(item -> item.marketSignatureId() != null);
+        var finished = new java.util.HashSet<>(signed.keySet());
+        finished.removeAll(rehearsals.keySet());
+        PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO, rehearsals.keySet(), finished, Set.of());
         List<EdhrBatchExecutionRespVO> rows;
         if (Boolean.TRUE.equals(reqVO.getSummaryOnly())) {
             Long actor = currentUserId();
@@ -553,19 +557,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return new EdhrBatchExecutionRespVO().setId(batch.getId()).setBatchExecutionCode(batch.getBatchExecutionCode())
                 .setWorkOrderCode(item.workOrderCode()).setBatchCode(item.batchCode()).setStatus(batch.getStatus())
                 .setProductName(batch.getProductName()).setRouteName(batch.getRouteName()).setUpdateTime(batch.getUpdateTime())
-                .setMainStageLabel(item.marketSignatureId() == null ? "待上市签名（测试）" : "上市已签名（测试）")
+                .setMainStageLabel(item.marketSignatureId() == null ? "待放行" : "流程结束（不可出货）")
                 .setReleaseRehearsal(item);
     }
 
-    private PageResult<MesProEdhrBatchExecutionDO> selectVisiblePage(EdhrBatchExecutionPageReqVO reqVO) {
-        return selectVisiblePage(reqVO, Set.of());
-    }
-
     private PageResult<MesProEdhrBatchExecutionDO> selectVisiblePage(EdhrBatchExecutionPageReqVO reqVO,
-                                                                     Set<Long> rehearsalIds) {
+            Set<Long> rehearsalIds, Set<Long> finishedIds, Set<Long> historyIds) {
         var traceScope = traceSearchScopeService.prepare(reqVO);
         var visibility = batchVisibilityQueryService.prepare(reqVO, currentUserId(), traceScope);
-        var query = batchExecutionMapper.buildPageQuery(reqVO);
+        var query = historyIds.isEmpty() ? batchExecutionMapper.buildPageQuery(reqVO)
+                : batchExecutionMapper.buildPageQuery(reqVO, historyIds);
+        if (!finishedIds.isEmpty()) query.notIn(MesProEdhrBatchExecutionDO::getId, finishedIds);
         if (rehearsalIds.isEmpty()) {
             visibility.apply(query);
         } else {
@@ -594,7 +596,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PageResult<EdhrBatchHistoryRowRespVO> getHistoryPage(EdhrBatchExecutionPageReqVO reqVO) {
-        // 历史列表仅包含已放行（含原归档）和已作废，必须在权限筛选与分页前限定。
+        // 双签结束的流程只作为独立历史，保留原批次状态、可见范围和查询过滤条件。
         reqVO.setCompletedTraceOnly(true);
         List<Integer> excludedStatuses = reqVO.getExcludeStatuses() == null
                 ? new ArrayList<>() : new ArrayList<>(reqVO.getExcludeStatuses());
@@ -605,7 +607,24 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (reqVO.getReleaseApprovedTime() != null && reqVO.getReleaseApprovedTime().length > 0) {
             reqVO.setReleasedOnly(true);
         }
-        PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO);
+        var completed = new LinkedHashMap<Long, MesReleaseRehearsalService.Completion>();
+        if (Boolean.TRUE.equals(reqVO.getIncludeReleaseRehearsals())) {
+            completed.putAll(releaseRehearsals.completedFlows());
+            var range = reqVO.getReleaseApprovedTime();
+            if (range != null && range.length > 0) {
+                completed.values().removeIf(flow -> (range[0] != null && flow.marketAt().isBefore(range[0]))
+                        || (range.length > 1 && range[1] != null && flow.marketAt().isAfter(range[1])));
+            }
+        }
+        // 无正式上市事务，不会产生正式管理者任务。签署人只能按原授权看到本人已办的流程摘要。
+        Set<Long> ownFlows = new java.util.HashSet<>();
+        Long actor = currentUserId();
+        if (!completed.isEmpty() && permissionApi.hasAnyPermissions(actor, "mes:pro-edhr-release:approve")) {
+            completed.forEach((id, flow) -> {
+                if (actor.equals(flow.marketSignerId()) && marketReleaseAccess.get(id, actor).visible()) ownFlows.add(id);
+            });
+        }
+        PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO, ownFlows, Set.of(), completed.keySet());
         Map<Long, MesProEdhrReleaseTransactionDO> releases = new LinkedHashMap<>();
         if (!page.getList().isEmpty()) {
             // Mapper 按 ID 倒序，取各批次最新事务，与原详情口径一致。
@@ -642,7 +661,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (order == null) throw new IllegalStateException("历史追溯订单不存在：" + batch.getWorkOrderId());
             MesProEdhrReleaseTransactionDO release = releases.get(batch.getId());
             var times = historyTimes.get(batch.getId());
-            return new EdhrBatchHistoryRowRespVO()
+            var row = new EdhrBatchHistoryRowRespVO()
                     .setId(batch.getId())
                     .setBatchExecutionCode(batch.getBatchExecutionCode())
                     .setWorkOrderCode(batch.getWorkOrderCode())
@@ -658,6 +677,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     .setReleaseTransactionId(release == null ? null : release.getId())
                     .setReleaseStatus(release == null ? null : release.getReleaseStatus())
                     .setReleaseApprovedAt(release == null ? null : release.getApprovedAt());
+            var flow = completed.get(batch.getId());
+            if (flow != null && !Objects.equals(batch.getStatus(), BATCH_STATUS_VOIDED)
+                    && !Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)) {
+                if (release != null || !flow.workOrderCode().equals(batch.getWorkOrderCode())
+                        || !flow.batchCode().equals(batch.getBatchCode())) {
+                    throw new IllegalStateException("双签流程与历史批次不一致");
+                }
+                row.setReleaseStatus("SIGNATURE_FLOW_COMPLETED")
+                        .setFlowProductionAt(flow.productionAt()).setFlowMarketAt(flow.marketAt());
+            }
+            return row;
         }).toList();
         recordOperationAudit("BATCH_EXECUTION_PAGE", "LIST", "QUERY",
                 "查询 eDHR 批次列表", null, null, null, null, null,

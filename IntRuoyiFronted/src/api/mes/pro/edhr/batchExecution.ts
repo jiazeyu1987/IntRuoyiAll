@@ -839,6 +839,8 @@ const resolveBatchArchiveDownloadName = (
 }
 
 export interface EdhrBatchHistoryRowRespVO {
+  flowProductionAt?: string | number
+  flowMarketAt?: string | number
   id: number
   activeOrderId?: EdhrRouteId
   recordCode?: string

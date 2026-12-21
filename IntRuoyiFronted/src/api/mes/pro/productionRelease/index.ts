@@ -98,6 +98,7 @@ export interface MesPqcProductionReleaseDecisionRespVO {
 }
 
 export interface MesPqcProductionReleasePageReqVO extends PageParam {
+  includeReleaseRehearsals?: boolean
   listFilters?: string
   viewStatus: MesPqcProductionReleaseViewStatus | typeof PQC_RELEASE_VIEW_COMPLETED
   applicationId?: string
@@ -107,6 +108,7 @@ export interface MesPqcProductionReleasePageReqVO extends PageParam {
 }
 
 export interface MesPqcProductionReleasePageItemRespVO {
+  signatureFlow?: import('./rehearsal').RehearsalItem
   applicationId: string
   pqcReleaseWorkTaskId: string
   version: number

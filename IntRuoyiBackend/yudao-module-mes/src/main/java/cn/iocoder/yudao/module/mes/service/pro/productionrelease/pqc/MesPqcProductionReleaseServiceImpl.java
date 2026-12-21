@@ -146,6 +146,8 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     @jakarta.annotation.Resource private MesPqcReleaseCorrectionService correctionService;
     @Resource private MesReleaseAttachmentUploadService attachmentUploads;
     @Resource private MesReleaseOrderExceptionReader orderExceptionReader;
+    @Resource @org.springframework.context.annotation.Lazy
+    private cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService signatureFlows;
 
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -240,6 +242,11 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         MesWorkflowDiagnostics.stage("LOCK_APPLICATION_SOURCE");
         LockedDecisionSource source = lockDecisionSource(command.getApplicationId());
         MesProcessPoolActiveOrderReleaseApplicationDO application = source.application();
+        if (cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.eligible(application)
+                && signatureFlows.enabled(actorUserId)) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "放行设置已变化，请刷新后重新核对");
+        }
         MesPqcProductionReleaseDecisionResult replay = replayOrRejectProcessedApplication(
                 application, actorUserId, "APPROVE", idempotencyKey, payloadHash);
         if (replay != null) {
@@ -498,10 +505,13 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         pageParam.setPageSize(query.getPageSize());
         pageParam.setListFilters(query.getListFilters());
         PageResult<MesProcessPoolActiveOrderReleaseApplicationDO> applicationPage =
-                applicationMapper.selectPqcReleasePage(
+                query.getSignedApplicationIds().isEmpty() ? applicationMapper.selectPqcReleasePage(
                         pageParam, TenantContextHolder.getTenantId(), actorUserId, query.getViewStatus(),
                         StrUtil.trim(query.getWorkOrderCode()), StrUtil.trim(query.getBatchCode()),
-                        query.getApplicationId(), query.getPqcReleaseWorkTaskId(), managementBlocker);
+                        query.getApplicationId(), query.getPqcReleaseWorkTaskId(), managementBlocker)
+                : applicationMapper.selectPqcReleasePageExcludingSigned(pageParam, TenantContextHolder.getTenantId(),
+                        actorUserId, query.getViewStatus(), StrUtil.trim(query.getWorkOrderCode()), StrUtil.trim(query.getBatchCode()),
+                        query.getApplicationId(), query.getPqcReleaseWorkTaskId(), managementBlocker, query.getSignedApplicationIds());
         if (applicationPage == null) {
             throw new IllegalStateException("PQC release page query returned no page result");
         }

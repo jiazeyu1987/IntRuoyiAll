@@ -17,6 +17,8 @@ import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProdu
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleasePageQuery;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseRejectCommand;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseService;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,6 +43,8 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class MesProductionReleaseController {
 
     private final MesPqcProductionReleaseService pqcProductionReleaseService;
+    @jakarta.annotation.Resource private MesReleaseRehearsalService signatureFlows;
+    @jakarta.annotation.Resource private PermissionApi permissions;
 
     public MesProductionReleaseController(MesPqcProductionReleaseService pqcProductionReleaseService) {
         this.pqcProductionReleaseService = pqcProductionReleaseService;
@@ -96,8 +100,19 @@ public class MesProductionReleaseController {
     @PreAuthorize("@ss.hasPermission('mes:pro-production-release:query')")
     public CommonResult<PageResult<MesPqcProductionReleasePageItemRespVO>> getPqcReleasePage(
             @Valid MesPqcProductionReleasePageReqVO reqVO) {
+        Long actor = SecurityFrameworkUtils.getLoginUserId();
+        var flows = new java.util.HashMap<Long, MesReleaseRehearsalService.Item>();
+        if (Boolean.TRUE.equals(reqVO.getIncludeReleaseRehearsals()) && "PENDING".equals(reqVO.getViewStatus())
+                && permissions.hasAnyPermissions(actor, "mes:pro-production-release:pqc-approve")) {
+            for (var item : signatureFlows.list(actor, MesReleaseRehearsalService.Stage.PQC)) {
+                flows.put(item.applicationId(), item);
+            }
+        }
         PageResult<MesPqcProductionReleasePageItem> page = pqcProductionReleaseService.getPqcReleasePage(
-                SecurityFrameworkUtils.getLoginUserId(), new MesPqcProductionReleasePageQuery()
+                actor, new MesPqcProductionReleasePageQuery()
+                        .setSignedApplicationIds(flows.values().stream()
+                                .filter(i -> reqVO.getApplicationId() == null && i.productionSignatureId() != null)
+                                .map(MesReleaseRehearsalService.Item::applicationId).toList())
                         .setPageNo(reqVO.getPageNo())
                         .setPageSize(reqVO.getPageSize())
                         .setListFilters(reqVO.getListFilters())
@@ -106,7 +121,9 @@ public class MesProductionReleaseController {
                         .setBatchCode(reqVO.getBatchCode())
                         .setApplicationId(reqVO.getApplicationId())
                         .setPqcReleaseWorkTaskId(reqVO.getPqcReleaseWorkTaskId()));
-        return success(new PageResult<>(page.getList().stream().map(this::toPageItemResp).toList(), page.getTotal()));
+        return success(new PageResult<>(page.getList().stream()
+                .map(item -> toPageItemResp(item).setSignatureFlow(flows.get(item.getApplicationId())))
+                .toList(), page.getTotal()));
     }
 
     private MesPqcProductionReleasePageItemRespVO toPageItemResp(MesPqcProductionReleasePageItem item) {

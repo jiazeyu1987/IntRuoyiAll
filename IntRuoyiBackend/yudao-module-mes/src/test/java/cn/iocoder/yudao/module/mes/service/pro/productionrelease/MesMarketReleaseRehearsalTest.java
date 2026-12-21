@@ -162,7 +162,7 @@ class MesMarketReleaseRehearsalTest {
                 new MesMarketReleaseAccess.Access(true, true, false, false, null, null, null, null));
         assertTrue(service.list(8L, MARKET).isEmpty());
         when(batches.selectByTenantIdAndId(37L, 90L)).thenReturn(batch);
-        when(signatures.selectOne(any())).thenReturn(null, null, ElectronicSignatureRecordDO.builder().id(101L).build(), null);
+        when(signatures.selectOne(any())).thenReturn(null, null, signed(101L, "PQC", null), null);
         assertTrue(service.list(8L, MARKET).isEmpty());
         var row = service.list(8L, MARKET).get(0);
         assertEquals("854", row.pqcReleaseWorkTaskId());
@@ -199,8 +199,8 @@ class MesMarketReleaseRehearsalTest {
                 .setApplicationId(90L).setPqcReleaseWorkTaskId(854L).setBatchExecutionId(90L).setApprovalReady(true).setUnderReview(false).setVersion(1)), 1L));
         when(exceptions.read(90L, 33L, 51L)).thenReturn(List.of(new MesOrderException("PQC_INCOMPLETE", "检验未完成")));
         var user = new AdminUserRespDTO(); user.setNickname("演练人员"); when(users.getUser(8L)).thenReturn(user);
-        var prod = ElectronicSignatureRecordDO.builder().id(101L).build();
-        var market = ElectronicSignatureRecordDO.builder().id(102L).build();
+        var prod = signed(101L, "PQC", null);
+        var market = signed(102L, "MARKET", 101L);
         when(signatures.selectOne(any())).thenReturn(null, null, prod, null, prod, null, prod, market, prod, market);
         when(writer.executeAuthenticated(any(), any())).thenReturn(receipt(101L), receipt(102L));
         assertEquals("101", service.sign(8L, PQC, 90L, 1, 854L, 90L, "unused", "已核对").productionSignatureId());
@@ -222,6 +222,113 @@ class MesMarketReleaseRehearsalTest {
         verify(pqc, never()).approve(any(), any());
         verify(applications, times(3)).selectByIdForUpdate(90L); verifyNoMoreInteractions(applications);
         assertEquals("PQC_RELEASE_PENDING", app.getApplicationStatus());
+    }
+
+    private ElectronicSignatureRecordDO signed(long id, String stage, Long previous) {
+        var content = """
+                {"stage":"%s","rehearsalOnly":true,"application":{"applicationId":90,"version":1,
+                "workOrderCode":"881MO008486","batchCode":"20191211","batchExecutionId":"90",
+                "pqcReleaseWorkTaskId":"854","productionSignatureId":"%s"}}
+                """.formatted(stage, previous);
+        return ElectronicSignatureRecordDO.builder().id(id).actorId(8L).canonicalContentJson(content)
+                .signedAt(java.time.LocalDateTime.of(2026,12,21,10,0).plusMinutes(id)).build();
+    }
+
+    @Test void onlyVerifiedLinkedSignaturesAppearInHistoryIndependentOfCurrentSwitch() {
+        tenant("测试A");
+        when(applications.selectList(any())).thenReturn(List.of(app));
+        var prod = signed(101L, "PQC", null);
+        var market = signed(102L, "MARKET", 101L);
+        when(signatures.selectOne(any())).thenReturn(null, market, prod, signed(103L, "MARKET", 99L), prod);
+        assertTrue(service.completedFlows().isEmpty());
+        var flow = service.completedFlows().get(90L);
+        assertEquals(prod.getSignedAt(), flow.productionAt());
+        assertEquals(market.getSignedAt(), flow.marketAt());
+        assertThrows(IllegalStateException.class, service::completedFlows);
+        verifyNoInteractions(config, writer, pqc);
+        assertNull(app.getReleaseTransactionId());
+    }
+
+    @Test void historyRejectsAnotherTaskAndExcludesOtherTenants() {
+        tenant("其他");
+        assertTrue(service.completedFlows().isEmpty());
+        verifyNoInteractions(applications, signatures);
+        tenant("测试A");
+        when(applications.selectList(any())).thenReturn(List.of(app.setPqcReleaseWorkTaskId(855L)));
+        when(signatures.selectOne(any())).thenReturn(signed(102L, "MARKET", 101L));
+        assertThrows(IllegalStateException.class, service::completedFlows);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "84,848,881MO105765,20261218,false", "86,850,881MO083624,K202508070,false",
+        "87,851,881MO023031,K20211028（新证）,false", "88,852,881MO104677,K202611041,false",
+        "89,853,881MO105394,2611076,true", "90,854,881MO008486,20191211,true"
+    })
+    void pendingOrPreviouslySignedApplicationFinishesOnlyInSignatureHistory(
+            Long id, Long taskId, String code, String lot, boolean previouslySigned) {
+        openSetting();
+        app.setId(id).setBatchExecutionId(id).setPqcReleaseWorkTaskId(taskId).setVersion(2)
+                .setWorkOrderCode(code).setBatchCode(lot);
+        batch.setId(id).setWorkOrderCode(code).setBatchCode(lot).setStatus(0);
+        when(applications.selectByIdForUpdate(id)).thenReturn(app);
+        when(applications.selectList(any())).thenReturn(List.of(app));
+        when(batches.selectByTenantIdAndId(37L, id)).thenReturn(batch);
+        when(batches.selectByTenantIdAndIdForUpdate(37L, id)).thenReturn(batch);
+        when(marketAccess.get(id, 8L)).thenReturn(new MesMarketReleaseAccess.Access(
+                true, true, false, false, null, null, null, null));
+        when(pqc.getPqcReleasePage(eq(8L), any())).thenReturn(new PageResult<>(List.of(
+                new MesPqcProductionReleasePageItem().setApplicationId(id).setPqcReleaseWorkTaskId(taskId)
+                        .setBatchExecutionId(id).setVersion(2).setUnderReview(false).setApprovalReady(true)), 1L));
+        when(exceptions.read(id, 33L, 51L)).thenReturn(List.of(new MesOrderException("PQC_INCOMPLETE", "未完成")));
+        when(transactions.getTransaction(any())).thenAnswer(i -> new SimpleTransactionStatus());
+        var signer = new AuthenticatedSigner(37L, "SYSTEM_USER", 8L, 8L, UUID.randomUUID().toString(), 1L, "unit");
+        when(authentication.authenticate(any())).thenReturn(new SignatureAuthenticationOutcome(signer, null));
+        var user = new AdminUserRespDTO(); user.setNickname("签署人"); when(users.getUser(8L)).thenReturn(user);
+        var records = new java.util.HashMap<String, ElectronicSignatureRecordDO>();
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), "signature-flow"),
+                ElectronicSignatureRecordDO.class);
+        var now = java.time.LocalDateTime.of(2026,12,21,10,0);
+        if (previouslySigned) {
+            var previous = new MesReleaseRehearsalService.Item(id, taskId.toString(), id.toString(), code, lot, 2,
+                    List.of(), null, null);
+            records.put(PQC.action(), ElectronicSignatureRecordDO.builder().id(101L).actorId(8L).signedAt(now)
+                    .canonicalContentJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                            java.util.Map.of("rehearsalOnly", true, "stage", "PQC", "application", previous))).build());
+        }
+        when(signatures.selectOne(any())).thenAnswer(call -> {
+            com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ElectronicSignatureRecordDO> query =
+                    call.getArgument(0);
+            query.getSqlSegment();
+            var params = query.getParamNameValuePairs().values();
+            assertTrue(params.contains("MES_RELEASE_REHEARSAL"));
+            String action = params.contains(PQC.action()) ? PQC.action() : MARKET.action();
+            assertTrue(params.contains(action + ":37:" + id + ":2"));
+            return records.get(action);
+        });
+        when(writer.executeAuthenticated(any(), any())).thenAnswer(call -> {
+            AuthenticatedSignatureRequest req = call.getArgument(0);
+            Long signatureId = 101L + records.size();
+            var record = ElectronicSignatureRecordDO.builder().id(signatureId).actorId(8L)
+                    .signedAt(now.plusMinutes(records.size())).canonicalContentJson(req.subject().canonicalContentJson()).build();
+            assertNull(records.putIfAbsent(req.command().actionCode(), record));
+            return receipt(signatureId);
+        });
+        assertEquals(previouslySigned, service.list(8L, PQC).get(0).productionSignatureId() != null);
+        if (!previouslySigned) {
+            assertTrue(service.list(8L, MARKET).isEmpty());
+            service.sign(8L, PQC, id, 2, taskId, id, "unit-only", "核对");
+        }
+        assertTrue(service.completedFlows().isEmpty());
+        assertEquals("101", service.list(8L, MARKET).get(0).productionSignatureId());
+        service.sign(8L, MARKET, id, 2, taskId, id, "unit-only", "核对");
+        assertEquals(code, service.completedFlows().get(id).workOrderCode());
+        assertEquals("PQC_RELEASE_PENDING", app.getApplicationStatus());
+        assertNull(app.getReleaseTransactionId());
+        verify(writer, times(previouslySigned ? 1 : 2)).executeAuthenticated(any(), any());
+        verify(pqc, never()).approve(any(), any());
     }
 
     private ElectronicSignatureResult receipt(Long id) {

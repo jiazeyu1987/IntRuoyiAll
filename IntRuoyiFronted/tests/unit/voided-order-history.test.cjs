@@ -56,14 +56,59 @@ test('history details route by formal active order ID and remain read only', asy
   const script = page.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
   const ast = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
   const statement = ast.statements.find(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => d.name.getText(ast) === 'openActiveOrderDetail'))
-  const runtime = { exports: {}, router: { push: async value => { runtime.target = value } }, ElMessage: { error: message => { throw Error(message) } } }
+  const runtime = { exports: {}, route: { query: {} }, queryParams: { pageNo: 1 },
+    router: { replace: async value => { runtime.saved = value }, push: async value => { runtime.target = value } },
+    ElMessage: { error: message => { throw Error(message) } } }
   vm.runInNewContext(ts.transpileModule(statement.getText(ast) + '; exports.open = openActiveOrderDetail', {}).outputText, runtime)
   await runtime.exports.open({ activeOrderId: '2128319615838691329' })
+  assert.equal(runtime.saved.query.historyListState, runtime.target.query.historyListState)
   assert.equal(runtime.target.query.activeOrderId, '2128319615838691329')
   assert.equal(runtime.target.query.batchExecutionId, undefined)
   assert.equal(runtime.target.query.from, '/mes/pro/feedback/edhr-batch-history')
   const detail = fs.readFileSync(path.join(root, 'BatchExecutionActiveOrderDetailPage.vue'), 'utf8')
   assert.match(detail, /:read-only="isHistoryDetail \|\| marketReleaseReadOnly"/)
+})
+
+test('历史页缓存后连续签两张单，第二次按新工单重新查第一页，不沿用旧条件', () => {
+  const page = fs.readFileSync(path.join(root, 'BatchRecordHistoryPage.vue'), 'utf8')
+  const init = page.slice(page.indexOf('const emptyHistoryQuery'), page.indexOf('const queryParams ='))
+  const hooks = page.slice(page.indexOf('let historyDeactivated'), page.indexOf('onMounted(() =>'))
+  const runtime = {
+    route: { query: { batchExecutionId: '89', workOrderCode: '881MO105394', batchCode: '2611076' } },
+    queryParams: { pageNo: 3, pageSize: 50, workOrderCode: '881MO008486', batchCode: '20191211', productName: '旧产品' },
+    onActivated: fn => { runtime.enter = fn }, onDeactivated: fn => { runtime.leave = fn },
+    restoreHistoryFilterState() {}, getBatchList() { runtime.reads++ }, reads: 0
+  }
+  vm.runInNewContext(ts.transpileModule(init + hooks, {}).outputText, runtime)
+  runtime.enter()
+  assert.equal(runtime.reads, 0)
+  runtime.leave()
+  runtime.enter()
+  assert.equal(runtime.reads, 1)
+  assert.equal(runtime.queryParams.pageNo, 1)
+  assert.equal(runtime.queryParams.pageSize, 50)
+  assert.equal(runtime.queryParams.workOrderCode, '881MO105394')
+  assert.equal(runtime.queryParams.batchCode, '2611076')
+  assert.equal(runtime.queryParams.productName, '')
+})
+
+test('双签流程可追溯但不显示已放行，不得混用正式事务', async () => {
+  const item = { id: 90, status: 0, releaseStatus: 'SIGNATURE_FLOW_COMPLETED', workOrderCode: '881MO008486',
+    flowProductionAt: 100, flowMarketAt: 200 }
+  const h = load('historySources.ts', {
+    getEdhrBatchHistoryPage: async params => {
+      assert.equal(params.includeReleaseRehearsals, true)
+      return { total: 1, list: [item] }
+    }
+  })
+  const source = h.buildHistorySources({}, () => true)[0]
+  const [row] = (await source.load(1, 20)).list
+  assert.equal(row.statusLabel, '流程结束（不可出货）')
+  assert.equal(row.batchExecutionId, 90)
+  assert.equal(row.releaseTransactionId, undefined)
+  assert.equal(row.releaseApprovedAt, 200)
+  item.releaseTransactionId = 999
+  await assert.rejects(source.load(1, 20), /不一致/)
 })
 
 test('specification, exact lots and zero order quantity reach both sources and preserve result columns', async () => {

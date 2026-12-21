@@ -32,7 +32,7 @@ const requireItem = (item: RehearsalItem) => {
     (item.marketSignatureId != null &&
       (!validId(item.marketSignatureId) || !item.productionSignatureId))
   ) {
-    throw new Error('测试签名记录不完整，请刷新核对。')
+    throw new Error('签名记录不完整，请刷新核对。')
   }
 }
 
@@ -64,6 +64,7 @@ export const productionRehearsal = (
 ) => {
   const matches = items.filter((item) => String(item.applicationId) === String(row.applicationId))
   if (!matches.length) return
+  requireItem(matches[0])
   if (matches.length !== 1 || !sameSubject(matches[0], row)) {
     throw new Error('生产申请或任务已变化，请刷新核对。')
   }
@@ -110,7 +111,7 @@ export const signRehearsal = async (
       ? !!receipt.marketSignatureId
       : !receipt.marketSignatureId || receipt.productionSignatureId !== item.productionSignatureId)
   ) {
-    throw new Error('未收到匹配的测试签名回执，请刷新核对。')
+    throw new Error('未收到匹配的签名回执，请刷新核对。')
   }
   return receipt
 }

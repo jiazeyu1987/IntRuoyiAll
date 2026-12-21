@@ -2,6 +2,9 @@ package cn.iocoder.yudao.module.mes.service.pro.tenantclone;
 
 import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import cn.iocoder.yudao.module.erp.service.tenantcopy.BusinessTenantProvisioner.Destination;
+import cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo.MesQaInspectionRegulationSaveReqVO.BatchRange;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaBatchRanges;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -92,6 +95,48 @@ class EdhrInspectionsTest {
         assertNull(binding.get("idempotency_key"));
         assertEquals(2,copy.find(MEMBER,"set_version_id=?",ids.get(SET_VERSION,40)).size());
         assertEquals(21L,source.one(QA,"id=2").get("current_version_id"));
+    }
+    @Test void copiedPackagingRangesResolveAgainstFrozenVersionsForPqc() throws Exception {
+        String snapshot="""
+                {"regulationId":1,"dccProjectCodeId":70,"commonRegulationVersionIds":[20,30],
+                 "batchRanges":[
+                   {"name":"小包装前","mode":"BEFORE","startKey":"C:20:PQC-CR-003-P001"},
+                   {"name":"仅小包装","mode":"ONLY","startKey":"C:20:PQC-CR-003-P001"},
+                   {"name":"小包装后","mode":"AFTER","startKey":"C:20:PQC-CR-003-P001"}]}
+                """;
+        db.update("UPDATE "+VERSION+" SET snapshot_json=? WHERE id=10",snapshot);
+        collect();
+        var ids=copy();
+        var target=new EdhrSourceTables(db,8).one(VERSION,"id=?",ids.get(VERSION,10));
+        var ranges=EdhrRecipe.parse((String)target.get("snapshot_json")).get("batchRanges");
+        var rules=new ObjectMapper().treeToValue(ranges,BatchRange[].class);
+        var steps=List.of(new QaBatchRanges.Step(1L,null,"CLEAN","精洗",1),
+                new QaBatchRanges.Step(2L,ids.get(VERSION,20),"PQC-CR-003-P001","小包装",1),
+                new QaBatchRanges.Step(3L,ids.get(VERSION,30),"PQC-CR-004-P001","大中包装",1));
+        assertNotEquals(20L,ids.get(VERSION,20));
+        assertEquals(Map.of(1L,"小包装前",2L,"仅小包装",3L,"小包装后"),QaBatchRanges.resolve(List.of(rules),steps));
+        assertEquals(snapshot,source.one(VERSION,"id=10").get("snapshot_json"));
+    }
+    @Test void remapsBothBoundariesAndCustomKeysWithoutChangingProductProcessCodes() {
+        var snapshot=EdhrRecipe.parse("""
+                {"commonRegulationVersionIds":[20,30],"batchRanges":[
+                  {"mode":"BETWEEN","startKey":"P:A","endKey":"C:30:B","includeStart":true,"includeEnd":false},
+                  {"mode":"CUSTOM","processKeys":["P:B","C:20:A:B","C:30:B"]}]}
+                """);
+        var copy=EdhrRecipe.parse(EdhrRecipe.qa(snapshot,(table,id)->id+100));
+        assertEquals("P:A",copy.at("/batchRanges/0/startKey").asText());
+        assertEquals("C:130:B",copy.at("/batchRanges/0/endKey").asText());
+        assertFalse(copy.at("/batchRanges/0/includeEnd").asBoolean(true));
+        assertEquals(EdhrRecipe.tree("[\"P:B\",\"C:120:A:B\",\"C:130:B\"]"),copy.at("/batchRanges/1/processKeys"));
+        assertEquals("C:30:B",snapshot.at("/batchRanges/0/endKey").asText());
+    }
+    @Test void rejectsUnboundAndMalformedRangeKeysRatherThanBorrowingAnotherVersion() {
+        for (String key:List.of("C:21:B","C:20:","C:20","X:20:B","P:")) {
+            var snapshot=EdhrRecipe.parse("""
+                    {"commonRegulationVersionIds":[20],"batchRanges":[{"mode":"ONLY","startKey":"%s"}]}
+                    """.formatted(key));
+            assertThrows(ErpOperationRejectedException.class,()->EdhrRecipe.qa(snapshot,(table,id)->id+100));
+        }
     }
     @Test void rejectsVersionReordering() {
         db.update("UPDATE "+MEMBER+" SET sort=5 WHERE regulation_id=3");

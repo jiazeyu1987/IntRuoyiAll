@@ -140,7 +140,7 @@
                       :disabled="!!row.releaseRehearsal.marketSignatureId"
                       @click="openReleaseDialog(row)"
                     >
-                      {{ row.releaseRehearsal.marketSignatureId ? '测试已签名' : '放行' }}
+                      放行
                     </el-button>
                   </div>
                   <div v-else-if="uploadOnly" class="edhr-batch-page__actions">
@@ -294,12 +294,11 @@
     </div>
 
     <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
-      <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
+      <template #title><div class="edhr-detail-heading"><h2>{{ marketRehearsal ? '上市放行确认（不可出货）' : '上市放行确认' }}</h2></div></template>
       <dl v-if="releaseTarget" class="edhr-detail-summary" aria-label="上市放行对象">
         <div><dt>工单号</dt><dd>{{ releaseTarget.workOrderCode }}</dd></div>
         <div><dt>批号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
       </dl>
-      <el-alert v-if="marketRehearsal" title="本次为上市测试签名，不产生正式上市许可。" type="info" :closable="false" />
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
       <ReleaseOrderExceptions :order-exceptions="marketRehearsal ? marketRehearsal.exceptions : releaseContext?.orderExceptions" />
       <MarketReleaseNegativeDecision
@@ -1412,6 +1411,7 @@ const isPendingVoidBatch = (row: EdhrBatchExecutionRespVO) =>
   resolveBatchVoidOperationState(row).startsWith('pending-')
 
 const resolveBatchMainStageLabel = (row: EdhrBatchExecutionRespVO) => {
+  if (row.releaseRehearsal) return row.mainStageLabel
   if (isPendingVoidBatch(row)) return '作废申请中'
   const status = normalizeBatchStatusValue(row.status)
   if (status === EDHR_BATCH_STATUS_ARCHIVED) return '已放行'
@@ -1865,7 +1865,7 @@ const openReleaseDialog = async (
   try {
     if (row.releaseRehearsal) {
       const item = row.releaseRehearsal
-      if (taskContext || item.batchExecutionId !== String(row.id) ||
+      if (taskContext || row.releaseTransactionId || item.marketSignatureId || item.batchExecutionId !== String(row.id) ||
         item.workOrderCode !== row.workOrderCode || item.batchCode !== row.batchCode) {
         throw new Error('批次与当前签名申请不一致，请刷新。')
       }
@@ -2060,18 +2060,27 @@ const submitRelease = async () => {
     releaseLoading.value = true
     releaseError.value = ''
     try {
-      const receipt = await signRehearsal('market', rehearsal, releaseForm.password.trim(), releaseForm.reason.trim(), isCurrent)
-      if (!isCurrent()) return
-      list.value = list.value.map(row => row.releaseRehearsal?.productionSignatureId === receipt.productionSignatureId
-        ? { ...row, releaseRehearsal: receipt, mainStageLabel: '上市已签名（测试）' } : row)
-      releaseDialogVisible.value = false
-      message.success('上市测试签名已记录，不产生正式上市许可。')
+      await signRehearsal('market', rehearsal, releaseForm.password.trim(), releaseForm.reason.trim(), isCurrent)
     } catch (error) {
-      if (!isCurrent()) return
-      releaseForm.password = ''
-      releaseLoading.value = false
-      releaseResultUncertain.value = true
-      releaseError.value = resolveErrorMessage(error, '未确认上市测试签名。') + ' 请刷新列表核对后再操作。'
+      if (isCurrent()) {
+        releaseForm.password = ''
+        releaseLoading.value = false
+        releaseResultUncertain.value = true
+        releaseError.value = resolveErrorMessage(error, '未确认上市签名。') + ' 请刷新列表核对后再操作。'
+      }
+      return
+    }
+    if (!isCurrent()) return
+    releaseForm.password = ''
+    releaseLoading.value = false
+    releaseDialogVisible.value = false
+    message.success('上市放行流程结束')
+    try {
+      const failure = await router.push({ path: '/mes/pro/feedback/edhr-batch-history',
+        query: { batchExecutionId: rehearsal.batchExecutionId, workOrderCode: rehearsal.workOrderCode, batchCode: rehearsal.batchCode } })
+      if (failure) message.warning('历史追溯页面打开失败，请按工单号查询。')
+    } catch (error) {
+      if (approvalInvalidation.isCurrent(session)) message.warning(resolveErrorMessage(error, '请刷新查看历史追溯。'))
     }
     return
   }
