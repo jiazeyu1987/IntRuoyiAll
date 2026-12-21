@@ -40,7 +40,7 @@ assert.doesNotMatch(
 )
 assert.match(
   productionSubmitHandler,
-  /const confirmed = await requestProductionFormalSubmitConfirmation\(\s*buildProductionFormalSubmitConfirmation\(materialDetails\)\s*\)[\s\S]*if \(!confirmed \|\| !isCurrent\(\)\) \{\s*return\s*\}[\s\S]*buildFrontlineFormalSubmitPayload\(templatePayload, materialDetails\)[\s\S]*await ProFeedbackApi\.frontlineSubmit\(/,
+  /const pending = buildProductionFormalSubmitConfirmation\(materialDetails\)\s*const confirmed = await requestProductionFormalSubmitConfirmation\(pending\.text\)[\s\S]*if \(!confirmed \|\| !isCurrent\(\)\) \{\s*return\s*\}[\s\S]*buildFrontlineFormalSubmitPayload\(templatePayload, pending\)[\s\S]*await ProFeedbackApi\.frontlineSubmit\(/,
   'production submit must wait for the in-component confirmation and stop cleanly on cancel.'
 )
 assert.strictEqual(
@@ -56,7 +56,14 @@ assertStyle('.frontline-production-submit-confirmation-modal', {
 })
 assertStyle('.frontline-production-submit-confirmation-dialog', {
   'max-width': '860px',
+  'max-height': '100%',
+  'overflow-y': 'auto',
   'font-size': '28px'
+})
+
+assertStyle('.frontline-production-submit-confirmation-dialog [data-production-submit-confirmation-message]', {
+  'white-space': 'pre-line',
+  'overflow-wrap': 'anywhere'
 })
 
 test('Confirmation clears cancelled credentials and cannot accept incomplete input', async () => {

@@ -135,6 +135,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.MesProBatchRe
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionBatchExecutionService.CompletionBatchCommand;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFlowContextMatcher;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -9376,7 +9377,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 ? 0 : command.getPickListSources().size());
         if (command.getOrderExceptions() != null && !command.getOrderExceptions().isEmpty()) {
             metadata.put("orderExceptions", command.getOrderExceptions().stream()
-                    .map(item -> Map.of("code", item.code(), "message", item.message())).toList());
+                    .map(MesOrderException::snapshotFields).toList());
         }
         metadata.put("hasActualLoss", command.getCompletionBackfillReceipt() == null
                 ? null : command.getCompletionBackfillReceipt().getHasActualLoss());

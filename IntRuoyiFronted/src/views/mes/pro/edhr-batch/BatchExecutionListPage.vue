@@ -28,6 +28,7 @@
         :column-filter-definitions="listColumnFilterDefinitions0"
       >
         <template #actions>
+          <ReleaseRehearsal stage="market" />
           <UserTableColumnSettings
             class="edhr-batch-page__column-settings"
             :columns="edhrBatchExecutionColumns"
@@ -283,6 +284,10 @@
 
     <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
       <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
+      <dl v-if="releasePreview" class="edhr-detail-summary" aria-label="上市放行对象">
+        <div><dt>工单号</dt><dd>{{ releasePreview.target.workOrderCode }}</dd></div>
+        <div><dt>批号</dt><dd>{{ releasePreview.target.batchCode }}</dd></div>
+      </dl>
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
       <ReleaseOrderExceptions :order-exceptions="releaseContext?.orderExceptions" />
       <MarketReleaseNegativeDecision
@@ -378,7 +383,8 @@
         </div>
       </template>
       <el-form
-        v-else-if="releaseContext?.releaseTransactionId"
+        v-else-if="releasePreview"
+        :key="releasePreview.prepareId"
         label-width="120px"
         class="mt-12px"
       >
@@ -849,6 +855,7 @@ import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { createSecureUuid } from '@/utils/uuid'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import ReleaseRehearsal from '@/views/mes/pro/production-release/components/ReleaseRehearsal.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('MARKET_RELEASE')
@@ -993,7 +1000,7 @@ const selectedVoidBatch = ref<EdhrBatchExecutionRespVO>()
 const selectedReleaseBatch = ref<EdhrBatchExecutionRespVO>()
 const selectedRejectBatch = ref<EdhrBatchExecutionRespVO>()
 const releaseContext = ref<EdhrReleaseRowVO>()
-const releasePreview = ref<ApprovalReviewPreview>()
+const releasePreview = ref<ApprovalReviewPreview & { target: MarketReleaseTarget }>()
 const releaseCompletedReadOnly = ref(false)
 const releaseTransactionMissing = ref(false)
 const batchFlowTraceTimeline = ref<EdhrBatchReviewTimelineRespVO>()
@@ -1661,6 +1668,53 @@ type MarketReleaseRouteContext = {
   workTaskId: string
 }
 
+type MarketReleaseTarget = MarketReleaseRouteContext & {
+  workOrderId: string
+  workOrderCode: string
+  batchCode: string
+  version: string
+}
+
+// 签名绑定的是审批预览中的正式事务快照，不是当前列表或待办标题。
+const readMarketReleaseTarget = (preview: ApprovalReviewPreview): MarketReleaseTarget => {
+  let data
+  try {
+    data = JSON.parse(preview.content.canonicalBusinessContentJson)
+  } catch (cause) {
+    throw new Error('上市放行签署资料无法解析，请重新打开后核对。', { cause })
+  }
+  const release = data?.release
+  const batch = release?.batch
+  const task = data?.workTask
+  if (typeof batch?.workOrderCode !== 'string' || !batch.workOrderCode.trim() ||
+      typeof batch.batchCode !== 'string' || !batch.batchCode.trim()) {
+    throw new Error('上市放行签署资料缺少工单号或批号，无法签署。')
+  }
+  if (data.scopeCode !== 'EDHR_RELEASE' || release.releaseStatus !== 'PENDING_APPROVAL' ||
+      ![task?.id, release.id, batch.id, batch.workOrderId].every(id => typeof id === 'string' && /^[1-9]\d*$/.test(id)) ||
+      data.identity?.sourceTaskId !== task.id || data.identity?.domainSubjectId !== release.id ||
+      task.businessScopeId !== release.id || task.batchExecutionId !== batch.id ||
+      task.workOrderId !== batch.workOrderId) {
+    throw new Error('上市放行签署资料中的任务、事务或批次不一致，无法签署。')
+  }
+  return Object.freeze({
+    workTaskId: task.id, releaseTransactionId: release.id, version: release.version,
+    batchExecutionId: batch.id, workOrderId: batch.workOrderId,
+    workOrderCode: batch.workOrderCode, batchCode: batch.batchCode
+  })
+}
+
+const matchesMarketReleaseTarget = (
+  target: MarketReleaseTarget, batch: EdhrBatchExecutionRespVO, context: EdhrReleaseRowVO
+) => context.releaseStatus === 'PENDING_APPROVAL' && target.version === String(context.version) &&
+  target.workTaskId === String(context.releaseApprovalWorkTaskId) &&
+  target.releaseTransactionId === String(context.releaseTransactionId) &&
+  target.releaseTransactionId === String(batch.releaseTransactionId) &&
+  target.batchExecutionId === String(context.batchExecutionId) && target.batchExecutionId === String(batch.id) &&
+  target.workOrderId === String(context.workOrderId) && target.workOrderId === String(batch.workOrderId) &&
+  target.workOrderCode === context.workOrderCode && target.workOrderCode === batch.workOrderCode &&
+  target.batchCode === context.batchCode && target.batchCode === batch.batchCode
+
 let marketReleaseRouteGeneration = 0
 const marketReleaseWrites = new Map<string, { status: 'WRITING' | 'CONFIRMED' | 'UNCERTAIN'; idempotencyKey: string; prepareId: string }>()
 const releaseResultUncertain = ref(false)
@@ -1740,10 +1794,11 @@ const openMarketReleaseFromRoute = async () => {
 }
 
 const openReleaseDialog = async (
-  row: EdhrBatchExecutionRespVO,
+  sourceRow: EdhrBatchExecutionRespVO,
   taskContext?: MarketReleaseRouteContext
 ) => {
   resetMarketReleaseDialog()
+  const row = { ...sourceRow }
   const generation = marketReleaseRouteGeneration
   const sessionKey = approvalInvalidation.syncSession().key
   const routeKey = route.fullPath
@@ -1832,7 +1887,11 @@ const openReleaseDialog = async (
       if (!preview.prepareId || !preview.content.canonicalBusinessContentJson || !preview.content.allowedActions.includes('APPROVE')) {
         throw new Error('放行资料预览不完整，请重新打开后核对。')
       }
-      releasePreview.value = preview
+      const target = readMarketReleaseTarget(preview)
+      if (!matchesMarketReleaseTarget(target, row, context)) {
+        throw new Error('签署资料与当前工单、批号或放行任务不一致，请刷新后重新核对。')
+      }
+      releasePreview.value = { ...preview, target }
     }
   } catch (error) {
     if (!isCurrent()) return
@@ -1918,6 +1977,12 @@ const submitRelease = async () => {
     releaseError.value = '当前批次缺少正式放行事务，无法确认上市放行。'
     return
   }
+  if (!matchesMarketReleaseTarget(preview.target, batch, context)) {
+    releasePreview.value = undefined
+    releaseForm.password = ''
+    releaseError.value = '上市放行对象已变化，请重新打开后核对工单号和批号。'
+    return
+  }
   const scopeKey = marketReleaseWriteScope(context)
   if (marketReleaseWrites.has(scopeKey)) {
     releaseError.value = '本次正式事务已提交或结果尚未确认，请只读核对正式回执；禁止重复提交。'
@@ -1936,13 +2001,13 @@ const submitRelease = async () => {
   releaseError.value = ''
   let writeSucceeded = false
   try {
-    const event = approvalInvalidation.captureEdhrSuccess(context.releaseApprovalWorkTaskId
-      ? { sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(context.releaseApprovalWorkTaskId) }
-      : { sourceTaskType: 'EDHR_WORK_TASK', businessSourceType: 'RELEASE_TRANSACTION', businessSourceId: String(context.releaseTransactionId) })
+    const event = approvalInvalidation.captureEdhrSuccess({
+      sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: preview.target.workTaskId
+    })
     const receipt = await reviewApprovalTask({
       moduleCode: 'EDHR',
       sourceTaskType: 'EDHR_WORK_TASK',
-      sourceTaskId: String(context.releaseApprovalWorkTaskId),
+      sourceTaskId: preview.target.workTaskId,
       result: 'APPROVE',
       reason: releaseForm.reason.trim(),
       idempotencyKey: releaseForm.idempotencyKey,
@@ -1952,7 +2017,7 @@ const submitRelease = async () => {
       expectedContentHash: preview.content.contentHash,
       contentPolicyVersion: preview.content.contentPolicyVersion
     }, { timeout: 180000, ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
-    if (!receipt || typeof receipt !== 'object' || receipt.idempotencyKey !== releaseForm.idempotencyKey ||
+    if (!receipt || typeof receipt !== 'object' || receipt.idempotencyKey !== writeState.idempotencyKey ||
       receipt.prepareId !== preview.prepareId || !receipt.receiptId || !receipt.signatureId) {
       throw new Error('放行回执未确认成功，请保留当前请求并核对正式结果。')
     }

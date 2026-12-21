@@ -1,4 +1,5 @@
 import router from './router'
+import { loadOperationPreferences } from '@/hooks/web/useOperationPreferences'
 import { isServiceUnavailable, showServiceUnavailable } from '@/utils/serviceAvailability'
 import { operationLogDestination } from '@/utils/operationLogNavigation'
 import type { RouteRecordRaw } from 'vue-router'
@@ -126,6 +127,10 @@ router.beforeEach(async (to, from, next) => {
       next(`/login?redirect=${to.fullPath}`) // 否则全部重定向到登录页
     }
   }
+})
+
+router.beforeResolve(async () => {
+  if (getAccessToken() && useUserStoreWithOut().getIsSetUser) await loadOperationPreferences()
 })
 
 router.afterEach((to) => {

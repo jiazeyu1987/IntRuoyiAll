@@ -429,6 +429,63 @@ class MesProductionReleaseApplySp1Test {
     }
 
     @Test
+    void reviewedZeroNeedsMatchingImmutableReceiptAndSuccessfulBackfillBeforePqcTask() {
+        var row = completion(BigDecimal.ZERO, "approved").setCompletionStatus("IN_PROGRESS").setCompletedAt(null);
+        when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID))).thenReturn(List.of(row));
+        var request = command("reviewed-zero").setConfirmIncompleteProgress(true);
+        var receipt = zeroReceipt(row);
+        when(completionReceiptPort.getByActiveOrderId(ACTIVE_ORDER_ID, TENANT_ID)).thenReturn(receipt);
+        receipt.setBatchRecordId(999L);
+        assertThrows(MesReleaseFlowBlockerException.class, () -> generationService.generate(LEADER_USER_ID, request));
+        receipt.setBatchRecordId(5201L);
+        row.setLastReviewId(999L);
+        assertThrows(MesReleaseFlowBlockerException.class, () -> generationService.generate(LEADER_USER_ID, request));
+        row.setLastReviewId(5401L);
+        verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+        assertNotNull(generationService.generate(LEADER_USER_ID, request));
+        assertEquals(BigDecimal.ZERO, row.getConfirmedQuantity());
+        verify(workTaskMapper).insert(any(MesProEdhrWorkTaskDO.class));
+    }
+
+    @Test
+    void unreportedZeroNeedsFrozenGapAndRemainsUnreportedWhenCreatingPqcTask() {
+        var row = completion(BigDecimal.ZERO, "empty").setCompletionStatus("IN_PROGRESS").setCompletedAt(null)
+                .setLastReviewId(null).setSourceAllocationIdsJson("[]").setSourceEventIdsJson("[]")
+                .setBackfillStatus("NOT_REQUIRED").setBackfillExecutionId(null);
+        when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID))).thenReturn(List.of(row));
+        when(allocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of());
+        var request = command("unreported-zero").setConfirmIncompleteProgress(true);
+        var receipt = zeroReceipt(row);
+        var json = receipt.getFormalSourceSnapshotJson();
+        when(completionReceiptPort.getByActiveOrderId(ACTIVE_ORDER_ID, TENANT_ID)).thenReturn(receipt);
+        for (String field : List.of("PRODUCTION_INCOMPLETE", "PRODUCTION_ZERO_CONFIRMED", "pendingLossSources",
+                "unreportedZeroCompletions", "confirmIncompleteProgress", "completionId")) {
+            receipt.setFormalSourceSnapshotJson(json.replace(field, "missing"));
+            assertThrows(MesReleaseFlowBlockerException.class, () -> generationService.generate(LEADER_USER_ID, request), field);
+        }
+        verify(applicationMapper, never()).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+        receipt.setFormalSourceSnapshotJson(json);
+        assertNotNull(generationService.generate(LEADER_USER_ID, request));
+        assertNull(row.getBackfillExecutionId());
+        verify(workTaskMapper).insert(any(MesProEdhrWorkTaskDO.class));
+    }
+
+    private static MesFlow6CompletionBackfillReceipt zeroReceipt(MesProcessPoolOrderProcessCompletionDO row) {
+        var seed = new java.util.LinkedHashMap<String, Object>();
+        seed.put("confirmIncompleteProgress", true);
+        seed.put("orderExceptions", List.of(MesOrderException.zeroQuantity(snapshot(), row),
+                new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "生产进度不足")));
+        if (row.getLastReviewId() == null) {
+            seed.put("pendingLossSources", List.of(new MesTeamLeaderActiveOrderReleaseBlocker()
+                    .setBlockerType("LOSS_SOURCE_NOT_FORMED").setRouteProcessId(ROUTE_PROCESS_ID).setProcessId(PROCESS_ID)
+                    .setObjectType("ROUTE_PROCESS").setObjectId(ROUTE_PROCESS_ID.toString())));
+        }
+        MesProductionCompletionRows.split(List.of(row)).freezeInto(seed);
+        return emptyPickReceipt("PRODUCTION_INCOMPLETE").setBatchRecordId(5201L)
+                .setFormalSourceSnapshotJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(seed));
+    }
+
+    @Test
     void emptyProductionAndInspectionOnlyCreatePqcTaskWithSameOrdersExplicitPendingReceipt() {
         when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID))).thenReturn(List.of());
         when(allocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of());

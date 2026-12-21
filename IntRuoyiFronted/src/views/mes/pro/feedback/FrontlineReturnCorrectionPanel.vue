@@ -142,6 +142,15 @@
               <article v-for="material in draft.production.materialDetails" :key="`material-loss:${material.materialId}`" class="return-material-loss">
                 <h3>{{ materialLabel(material.materialId) }}</h3>
                 <label class="return-loss-row"><span>物料损耗数量</span><input v-model.number="material.lossQuantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" /></label>
+                <label v-if="material.lossQuantity > 0 && !material.lossDetails?.length" class="return-loss-row">
+                  <span>新增损耗原因</span>
+                  <select v-model="newLossReasonIds[material.materialId]" :aria-label="materialLabel(material.materialId) + '新增损耗原因'">
+                    <option disabled :value="undefined">请选择损耗原因</option>
+                    <option v-for="option in draft.newMaterialLossReasons" :key="option.reasonId" :value="option.reasonId">
+                      {{ option.reasonName }}
+                    </option>
+                  </select>
+                </label>
                 <label v-for="loss in material.lossDetails" :key="`material-reason:${material.materialId}:${loss.reasonId}`" class="return-loss-row">
                   <span>{{ recordedObjectLabel('lossReasons', loss.reasonId, '损耗原因') }}</span>
                   <input v-model.number="loss.quantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" />
@@ -250,6 +259,7 @@ const draft = ref<OwnReturnDetail>(),
 const reason = ref(''),
   password = ref(''),
   errorText = ref('')
+const newLossReasonIds = ref<Record<string, number | string>>({})
 let originalValues = ''
 let contextGeneration = 0
 const resetContext = () => {
@@ -259,6 +269,7 @@ const resetContext = () => {
   rows.value = []
   draft.value = undefined
   originalDraft.value = undefined
+  newLossReasonIds.value = {}
   result.value = undefined
   reason.value = ''
   password.value = ''
@@ -298,8 +309,27 @@ const outputQuantityRejected = computed(() =>
 const productionLossTotal = computed(() => {
   const production = draft.value?.production
   if (!production) return 0
-  return production.lossDetails.reduce((total, item) => total + Number(item.quantity), 0)
+  const recorded = production.lossDetails.reduce((total, item) => total + Number(item.quantity), 0)
+  return production.materialDetails.reduce((total, material) =>
+    !material.lossDetails?.length && material.lossQuantity > 0 ? total + material.lossQuantity : total, recorded)
 })
+// 原报工合计已包含原物料原因。仅在待签副本中加入本次从零补录的损耗，失败重试不累加。
+const applyNewMaterialLosses = (detail: OwnReturnDetail) => {
+  const production = detail.production!
+  for (const material of production.materialDetails) {
+    if (material.lossDetails?.length || !material.lossQuantity) continue
+    const selected = newLossReasonIds.value[material.materialId]
+    const option = detail.newMaterialLossReasons?.find(item => item.reasonId === selected)
+    if (!option) throw new Error(`请为${materialLabel(material.materialId)}选择新增损耗原因`)
+    const quantity = material.lossQuantity
+    if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error('新增物料损耗须为正整数')
+    const reasonId = option.reasonId
+    material.lossDetails = [{ reasonId, quantity }]
+    const total = production.lossDetails.find(item => String(item.reasonId) === String(reasonId))
+    if (total) total.quantity = Number(total.quantity) + quantity
+    else production.lossDetails.push({ reasonId, quantity })
+  }
+}
 const recordedDevices = computed(() => {
   const production = draft.value?.production
   if (!production) return []
@@ -320,6 +350,7 @@ const productionParameterCount = computed(() => {
 const resetCorrection = () => {
   if (busy.value || !originalDraft.value) return
   draft.value = JSON.parse(JSON.stringify(originalDraft.value))
+  newLossReasonIds.value = {}
   reason.value = ''
   password.value = ''
   errorText.value = ''
@@ -388,6 +419,7 @@ const choose = async (row: OwnReturnRow) => {
       throw Error('退回轮次已变化，请重新打开待办')
     if (props.mode === 'production' ? !detail.production : !detail.pqc)
       throw Error('退回表单正式字段缺失')
+    newLossReasonIds.value = {}
     originalDraft.value = JSON.parse(JSON.stringify(detail))
     draft.value = JSON.parse(JSON.stringify(detail))
     originalValues = businessValues(detail)
@@ -483,6 +515,7 @@ const resubmit = async () => {
     if (detail.production && progress) {
       if (progress.quantity === undefined) throw new Error(progress.error)
       detail.production.outputQuantity = progress.quantity
+      applyNewMaterialLosses(detail)
     }
     const signed = {
       eventId: detail.row.eventId,
@@ -662,7 +695,7 @@ const recordedParameterLabel = (deviceId: string, code: string) => {
 .return-loss-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(130px, .8fr); align-items: center; gap: 8px; min-height: 50px; padding: 4px 8px; border-bottom: 1px solid #e6ebea; font-size: clamp(14px, 1.15vw, 19px); }
 .return-stepper.is-compact { grid-template-columns: 38px minmax(48px, 1fr) 38px; border-radius: 9px; }
 .return-stepper.is-compact button, .return-stepper.is-compact input { height: 38px; font-size: 19px; }
-.return-loss-row > input, .return-inline-field input, .return-parameter-row input, .return-samples input, .return-samples select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; border: 1px solid #cbd7d3; border-radius: 8px; background: #fbfdfc; font-size: 17px; }
+.return-loss-row > select, .return-loss-row > input, .return-inline-field input, .return-parameter-row input, .return-samples input, .return-samples select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; border: 1px solid #cbd7d3; border-radius: 8px; background: #fbfdfc; font-size: 17px; }
 .return-material-loss { margin: 10px 0; padding: 8px; border: 1px solid #e2e9e5; border-radius: 10px; }
 .return-material-loss h3, .return-item-card h3 { margin: 2px 0 6px; font-size: 16px; }
 .return-device-row { display: grid; grid-template-columns: 25px minmax(70px, auto) minmax(90px, 1fr); align-items: center; gap: 8px; min-height: 42px; padding: 4px 7px; border-bottom: 1px solid #e7ecea; font-size: 15px; }

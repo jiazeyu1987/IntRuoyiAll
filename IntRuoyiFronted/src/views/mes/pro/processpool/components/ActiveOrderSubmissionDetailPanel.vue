@@ -68,22 +68,9 @@
         </div>
       </div>
 
-      <ActiveOrderFormalLossSummary
-        v-if="showSummaryTab && (detail.formalLossSummary || pqcReleaseApplicationId != null || recordScope === 'FORMAL_BATCH_SOURCE_DETAIL')"
-        :summary="detail.formalLossSummary"
-        :processes="detail.processes"
-      />
-      <el-alert
-        v-if="conditionalTabError"
-        :title="conditionalTabError"
-        type="error"
-        :closable="false"
-        show-icon
-      >
-        <el-button link type="primary" @click="loadConditionalTabs">重新加载</el-button>
-      </el-alert>
       <el-tabs
         v-model="activeTab"
+        @update:model-value="rememberDetailTab"
         data-team-leader-active-order-detail-main-tabs
         class="team-leader-workbench__active-order-detail-tabs"
       >
@@ -137,9 +124,12 @@
             >
               <tbody>
                 <tr>
-                  <th colspan="4" class="team-leader-workbench__active-order-summary-title">
+                  <th colspan="6" class="team-leader-workbench__active-order-summary-title">
                     生产零配件批号信息
                   </th>
+                </tr>
+                <tr v-if="detail.reviewPickTrace" data-ncr-pick-summary-note>
+                  <td colspan="6">{{ detail.reviewPickTrace.note }}</td>
                 </tr>
                 <tr>
                   <th>物料编码</th>
@@ -315,12 +305,31 @@
           </section>
         </el-tab-pane>
         <el-tab-pane
-          v-if="orderExceptions?.length"
-          :label="`异常（${orderExceptions.length}）`"
+          v-if="exceptionCount"
+          :label="`异常（${exceptionCount}）`"
           name="orderExceptions"
           lazy
         >
+          <el-alert
+            v-for="message in conditionalTabErrors"
+            :key="message"
+            :title="message"
+            type="error"
+            :closable="false"
+            show-icon
+          />
           <ReleaseOrderExceptions list :order-exceptions="orderExceptions" />
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="showSummaryTab && (detail.formalLossSummary || pqcReleaseApplicationId != null || recordScope === 'FORMAL_BATCH_SOURCE_DETAIL')"
+          label="损耗汇总"
+          name="formalLossSummary"
+          lazy
+        >
+          <ActiveOrderFormalLossSummary
+            :summary="detail.formalLossSummary"
+            :processes="detail.processes"
+          />
         </el-tab-pane>
         <el-tab-pane
           v-if="showProductionSubmissionTab"
@@ -950,6 +959,23 @@
           data-team-leader-active-order-detail-material-tab
         >
           <slot name="pick-source"></slot>
+          <section v-if="detail.reviewPickTrace" data-ncr-pick-trace>
+            <p>{{ detail.reviewPickTrace.note }}</p>
+            <el-table v-if="detail.reviewPickTrace.lines.length" :data="detail.reviewPickTrace.lines" size="small" border>
+              <el-table-column label="生产订单编号" min-width="140">
+                <template #default>{{ detail.workOrderCode }}</template>
+              </el-table-column>
+              <el-table-column label="领料单号" prop="billNo" min-width="160" />
+              <el-table-column label="物料编码" prop="materialCode" min-width="150" />
+              <el-table-column label="物料名称" prop="materialName" min-width="120" />
+              <el-table-column label="实发数量" min-width="100">
+                <template #default="{ row }">{{ row.actualQuantity ?? '未记录' }} {{ row.unit }}</template>
+              </el-table-column>
+              <el-table-column :label="detail.reviewPickTrace.source === 'ERP_CURRENT' ? '当前源单批号（参考）' : '冻结绑定批号'" min-width="180">
+                <template #default="{ row }">{{ row.lotNumber ?? row.missingReason }}</template>
+              </el-table-column>
+            </el-table>
+          </section>
           <div
             v-if="pickListDocuments.length"
             class="team-leader-workbench__pick-list-documents"
@@ -1021,7 +1047,7 @@
             </el-table>
             </section>
           </div>
-          <el-empty v-else-if="!$slots['pick-source']" :image-size="56" description="暂无领料单物料批号" />
+          <el-empty v-else-if="!$slots['pick-source'] && !detail.reviewPickTrace" :image-size="56" description="暂无领料单物料批号" />
         </el-tab-pane>
         <el-tab-pane
           v-if="displayMode === 'full' && replenishmentMaterials.length > 0"
@@ -1603,6 +1629,11 @@
                     <td>{{ fact.actorName }}</td>
                     <td>{{ isApprovedReleaseFact(fact) ? '批准放行' : formatActiveOrderOperationResultStatus(fact.resultStatus) }}</td>
                     <td>{{ formatDateTime(fact.occurredAt) }}</td>
+                  </tr>
+                  <tr v-if="productionTraceReason(fact)" data-active-order-production-trace-reason>
+                    <td colspan="4" class="team-leader-workbench__operation-fact-evidence-value">
+                      {{ productionTraceReason(fact) }}
+                    </td>
                   </tr>
                   <tr v-if="fact.handoverReason" data-market-release-handover-history>
                     <td colspan="4">原办理人：{{ fact.handoverFromName }}；接收人：{{ fact.handoverToName }}；原因：{{ fact.handoverReason }}</td>
@@ -2222,6 +2253,7 @@
 </template>
 
 <script setup lang="ts">
+import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
@@ -2237,6 +2269,8 @@ import type {
   ActiveOrderDossierFilesRespVO,
   TeamLeaderActiveOrderDetailRespVO,
   TeamLeaderActiveOrderInputMaterialDetailRespVO,
+  TeamLeaderActiveOrderPickListDocumentRespVO,
+  ReviewPickTrace,
   TeamLeaderActiveOrderPqcSubmissionDetailRespVO,
   TeamLeaderActiveOrderPqcSubmissionItemDetailRespVO,
   TeamLeaderActiveOrderProcessDetailRespVO,
@@ -2496,18 +2530,18 @@ const showSummaryTab = computed(() => !embedded.value)
 const hasDeviations = ref(false)
 const hasCorrections = ref(false)
 const hasReleasedCorrections = ref(false)
-const conditionalTabError = ref('')
+const conditionalTabErrors = ref<string[]>([])
+const exceptionCount = computed(() => (props.orderExceptions?.length ?? 0) + conditionalTabErrors.value.length)
 let conditionalTabGeneration = 0
 const loadConditionalTabs = async () => {
   const generation = ++conditionalTabGeneration
   hasDeviations.value = false
   hasCorrections.value = false
   hasReleasedCorrections.value = false
-  conditionalTabError.value = ''
+  conditionalTabErrors.value = []
   const activeOrderId = props.detail?.activeOrderId
   const batchId = props.releasedBatchId
   if (!activeOrderId || props.loading || props.error) return
-  const errors: string[] = []
   await Promise.all([
     (async () => {
       if (!showSummaryTab.value) return
@@ -2520,8 +2554,7 @@ const loadConditionalTabs = async () => {
         hasDeviations.value = Number(page.total) > 0
       } catch (error) {
         if (generation !== conditionalTabGeneration) return
-        errors.push(`偏差查询失败：${error instanceof Error ? error.message : String(error)}`)
-        conditionalTabError.value = errors.join('；')
+        conditionalTabErrors.value.push(`偏差查询失败：${error instanceof Error ? error.message : String(error)}`)
       }
     })(),
     (async () => {
@@ -2534,8 +2567,7 @@ const loadConditionalTabs = async () => {
         hasCorrections.value = timeline.corrections.length > 0
       } catch (error) {
         if (generation !== conditionalTabGeneration) return
-        errors.push(`补正历史查询失败：${error instanceof Error ? error.message : String(error)}`)
-        conditionalTabError.value = errors.join('；')
+        conditionalTabErrors.value.push(`补正历史查询失败：${error instanceof Error ? error.message : String(error)}`)
       }
     })(),
     (async () => {
@@ -2557,8 +2589,7 @@ const loadConditionalTabs = async () => {
         }
       } catch (error) {
         if (generation !== conditionalTabGeneration) return
-        errors.push(`更正记录查询失败：${error instanceof Error ? error.message : String(error)}`)
-        conditionalTabError.value = errors.join('；')
+        conditionalTabErrors.value.push(`更正记录查询失败：${error instanceof Error ? error.message : String(error)}`)
       }
     })()
   ])
@@ -2605,10 +2636,22 @@ interface ActiveOrderMarketReleaseSummary {
   occurredAt?: string | number
 }
 
+const detailPreferenceTabs = () => [
+  ...(showSummaryTab.value ? ['summary'] : []),
+  ...(showProductionSubmissionTab.value ? ['productionSubmissions'] : []),
+  ...(showPqcSubmissionTab.value ? ['pqcSubmissions'] : []),
+  ...(displayMode.value === 'full' ? ['materials', 'productionMaterialLists'] : [])
+]
+const rememberDetailTab = (name: string | number) => {
+  if (detailPreferenceTabs().includes(String(name))) rememberPreference('leader.orderDetail', String(name))
+}
 const resolveInitialActiveTab = () => {
   if (props.focusPqcEventId !== undefined) return 'pqcSubmissions'
   const requestedTab = props.initialActiveTab?.trim()
-  if (!requestedTab) return ''
+  if (!requestedTab) {
+    const saved = readPreference('leader.orderDetail')
+    return saved && detailPreferenceTabs().includes(saved) ? saved : ''
+  }
   if (['materials', 'productionMaterialLists'].includes(requestedTab) && displayMode.value === 'full') return requestedTab
   const allowedDossierTabNames = dossierFileTabDefinitions.map((category) =>
     buildDossierFileTabName(category.key)
@@ -2716,7 +2759,7 @@ const isReadableChineseOperationText = (value?: string) => {
 
 const formatActiveOrderOperationType = (fact: TeamLeaderActiveOrderOperationFactRespVO) => {
   const operationName = String(fact.operationName || '').trim()
-  if (['PRODUCTION_SUBMIT', 'PRODUCTION_REVIEW', 'PQC_SUBMIT', 'PQC_REVIEW'].includes(fact.operationType)
+  if (['PRODUCTION_SUBMIT', 'PRODUCTION_REVIEW', 'PRODUCTION_CORRECTION', 'PQC_SUBMIT', 'PQC_REVIEW'].includes(fact.operationType)
       && isReadableChineseOperationText(operationName)) return operationName
   if (activeOrderOperationNameLabels[operationName]) {
     return activeOrderOperationNameLabels[operationName]
@@ -2741,7 +2784,17 @@ const formatActiveOrderOperationResultStatus = (resultStatus?: string) => {
   return '未知结果'
 }
 
+const productionTraceReason = (fact: TeamLeaderActiveOrderOperationFactRespVO) => {
+  if (!fact.reviewOpinion?.trim()) return ''
+  if (fact.operationType === 'PRODUCTION_REVIEW' && fact.resultStatus === 'REJECTED') {
+    return `驳回原因：${fact.reviewOpinion}`
+  }
+  if (fact.operationType === 'PRODUCTION_CORRECTION') return `补正原因：${fact.reviewOpinion}`
+  return ''
+}
+
 const hasNonconformanceEvidence = (fact: TeamLeaderActiveOrderOperationFactRespVO) => {
+  if (fact.operationType === 'PRODUCTION_REVIEW' || fact.operationType === 'PRODUCTION_CORRECTION') return false
   return Boolean(
     fact.nonconformanceReason ||
       fact.reviewMaterialsJson ||
@@ -2779,14 +2832,14 @@ type ActiveOrderDocumentType = 'pick' | 'replenishment'
 
 interface ActiveOrderDocumentLink {
   key: string
-  id?: number
+  id?: number | string
   no: string
   type: ActiveOrderDocumentType
 }
 
 const renderActiveOrderDocumentLinks = (
   sourceNos?: string[],
-  sourceIds?: number[],
+  sourceIds?: (number | string)[],
   type?: ActiveOrderDocumentType
 ): ActiveOrderDocumentLink[] => {
   return (sourceNos ?? [])
@@ -3934,12 +3987,15 @@ type ActiveOrderDetailPickListMaterialRow = TeamLeaderActiveOrderInputMaterialDe
 
 interface ActiveOrderPickListDocument {
   key: string
-  id: number
+  id: TeamLeaderActiveOrderPickListDocumentRespVO['id']
   billNo: string
   documentStatus: string
   billDate: string
   productionOrderNos: string[]
-  rows: ActiveOrderDetailPickListMaterialRow[]
+  rows: Array<
+    Pick<ActiveOrderDetailPickListMaterialRow, 'materialCode' | 'materialName' | 'materialSpecification' | 'sourceProcessNames'> &
+    Pick<TeamLeaderActiveOrderPickListDocumentRespVO, 'actualQuantity' | 'batchCodes' | 'sourcePickListItemIds'>
+  >
 }
 
 interface ActiveOrderSummaryPair<T> {
@@ -4031,34 +4087,75 @@ const pickListMaterials = computed<ActiveOrderDetailPickListMaterialRow[]>(() =>
 })
 
 const pickListDocuments = computed<ActiveOrderPickListDocument[]>(() => {
-  const grouped = new Map<number, ActiveOrderPickListDocument>()
-  for (const material of pickListMaterials.value) {
-    for (const sourceDocument of material.sourcePickListDocuments ?? []) {
-      if (!grouped.has(sourceDocument.id)) {
-        grouped.set(sourceDocument.id, {
-          key: String(sourceDocument.id),
-          id: sourceDocument.id,
-          billNo: sourceDocument.billNo,
-          documentStatus: sourceDocument.documentStatus,
-          billDate: sourceDocument.billDate,
-          productionOrderNos: sourceDocument.productionOrderNos,
-          rows: []
+  const grouped = new Map<string, ActiveOrderPickListDocument>()
+  for (const source of inputMaterialSources.value) {
+    for (const material of source.materials) {
+      for (const issue of material.sourcePickListDocuments ?? []) {
+        if (issue.actualQuantity == null || !issue.batchCodes?.length || !issue.sourcePickListItemIds?.length) {
+          throw new Error(`领料单 ${issue.billNo} 物料 ${material.materialCode} 缺少本单实发明细`)
+        }
+        const key = String(issue.id)
+        let document = grouped.get(key)
+        if (!document) {
+          document = {
+            key,
+            id: issue.id,
+            billNo: issue.billNo,
+            documentStatus: issue.documentStatus,
+            billDate: issue.billDate,
+            productionOrderNos: issue.productionOrderNos,
+            rows: []
+          }
+          grouped.set(key, document)
+        }
+        // 工序只关联本单的实发行，不能把工序跨单合计或订单级用量再次计入。
+        const row = document.rows.find((row) => row.materialCode === material.materialCode)
+        if (row) {
+          if (!row.sourceProcessNames.includes(source.scopeName)) row.sourceProcessNames.push(source.scopeName)
+          continue
+        }
+        document.rows.push({
+          materialCode: material.materialCode,
+          materialName: material.materialName,
+          materialSpecification: material.materialSpecification,
+          actualQuantity: issue.actualQuantity,
+          batchCodes: issue.batchCodes,
+          sourcePickListItemIds: issue.sourcePickListItemIds,
+          sourceProcessNames: [source.scopeName]
         })
       }
-      grouped.get(sourceDocument.id)?.rows.push({
-        ...material,
-        sourcePickListIds: [sourceDocument.id],
-        sourcePickListNos: [sourceDocument.billNo],
-        sourcePickListDocuments: [sourceDocument]
-      })
     }
   }
   return Array.from(grouped.values())
 })
 
-const formatSummaryMaterialBatchCodes = (
-  material?: ActiveOrderDetailPickListMaterialRow
-) => (material ? formatActiveOrderBatchCodes(material.batchCodes) : blankSummaryField)
+// 仅用于评审展示，不能合入 inputMaterialSources 或生产用量。每条批号保留所属单号。
+const reviewPickLinesByCode = computed(() => {
+  const groups = new Map<string, ReviewPickTrace['lines']>()
+  for (const line of props.detail?.reviewPickTrace?.lines ?? []) {
+    if (!line.materialCode) continue
+    const rows = groups.get(line.materialCode) ?? []
+    rows.push(line)
+    groups.set(line.materialCode, rows)
+  }
+  return groups
+})
+
+const formatSummaryMaterialBatchCodes = (material?: ActiveOrderDetailPickListMaterialRow) => {
+  if (!material) return blankSummaryField
+  const trace = props.detail?.reviewPickTrace
+  if (!trace || material.batchCodes.length) return formatActiveOrderBatchCodes(material.batchCodes)
+  if (trace.source === 'UNAVAILABLE') return '无冻结批号，原因见表头'
+  if (trace.source === 'MANUAL') return '未匹配同编码手工登记行'
+  const lines = reviewPickLinesByCode.value.get(material.materialCode.trim()) ?? []
+  const labels = lines
+    .filter(line => !material.sourcePickListIds?.length || material.sourcePickListIds.some(id => String(id) === line.pickListId))
+    .filter(line => !material.sourcePickListNos.length || material.sourcePickListNos.includes(line.billNo))
+    .map(line => `${line.billNo}：${line.lotNumber ?? line.missingReason}`)
+    .join('；')
+  if (trace.source === 'ERP_CURRENT') return labels ? `ERP 参考：${labels}` : '未匹配本工单已审核的同编码领料行'
+  return labels || '未关联同编码冻结领料行'
+}
 
 const summaryPickListMaterialPairs = computed(() =>
   buildActiveOrderSummaryPairs(

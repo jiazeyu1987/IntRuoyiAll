@@ -5,6 +5,24 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_release_rehearsal_scope_and_operation_preferences(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261221_mes_release_rehearsal_config'
+        check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        entries = json.loads((root / 'release-sources.json').read_text('utf8'))['migrations']
+        for name in (mid, '20261219_system_operation_preference'):
+            self.assertEqual(1, entries.count(name + '.sql'))
+        sql = (root / (mid + '.sql')).read_text('utf8')
+        for clause in ("BINARY t.name=BINARY '测试A'", "t.deleted=b'0'", "c.deleted=b'0'",
+                       "c.config_key='mes.release.rehearsal.inspection-required'"):
+            self.assertIn(clause, sql)
+            self.assertIn(clause, check)
+        self.assertEqual(check.count('TARGET_PREFLIGHT_PASS:' + mid), 1)
+        for reason in ('AMBIGUOUS_TENANT', 'DUPLICATE_CONFIG', 'INVALID_VALUE'):
+            self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid + ':' + reason, check)
+        self.assertIn("BINARY c.value NOT IN ('true','false')", check)
+        self.assertNotIn('INSERT INTO', check.upper())
+
     def test_route_product_correction_preflight(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         mid = '20261218_mes_route_product_correction'

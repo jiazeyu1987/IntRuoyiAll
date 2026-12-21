@@ -657,20 +657,38 @@ export interface TeamLeaderActiveOrderInputMaterialDetailRespVO {
   requestedQuantity?: number | string
   actualQuantity?: number | string
   baseActualQuantity?: number | string
-  sourcePickListIds: number[]
+  sourcePickListIds: (number | string)[]
   sourcePickListNos: string[]
-  sourcePickListItemIds: number[]
+  sourcePickListItemIds: (number | string)[]
   sourcePickListDocuments: TeamLeaderActiveOrderPickListDocumentRespVO[]
   sourceSnapshotHash?: string
   sourceMatchWarning?: string
 }
 
+export interface ReviewPickTrace {
+  source: 'COMPLETION' | 'BOUND' | 'MANUAL' | 'ERP_CURRENT' | 'UNAVAILABLE'
+  note: string
+  lines: Array<{
+    pickListId: string
+    billNo: string
+    materialCode?: string
+    materialName?: string
+    actualQuantity?: number | string
+    unit?: string
+    lotNumber?: string
+    missingReason?: string
+  }>
+}
+
 export interface TeamLeaderActiveOrderPickListDocumentRespVO {
-  id: number
+  id: number | string
   billNo: string
   documentStatus: string
   billDate: string
   productionOrderNos: string[]
+  sourcePickListItemIds: (number | string)[]
+  batchCodes: string[]
+  actualQuantity: number | string
 }
 
 export interface TeamLeaderActiveOrderSupplementMaterialDetailRespVO {
@@ -792,6 +810,7 @@ export interface TeamLeaderActiveOrderDetailRespVO {
   erpCreateTime?: string | number
   routeName: string
   inputMaterialUsages?: TeamLeaderActiveOrderInputMaterialDetailRespVO[]
+  reviewPickTrace?: ReviewPickTrace
   processes: TeamLeaderActiveOrderProcessDetailRespVO[]
   pqcSubmissions: TeamLeaderActiveOrderPqcSubmissionDetailRespVO[]
   activeOrderStatus?: TeamLeaderActiveOrderStatusSummaryRespVO
@@ -941,6 +960,7 @@ export interface TeamLeaderActiveOrderRespVO {
 }
 
 export interface TeamLeaderActiveOrderCompletionExceptionsRespVO {
+  productionBlockers: Array<{ code: string; message: string }>
   lossBlockers?: Array<{ code: string; message: string }>
   simulationLossReviewKey?: string
   outputSelectionIssue?: string
@@ -1365,6 +1385,9 @@ export const getTeamLeaderActiveOrderCompletionExceptions = async (
   ) {
     throw new Error('完工异常清单缺失或格式错误')
   }
+  if (!Array.isArray(result.productionBlockers) || result.productionBlockers.some(item =>
+    typeof item?.code !== 'string' || !item.code.trim() || typeof item.message !== 'string' || !item.message.trim()
+  )) throw new Error('生产完工阻断清单缺失或格式错误，请重新预览')
   if (result.lossBlockers != null && (!Array.isArray(result.lossBlockers) || result.lossBlockers.some(item =>
     typeof item?.code !== 'string' || !item.code.trim() || typeof item.message !== 'string' || !item.message.trim()
   ))) throw new Error('损耗来源检查结果格式错误')

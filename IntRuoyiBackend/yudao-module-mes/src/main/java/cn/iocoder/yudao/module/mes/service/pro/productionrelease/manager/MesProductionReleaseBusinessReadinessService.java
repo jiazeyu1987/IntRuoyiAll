@@ -128,7 +128,8 @@ public class MesProductionReleaseBusinessReadinessService {
         var codes = exceptions.stream().map(MesOrderException::code).collect(java.util.stream.Collectors.toSet());
         boolean materialIssue = codes.stream().anyMatch(code -> code.startsWith("PICK_LIST_") || code.equals("MATERIAL_LIST_MISSING"));
         boolean recordIssue = codes.stream().anyMatch(code -> Set.of("ROUTE_CHANGED", "ROUTE_VERSION_CHANGED",
-                "REPORT_UNAPPROVED", "PRODUCTION_INCOMPLETE", "PRODUCTION_OVER_LIMIT").contains(code));
+                "REPORT_UNAPPROVED", MesOrderException.PRODUCTION_INCOMPLETE, MesOrderException.PRODUCTION_ZERO_CONFIRMED,
+                "PRODUCTION_OVER_LIMIT").contains(code));
         List<MesOrderReleaseCompletenessCheck> checks = List.of(
                 activeOrderFactCheck(MesProEdhrReleaseServiceImpl.CHECK_DHR_COMPLETENESS, "DHR 完整性检查", CATEGORY_DHR, recordIssue),
                 activeOrderInspectionCheck(batch, application, exceptions),

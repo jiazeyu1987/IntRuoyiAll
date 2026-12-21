@@ -458,6 +458,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
@@ -505,7 +506,8 @@ const refreshAfterRecordCheck = async () => {
   await getList()
 }
 const routeTreePanelRef = ref<InstanceType<typeof RouteTreePanel>>()
-const routeViewMode = ref<'tree' | 'list'>('tree')
+const routeViewMode = ref(preferredOption('config.routeView', ['tree', 'list'] as const, 'tree'))
+watch(routeViewMode, value => rememberPreference('config.routeView', value))
 
 const RouteForm = defineAsyncComponent(() => import('./RouteForm.vue'))
 const RouteTaskDeadlinesDialog = defineAsyncComponent(() => import('./RouteTaskDeadlinesDialog.vue'))

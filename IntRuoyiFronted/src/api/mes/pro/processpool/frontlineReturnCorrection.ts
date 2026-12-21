@@ -51,6 +51,7 @@ export interface OwnReturnDetail {
   rejectedByName?: string
   productionDisplayNames?: OwnReturnProductionDisplayNames
   outputMaterialFactors?: Record<string, number>
+  newMaterialLossReasons?: { reasonId: number | string; reasonName: string }[]
   production?: Pick<
     ProcessPoolProductionReportCorrectionReqVO,
     'outputQuantity' | 'materialDetails' | 'lossDetails' | 'deviceParameterReadings'

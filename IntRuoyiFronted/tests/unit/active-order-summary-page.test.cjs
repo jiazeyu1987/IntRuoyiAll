@@ -17,7 +17,7 @@ function workbench() {
     approvalInvalidation: { syncSession: () => ({ key: 'session' }) },
     route: { fullPath: '/production' },
     activeLeaderTab: ref('PRODUCTION'),
-    handoffActiveOrderAnchor: ref(),
+    handoffActiveOrderAnchor: ref(), activeOrderSort: ref(),
     activeOrderQuery: { pageNo: 1, pageSize: 20 },
     activeOrderOptions: ref([]),
     activeOrderTotal: ref(0),

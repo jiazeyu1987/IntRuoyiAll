@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.handoff;
 
 import cn.hutool.core.util.IdUtil;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionPayloadId;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO;
@@ -764,7 +765,9 @@ public class MesActiveOrderHandoffService {
         if("PQC_INSPECTION".equals(event.getEventType())) {
             return owners.pqcTask(event).getActiveOrderId();
         }
-        var node=JsonUtils.parseTree(event.getRawPayload()).path("activeOrderId");require(node.isIntegralNumber()&&node.longValue()>0,"生产提交缺少冻结活跃周期身份");return node.longValue();
+        Long cycle = MesProductionPayloadId.positive(JsonUtils.parseTree(event.getRawPayload()).path("activeOrderId"));
+        require(cycle != null, "生产提交缺少冻结活跃周期身份");
+        return cycle;
     }
     private Long submissionRouteProcess(MesProProcessPoolEventDO event,MesProcessPoolActiveOrderDO order) {
         if("PRODUCTION_SUBMIT".equals(event.getEventType())) return event.getRouteProcessId();

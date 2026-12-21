@@ -183,8 +183,9 @@ public class MesProEdhrNonconformanceReviewController {
     @PreAuthorize("isAuthenticated()")
     public CommonResult<MesTeamLeaderActiveOrderDetailRespVO> getActiveOrderDetail(
             @RequestParam("reviewId") Long reviewId) {
-        return success(MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(
-                nonconformanceReviewService.getActiveOrderDetail(reviewId)));
+        var detail = nonconformanceReviewService.getActiveOrderDetail(reviewId);
+        return success(MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(detail)
+                .setReviewPickTrace(detail.getReviewPickTrace()));
     }
 
     @GetMapping("/batch-list")

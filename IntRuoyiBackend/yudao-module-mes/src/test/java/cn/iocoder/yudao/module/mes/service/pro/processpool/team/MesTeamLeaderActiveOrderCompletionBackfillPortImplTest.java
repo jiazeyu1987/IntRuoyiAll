@@ -921,17 +921,89 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
             case "invalidAllocation" -> source.setSourceAllocationIdsJson("broken");
             case "staleAllocation" -> source.setSourceAllocationIdsJson("[999]");
         }
-        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
-                .thenReturn("duplicate".equals(failure) ? List.of(source, completion()) : List.of(source));
+        var records = "duplicate".equals(failure) ? List.of(source, completion()) : List.of(source);
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(records);
+        var preview = port.previewProductionBlockers(order(), List.of(snapshot().setProcessNameSnapshot("清洗")),
+                List.of(allocation()), records, new MesTeamLeaderActiveOrderCompletionProgress()
+                        .setProductionProgressPercent(BigDecimal.valueOf(100)).setInspectionProgressPercent(BigDecimal.valueOf(100)),
+                lossSources(BigDecimal.ZERO));
         var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
                 () -> port.prepare(20L, order(), command()));
         var blocker = error.getFailure().getBlockers().get(0);
+        assertEquals(List.of(new MesOrderException(blocker.getFieldCode(), blocker.getReason())), preview);
         assertTrue(blocker.getReason().startsWith("工序“清洗”："));
         assertTrue(blocker.getReason().contains(expectedReason), blocker.getReason());
         assertTrue(blocker.getSuggestion().contains("报工管理"));
         assertFalse(error.getMessage().matches(".*(ID|编号|编码|PRODUCTION_COMPLETION|activeOrderId).*"));
         assertEquals(101L, blocker.getRouteProcessId());
         verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
+    void incompletePreviewKeepsConfirmedZeroSeparateFromRealReviewBlockersAndRechecksOnSubmit() {
+        var process = snapshot().setProcessNameSnapshot("粗洗");
+        var source = completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.ZERO);
+        var zero = MesOrderException.zeroQuantity(process, source);
+        var progress = new MesTeamLeaderActiveOrderCompletionProgress().setProductionProgressPercent(new BigDecimal("93.3"))
+                .setInspectionProgressPercent(BigDecimal.valueOf(100)).setOrderExceptions(List.of(zero));
+        var facts = lossSources(BigDecimal.ZERO);
+        assertTrue(port.previewProductionBlockers(order(), List.of(process), List.of(allocation()),
+                List.of(source), progress, facts).isEmpty());
+        var full = new MesTeamLeaderActiveOrderCompletionProgress().setProductionProgressPercent(BigDecimal.valueOf(100))
+                .setInspectionProgressPercent(BigDecimal.valueOf(100)).setOrderExceptions(List.of(zero));
+        assertTrue(port.previewProductionBlockers(order(), List.of(process), List.of(allocation()),
+                List.of(source), full, facts).isEmpty());
+        var partial = new MesTeamLeaderActiveOrderCompletionProgress().setProductionProgressPercent(BigDecimal.TEN)
+                .setInspectionProgressPercent(BigDecimal.valueOf(100));
+        assertTrue(port.previewProductionBlockers(order(), List.of(process), List.of(allocation()),
+                List.of(completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.ONE)),
+                partial, facts).isEmpty());
+        org.mockito.Mockito.verifyNoInteractions(snapshotMapper, allocationMapper, completionMapper, lossSourceReader, backfillMapper);
+
+        // 预览后复核证据丢失；即便零值已列为异常，锁定申请仍必须拒绝。
+        source.setLastReviewId(null);
+        var blocked = port.previewProductionBlockers(order(), List.of(process), List.of(allocation()),
+                List.of(source), progress, facts);
+        assertEquals(List.of(new MesOrderException("PRODUCTION_COMPLETION", "工序“粗洗”：缺少组长复核确认记录")), blocked);
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(process));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(source));
+        var request = command().setConfirmIncompleteProgress(true).setOrderExceptions(List.of(zero,
+                new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "生产复核进度 93.3%")));
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), request));
+        assertEquals(blocked.get(0).message(), error.getFailure().getBlockers().get(0).getReason());
+        org.mockito.Mockito.verifyNoInteractions(backfillMapper);
+    }
+
+    @Test
+    void pendingReportAndUnreportedZeroAreNotHardBlockersUnlessFeedbackConflicts() {
+        var process = snapshot().setProcessNameSnapshot("粗洗");
+        var row = completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.ZERO)
+                .setBackfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED)
+                .setLastReviewId(null).setSourceEventIdsJson("[]").setSourceAllocationIdsJson("[]");
+        var zero = MesOrderException.zeroQuantity(process, row);
+        var progress = new MesTeamLeaderActiveOrderCompletionProgress().setProductionProgressPercent(BigDecimal.ZERO)
+                .setInspectionProgressPercent(BigDecimal.valueOf(100)).setOrderExceptions(List.of(zero,
+                        new MesOrderException("REPORT_UNAPPROVED", "未复核")));
+        var pending = allocation().setReviewId(null).setLifecycleStatus(MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT);
+        var loss = new MesTeamLeaderActiveOrderReleaseLossSourceReadResult().setProcessSources(List.of()).setBlockers(List.of(
+                new MesTeamLeaderActiveOrderReleaseBlocker().setBlockerType(MesPendingLossFacts.NOT_FORMED)
+                        .setObjectType("ROUTE_PROCESS").setObjectId("101").setRouteProcessId(101L).setProcessId(1L)));
+        assertTrue(port.previewProductionBlockers(order(), List.of(process), List.of(pending), List.of(row), progress, loss).isEmpty());
+        assertTrue(port.previewProductionBlockers(order(), List.of(process), List.of(), List.of(), progress, loss).isEmpty());
+        var conflict = port.previewProductionBlockers(order(), List.of(process), List.of(), List.of(row), progress,
+                lossSources(BigDecimal.ZERO));
+        assertEquals("ZERO_COMPLETION_FEEDBACK_CONFLICT", conflict.get(0).code());
+        assertTrue(conflict.get(0).message().contains("粗洗"));
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(process));
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of());
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(row));
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var request = command().setConfirmIncompleteProgress(true).setOrderExceptions(List.of(zero,
+                new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "生产复核进度 0%")));
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> port.prepare(20L, order(), request));
+        assertTrue(error.getMessage().contains("ZERO_COMPLETION_FEEDBACK_CONFLICT"), error.getMessage());
     }
 
     @Test

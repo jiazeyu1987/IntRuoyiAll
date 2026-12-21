@@ -7,6 +7,7 @@
     >
       <el-tabs
         v-model="scheduleOrderActiveTab"
+        @update:model-value="rememberPreference('production.scheduleTab', String($event))"
         class="schedule-order-pool__tabs"
         @tab-change="handleScheduleOrderTabChange"
       >
@@ -105,6 +106,7 @@
             <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
               <el-table
                 ref="scheduleOrderTableRef"
+                :default-sort="initialScheduleSort"
                 v-loading="scheduleOrderLoading"
                 data-user-table-column-explicit
                 data-user-table-key="mes.pro.scheduleOrder.main"
@@ -1693,6 +1695,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { h } from 'vue'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
@@ -1997,11 +2000,17 @@ const scheduleOrderQueryParams = reactive({
   quickFilter: undefined as any
 })
 const showRemovedScheduleOrders = ref(false)
+const initialPrioritySort = preferredOption('list.sort.scheduleOrder', ['ascending', 'descending', 'none'] as const, 'none')
+const initialScheduleSort = initialPrioritySort === 'none' ? undefined : { prop: 'priorityNo', order: initialPrioritySort }
 const scheduleOrderSortState = ref<{
   key?: string
   prop?: string
   order?: 'ascending' | 'descending' | null
-}>({})
+}>(initialScheduleSort ?? {})
+if (initialScheduleSort) {
+  scheduleOrderQueryParams.sortField = 'priorityNo'
+  scheduleOrderQueryParams.sortOrder = initialScheduleSort.order === 'ascending' ? 'asc' : 'desc'
+}
 const scheduleOrderCompletionFilterOptions = [
   { label: '未完成', value: 'INCOMPLETE' },
   { label: '全部', value: 'ALL' },
@@ -2183,7 +2192,8 @@ const latestSuccessfulScheduleApplyLoading = ref(false)
 const latestSuccessfulScheduleApplyError = ref('')
 
 
-const scheduleOrderActiveTab = ref<'scheduleOrders' | 'workOrderAdmission'>('scheduleOrders')
+const scheduleOrderActiveTab = ref(Object.keys(route.query).length ? 'scheduleOrders' as const :
+  preferredOption('production.scheduleTab', ['scheduleOrders', 'workOrderAdmission'] as const, 'scheduleOrders'))
 const workOrderAdmissionLoading = ref(false)
 const workOrderAdmissionLoadError = ref('')
 const workOrderAdmissionSaving = ref(false)
@@ -2618,11 +2628,13 @@ const handleScheduleOrderSortChange = async ({
 }) => {
   scheduleOrderQueryParams.pageNo = 1
   if (prop !== 'priorityNo' || (order !== 'ascending' && order !== 'descending')) {
+    rememberPreference('list.sort.scheduleOrder', 'none')
     scheduleOrderQueryParams.sortField = undefined
     scheduleOrderQueryParams.sortOrder = undefined
     await getScheduleOrderList()
     return
   }
+  rememberPreference('list.sort.scheduleOrder', order)
   scheduleOrderQueryParams.sortField = prop === 'priorityNo' ? 'priorityNo' : undefined
   scheduleOrderQueryParams.sortOrder = order === 'ascending' ? 'asc' : 'desc'
   await getScheduleOrderList()
@@ -3966,6 +3978,7 @@ const getDailyCompareRowKey = (row: MesProScheduleOrderDailyCompareVO) => {
 
 
 const syncScheduleOrderRoute = async () => {
+  if (route.query.source || route.query.currentProcessId) scheduleOrderActiveTab.value = 'scheduleOrders'
   ++getScheduleOrderListRequestSequence
   scheduleOrderLoading.value = false
   if (route.name !== 'MesProScheduleOrder') return
@@ -3984,6 +3997,7 @@ const syncScheduleOrderRoute = async () => {
 
 onMounted(async () => {
   await syncScheduleOrderRoute()
+  await handleScheduleOrderTabChange(scheduleOrderActiveTab.value)
   await loadLatestSuccessfulScheduleApplyTime()
 })
 watch(() => [route.name, route.fullPath], () => { void syncScheduleOrderRoute() })

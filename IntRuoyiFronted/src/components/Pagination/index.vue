@@ -17,6 +17,7 @@
   />
 </template>
 <script lang="ts" setup>
+import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { computed, onMounted, watchEffect } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
@@ -25,7 +26,6 @@ import { useAppStore } from '@/store/modules/app'
 defineOptions({ name: 'Pagination' })
 
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
-const PAGE_SIZE_STORAGE_PREFIX = 'int:list:page-size:'
 let ANONYMOUS_PAGE_SIZE_STORAGE_SEED = 0
 
 // 此处解决了当全局size为small的时候分页组件样式太大的问题
@@ -80,16 +80,19 @@ const emit = defineEmits(['update:page', 'update:limit', 'pagination'])
 const message = ElMessage
 const resolvedStorageKey = computed(() => {
   if (props.storageKey) return props.storageKey
-  const routePath = route.path || window.location.pathname
+  const routePath = route.matched.at(-1)?.path
   return routePath ? `route:${routePath}:${anonymousPageSizeStorageIndex}` : ''
 })
-const pageSizeStorageKey = computed(() =>
-  resolvedStorageKey.value ? `${PAGE_SIZE_STORAGE_PREFIX}${resolvedStorageKey.value}` : ''
-)
+const pageSizeStorageKey = computed(() => {
+  const key = resolvedStorageKey.value
+  if (!key) return undefined
+  const encoded = encodeURIComponent(key).replace(/[!'()*]/g, char => '%' + char.charCodeAt(0).toString(16))
+  return `list.size.${encoded}` as const
+})
 const isValidPageSize = (value: number) => PAGE_SIZE_OPTIONS.includes(value)
 const readRememberedPageSize = () => {
   if (!pageSizeStorageKey.value) return undefined
-  const rawPageSize = window.localStorage.getItem(pageSizeStorageKey.value)
+  const rawPageSize = readPreference(pageSizeStorageKey.value)
   if (rawPageSize == null || rawPageSize === '') return undefined
   const rememberedPageSize = Number(rawPageSize)
   if (!Number.isInteger(rememberedPageSize) || !isValidPageSize(rememberedPageSize)) {
@@ -102,11 +105,16 @@ const saveRememberedPageSize = (nextPageSize: number) => {
   if (!isValidPageSize(nextPageSize)) {
     throw new Error(`列表分页条数不在允许范围内：${nextPageSize}`)
   }
-  window.localStorage.setItem(pageSizeStorageKey.value, String(nextPageSize))
+  rememberPreference(pageSizeStorageKey.value, String(nextPageSize))
 }
 const applyRememberedPageSize = () => {
-  const nextPageSize = readRememberedPageSize() ?? props.defaultPageSize
-  if (nextPageSize === props.limit) return
+  const remembered = readRememberedPageSize()
+  const nextPageSize = remembered ?? props.defaultPageSize
+  if (nextPageSize === props.limit) {
+    // 父列表挂载前可能已发出默认条数，不能让它覆盖恰好与初始值相等的偏好。
+    if (remembered !== undefined && remembered !== props.defaultPageSize) emit('update:limit', remembered)
+    return
+  }
   const nextPage = currentPage.value * nextPageSize > props.total ? 1 : currentPage.value
   if (nextPage !== currentPage.value) {
     emit('update:page', nextPage)

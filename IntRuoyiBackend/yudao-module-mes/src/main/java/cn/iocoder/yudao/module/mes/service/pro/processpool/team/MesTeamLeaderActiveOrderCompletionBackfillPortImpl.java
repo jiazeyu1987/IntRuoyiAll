@@ -143,7 +143,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         List<MesProcessPoolOrderProcessCompletionDO> completions = completionMapper
                 .selectListByWorkOrderIdsForUpdate(List.of(activeOrder.getWorkOrderId()));
         if (completions == null) throw sourceMissing(activeOrder, "PRODUCTION_COMPLETION");
-        if (allocations.isEmpty() && !completions.isEmpty()) {
+        if (allocations.isEmpty() && !completions.isEmpty()
+                && !(allowMissingProduction && completions.stream().allMatch(MesProductionCompletionRows::isUnreported))) {
             throw sourceMissing(activeOrder, "REPORT_ALLOCATION");
         }
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
@@ -178,13 +179,17 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     .setCurrentStatus(activeOrder.getActiveStatus())
                     .setBlockers(missingSources));
         }
-        Set<Long> pendingEvents = orderExceptions.stream().anyMatch(item -> "REPORT_UNAPPROVED".equals(item.code()))
-                ? pendingEventIds(activeOrder, snapshots, allocations) : Set.of();
-        if (!pendingEvents.isEmpty()) {
-            allocations = allocations.stream().filter(row -> row.getReviewId() != null).toList();
+        var sources = inspectProductionSources(activeOrder, snapshots, allocations, completions, confirmed,
+                allowMissingProduction, orderExceptions);
+        if (!sources.blockers().isEmpty()) {
+            logCompletionBlockers(activeOrder, sources.blockers());
+            throw new MesReleaseFlowBlockerException(sources.blockers().get(0).getReason(), new MesReleaseFlowFailureRespVO()
+                    .setStage(MesReleaseFlowStage.SP_1).setCurrentStatus(activeOrder.getActiveStatus()).setBlockers(sources.blockers()));
         }
-        List<Long> batchSourceIds = new ArrayList<>(
-                validateProductionSources(activeOrder, snapshots, allocations, completions, confirmed, allowMissingProduction));
+        Set<Long> pendingEvents = sources.pendingEvents();
+        allocations = sources.allocations();
+        List<Long> batchSourceIds = new ArrayList<>(sources.ids());
+        var completionRows = MesProductionCompletionRows.split(completions);
         List<Long> inspectionSourceIds = validateInspectionSources(activeOrder, tasks, details, concessions.keySet());
         boolean hasSelection = command.getOutputSnapshotId() != null || Boolean.TRUE.equals(command.getWholeOrderRework());
         var production = freezeProductionFacts(activeOrder, snapshots, allocations, hasSelection);
@@ -264,6 +269,11 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .anyMatch(source -> pendingEvents.contains(source.getEvent().getId()))) {
             throw sourceMissing(activeOrder, "UNAPPROVED_LOSS_SOURCE");
         }
+        for (var row : completionRows.unreported()) {
+            if (!hasMissingFeedback(lossSources, row)) {
+                throw sourceMissing(activeOrder, "ZERO_COMPLETION_FEEDBACK_CONFLICT:" + row.getId());
+            }
+        }
         var check = MesCompletionLossCheck.inspect(lossSources, snapshots);
         if (!Objects.equals(check.reviewKey(), command.getSimulationLossReviewKey())) {
             log.warn("[completion-loss] simulation review missing or changed tenantId={} orderId={} workOrderId={}",
@@ -290,7 +300,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         }
         String sourceSeed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
-                        snapshots, allocations, completions, tasks, details, concessionEvidence, production.facts(), output,
+                        snapshots, allocations, completionRows, tasks, details, concessionEvidence, production.facts(), output,
                         replenishments, List.copyOf(frozenIssues), lossSources.getBlockers(), check.reviewKey(),
                         Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
                         Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
@@ -300,7 +310,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 .toList();
         String lossConditionFactsJson = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
                 JsonUtils.toJsonString(conditions));
-        String signatureSnapshotJson = signatureSnapshot(completions, tasks, details, concessionEvidence, lossSources);
+        String signatureSnapshotJson = signatureSnapshot(completionRows.reported(), tasks, details, concessionEvidence, lossSources);
         boolean hasActualLoss = conditions.stream().anyMatch(item -> Boolean.TRUE.equals(item.getHasActualLoss()));
         BigDecimal lossQuantity = conditions.stream().map(MesTeamLeaderActiveOrderCompletionLossCondition::getLossQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -376,15 +386,14 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                         && MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS.equals(item.getCompletionStatus()))))) {
             throw sourceMissingById(activeOrderId, "BACKFILL_WRITE_COMPLETION_REQUIRED");
         }
-        if (allowMissingProduction) {
+        var rows = MesProductionCompletionRows.split(completions);
+        if (allowMissingProduction || completions.stream().anyMatch(MesProductionCompletionRows::zero)) {
             var frozen = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(draft.getFormalSourceSnapshotJson());
-            var current = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.canonicalize(
-                    JsonUtils.toJsonString(completionSourceFacts(completions)));
-            if (!frozen.path("completions").toString().equals(current)) {
+            if ((!allowMissingProduction && !rows.unreported().isEmpty()) || !rows.matches(frozen)) {
                 throw sourceMissingById(activeOrderId, "BACKFILL_WRITE_COMPLETION_MISMATCH");
             }
         }
-        for (MesProcessPoolOrderProcessCompletionDO completion : completions) {
+        for (MesProcessPoolOrderProcessCompletionDO completion : rows.reported()) {
             completion.setBackfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_SUCCESS)
                     .setBackfillExecutionId(draft.getBatchRecordId())
                     .setBackfillError(null);
@@ -546,15 +555,58 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         return true;
     }
 
-    private List<Long> validateProductionSources(MesProcessPoolActiveOrderDO order,
+    @Override
+    public List<MesOrderException> previewProductionBlockers(MesProcessPoolActiveOrderDO order,
+            List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots, List<MesProcessPoolReportAllocationDO> allocations,
+            List<MesProcessPoolOrderProcessCompletionDO> completions, MesTeamLeaderActiveOrderCompletionProgress progress,
+            MesTeamLeaderActiveOrderReleaseLossSourceReadResult loss) {
+        // 预演按当前进度确认后的结果；零数量须匹配服务端原记录异常，不按百分比推断。
+        boolean confirmed = !progress.isDoubleComplete() || progress.getOrderExceptions().stream()
+                .anyMatch(issue -> MesOrderException.PRODUCTION_ZERO_CONFIRMED.equals(issue.code()));
+        var sources = inspectProductionSources(order, snapshots, allocations, completions, confirmed,
+                confirmed && progress.isProductionIncomplete(), progress.getOrderExceptions());
+        List<MesOrderException> blockers = new ArrayList<>();
+        for (var blocker : sources.blockers()) {
+            blockers.add(new MesOrderException(blocker.getFieldCode(), blocker.getReason()));
+        }
+        if (progress.getLossBlockers().isEmpty()) {
+            for (var row : MesProductionCompletionRows.split(completions).unreported()) {
+                if (hasMissingFeedback(loss, row)) continue;
+                snapshots.stream().filter(s -> Objects.equals(s.getRouteProcessId(), row.getRouteProcessId())
+                        && Objects.equals(s.getProcessId(), row.getProcessId())).findFirst().ifPresent(snapshot ->
+                        blockers.add(new MesOrderException("ZERO_COMPLETION_FEEDBACK_CONFLICT",
+                                processDescription(snapshot) + "：零数量记录与生产反馈不一致，请核实报工和复核记录。")));
+            }
+        }
+        return List.copyOf(blockers);
+    }
+
+    private static boolean hasMissingFeedback(MesTeamLeaderActiveOrderReleaseLossSourceReadResult loss,
+                                              MesProcessPoolOrderProcessCompletionDO row) {
+        return loss.getBlockers().stream().anyMatch(b -> MesPendingLossFacts.missingFeedback(b)
+                && Objects.equals(b.getRouteProcessId(), row.getRouteProcessId())
+                && Objects.equals(b.getProcessId(), row.getProcessId()));
+    }
+
+    private record ProductionSources(List<Long> ids, List<MesProcessPoolReportAllocationDO> allocations,
+                                     Set<Long> pendingEvents, List<MesReleaseFlowBlocker> blockers) {}
+
+    private ProductionSources inspectProductionSources(MesProcessPoolActiveOrderDO order,
                                                    List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots,
                                                    List<MesProcessPoolReportAllocationDO> allocations,
                                                    List<MesProcessPoolOrderProcessCompletionDO> completions,
-                                                   boolean confirmed, boolean allowMissingProduction) {
+                                                   boolean confirmed, boolean allowMissingProduction,
+                                                   List<MesOrderException> orderExceptions) {
+        Set<Long> pendingEvents = orderExceptions.stream().anyMatch(item -> "REPORT_UNAPPROVED".equals(item.code()))
+                ? pendingEventIds(order, snapshots, allocations) : Set.of();
+        if (!pendingEvents.isEmpty()) {
+            allocations = allocations.stream().filter(row -> row.getReviewId() != null).toList();
+        }
         List<Long> ids = new ArrayList<>();
         List<MesReleaseFlowBlocker> blockers = new ArrayList<>();
         List<MesProcessPoolActiveOrderProcessSnapshotDO> missingReviews = new ArrayList<>();
         Set<Long> routeProcesses = new java.util.HashSet<>();
+        Set<Long> matched = new java.util.HashSet<>();
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : snapshots) {
             if (!belongsToOrder(order, snapshot) || !routeProcesses.add(snapshot.getRouteProcessId())) {
                 throw sourceMissing(order, "PROCESS_SNAPSHOT_BINDING");
@@ -578,8 +630,16 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 continue;
             }
             MesProcessPoolOrderProcessCompletionDO completion = completionMatches.get(0);
-            if (completion.getTenantId() != null && !Objects.equals(order.getTenantId(), completion.getTenantId())) {
+            if ((completion.getTenantId() != null && !Objects.equals(order.getTenantId(), completion.getTenantId()))
+                    || !matched.add(completion.getId())) {
                 throw sourceMissing(order, "PRODUCTION_COMPLETION_BINDING");
+            }
+            boolean confirmedZero = confirmed && completion.getId() != null && MesProductionCompletionRows.zero(completion)
+                    && orderExceptions.stream().anyMatch(issue -> issue.identifiesZero(completion.getId()));
+            if (confirmedZero && allowMissingProduction && processAllocations.isEmpty()
+                    && MesProductionCompletionRows.isUnreported(completion)) {
+                logZeroCompletion(order, completion, "NO_APPROVED_REPORT");
+                continue;
             }
             List<String> reasons = new ArrayList<>();
             if (completion.getId() == null) reasons.add("正式生产复核记录未完整保存");
@@ -589,9 +649,15 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                         ? "生产复核尚未达到完工状态" : "生产复核状态不符合完工要求");
             }
             if (completion.getTargetQuantity() == null) reasons.add("缺少应完成数量");
-            if (completion.getConfirmedQuantity() == null) reasons.add("缺少复核确认数量");
-            else if (completion.getConfirmedQuantity().signum() <= 0) reasons.add("复核确认数量必须大于零");
-            else if (!confirmed && completion.getTargetQuantity() != null
+            if (completion.getConfirmedQuantity() == null) {
+                reasons.add("缺少复核确认数量");
+            } else if (completion.getConfirmedQuantity().signum() <= 0 && !confirmedZero) {
+                reasons.add("复核确认数量必须大于零");
+            } else if (confirmedZero && completion.getTargetQuantity() != null
+                    && (completion.getTargetQuantity().signum() <= 0 || processAllocations.stream().anyMatch(row ->
+                        row.getAllocatedQuantity() == null || row.getAllocatedQuantity().signum() <= 0))) {
+                reasons.add("零值汇总的生产目标或报工分配数量无效");
+            } else if (!confirmed && completion.getTargetQuantity() != null
                     && completion.getConfirmedQuantity().compareTo(completion.getTargetQuantity()) < 0) {
                 reasons.add("复核确认数量为" + completion.getConfirmedQuantity().stripTrailingZeros().toPlainString()
                         + "，未达到应完成数量" + completion.getTargetQuantity().stripTrailingZeros().toPlainString());
@@ -641,21 +707,28 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                             && completion.getLastReviewId().equals(row.getReviewId()))) {
                 throw sourceMissing(order, "PRODUCTION_EVENT_REVIEW_ALLOCATION_MISMATCH");
             }
+            if (confirmedZero) logZeroCompletion(order, completion, "REVIEWED_ZERO_OUTPUT");
             ids.add(completion.getId());
         }
         addMissingReviewBlockers(order, missingReviews, allocations, blockers);
         if (!blockers.isEmpty()) {
-            logCompletionBlockers(order, blockers);
-            throw new MesReleaseFlowBlockerException(blockers.get(0).getReason(), new MesReleaseFlowFailureRespVO()
-                    .setStage(MesReleaseFlowStage.SP_1).setCurrentStatus(order.getActiveStatus()).setBlockers(blockers));
+            return new ProductionSources(List.of(), allocations, pendingEvents, List.copyOf(blockers));
         }
         // Never freeze or mark an unmatched row returned by the work-order-wide query.
-        if (ids.size() != completions.size() || new java.util.HashSet<>(ids).size() != ids.size()) {
+        if (matched.size() != completions.size()) {
             throw sourceMissing(order, "PRODUCTION_COMPLETION_BINDING");
         }
         allocations.stream().filter(Objects::nonNull).map(MesProcessPoolReportAllocationDO::getId)
                 .filter(Objects::nonNull).forEach(ids::add);
-        return ids.stream().distinct().sorted().toList();
+        return new ProductionSources(ids.stream().distinct().sorted().toList(), allocations, pendingEvents, List.of());
+    }
+
+    private static void logZeroCompletion(MesProcessPoolActiveOrderDO order, MesProcessPoolOrderProcessCompletionDO row,
+                                          String reason) {
+        log.warn("[completion-zero] tenantId={} workOrderId={} activeOrderId={} routeProcessId={} processId={} "
+                        + "completionId={} confirmedQuantity={} reason={} pendingVerification=true",
+                order.getTenantId(), order.getWorkOrderId(), order.getId(), row.getRouteProcessId(), row.getProcessId(),
+                row.getId(), row.getConfirmedQuantity(), reason);
     }
 
     private void logCompletionBlockers(MesProcessPoolActiveOrderDO order, List<MesReleaseFlowBlocker> blockers) {
@@ -1010,23 +1083,13 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         return node != null && node.isObject();
     }
 
-    private static List<com.fasterxml.jackson.databind.node.ObjectNode> completionSourceFacts(
-            List<MesProcessPoolOrderProcessCompletionDO> rows) {
-        return rows.stream().map(row -> {
-            var fact = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(JsonUtils.toJsonString(row));
-            // Only write()'s outputs and the persistence update audit are excluded; retain every other field.
-            fact.remove(List.of("backfillStatus", "backfillExecutionId", "backfillError", "updateTime", "updater"));
-            return fact;
-        }).toList();
-    }
-
     private static String canonicalSourceSeed(MesProcessPoolActiveOrderDO order,
                                                MesProWorkOrderDO workOrder,
                                                List<MesProcessPoolActiveOrderPickListBindingDO> pickListBindings,
                                                Map<Long, List<MesProcessPoolActiveOrderPickListBindingItemDO>> pickListItems,
                                                List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots,
                                                List<MesProcessPoolReportAllocationDO> allocations,
-                                               List<MesProcessPoolOrderProcessCompletionDO> completions,
+                                               MesProductionCompletionRows completionRows,
                                                List<MesPqcInspectionTaskDO> tasks,
                                                List<MesPqcProcessInspectionAggregateDetailDO> details,
                                                List<ConcessionEvidence> concessions,
@@ -1064,7 +1127,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         seed.put("productionFacts", productionFacts);
         if (output != null) seed.put("finishedOutput", output);
         // Backfill status/id/error and audit timestamps are outputs of write(), not replay source facts.
-        seed.put("completions", completionSourceFacts(completions));
+        completionRows.freezeInto(seed);
         seed.put("pqcTasks", tasks);
         seed.put("pqcDetails", details);
         if (!concessions.isEmpty()) seed.put("pqcConcessions", concessions);

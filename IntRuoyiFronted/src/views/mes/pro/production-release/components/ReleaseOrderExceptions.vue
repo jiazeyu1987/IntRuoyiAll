@@ -1,6 +1,7 @@
 <template>
   <section v-if="list && orderExceptions?.length" data-release-order-exceptions>
-    <p><strong>完工异常清单</strong>：{{ notice }}</p>
+    <strong>完工异常清单</strong>
+    <p>{{ notice }}</p>
     <UnifiedListTemplate
       table-key="mes.pro.productionRelease.orderExceptions"
       :rows="exceptionRows"
@@ -10,7 +11,6 @@
     >
       <template #table="{ rows }">
         <el-table :data="rows" row-key="index" border stripe>
-          <el-table-column prop="index" label="序号" width="72" align="center" />
           <el-table-column
             v-for="column in columns"
             :key="column.key"
@@ -24,18 +24,16 @@
   </section>
   <el-alert
     v-else-if="orderExceptions?.length"
-    :title="`完工异常清单（${orderExceptions.length} 项）`"
+    title="完工异常清单"
     type="warning"
     :closable="false"
     show-icon
     data-release-order-exceptions
   >
     <p>{{ notice }}</p>
-    <ol>
-      <li v-for="(item, index) in orderExceptions" :key="index">
-        {{ item.message }} <code>{{ item.code }}</code>
-      </li>
-    </ol>
+    <ul>
+      <li v-for="item in exceptionRows" :key="item.index">{{ item.message }}</li>
+    </ul>
   </el-alert>
 </template>
 
@@ -43,32 +41,37 @@
 import { computed } from 'vue'
 import type { ReleaseOrderException } from '@/api/mes/pro/productionRelease'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
+import { formatCompletionException } from '../../processpool/components/formatCompletionException'
 
 const props = defineProps<{ orderExceptions?: ReleaseOrderException[]; list?: boolean }>()
-const notice = '这些异常随单保留，无需逐项审批。放行仍需人工复核和签名，系统不会自动放行。'
-const columns = [
-  { key: 'message', label: '异常说明', visible: true, minWidth: 420 },
-  { key: 'code', label: '异常编码', visible: true, minWidth: 260 }
-]
+const notice = computed(() => {
+  const review = '这些异常随单保留，无需逐项审批。放行仍需人工复核和签名，系统不会自动放行。'
+  return props.orderExceptions?.some(item => item.code === 'LOSS_SOURCE_NOT_FORMED')
+    ? `缺少记录的工序不能按零损耗计算。${review}`
+    : review
+})
+const columns = [{ key: 'message', label: '异常说明', visible: true, minWidth: 420 }]
 const exceptionRows = computed(() =>
-  props.orderExceptions?.map((item, index) => ({ ...item, index: index + 1 }))
+  props.orderExceptions?.map((item, index) => ({
+    index: index + 1,
+    message: formatCompletionException(item)
+  }))
 )
 </script>
 
 <style scoped>
 p,
-ol {
+ul {
   margin: 4px 0;
   color: var(--el-text-color-primary);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-ol {
+ul {
   padding-left: 1.6em;
-  list-style: decimal;
+  list-style: disc;
 }
-code {
-  font-size: 0.9em;
-  color: var(--el-text-color-regular);
+li + li {
+  margin-top: 6px;
 }
 </style>

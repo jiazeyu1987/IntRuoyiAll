@@ -11,13 +11,16 @@
       :operator-options="quickFilter.operatorOptions.value"
       :columns="columns"
       :column-filter-definitions="statusColumnFilter"
-      :column-saving="columnSaving"
+      :column-saving="columnSaving || columnLoading"
+      reorderable-columns
+      show-column-reset
       :total="total"
       v-model:page="queryParams.pageNo"
       v-model:limit="queryParams.pageSize"
       @update:quick-filter-state="updateQuickFilterState"
       @quick-filter-query="quickFilter.applyQuickFilter"
       @column-change="saveColumnConfig"
+      @column-reset="resetColumnConfig"
       @pagination="getList"
       server-filter
       :server-filter-query="getList"
@@ -178,7 +181,7 @@ const filterDefinitions: TableQuickFilterDefinition[] = [
   }
 ]
 const defaultColumns: UserTableColumnDefinition[] = [
-  { key: 'workOrderCode', label: '生产订单号', width: 200 },
+  { key: 'workOrderCode', label: '生产订单号', width: 200, movable: false },
   { key: 'productName', label: '产品名称', width: 220 },
   { key: 'productCode', label: '产品编码', width: 170 },
   { key: 'batchCode', label: '生产批号', width: 180 },
@@ -198,8 +201,9 @@ const {
   isColumnVisible,
   getColumnWidthString,
   handleHeaderDragend,
-  saveConfig: saveColumnConfig
-} = useUserTableColumns('mes.pro.in-process-order', defaultColumns)
+  saveConfig: saveColumnConfig,
+  resetConfig: resetColumnConfig
+} = useUserTableColumns('mes.pro.in-process-order', defaultColumns, { reorderable: true })
 const visibleColumns = computed(() => columns.value.filter((column) => isColumnVisible(column.key)))
 const quickFilter = useTableQuickFilter(
   'mes.pro.in-process-order',

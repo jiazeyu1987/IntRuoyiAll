@@ -18,6 +18,9 @@ function setup(overrides) {
     exports,
     require: id => {
       if (id === 'vue') return vue
+      if (id === 'element-plus') return { dialogInjectionKey: Symbol('dialog') }
+      if (id === '@/hooks/web/useOperationPreferences') return { preferencesEnabled: vue.ref(false) }
+      if (id === '@/hooks/web/useTableTouchColumnResize') return { useTableTouchColumnResize() {} }
       if (id.endsWith('.vue')) return { default: {} }
       if (id === '@/hooks/web/useListColumnFilter') {
         const result = {}

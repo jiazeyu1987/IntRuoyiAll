@@ -13,7 +13,7 @@ const source = ts.createSourceFile('qa.ts', descriptor.scriptSetup.content, ts.S
 const names = [
   'qaContentSnapshot', 'resolveRequiredText', 'flattenQaRegulationProcesses',
   'buildQaRegulationSaveItem', 'groupQaRegulationItems', 'buildQaRegulationProcesses',
-  'qaOrderVisible', 'qaOrderGroups', 'canAdjustQaOrder', 'openQaOrderDialog',
+  'qaOrderVisible', 'qaOrderGroups', 'canEditLoadedQaDraft', 'canAdjustQaOrder', 'openQaOrderDialog',
   'moveQaOrderEntry', 'applyQaOrder', 'buildQaRegulationSavePayload'
 ]
 const statements = source.statements.filter(s =>
@@ -138,6 +138,7 @@ test('无编辑权限、非草稿、加载失败、保存中或切换版本时�
     h.openQaOrderDialog()
     h.moveQaOrderEntry(h.qaOrderGroups.value, 0, 1)
     h[key].value = value
+    assert.equal(h.canEditLoadedQaDraft.value, false, key)
     h.applyQaOrder()
     await nextTick()
     assert.equal(h.qaOrderVisible.value, false, key)
@@ -155,4 +156,30 @@ test('工序编码缺失或同码异名时排序和保存使用相同校验', ()
     assert.equal(h.qaOrderVisible.value, false)
     assert.throws(() => h.buildQaRegulationSavePayload(), { message: h.warnings.at(-1) })
   }
+})
+
+test('原文依据仅在可编辑草稿开放，单项也能校正，保存和重载不改变实际检验要求', () => {
+  const h = draft()
+  h.qaRegulationItems.value = h.qaRegulationItems.value.slice(0, 1)
+  assert.equal(h.canEditLoadedQaDraft.value, true)
+  assert.equal(h.canAdjustQaOrder.value, false)
+  const template = descriptor.template.content.split('data-qa-regulation-original-excerpt>')[1]
+  const edit = template.split('<template v-else>')[0]
+  assert.match(edit, /<template v-if="canEditLoadedQaDraft">/)
+  const evidence = {
+    sourceOriginalItem: '组装Ⅱ / 无跳压', sourceOriginalExcerpt: '规程原文第一行。\n第二行。',
+    sourceOriginalMethod: '规程方法原文。'
+  }
+  const before = h.buildQaRegulationSavePayload(true)
+  const snapshot = h.qaContentSnapshot()
+  for (const key of Object.keys(evidence)) assert.ok(edit.includes(`v-model="row.${key}"`))
+  Object.assign(h.qaRegulationItems.value[0], evidence)
+  assert.notEqual(h.qaContentSnapshot(), snapshot)
+  Object.assign(before.processes[0].items[0], evidence)
+  const saved = h.buildQaRegulationSavePayload(true)
+  assert.deepEqual(saved, before)
+  h.qaRegulationItems.value = h.flattenQaRegulationProcesses(saved.processes)
+  assert.deepEqual(h.buildQaRegulationSavePayload().processes, saved.processes)
+  h.qaRegulationDraft.lifecycleStatus = 'PUBLISHED'
+  assert.equal(h.canEditLoadedQaDraft.value, false)
 })

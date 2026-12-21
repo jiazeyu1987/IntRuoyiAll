@@ -67,7 +67,8 @@
           <template v-if="pqcRangeNames.length">
             <span>检验范围</span>
             <el-select v-model="selectedPqcRange" aria-label="检验范围" placeholder="请先选择检验范围"
-              style="width: 200px" :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating">
+              style="width: 200px" :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating"
+              @change="rememberSelectedPqcRange">
               <el-option v-for="name in pqcRangeNames" :key="name" :label="name" :value="name" />
             </el-select>
           </template>
@@ -315,6 +316,7 @@
 
           <el-table
             ref="pqcInspectionTableRef"
+            @row-click="rememberInspectionPosition"
             v-if="pqcRouteInspectionRows.length"
             :data="pqcRouteInspectionRows"
             border
@@ -334,7 +336,7 @@
             <el-table-column type="index" label="序号" width="60" align="center" />
             <el-table-column label="工序" column-key="pqc-process" min-width="140">
               <template #default="{ row }">
-                <div class="frontline-pqc-process-item-cell">
+                <div class="frontline-pqc-process-item-cell" :data-inspection-position="inspectionPosition(row)">
                   <strong>{{ row.process.qaProcessSort }}. {{ row.process.qaProcessName }}</strong>
                   <div v-if="row.process.batchRangeName">
                     <el-tag size="small" :type="row.outsideBatchRange ? 'info' : 'primary'">{{ row.process.batchRangeName }}</el-tag>
@@ -1915,6 +1917,8 @@ import {
 } from '@/api/mes/pro/feedback'
 import { useUserStore } from '@/store/modules/user'
 import { useAppStore } from '@/store/modules/app'
+import { getTenantId, getVisitTenantId } from '@/utils/auth'
+import { readPreference, rememberPreference, preferencesReady } from '@/hooks/web/useOperationPreferences'
 import { handoffNavigationContext, myHandoffs, type HandoffTask } from '@/api/mes/pro/handoff'
 import { resolveActiveOrderHandoffTarget } from '@/utils/activeOrderHandoffNavigation'
 import {
@@ -2392,6 +2396,7 @@ const pqcBatchSelectedTaskIds = ref<number[]>([])
 const pqcBatchSelectedProcessCount = ref(0)
 const pqcBatchSignatureValidating = ref(false)
 const pqcInspectionTableRef = ref<{
+  $el: HTMLElement
   clearSelection: () => void
   toggleRowSelection: (row: PqcRouteInspectionRow, selected: boolean) => void
 }>()
@@ -2472,42 +2477,26 @@ const productionStageStyle = computed(() => {
   }
 })
 const currentLoginUserId = computed(() => Number(userStore.getUser?.id || 0))
-const pqcLastSelectedActiveOrderStorageKey = (userId: number) =>
-  `mes:pro:feedback:pqc:last-selected-active-order:${userId}`
-const readLastSelectedPqcActiveOrderId = (userId: number) => {
+const readLastSelectedOrderId = (key: 'production.order' | 'inspection.order', userId: number) => {
   if (!Number.isSafeInteger(userId) || userId < 1) return undefined
-  const storedActiveOrderId = localStorage.getItem(pqcLastSelectedActiveOrderStorageKey(userId))
-  if (storedActiveOrderId === null) return undefined
-  const activeOrderId = Number(storedActiveOrderId)
-  if (!Number.isSafeInteger(activeOrderId) || activeOrderId < 1) {
-    throw new Error('上次选择的生产订单记录无效，请手动选择生产订单。')
-  }
-  return activeOrderId
+  const stored = readPreference(key)
+  if (stored === undefined) return undefined
+  const id = Number(stored)
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('上次选择的生产订单记录无效，请手动选择生产订单。')
+  return id
 }
-const rememberSelectedPqcActiveOrder = (userId: number, activeOrderId: number) => {
-  if (!Number.isSafeInteger(userId) || userId < 1 || !Number.isSafeInteger(activeOrderId) || activeOrderId < 1) {
+const readLastSelectedPqcActiveOrderId = (userId: number) => readLastSelectedOrderId('inspection.order', userId)
+const readLastSelectedProductionActiveOrderId = (userId: number) => readLastSelectedOrderId('production.order', userId)
+const rememberSelectedOrder = (key: 'production.order' | 'inspection.order', userId: number, orderId: number) => {
+  if (hasInitialHandoffQuery.value || hasReturnNotification.value) return
+  if (userId !== currentLoginUserId.value || !Number.isSafeInteger(userId) || userId < 1 ||
+      !Number.isSafeInteger(orderId) || orderId < 1) {
     throw new Error('当前账号或生产订单编号无效，无法记住上次选择的生产订单。')
   }
-  localStorage.setItem(pqcLastSelectedActiveOrderStorageKey(userId), String(activeOrderId))
+  rememberPreference(key, String(orderId))
 }
-const productionLastSelectedActiveOrderStorageKey = (userId: number) =>
-  `mes:pro:feedback:production:last-selected-active-order:${userId}`
-const readLastSelectedProductionActiveOrderId = (userId: number) => {
-  if (!Number.isSafeInteger(userId) || userId < 1) return undefined
-  const storedActiveOrderId = localStorage.getItem(productionLastSelectedActiveOrderStorageKey(userId))
-  if (storedActiveOrderId === null) return undefined
-  const activeOrderId = Number(storedActiveOrderId)
-  if (!Number.isSafeInteger(activeOrderId) || activeOrderId < 1) {
-    throw new Error('上次选择的生产订单记录无效，请手动选择生产订单。')
-  }
-  return activeOrderId
-}
-const rememberSelectedProductionActiveOrder = (userId: number, activeOrderId: number) => {
-  if (!Number.isSafeInteger(userId) || userId < 1 || !Number.isSafeInteger(activeOrderId) || activeOrderId < 1) {
-    throw new Error('当前账号或生产订单编号无效，无法记住上次选择的生产订单。')
-  }
-  localStorage.setItem(productionLastSelectedActiveOrderStorageKey(userId), String(activeOrderId))
-}
+const rememberSelectedPqcActiveOrder = (userId: number, orderId: number) => rememberSelectedOrder('inspection.order', userId, orderId)
+const rememberSelectedProductionActiveOrder = (userId: number, orderId: number) => rememberSelectedOrder('production.order', userId, orderId)
 const currentLoginEmployeeCandidate = computed<FrontlineEmployeeCandidateVO | undefined>(() => {
   const userId = currentLoginUserId.value
   if (!userId) {
@@ -3695,7 +3684,9 @@ const buildProductionMaterialDeviceMemoryStorageKey = (memoryKey: string) => {
   if (!/^[1-9]\d*$/.test(loginUserId)) {
     throw new Error('设备参数记忆缺少当前登录账号身份。')
   }
-  return `${PRODUCTION_MATERIAL_DEVICE_MEMORY_STORAGE_PREFIX}:${loginUserId}:${memoryKey}`
+  const tenant = getTenantId()
+  if (!tenant) throw new Error('设备参数记忆缺少当前租户。')
+  return `${PRODUCTION_MATERIAL_DEVICE_MEMORY_STORAGE_PREFIX}:${tenant}:${getVisitTenantId() ?? tenant}:${loginUserId}:${memoryKey}`
 }
 
 const buildProductionProcessDeviceMemoryKey = () => {
@@ -4354,11 +4345,33 @@ const resetPqcBatchSignatureState = () => {
   void nextTick(() => pqcInspectionTableRef.value?.clearSelection())
 }
 
-// 切换工序时页面会暂时清空所选员工；只在换单或换登录人时清除分段。
-watch([() => selectedActiveOrder.value?.activeOrderId, currentLoginUserId], () => {
-  selectedPqcRange.value = undefined
-})
+// 只有主动选择才保存。换单时的空列表、未分段订单和临时任务不覆盖偏好。
+const rememberSelectedPqcRange = (name: string) => {
+  if (!isPqcSpecificTaskEntry.value && pqcRangeNames.value.includes(name)) rememberPreference('inspection.range', name)
+}
+watch([
+  preferencesReady, currentLoginUserId, isPqcSpecificTaskEntry,
+  () => selectedActiveOrder.value?.activeOrderId,
+  () => JSON.stringify(pqcRangeNames.value)
+], ([ready, user, targeted, orderId]) => {
+  const name = ready && user && !targeted && orderId ? readPreference('inspection.range') : undefined
+  selectedPqcRange.value = name && pqcRangeNames.value.includes(name) ? name : undefined
+}, { immediate: true })
 watch(selectedPqcRange, () => resetPqcBatchSignatureState(), { flush: 'sync' })
+
+const inspectionPosition = (row: PqcRouteInspectionRow) =>
+  `${row.process.regulationVersionId}:${row.process.qaProcessId}`
+const rememberInspectionPosition = (row: PqcRouteInspectionRow) => {
+  if (!row.outsideBatchRange && !isPqcSpecificTaskEntry.value) {
+    rememberPreference('inspection.position', inspectionPosition(row))
+  }
+}
+watch([pqcInspectionTableRef, selectedPqcRange, () => selectedActiveOrder.value?.activeOrderId], ([table, range]) => {
+  if (!table || isPqcSpecificTaskEntry.value || (!range && pqcRangeNames.value.length)) return
+  const position = readPreference('inspection.position')
+  const row = pqcRouteInspectionRows.value.find(item => !item.outsideBatchRange && inspectionPosition(item) === position)
+  if (row) table.$el.querySelector(`[data-inspection-position="${inspectionPosition(row)}"]`)?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 
 const startPqcBatchSelection = () => {
   if (!hasPqcBatchSelectableRows.value || isPqcProcessNavigationBlocked.value) return
@@ -7163,6 +7176,18 @@ interface ProductionInitialProcessIdentity {
   actualEmployeeId?: number
 }
 
+// 只匹配当前订单可选工序的正式路线版本和工序编号，不能按工序名称猜测。
+const productionProcessIdentity = (process: FrontlineDeviceRouteProcessVO) => {
+  const order = deviceState.selectedActiveOrder
+  if (!order?.routeVersionId || order.activeOrderId !== process.activeOrderId || order.routeId !== process.routeId) return undefined
+  return `${order.routeVersionId}:${process.routeId}:${process.routeProcessId}:${process.processId}`
+}
+const rememberProductionProcess = (process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO) => {
+  if (!isFrontlineProductionProcess(process) || !isSameProcess(process, deviceState.selectedProcess) ||
+      hasInitialHandoffQuery.value || hasReturnNotification.value) return
+  const identity = productionProcessIdentity(process)
+  if (identity) rememberPreference('production.process', identity)
+}
 const findInitialProcess = (
   processes: Array<FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO> = switchableProcessOptions.value,
   requestedIdentity: ProductionInitialProcessIdentity = context
@@ -7178,6 +7203,11 @@ const findInitialProcess = (
   const requestedRouteId = requestedIdentity.routeId
   const requestedRouteProcessId = requestedIdentity.routeProcessId
   const requestedProcessId = requestedIdentity.processId
+  if (!requestedRouteProcessId && !requestedProcessId && !hasInitialHandoffQuery.value && !hasReturnNotification.value) {
+    const identity = readPreference('production.process')
+    const match = identity && productionProcesses.find(process => productionProcessIdentity(process) === identity)
+    if (match) return match
+  }
   if (requestedRouteId || requestedRouteProcessId || requestedProcessId) {
     const matchedProcess = productionProcesses.find((process) =>
       (!requestedRouteId || process.routeId === requestedRouteId) &&
@@ -7466,6 +7496,7 @@ const handlePickerProcessClick = async (
 ) => {
   try {
     await handleSelectProcess(process)
+    rememberProductionProcess(process)
   } catch (error) {
     showFrontlineError(error)
   }
@@ -7480,6 +7511,7 @@ const handleNavigateProductionProcess = async (direction: -1 | 1) => {
   }
   try {
     await handleSelectProcess(targetProcess)
+    rememberProductionProcess(targetProcess)
   } catch (error) {
     showFrontlineError(error)
   }
@@ -7675,14 +7707,37 @@ const resolveProductionLossQuantity = (materialDetails: ProFrontlineFeedbackMate
     ? materialDetails.reduce((total, material) => total + material.lossQuantity, 0)
     : productionScrapQuantity.value
 
-const buildProductionFormalSubmitConfirmation = (
-  materialDetails: ProFrontlineFeedbackMaterialReqVO[] = buildProductionMaterialDetailsPayload()
-) => {
-  const productionQuantity = resolveProductionProgressQuantity(materialDetails)
-  const materialSummary = materialDetails.map(material =>
-    `${material.materialName}：实际产出${material.outputQuantity}，损耗${material.lossQuantity}`
-  ).join('；')
-  return `本次报工生产数量${productionQuantity}${materialSummary ? `；${materialSummary}` : ''}`
+const buildProductionFormalSubmitConfirmation = (materialDetails: ProFrontlineFeedbackMaterialReqVO[]) => {
+  // 签前展示和签后报工共用本次的数量快照，不再从当前物料页或草稿重读损耗。
+  const quantities = {
+    outputQuantity: resolveProductionProgressQuantity(materialDetails),
+    lossQuantity: resolveProductionLossQuantity(materialDetails),
+    lossDetails: buildProductionLossDetailsForSubmitScope(materialDetails)
+  }
+  const lossReasons = (details: ProFrontlineLossDetailReqVO[]) =>
+    details.map(({ reasonName, reasonCode, reasonId, quantity }) => {
+      const label = [reasonName?.trim(), reasonCode?.trim()].filter(Boolean).join(' / ')
+      return `${label || `损耗原因编号 ${reasonId}`}：${quantity}`
+    }).join('、')
+  const outputLabel = materialDetails.length ? '本次折算工序进度' : '本次实际产出'
+  const lines = [`${outputLabel}：${quantities.outputQuantity}，损耗合计：${quantities.lossQuantity}`]
+  if (materialDetails.length) {
+    for (const material of materialDetails) {
+      const label = [material.materialName, material.materialCode, material.materialSpecification]
+        .filter(Boolean).join(' / ')
+      const reasons = material.lossDetails?.length ? `（${lossReasons(material.lossDetails)}）` : ''
+      lines.push(`${label}：实际产出${material.outputQuantity}，损耗${material.lossQuantity}${reasons}`)
+    }
+  } else if (quantities.lossDetails.length) {
+    lines.push(`损耗明细：${lossReasons(quantities.lossDetails)}`)
+  }
+  return {
+    text: lines.join('\n'),
+    quantities,
+    materialDetails,
+    recordbookFields: { ...draft.fieldValues },
+    defects: { ...productionDefectDraft }
+  }
 }
 
 const clearProductionFormalSubmitConfirmation = () => {
@@ -7888,16 +7943,15 @@ const handleProductionFormalSubmit = async () => {
     Object.assign(draft.fieldValues, buildProductionFieldValues(materialDetails))
     assertFormalPayloadContext()
     const templatePayload = buildFrontlineTemplatePayload(context, draft.fieldValues)
-    const confirmed = await requestProductionFormalSubmitConfirmation(
-      buildProductionFormalSubmitConfirmation(materialDetails)
-    )
+    const pending = buildProductionFormalSubmitConfirmation(materialDetails)
+    const confirmed = await requestProductionFormalSubmitConfirmation(pending.text)
     if (!confirmed || !isCurrent()) {
       return
     }
     assertFormalPayloadContext()
     const formalPayload = (() => {
       try {
-        return buildFrontlineFormalSubmitPayload(templatePayload, materialDetails)
+        return buildFrontlineFormalSubmitPayload(templatePayload, pending)
       } finally {
         productionSignaturePassword.value = ''
       }
@@ -8682,8 +8736,8 @@ const buildFrontlineProductionSubmitIdempotencyKey = () => {
 }
 
 const buildFrontlineFormalSubmitPayload = (
-  rawPayload: FrontlineTemplatePayloadReqVO,
-  materialDetails: ProFrontlineFeedbackMaterialReqVO[] = buildProductionMaterialDetailsPayload()
+  templatePayload: FrontlineTemplatePayloadReqVO,
+  pending: ReturnType<typeof buildProductionFormalSubmitConfirmation>
 ): ProFrontlineFeedbackSubmitReqVO => {
   const formalContext = readFrontlineFormalSubmitContext()
   assertProductionSubmitSnapshotContext(formalContext)
@@ -8692,8 +8746,8 @@ const buildFrontlineFormalSubmitPayload = (
   if (!signaturePassword) {
     throw new Error('请输入所选员工的电子签名凭据。')
   }
-  const progressQuantity = resolveProductionProgressQuantity(materialDetails)
-  const totalLossQuantity = resolveProductionLossQuantity(materialDetails)
+  const { materialDetails, quantities } = pending
+  const rawPayload = { ...templatePayload, lossDetails: quantities.lossDetails }
   const submittedSelectedDevices = buildProductionSelectedDevicesForSubmitScope(materialDetails)
   const submittedDeviceParameterReadings =
     buildProductionParameterReadingsForSubmitScope(materialDetails)
@@ -8706,8 +8760,8 @@ const buildFrontlineFormalSubmitPayload = (
           firstRouteQueryText(['recordbookEntryTitle']) ||
           `一线报工-${selectedProcessLabel.value}-${selectedEmployeeLabel.value}`,
         entryContent: {
-          fieldValues: { ...draft.fieldValues },
-          defects: { ...productionDefectDraft },
+          fieldValues: pending.recordbookFields,
+          defects: pending.defects,
           materialDetails,
           clearanceConfirmations: buildProductionClearanceConfirmationPayload(),
           productionOrder: productionOrderLabel.value,
@@ -8735,12 +8789,10 @@ const buildFrontlineFormalSubmitPayload = (
       itemId: formalContext.itemId,
       expireDate: formalContext.expireDate,
       scheduledQuantity: formalContext.scheduledQuantity,
-      outputQuantity: progressQuantity,
-      lossQuantity: totalLossQuantity,
-      lossDetails: buildProductionLossDetailsForSubmitScope(materialDetails),
+      ...quantities,
       selectedDevices: submittedSelectedDevices,
       deviceParameterReadings: submittedDeviceParameterReadings,
-      laborScrapQuantity: totalLossQuantity,
+      laborScrapQuantity: quantities.lossQuantity,
       materialScrapQuantity: 0,
       otherScrapQuantity: 0,
       approveUserId: formalContext.approveUserId!,
@@ -9109,7 +9161,7 @@ const buildProductionEquipmentParameterRulesPayload = () =>
   )
 
 const buildProductionStructuredRawPayload = (
-  rawPayload: FrontlineTemplatePayloadReqVO,
+  rawPayload: FrontlineTemplatePayloadReqVO & { lossDetails: ProFrontlineLossDetailReqVO[] },
   formalContext: FrontlineFormalSubmitContext,
   materialDetails: ProFrontlineFeedbackMaterialReqVO[]
 ) => ({
@@ -9129,8 +9181,7 @@ const buildProductionStructuredRawPayload = (
     productionConfigSnapshotSha256: formalContext.productionConfigSnapshotSha256
   },
   materialDetails,
-  lossDetails: buildProductionLossDetailsForSubmitScope(materialDetails),
-  lossReasonDetails: buildProductionLossDetailsForSubmitScope(materialDetails),
+  lossReasonDetails: rawPayload.lossDetails,
   selectedDevices: buildProductionSelectedDevicesForSubmitScope(materialDetails),
   deviceParameterReadings: buildProductionParameterReadingsForSubmitScope(materialDetails),
   deviceMeteringValidity: buildProductionDeviceMeteringValidityForSubmitScope(materialDetails),

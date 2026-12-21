@@ -145,6 +145,7 @@ const submit = async () => {
   const isCurrent = guard.capture()
   const { leaderType, reviewStatus } = props
   const action = isRejection.value ? '驳回' : '批准'
+  const recordLabel = leaderType === 'PQC' ? '检验记录' : '报工'
   const remark = isRejection.value ? reviewRemark.value.trim() : undefined
   const rows = [...pendingRows.value]
   const credential = signaturePassword.value.trim()
@@ -161,7 +162,7 @@ const submit = async () => {
       const contexts = row.expectedReviews
       if (!contexts?.length || contexts.some(context => !context.payloadHash ||
           context.revisionId == null || context.reviewId == null || context.reviewRound == null)) {
-        throw new Error(`${row.actualEmployeeUserName}的报工缺少复核上下文，请刷新后重新勾选`)
+        throw new Error(`${row.actualEmployeeUserName}的${recordLabel}缺少复核上下文，请刷新后重新勾选`)
       }
       if (leaderType === 'PRODUCTION') {
         const context = contexts[0]
@@ -192,7 +193,7 @@ const submit = async () => {
       if (!isCurrent()) return
       pendingRows.value = pendingRows.value.filter(item => item.id !== row.id)
     }
-    ElMessage.success(`已${action} ${completedCount} 条${isRejection.value ? '检验记录' : '报工'}`)
+    ElMessage.success(`已${action} ${completedCount} 条${recordLabel}`)
   } catch (error) {
     if (isCurrent()) {
       // The freeze error includes internal review IDs; show only its business meaning.

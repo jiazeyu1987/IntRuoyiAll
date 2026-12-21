@@ -5386,6 +5386,11 @@
     {"source":"IntRuoyiFronted/src/views/mes/pro/workorder/useBatchCodeSupplement.ts","kind":"permission","value":"mes:pro-work-order:update","reason":"生产订单列表的补录批号操作复用现有工单修改权限，无新增路由、菜单、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/workorder/MesProWorkOrderBatchCodeService.java","kind":"permission","value":"mes:pro-work-order:update","reason":"缺失批号补录的操作审计记录沿用生产订单修改权限，不新增权限、菜单、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/workorder/useOutputConfirmation.ts","kind":"permission","value":"mes:pro-work-order:update","reason":"在现有工单列表显示人工确认成品数量按钮，沿用工单修改权限，不新增权限、菜单、角色或租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesNcrPickTraceReader.java","kind":"permission","value":"erp:production-pick-list:query","reason":"不合格评审的领料追溯复用 ErpProductionPickListController 已有的生产领料单查询权限，仅限制现有详情的数据读取，不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/productionrelease/MesReleaseRehearsalController.java","kind":"permission","value":"mes:pro-production-release:pqc-approve","reason":"测试A放行演练在原生产放行页面内使用既有生产放行签批权限，不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/productionrelease/MesReleaseRehearsalController.java","kind":"permission","value":"mes:pro-edhr-release:approve","reason":"测试A放行演练在原上市放行页面内使用既有上市放行签批权限，不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/mes/pro/production-release/components/ReleaseRehearsal.vue","kind":"permission","value":"mes:pro-production-release:pqc-approve","reason":"测试A放行演练在原生产放行页面内使用既有生产放行签批权限，不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/mes/pro/production-release/components/ReleaseRehearsal.vue","kind":"permission","value":"mes:pro-edhr-release:approve","reason":"测试A放行演练在原上市放行页面内使用既有上市放行签批权限，不新增菜单、权限标识、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/route/index.vue","kind":"permission","value":"mes:qc-template:query","reason":"工艺流程内部文件一致性检查复用路线、物料配置和检验规程的读取、草稿编辑权限（mes:qc-template:query），不新增菜单、权限标识、角色或租户套餐授权。"}
   ]
 }

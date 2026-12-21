@@ -46,7 +46,8 @@ public class MesProcessPoolProductionOutputQuantityResolver {
         }
 
         long selectedOrderId = requirePositiveLong(payload.get("activeOrderId"), "rawPayload.activeOrderId");
-        if (requirePositiveLong(process.get("activeOrderId"), "rawPayload.activeOrderProcess.activeOrderId")
+        if (event.getRouteProcessId() == null || event.getProcessId() == null
+                || requirePositiveLong(process.get("activeOrderId"), "rawPayload.activeOrderProcess.activeOrderId")
                 != selectedOrderId
                 || requirePositiveLong(process.get("routeProcessId"), "rawPayload.activeOrderProcess.routeProcessId")
                 != event.getRouteProcessId()
@@ -193,10 +194,9 @@ public class MesProcessPoolProductionOutputQuantityResolver {
     }
 
     private long requirePositiveLong(JsonNode value, String field) {
-        if (value != null && value.isIntegralNumber() && value.canConvertToLong() && value.longValue() > 0) {
-            return value.longValue();
-        }
-        throw invalid(field);
+        Long id = MesProductionPayloadId.positive(value);
+        if (id == null) throw invalid(field);
+        return id;
     }
 
     private RuntimeException invalid(String field) {

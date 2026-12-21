@@ -31,13 +31,13 @@ class MesPqcPackagingLeaderOrderServiceTest {
 
     @Test void readsDifferentProductionLeadersWithoutRequiringInspectionTasksOrChangingOwners() {
         var a = order(1L, 30L); var b = order(2L, 40L);
-        when(orders.selectActiveList()).thenReturn(List.of(a, b));
+        when(orders.selectInProcessListForPqcLeader()).thenReturn(List.of(a, b));
         when(workOrders.selectBatchIds(List.of(1L, 2L))).thenReturn(List.of(workOrder(1L), workOrder(2L)));
         var result = service.listOrders(20L);
         assertEquals(List.of(30L, 40L), result.stream().map(MesPqcPackagingLeaderOrderService.OrderRow::productionLeaderUserId).toList());
         assertEquals(List.of("WO-1", "WO-2"), result.stream().map(MesPqcPackagingLeaderOrderService.OrderRow::workOrderCode).toList());
         assertEquals(List.of("BATCH-1", "BATCH-2"), result.stream().map(MesPqcPackagingLeaderOrderService.OrderRow::batchCode).toList());
-        verify(orders).selectActiveList();
+        verify(orders).selectInProcessListForPqcLeader();
         verify(workOrders).selectBatchIds(List.of(1L, 2L));
         verifyNoMoreInteractions(orders, workOrders);
     }
@@ -51,16 +51,16 @@ class MesPqcPackagingLeaderOrderServiceTest {
     @Test void deniesMissingTenant() { TenantContextHolder.clear(); assertDenied(); }
     @Test void deniesTenantIsolationBypass() { TenantContextHolder.setIgnore(true); assertDenied(); }
     @Test void emptyOrderListRemainsEmptyWithoutQueryingBusinessSources() {
-        when(orders.selectActiveList()).thenReturn(List.of()); assertTrue(service.listOrders(20L).isEmpty()); verifyNoInteractions(workOrders);
+        when(orders.selectInProcessListForPqcLeader()).thenReturn(List.of()); assertTrue(service.listOrders(20L).isEmpty()); verifyNoInteractions(workOrders);
     }
     @Test void refusesForeignSourceInsteadOfReturningCrossTenantOrder() {
         var row=order(1L,30L); row.setTenantId(2L);
-        when(orders.selectActiveList()).thenReturn(List.of(row));
+        when(orders.selectInProcessListForPqcLeader()).thenReturn(List.of(row));
         when(workOrders.selectBatchIds(List.of(1L))).thenReturn(List.of(workOrder(1L)));
         assertThrows(RuntimeException.class, () -> service.listOrders(20L));
     }
     @Test void refusesMissingWorkOrderInsteadOfCreatingPlaceholder() {
-        when(orders.selectActiveList()).thenReturn(List.of(order(1L,30L)));
+        when(orders.selectInProcessListForPqcLeader()).thenReturn(List.of(order(1L,30L)));
         when(workOrders.selectBatchIds(List.of(1L))).thenReturn(List.of());
         assertThrows(RuntimeException.class, () -> service.listOrders(20L));
     }

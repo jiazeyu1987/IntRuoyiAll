@@ -28,8 +28,8 @@
       />
     </ActiveOrderDetailLayout>
     <div v-show="!detailVisible" class="pqc-release-page" data-pqc-production-release-page>
-      <el-tabs v-model="activeView" class="pqc-release-page__tabs" @tab-change="handleTabChange">
-        <el-tab-pane label="待放行" :name="PQC_RELEASE_VIEW_PENDING" />
+      <el-tabs v-model="activeView" @update:model-value="rememberPreference('record.releaseView', String($event))" class="pqc-release-page__tabs" @tab-change="handleTabChange">
+        <el-tab-pane :label="pendingCount == null ? '待放行' : `待放行（${pendingCount}）`" :name="PQC_RELEASE_VIEW_PENDING" />
         <el-tab-pane label="已处理" :name="PQC_RELEASE_VIEW_COMPLETED" />
       </el-tabs>
 
@@ -52,6 +52,7 @@
         :show-column-settings="false"
         :column-filter-definitions="[...listColumnFilterDefinitions0, ...allColumnDisplayFilters0]"
       >
+        <template #actions><ReleaseRehearsal stage="pqc" /></template>
         <template #table="{ resolveRows }">
           <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
 
@@ -232,10 +233,12 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
+import ReleaseRehearsal from '@/views/mes/pro/production-release/components/ReleaseRehearsal.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('PQC_RELEASE')
@@ -287,7 +290,10 @@ const detailReadOnly = ref(false)
 const rejectedDecision = ref<MesPqcProductionReleaseDecisionRespVO>()
 const orderDetail = ref<Awaited<ReturnType<typeof getPqcProductionReleaseOrderDetail>>>()
 let detailRequestSequence = 0
-const activeView = ref<MesPqcProductionReleasePageReqVO['viewStatus']>(PQC_RELEASE_VIEW_PENDING)
+const activeView = ref<MesPqcProductionReleasePageReqVO['viewStatus']>(Object.keys(route.query).length
+  ? PQC_RELEASE_VIEW_PENDING
+  : preferredOption('record.releaseView', [PQC_RELEASE_VIEW_PENDING, PQC_RELEASE_VIEW_COMPLETED] as const, PQC_RELEASE_VIEW_PENDING))
+const pendingCount = ref<number>()
 const releaseDialogVisible = ref(false)
 const releaseSubmitting = ref(false)
 const releaseError = ref('')
@@ -352,6 +358,7 @@ const getList = async (
   exactContext?: PqcReleaseRouteContext
 ) => {
   const requestId = ++listRequestSequence
+  pendingCount.value = undefined
   const contextKey = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
   const current = () => requestId === listRequestSequence && isCurrent() && contextKey === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
   loading.value = true
@@ -378,6 +385,14 @@ const getList = async (
     }
     list.value = data.list || []
     total.value = data.total || 0
+    if (!exactContext && activeView.value === PQC_RELEASE_VIEW_COMPLETED) {
+      void getPqcProductionReleasePage({ pageNo: 1, pageSize: 1, viewStatus: PQC_RELEASE_VIEW_PENDING },
+        { ignoreErrorMessage: true, isRequestContextCurrent: current }).then(page => {
+          if (current()) pendingCount.value = page.total
+        }).catch(error => {
+          if (current()) message.error(resolveErrorMessage(error, '待放行数量加载失败'))
+        })
+    }
     return true
   } catch (error) {
     if (!current()) return false

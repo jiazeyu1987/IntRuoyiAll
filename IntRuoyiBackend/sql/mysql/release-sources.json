@@ -1335,7 +1335,9 @@
     "20261220_mes_pro_work_order_output_accounting.sql",
     "20261220_mes_work_order_route_pin.sql",
     "20261220_mes_completion_pending_loss.sql",
-    "20261220_mes_tenant_copy_production_line.sql"
+    "20261220_mes_tenant_copy_production_line.sql",
+    "20261219_system_operation_preference.sql",
+    "20261221_mes_release_rehearsal_config.sql"
   ],
   "migrationScopes": [
     {

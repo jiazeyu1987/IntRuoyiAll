@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolDefectReasonDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolDefectReasonMapper;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDefectReasonOption;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
@@ -64,6 +68,7 @@ public class MesFrontlineReturnCorrectionService {
     private final MesActiveOrderHandoffService handoff;
     @Resource private MesProWorkOrderMapper workOrders;
     @Resource private MesProcessPoolProductionOutputQuantityResolver outputQuantities;
+    @Resource private MesProcessPoolDefectReasonMapper defectReasons;
     @Resource private MesProProcessPoolEventRevisionDiffMapper revisionDiffs;
     @Resource private MesProProcessMapper processes;
     @Resource private MesQaInspectionRegulationProcessMapper qaProcesses;
@@ -91,7 +96,8 @@ public class MesFrontlineReturnCorrectionService {
                                          Map<String, RecordedObjectName> parameters) { }
     public record ReturnDetail(ReturnRow row, ProductionFields production, PqcFields pqc,
                                ProductionDisplayNames productionDisplayNames,
-                               Map<Long, BigDecimal> outputMaterialFactors, String rejectedByName) { }
+                               Map<Long, BigDecimal> outputMaterialFactors, String rejectedByName,
+                               List<MesFrontlineDefectReasonOption> newMaterialLossReasons) { }
     public record ChangedField(String fieldName,String beforeValue,String afterValue) { }
     public record CorrectionResult(Long eventId,Long revisionId,List<ChangedField> changes) { }
 
@@ -141,7 +147,36 @@ public class MesFrontlineReturnCorrectionService {
                 production != null ? productionDisplayNames(context.event()) : null,
                 production != null && !production.materialDetails().isEmpty()
                         ? outputQuantities.requireOutputMaterialFactors(context.event()) : Map.of(),
-                production != null ? productionReviewerName(context) : null);
+                production != null ? productionReviewerName(context) : null,
+                production != null && !production.materialDetails().isEmpty()
+                        ? newMaterialLossReasons(context.event()) : List.of());
+    }
+
+    // 只为新增损耗提供当前可选原因，不覆盖原签署名称。重提时仍由损耗校验器重新核对启用状态。
+    private List<MesFrontlineDefectReasonOption> newMaterialLossReasons(MesProProcessPoolEventDO event) {
+        var enabled = defectReasons.selectList(new LambdaQueryWrapperX<MesProcessPoolDefectReasonDO>()
+                .eq(MesProcessPoolDefectReasonDO::getRouteProcessId, event.getRouteProcessId())
+                .eq(MesProcessPoolDefectReasonDO::getReasonType, MesProcessPoolDefectReasonDO.REASON_TYPE_LOSS)
+                .eq(MesProcessPoolDefectReasonDO::getEnabled, true)
+                .orderByAsc(MesProcessPoolDefectReasonDO::getId));
+        var options = new ArrayList<MesFrontlineDefectReasonOption>();
+        for (var row : enabled) {
+            options.add(new MesFrontlineDefectReasonOption(row.getId(), row.getReasonType(),
+                    row.getReasonCode(), row.getReasonName()));
+        }
+        options.add(MesFrontlineDefectReasonOption.OTHER_LOSS);
+        return List.copyOf(options);
+    }
+
+    // 重提不以浏览器已打开详情为前提。签名前再次核对原事件、冻结工序和全部物料身份。
+    void validateProductionCorrection(MesProProcessPoolEventDO event,
+            MesProcessPoolProductionReportCorrectionCommand command) {
+        var materials = object(event.getRawPayload(), "ownReturn.payload").get("materialDetails");
+        require(materials == null || materials.isArray(), "ownReturn.materialDetails");
+        if ((materials != null && !materials.isEmpty())
+                || (command.getMaterialDetails() != null && !command.getMaterialDetails().isEmpty())) {
+            outputQuantities.calculateAndValidateCorrection(event, command);
+        }
     }
 
     private String productionReviewerName(ReturnContext context) {
@@ -173,7 +208,9 @@ public class MesFrontlineReturnCorrectionService {
                 "ownReturn.originalSigner");
         JsonNode payload=object(event.getRawPayload(),"ownReturn.payload");
         require(!payload.path("simulated").asBoolean(false), "ownReturn.formalSource");
-        Long cycle=longValue(payload.get("activeOrderId"),"ownReturn.activeOrderId");
+        Long cycle = "PRODUCTION".equals(leaderType) ? MesProductionPayloadId.positive(payload.get("activeOrderId"))
+                : longValue(payload.get("activeOrderId"), "ownReturn.activeOrderId");
+        require(cycle != null, "ownReturn.activeOrderId");
         require(Objects.equals(cycle,requestedCycle),"ownReturn.cycleChanged");
         require(active != null && Objects.equals(active.getId(),cycle) && Objects.equals(active.getTenantId(),tenant)
                 && Objects.equals(active.getWorkOrderId(),event.getWorkOrderId())

@@ -68,7 +68,7 @@
       />
     </ContentWrap>
     <ContentWrap v-if="draft" class="common-regulation-page__tabs">
-      <el-tabs v-model="activeTab">
+      <el-tabs v-model="activeTab" @update:model-value="rememberPreference('config.commonItems', String($event))">
         <el-tab-pane label="总览" name="overview" />
         <el-tab-pane label="检验项目" name="items" />
       </el-tabs>
@@ -186,6 +186,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -216,7 +217,7 @@ const selectedRegulationId = ref<number>()
 const loaded = ref<QaInspectionRegulationPublishedVersionVO>()
 const draft = ref<Draft>()
 const machinery = ref<MachineryApi.DvMachineryVO[]>([])
-const activeTab = ref('overview')
+const activeTab = ref(preferredOption('config.commonItems', ['overview', 'items'] as const, 'overview'))
 const listLoading = ref(false)
 const loading = ref(false)
 const saving = ref(false)

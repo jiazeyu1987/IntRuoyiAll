@@ -1,7 +1,7 @@
 <template>
   <ContentWrap class="edhr-batch-detail__content-wrap">
     <div v-loading="loading" class="edhr-batch-detail" data-edhr-batch-detail-page>
-      <el-tabs v-model="mainViewTab" class="edhr-batch-detail__main-tabs" aria-label="正式批记录详情主视图">
+      <el-tabs v-model="mainViewTab" @update:model-value="rememberPreference('record.detailTab', String($event))" class="edhr-batch-detail__main-tabs" aria-label="正式批记录详情主视图">
         <el-tab-pane label="批记录" name="execution" />
         <el-tab-pane label="偏差" name="deviation" />
       </el-tabs>
@@ -124,6 +124,7 @@
         />
         <div class="edhr-batch-detail__review-workbench">
           <nav
+            ref="processListElement"
             class="edhr-batch-detail__process-panel edhr-batch-detail__process-list edhr-batch-detail__review-list"
             aria-label="工序列表"
           >
@@ -738,6 +739,7 @@
                 <span class="edhr-batch-detail__preview-mode-label">原表模式</span>
                 <el-switch
                   v-model="detailPreviewAssistMode"
+                  @change="rememberPreference('record.previewMode', $event ? 'assist' : 'original')"
                   size="small"
                   :disabled="!selectedPreviewAssistRowsConfigured"
                   aria-label="详情页辅助模式切换"
@@ -1301,7 +1303,7 @@
         show-icon
         class="edhr-batch-detail__dialog-alert"
       />
-      <el-tabs v-model="traceRecordTab">
+      <el-tabs v-model="traceRecordTab" @update:model-value="rememberPreference('record.traceTab', String($event))">
         <el-tab-pane label="批次信息" name="batch">
           <el-skeleton v-if="reviewLoading" :rows="6" animated />
           <el-alert v-else-if="reviewError" :title="reviewError" type="error" :closable="false" show-icon />
@@ -1553,6 +1555,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -1791,7 +1794,10 @@ const releaseReturnSubmitting = ref(false)
 const releaseReturnError = ref('')
 const releaseCheckLoading = ref(false)
 const traceRecordTab = ref<TraceRecordTab>('release')
-const mainViewTab = ref<'execution' | 'deviation'>('execution')
+const ordinaryDetailEntry = () => Object.keys(route.query).every(key => key === 'id')
+const mainViewTab = ref<'execution' | 'deviation'>(ordinaryDetailEntry()
+  ? preferredOption('record.detailTab', ['execution', 'deviation'] as const, 'execution') : 'execution')
+watch(() => route.fullPath, () => { if (!ordinaryDetailEntry()) mainViewTab.value = 'execution' })
 const processDetailDialogVisible = ref(false)
 const reviewLoading = ref(false)
 const reviewError = ref('')
@@ -1803,7 +1809,7 @@ const latestBatchArchivePdfAValid = computed(() => isValidPdfAArchive(latestBatc
 const selectedExecutionId = ref('')
 const selectedTaskId = ref('')
 const selectedTaskPreview = ref<EdhrBatchExecutionTaskPreviewRespVO>()
-const detailPreviewAssistMode = ref(false)
+const detailPreviewAssistMode = ref(readPreference('record.previewMode') === 'assist')
 const taskPreviewLoading = ref(false)
 const taskPreviewError = ref('')
 const selectedReleaseStep = ref(false)
@@ -4270,6 +4276,7 @@ const resolveArchiveStatusSummary = () => {
 let taskPreviewRequestSerial = 0
 let taskPreviewFrameId: number | undefined
 let batchTaskSelectionChanged = false
+let restoredBatchTask = false
 
 const cancelDeferredTaskPreviewLoad = () => {
   if (taskPreviewFrameId === undefined) return
@@ -4331,8 +4338,11 @@ const deferTaskPreviewLoad = (task: EdhrBatchExecutionTaskRespVO) => {
   })
 }
 
-const selectProcessTask = (task: EdhrBatchExecutionTaskRespVO) => {
+const processListElement = ref<HTMLElement>()
+const selectProcessTask = (task: EdhrBatchExecutionTaskRespVO, manual = true) => {
+  if (manual && batchExecutionId.value && ordinaryDetailEntry()) rememberPreference('record.lastTask', `${batchExecutionId.value}:${task.id}`)
   batchTaskSelectionChanged = true
+  restoredBatchTask = !manual
   clearTaskPreview()
   selectedReleaseStep.value = false
   viewedReleaseStageKey.value = undefined
@@ -4357,6 +4367,7 @@ const applyReleaseProcessSelection = () => {
 
 const selectReleaseProcess = () => {
   batchTaskSelectionChanged = true
+  restoredBatchTask = false
   applyReleaseProcessSelection()
 }
 
@@ -4414,6 +4425,15 @@ const applyInitialBatchTaskSelection = () => {
       focus === 'precheck' ? 'precheck' : focus === 'approval' ? 'release-approval' : undefined
     return
   }
+  if (ordinaryDetailEntry() && batchExecutionId.value) {
+    const saved = readPreference('record.lastTask')
+    const previous = sortedTasks.value.find(task => `${batchExecutionId.value}:${task.id}` === saved)
+    if (previous) {
+      selectProcessTask(previous, false)
+      void nextTick(() => processListElement.value?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' }))
+      return
+    }
+  }
   selectedExecutionId.value = ''
   selectedTaskId.value = String(
     resolveRouteQueryTaskSelection()?.id || resolveDefaultTaskSelection()?.id || ''
@@ -4459,7 +4479,13 @@ const loadReviewTimeline = async (requestSerial = batchDetailRequestSerial) => {
     if (isStaleBatchDetailRequest(requestSerial)) return
     reviewTimeline.value = nextReviewTimeline
     // 辅助查询晚返回时，保留用户已选择的工序或放行步骤。
-    if (batchTaskSelectionChanged) return
+    if (batchTaskSelectionChanged) {
+      if (!restoredBatchTask) return
+      const selected = sortedTasks.value.find(task => String(task.id) === selectedTaskId.value)
+      const match = selected && submittedExecutionReviews.value.find(execution => isSameRouteFormTask(selected, execution))
+      if (match && !selectedReleaseStep.value) selectedExecutionId.value = String(match.executionId)
+      return
+    }
     const focus = resolveDetailFocus()
     if (focus === 'precheck' || focus === 'approval' || hasBatchLevelWorkTaskRouteContext()) {
       applyReleaseProcessSelection()
@@ -4649,6 +4675,7 @@ const loadProductionReleaseReportCandidates = async (
 const loadDetail = async () => {
   const requestSerial = ++batchDetailRequestSerial
   batchTaskSelectionChanged = false
+  restoredBatchTask = false
   cancelDeferredBatchDetailSecondaryLoad()
   clearTaskPreview()
   loading.value = true
@@ -5066,7 +5093,7 @@ const loadReleaseCheckItems = async () => {
 }
 
 const openTraceRecordGroup = () => {
-  traceRecordTab.value = 'release'
+  traceRecordTab.value = preferredOption('record.traceTab', ['batch', 'change', 'deviation', 'domain'] as const, 'batch')
   clearReleaseActionError()
   traceRecordDrawerVisible.value = true
 }

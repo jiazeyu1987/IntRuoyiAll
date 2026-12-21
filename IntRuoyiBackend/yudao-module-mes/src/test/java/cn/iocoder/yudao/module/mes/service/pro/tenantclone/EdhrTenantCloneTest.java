@@ -52,6 +52,17 @@ class EdhrTenantCloneTest {
         assertEquals(published,recipe.publish(ids,122,Map.of(12L,117L)));
     }
 
+    @Test void activeVersionRequiresBothArraysButNotTheDraftEditorFlag() {
+        String active=ROUTE.replace("\"batchRecordBindingSnapshotExplicit\":true,", "");
+        assertNotEquals(ROUTE,active);
+        assertEquals(0,parse(active).forms.records());
+        assertEquals(0,parse(active).forms.slots());
+        assertThrows(ErpOperationRejectedException.class,() -> parse(active.replace("formBindings","missingSlots")));
+        assertThrows(ErpOperationRejectedException.class,() -> parse(active.replace("batchRecordReports","missingReports")));
+        assertThrows(ErpOperationRejectedException.class,() -> parse(active.replace("\"batchRecordReports\":[]",
+                "\"batchRecordReports\":[],\"reportId\":\"legacy-only\"")));
+    }
+
     @Test void refusesMissingOrUnsupportedDependenciesRatherThanDroppingBindings() {
         for (String field : List.of("batchRecordReports","formBindings")) {
             String changed = ROUTE.replace(field + "\":[]",field + "\":[{\"reportId\":22}]");
@@ -62,6 +73,24 @@ class EdhrTenantCloneTest {
         assertThrows(ErpOperationRejectedException.class,() -> parse(ROUTE.replace("batchRecordReports","notExplicit")));
         assertThrows(ErpOperationRejectedException.class,() -> new EdhrRecipe(canonical,11,ROUTE,"stale",QA));
         assertThrows(ErpOperationRejectedException.class,() -> parse(ROUTE).publish((table,id) -> id,122,Map.of()));
+    }
+
+    @Test void sharedMachineryAndQaStaySeparateFromTeamDeviceIds() throws Exception {
+        String route=ROUTE.replace("\"configSnapshots\":{","\"configSnapshots\":{\"sharedSourceSnapshots\":{\"DEVICE:91\":{\"id\":91,\"workshopId\":4,\"machineryTypeId\":5}},");
+        String qa="""
+                {"processes":[{"items":[{"equipmentOptions":[{"equipmentId":91}]},
+                 {"equipmentOptions":{"$ref":"$.processes[0].items[0].equipmentOptions"}}]}]}
+                """;
+        var recipe=new EdhrRecipe(canonical,11,route,canonical.sha256(route),qa);
+        EdhrRecipe.Ids ids=(table,id) -> table.equals("mes_dv_machinery")?id+300:id+100;
+        var published=EdhrRecipe.parse(recipe.publish(ids,122,Map.of(12L,117L)).json());
+        assertEquals(391,published.at("/configSnapshots/sharedSourceSnapshots/DEVICE:391/id").longValue());
+        assertEquals(104,published.at("/configSnapshots/sharedSourceSnapshots/DEVICE:391/workshopId").longValue());
+        var inspection=EdhrRecipe.parse(recipe.qa(ids));
+        assertEquals(391,inspection.at("/processes/0/items/0/equipmentOptions/0/equipmentId").longValue());
+        assertEquals("$.processes[0].items[0].equipmentOptions",inspection.at("/processes/0/items/1/equipmentOptions/$ref").asText());
+        assertThrows(ErpOperationRejectedException.class,() -> new EdhrRecipe(canonical,11,route,canonical.sha256(route),qa.replace("items[0]","items[8]")));
+        assertThrows(ErpOperationRejectedException.class,() -> parse(route.replace("DEVICE:91","DEVICE:92")));
     }
 
     @Test void tenantLibrariesArePreservedButExtraBusinessProjectsStillFailVerification() {

@@ -23,7 +23,11 @@ function loadComponent(file) {
   const modules = {
     vue,
     'element-plus': { dialogInjectionKey, ElMessage: { warning() {} } },
-    'vue-router': { useRoute: () => ({ path: '/test' }) },
+    '@/hooks/web/useOperationPreferences': {
+      preferencesEnabled: vue.ref(true), readPreference: key => storage.get(key),
+      rememberPreference: (key, value) => storage.set(key, value)
+    },
+    'vue-router': { useRoute: () => ({ matched: [{ path: '/test/:id' }], path: '/test/123' }) },
     '@/store/modules/app': { useAppStore: () => ({ currentSize: 'default' }) },
     '@/hooks/web/useTableTouchColumnResize': { useTableTouchColumnResize() {} },
     '@/hooks/web/useListColumnFilter': {
@@ -52,7 +56,7 @@ function loadComponent(file) {
 
 test('page size memory does not leak from a dialog into a page with the same table key', () => {
   storage.clear()
-  storage.set('int:list:page-size:shared:dialog', '30')
+  storage.set('list.size.shared%3Adialog', '30')
   const page = mount(Pagination, {
     storageKey: 'shared:page', defaultPageSize: 20, limit: 50, total: 100
   })
@@ -112,9 +116,25 @@ for (const dialog of [true, false]) {
     const initial = mount(Pagination, { storageKey: key, defaultPageSize: size, limit: 50, total: 100 })
     assert.deepEqual(initial.updates, [size])
     initial.unmount()
-    storage.set(`int:list:page-size:${key}`, '30')
+    storage.set(`list.size.${encodeURIComponent(key)}`, '30')
     const remembered = mount(Pagination, { storageKey: key, defaultPageSize: size, limit: 50, total: 100 })
     assert.deepEqual(remembered.updates, [30])
     remembered.unmount()
   })
 }
+
+test('a remembered size equal to the incoming limit wins over parent initialization', () => {
+  storage.clear()
+  storage.set('list.size.test%3Apage', '50')
+  const page = mount(Pagination, { storageKey: 'test:page', limit: 50, defaultPageSize: 20, total: 150 })
+  assert.deepEqual(page.updates, [50])
+  page.unmount()
+})
+
+test('anonymous paging uses the route pattern rather than a business record id', () => {
+  storage.clear()
+  const page = mount(Pagination, { limit: 20, total: 150 })
+  page.state.handleSizeChange(30)
+  assert.deepEqual([...storage.keys()], ['list.size.' + encodeURIComponent('route:/test/:id:0')])
+  page.unmount()
+})

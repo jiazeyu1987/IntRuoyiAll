@@ -27,6 +27,7 @@
 
       <el-tabs
         v-model="activeTab"
+        @update:model-value="($event === 'all' || $event === 'pending') && rememberPreference('record.reviewTab', $event)"
         data-edhr-ncr-review-tabs
         @tab-change="handleTabChange"
         @tab-remove="closeReviewTab"
@@ -228,6 +229,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
@@ -349,8 +351,9 @@ const errorText = ref('')
 const reviews = ref<EdhrNonconformanceReviewRespVO[]>([])
 const selectedReview = ref<EdhrNonconformanceReviewRespVO>()
 const total = ref(0)
-const activeTab = ref<'all' | 'pending' | 'review'>('all')
-const listTab = ref<'all' | 'pending'>('all')
+const listTab = ref<'all' | 'pending'>(Object.keys(route.query).length ? 'all' :
+  preferredOption('record.reviewTab', ['all', 'pending'] as const, 'all'))
+const activeTab = ref<'all' | 'pending' | 'review'>(listTab.value)
 const createDialogVisible = ref(false)
 const reviewTabOpen = ref(false)
 const activeOrderCandidates = ref<EdhrNonconformanceReviewActiveOrderRespVO[]>([])

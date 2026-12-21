@@ -35,6 +35,7 @@
           v-if="showColumnSettings !== false && columns.length"
           :columns="columns"
           :saving="columnSaving"
+          :reorderable="reorderableColumns"
           :show-reset="showColumnReset"
           @change="$emit('column-change', $event)"
           @reset="$emit('column-reset')"
@@ -92,12 +93,18 @@
 
       <el-form-item class="unified-list-template__toolbar-actions">
         <div class="unified-list-template__toolbar">
+          <ListPreferenceMenu
+            v-if="preferencesEnabled && columnFilteringEnabled && supportsFilterPreferences && !isDialogList"
+            :key="tableKey" :table-key="tableKey" :definitions="columnDefinitions" :state="columnFilter.state.value"
+            :apply="applySavedConditions" :loading="queryLoading || columnFilter.loading.value"
+          />
           <slot name="actions" :filter-loading="columnFilter.loading.value" :filter-error="columnFilter.error.value"></slot>
           <UserTableColumnSettings
             v-if="showColumnSettings !== false && columns.length"
             class="unified-list-template__column-settings"
             :columns="columns"
             :saving="columnSaving"
+            :reorderable="reorderableColumns"
             :show-reset="showColumnReset"
             :popover-class="columnPopoverClass"
             @change="$emit('column-change', $event)"
@@ -145,6 +152,8 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeMount, ref, toRaw, watch } from 'vue'
 import { dialogInjectionKey } from 'element-plus'
+import ListPreferenceMenu from './ListPreferenceMenu.vue'
+import { preferencesEnabled } from '@/hooks/web/useOperationPreferences'
 import TableMultiFilter from '@/components/TableMultiFilter/index.vue'
 import ListFilterActions from '@/components/ListFilterActions/index.vue'
 import UserTableColumnSettings from '@/components/UserTableColumnSettings/index.vue'
@@ -241,6 +250,7 @@ const props = withDefaults(
     showMultiFilterOperators?: boolean
     columns?: UserTableColumnState[]
     columnSaving?: boolean
+    reorderableColumns?: boolean
     showColumnSettings?: boolean
     showColumnReset?: boolean
     showQueryForm?: boolean
@@ -353,6 +363,10 @@ const resolvedTotal = computed(() =>
       ? props.total
       : localRows.value!.length
 )
+// 从服务端分页进入本地筛选时，沿用当前列表已经恢复或手动选定的条数。
+watch(() => localFilterActive.value || localRowsEnabled.value, (local) => {
+  if (local && props.limit > 0) localLimit.value = props.limit
+}, { flush: 'sync' })
 const resolvedPage = computed(() =>
   localFilterActive.value || localRowsEnabled.value ? localPage.value : props.page
 )
@@ -614,6 +628,18 @@ const handleStandardFilterQuery = async () => {
     return
   }
   emit('quick-filter-query')
+}
+
+// 仅普通查询列表允许恢复筛选，不能改变待审、待放行、交接等任务的展示范围。
+const supportsFilterPreferences = computed(() => [
+  'mes.processPool.teamLeader.activeOrders', 'mes.processPool.teamLeader.productionPersonnel',
+  'mes.processPool.teamLeader.pqcPersonnel', 'mes.pro.scheduleOrder.main',
+  'mes.pro.scheduleOrder.admissionDiff', 'mes.pro.workorder.main', 'mes.pro.route.main.admin-layout-v1'
+].includes(props.tableKey))
+const applySavedConditions = async (conditions: ListMultiFilterCondition[]) => {
+  columnFilter.state.value.conditions = conditions
+  columnFilter.state.value.activeConditionId = conditions[0]?.id
+  await handleStandardFilterQuery()
 }
 
 const handleCustomFilterQuery = async () => {

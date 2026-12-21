@@ -100,14 +100,15 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrderId);
             }
             return new MesOrderExceptionView(MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson()),
-                    receipt.getCompletedAt(), receipt.getCompletedBy(), List.of(), order.getReworkSourceActiveOrderId() != null, List.of(), null);
+                    receipt.getCompletedAt(), receipt.getCompletedBy(), List.of(), order.getReworkSourceActiveOrderId() != null,
+                    List.of(), List.of(), null);
         }
         requireOpenOrder(order);
         var progress = progressPort.preview(leaderUserId, order);
         return new MesOrderExceptionView(collectExceptions(progress,
                 pickListCompletionSourceService.previewForCompletion(order)), null, null,
                 progress.getOutputCandidates(), order.getReworkSourceActiveOrderId() != null,
-                progress.getLossBlockers(), progress.getSimulationLossReviewKey());
+                progress.getProductionBlockers(), progress.getLossBlockers(), progress.getSimulationLossReviewKey());
     }
 
     private static void requireOpenOrder(MesProcessPoolActiveOrderDO order) {
@@ -121,7 +122,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                                                               List<MesOrderException> materialIssues) {
         var issues = new java.util.LinkedHashSet<>(progress.getOrderExceptions());
         issues.addAll(materialIssues);
-        if (progress.getProductionProgressPercent().compareTo(java.math.BigDecimal.valueOf(100)) < 0) {
+        if (progress.isProductionIncomplete()) {
             issues.add(new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "生产复核进度 "
                     + progress.getProductionProgressPercent().stripTrailingZeros().toPlainString() + "%，按实际数量提交。"));
         }

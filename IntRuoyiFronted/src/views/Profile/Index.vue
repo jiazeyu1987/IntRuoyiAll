@@ -46,6 +46,9 @@
         <el-tab-pane :label="t('profile.info.basicInfo')" name="basicInfo">
           <BasicInfo />
         </el-tab-pane>
+        <el-tab-pane label="操作偏好" name="preferences" lazy>
+          <OperationPreferences />
+        </el-tab-pane>
         <el-tab-pane label="电子签名设置" name="signatureSettings" lazy>
           <SignatureGovernanceMySignaturePane v-if="activeName === 'signatureSettings'" />
         </el-tab-pane>
@@ -73,6 +76,7 @@
   </div>
 </template>
 <script lang="ts" setup>
+import OperationPreferences from './components/OperationPreferences.vue'
 import SignatureGovernanceMySignaturePane from '@/views/signature-governance/components/SignatureGovernanceMySignaturePane.vue'
 import * as NotifyMessageApi from '@/api/system/notify/message'
 import { useProfileWorkbenchTodoBadgeStore } from '@/store/modules/profileWorkbenchTodoBadge'

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostic
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionPayloadId;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
@@ -213,11 +214,9 @@ public class MesReportAllocationCommandService {
         var payload = JsonUtils.parseTree(event.getRawPayload());
         var submittedOrderId = payload == null ? null : payload.path("activeOrderId");
         var nestedOrderId = payload == null ? null : payload.path("activeOrderProcess").path("activeOrderId");
-        if (submittedOrderId == null || !submittedOrderId.isIntegralNumber() || !submittedOrderId.canConvertToLong()
-                || submittedOrderId.asLong() != activeOrderId
+        if (!activeOrderId.equals(MesProductionPayloadId.positive(submittedOrderId))
                 || (nestedOrderId != null && !nestedOrderId.isMissingNode() && !nestedOrderId.isNull()
-                    && (!nestedOrderId.isIntegralNumber() || !nestedOrderId.canConvertToLong()
-                        || nestedOrderId.asLong() != activeOrderId))) {
+                    && !activeOrderId.equals(MesProductionPayloadId.positive(nestedOrderId)))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "frontlineInitialAllocation.activeOrderId");
         }
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
@@ -411,7 +410,9 @@ public class MesReportAllocationCommandService {
             var payload = JsonUtils.parseTree(event.getRawPayload());
             if (payload != null) {
                 var sourceOrderNode = payload.path("activeOrderProcess").path("activeOrderId");
-                if (!sourceOrderNode.isMissingNode() && !sourceOrderNode.isNull()) requiredIds.add(sourceOrderNode.asLong());
+                if (!sourceOrderNode.isMissingNode() && !sourceOrderNode.isNull()) {
+                    requiredIds.add(requireSubmittedActiveOrderId(event));
+                }
             }
         }
         boolean packagingLeader = packagingAccess.isPackagingLeader(command.getLeaderUserId());
@@ -1566,13 +1567,11 @@ public class MesReportAllocationCommandService {
         var submittedOrderNode = payload.path("activeOrderId");
         var processOrderNode = payload.path("activeOrderProcess").path("activeOrderId");
         boolean hasNestedOrderId = !processOrderNode.isMissingNode() && !processOrderNode.isNull();
-        if (!submittedOrderNode.isIntegralNumber() || !submittedOrderNode.canConvertToLong()
-                || submittedOrderNode.longValue() <= 0
-                || (hasNestedOrderId && (!processOrderNode.isIntegralNumber() || !processOrderNode.canConvertToLong()
-                    || !Objects.equals(submittedOrderNode.longValue(), processOrderNode.longValue())))) {
+        Long orderId = MesProductionPayloadId.positive(submittedOrderNode);
+        if (orderId == null || (hasNestedOrderId && !orderId.equals(MesProductionPayloadId.positive(processOrderNode)))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionReport.submittedOrder");
         }
-        return submittedOrderNode.longValue();
+        return orderId;
     }
 
     private MesProProcessPoolEventRevisionDO validateDisplayedProductionContext(MesProProcessPoolEventDO event,

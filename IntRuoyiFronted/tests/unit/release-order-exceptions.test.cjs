@@ -31,53 +31,91 @@ const transpile = source => ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
 } }).outputText
 
+const formatter = {}
+const formatterFile = path.resolve(__dirname, '../../src/views/mes/pro/processpool/components/formatCompletionException.ts')
+Function('exports', transpile(fs.readFileSync(formatterFile, 'utf8')))(formatter)
+
 function exceptionComponent(listTemplate) {
   const descriptor = page('production-release/components/ReleaseOrderExceptions.vue')
   const script = compileScript(descriptor, { id: 'exceptions', inlineTemplate: true })
   const exports = {}
-  Function('exports', 'require', transpile(script.content))(exports, name =>
-    name === '@/components/UnifiedListTemplate/index.vue' ? { default: listTemplate } : require(name))
+  Function('exports', 'require', transpile(script.content))(exports, name => {
+    if (name === '@/components/UnifiedListTemplate/index.vue') return { default: listTemplate }
+    if (name === '../../processpool/components/formatCompletionException') return formatter
+    return require(name)
+  })
   return {
     ...exports.default,
     components: {
       ElAlert,
-      ElTable: ({ data }, { slots }) => vue.h('table', [JSON.stringify(data), slots.default()]),
+      ElTable: ({ data }, { slots }) => vue.h('table', [data.map(item => item.message), slots.default()]),
       ElTableColumn: ({ label }) => vue.h('th', label)
     }
   }
 }
 
-test('清单只显示后端给出的异常，保留同码多条、转义文本，不提供放行操作', async () => {
+test('清单保留同类异常的每条记录，不显示原始标识，不提供放行操作', async () => {
   const component = exceptionComponent()
   const render = orderExceptions => renderToString(vue.createSSRApp(component, { orderExceptions }))
   for (const value of [undefined, []]) assert.doesNotMatch(await render(value), /完工异常|role="alert"/)
   const html = await render(issues)
-  assert.match(html, /完工异常清单（2 项）/)
+  assert.match(html, /完工异常清单/)
   assert.match(html, /随单.*无需逐项审批.*人工复核和签名.*不会自动放行/)
-  assert.equal(html.match(/DEVIATION_OPEN/g).length, 2)
-  assert.match(html, /偏差 A 待复核.*偏差 &lt;B&gt; 待复核/s)
-  assert.doesNotMatch(html, /<button|<input/)
+  assert.equal(html.match(/还有偏差未关闭/g).length, 2)
+  assert.doesNotMatch(html, /DEVIATION_OPEN|偏差 A|<B>|<button|<input/)
+})
+
+test('确认生产放行只显示中文说明和工序名，不显示编号、百分比、条数或序号', async () => {
+  const orderExceptions = [
+    { code: 'ROUTE_VERSION_CHANGED', message: '生产时路线版本ID 2123251871393554492；当前启用版本ID：2123251871393554519。请复核版本差异。' },
+    { code: 'PRODUCTION_INCOMPLETE', message: '生产复核进度 6.666666%，按实际数量提交。' },
+    { code: 'PQC_INCOMPLETE', message: '检验进度 0%，尚有必检内容未完成。' },
+    { code: 'LOSS_SOURCE_NOT_FORMED', message: '精洗工序（ROUTE_PROCESS #2123251871435498162）：缺少已复核的生产反馈，损耗待核实，不按零损耗计算。' },
+    { code: 'LOSS_SOURCE_NOT_FORMED', message: '组装 I 工序（ROUTE_PROCESS #2123251871435498165）：缺少已复核的生产反馈，损耗待核实，不按零损耗计算。' }
+  ]
+  const original = structuredClone(orderExceptions)
+  const html = await renderToString(vue.createSSRApp(exceptionComponent(), { orderExceptions }))
+  const text = html.replace(/<[^>]*>/g, '')
+  assert.match(text, /不能按零损耗计算.*工艺版本与当前版本不同.*核对实际完成数量.*必检项目未完成.*精洗工序：.*损耗待核实.*组装工序：.*损耗待核实/s)
+  assert.doesNotMatch(text, /[A-Za-z0-9_#%％]|编码|编号/)
+  assert.doesNotMatch(html, /<ol\b|<code\b/)
+  assert.deepEqual(orderExceptions, original)
 })
 
 test('生产放行详情仅在有异常时显示带数量的页签，标准列表保留同码异常并使用分页行', async () => {
   const panel = page('processpool/components/ActiveOrderSubmissionDetailPanel.vue')
   const pane = panel.template.content.match(/<el-tab-pane\s+[^>]*name="orderExceptions"[\s\S]*?<\/el-tab-pane>/)[0]
+  const countExpression = panel.scriptSetup.content.match(/const exceptionCount = (.*)/)[1]
+  const count = Function('computed', 'props', 'conditionalTabErrors', `return ${countExpression}`)
   const component = exceptionComponent(({ rows, columns }, { slots }) => {
-    assert.deepEqual(rows, issues.map((item, i) => ({ ...item, index: i + 1 })))
-    assert.deepEqual(columns.map(c => c.key), ['message', 'code'])
+    assert.deepEqual(columns.map(c => c.key), ['message'])
+    assert.deepEqual(rows.map(row => row.index), [1, 2])
     return slots.table({ rows: rows.slice(1) })
   })
-  const render = orderExceptions => renderToString(vue.createSSRApp({
-    template: pane, setup: () => ({ orderExceptions }),
+  const render = (orderExceptions, conditionalTabErrors = []) => renderToString(vue.createSSRApp({
+    template: pane, setup: () => ({ orderExceptions, conditionalTabErrors,
+      exceptionCount: count(vue.computed, { orderExceptions }, vue.ref(conditionalTabErrors)) }),
     components: {
+      ElAlert,
       ReleaseOrderExceptions: component,
       ElTabPane: ({ label }, { slots }) => vue.h('section', [label, slots.default()])
     }
   }))
   for (const empty of [undefined, []]) assert.doesNotMatch(await render(empty), /异常|<section/)
   const html = await render(issues)
-  assert.match(html, /异常（2）.*随单.*人工复核和签名.*偏差 &lt;B&gt; 待复核.*序号.*异常说明.*异常编码/s)
-  assert.doesNotMatch(html, /偏差 A|<ol|role="alert"/)
+  assert.match(html, /异常（2）.*随单.*人工复核和签名.*还有偏差未关闭.*异常说明/s)
+  assert.equal(html.match(/还有偏差未关闭/g).length, 1)
+  assert.doesNotMatch(html, /序号/)
+  assert.doesNotMatch(html, /异常编码|DEVIATION_OPEN|偏差 A|<ol|role="alert"/)
+  const failures = ['偏差查询失败：无权限', '补正历史查询失败：超时', '更正记录查询失败：超时']
+  const onlyErrors = await render(undefined, failures)
+  assert.match(onlyErrors, /异常（3）.*偏差查询失败：无权限.*补正历史查询失败：超时.*更正记录查询失败：超时/s)
+  assert.doesNotMatch(onlyErrors, /重新加载|随单|完工异常清单/)
+  const loss = { code: 'LOSS_SOURCE_NOT_FORMED', message: '精洗工序（ROUTE_PROCESS #2123251871435498162）：待核实（缺少反馈）' }
+  const mixed = await render([issues[0], loss], failures)
+  assert.match(mixed, /异常（5）.*精洗工序：缺少已复核的报工记录，损耗待核实/s)
+  assert.doesNotMatch(mixed, /异常编码|LOSS_SOURCE_NOT_FORMED|ROUTE_PROCESS|2123251871435498162|重新加载/)
+  assert.match(loss.message, /ROUTE_PROCESS/)
 })
 
 test('生产与上市放行的订单详情、签批及追溯共用清单，保留人工签名和负向处置', () => {
@@ -114,18 +152,32 @@ function setup(view, names, dependencies) {
 const common = ['releaseForm', 'releaseDialogVisible', 'releaseError', 'openReleaseDialog']
 const row = { applicationId: '9007199254740993', pqcReleaseWorkTaskId: '12', version: 1,
   viewStatus: 'PENDING', applicationStatus: 'PQC_RELEASE_PENDING' }
-function pqcDialog(read) {
+function pqcDialog(read, readPage = async () => ({ list: [row], total: 1 })) {
   const route = { fullPath: '/pqc', query: { applicationId: row.applicationId, workTaskId: '12', releaseMode: 'approval' } }
   return setup(pqc, [...common, 'releaseDialogGeneration', 'releaseRequestScopeKey', 'isExactPositiveId',
     'selectedRow', 'releaseSubmitting', 'releaseResult', 'releaseOutcomeUncertain', 'resetReleaseDialog',
     'readPqcReleaseRouteContext', 'openPqcReleaseFromRoute', 'requirePqcReleaseAuthority', 'getList',
-    'queryParams', 'list', 'total', 'activeView', 'loading', 'loadError', 'pqcReleaseRouteGeneration',
+    'queryParams', 'list', 'total', 'activeView', 'pendingCount', 'loading', 'loadError', 'pqcReleaseRouteGeneration',
     'detailRequestSequence', 'listRequestSequence', 'listReturnState', 'selectReleaseForApproval'], {
     route, userStore: { permissions: new Set(['*:*:*']) }, clearOrderDetail() {}, releaseRequestStates: new Map(),
     navigatePqcReleaseSelection: () => false, PQC_RELEASE_VIEW_PENDING: 'PENDING', getPqcProductionRelease: read,
-    getPqcProductionReleasePage: async () => ({ list: [row], total: 1 })
+    PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', getPqcProductionReleasePage: readPage
   })
 }
+
+test('PQC 已处理页显示待放行总数，不把待放行订单混入列表', async () => {
+  const calls = []
+  const h = pqcDialog(assert.fail, async query => {
+    calls.push(query.viewStatus)
+    return query.viewStatus === 'PENDING' ? { list: [row], total: 17 } : { list: [], total: 0 }
+  })
+  h.activeView.value = 'COMPLETED'
+  await h.getList()
+  assert.deepEqual(calls, ['COMPLETED', 'PENDING'])
+  assert.equal(h.pendingCount.value, 17)
+  assert.equal(h.total.value, 0)
+  assert.deepEqual(h.list.value, [])
+})
 
 test('PQC 清单来自已核对的申请和任务，不从分页推测；重开同一申请刷新清单，不自动签名', async () => {
   const reads = []
@@ -166,16 +218,41 @@ test('PQC 申请任务不符或读取失败不进入签批；旧响应不能覆�
 
 function marketDialog(read) {
   const context = { batchExecutionId: '31', activeOrderId: '10', releaseTransactionId: '41',
+    workOrderId: '61', workOrderCode: 'WO61', batchCode: 'LOT31', version: 1,
     releaseApprovalWorkTaskId: '51', releaseStatus: 'PENDING_APPROVAL' }
   return setup(market, [...common, 'marketReleaseRouteGeneration', 'marketReleaseWrites', 'releaseResultUncertain',
+    'readMarketReleaseTarget', 'matchesMarketReleaseTarget',
     'uncertainPrepareId', 'confirmedMarketReceipt', 'marketReleaseWriteScope', 'resetMarketReleaseDialog',
     'releaseContext', 'releasePreview', 'releaseContextLoading', 'releaseLoading', 'releaseCompletedReadOnly',
     'releaseTransactionMissing', 'selectedReleaseBatch', 'releaseAccessError'], {
     createSecureUuid: require('node:crypto').randomUUID, getEdhrRelease: async id => ({ ...context, ...await read(id) }),
     getEdhrReleasePage: async () => ({ list: [context] }),
-    getApprovalReviewPreview: async () => ({ prepareId: 'p', content: { canonicalBusinessContentJson: '{}', allowedActions: ['APPROVE'] } })
+    getApprovalReviewPreview: async () => require('../helpers/market-release-preview.cjs')(context, 'p')
   })
 }
+
+test('上市放行确认弹框逐项展示中文异常，保留工序名称，不显示系统标识和数字', async () => {
+  const orderExceptions = [
+    { code: 'ROUTE_VERSION_CHANGED', message: '生产时路线版本ID 2123251871393554492；当前启用版本ID：2123251871393554519。' },
+    { code: 'PQC_INCOMPLETE', message: '检验进度 0%，尚有必检内容未完成。' },
+    { code: 'LOSS_SOURCE_NOT_FORMED', message: '精洗工序（ROUTE_PROCESS #2123251871435498162）：缺少已复核的生产反馈。' },
+    { code: 'LOSS_SOURCE_NOT_FORMED', message: '组装 I 工序（ROUTE_PROCESS #2123251871435498165）：缺少已复核的生产反馈。' }
+  ]
+  const h = marketDialog(async () => ({ orderExceptions }))
+  await h.openReleaseDialog({ id: 31 })
+  assert.equal(h.releaseDialogVisible.value, true)
+  const dialog = market.template.content.match(/<Dialog\b[^>]*title="上市放行确认"[\s\S]*?<\/Dialog>/)[0]
+  const html = await renderToString(vue.createSSRApp({
+    template: dialog.match(/<ReleaseOrderExceptions\b[^>]*\/>/)[0],
+    components: { ReleaseOrderExceptions: exceptionComponent() },
+    setup: () => ({ releaseContext: h.releaseContext })
+  }))
+  const text = html.replace(/<[^>]*>/g, '')
+  assert.match(text, /完工异常清单.*人工复核和签名.*工艺版本与当前版本不同.*必检项目未完成.*精洗工序：.*损耗待核实.*组装工序：.*损耗待核实/s)
+  assert.doesNotMatch(text, /[A-Za-z0-9_#%％]|编码|编号/)
+  assert.doesNotMatch(html, /<ol\b|<code\b/)
+  assert.equal(h.marketReleaseWrites.size, 0)
+})
 
 test('上市放行列表和通知都按事务号取清单，保留原签署预览，失败不开放签署', async () => {
   const reads = []
@@ -184,7 +261,8 @@ test('上市放行列表和通知都按事务号取清单，保留原签署预�
     if (reads.length === 3) throw Error('批次详情失败')
     return { orderExceptions: reads.length === 1 ? issues : [] }
   })
-  const batch = { id: 31, activeOrderId: 10 }
+  const batch = { id: 31, activeOrderId: 10, releaseTransactionId: 41,
+    workOrderId: 61, workOrderCode: 'WO61', batchCode: 'LOT31' }
   await h.openReleaseDialog(batch)
   assert.deepEqual(h.releaseContext.value.orderExceptions, issues)
   assert.equal(h.releasePreview.value.prepareId, 'p')

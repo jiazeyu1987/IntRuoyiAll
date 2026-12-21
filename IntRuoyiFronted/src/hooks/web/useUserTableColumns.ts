@@ -14,6 +14,7 @@ export interface UserTableColumnDefinition {
   width?: number
   minWidth?: number
   hideable?: boolean
+  movable?: boolean
   business?: boolean
   sortable?: boolean | 'custom'
   sortProp?: string
@@ -34,7 +35,8 @@ const normalizeWidth = (width?: number | string | null) => {
 
 export const useUserTableColumns = (
   tableKey: string,
-  defaultColumns: UserTableColumnDefinition[]
+  defaultColumns: UserTableColumnDefinition[],
+  { reorderable = false } = {}
 ) => {
   const loading = ref(false)
   const saving = ref(false)
@@ -49,7 +51,18 @@ export const useUserTableColumns = (
 
   const applyColumns = (savedColumns?: UserTableColumnConfigColumnVO[] | null) => {
     const savedMap = new Map((savedColumns || []).map((column) => [column.key, column]))
-    columns.value = buildDefaultColumns().map((column) => {
+    const defaults = buildDefaultColumns()
+    if (reorderable && savedColumns?.length) {
+      // 只调整可移动列；已删除的列不再使用，新列追加到可移动区域末尾。
+      const order = new Map(savedColumns.map((column, index) => [column.key, index]))
+      const movable = defaults.filter(column => column.movable !== false)
+        .sort((a, b) => (order.get(a.key) ?? Infinity) - (order.get(b.key) ?? Infinity))
+      let index = 0
+      defaults.forEach((column, slot) => {
+        if (column.movable !== false) defaults[slot] = movable[index++]
+      })
+    }
+    columns.value = defaults.map((column) => {
       const saved = savedMap.get(column.key)
       if (!saved) return column
       return {
@@ -105,16 +118,18 @@ export const useUserTableColumns = (
     columnsOrOptions: UserTableColumnState[] | { silentSuccess?: boolean } = {}
   ) => {
     const options = Array.isArray(columnsOrOptions) ? { silentSuccess: true } : columnsOrOptions
+    const updated = reorderable && Array.isArray(columnsOrOptions) ? columnsOrOptions : columns.value
     saving.value = true
     try {
       await saveUserTableColumnConfig({
         tableKey,
-        columns: columns.value.map((column) => ({
+        columns: updated.map((column) => ({
           key: column.key,
           visible: column.visible,
           width: column.width
         }))
       })
+      if (reorderable && Array.isArray(columnsOrOptions)) columns.value = updated
       if (!options.silentSuccess) {
         ElMessage.success('列表列配置已保存')
       }
@@ -140,7 +155,7 @@ export const useUserTableColumns = (
   }
 
   const resetConfig = async () => {
-    await ElMessageBox.confirm('确认重置当前列表的显示字段和列宽配置？', '重置列表列配置', {
+    await ElMessageBox.confirm(reorderable ? '确认重置当前列表的显示字段、列宽和顺序？' : '确认重置当前列表的显示字段和列宽配置？', '重置列表列配置', {
       confirmButtonText: '重置',
       cancelButtonText: '取消',
       type: 'warning'

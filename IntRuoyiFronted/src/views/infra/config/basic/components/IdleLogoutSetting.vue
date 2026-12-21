@@ -97,6 +97,7 @@
           <el-alert v-if="testModeError" :title="testModeError" type="error" :closable="false" show-icon />
         </div>
       </el-form-item>
+      <ReleaseRehearsalSetting :key="rehearsalRevision" :can-update="canUpdate" />
       <el-form-item label="登录空闲退出时间">
         <div class="profile-basic-config__input-line">
           <el-input-number
@@ -112,7 +113,7 @@
         </div>
       </el-form-item>
       <el-form-item>
-        <el-button :loading="loading" @click="loadConfig(); loadTestMode()">刷新</el-button>
+        <el-button :loading="loading" @click="loadConfig(); loadTestMode(); rehearsalRevision++">刷新</el-button>
         <el-button
           type="primary"
           :loading="saving"
@@ -129,6 +130,7 @@
 <script setup lang="ts">
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
+import ReleaseRehearsalSetting from './ReleaseRehearsalSetting.vue'
 import * as ConfigApi from '@/api/infra/config'
 import { parseTestMode, TEST_MODE_CONFIG_KEY, useTestModeStore } from '@/store/modules/testMode'
 
@@ -138,6 +140,7 @@ const props = defineProps<{
 
 const message = useMessage()
 const testModeStore = useTestModeStore()
+const rehearsalRevision = ref(0)
 const testModeRow = ref<ConfigApi.ConfigVO | null>(null)
 const testModeValue = ref(false)
 const testModeSaving = ref(false)

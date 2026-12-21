@@ -11,13 +11,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class BusinessTenantCopyTest {
     @Test void acceptsArbitrarySelectedBusinessRowWithoutOrder() {
         for (long source : List.of(73L, 621L)) {
-            var r = new Request(source,"新业务租户",List.of(Scope.ACCOUNTS),null,null,null);
+            var r = new Request(source,"新业务租户",List.of(Scope.ACCOUNTS),null,null,false,null);
             assertTrue(BusinessCopyCatalog.select(r.selection()).isEmpty());
         }
-        assertThrows(ErpOperationRejectedException.class, () -> new Request(7,"新租户",List.of(Scope.ERP),null,null,null).selection());
-        assertThrows(ErpOperationRejectedException.class, () -> new Request(7,"新租户",List.of(Scope.ACCOUNTS),"x",null,null).selection());
-        assertThrows(ErpOperationRejectedException.class, () -> new Request(7,"新租户",List.of(Scope.ACCOUNTS,Scope.EDHR),"x",null,null).selection());
+        assertThrows(ErpOperationRejectedException.class, () -> new Request(7,"新租户",List.of(Scope.ERP),null,null,false,null).selection());
+        assertThrows(ErpOperationRejectedException.class, () -> new Request(7,"新租户",List.of(Scope.ACCOUNTS),"x",null,false,null).selection());
+        assertThrows(ErpOperationRejectedException.class, () -> new Request(7,"新租户",List.of(Scope.ACCOUNTS,Scope.EDHR),"x",null,false,null).selection());
         assertThrows(ErpOperationRejectedException.class, () -> BusinessCopyCatalog.select(Set.of(Scope.ACCOUNTS,Scope.CERTIFICATES)));
+    }
+
+    @Test void explicitRouteSelectionIsIndependentOfAnOrder() {
+        var scopes=List.of(Scope.ACCOUNTS,Scope.EDHR);
+        assertTrue(new Request(7,"新租户",scopes,null,"RT-A",false,null).selection().contains(Scope.EDHR));
+        assertTrue(new Request(7,"新租户",scopes,null,null,true,null).selection().contains(Scope.EDHR));
+        assertThrows(ErpOperationRejectedException.class,() -> new Request(7,"新租户",scopes,null,null,false,null).selection());
+        assertThrows(ErpOperationRejectedException.class,() -> new Request(7,"新租户",scopes,null,"RT-A",true,null).selection());
+        assertThrows(ErpOperationRejectedException.class,() -> new Request(7,"新租户",scopes,"A",null,true,null).selection());
+        assertThrows(ErpOperationRejectedException.class,() -> new Request(7,"新租户",List.of(Scope.ACCOUNTS),null,null,true,null).selection());
     }
 
     @Test void everyCombinationIsOrderedAndHasOnlyDeclaredDependencies() {

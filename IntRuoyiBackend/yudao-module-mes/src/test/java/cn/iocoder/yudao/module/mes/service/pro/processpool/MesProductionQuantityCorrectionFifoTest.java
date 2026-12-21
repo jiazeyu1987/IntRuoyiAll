@@ -29,10 +29,11 @@ class MesProductionQuantityCorrectionFifoTest {
                 mock(MesProBatchRecordExecutionSignatureService.class));
         ReflectionTestUtils.setField(service, "nonconformanceReviewService",
                 mock(MesProEdhrNonconformanceReviewService.class));
+        String payload = "{\"activeOrderId\":\"9007199254740993\",\"outputQuantity\":%s}";
         when(events.selectByIdForUpdate(1L)).thenReturn(MesProProcessPoolEventDO.builder()
-                .id(1L).eventType("PRODUCTION_SUBMIT").rawPayload("{\"outputQuantity\":500}").build());
+                .id(1L).eventType("PRODUCTION_SUBMIT").rawPayload(payload.formatted("500")).build());
         var request = MesProcessPoolEventRevisionUpdateReqBO.builder().eventId(1L)
-                .afterPayload("{\"outputQuantity\":" + output + "}").changeReason("组长核对数量")
+                .afterPayload(payload.formatted(output)).changeReason("组长核对数量")
                 .revisionSignatureId(9L).revisionSignatureUserId(10L).modifiedByUserId(10L)
                 .revisionSignatureSnapshot("{\"signatureId\":9}")
                 .changedFields(List.of(MesProcessPoolEventRevisionFieldChangeBO.builder()

@@ -1,10 +1,6 @@
 <template>
   <ContentWrap>
     <ActiveOrderDetailLayout data-team-leader-active-order-detail-page>
-      <ActiveOrderCompletionExceptionRecord
-        v-if="detail && canViewCompletionExceptions"
-        :active-order-id="detail.activeOrderId"
-      />
       <ActiveOrderSubmissionDetailPanel
         :initial-active-tab="
           materialSavedFor === String(route.params.activeOrderId)
@@ -63,8 +59,6 @@ import { ElMessage } from 'element-plus'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import ActiveOrderSubmissionDetailPanel from './components/ActiveOrderSubmissionDetailPanel.vue'
 import { checkPermi } from '@/utils/permission'
-import { useUserStore } from '@/store/modules/user'
-import ActiveOrderCompletionExceptionRecord from './components/ActiveOrderCompletionExceptionRecord.vue'
 import OrderPickEditor from './components/OrderPickEditor.vue'
 import OrderMaterialEditor from './components/OrderMaterialEditor.vue'
 import ActiveOrderDetailLayout from './components/ActiveOrderDetailLayout.vue'
@@ -79,19 +73,6 @@ import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-
 defineOptions({ name: 'MesProcessPoolActiveOrderSubmissionDetail' })
 
 const route = useRoute()
-const userStore = useUserStore()
-// 在制订单与班长共用详情页，PQC 也可能拥有班长查询权限。
-const canViewCompletionExceptions = computed(() =>
-  route.name === 'MesProcessPoolActiveOrderSubmissionDetail' &&
-  userStore.getRoles.some(role =>
-    role === 'production_leader_permission' || role === 'packaging_leader_permission'
-  ) &&
-  checkPermi([
-    'mes:pro-process-pool-team-leader:query',
-    'mes:pro-process-pool-team-leader:maintain',
-    'mes:pro-process-pool-team-leader:release-apply'
-  ])
-)
 const inProcessReadOnly = computed(() => route.name === 'MesInProcessOrderDetail')
 const handoffReadOnly = computed(
   () => inProcessReadOnly.value || route.query.handoffReadOnly === '1'

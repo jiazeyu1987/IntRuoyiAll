@@ -1,6 +1,18 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.util.json.databind.NumberSerializer;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolDefectReasonDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolDefectReasonMapper;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDefectReasonOption;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.math.BigDecimal;
+import java.util.Map;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -222,12 +234,31 @@ class MesFrontlineReturnCorrectionServiceTest {
         verify(f.handoff,never()).completeReturnAndScheduleReview(anyLong(),anyLong(),anyLong(),anyLong());
     }
 
-    @Test void ownMaterialReturnIncludesFrozenFactorsOutsideSignedFields() {
+    @Test void ownMaterialReturnIncludesFrozenFactorsOutsideSignedFields() throws Exception {
         Fixture f = new Fixture();
-        f.event.setProcessId(61L).setRawPayload("""
-                {"activeOrderId":413,"signatureIdentityDomain":"SYSTEM_USER","outputQuantity":5,
-                 "materialDetails":[{"materialId":7,"materialName":"弹簧","outputQuantity":11,"lossQuantity":0}],"lossDetails":[]}
-                """);
+        long routeProcessId = 2121333283992751767L;
+        long snapshotId = 2121333283992751768L;
+        long spring = Long.MAX_VALUE;
+        var writer = new ObjectMapper().registerModule(new SimpleModule().addSerializer(Long.class, NumberSerializer.INSTANCE));
+        var process = Map.of("activeOrderId", 413L, "routeProcessId", routeProcessId, "processId", 61L,
+                "activeOrderProcessSnapshotId", snapshotId);
+        var raw = writer.writeValueAsString(Map.of("activeOrderId", 413L, "activeOrderProcess", process,
+                "signatureIdentityDomain", "SYSTEM_USER", "outputQuantity", 17, "lossDetails", List.of(),
+                "materialDetails", List.of(
+                        Map.of("materialId", spring, "materialName", "弹簧", "outputQuantity", 17, "lossQuantity", 0),
+                        Map.of("materialId", 7L, "materialName", "杠杆", "outputQuantity", 17, "lossQuantity", 0))));
+        assertTrue(JsonUtils.parseTree(raw).at("/activeOrderProcess/routeProcessId").isTextual());
+        f.event.setRouteProcessId(routeProcessId).setProcessId(61L).setRawPayload(raw);
+        var snapshot = new MesProcessPoolActiveOrderProcessSnapshotDO().setId(snapshotId).setActiveOrderId(413L)
+                .setRouteId(920001L).setWorkOrderId(990274L).setRouteVersionId(1L)
+                .setRouteProcessId(routeProcessId).setProcessId(61L)
+                .setProductionConfigSnapshotJson(writer.writeValueAsString(Map.of("outputMaterialIds", List.of(7L, spring),
+                        "outputMaterialQuantityFactors", Map.of("7", 2, Long.toString(spring), 1))));
+        snapshot.setTenantId(1L);
+        var snapshots = mock(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
+        when(snapshots.selectById(snapshotId)).thenReturn(snapshot);
+        var resolver = new MesProcessPoolProductionOutputQuantityResolver();
+        ReflectionTestUtils.setField(resolver, "snapshotMapper", snapshots);
         var orders = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper.class);
         var order = cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
                 .id(990274L).code("RETURN-MATERIAL").build();
@@ -236,12 +267,14 @@ class MesFrontlineReturnCorrectionServiceTest {
         var processes = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper.class);
         when(processes.selectById(61L)).thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
                 .id(61L).name("粗洗").build());
-        var resolver = mock(MesProcessPoolProductionOutputQuantityResolver.class);
-        var factors = java.util.Map.of(7L, java.math.BigDecimal.valueOf(2));
-        when(resolver.requireOutputMaterialFactors(f.event)).thenReturn(factors);
         org.springframework.test.util.ReflectionTestUtils.setField(f.service, "workOrders", orders);
         org.springframework.test.util.ReflectionTestUtils.setField(f.service, "processes", processes);
         org.springframework.test.util.ReflectionTestUtils.setField(f.service, "outputQuantities", resolver);
+        var reasons = mock(MesProcessPoolDefectReasonMapper.class);
+        when(reasons.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(
+                MesProcessPoolDefectReasonDO.builder().id(12L).reasonType("LOSS").reasonCode("S1").reasonName("划伤")
+                        .routeProcessId(routeProcessId).enabled(true).build()));
+        ReflectionTestUtils.setField(f.service, "defectReasons", reasons);
         f.review.setLeaderUserId(341L);
         var users = mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
         var reviewer = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
@@ -254,8 +287,55 @@ class MesFrontlineReturnCorrectionServiceTest {
         assertEquals("张组长", detail.rejectedByName());
         reviewer.setTenantId(2L);
         assertThrows(ServiceException.class, () -> f.service.getOwnReturned(176L, 413L, 91L, 0L, 342L, "PRODUCTION"));
-        assertEquals(factors, detail.outputMaterialFactors());
-        assertEquals(java.math.BigDecimal.valueOf(11), detail.production().materialDetails().get(0).getOutputQuantity());
+        assertEquals(Map.of(spring, BigDecimal.ONE, 7L, BigDecimal.valueOf(2)), detail.outputMaterialFactors());
+        assertEquals(spring, detail.production().materialDetails().get(0).getMaterialId());
+        assertEquals(List.of(12L, -1L), detail.newMaterialLossReasons().stream()
+                .map(MesFrontlineDefectReasonOption::reasonId).toList());
+        assertTrue(detail.productionDisplayNames().lossReasons().isEmpty());
+        var command = new MesProcessPoolProductionReportCorrectionCommand().setOutputQuantity(BigDecimal.valueOf(17))
+                .setMaterialDetails(detail.production().materialDetails());
+        var loss = new MesProcessPoolProductionReportCorrectionCommand.LossDetailCommand()
+                .setReasonId(12L).setQuantity(BigDecimal.ONE);
+        command.setLossDetails(List.of(loss));
+        command.getMaterialDetails().get(0).setLossQuantity(BigDecimal.ONE).setLossDetails(List.of(loss));
+        f.service.validateProductionCorrection(f.event, command);
+        assertEquals(raw, f.event.getRawPayload());
+        command.getMaterialDetails().get(0).setMaterialId(spring - 1);
+        assertThrows(ServiceException.class, () -> f.service.validateProductionCorrection(f.event, command));
+        command.getMaterialDetails().get(0).setMaterialId(7L);
+        assertThrows(ServiceException.class, () -> f.service.validateProductionCorrection(f.event, command));
+        command.setMaterialDetails(List.of());
+        assertThrows(ServiceException.class, () -> f.service.validateProductionCorrection(f.event, command));
+        snapshot.setTenantId(2L);
+        assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+        snapshot.setTenantId(1L);
+        snapshot.setRouteProcessId(routeProcessId + 1);
+        assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "true", "{}", "[]", "0", "-1", "1.0", "1e0", "9223372036854775808",
+            "\"\"", "\" 1\"", "\"1 \"", "\"01\"", "\"+1\"", "\"-1\"", "\"0\"", "\"1.0\"", "\"1e0\"",
+            "\"9223372036854775808\"", "\"2121333283992751768\""})
+    void invalidOrAdjacentRouteIdentityStopsBeforeSnapshotLookup(String rawId) {
+        var f = new Fixture();
+        f.event.setRouteProcessId(2121333283992751767L).setProcessId(61L).setRawPayload("""
+                {"activeOrderId":413,"activeOrderProcess":{"activeOrderId":413,"processId":61,
+                 "routeProcessId":%s,"activeOrderProcessSnapshotId":303},"materialDetails":[{"materialId":7}]}
+                """.formatted(rawId));
+        var snapshots = mock(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
+        var resolver = new MesProcessPoolProductionOutputQuantityResolver();
+        ReflectionTestUtils.setField(resolver, "snapshotMapper", snapshots);
+        var failure = assertThrows(ServiceException.class, () -> resolver.requireOutputMaterialFactors(f.event));
+        String expected = rawId.contains("2121333283992751768") ? "identity" : "routeProcessId";
+        assertTrue(failure.getMessage().contains("rawPayload.activeOrderProcess." + expected));
+        verifyNoInteractions(snapshots);
+    }
+
+    @Test void noMaterialReturnDoesNotRequireOutputConfiguration() {
+        var f = new Fixture();
+        var command = new MesProcessPoolProductionReportCorrectionCommand().setMaterialDetails(List.of());
+        assertDoesNotThrow(() -> f.service.validateProductionCorrection(f.event, command));
     }
 
     @Test void productionDisplayUsesTheFormalEventNamesWithoutChangingSignedPayload() {

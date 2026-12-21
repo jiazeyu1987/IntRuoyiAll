@@ -4,10 +4,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolOrderProcessCompletionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolOrderProcessCompletionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import org.springframework.stereotype.Service;
@@ -31,7 +33,13 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
     private MesProcessPoolSubmissionReviewMapper reviewMapper;
 
     @jakarta.annotation.Resource
+    private MesProcessPoolOrderProcessCompletionMapper completionMapper;
+
+    @jakarta.annotation.Resource
     private MesTeamLeaderActiveOrderReleaseLossSourceReader lossReader;
+
+    @jakarta.annotation.Resource
+    private MesTeamLeaderActiveOrderCompletionBackfillPort backfillPort;
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
@@ -80,6 +88,13 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
         List<MesProcessPoolReportAllocationDO> allocations =
                 lock ? allocationMapper.selectListByActiveOrderIdForUpdate(activeOrder.getId())
                         : allocationMapper.selectListByActiveOrderIds(List.of(activeOrder.getId()));
+        // 与回填保持相同的加锁顺序：冻结工序、分配、生产完成记录、PQC 任务。
+        if (activeOrder.getWorkOrderId() == null) throw sourceMissing(activeOrder, "WORK_ORDER");
+        var workOrderIds = List.of(activeOrder.getWorkOrderId());
+        List<MesProcessPoolOrderProcessCompletionDO> completions = lock
+                ? completionMapper.selectListByWorkOrderIdsForUpdate(workOrderIds)
+                : completionMapper.selectListByWorkOrderIds(workOrderIds);
+        if (completions == null) throw sourceMissing(activeOrder, "PRODUCTION_COMPLETION");
         List<MesPqcInspectionTaskDO> tasks = lock ? pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId())
                         : pqcTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId());
         // An empty result means 0% inspection progress; a failed read is not evidence of 0%.
@@ -143,6 +158,20 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(conservativeProgress, range.lower()));
         }
 
+        // 计算进度为零不代表存在零数量记录；按原记录逐条保留异常。
+        for (var completion : completions) {
+            if (completion == null) throw sourceMissing(activeOrder, "PRODUCTION_COMPLETION");
+            if (!activeOrder.getWorkOrderId().equals(completion.getWorkOrderId())
+                    || completion.getConfirmedQuantity() == null || completion.getConfirmedQuantity().signum() != 0) {
+                continue;
+            }
+            var snapshot = snapshotsByProcess.get(key(completion.getRouteProcessId(), completion.getProcessId()));
+            if (snapshot != null && activeOrder.getWorkOrderId().equals(snapshot.getWorkOrderId())) {
+                if (completion.getId() == null) throw sourceMissing(activeOrder, "PRODUCTION_COMPLETION");
+                issues.add(MesOrderException.zeroQuantity(snapshot, completion));
+            }
+        }
+
         tasks.forEach(task -> {
             if (!Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
@@ -154,7 +183,12 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             }
         });
         var concessionTaskIds = concessionProgressResolver.completedTaskIds(activeOrder, tasks);
-        var progress = new MesTeamLeaderActiveOrderCompletionProgress();
+        var progress = new MesTeamLeaderActiveOrderCompletionProgress()
+                .setConcessionTaskIds(concessionTaskIds)
+                .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
+                .setInspectionProgressPercent(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress
+                        .calculateInspectionProgressPercent(tasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, tasks).size(),
+                                concessionTaskIds));
         if (!lock) {
             var pending = allocations.stream().filter(row -> row.getReviewId() == null)
                     .map(MesProcessPoolReportAllocationDO::getEventId).collect(java.util.stream.Collectors.toSet());
@@ -166,15 +200,14 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             progress.setLossBlockers(check.blockers()).setSimulationLossReviewKey(check.reviewKey());
             issues.addAll(check.pending());
             if (check.warning() != null) issues.add(check.warning());
+            progress.setOrderExceptions(List.copyOf(issues));
+            progress.setProductionBlockers(backfillPort.previewProductionBlockers(
+                    activeOrder, snapshots, allocations, completions, progress, loss));
+            progress.setOutputCandidates(MesFinishedOutputCalculator.candidates(activeOrder, productId, snapshots));
+        } else {
+            progress.setOrderExceptions(List.copyOf(issues));
         }
-        return progress
-                .setOrderExceptions(List.copyOf(issues))
-                .setOutputCandidates(lock ? List.of() : MesFinishedOutputCalculator.candidates(activeOrder, productId, snapshots))
-                .setConcessionTaskIds(concessionTaskIds)
-                .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
-                .setInspectionProgressPercent(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress
-                        .calculateInspectionProgressPercent(tasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, tasks).size(),
-                                concessionTaskIds));
+        return progress;
     }
 
     private static String key(Long routeProcessId, Long processId) {

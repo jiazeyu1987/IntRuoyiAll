@@ -15,6 +15,8 @@ import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.*;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.service.gxpaudit.*;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -407,6 +409,33 @@ class MesBatchTraceTxCAuditTransactionTest {
         assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
         origins.get(0).setHasActualLoss(null).setSourceBundleHash("tampered");
         assertFalse(MesProEdhrBatchTraceabilityServiceImpl.isTraceCaptured(origins, links, manifests));
+    }
+
+    @Test
+    void zeroQuantityCompletionIdSurvivesBothAuditSnapshotsAndTraceValidation() {
+        var receipt = PendingCompletionFixture.receipt().setBatchRecordSourceIdsJson("[11]");
+        var snapshot = JSON.parseObject(receipt.getFormalSourceSnapshotJson());
+        var zero = new MesOrderException(MesOrderException.PRODUCTION_ZERO_CONFIRMED, "确认产量为零", "2134219678520086528");
+        snapshot.getJSONArray("orderExceptions").add(Map.of("code", zero.code(), "message", zero.message(),
+                "completionId", zero.completionId()));
+        receipt.setFormalSourceSnapshotJson(snapshot.toJSONString()).setSourceSnapshotHash(
+                MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                        snapshot.toJSONString(), receipt.getLossConditionFactsJson()));
+        when(receiptPort.getByReceiptId(5001L, 1L)).thenReturn(receipt);
+        var resolver = new MesBatchExecutionAuthoritativeContextResolver(receiptPort,
+                mapper(MesProcessPoolActiveOrderPickListBindingMapper.class));
+        var entry = resolver.resolve(new MesBatchExecutionProvisionCommand().setEntryType("ACTIVE_ORDER_COMPLETION")
+                .setSourceCredentialId("5001").setEntryBusinessId("completion-5001"), 1L).getProvisionCommand();
+        String json = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                new MesProEdhrBatchExecutionServiceImpl(), "entryAuditMetadata", entry, 7001L);
+        var metadata = JSON.parseObject(json);
+        var evidence = metadata.getJSONArray("sourceEvidence");
+        var verified = MesProEdhrBatchTraceFormalSourceResolver.resolveActive(1L, receipt, metadata, evidence, List.of());
+        assertTrue(verified.exceptions().contains(zero));
+        var issues = metadata.getJSONArray("orderExceptions");
+        issues.getJSONObject(issues.size() - 1).remove("completionId");
+        assertThrows(MesProEdhrBatchTraceFormalSourceResolver.MesProEdhrBatchTraceFormalSourceBlocked.class,
+                () -> MesProEdhrBatchTraceFormalSourceResolver.resolveActive(1L, receipt, metadata, evidence, List.of()));
     }
 
     @Test

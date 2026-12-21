@@ -59,6 +59,13 @@ public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessP
                                  @Param("simulationStage") String simulationStage,
                                  @Param("simulationRunId") String simulationRunId);
 
+    // QA records void on the review without retiring the active-order row. Match only that execution.
+    String CLOSED_VOID_REVIEW_FOR_CYCLE = "SELECT 1 FROM mes_pro_edhr_nonconformance_review n "
+            + "WHERE n.tenant_id=mes_pro_process_pool_active_order.tenant_id "
+            + "AND n.active_order_id=mes_pro_process_pool_active_order.id "
+            + "AND n.work_order_id=mes_pro_process_pool_active_order.work_order_id "
+            + "AND n.deleted=0 AND n.review_status='closed' AND n.disposition='void'";
+
     default List<MesProcessPoolActiveOrderDO> selectActiveListByLeader(Long leaderUserId) {
         return selectActiveListByLeader(leaderUserId, false);
     }
@@ -67,11 +74,7 @@ public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessP
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
                 .eq(!allLeaders, MesProcessPoolActiveOrderDO::getLeaderUserId, leaderUserId)
                 .eq(MesProcessPoolActiveOrderDO::getActiveStatus, "ACTIVE")
-                .notExists("SELECT 1 FROM mes_pro_edhr_nonconformance_review n "
-                        + "WHERE n.tenant_id=mes_pro_process_pool_active_order.tenant_id "
-                        + "AND n.active_order_id=mes_pro_process_pool_active_order.id "
-                        + "AND n.work_order_id=mes_pro_process_pool_active_order.work_order_id "
-                        + "AND n.deleted=0 AND n.review_status='closed' AND n.disposition='void'")
+                .notExists(CLOSED_VOID_REVIEW_FOR_CYCLE)
                 .orderByAsc(MesProcessPoolActiveOrderDO::getSortOrder)
                 .orderByAsc(MesProcessPoolActiveOrderDO::getJoinedAt)
                 .orderByAsc(MesProcessPoolActiveOrderDO::getId));
@@ -226,6 +229,15 @@ public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessP
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
                 .in(MesProcessPoolActiveOrderDO::getWorkOrderId, workOrderIds)
                 .orderByAsc(MesProcessPoolActiveOrderDO::getWorkOrderId)
+                .orderByAsc(MesProcessPoolActiveOrderDO::getId));
+    }
+
+    default List<MesProcessPoolActiveOrderDO> selectInProcessListForPqcLeader() {
+        return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
+                .eq(MesProcessPoolActiveOrderDO::getActiveStatus, "ACTIVE")
+                .in(MesProcessPoolActiveOrderDO::getBusinessStatus, "ACTIVE", "COMPLETED", "VERSION_UPGRADE_PENDING")
+                .notExists(CLOSED_VOID_REVIEW_FOR_CYCLE)
+                .orderByDesc(MesProcessPoolActiveOrderDO::getJoinedAt)
                 .orderByAsc(MesProcessPoolActiveOrderDO::getId));
     }
 

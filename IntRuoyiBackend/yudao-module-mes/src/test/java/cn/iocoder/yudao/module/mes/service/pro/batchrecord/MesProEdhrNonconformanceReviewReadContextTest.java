@@ -23,6 +23,7 @@ class MesProEdhrNonconformanceReviewReadContextTest {
     @Mock MesProEdhrNonconformanceReviewMapper reviewMapper;
     @Mock MesProcessPoolActiveOrderMapper activeOrderMapper;
     @Mock MesTeamLeaderActiveOrderDetailService activeOrderDetailService;
+    @Mock MesNcrPickTraceReader pickTraceReader;
     @Mock MesActiveOrderHandoffTaskMapper summaryHandoffTaskMapper;
     @Mock AdminUserService summaryUserService;
     @Mock MesMarketReleaseAccess summaryMarketReleaseAccess;
@@ -43,12 +44,24 @@ class MesProEdhrNonconformanceReviewReadContextTest {
         when(reviewMapper.selectById(501L)).thenReturn(review());
         when(activeOrderMapper.selectByIdIgnoreDeleted(409L)).thenReturn(archivedOrder());
         var detail = new MesTeamLeaderActiveOrderDetail().setActiveOrderId(409L);
+        var trace = new MesTeamLeaderActiveOrderDetail.ReviewPickTrace("UNAVAILABLE", "未冻结", java.util.List.of());
+        when(pickTraceReader.read(any(), isNull(), same(detail))).thenReturn(trace);
         when(activeOrderDetailService.getArchivedFormalDetail(409L)).thenReturn(detail);
         when(activeOrderDetailService.getArchivedSignatureDetail(409L, 742L)).thenReturn(detail);
         assertSame(detail, service.getActiveOrderDetail(501L));
+        assertSame(trace, detail.getReviewPickTrace());
+        verify(summaryMarketReleaseAccess).requireActiveOrderReadable(409L);
+        verify(pickTraceReader).read(argThat(order -> order.getId().equals(409L)), isNull(), same(detail));
         assertSame(detail, service.getActiveOrderSignatureDetail(501L, 742L));
         verify(activeOrderDetailService, never()).getFormalDetail(anyLong());
         verify(activeOrderDetailService, never()).getDetail(anyLong(), anyLong());
+    }
+    @Test void readDeniedBeforeArchivedDetailOrCurrentPickLookup() {
+        when(reviewMapper.selectById(501L)).thenReturn(review());
+        when(activeOrderMapper.selectByIdIgnoreDeleted(409L)).thenReturn(archivedOrder());
+        doThrow(new IllegalStateException("denied")).when(summaryMarketReleaseAccess).requireActiveOrderReadable(409L);
+        assertThrows(IllegalStateException.class, () -> service.getActiveOrderDetail(501L));
+        verifyNoInteractions(activeOrderDetailService, pickTraceReader);
     }
     @Test void wrongWorkOrderOrTenantIsRejectedBeforeDetailRead() {
         when(reviewMapper.selectById(501L)).thenReturn(review());

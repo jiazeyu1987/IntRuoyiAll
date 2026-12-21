@@ -26,6 +26,16 @@ public class MesTeamLeaderActiveOrderDetail {
     private LocalDateTime erpCreateTime;
     private String routeName;
     private List<InputMaterialDetail> inputMaterialUsages = List.of();
+    // 只供评审读取时区分空快照与未生成快照，不作为正式订单或签名数据序列化。
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean completionPickSnapshotPresent;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private ReviewPickTrace reviewPickTrace;
+
+    public record ReviewPickTrace(String source, String note, List<ReviewPickLine> lines) {}
+    public record ReviewPickLine(String pickListId, String billNo, String materialCode, String materialName, BigDecimal actualQuantity,
+                                 String unit, String lotNumber, String missingReason) {}
+
     private List<ProcessDetail> processes = List.of();
     private List<PqcSubmissionDetail> pqcSubmissions = List.of();
     private MesFormalProductionLossSummary formalLossSummary;
@@ -98,6 +108,10 @@ public class MesTeamLeaderActiveOrderDetail {
         private String documentStatus;
         private LocalDateTime billDate;
         private List<String> productionOrderNos = List.of();
+        // This document's issue for the enclosing material, not the order/process usage.
+        private List<Long> sourcePickListItemIds;
+        private List<String> batchCodes;
+        private BigDecimal actualQuantity;
     }
 
     @Data

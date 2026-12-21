@@ -154,6 +154,32 @@ test('两侧分组都拒绝遗漏、重复、歧义型号及非法长编号', ()
   assert.throws(() => copyMaterialGroups([{ mode: 'ALL', materialIds: [Number('2118187830180417537')] }]), /安全整数/)
 })
 
+test('查看输出物料逐项展示所选工序的实际系数，不拿草稿初始值或其他工序的系数补齐', () => {
+  const p = page()
+  const ids = ['2118187830180417536', '2118187830180417537']
+  p.mergeRouteProcessMaterialOptions(ids.map((id, i) => ({ id, code: `M${i}`, name: i ? '杠杆' : '弹簧' })))
+  p.handleRouteProcessMaterialIdsChange('output', ids)
+  const factors = { [ids[0]]: 2, [ids[1]]: 1 }
+  Object.assign(p.ctx, {
+    isProcessDetailFieldEditable: () => false,
+    selectedRouteProcessId: { value: 'wash' },
+    selectedProcessRouteConfigCache: { value: { batchConfigs: [
+      { routeProcessId: 'other', outputMaterialQuantityFactors: { [ids[0]]: 20000 } },
+      { routeProcessId: 'wash', outputMaterialQuantityFactors: factors }
+    ] } },
+    findRouteProcessConfig: (rows, id) => rows.find(row => row.routeProcessId === id)
+  })
+  const summary = () => p.buildRouteProcessMaterialSummaryValue('output')
+  assert.equal(summary(), 'M0 弹簧 · 输出系数：2\nM1 杠杆 · 输出系数：1')
+  p.changeMaterialGroups('output', [{ mode: 'ALL', materialIds: ids }])
+  delete factors[ids[0]]
+  assert.match(summary(), /第1组 · 全部必需：M0 弹簧 · 输出系数：待核实/)
+  p.ctx.selectedRouteProcessId.value = 'other'
+  assert.match(summary(), /弹簧 · 输出系数：20000/)
+  p.ctx.isProcessDetailFieldEditable = () => true
+  assert.doesNotMatch(summary(), /输出系数/)
+})
+
 test('只读物料摘要区分必需、任选、按清单和明确型号；取消分组后仍按旧格式显示', () => {
   const p = page()
   const ids = ['1', '2', '3', '4', '5', '2118187830180417536', '2118187830180417537']

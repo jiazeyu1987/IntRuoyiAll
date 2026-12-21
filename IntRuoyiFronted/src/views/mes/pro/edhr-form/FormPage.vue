@@ -1,7 +1,7 @@
 <template>
   <ContentWrap>
     <div class="edhr-form-page">
-      <el-tabs v-model="activeTab" class="edhr-form-page__tabs" @tab-change="handleTabChange">
+      <el-tabs v-model="activeTab" @update:model-value="rememberPreference('record.formTab', String($event))" class="edhr-form-page__tabs" @tab-change="handleTabChange">
         <el-tab-pane label="独立表单实例" name="instance" />
         <el-tab-pane label="表单模板" name="template" />
       </el-tabs>
@@ -452,6 +452,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { checkPermi } from '@/utils/permission'
@@ -501,7 +502,7 @@ const formatDateTime = (value?: string | number) => {
   return dateValue.isValid() ? dateValue.format('YYYY-MM-DD HH:mm:ss') : String(value)
 }
 
-const activeTab = ref<'instance' | 'template'>('instance')
+const activeTab = ref(preferredOption('record.formTab', ['instance', 'template'] as const, 'instance'))
 const loadError = ref('')
 const templateError = ref('')
 const instanceError = ref('')
@@ -1103,7 +1104,7 @@ const resolveInstanceStatusType = (status?: string) => {
   return 'warning'
 }
 
-onMounted(loadInstanceList)
+onMounted(() => handleTabChange(activeTab.value))
 </script>
 
 <style scoped>

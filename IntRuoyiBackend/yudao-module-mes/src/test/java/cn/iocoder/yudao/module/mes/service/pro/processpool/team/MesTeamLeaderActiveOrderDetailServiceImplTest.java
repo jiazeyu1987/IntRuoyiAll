@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProcessPoolTeamLeaderController;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionBackfillDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionReplenishmentListItemMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionReplenishmentListMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListMapper;
@@ -51,6 +54,7 @@ import com.alibaba.fastjson.JSON;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -441,6 +445,113 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
+    void historicalAndCurrentPickDocumentsSumFrozenLinesWithoutMixingBillsOrProcessTotals() {
+        var order = MesProcessPoolActiveOrderDO.builder().id(8101L).leaderUserId(3001L)
+                .workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build();
+        when(activeOrderMapper.selectById(8101L)).thenReturn(order);
+        when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(order);
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "中包装", "66", null, null, null, null, null)));
+        var inputs = List.of(new MesFrontlineProcessMaterial(3101L, "BOX", "中盒", "S1", "INPUT", null,
+                List.of(), null, null, null, List.of(), List.of(), List.of(), null));
+        when(processMaterialService.listFrozenMaterials(8101L, 9201L, 5001L, 6001L)).thenReturn(inputs);
+        when(processMaterialService.listArchivedFrozenMaterials(8101L, 9201L, 5001L, 6001L)).thenReturn(inputs);
+        String seed = """
+                {"activeOrderBinding":{"id":8101,"workOrderId":9001},
+                 "pickListBindings":[{"id":11,"pickListId":21,"sourceBillNo":"881SOUT00270476"},
+                                     {"id":12,"pickListId":22,"sourceBillNo":"881SOUT00270924"},
+                                     {"id":13,"pickListId":23,"sourceBillNo":"881SOUT00270928"}],
+                 "pickListBindingItems":{"11":[
+                    {"pickListItemId":31,"materialNumber":"SLEEVE","lotNumber":"25357A0","unitName":" 个 ","actualQuantity":13},
+                    {"pickListItemId":32,"materialNumber":"SLEEVE","lotNumber":"253570","unitName":"个","actualQuantity":53},
+                    {"pickListItemId":33,"materialNumber":"GAUGE","lotNumber":"YJS-SX260109","actualQuantity":10},
+                    {"pickListItemId":34,"materialNumber":"GAUGE","lotNumber":"YJS260302","actualQuantity":56}],
+                 "12":[{"pickListItemId":35,"materialNumber":"BOX","lotNumber":"XJC260211","actualQuantity":10},
+                       {"pickListItemId":36,"materialNumber":"CARTON","lotNumber":"XJC2512198","actualQuantity":2},
+                       {"pickListItemId":37,"materialNumber":"CARTON","lotNumber":"XJC260306","actualQuantity":1}],
+                 "13":[{"pickListItemId":38,"materialNumber":"BOX","lotNumber":"XJC260324","actualQuantity":4},
+                       {"pickListItemId":39,"materialNumber":"TAPE","lotNumber":"LOT","unitName":"米","actualQuantity":0.25},
+                       {"pickListItemId":40,"materialNumber":"TAPE","lotNumber":"LOT","actualQuantity":0.25}]}}
+                """;
+        String payload = JsonUtils.toJsonString(java.util.Map.of("type", "BATCH_RECORD", "status", "SUCCESS",
+                "sourceSnapshotHash", "completion-hash", "formalSourceSnapshot", seed));
+        var backfill = MesProcessPoolActiveOrderCompletionBackfillDO.builder().id(71L).activeOrderId(8101L)
+                .workOrderId(9001L).backfillType("BATCH_RECORD").status("SUCCESS")
+                .sourceSnapshotHash("completion-hash").payloadJson(payload).build();
+        when(backfillMapper.selectByActiveOrderAndType(8101L, "BATCH_RECORD")).thenReturn(backfill);
+
+        for (var detail : List.of(service.getDetail(3001L, 8101L), service.getFormalDetail(8101L),
+                service.getArchivedFormalDetail(8101L))) {
+            var view = MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(detail);
+            assertTrue(detail.isCompletionPickSnapshotPresent());
+            assertNull(view.getReviewPickTrace());
+            var materials = view.getInputMaterialUsages();
+            var sleeve = materials.get(0).getSourcePickListDocuments().get(0);
+            assertEquals(new BigDecimal("53"), materials.get(0).getActualQuantity()); // 生产用料清单口径不变
+            assertEquals(new BigDecimal("66"), sleeve.getActualQuantity());
+            assertEquals(List.of(31L, 32L), sleeve.getSourcePickListItemIds());
+            assertEquals(List.of("253570", "25357A0"), sleeve.getBatchCodes());
+            assertEquals(new BigDecimal("66"), materials.get(1).getSourcePickListDocuments().get(0).getActualQuantity());
+            var boxes = materials.get(2).getSourcePickListDocuments();
+            assertEquals(2, boxes.size());
+            assertEquals("881SOUT00270924", boxes.get(0).getBillNo());
+            assertEquals(List.of(35L), boxes.get(0).getSourcePickListItemIds());
+            assertEquals(List.of("XJC260211"), boxes.get(0).getBatchCodes());
+            assertEquals(BigDecimal.TEN, boxes.get(0).getActualQuantity());
+            assertEquals("881SOUT00270928", boxes.get(1).getBillNo());
+            assertEquals(List.of(38L), boxes.get(1).getSourcePickListItemIds());
+            assertEquals(List.of("XJC260324"), boxes.get(1).getBatchCodes());
+            assertEquals(new BigDecimal("4"), boxes.get(1).getActualQuantity());
+            assertEquals(new BigDecimal("3"), materials.get(3).getSourcePickListDocuments().get(0).getActualQuantity());
+            var tape = materials.get(4).getSourcePickListDocuments().get(0);
+            assertEquals(List.of("LOT"), tape.getBatchCodes());
+            assertEquals(List.of(39L, 40L), tape.getSourcePickListItemIds());
+            assertEquals(new BigDecimal("0.50"), tape.getActualQuantity());
+            var process = view.getProcesses().get(0).getInputMaterials().get(0);
+            assertEquals(new BigDecimal("14"), process.getActualQuantity());
+            assertEquals(boxes, process.getSourcePickListDocuments());
+            assertEquals("completion-hash", process.getSourceSnapshotHash());
+            assertEquals(payload, backfill.getPayloadJson());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "31,TAPE,米,订单级输入物料来源重复,领料明细 ID 31",
+            "31,CARTON,个,订单级输入物料来源重复,LL-21/TAPE 与 LL-21/CARTON",
+            "30,CARTON,个,订单级输入物料来源重复,LL-20/BOX 与 LL-21/CARTON",
+            "33,TAPE,卷,同单同物料实发计量单位冲突,LL-21/TAPE，米 与 卷"
+    })
+    void rejectsAmbiguousFrozenIssueBeforeSummingOrProjectingProcesses(long id, String code, String unit,
+                                                                     String reason, String context) {
+        when(activeOrderMapper.selectByIdIgnoreDeleted(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
+                .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("CLOSED").build());
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "包装", "66", null, null, null, null, null)));
+        String seed = """
+                {"activeOrderBinding":{"id":8101,"workOrderId":9001},
+                 "pickListBindings":[{"id":10,"pickListId":20,"sourceBillNo":"LL-20"},
+                                     {"id":11,"pickListId":21,"sourceBillNo":"LL-21"}],
+                 "pickListBindingItems":{"10":[
+                    {"pickListItemId":30,"materialNumber":"BOX","lotNumber":"X","actualQuantity":1}],
+                 "11":[{"pickListItemId":31,"materialNumber":"TAPE","lotNumber":"A","unitName":"米","actualQuantity":1},
+                       {"pickListItemId":32,"materialNumber":"TAPE","lotNumber":"B","unitName":"  ","actualQuantity":2},
+                       {"pickListItemId":%d,"materialNumber":"%s","lotNumber":"C","unitName":"%s","actualQuantity":3}]}}
+                """.formatted(id, code, unit);
+        String payload = JsonUtils.toJsonString(java.util.Map.of("type", "BATCH_RECORD", "status", "SUCCESS",
+                "sourceSnapshotHash", "completion-hash", "formalSourceSnapshot", seed));
+        when(backfillMapper.selectByActiveOrderAndType(8101L, "BATCH_RECORD")).thenReturn(
+                MesProcessPoolActiveOrderCompletionBackfillDO.builder().id(71L).activeOrderId(8101L)
+                        .workOrderId(9001L).backfillType("BATCH_RECORD").status("SUCCESS")
+                        .sourceSnapshotHash("completion-hash").payloadJson(payload).build());
+        var error = assertThrows(ServiceException.class, () -> service.getArchivedFormalDetail(8101L));
+        assertTrue(error.getMessage().contains(reason), error.getMessage());
+        assertTrue(error.getMessage().contains(context), error.getMessage());
+        verify(pickListMapper, never()).selectBatchIds(anyList());
+        verify(pickListItemMapper, never()).selectListByPickListIds(anyList());
+    }
+
+    @Test
     void completedDetailWarnsOnUnmatchedMaterialAndPreservesActualIssueEvidence() {
         when(activeOrderMapper.selectById(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build());
@@ -631,6 +742,8 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         MesTeamLeaderActiveOrderDetail detail = service.getDetail(3001L, 8101L);
 
         assertEquals(0, detail.getProcesses().get(0).getInputMaterials().size());
+        assertEquals(false, detail.isCompletionPickSnapshotPresent());
+        assertNull(detail.getReviewPickTrace());
         assertEquals(0, detail.getInputMaterialUsages().size());
     }
 
@@ -865,6 +978,91 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                 .plannedInspectionQuantity(1).inspectionRuleKey("FINAL").roundNo(1)
                 .taskStatus(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED).actualInspectionQuantity(1)
                 .qaProcessId(5101L).regulationVersionId(5201L).submittedEventId(eventId).build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REJECTED", "PENDING", "APPROVED"})
+    void productionRejectionTraceSurvivesCorrectionWithoutRestoringAnAllocation(String stage) {
+        var order = MesProcessPoolActiveOrderDO.builder().id(8101L).leaderUserId(3001L)
+                .workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build();
+        order.setTenantId(1L);
+        when(activeOrderMapper.selectById(8101L)).thenReturn(order);
+        boolean corrected = !"REJECTED".equals(stage);
+        boolean approved = "APPROVED".equals(stage);
+        var submitted = LocalDateTime.parse("2026-08-13T08:10:00");
+        String initial = """
+                {"activeOrderId":8101,"activeOrderProcess":{"activeOrderId":8101,"activeOrderProcessSnapshotId":"9101",
+                 "routeProcessId":"5001","processId":6001},"outputQuantity":17,"lossQuantity":0}
+                """;
+        String changed = initial.replace("\"lossQuantity\":0", "\"lossQuantity\":1");
+        var event = MesProProcessPoolEventDO.builder().id(7001L).eventType("PRODUCTION_SUBMIT")
+                .workOrderId(9001L).routeId(9201L).routeProcessId(5001L).processId(6001L)
+                .actualEmployeeId(3001L).signatureId(17001L).serverSubmitTime(submitted)
+                .rawPayload(corrected ? changed : initial).build();
+        event.setTenantId(1L);
+        when(detailReadMapper.selectRejectedProductionTrace(1L, 8101L, 9001L, 9201L)).thenReturn(List.of(event));
+        var rejected = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO()
+                .setId(7001L).setEventId(7001L).setLeaderType("PRODUCTION").setLeaderUserId(3002L)
+                .setReviewSignatureId(26001L).setReviewStatus("REJECTED").setReviewedAt(submitted.plusMinutes(1))
+                .setReviewRemark("补记弹簧损耗");
+        rejected.setTenantId(1L);
+        var accepted = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO()
+                .setId(7002L).setEventId(7001L).setLeaderType("PRODUCTION").setLeaderUserId(3003L)
+                .setReviewSignatureId(27001L).setReviewStatus("APPROVED").setReviewedAt(submitted.plusMinutes(3));
+        accepted.setTenantId(1L);
+        when(businessReviewMapper.selectListByEventId(7001L)).thenReturn(approved ? List.of(rejected, accepted) : List.of(rejected));
+        if (corrected) {
+            var change = MesProProcessPoolEventRevisionDO.builder().id(7001L).eventId(7001L)
+                    .workOrderId(9001L).routeId(9201L).routeProcessId(5001L).processId(6001L)
+                    .beforePayload(initial).afterPayload(changed).revisionStatus("EFFECTIVE").changeReason("补正损耗")
+                    .modifiedByUserId(3004L).revisionSignatureUserId(3001L).serverRevisionTime(submitted.plusMinutes(2)).build();
+            change.setTenantId(1L);
+            when(eventRevisionMapper.selectListByEventId(7001L)).thenReturn(List.of(change));
+        }
+        var process = approved ? row(9101L, 5001L, 6001L, "粗洗", "100", 7001L, "17", "甲", "组长", submitted.toString())
+                .setOriginalPayloadJson(changed).setReviewerSignatureId(27001L).setReviewStatus("APPROVED")
+                : row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null);
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(process));
+
+        var detail = service.getDetail(3001L, 8101L);
+        var facts = detail.getOperationFacts();
+        assertEquals(approved ? 4 : corrected ? 3 : 2, facts.size());
+        assertEquals(approved ? 1 : 0, detail.getProcesses().get(0).getSubmissionCount());
+        assertEquals(approved ? new BigDecimal("17") : BigDecimal.ZERO, detail.getProcesses().get(0).getSubmittedQuantity());
+        assertTrue(facts.stream().allMatch(f -> f.getSignatureId() == null && f.getSignedAt() == null));
+        var original = facts.get(facts.size() - 1);
+        assertEquals("提交生产记录：粗洗（产出 17，损耗 0）", original.getOperationName());
+        assertEquals(submitted, original.getOccurredAt());
+        assertEquals(3001L, original.getActorUserId());
+        var rejection = facts.get(facts.size() - 2);
+        assertEquals("驳回生产记录：粗洗", rejection.getOperationName());
+        assertEquals("REJECTED", rejection.getResultStatus());
+        assertEquals("补记弹簧损耗", rejection.getReviewOpinion());
+        assertEquals(submitted.plusMinutes(1), rejection.getOccurredAt());
+        assertEquals(3002L, rejection.getActorUserId());
+        if (corrected) {
+            var correction = facts.get(facts.size() - 3);
+            assertEquals("补正生产记录：粗洗（产出 17，损耗 1）", correction.getOperationName());
+            assertEquals(3004L, correction.getActorUserId());
+            assertEquals("补正损耗", correction.getReviewOpinion());
+        }
+        if (approved) {
+            assertEquals("SUCCESS", facts.get(0).getResultStatus());
+            assertEquals(3003L, facts.get(0).getActorUserId());
+            assertEquals("甲", original.getActorName());
+        }
+    }
+
+    @Test
+    void rejectedProductionTraceIsNotAnArchivedSignatureBinding() {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var detail = service.getArchivedSignatureDetail(8101L, 26001L);
+        assertTrue(detail.getOperationFacts().isEmpty());
+        assertTrue(detail.getProcesses().get(0).getSubmissions().isEmpty());
+        org.mockito.Mockito.verify(detailReadMapper, org.mockito.Mockito.never())
+                .selectRejectedProductionTrace(any(), any(), any(), any());
     }
 
     @Test
@@ -1483,13 +1681,24 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                         "2026-08-13T08:10:00")));
         when(processMaterialService.listFrozenMaterials(8101L, 9201L, 5001L, 6001L)).thenReturn(List.of(
                 new MesFrontlineProcessMaterial(3101L, "MAT-A", "物料A", "S1",
-                        MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of("LOT-01", "LOT-02"),
-                        new BigDecimal("10"), new BigDecimal("9"), new BigDecimal("9"),
-                        List.of(2101L, 2102L), List.of("SIM-SOUT-001", "SIM-SOUT-002"),
-                        List.of(2201L, 2202L), "hash-pick-list"),
+                        MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of(), null,
+                        null, null, List.of(), List.of(), List.of(), null),
                 new MesFrontlineProcessMaterial(3102L, "OUT-A", "产出A", "S2",
                         MesFrontlineProcessMaterial.ROLE_OUTPUT, null, List.of(), null,
                         null, null, List.of(), List.of(), List.of(), null)));
+        // ERP 批号和逐单数量来自完工回填，工序配置本身不含领料明细。
+        String frozen = """
+                {"activeOrderBinding":{"id":8101,"workOrderId":9001},
+                 "pickListBindings":[{"id":11,"pickListId":2101,"sourceBillNo":"SIM-SOUT-001"},
+                                     {"id":12,"pickListId":2102,"sourceBillNo":"SIM-SOUT-002"}],
+                 "pickListBindingItems":{"11":[{"pickListItemId":2201,"materialNumber":"MAT-A","lotNumber":"LOT-01","requestedQuantity":6,"actualQuantity":5,"baseActualQuantity":5}],
+                                         "12":[{"pickListItemId":2202,"materialNumber":"MAT-A","lotNumber":"LOT-02","requestedQuantity":4,"actualQuantity":4,"baseActualQuantity":4}]}}
+                """;
+        when(backfillMapper.selectByActiveOrderAndType(8101L, "BATCH_RECORD")).thenReturn(
+                MesProcessPoolActiveOrderCompletionBackfillDO.builder().id(71L).activeOrderId(8101L)
+                        .workOrderId(9001L).backfillType("BATCH_RECORD").status("SUCCESS").sourceSnapshotHash("hash-pick-list")
+                        .payloadJson(JsonUtils.toJsonString(java.util.Map.of("type", "BATCH_RECORD", "status", "SUCCESS",
+                                "sourceSnapshotHash", "hash-pick-list", "formalSourceSnapshot", frozen))).build());
         when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder()
                         .id(4101L)
@@ -1544,6 +1753,11 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals(List.of(2101L, 2102L), process.getInputMaterials().get(0).getSourcePickListIds());
         assertEquals(List.of("SIM-SOUT-001", "SIM-SOUT-002"),
                 process.getInputMaterials().get(0).getSourcePickListNos());
+        var documents = process.getInputMaterials().get(0).getSourcePickListDocuments();
+        assertEquals(List.of("LOT-01"), documents.get(0).getBatchCodes());
+        assertEquals(List.of("LOT-02"), documents.get(1).getBatchCodes());
+        assertEquals(new BigDecimal("5"), documents.get(0).getActualQuantity());
+        assertEquals(new BigDecimal("4"), documents.get(1).getActualQuantity());
         assertEquals(1, detail.getPqcSubmissions().size());
         MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail pqcSubmission = detail.getPqcSubmissions().get(0);
         assertEquals(4101L, pqcSubmission.getPqcTaskId());

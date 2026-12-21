@@ -28,7 +28,7 @@
                 class="qa-regulation-page__project-select !w-100%"
                 data-qa-regulation-project-copyable
                 data-qa-regulation-project-dropdown
-                @change="handleDccProjectCodeChange"
+                @change="chooseDccProjectCode"
                 @visible-change="handleDccProjectCodeVisibleChange"
               >
                 <el-option
@@ -477,6 +477,7 @@
       >
         <el-tabs
           v-model="qaActiveTab"
+          @update:model-value="rememberPreference('config.qaTab', String($event))"
           class="qa-regulation-page__tabs qa-regulation-page__tabs--flat"
           data-qa-regulation-tabs
           data-qa-regulation-qa-detail-tabs
@@ -502,6 +503,7 @@
       <ContentWrap v-if="regulationWorkspaceTab === 'common'" class="qa-regulation-page__tabs-wrap">
         <el-tabs
           v-model="commonRegulationActiveTab"
+          @update:model-value="rememberPreference('config.commonTab', String($event))"
           class="qa-regulation-page__tabs qa-regulation-page__tabs--flat"
           data-qa-common-detail-tabs
         >
@@ -1988,24 +1990,54 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                 >
                   <template #default="{ row }">
                     <div class="qa-regulation-page__source" data-qa-regulation-original-excerpt>
-                      <div class="qa-regulation-page__source-meta">
-                        <el-tag size="small" type="info" effect="plain">
-                          PDF 第 {{ row.sourceOriginalPage || '待补充' }} 页
-                        </el-tag>
-                        <span>{{ row.sourceOriginalItem || '待补充原文项目' }}</span>
-                      </div>
-                      <div class="qa-regulation-page__source-label">接受标准原文</div>
-                      <div class="qa-regulation-page__source-text">
-                        {{
-                          row.sourceOriginalExcerpt ||
-                          'QA 手工新增项目需补充对应 PDF/规程原文摘录。'
-                        }}
-                      </div>
-                      <template v-if="row.sourceOriginalMethod">
-                        <div class="qa-regulation-page__source-label">检验方法原文</div>
-                        <div class="qa-regulation-page__source-text">
-                          {{ row.sourceOriginalMethod }}
+                      <template v-if="canEditLoadedQaDraft">
+                        <div class="qa-regulation-page__source-meta">
+                          原文项目
+                          <span v-if="row.sourceOriginalPage">PDF 第 {{ row.sourceOriginalPage }} 页</span>
                         </div>
+                        <el-input
+                          v-model="row.sourceOriginalItem"
+                          aria-label="原文项目"
+                          placeholder="原文工序 / 检验项目"
+                        />
+                        <div class="qa-regulation-page__source-label">接受标准原文</div>
+                        <el-input
+                          v-model="row.sourceOriginalExcerpt"
+                          aria-label="接受标准原文"
+                          placeholder="接受标准原文"
+                          type="textarea"
+                          :autosize="{ minRows: 2, maxRows: 5 }"
+                        />
+                        <div class="qa-regulation-page__source-label">检验方法原文</div>
+                        <el-input
+                          v-model="row.sourceOriginalMethod"
+                          aria-label="检验方法原文"
+                          placeholder="检验方法原文"
+                          type="textarea"
+                          :autosize="{ minRows: 2, maxRows: 5 }"
+                        />
+                        <div class="qa-regulation-page__source-label">按受控规程填写。此处修改不影响检验要求。</div>
+                      </template>
+                      <template v-else>
+                        <div class="qa-regulation-page__source-meta">
+                          <el-tag size="small" type="info" effect="plain">
+                            PDF 第 {{ row.sourceOriginalPage || '待补充' }} 页
+                          </el-tag>
+                          <span>{{ row.sourceOriginalItem || '待补充原文项目' }}</span>
+                        </div>
+                        <div class="qa-regulation-page__source-label">接受标准原文</div>
+                        <div class="qa-regulation-page__source-text">
+                          {{
+                            row.sourceOriginalExcerpt ||
+                            'QA 手工新增项目需补充对应 PDF/规程原文摘录。'
+                          }}
+                        </div>
+                        <template v-if="row.sourceOriginalMethod">
+                          <div class="qa-regulation-page__source-label">检验方法原文</div>
+                          <div class="qa-regulation-page__source-text">
+                            {{ row.sourceOriginalMethod }}
+                          </div>
+                        </template>
                       </template>
                     </div>
                   </template>
@@ -2305,6 +2337,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
 </template>
 
 <script setup lang="ts">
+import { preferredOption, readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
@@ -2479,15 +2512,13 @@ type ProductQaRegulationDraftReqVO = QaInspectionRegulationDraftReqVO & {
 }
 
 const DCC_PROJECT_CODE_PAGE_SIZE = 200
-const QA_REGULATION_LAST_DCC_PROJECT_CODE_ID_STORAGE_KEY =
-  'int-ruoyi:qa-regulation:last-dcc-project-code-id'
 
 const props = withDefaults(defineProps<{ workspace?: RegulationWorkspaceTabName }>(), {
   workspace: 'qa'
 })
 const regulationWorkspaceTab = computed(() => props.workspace)
-const qaActiveTab = ref<QaRegulationTabName>('overview')
-const commonRegulationActiveTab = ref<CommonRegulationTabName>('published')
+const qaActiveTab = ref<QaRegulationTabName>(preferredOption('config.qaTab', ['overview', 'items', 'association', 'ranges'] as const, 'overview'))
+const commonRegulationActiveTab = ref<CommonRegulationTabName>(preferredOption('config.commonTab', ['published', 'overview', 'items', 'versions'] as const, 'published'))
 const qaItemsQuery = reactive<QaLocalListQuery>({ pageNo: 1, pageSize: 10 })
 const commonRegulationItemsQuery = reactive<QaLocalListQuery>({ pageNo: 1, pageSize: 10 })
 type CommonRegulationBindingRow = Partial<QaCommonRegulationVersionOptionVO> & { rowKey: number }
@@ -4218,29 +4249,9 @@ const loadCurrentQaRegulation = async (dccProjectCodeId: number | string) => {
   }
 }
 
-const persistLastDccProjectCodeSelection = (project?: DccProjectCodeRespVO) => {
-  if (typeof window === 'undefined') {
-    return
-  }
-  if (project) {
-    window.localStorage.setItem(
-      QA_REGULATION_LAST_DCC_PROJECT_CODE_ID_STORAGE_KEY,
-      String(project.id)
-    )
-  } else {
-    window.localStorage.removeItem(QA_REGULATION_LAST_DCC_PROJECT_CODE_ID_STORAGE_KEY)
-  }
-}
-
 const readLastDccProjectCodeSelectionId = () => {
-  if (typeof window === 'undefined') {
-    return undefined
-  }
-  const rawId = window.localStorage.getItem(QA_REGULATION_LAST_DCC_PROJECT_CODE_ID_STORAGE_KEY)
-  if (!rawId) {
-    return undefined
-  }
-  return resolveDccProjectId(rawId)
+  const rawId = readPreference('config.project')
+  return rawId && rawId !== 'none' ? resolveDccProjectId(rawId) : undefined
 }
 
 const copySelectedDccProjectCode = async () => {
@@ -4258,7 +4269,6 @@ const selectDccProjectCode = async (project?: DccProjectCodeRespVO) => {
     return
   }
   selectedDccProjectCode.value = project
-  persistLastDccProjectCodeSelection(project)
   if (!project) {
     ++commonRegulationBindingLoadSerial
     commonRegulationBindingLoading.value = false
@@ -4306,6 +4316,13 @@ const handleDccProjectCodeChange = async (projectId?: number | string) => {
     ...dccProjectCodeOptions.value
   ])
   await selectDccProjectCode(project)
+}
+
+const chooseDccProjectCode = async (id?: number | string) => {
+  await handleDccProjectCodeChange(id)
+  const current = selectedDccProjectCode.value?.id
+  if (id && String(current) === String(id)) rememberPreference('config.project', String(current))
+  if (!id && !current) rememberPreference('config.project', 'none')
 }
 
 const handleDccProjectCodeVisibleChange = (visible: boolean) => {
@@ -4752,17 +4769,19 @@ const buildQaRegulationProcesses = (draftOnly = false): QaInspectionRegulationDr
 
 const qaOrderVisible = ref(false)
 const qaOrderGroups = ref<ReturnType<typeof groupQaRegulationItems>>([])
-const canAdjustQaOrder = computed(() =>
+const canEditLoadedQaDraft = computed(() =>
   Boolean(selectedDccProjectCode.value) &&
   hasPermission(['mes:qc-template:update']) &&
   qaRegulationDraft.lifecycleStatus === 'DRAFT' &&
   selectedQaRegulationVersionStatus.value === 'DRAFT' &&
-  selectedQaRegulationVersionId.value === loadedQaVersionId.value &&
-  qaRegulationItems.value.length > 1 &&
+  loadedQaVersionId.value != null && selectedQaRegulationVersionId.value === loadedQaVersionId.value &&
   !qaCurrentConfigurationLoading.value && !qaCurrentConfigurationLoadError.value &&
   !qaRegulationVersionOptionsLoading.value && !qaRegulationVersionOptionsLoadError.value &&
   !qaRegulationSaving.value && !qaRegulationPublishing.value &&
   !qaRegulationResetting.value && !qaEquipmentAutoSaving.value
+)
+const canAdjustQaOrder = computed(
+  () => canEditLoadedQaDraft.value && qaRegulationItems.value.length > 1
 )
 watch([qaRegulationItems, canAdjustQaOrder], () => {
   qaOrderVisible.value = false

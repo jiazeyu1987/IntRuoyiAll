@@ -1487,13 +1487,19 @@
   z-index: 120;
   display: grid;
   place-items: center;
-  padding: 48px;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 24px;
   background: rgba(17, 26, 21, 0.56);
   box-sizing: border-box;
 }
 
 .frontline-production-submit-confirmation-dialog {
   display: grid;
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr);
+
   gap: 24px;
   width: min(100%, 860px);
   max-width: 860px;
@@ -1505,6 +1511,15 @@
   box-shadow: 0 24px 80px rgba(17, 26, 21, 0.32);
   font-size: 28px;
   line-height: 1.45;
+
+  [data-production-submit-confirmation-message] {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  [data-production-submit-clearance-summary] {
+    margin: 0;
+  }
 
   h3 {
     margin: 0;

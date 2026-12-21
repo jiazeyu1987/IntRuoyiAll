@@ -35,7 +35,7 @@ final class EdhrRowCopy implements EdhrRecipe.Ids {
                 SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=?
                 AND column_name<>'id' AND generation_expression='' ORDER BY ordinal_position""",String.class,name);
         require(names.containsAll(List.of("tenant_id","deleted")) && names.containsAll(table.references().keySet())
-                && names.containsAll(table.clear()),"复制表结构不匹配："+name);
+                && names.containsAll(table.clear()) && names.containsAll(table.custom()),"复制表结构不匹配："+name);
         if (name.equals("mes_pro_work_order")) {
             require(names.containsAll(List.of("output_accounting_status", "output_accounting_reason")),
                     "工单表缺少产量核算字段，无法加入活跃订单及回写上市放行结果，请先执行 20261220_mes_pro_work_order_output_accounting 迁移");
@@ -43,7 +43,7 @@ final class EdhrRowCopy implements EdhrRecipe.Ids {
         for (String col:names) {
             if (col.endsWith("_id") || col.endsWith("_ids") || col.endsWith("_by")) {
                 require(Set.of("source_form_id","source_entry_id","tenant_id").contains(col)
-                        || table.references().containsKey(col) || table.clear().contains(col),"未定义关联："+name+"."+col);
+                        || table.custom().contains(col) || table.references().containsKey(col) || table.clear().contains(col),"未定义关联："+name+"."+col);
             }
         }
         return names.stream().filter(c -> !Set.of("signature_credential_generation", "signature_credential_version").contains(c)).toList();
@@ -70,9 +70,11 @@ final class EdhrRowCopy implements EdhrRecipe.Ids {
             long old=number(row,"id");
             var values=new ArrayList<Object>();
             var expressions=new ArrayList<String>();
+            var mapped=table.values(row,this);
             for (var col:fields) {
                 if (table.clear().contains(col)) { expressions.add("NULL"); continue; }
                 if (col.equals("tenant_id")) values.add(target);
+                else if (mapped.containsKey(col)) values.add(mapped.get(col));
                 else if (col.equals("creator") || col.equals("updater")) values.add(actor);
                 else if (table.references().containsKey(col) && row.get(col)!=null && number(row,col)>0) {
                     long ref=number(row,col);

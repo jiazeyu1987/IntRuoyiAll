@@ -6,6 +6,7 @@ package cn.iocoder.yudao.module.infra.api.config;
  * @author 瑛泰源码
  */
 public interface ConfigApi {
+    String RELEASE_REHEARSAL_INSPECTION_REQUIRED = "mes.release.rehearsal.inspection-required";
 
     /** Initialize independent configuration inside a new tenant's creation transaction/context. */
     void initializeTenantConfiguration();

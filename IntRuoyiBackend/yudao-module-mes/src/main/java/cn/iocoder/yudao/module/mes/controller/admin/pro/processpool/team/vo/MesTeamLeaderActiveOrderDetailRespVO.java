@@ -36,6 +36,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private LocalDateTime erpCreateTime;
     private String routeName;
     private List<InputMaterialDetail> inputMaterialUsages;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderDetail.ReviewPickTrace reviewPickTrace;
     private List<ProcessDetail> processes;
     private List<PqcSubmissionDetail> pqcSubmissions;
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionLossSummary formalLossSummary;
@@ -111,6 +113,9 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String documentStatus;
         private LocalDateTime billDate;
         private List<String> productionOrderNos;
+        private List<Long> sourcePickListItemIds;
+        private List<String> batchCodes;
+        private BigDecimal actualQuantity;
     }
 
     @Data

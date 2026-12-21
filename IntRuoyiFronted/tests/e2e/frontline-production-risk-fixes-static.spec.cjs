@@ -9,7 +9,7 @@ assert.match(
 )
 assert.match(
   declaration('handleProductionFormalSubmit'),
-  /try \{\s*return buildFrontlineFormalSubmitPayload\(templatePayload, materialDetails\)\s*\} finally \{\s*productionSignaturePassword\.value = ''\s*\}[\s\S]*await ProFeedbackApi\.frontlineSubmit\(formalPayload,/,
+  /try \{\s*return buildFrontlineFormalSubmitPayload\(templatePayload, pending\)\s*\} finally \{\s*productionSignaturePassword\.value = ''\s*\}[\s\S]*await ProFeedbackApi\.frontlineSubmit\(formalPayload,/,
   'Clear credentials even if payload validation throws, before waiting for the write.'
 )
 

@@ -49,7 +49,7 @@ function fixture() {
       route: { path: '/production' }, frontlinePagePath: '/production',
       hasInitialHandoffQuery: vue.ref(false), hasReturnNotification: vue.ref(false),
       ensureFrontlineRuntimeConfig: ctx.ensureFrontlineRuntimeConfig,
-      isProductionProcessNavigationBlocked: vue.ref(false), handleSelectProcess: select,
+      isProductionProcessNavigationBlocked: vue.ref(false), handleSelectProcess: select, rememberProductionProcess() {},
       showFrontlineError: error => { throw error }
     }
     return Function(...Object.keys(env), navigationCode + ';return handleNavigateProductionProcess')(...Object.values(env))

@@ -111,6 +111,7 @@ class MesSa37ReworkReleaseTransactionTest {
         progress=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         ReflectionTestUtils.setField(progress,"reviewMapper",reviews);
         var concessionResolver = new MesPqcConcessionProgressResolver(mock(MesProEdhrNonconformanceReviewMapper.class));
+        ReflectionTestUtils.setField(progress,"completionMapper",completions);
         ReflectionTestUtils.setField(progress,"concessionProgressResolver",concessionResolver);
         var pqcCoverage=mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class);
         when(pqcCoverage.missingExpectedPqcTaskIdentities(any(),any())).thenAnswer(call -> {

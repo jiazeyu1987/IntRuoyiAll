@@ -50,6 +50,54 @@ function harness(options = {}) {
     dispose: () => { lifecycle.forEach(fn => fn()); stops.forEach(fn => fn()) } }
 }
 
+test('single approval distinguishes PQC from production and never calls a rejection approved', async () => {
+  const page = fs.readFileSync(path.resolve(path.dirname(filename), '../TeamLeaderWorkbenchPage.vue'), 'utf8')
+  const script = parse(page).descriptor.scriptSetup.content
+  const source = ts.createSourceFile('leader.ts', script, ts.ScriptTarget.Latest, true)
+  const submit = source.statements.find(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations.some(d => d.name.getText(source) === 'submitReview'))
+  const code = ts.transpileModule(submit.getText(source) + '\nreturn submitReview', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  for (const [leaderType, mode, status, message] of [
+    ['PQC', 'REVIEW', 'APPROVED', '已批准 1 条检验记录'],
+    ['PQC', 'REVIEW', 'REJECTED', '复核已提交'],
+    ['PRODUCTION', 'APPROVAL', 'APPROVED', '生产报工已批准']
+  ]) {
+    const successes = [], calls = []
+    const deps = {
+      requireWritableHandoff: () => true, leaderReviewGuard: { capture: () => () => true },
+      reviewDialogMode: vue.ref(mode), reviewSubmitting: vue.ref(false), reviewVisible: vue.ref(true),
+      reviewForm: { reviewStatus: status, reviewRemark: '复核说明', clearanceConfirmed: true },
+      reviewEvent: vue.ref(row(1)), requirePositiveNumber: id => id,
+      isProductionLeader: vue.ref(leaderType === 'PRODUCTION'), resolveCurrentLeaderType: () => leaderType,
+      approvalInvalidation: { captureHandoffSourceSuccess() {}, publishEdhrSuccess() {} },
+      buildReviewSignaturePayload: () => ({ signaturePassword: 'signed-credential' }),
+      requireProductionDisplayedReview: () => row(1).expectedReviews[0],
+      getOrCreateProductionReportApproveIdempotencyKey: () => 'uuid',
+      approveTeamLeaderProductionReport: () => calls.push('PRODUCTION'),
+      reviewTeamLeaderSubmission: payload => calls.push(payload.leaderType),
+      getSubmissionList() {}, loadActiveOrders() {}, resolveErrorMessage: error => error.message,
+      ElMessage: { success: text => successes.push(text), error: assert.fail }
+    }
+    const submitReview = new Function(...Object.keys(deps), code)(...Object.values(deps))
+    await submitReview()
+    assert.deepEqual(calls, [leaderType])
+    assert.deepEqual(successes, [message])
+  }
+})
+
+test('PQC counts approved submissions, not the inspection members inside each submission', async () => {
+  for (const count of [1, 20, 65]) {
+    const rows = Array.from({ length: count }, (_, i) => row(i + 1))
+    rows[0].expectedReviews.push(...row(count + 1).expectedReviews)
+    const h = harness({ rows })
+    await h.submit()
+    assert.deepEqual(h.successes, [`已批准 ${count} 条检验记录`])
+    h.dispose()
+  }
+})
+
 test('PQC batch sends exact identities and displayed review context through signed commands, then refreshes', async () => {
   const h = harness()
   const original = JSON.stringify(h.props.rows)
@@ -63,7 +111,7 @@ test('PQC batch sends exact identities and displayed review context through sign
   assert.deepEqual(h.calls[0][2], { ignoreErrorMessage: true })
   assert.equal(h.published.length, 2)
   assert.equal(h.events.filter(([name]) => name === 'approved').length, 1)
-  assert.deepEqual(h.successes, ['已批准 2 条报工'])
+  assert.deepEqual(h.successes, ['已批准 2 条检验记录'])
   assert.equal(h.pendingRows.value.length, 0)
   assert.equal(h.signaturePassword.value, '')
   assert.equal(h.submitting.value, false)
@@ -150,7 +198,7 @@ test('invalid context anywhere in the selection blocks all approvals before the 
     assert.deepEqual(h.calls, [])
     assert.equal(h.published.length, 0)
     assert.equal(h.successes.length, 0)
-    assert.match(h.errors[0], /缺少复核上下文/)
+    assert.match(h.errors[0], /检验记录缺少复核上下文/)
     assert.equal(h.signaturePassword.value, '')
     h.dispose()
   }
@@ -176,6 +224,21 @@ test('a frozen order stops the remaining commands and keeps the exact partial ou
   }
 })
 
+test('PQC retry counts only submissions approved on the new signature', async () => {
+  let attempt = 0
+  const h = harness({ rows: [row(1), row(2), row(3)], review: () => {
+    if (++attempt === 2) throw new Error('签名验证失败')
+  } })
+  await h.submit()
+  assert.deepEqual(h.errors, ['已批准 1 条，其余未批准：签名验证失败'])
+  assert.deepEqual(h.successes, [])
+  h.signaturePassword.value = 'new-credential'
+  await h.submit()
+  assert.deepEqual(h.successes, ['已批准 2 条检验记录'])
+  assert.deepEqual(h.published.map(receipt => receipt.id), [1, 2, 3])
+  h.dispose()
+})
+
 test('ordinary refusal remains visible and never publishes a successful approval', async () => {
   const h = harness({ review: async () => { throw new Error('复核轮次已变化，请刷新') } })
   await h.submit()
@@ -199,7 +262,7 @@ test('production batch validates all displayed contexts before approving the sub
   assert.equal(payload.signaturePassword, 'signed-credential')
   assert.equal(Object.hasOwn(payload, 'allocations'), false)
   assert.notEqual(payload.idempotencyKey, h.calls[1][1].idempotencyKey)
-  assert.equal(h.successes.length, 1)
+  assert.deepEqual(h.successes, ['已批准 2 条报工'])
   h.dispose()
 })
 

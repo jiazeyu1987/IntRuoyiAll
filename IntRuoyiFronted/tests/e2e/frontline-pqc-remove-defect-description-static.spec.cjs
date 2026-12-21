@@ -92,6 +92,11 @@ assert.match(
 )
 assert.match(
   require('./frontline-production-panel.cjs').declaration('buildFrontlineFormalSubmitPayload'),
+  /const \{ materialDetails, quantities \} = pending[\s\S]*feedbackPayload: \{[\s\S]*\.\.\.quantities,/,
+  'production submit must use the quantities confirmed before signing.'
+)
+assert.match(
+  require('./frontline-production-panel.cjs').declaration('buildProductionFormalSubmitConfirmation'),
   /lossDetails:\s*buildProductionLossDetailsForSubmitScope\(materialDetails\)/,
   'production submit payload must retain structured defect quantity details.'
 )

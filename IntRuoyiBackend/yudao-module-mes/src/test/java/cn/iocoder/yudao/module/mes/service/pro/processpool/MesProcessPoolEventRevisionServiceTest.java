@@ -57,6 +57,22 @@ class MesProcessPoolEventRevisionServiceTest {
     }
 
     @Test
+    void productionRevisionPreservesExactSubmittedCycleAcrossBothIdEncodings() {
+        var source = event().setEventType("PRODUCTION_SUBMIT").setRawPayload("""
+                {"activeOrderId":"2121333283992751767","activeOrderProcess":{"activeOrderId":2121333283992751767}}
+                """);
+        String corrected = """
+                {"activeOrderId":2121333283992751767,"activeOrderProcess":{"activeOrderId":"2121333283992751767"}}
+                """;
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "validateProductionReportCorrection", source, corrected);
+        for (String bad : List.of("2121333283992751768", "02121333283992751767", "9223372036854775808")) {
+            String changed = corrected.replace("\"2121333283992751767\"", "\"" + bad + "\"");
+            assertThrows(ServiceException.class, () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                    service, "validateProductionReportCorrection", source, changed));
+        }
+    }
+
+    @Test
     void updateUnallocatedEventCreatesFieldDiffAndSignatureLog() {
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event());
         when(submissionReviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(rejectedReview());
