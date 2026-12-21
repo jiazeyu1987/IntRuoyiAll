@@ -35,11 +35,11 @@ const confirm = declaration('handleConfirmPqcSubmit')
 assert.match(confirm, /if \(payloadLoading.value \|\| pqcSubmitResultUncertain.value\) return/)
 assert.match(
   confirm,
-  /pqcMethodReceipts.get\(methodKey\)[\s\S]*if \(recordedReceipt\)[\s\S]*continue[\s\S]*submitPayload.quantitySourceEventId = previousReceipt.pqcEventId/
+  /pqcMethodReceipts.get\(methodKeys\[i\]\)[\s\S]*if \(cached.some\(Boolean\)\)[\s\S]*continue[\s\S]*payload.quantitySourceEventId = previous.pqcEventId/
 )
 assert.match(
   confirm,
-  /if \(returned\)[\s\S]*await submitReturnedPqcInspection\(returned, submitPayload, options\)[\s\S]*else[\s\S]*await ProFeedbackApi.submitFrontlinePqcInspection\(submitPayload, options\)[\s\S]*pqcMethodReceipts.set\(methodKey, submitReceipt\)[\s\S]*resetPqcSubmissionDrafts\([\s\S]*resetPqcBatchSignatureState\(\)[\s\S]*syncPqcSubmittedInspectionInBackground/
+  /if \(returned\)[\s\S]*await submitReturnedPqcInspection\(returned, first, options\)[\s\S]*else if \(payloads.length === 1\)[\s\S]*await ProFeedbackApi.submitFrontlinePqcInspection\(first, options\)[\s\S]*await ProFeedbackApi.submitFrontlinePqcProcess\(payloads, options\)[\s\S]*pqcMethodReceipts.set\(methodKeys\[i\], receipt\)[\s\S]*resetPqcSubmissionDrafts\([\s\S]*resetPqcBatchSignatureState\(\)[\s\S]*syncPqcSubmittedInspectionInBackground/
 )
 assert.match(confirm, /await recoverPqcSubmitReceiptAfterUncertainError[\s\S]*throw error/)
 assert.equal(confirm.match(/resetPqcSubmissionDrafts\(/g)?.length, 1)

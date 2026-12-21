@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolDO;
@@ -77,13 +78,14 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
                 nonconformanceReviewService.ensureWorkOrderNotFrozen(reqDTO.getWorkOrderId(), "生产报工");
             }
         }
-        if (!isStage1SimulationSubmission(reqDTO)) {
-            validateUniqueSignature(reqDTO.getSignatureId());
-        }
-
-        LocalDateTime serverSubmitTime = LocalDateTime.now();
+        var scope = MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(reqDTO.getEventType())
+                ? MesPqcProcessSignatureContext.fromSnapshot(reqDTO.getSignatureSnapshot()) : null;
+        LocalDateTime serverSubmitTime = scope == null ? LocalDateTime.now() : LocalDateTime.parse(
+                com.alibaba.fastjson.JSONObject.parseObject(reqDTO.getSignatureSnapshot()).getString("signedAt"));
+        Long memberTaskId = isStage1SimulationSubmission(reqDTO) ? null : validateSignatureScope(reqDTO, scope);
         MesProProcessPoolDO pool = getOrCreatePool(reqDTO, serverSubmitTime);
         MesProProcessPoolEventDO event = buildEvent(reqDTO, pool.getId(), serverSubmitTime);
+        event.setPqcSignatureMemberTaskId(memberTaskId);
         reportManagementSummaryService.initializeProductionEvent(event);
         processPoolEventMapper.insert(event);
 
@@ -243,10 +245,32 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
                         && "SIMULATED_PQC_INSPECTION".equals(request.getTemplateType())));
     }
 
-    private void validateUniqueSignature(Long signatureId) {
-        if (processPoolEventMapper.selectBySignatureId(signatureId) != null) {
-            throw exception(PRO_PROCESS_POOL_SIGNATURE_DUPLICATE, signatureId);
+    // 每份签名只有第一条事件占用主键位。其他任务必须与首条事件的签名范围完全一致。
+    private Long validateSignatureScope(MesProcessPoolCreateEventReqDTO request, MesPqcProcessSignatureContext scope) {
+        var first = processPoolEventMapper.selectBySignatureId(request.getSignatureId());
+        if (scope == null) {
+            if (first != null) throw exception(PRO_PROCESS_POOL_SIGNATURE_DUPLICATE, request.getSignatureId());
+            return null;
         }
+        Long taskId = request.getFeedbackSourceId();
+        if (!"MES_PQC_INSPECTION_TASK".equals(request.getFeedbackSourceType())
+                || !Objects.equals(request.getQaProcessId(), scope.qaProcessId())
+                || !Objects.equals(taskId, request.getRecordbookSourceId())
+                || !Objects.equals(request.getFeedbackSourceType(), request.getRecordbookSourceType())
+                || scope.tasks().stream().noneMatch(member -> member.taskId().equals(taskId))) {
+            throw missingContext("pqcProcess.signatureScope");
+        }
+        Long firstTask = scope.tasks().get(0).taskId();
+        if (first == null && firstTask.equals(taskId)) return null;
+        if (first == null || firstTask.equals(taskId) || !firstTask.equals(first.getFeedbackSourceId())
+                || !scope.covers(first) || !scope.equals(MesPqcProcessSignatureContext.fromSnapshot(first.getSignatureSnapshot()))
+                || !Objects.equals(first.getWorkOrderId(), request.getWorkOrderId())
+                || !Objects.equals(first.getRouteId(), request.getRouteId())
+                || !Objects.equals(first.getDeviceAccountId(), request.getDeviceAccountId())
+                || !Objects.equals(first.getSignatureUserId(), request.getSignatureUserId())) {
+            throw exception(PRO_PROCESS_POOL_SIGNATURE_DUPLICATE, request.getSignatureId());
+        }
+        return taskId;
     }
 
     private void validatePqcInspectionResult(String inspectionResult) {

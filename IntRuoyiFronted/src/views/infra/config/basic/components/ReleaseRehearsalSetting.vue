@@ -12,7 +12,7 @@
         @change="save"
       />
       <div v-if="inScope" class="text-13px text-[var(--el-text-color-secondary)]">
-        开启时仅可正式放行。关闭后，测试模式下可演练指定六单的生产和上市签名。演练不改变正式放行状态。
+        开启时执行正式放行校验。关闭后，指定六单可直接点“放行”完成生产和上市测试签名，无需开启测试模式。签名保留异常和意见，不改变正式放行状态。
       </div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     </div>

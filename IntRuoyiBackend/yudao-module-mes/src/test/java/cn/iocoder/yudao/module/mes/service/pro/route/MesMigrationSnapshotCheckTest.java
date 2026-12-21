@@ -84,7 +84,7 @@ class MesMigrationSnapshotCheckTest {
     @Test
     void historicalVersionsAndPublishedNodeIdsAreReadWithoutRewritingExecutionIdentity() {
         first.setPublishedRouteProcessId(100L).setRouteProcessId(50L);
-        check.requireComplete(30L, order);
+        check.requirePreservable(30L, order);
         assertEquals(50L, first.getRouteProcessId());
         verify(processes).selectListByActiveOrderIdForUpdate(14L);
         verifyNoMoreInteractions(processes);
@@ -114,7 +114,7 @@ class MesMigrationSnapshotCheckTest {
         second.setParameterSnapshotJson("[]").setProductionConfigSnapshotSha256("bad");
         blocked();
         second.setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(second.getProductionConfigSnapshotJson()));
-        check.requireComplete(30L, order);
+        check.requirePreservable(30L, order);
         when(qa.selectByIdForUpdate(21L)).thenReturn(null);
         blocked();
     }
@@ -133,7 +133,7 @@ class MesMigrationSnapshotCheckTest {
 
     @Test
     void wrongProductAndAlteredOriginalVersionAreBlocked() {
-        assertThrows(ServiceException.class, () -> check.requireComplete(31L, order));
+        assertThrows(ServiceException.class, () -> check.requirePreservable(31L, order));
         version.setRouteSnapshotSha256("bad");
         blocked();
     }
@@ -149,11 +149,11 @@ class MesMigrationSnapshotCheckTest {
         assertFalse(envelope.contains("lowerLimit"));
         first.setProductionConfigSnapshotJson(envelope).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(envelope))
                 .setParameterSnapshotJson(parameters).setParameterSnapshotSha256(DigestUtil.sha256Hex(parameters));
-        check.requireComplete(30L, order);
+        check.requirePreservable(30L, order);
         assertEquals(parameters, first.getParameterSnapshotJson());
         String altered = parameters.replace("42", "43");
         first.setParameterSnapshotJson(altered).setParameterSnapshotSha256(DigestUtil.sha256Hex(altered));
-        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+        assertTrue(assertThrows(ServiceException.class, () -> check.requirePreservable(30L, order))
                 .getMessage().contains("工序 100：生产配置与冻结参数不一致"));
     }
 
@@ -165,23 +165,49 @@ class MesMigrationSnapshotCheckTest {
         config.remove("outputMaterialQuantityFactors");
         var text = config.toJSONString();
         first.setProductionConfigSnapshotJson(text).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(text));
-        check.requireComplete(30L, order);
+        check.requirePreservable(30L, order);
         assertEquals(text, first.getProductionConfigSnapshotJson());
         first.setOutputV1LastEventId(0L);
         blocked();
         first.setOutputV1LastEventId(600L).setProductionConfigMigrationSource(null);
         blocked();
         first.setOutputV1LastEventId(null).setProductionConfigMigrationSource("ROUTE_VERSION");
-        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+        assertTrue(assertThrows(ServiceException.class, () -> check.requirePreservable(30L, order))
                 .getMessage().contains("冻结输出系数不完整"));
+    }
+
+    @Test
+    void identicalUnmeteredOriginalCanOnlyBeKeptWithoutRewritingOrGrantingUnitMeasurement() {
+        var config = com.alibaba.fastjson.JSON.parseObject(first.getProductionConfigSnapshotJson());
+        config.remove("outputMaterialQuantityFactors");
+        var text = config.toJSONString();
+        first.setProductionConfigSnapshotJson(text).setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(text));
+        var original = com.alibaba.fastjson.JSON.parseObject(version.getRouteSnapshotJson());
+        var batches = original.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs");
+        var batch = com.alibaba.fastjson.JSON.parseObject(text);
+        batches.add(batch);
+        MesProRouteVersionSnapshotIdentityWriter.apply(version, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(original));
+        assertEquals(1, check.requirePreservable(30L, order).size());
+        assertEquals(text, first.getProductionConfigSnapshotJson());
+        assertNull(first.getOutputV1LastEventId());
+        first.setProductionConfigMigrationSource("OTHER");
+        blocked();
+        first.setProductionConfigMigrationSource("ROUTE_VERSION");
+        batch.put("outputMaterialQuantityFactors", java.util.Map.of("30", 2));
+        MesProRouteVersionSnapshotIdentityWriter.apply(version, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(original));
+        blocked();
+        batch.remove("outputMaterialQuantityFactors");
+        batch.put("outputMaterialIds", List.of(31));
+        MesProRouteVersionSnapshotIdentityWriter.apply(version, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(original));
+        blocked();
     }
 
     @Test
     void migrationRejectsMissingProductionProvenanceRequiredByFrontline() {
         first.setProductionConfigMigratedAt(null);
-        assertTrue(assertThrows(ServiceException.class, () -> check.requireComplete(30L, order))
+        assertTrue(assertThrows(ServiceException.class, () -> check.requirePreservable(30L, order))
                 .getMessage().contains("生产配置冻结来源或时间缺失"));
     }
 
-    private void blocked() { assertThrows(ServiceException.class, () -> check.requireComplete(30L, order)); }
+    private void blocked() { assertThrows(ServiceException.class, () -> check.requirePreservable(30L, order)); }
 }

@@ -19,6 +19,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 
@@ -32,7 +34,9 @@ class MesMigrationSnapshotCheck {
     private final MesQaInspectionRegulationVersionMapper qaVersions;
     private final MesProRouteSnapshotCanonicalizer canonicalizer;
 
-    void requireComplete(Long item, OrderRoute order) {
+    // 这里只核验能否原样保留，不能把这个结果当作允许旧单报工的依据。
+    List<String> requirePreservable(Long item, OrderRoute order) {
+        List<String> unmetered = new ArrayList<>();
         Long tenant = TenantContextHolder.getRequiredTenantId();
         var active = activeOrders.selectByIdForUpdate(order.activeId());
         if (active == null || !tenant.equals(active.getTenantId()) || !order.workOrderId().equals(active.getWorkOrderId())
@@ -89,7 +93,7 @@ class MesMigrationSnapshotCheck {
                     problemAtNode = "执行工序缺失、重复或与原工艺节点不符";
                 } else {
                     try {
-                        problemAtNode = configProblem(process, node, active.getErpFixedQuantitySnapshot());
+                        problemAtNode = configProblem(process, node, active.getErpFixedQuantitySnapshot(), config, unmetered);
                     } catch (JSONException | IllegalArgumentException e) {
                         throw invalidParamException("工单 {} 的工序 {} 配置快照格式错误，不能迁移", order.workOrderId(), node);
                     }
@@ -101,9 +105,11 @@ class MesMigrationSnapshotCheck {
         } catch (JSONException | IllegalArgumentException e) {
             throw invalidParamException("工单 {} 的工艺或工序快照格式错误，不能迁移", order.workOrderId());
         }
+        return unmetered.stream().sorted().toList();
     }
 
-    private static String configProblem(MesProcessPoolActiveOrderProcessSnapshotDO p, Long node, BigDecimal quantity) {
+    private static String configProblem(MesProcessPoolActiveOrderProcessSnapshotDO p, Long node, BigDecimal quantity,
+                                        JSONObject original, List<String> unmetered) {
         var factor = p.getProductionQuantityFactorSnapshot();
         if (p.getProcessCodeSnapshot() == null || p.getProcessCodeSnapshot().isBlank()
                 || p.getProcessNameSnapshot() == null || p.getProcessNameSnapshot().isBlank()) return "工序编码或名称缺失";
@@ -132,7 +138,12 @@ class MesMigrationSnapshotCheck {
         } else {
             var factors = config.getJSONObject("outputMaterialQuantityFactors");
             int outputs = config.getJSONArray("outputMaterialIds").size();
-            if (outputs > 0 && (factors == null || factors.size() != outputs)) return "冻结输出系数不完整，且无已核验的旧版计量标记";
+            if (outputs > 0 && (factors == null || factors.size() != outputs)) {
+                if (!matchesUnmeteredOriginal(p, node, config, original)) {
+                    return "冻结输出系数不完整，且无已核验的旧版计量标记或一致的原版物料记录";
+                }
+                unmetered.add(p.getId() + ":" + p.getProductionConfigSnapshotSha256());
+            }
         }
         MesRouteMaterialGroups.validateSnapshot(config, p);
         MesRouteLossCoefficient.read(config);
@@ -147,6 +158,32 @@ class MesMigrationSnapshotCheck {
         if (!matches(config, "lossReasons", p.getLossReasonSnapshotJson())) return "生产配置与损耗原因不一致";
         if (!matches(config, "deviceSelectionGroups", p.getDeviceSelectionSnapshotJson())) return "生产配置与设备选择不一致";
         return null;
+    }
+
+    // 只有两份已验摘要的原始记录都没有系数字段，且物料逐一相同，才允许只固定原版本。
+    // 不接受部分系数、显式空值、配置不明或缺失的节点；不推断旧系数，不补标记。
+    private static boolean matchesUnmeteredOriginal(MesProcessPoolActiveOrderProcessSnapshotDO p, Long node,
+                                                      JSONObject frozen, JSONObject original) {
+        if (!"ROUTE_VERSION".equals(p.getProductionConfigMigrationSource())
+                || frozen.containsKey("outputMaterialQuantityFactors")) return false;
+        var batches = original.getJSONArray("batchUseConfigs");
+        if (batches == null) return false;
+        JSONObject match = null;
+        for (int i = 0; i < batches.size(); i++) {
+            var batch = batches.getJSONObject(i);
+            if (batch == null || !node.equals(batch.getLong("routeProcessId"))) continue;
+            if (match != null) return false;
+            match = batch;
+        }
+        return match != null && !match.containsKey("outputMaterialQuantityFactors")
+                && (!match.containsKey("processId") || p.getProcessId().equals(match.getLong("processId")))
+                && sameIds(match, frozen, "inputMaterialIds") && sameIds(match, frozen, "outputMaterialIds");
+    }
+
+    private static boolean sameIds(JSONObject original, JSONObject frozen, String field) {
+        if (!(original.get(field) instanceof com.alibaba.fastjson.JSONArray ids)) return false;
+        return ids.stream().map(String::valueOf).toList().equals(
+                frozen.getJSONArray(field).stream().map(String::valueOf).toList());
     }
 
     private static boolean matches(JSONObject config, String key, String json) {

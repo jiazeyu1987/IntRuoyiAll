@@ -18,13 +18,14 @@ function harness({result=valid(),props={},release={}}={}) {
     visible:ref(false),loading:ref(false),error:ref(''),receipt:ref(null),mounted:true,userStore:{getUser:{id:7}},
     identity:()=>ctx.session+'|'+JSON.stringify(ctx.props),session:'168:7',
     getEdhrRelease:async (id,options)=>{ctx.releaseOptions=options;calls.push(['release',id]);return {releaseTransactionId:'295',approvedBy:'7',approvalIdempotencyKey:'original',releaseApprovalWorkTaskId:'3006',releaseStatus:'RELEASED',approvalSignoffEvidenceHash:'hash',...release}},
+    recoverMarketReleaseReview:async query=>{calls.push(['recovery',query]);return {...query,retired:false,receipt:result}},
     getApprovalReviewReceipt:async query=>{calls.push(['receipt',query]);return result},emit:(...args)=>emitted.push(args)}
   const open = Function(...Object.keys(ctx),code+';return openReceipt;')(...Object.values(ctx))
   return {ctx,calls,emitted,open}
 }
 test('pending request queries exact original key and prepare, with no approval write',async()=>{
   const h=harness();await h.open()
-  assert.deepEqual(h.calls,[['receipt',{moduleCode:'EDHR',sourceTaskType:'EDHR_WORK_TASK',sourceTaskId:'3006',idempotencyKey:'original',prepareId:'prepare'}]])
+  assert.deepEqual(h.calls,[['recovery',{moduleCode:'EDHR',sourceTaskType:'EDHR_WORK_TASK',sourceTaskId:'3006',idempotencyKey:'original',prepareId:'prepare'}]])
   assert.equal(h.emitted[0][0],'confirmed');assert.equal(h.ctx.receipt.value.signatureId,'63686')
 })
 test('uncommitted result stays unknown and never emits success',async()=>{
@@ -68,8 +69,17 @@ test('history rejects a receipt whose evidence differs from the released transac
   const h=harness({props:{idempotencyKey:undefined,sourceTaskId:undefined,prepareId:undefined},release:{approvalSignoffEvidenceHash:'other'}})
   await h.open();assert.equal(h.ctx.receipt.value,null);assert.equal(h.emitted.length,0);assert.match(h.ctx.error.value,/不一致/)
 })
+test('only explicit retirement of the matching preview enables a new preview',async()=>{
+  for (const prepareId of ['prepare','different']) {
+    const h=harness()
+    h.ctx.recoverMarketReleaseReview=async query=>({...query,prepareId,retired:true})
+    const open=Function(...Object.keys(h.ctx),code+';return openReceipt;')(...Object.values(h.ctx))
+    await open()
+    assert.deepEqual(h.emitted,prepareId==='prepare'?[['retryable']]:[])
+  }
+})
 test('tenant or dialog context change discards delayed response',async()=>{
-  const h=harness();h.ctx.getApprovalReviewReceipt=async()=>{h.ctx.session='169:7';return valid()}
+  const h=harness();h.ctx.recoverMarketReleaseReview=async query=>{h.ctx.session='169:7';return {...query,retired:false,receipt:valid()}}
   const open=Function(...Object.keys(h.ctx),code+';return openReceipt;')(...Object.values(h.ctx))
   await open();assert.equal(h.ctx.receipt.value,null);assert.equal(h.emitted.length,0)
 })

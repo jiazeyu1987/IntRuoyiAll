@@ -60,12 +60,14 @@ public class MesProductionReleaseRequiredCandidateResolverImpl
             throw failure(tenantId, roleCode,
                     MesProductionReleaseRoleResolutionReason.CANDIDATE_USER_NOT_IN_TENANT);
         }
-        if (usersById.values().stream()
-                .anyMatch(user -> !CommonStatusEnum.ENABLE.getStatus().equals(user.getStatus()))) {
+        boolean managementRepresentative = MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE.equals(roleCode);
+        List<Long> candidateUserIds = memberIds.stream()
+                .filter(userId -> CommonStatusEnum.ENABLE.getStatus().equals(usersById.get(userId).getStatus()))
+                .sorted()
+                .toList();
+        if (candidateUserIds.isEmpty() || (!managementRepresentative && candidateUserIds.size() != memberIds.size())) {
             throw failure(tenantId, roleCode, MesProductionReleaseRoleResolutionReason.CANDIDATE_USER_DISABLED);
         }
-
-        List<Long> candidateUserIds = memberIds.stream().sorted().toList();
         String canonicalSnapshot = tenantId + "|" + role.getId() + "|" + roleCode + "|"
                 + candidateUserIds.stream().map(String::valueOf).collect(Collectors.joining(","));
         return new MesProductionReleaseRoleCandidates(role.getId(), roleCode, candidateUserIds,

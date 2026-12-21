@@ -591,9 +591,12 @@
             </el-table-column>
             <el-table-column label="检验员 / 日期" column-key="pqc-signature" min-width="164" align="center">
               <template #default="{ row }">
-                <div v-for="[name, dates] in pqcSignatureGroups.get(row.rowKey)?.signedDates" :key="name">
-                  <span data-pqc-row-signed>{{ name }}</span>
-                  <small v-for="date in dates" :key="date" class="frontline-pqc-table-subtext">{{ date }}</small>
+                <small v-if="pqcSignatureGroups.get(row.rowKey)?.invalidSignature" class="text-red-500">
+                  检验员或签名时间缺失，请刷新核对
+                </small>
+                <div v-for="[id, signer] in pqcSignatureGroups.get(row.rowKey)?.signers" :key="id">
+                  <span data-pqc-row-signed>{{ signer.name }}</span>
+                  <small class="frontline-pqc-table-subtext">{{ formatDateTimeValue(signer.at) }}</small>
                 </div>
                 <el-button
                   v-if="pqcSignatureGroups.get(row.rowKey)?.pendingTasks.size"
@@ -646,7 +649,19 @@
       >
         <section class="frontline-pqc-signature-dialog">
           <h3>电子签名</h3>
-          <p v-if="pqcBatchSignatureTaskIds.length" data-pqc-batch-signature-confirm-summary>
+          <p
+            v-if="pqcActionInProgress && pqcBatchSignatureTaskIds.length"
+            class="frontline-pqc-signature-progress"
+            role="status"
+          >
+            <span>已签 {{ pqcBatchSignedCount }} / {{ pqcBatchSignatureTaskIds.length }} 个检验任务</span>
+            <progress
+              aria-label="签名进度"
+              :value="pqcBatchSignedCount"
+              :max="pqcBatchSignatureTaskIds.length"
+            ></progress>
+          </p>
+          <p v-else-if="pqcBatchSignatureTaskIds.length" data-pqc-batch-signature-confirm-summary>
             <span v-if="pqcBatchSelectionMode && selectedPqcRange">检验范围：{{ selectedPqcRange }}。</span>
             本次签名将提交{{ pqcBatchSelectionMode ? '所选工序' : '本工序' }}的 {{ pqcBatchSignatureTaskIds.length }} 个待签检验任务。
           </p>
@@ -672,6 +687,7 @@
               data-pqc-submit-confirm-accept
               @click="handleConfirmPqcSubmit"
             >
+              <Icon v-if="pqcActionInProgress" icon="ep:loading" class="is-loading" aria-hidden="true" />
               {{ payloadLoading ? '签名提交中' : pqcBatchSelectionMode ? '确认批量签名并提交' : '确认签名并提交' }}
             </button>
           </div>
@@ -2391,6 +2407,7 @@ const markPqcTaskTouched = (taskOption: PqcTaskOptionSnapshot | undefined = acti
 const activePqcTaskOptionId = ref<number>()
 const pqcRowSignatureTaskId = ref<number>()
 const pqcBatchSignatureTaskIds = ref<number[]>([])
+const pqcBatchSignedCount = ref(0)
 const pqcBatchSelectionMode = ref(false)
 const pqcBatchSelectedTaskIds = ref<number[]>([])
 const pqcBatchSelectedProcessCount = ref(0)
@@ -3306,7 +3323,7 @@ const pqcPostSubmitSyncError = ref('')
 const pqcSuccessfulReturnCleanup = ref(false)
 let pqcPostSubmitSyncVersion = 0
 const pqcMethodWrites = new Set<string>()
-type PqcSubmissionReceipt = { pqcTaskId: number; pqcEventId: number; serverSubmitTime?: string | number }
+type PqcSubmissionReceipt = { pqcTaskId: number; pqcEventId: number; submittedById?: number; serverSubmitTime?: string | number }
 const pqcMethodReceipts = new Map<string, Omit<PqcSubmissionReceipt, 'pqcTaskId'>>()
 const pqcUncertainMethods = new Set<string>()
 const pqcMethodKey = (sessionKey: string, payload: FrontlinePqcInspectionSubmitReqVO) =>
@@ -4076,7 +4093,8 @@ const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
 interface PqcSignatureGroup {
   rowspan: number
   pendingTasks: Map<number, PqcRouteInspectionRow>
-  signedDates: Map<string | undefined, Set<string>>
+  invalidSignature?: boolean
+  signers: Map<number, { name: string; at: Date }>
 }
 
 // 只按表格实际显示的任务分组。首行代表整道工序，即使首行本身已签名。
@@ -4087,7 +4105,7 @@ const pqcSignatureGroups = computed(() => {
   let previous: FrontlinePqcProcessVO | undefined
   for (const row of rows) {
     if (!group || !isSameProcess(previous, row.process)) {
-      group = { rowspan: 0, pendingTasks: new Map(), signedDates: new Map() }
+      group = { rowspan: 0, pendingTasks: new Map(), signers: new Map() }
       groups.set(row.rowKey, group)
     }
     previous = row.process
@@ -4096,9 +4114,17 @@ const pqcSignatureGroups = computed(() => {
     if (task?.taskStatus === 'PENDING' && !group.pendingTasks.has(task.pqcTaskId)) {
       group.pendingTasks.set(task.pqcTaskId, row)
     } else if (task?.taskStatus === 'SUBMITTED' || task?.taskStatus === 'CONFIRMED') {
-      const dates = group.signedDates.get(task.submittedByName) ?? new Set<string>()
-      dates.add(formatDateTimeValue(task.submittedAt))
-      group.signedDates.set(task.submittedByName, dates)
+      const { submittedById, submittedByName, submittedAt } = task
+      const time = toDateTimeValue(submittedAt)
+      if (submittedById == null || !submittedByName || !time) {
+        group.invalidSignature = true
+        continue
+      }
+      // 历史逐项签名按检验员显示最后一次时间，保留不同检验员的身份。
+      const previous = group.signers.get(submittedById)
+      if (!previous || time > previous.at) {
+        group.signers.set(submittedById, { name: submittedByName, at: time })
+      }
     }
   }
   return groups
@@ -6852,7 +6878,7 @@ const updatePqcSubmittedTasksInProcess = (
       returnedSubmission: undefined,
       taskStatus: 'SUBMITTED' as FrontlinePqcTaskStatus,
       currentReviewStatus: 'PENDING' as const,
-      ...(receipt ? { submittedEventId: receipt.pqcEventId } : {}),
+      ...(receipt ? { submittedEventId: receipt.pqcEventId, submittedById: receipt.submittedById } : {}),
       ...(submittedByName ? { submittedByName } : {}),
       ...(receipt?.serverSubmitTime != null ? { submittedAt: receipt.serverSubmitTime } : {})
     }
@@ -8315,6 +8341,7 @@ const syncPqcSubmittedInspectionInBackground = async (
         const source = confirmed.get(task.pqcTaskId)
         if (!source || task.submittedEventId !== source.submittedEventId ||
             !['SUBMITTED', 'CONFIRMED'].includes(task.taskStatus)) continue
+        task.submittedById = source.submittedById
         task.submittedByName = source.submittedByName
         task.submittedAt = source.submittedAt
         task.submittedInspection = source.submittedInspection
@@ -8440,7 +8467,7 @@ const handleConfirmPqcSubmit = async () => {
       assertPqcCurrentProcessAllMethodSubmissionReady(taskOption)
       assertPqcCurrentProcessInspectionDisplayFieldsReady(taskOption)
     }
-    // 批量签名和逐行签名一样，每个任务独立复核，不共用提交组号。
+    // 签名按工序合并，任务仍独立复核，不共用复核组号。
     submitPayloads = cloneDeep(tasksToSubmit.length
       ? tasksToSubmit.map(buildPqcInspectionSubmitPayloadForTask)
       : buildPqcInspectionSubmitPayloads())
@@ -8460,54 +8487,78 @@ const handleConfirmPqcSubmit = async () => {
   const approvalEvents = submitPayloads.map((payload) =>
     approvalInvalidation.captureHandoffSourceSuccess('PQC_INSPECTION_TASK', payload.pqcTaskId))
   methodKeys.forEach((key) => pqcMethodWrites.add(key))
+  pqcBatchSignedCount.value = 0
   pqcActionInProgress.value = true
   payloadLoading.value = true
   try {
     const submitReceipts: PqcSubmissionReceipt[] = []
     const submittedByName = deviceState.selectedEmployee?.nickname?.trim()
-    for (let index = 0; index < submitPayloads.length; index++) {
+    // 退回更正有独立的修订凭据，不与新检验任务共享原始签名。
+    const returnedByTask = new Map(allSwitchablePqcProcessOptions.value
+      .flatMap(process => process.pqcTaskOptions)
+      .filter(task => task.returnedSubmission)
+      .map(task => [task.pqcTaskId, task.returnedSubmission] as const))
+    const groups = new Map<string, number[]>()
+    submitPayloads.forEach((payload, index) => {
+      const key = returnedByTask.has(payload.pqcTaskId)
+        ? 'return:' + payload.pqcTaskId
+        : JSON.stringify([payload.activeOrderId, payload.regulationVersionId, payload.qaProcessId])
+      const indices = groups.get(key) ?? []
+      indices.push(index)
+      groups.set(key, indices)
+    })
+    for (const indices of groups.values()) {
       if (!isCurrent()) return
-      const submitPayload = submitPayloads[index]
-      const methodKey = methodKeys[index]
-      const recordedReceipt = pqcMethodReceipts.get(methodKey)
-      if (recordedReceipt) {
-        submitReceipts.push({ pqcTaskId: submitPayload.pqcTaskId, ...recordedReceipt })
+      const index = indices[0]
+      const payloads = indices.map(i => submitPayloads[i])
+      const first = payloads[0]
+      const cached = indices.map(i => pqcMethodReceipts.get(methodKeys[i]))
+      if (cached.some(Boolean)) {
+        if (!cached.every(Boolean)) throw new Error('本工序的提交回执不完整，请刷新后核对。')
+        cached.forEach((receipt, i) => submitReceipts.push({ ...receipt!, pqcTaskId: payloads[i].pqcTaskId }))
+        pqcBatchSignedCount.value = submitReceipts.length
         continue
       }
       try {
-        const previousReceipt = submitReceipts[index - 1]
-        if (previousReceipt) {
-          // The backend checks the latest submitted event for the whole work order.
-          submitPayload.quantitySourceEventId = previousReceipt.pqcEventId
+        const previous = submitReceipts[submitReceipts.length - 1]
+        if (previous) payloads.forEach(payload => { payload.quantitySourceEventId = previous.pqcEventId })
+        const options = {
+          isRequestContextCurrent: isCurrent,
+          isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key)
         }
-        const task = allSwitchablePqcProcessOptions.value
-          .flatMap(process => process.pqcTaskOptions)
-          .find(option => option.pqcTaskId === submitPayload.pqcTaskId)
-        const returned = task?.returnedSubmission
-        console.info('[PQC签名诊断] 发送正式提交', {
-          index,
-          taskCount: submitPayloads.length,
-          submission: describePqcSubmissionIdentity(submitPayload)
-        })
-        const options = { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key) }
-        let submitReceipt: Omit<PqcSubmissionReceipt, 'pqcTaskId'>
+        const returned = returnedByTask.get(first.pqcTaskId)
+        let receipts: Omit<PqcSubmissionReceipt, 'pqcTaskId'>[]
         if (returned) {
-          const corrected = await submitReturnedPqcInspection(returned, submitPayload, options)
-          submitReceipt = { pqcEventId: corrected.eventId }
+          const corrected = await submitReturnedPqcInspection(returned, first, options)
+          receipts = [{ pqcEventId: corrected.eventId }]
+        } else if (payloads.length === 1) {
+          receipts = [await ProFeedbackApi.submitFrontlinePqcInspection(first, options)]
         } else {
-          submitReceipt = await ProFeedbackApi.submitFrontlinePqcInspection(submitPayload, options)
+          const results = await ProFeedbackApi.submitFrontlinePqcProcess(payloads, options)
+          if (!Array.isArray(results) || results.length !== payloads.length ||
+              results.some((r, i) => r.pqcTaskId !== payloads[i].pqcTaskId || !r.pqcEventId ||
+                !r.signatureId || r.signatureId !== results[0].signatureId ||
+                r.serverSubmitTime == null || r.serverSubmitTime !== results[0].serverSubmitTime)) {
+            throw new Error('工序签名回执与提交的检验任务不一致，请刷新后核对。')
+          }
+          receipts = results
         }
-        pqcMethodReceipts.set(methodKey, submitReceipt)
-        approvalInvalidation.publishEdhrSuccess(approvalEvents[index])
+        indices.forEach((i, offset) => {
+          const receipt = { ...receipts[offset], submittedById: submitPayloads[i].actualEmployeeId }
+          pqcMethodReceipts.set(methodKeys[i], receipt)
+          approvalInvalidation.publishEdhrSuccess(approvalEvents[i])
+          submitReceipts.push({ ...receipt, pqcTaskId: submitPayloads[i].pqcTaskId })
+        })
         if (!isCurrent()) return
-        submitReceipts.push({ pqcTaskId: submitPayload.pqcTaskId, ...submitReceipt })
+        pqcBatchSignedCount.value = submitReceipts.length
       } catch (error) {
         console.error('[PQC签名诊断] 正式提交失败', {
-          index,
-          submission: describePqcSubmissionIdentity(submitPayload),
+          submissions: payloads.map(describePqcSubmissionIdentity),
           message: resolveErrorMessage(error)
         })
-        await recoverPqcSubmitReceiptAfterUncertainError(error, submitPayload.pqcTaskId, methodKey, isCurrent)
+        if (await recoverPqcSubmitReceiptAfterUncertainError(error, first.pqcTaskId, methodKeys[index], isCurrent)) {
+          indices.forEach(i => pqcUncertainMethods.add(methodKeys[i]))
+        }
         if (!isCurrent()) return
         throw error
       }

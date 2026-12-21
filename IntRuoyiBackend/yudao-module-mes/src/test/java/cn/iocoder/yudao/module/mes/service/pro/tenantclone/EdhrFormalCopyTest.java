@@ -44,8 +44,8 @@ class EdhrFormalCopyTest {
                 """);
         db.update("INSERT INTO "+EdhrForms.BINDING+"(id,batch_record_report_id,batch_record_definition_id,batch_record_version_id,permission_scope_id,form_slot_type,record_category,report_sort) VALUES(15,'abc-009',21,22,31,'MAIN','BATCH_RECORD',1)");
         db.update("INSERT INTO "+EdhrForms.BINDING+"(id,form_template_id,last_published_template_version_id,last_published_template_version_no,form_binding_key,candidate_source_type,candidate_source_ids,form_slot_type,record_category,report_sort) VALUES(16,40,42,'V2','slot-A','USERS','2125979368110449833','LOSS_REPORT','INTERNAL_RECORD',2)");
-        for (String t:List.of("mes_pro_edhr_process_form_permission_rule","mes_pro_edhr_work_task_assignment_rule","mes_pro_edhr_form_version_route",
-                "mes_pro_batch_record_cell_link_rule","mes_pro_batch_record_repeat_group","mes_pro_batch_record_repeat_row_group"))
+        for (String t:List.of("mes_pro_edhr_process_form_permission_rule","mes_pro_edhr_work_task_assignment_rule",
+                "mes_pro_batch_record_cell_link_rule","mes_pro_batch_record_repeat_row_group"))
             table(t,"route_process_id bigint,route_id bigint,batch_record_definition_id bigint,batch_record_version_id bigint");
         table(EdhrForms.DEFINITION,"current_version_id bigint");
         db.update("INSERT INTO "+EdhrForms.DEFINITION+"(id,current_version_id) VALUES(21,22)");
@@ -96,6 +96,11 @@ class EdhrFormalCopyTest {
         }
         assertEquals(DigestUtil.sha256Hex("111|112|"+jimu.get("id")+"|BATCH_RECORD||true|"+ids.get(EdhrForms.SCOPE,31)+"|1"),report.get("recordCategorySnapshotHash").asText());
         assertEquals("abc-009",db.queryForObject("SELECT id FROM jimu_report WHERE tenant_id='7'",String.class));
+    }
+    @Test void doesNotDropPublishedRepeatRows() {
+        setup();
+        db.update("INSERT INTO mes_pro_batch_record_repeat_row_group(batch_record_version_id) VALUES(22)");
+        assertTrue(assertThrows(ErpOperationRejectedException.class,this::collect).getMessage().contains("重复行规则"));
     }
     @Test void rejectsDanglingAuthorityBeforeAnyInsert() {
         setup(); db.update("UPDATE "+EdhrForms.SCOPE+" SET object_id='999|abc-009'");

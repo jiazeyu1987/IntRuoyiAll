@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.notification.MesReleaseTaskNotificationService;
 
 import java.time.LocalDateTime;
@@ -61,16 +62,51 @@ class MesProEdhrNcrReworkRoundTest {
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(1L);
+        var actor = new cn.iocoder.yudao.framework.security.core.LoginUser().setId(8101L).setTenantId(1L);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(actor, null, List.of()));
         initializer = new MesProductionReleaseManagerStageInitializerImpl(
                 applicationMapper, batchExecutionMapper, releaseTransactionMapper, workTaskMapper,
                 candidateResolver, businessReadinessService);
+        ReflectionTestUtils.setField(initializer, "workTaskService",
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService.class));
+        ReflectionTestUtils.setField(initializer, "approvalAuthority",
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class));
+        when(batchExecutionMapper.selectByTenantIdAndIdForUpdate(1L, 901L))
+                .thenReturn(new MesProEdhrBatchExecutionDO().setId(901L).setTenantId(1L));
         ReflectionTestUtils.setField(initializer, "lifecycleGuard", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrBatchLifecycleGuard.class));
+        var releaseFacts = org.mockito.Mockito.mock(MesProEdhrReleaseServiceImpl.class);
+        ReflectionTestUtils.setField(initializer, "releaseFacts", releaseFacts);
+        var activeOrderFacts = org.mockito.Mockito.mock(MesEdhrActiveOrderReleaseFactService.class);
+        ReflectionTestUtils.setField(initializer, "activeOrderFacts", activeOrderFacts);
+        var completionProof = new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrSourceCreationEvidence(
+                "COMPLETION_MAIN_V1", 12L, "12", "1", "d".repeat(64), 13L, "e".repeat(64));
+        when(activeOrderFacts.require(any(), any(), any())).thenAnswer(invocation ->
+                new MesEdhrVerifiedActiveOrderReleaseFact(invocation.getArgument(0), invocation.getArgument(1),
+                        invocation.getArgument(2), "d".repeat(64), completionProof, 14L, "f".repeat(64), 15L));
+        org.mockito.Mockito.lenient().when(releaseFacts.produceActiveOrderManagerPrecheck(any(), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    MesProEdhrReleaseTransactionDO transaction = invocation.getArgument(0);
+                    return transaction.setRequiredCheckCount(6).setFailedCheckCount(0).setBlockingCheckCount(0)
+                            .setPrecheckSnapshotJson("{\"requiredCheckCount\":6}");
+                });
+        ReflectionTestUtils.setField(initializer, "audit", org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class));
+        var audit = (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService)
+                ReflectionTestUtils.getField(initializer, "audit");
+        org.mockito.Mockito.lenient().when(audit.append(any(
+                cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand.class)))
+                .thenReturn(new cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditAppendResult(
+                        21L, 1L, "f".repeat(64), false));
+        ReflectionTestUtils.setField(initializer, "handoffAssociations",
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrManagedHandoffMaterialAssociationStore.class));
         org.mockito.Mockito.lenient().when(workTaskMapper.updateById(any(MesProEdhrWorkTaskDO.class))).thenReturn(1);
     }
 
     @AfterEach
     void tearDown() {
         TenantContextHolder.clear();
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -96,6 +132,12 @@ class MesProEdhrNcrReworkRoundTest {
 
         AtomicLong ids = new AtomicLong(1100L);
         List<MesProEdhrReleaseTransactionDO> transactions = new ArrayList<>();
+        when(releaseTransactionMapper.updateById(any(MesProEdhrReleaseTransactionDO.class))).thenAnswer(call -> {
+            MesProEdhrReleaseTransactionDO pending = call.getArgument(0);
+            assertEquals(transactions.get(transactions.size() - 1).getId(), pending.getId());
+            assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, pending.getReleaseStatus());
+            return 1;
+        });
         List<MesProEdhrWorkTaskDO> tasks = new ArrayList<>();
         List<MesProEdhrWorkTaskDO> urlBindings = new ArrayList<>();
         when(releaseTransactionMapper.insert(any(MesProEdhrReleaseTransactionDO.class))).thenAnswer(invocation -> {
@@ -178,7 +220,7 @@ class MesProEdhrNcrReworkRoundTest {
         assertEquals("RELEASE_TRANSACTION", latestTask.getBusinessScopeType());
         assertEquals(latestTransaction.getId(), latestTask.getBusinessScopeId());
         assertEquals(901L, latestTask.getBatchExecutionId());
-        verify(releaseTransactionMapper, org.mockito.Mockito.never())
+        verify(releaseTransactionMapper, org.mockito.Mockito.times(3))
                 .updateById(any(MesProEdhrReleaseTransactionDO.class));
         verify(workTaskMapper, org.mockito.Mockito.times(3))
                 .updateById(any(MesProEdhrWorkTaskDO.class));
@@ -200,7 +242,14 @@ class MesProEdhrNcrReworkRoundTest {
                 .setBatchExecutionId(901L)
                 .setReportSnapshotHash(snapshotHash)
                 .setExpectedApplicationVersion(5)
-                .setActiveOrderFormalFacts(true);
+                .setActiveOrderFormalFacts(true)
+                .setSourceMethod("MANAGED_PQC_APPROVE")
+                .setSourceWorkTaskId(951L)
+                .setSourceActorId(8101L)
+                .setSourceExpectedApplicationVersion(5)
+                .setSourceIdempotencyKey("rework-round-" + applicationId)
+                .setSourcePayloadHash("a".repeat(64))
+                .setReportEvidences(List.of());
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO formalApplication(

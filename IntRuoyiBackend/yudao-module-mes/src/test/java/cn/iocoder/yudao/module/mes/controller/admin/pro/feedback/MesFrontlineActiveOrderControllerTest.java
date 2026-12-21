@@ -119,20 +119,10 @@ class MesFrontlineActiveOrderControllerTest {
     }
 
     @Test
-    void getProductionActiveOrders_excludesNonFillableBusinessStatusRows() {
+    void getProductionActiveOrders_returnsRowsVisibleInSummary() {
         when(contextService.resolveResponsibleLeaderUserId(null)).thenReturn(7001L);
         when(summaries.production(7001L)).thenReturn(List.of(
-                new MesTeamLeaderActiveOrderRow()
-                        .setId(1009200176L)
-                        .setWorkOrderId(1001L)
-                        .setWorkOrderCode("WO-COMPLETED-001")
-                        .setProductId(3001L)
-                        .setProductName("已完工产品")
-                        .setQuantity(new BigDecimal("100"))
-                        .setRouteId(2001L)
-                        .setRouteVersionId(2101L)
-                        .setBusinessStatus("COMPLETED"),
-                new MesTeamLeaderActiveOrderRow()
+                ActiveOrderListPayload.production(new MesTeamLeaderActiveOrderRow()
                         .setId(5002L)
                         .setWorkOrderId(1002L)
                         .setWorkOrderCode("WO-ACTIVE-001")
@@ -141,8 +131,7 @@ class MesFrontlineActiveOrderControllerTest {
                         .setQuantity(new BigDecimal("80"))
                         .setRouteId(2002L)
                         .setRouteVersionId(2102L)
-                        .setBusinessStatus("ACTIVE")).stream().filter(ActiveOrderListPayload::productionVisible)
-                .map(ActiveOrderListPayload::production).toList());
+                        .setBusinessStatus("ACTIVE"))));
 
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getProductionActiveOrders();
 

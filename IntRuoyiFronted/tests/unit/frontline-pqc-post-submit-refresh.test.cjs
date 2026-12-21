@@ -30,7 +30,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     resetPqcBatchSignatureState: noop, pqcSignatureDialogVisible: ref(true),
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false), payloadLoading: ref(false),
     pqcSubmitResultUncertain: ref(false), pqcSignatureCredentialType: ref('PIN'), pqcSignaturePassword: ref('888888'),
-    pqcActionInProgress: ref(false), pqcPostSubmitSyncError: ref(''), initialHandoffEpoch: 0, frontlinePagePath: '/pqc',
+    pqcActionInProgress: ref(false), pqcBatchSignedCount: ref(0), pqcPostSubmitSyncError: ref(''), initialHandoffEpoch: 0, frontlinePagePath: '/pqc',
     approvalInvalidation: { syncSession: () => ({ key: 's' }), isCurrent: key => key === d.approvalInvalidation.syncSession().key,
       captureHandoffSourceSuccess: () => ({ session: { key: 's' } }), publishEdhrSuccess: noop },
     assertPqcFormalSubmissionReady: noop, assertPqcSignatureAndQuantityReady: noop, assertPqcCurrentProcessAllMethodSubmissionReady: noop,
@@ -40,6 +40,10 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     showFrontlineError: e => errors.push(String(e)), resolveErrorMessage: e => e.message,
     message: { success: v => success.push(v) }, console: { info: noop, error: (...v) => logs.push(v) },
     ProFeedbackApi: {
+      submitFrontlinePqcProcess: async payloads => payloads.map(p => {
+        writes.push(structuredClone(p))
+        return { pqcTaskId: p.pqcTaskId, pqcEventId: writes.length + 7, signatureId: 55, serverSubmitTime: 100 }
+      }),
       submitFrontlinePqcInspection: async p => { writes.push(structuredClone(p)); return { pqcEventId: writes.length + 7 } },
       getPqcProcesses: () => new Promise((resolve, reject) => reads.push({ resolve, reject }))
     },
@@ -90,9 +94,9 @@ test('submission completes and releases locks before background details; no succ
   assert.deepEqual(h.state.selectedProcess.pqcTaskOptions[0].submittedInspection, { items: ['formal'] })
 })
 
-test('multi-method submission carries the preceding confirmed event into the next write', async () => {
+test('all methods in one process share the pre-submit quantity source', async () => {
   const h = harness({ count: 2 }); await h.run()
-  assert.deepEqual(h.writes.map(p => p.quantitySourceEventId), [2, 8])
+  assert.deepEqual(h.writes.map(p => p.quantitySourceEventId), [2, 2])
   assert.equal(h.state.processOptions[1].pqcTaskOptions[0].quantitySourceEventId, 9)
   h.reads[0].resolve([h.formal(), h.formal(9, 9)]); await h.background()
   assert.equal(h.errors.length, 0)

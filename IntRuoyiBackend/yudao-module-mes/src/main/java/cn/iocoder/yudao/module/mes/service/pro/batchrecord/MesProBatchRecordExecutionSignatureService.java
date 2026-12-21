@@ -147,6 +147,17 @@ public class MesProBatchRecordExecutionSignatureService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    public ElectronicSignatureResult recordPqcProcessSignature(Long actorId, String password,
+                                                                MesPqcProcessSignatureContext scope) {
+        validatePqcSubmitSignature(actorId, password);
+        String reason = "PQC工序" + scope.qaProcessId() + "正式提交，共" + scope.tasks().size() + "个检验任务";
+        return signUnifiedSignature(actorId, password, reason, ACTION_PQC_SUBMIT, 0L, null, null, null, null,
+                "PQC_SUBMISSION:" + java.util.UUID.randomUUID(), null, null,
+                MesPqcProcessSignatureContext.SOURCE_TYPE, scope.qaProcessId(), "PQC检验工序", ACTION_PQC_SUBMIT,
+                reason, null, null, scope.digest(), null, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
     public Long recordPqcReleaseSignature(Long actorId, Long executionId, Long releaseApplicationId,
                                           String password, String comment) {
         if (executionId == null || executionId <= 0) {
@@ -914,6 +925,8 @@ public class MesProBatchRecordExecutionSignatureService {
                         + DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
                             java.util.Arrays.asList(subjectId, userOpinion)))
                 : (ACTION_PRODUCTION_SUBMIT.equals(actionType)
+                        || (ACTION_PQC_SUBMIT.equals(actionType)
+                            && MesPqcProcessSignatureContext.SOURCE_TYPE.equals(reviewSourceType))
                         || (ACTION_TEAM_LEADER_REVIEW.equals(actionType)
                             && MesTeamLeaderReviewSignatureContext.SOURCE_TYPE.equals(reviewSourceType)
                             && approvalResult != null && cellValuesHash != null))

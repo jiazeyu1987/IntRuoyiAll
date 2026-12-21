@@ -16,7 +16,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson;
 
 /** 只移动产品和逐工序 BOM；不能按名称猜工序，不能把旧表行 ID 带到另一条路线。 */
-record MesProRouteProductMigrationPlan(Side source, Side target, MesMdItemDO item, int bomCount, String fingerprint) {
+record MesProRouteProductMigrationPlan(Side source, Side target, MesMdItemDO item, int bomCount, String fingerprint, String warning) {
     record Side(MesProRouteVersionDO active, String label, MesRouteDccProjectBindingDO binding, JSONObject root,
                 JSONArray products, JSONArray boms) {
         static Side read(MesProRouteVersionDO active, String label, MesRouteDccProjectBindingDO binding,
@@ -153,7 +153,7 @@ record MesProRouteProductMigrationPlan(Side source, Side target, MesMdItemDO ite
         String fingerprint = DigestUtil.sha256Hex(toSnapshotJson(List.of(id, item.getCode(), item.getSpecification(), materials,
                 source.active().getId(), source.active().getRouteSnapshotSha256(), source.projectIdentity(), source.label(),
                 target.active().getId(), target.active().getRouteSnapshotSha256(), target.projectIdentity(), target.label())));
-        return new MesProRouteProductMigrationPlan(source, target, item, moved.size(), fingerprint);
+        return new MesProRouteProductMigrationPlan(source, target, item, moved.size(), fingerprint, null);
     }
 
     private static JSONObject relocate(JSONObject row, Long routeId) {

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.bpm.dal.mysql.approval.BpmApprovalReviewReceiptMa
 import cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpCreationAuditVerificationService;
+import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.SqlSessionFactoryBean;
@@ -15,17 +16,47 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ApprovalReceiptQueryTest {
-    @Test void noCommittedReceiptReturnsUnknownWithoutCreatingOrLockingAnything() {
+    @Test void recoveryRetiresOnlyTheMatchingPreviewAndIsIdempotent() {
         var mapper = mock(BpmApprovalReviewReceiptMapper.class);
         var signatures = mock(ElectronicSignatureVerifiedFactService.class);
         var audits = mock(GxpCreationAuditVerificationService.class);
-        var service = new ApprovalCenterReceiptService(mapper, signatures, audits);
+        var ledger = mock(GxpAuditService.class);
+        var prepares = mock(ApprovalReviewPrepareService.class);
+        var service = new ApprovalCenterReceiptService(mapper, signatures, audits, ledger, prepares);
+        String key = java.util.UUID.randomUUID().toString();
+        var preview = new cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewPrepareDO();
+        preview.setPrepareId("prepare"); preview.setOwnerCode("EDHR"); preview.setSubjectType("EDHR_RELEASE");
+        preview.setSourceTaskId("3006"); preview.setSourceTaskType("EDHR_WORK_TASK");
+        when(prepares.require(7L, "prepare", false)).thenReturn(preview);
+        when(mapper.lockEdhrPreview(168L,7L,"prepare","3006")).thenReturn(1L);
+        when(mapper.retiredRequest(168L,"prepare")).thenReturn(null, key);
+        when(mapper.retirePreview(168L,"prepare",7L,"3006",key)).thenReturn(1);
         try {
             TenantContextHolder.setTenantId(168L);
-            assertNull(service.findDecisionReceipt(7L,"original","EDHR","EDHR_WORK_TASK","3006","prepare"));
-            verify(mapper).selectExactForActor(168L,"original",7L);
-            verifyNoMoreInteractions(mapper);
+            var recovery = service.recoverMarketRelease(7L,key,"EDHR","EDHR_WORK_TASK","3006","prepare");
+            assertTrue(recovery.retired());
+            assertNull(recovery.receipt());
+            var order = inOrder(ledger, mapper);
+            order.verify(ledger).acquireLedgerLock();
+            order.verify(mapper).lockEdhrPreview(168L,7L,"prepare","3006");
+            order.verify(mapper).selectExactCurrent(168L,key);
+            order.verify(mapper).retirePreview(168L,"prepare",7L,"3006",key);
+            assertEquals(recovery, service.recoverMarketRelease(7L,key,"EDHR","EDHR_WORK_TASK","3006","prepare"));
+            assertThrows(IllegalArgumentException.class, () -> service.recoverMarketRelease(7L,key,"EDHR","EDHR_WORK_TASK","other","prepare"));
+            verify(mapper,times(1)).retirePreview(anyLong(),anyString(),anyLong(),anyString(),anyString());
             verifyNoInteractions(signatures,audits);
+        } finally { TenantContextHolder.clear(); }
+    }
+
+    @Test void ordinaryReceiptReadDoesNotAcquireTheGlobalLedgerLock() {
+        var mapper = mock(BpmApprovalReviewReceiptMapper.class);
+        var ledger = mock(GxpAuditService.class);
+        var service = new ApprovalCenterReceiptService(mapper, mock(ElectronicSignatureVerifiedFactService.class),
+                mock(GxpCreationAuditVerificationService.class), ledger, mock(ApprovalReviewPrepareService.class));
+        try {
+            TenantContextHolder.setTenantId(168L);
+            assertNull(service.findDecisionReceipt(7L, "original", "EDHR", "EDHR_WORK_TASK", "3006", "prepare"));
+            verifyNoInteractions(ledger);
         } finally { TenantContextHolder.clear(); }
     }
 
@@ -33,7 +64,7 @@ class ApprovalReceiptQueryTest {
         var mapper = mock(BpmApprovalReviewReceiptMapper.class);
         var row = new BpmApprovalReviewReceiptDO(); row.setTenantId(168L); row.setActorId(7L); row.setOperatorId(7L);
         when(mapper.selectExactForActor(168L,"original",7L)).thenReturn(row);
-        var service = new ApprovalCenterReceiptService(mapper,mock(ElectronicSignatureVerifiedFactService.class),mock(GxpCreationAuditVerificationService.class));
+        var service = new ApprovalCenterReceiptService(mapper,mock(ElectronicSignatureVerifiedFactService.class),mock(GxpCreationAuditVerificationService.class),mock(GxpAuditService.class),mock(ApprovalReviewPrepareService.class));
         try {
             TenantContextHolder.setTenantId(168L);
             assertThrows(IllegalStateException.class,()->service.findDecisionReceipt(7L,"original","EDHR","EDHR_WORK_TASK","3006",null));

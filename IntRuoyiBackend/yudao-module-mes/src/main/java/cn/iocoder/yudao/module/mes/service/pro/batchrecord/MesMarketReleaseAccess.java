@@ -20,7 +20,7 @@ public class MesMarketReleaseAccess {
     public record Access(boolean visible, boolean writable, boolean original, boolean active,
                          Long handoverId, Long originalUserId, Long currentUserId, String currentUserName) {}
 
-    public Access get(Long batchId, Long actor) { return resolve(mapper.history(batchId), actor); }
+    public Access get(Long batchId, Long actor) { return resolve(mapper.currentRoundHistory(batchId), actor); }
 
     public java.util.Map<Long, Access> getAll(java.util.Collection<Long> batchIds, Long actor) {
         if (batchIds.isEmpty()) return java.util.Map.of();
@@ -60,7 +60,7 @@ public class MesMarketReleaseAccess {
         boolean locked=org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
                 && !org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         if(locked) ledger.acquireLedgerLock();
-        if(!resolve(locked ? mapper.historyForUpdate(batchId) : mapper.history(batchId),actor).writable())
+        if(!resolve(locked ? mapper.currentRoundHistoryForUpdate(batchId) : mapper.currentRoundHistory(batchId),actor).writable())
             throw new cn.iocoder.yudao.framework.common.exception.ServiceException(403, "当前用户不是该单的上市放行办理人");
     }
     public void requireExecutionAccess(Long executionId,boolean write) {

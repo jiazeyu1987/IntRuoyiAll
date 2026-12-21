@@ -3678,6 +3678,28 @@
   button:last-child {
     background: #15815f;
     color: #ffffff;
+
+    .is-loading {
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+  }
+}
+
+.frontline-pqc-signature-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  color: #12694e;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+
+  progress {
+    flex: 1 1 120px;
+    min-width: 0;
+    height: 16px;
+    accent-color: #15815f;
   }
 }
 

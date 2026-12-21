@@ -63,6 +63,8 @@ public class MesProProcessPoolEventDO extends TenantBaseDO {
     private String rawPayload;
     private LocalDateTime serverSubmitTime;
     private Long signatureId;
+    @com.baomidou.mybatisplus.annotation.TableField(select = false)
+    private Long pqcSignatureMemberTaskId;
     private Long signatureUserId;
     private String signatureSnapshot;
     private Boolean simulated;

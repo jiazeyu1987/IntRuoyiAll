@@ -27,15 +27,17 @@ class MesProEdhrBatchHistoryQueryTest {
             cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
             var statement = connection.createStatement();
             statement.execute("CREATE TABLE mes_pro_edhr_batch_execution(id BIGINT, tenant_id BIGINT, status INT, deleted INT)");
-            statement.execute("CREATE TABLE mes_pro_edhr_market_release_handover(id BIGINT, tenant_id BIGINT, batch_execution_id BIGINT, original_user_id BIGINT, recipient_user_id BIGINT, recalled_at TIMESTAMP, deleted INT)");
+            statement.execute("CREATE TABLE mes_pro_edhr_market_release_handover(id BIGINT, tenant_id BIGINT, batch_execution_id BIGINT, original_user_id BIGINT, recipient_user_id BIGINT, recalled_at TIMESTAMP, deleted INT, release_transaction_id BIGINT NOT NULL)");
+            statement.execute("CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT, tenant_id BIGINT, batch_execution_id BIGINT, deleted INT, release_status VARCHAR)");
             for (int id = 1; id <= 7; id++) statement.execute("INSERT INTO mes_pro_edhr_batch_execution VALUES(" + id + ",1,10,0)");
             statement.execute("INSERT INTO mes_pro_edhr_batch_execution VALUES(8,2,10,0),(9,1,10,1)");
+            statement.execute("INSERT INTO mes_pro_edhr_release_transaction SELECT 100+id,tenant_id,id,deleted,'PENDING_APPROVAL' FROM mes_pro_edhr_batch_execution");
             statement.execute("INSERT INTO mes_pro_edhr_market_release_handover VALUES"
-                    + "(11,1,1,10,20,NULL,0),(12,1,1,10,30,NULL,0),"
-                    + "(21,1,2,20,30,NULL,0),(31,1,3,10,20,NULL,0),"
-                    + "(51,1,5,10,20,'2026-10-27 10:00:00',0),"
-                    + "(61,2,6,10,20,'2026-10-27 10:00:00',0),"
-                    + "(71,1,7,10,20,NULL,0),(72,1,7,10,30,NULL,1)");
+                    + "(11,1,1,10,20,NULL,0,101),(12,1,1,10,30,NULL,0,101),"
+                    + "(21,1,2,20,30,NULL,0,102),(31,1,3,10,20,NULL,0,103),"
+                    + "(51,1,5,10,20,'2026-10-27 10:00:00',0,105),"
+                    + "(61,2,6,10,20,'2026-10-27 10:00:00',0,106),"
+                    + "(71,1,7,10,20,NULL,0,107),(72,1,7,10,30,NULL,1,107)");
             var expected = new ArrayList<Long>();
             // Feed the same persisted tenant-scoped, undeleted histories to the removed
             // Java check, then compare with the mapper's actual SQL result.

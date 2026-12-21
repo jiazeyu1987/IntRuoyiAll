@@ -1,0 +1,10 @@
+-- release-target-preflight: migrationId=20261221_mes_edhr_release_opinion_4000; allowedEnvironments=test,backup,prod
+SELECT CASE WHEN
+  (EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mes_pro_edhr_release_transaction' AND COLUMN_NAME='approval_opinion' AND COLUMN_TYPE IN ('varchar(500)','varchar(4000)') AND IS_NULLABLE='YES')
+   AND EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mes_pro_edhr_release_transaction_event' AND COLUMN_NAME='opinion' AND COLUMN_TYPE IN ('varchar(500)','varchar(4000)') AND IS_NULLABLE='YES')
+   AND EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mes_pro_edhr_release_decision' AND COLUMN_NAME='approval_opinion' AND COLUMN_TYPE IN ('varchar(500)','varchar(4000)') AND IS_NULLABLE='YES')
+   AND EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mes_pro_edhr_work_task' AND COLUMN_NAME='remark' AND COLUMN_TYPE IN ('varchar(500)','varchar(4000)') AND IS_NULLABLE='YES')
+   AND EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mes_pro_edhr_work_task' AND COLUMN_NAME='reason' AND COLUMN_TYPE IN ('varchar(500)','text') AND IS_NULLABLE='YES')
+   AND EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='system_electronic_signature' AND COLUMN_NAME='reason' AND COLUMN_TYPE IN ('varchar(1000)','varchar(4000)') AND IS_NULLABLE='NO' AND CHARACTER_SET_NAME='utf8mb4' AND COLLATION_NAME='utf8mb4_unicode_ci')
+   AND EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='gxp_audit_event' AND COLUMN_NAME='reason' AND COLUMN_TYPE IN ('varchar(2000)','varchar(4000)') AND IS_NULLABLE='NO' AND CHARACTER_SET_NAME='utf8mb4' AND COLLATION_NAME='utf8mb4_unicode_ci'))
+THEN 'TARGET_PREFLIGHT_PASS:20261221_mes_edhr_release_opinion_4000' ELSE 'TARGET_PREFLIGHT_BLOCKED:20261221_mes_edhr_release_opinion_4000:REQUIRED_SCHEMA_CONFLICT' END;

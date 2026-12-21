@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import cn.iocoder.yudao.module.mes.productionrelease.core.IndependentBatchPrerequisiteReceipt;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseMaterialGateReceipt;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseOrigin;
@@ -34,6 +35,7 @@ public class MesProEdhrReleaseApproveReqVO {
     @JsonIgnore
     private Long signatureId;
 
+    @Size(max = 4000)
     private String approvalOpinion;
 
     /** Release provenance and gate receipts are required by finalizeRelease. */

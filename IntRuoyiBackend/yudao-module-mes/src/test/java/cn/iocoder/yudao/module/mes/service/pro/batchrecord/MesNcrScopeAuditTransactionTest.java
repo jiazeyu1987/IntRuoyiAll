@@ -137,7 +137,7 @@ public class MesNcrScopeAuditTransactionTest {
                 SignatureAuthenticationEventDO.class,
                 GxpAuditEventDO.class, GxpAuditEventRelationDO.class, GxpAuditLedgerSequenceDO.class,
                 GxpAuditPolicyActivationDO.class, GxpAuditPolicyOperationDO.class)) createTable(row);
-        jdbc.execute("CREATE TABLE mes_pro_edhr_market_release_handover(id BIGINT PRIMARY KEY,tenant_id BIGINT,batch_execution_id BIGINT,original_user_id BIGINT,recipient_user_id BIGINT,recalled_at TIMESTAMP,deleted INT DEFAULT 0)");
+        jdbc.execute("CREATE TABLE mes_pro_edhr_market_release_handover(id BIGINT PRIMARY KEY,tenant_id BIGINT,batch_execution_id BIGINT,release_transaction_id BIGINT NOT NULL,original_user_id BIGINT,recipient_user_id BIGINT,recalled_at TIMESTAMP,deleted INT DEFAULT 0)");
         tables.add("mes_pro_edhr_market_release_handover");
         jdbc.execute("CREATE ALIAS FIND_IN_SET FOR '" + MesNcrScopeAuditTransactionTest.class.getName() + ".findInSet'");
         var config = new MybatisConfiguration();
@@ -586,7 +586,6 @@ public class MesNcrScopeAuditTransactionTest {
         jdbc.update("DELETE FROM "+APPLICATION);jdbc.update("UPDATE "+ACTIVE+" SET business_status='ACTIVE' WHERE id=8101");
         jdbc.update("UPDATE " + ACTIVE + " SET dossier_revision=0 WHERE id=8101");
         var active=session.getMapper(MesProcessPoolActiveOrderMapper.class).selectById(8101L);
-        var files=mock(cn.iocoder.yudao.module.infra.service.file.FileService.class);
         var relations=mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderDossierFileMapper.class);
         var staging=mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesDossierUploadStagingService.class);
         var dossierTransactions=new org.springframework.transaction.support.TransactionTemplate(transactions);
@@ -594,7 +593,7 @@ public class MesNcrScopeAuditTransactionTest {
         when(users.getUser(21L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(21L).setNickname("QA"));
         var dossier=new cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesActiveOrderDossierFileService(
                 session.getMapper(MesProcessPoolActiveOrderReleaseApplicationMapper.class),session.getMapper(MesProcessPoolActiveOrderMapper.class),
-                relations,session.getMapper(MesProEdhrNonconformanceReviewMapper.class),users,files,mock(MesProEdhrOperationAuditService.class));
+                relations,session.getMapper(MesProEdhrNonconformanceReviewMapper.class),users,mock(MesProEdhrOperationAuditService.class));
         inject(dossier,"nonconformanceReviewService",service);inject(dossier,"gxpAuditService",mock(GxpAuditService.class));
         var scope=mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesActiveOrderDossierReadScopeService.class);
         when(scope.requireMutation(21L,8101L,null,false,"OTHER_FILE")).thenReturn(new cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesActiveOrderDossierReadScopeService.Context(active,null));
@@ -608,14 +607,13 @@ public class MesNcrScopeAuditTransactionTest {
         byte[] content="real-test-pdf".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         var upload=new cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesActiveOrderDossierFileService.UploadCommand(8101L,null,"OTHER_FILE","recovery.pdf","application/pdf",content);
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->dossier.upload(21L,upload));
-        verifyNoInteractions(files,relations);
+        verifyNoInteractions(staging,relations);
         service.dispose(dispositionRequest(disposition));
         assertFalse(session.getMapper(MesProWorkOrderMapper.class).selectById(3001L).getTemporaryFrozen());
         assertEquals(disposition,session.getMapper(MesProEdhrNonconformanceReviewMapper.class).selectById(1001L).getDisposition());
-        when(files.createFileAndReturnId(any(),any(),any(),any())).thenReturn(9501L);
-        when(files.getFile(9501L)).thenReturn(FileDO.builder().id(9501L).configId(1L).name("recovery.pdf")
-                .path("mes/active-order-dossier/8101/OTHER_FILE/recovery.pdf").url("https://fixture.invalid/recovery.pdf").type("application/pdf").size((long)content.length).build());
-        var staged = new cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesDossierUploadStagingService.Staged(9500L, files.getFile(9501L));
+        var file = FileDO.builder().id(9501L).configId(1L).name("recovery.pdf")
+                .path("mes/active-order-dossier/8101/OTHER_FILE/recovery.pdf").url("https://fixture.invalid/recovery.pdf").type("application/pdf").size((long)content.length).build();
+        var staged = new cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesDossierUploadStagingService.Staged(9500L, file);
         when(staging.upload(eq(21L),eq(8101L),eq("OTHER_FILE"),eq("recovery.pdf"),eq("application/pdf"),any())).thenReturn(staged);
         when(relations.insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDossierFileDO.class))).thenAnswer(call->{
             call.getArgument(0,cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDossierFileDO.class).setId(9502L);return 1;

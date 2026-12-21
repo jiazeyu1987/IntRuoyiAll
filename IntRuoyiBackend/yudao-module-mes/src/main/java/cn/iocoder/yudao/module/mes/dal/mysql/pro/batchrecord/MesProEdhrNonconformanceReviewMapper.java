@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -238,43 +239,44 @@ public interface MesProEdhrNonconformanceReviewMapper extends BaseMapperX<MesPro
         if (workOrderIds.isEmpty()) {
             return List.of();
         }
-        return selectList(new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
+        return selectList(blockingReviewQuery()
                 .select(MesProEdhrNonconformanceReviewDO::getWorkOrderId)
-                .in(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderIds)
-                .and(query -> query
-                        .eq(MesProEdhrNonconformanceReviewDO::getReviewStatus, STATUS_PENDING_REVIEW)
-                        .or()
-                        .eq(MesProEdhrNonconformanceReviewDO::getDisposition, "void")));
+                .in(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderIds));
     }
 
     default Long selectBlockingCountByWorkOrderId(Long workOrderId) {
-        return selectCount(new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
-                .eq(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderId)
-                .and(query -> query
-                        .eq(MesProEdhrNonconformanceReviewDO::getReviewStatus, STATUS_PENDING_REVIEW)
-                        .or()
-                        .eq(MesProEdhrNonconformanceReviewDO::getDisposition, "void")));
+        return selectCount(blockingReviewQuery().eq(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderId));
     }
 
     default MesProEdhrNonconformanceReviewDO selectFirstBlockingByWorkOrderId(Long workOrderId) {
-        return selectOne(new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
+        return selectOne(blockingReviewQuery()
                 .eq(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderId)
-                .and(query -> query
-                        .eq(MesProEdhrNonconformanceReviewDO::getReviewStatus, STATUS_PENDING_REVIEW)
-                        .or()
-                        .eq(MesProEdhrNonconformanceReviewDO::getDisposition, "void"))
                 .last("ORDER BY CASE WHEN review_status = 'pending_review' THEN 0 ELSE 1 END, id DESC LIMIT 1"));
     }
 
     default MesProEdhrNonconformanceReviewDO selectFirstBlockingPqcSubmissionByActiveOrderId(Long activeOrderId) {
-        return selectOne(new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
+        return selectOne(blockingPqcSubmissionQuery()
                 .eq(MesProEdhrNonconformanceReviewDO::getActiveOrderId, activeOrderId)
-                .ne(MesProEdhrNonconformanceReviewDO::getSourceType, "PQC_RELEASE")
+                .last("ORDER BY CASE WHEN review_status = 'pending_review' THEN 0 ELSE 1 END, id DESC LIMIT 1"));
+    }
+
+    default List<MesProEdhrNonconformanceReviewDO> selectBlockingPqcSubmissionsByActiveOrderIds(Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return selectList(blockingPqcSubmissionQuery()
+                .select(MesProEdhrNonconformanceReviewDO::getActiveOrderId)
+                .in(MesProEdhrNonconformanceReviewDO::getActiveOrderId, ids));
+    }
+
+    private static LambdaQueryWrapper<MesProEdhrNonconformanceReviewDO> blockingPqcSubmissionQuery() {
+        return blockingReviewQuery().ne(MesProEdhrNonconformanceReviewDO::getSourceType, "PQC_RELEASE");
+    }
+
+    private static LambdaQueryWrapper<MesProEdhrNonconformanceReviewDO> blockingReviewQuery() {
+        return new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
                 .and(query -> query
                         .eq(MesProEdhrNonconformanceReviewDO::getReviewStatus, STATUS_PENDING_REVIEW)
                         .or()
-                        .eq(MesProEdhrNonconformanceReviewDO::getDisposition, "void"))
-                .last("ORDER BY CASE WHEN review_status = 'pending_review' THEN 0 ELSE 1 END, id DESC LIMIT 1"));
+                        .eq(MesProEdhrNonconformanceReviewDO::getDisposition, "void"));
     }
 
     default List<MesProEdhrNonconformanceReviewDO> selectFreezeLifecycleByWorkOrderId(Long workOrderId) {

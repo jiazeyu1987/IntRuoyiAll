@@ -202,6 +202,7 @@ function releaseHarness(rows, overrides = {}) {
   const writes = [], queries = [], navigation = [], invalidations = []
   const sessionKey = 'ordinary-test-tenant-session'
   const context = {
+    marketRehearsal: vue.ref(),
     selectedReleaseBatch: vue.ref(), releaseContext: vue.ref(), releasePreview: vue.ref(), releaseCompletedReadOnly: vue.ref(false), releaseTransactionMissing: vue.ref(false), releaseError: vue.ref(''), releaseAccessError: vue.ref(''),
     releaseResultUncertain: vue.ref(false), uncertainPrepareId: vue.ref(), confirmedMarketReceipt: vue.ref(),
     releaseForm: vue.reactive({ password: '', reason: '', idempotencyKey: '' }), releaseDialogVisible: vue.ref(false), releaseContextLoading: vue.ref(false), releaseLoading: vue.ref(false),
@@ -225,7 +226,8 @@ function releaseHarness(rows, overrides = {}) {
   }
   return { ...productionFunctions(['marketReleaseRouteGeneration', 'marketReleaseWrites', 'marketReleaseWriteScope',
     'readMarketReleaseTarget', 'matchesMarketReleaseTarget', 'readMarketReleaseRouteContext', 'openMarketReleaseFromRoute',
-    'isDefinitiveMarketReleaseFailure', 'resetMarketReleaseDialog', 'openReleaseDialog', 'confirmMarketReceipt', 'submitRelease'], context),
+    'isDefinitiveMarketReleaseFailure', 'resetMarketReleaseDialog', 'openReleaseDialog', 'confirmMarketReceipt',
+    'loadMarketReleasePreview', 'allowVerifiedMarketReleaseRetry', 'submitRelease'], context),
     context, writes, queries, navigation, invalidations }
 }
 const formalContext = () => ({ batchExecutionId: '900000001225', releaseTransactionId: '226', releaseApprovalWorkTaskId: '2735',
@@ -274,7 +276,8 @@ const dialog = descriptor.template.content.match(/<Dialog [^>]*title="上市放�
 const summary = dialog.match(/<dl [^>]*aria-label="上市放行对象"[\s\S]*?<\/dl>/)[0]
 function targetText(h) {
   const container = makeNode('root')
-  const app = renderer.createApp({ render: vue.compile(summary), setup: () => h.context })
+  const target = productionFunctions(['releaseTarget'], { ...h.context, computed: vue.computed })
+  const app = renderer.createApp({ render: vue.compile(summary), setup: () => ({ ...h.context, ...target }) })
   app.mount(container)
   try { return visibleText(container) } finally { app.unmount() }
 }
@@ -434,6 +437,36 @@ for (const reason of ['', '   ']) {
     assert.equal(h.navigation.length, 1)
   })
 }
+
+test('reopening after timeout retries only on explicit recovery and with a fresh preview', async () => {
+  const calls = []
+  let previews = 0
+  const row = formalContext()
+  const h = releaseHarness([row], {
+    getApprovalReviewPreview: async () => ({ ...marketPreview(row), prepareId: 'preview-' + (++previews) }),
+    reviewApprovalTask: async request => {
+      calls.push(request)
+      if (calls.length === 1) throw new Error('timeout')
+      return { ...request, receiptId: 'receipt', signatureId: 'signature' }
+    }
+  })
+  await h.openReleaseDialog(ownedBatch())
+  h.context.releaseForm.password = 'test-only'
+  await h.submitRelease()
+  await h.openReleaseDialog(ownedBatch())
+  assert.equal(h.context.releaseResultUncertain.value, true)
+  assert.equal(previews, 1)
+  await h.allowVerifiedMarketReleaseRetry()
+  assert.equal(h.context.releaseContextLoading.value, false)
+  assert.equal(h.context.releaseResultUncertain.value, false)
+  assert.equal(h.context.releaseForm.password, '')
+  assert.equal(calls.length, 1)
+  h.context.releaseForm.password = 'test-only'
+  await h.submitRelease()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].idempotencyKey, calls[0].idempotencyKey)
+  assert.equal(calls[1].prepareId, 'preview-2')
+})
 
 test('unknown signing result keeps original request for readonly verification and blocks resubmission', async () => {
   const h = releaseHarness([formalContext()])

@@ -43,6 +43,9 @@ class BusinessTenantCopyTest {
             }
             assertEquals(scopes.contains(Scope.ERP),seen.contains("erp_stock_record"));
             assertEquals(scopes.contains(Scope.SHOWROOM),seen.contains("showroom_product_revision_attachment"));
+            assertEquals(scopes.contains(Scope.SHOWROOM),seen.contains("showroom_hall_item"));
+            assertEquals(scopes.contains(Scope.SHOWROOM),seen.contains("showroom_hall_product"));
+            assertFalse(seen.contains("showroom_product_frozen_hall_mapping"));
             assertFalse(seen.contains("erp_kingdee_table_auto_sync_plan"));
         }
     }

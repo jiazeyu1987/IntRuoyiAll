@@ -40,5 +40,7 @@ public interface MesFrontlinePqcContextService {
 
     Optional<MesFrontlinePqcSubmitResult> getSubmittedPqcInspection(Long loginUserId, Long pqcTaskId);
 
+    List<MesFrontlinePqcSubmitResult> submitPqcProcess(Long loginUserId, List<MesFrontlinePqcSubmitCommand> commands);
+
     MesFrontlinePqcSubmitResult submitPqcInspection(Long loginUserId, MesFrontlinePqcSubmitCommand command);
 }

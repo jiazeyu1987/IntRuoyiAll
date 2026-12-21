@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -172,6 +173,41 @@ class MesProcessPoolPqcEventTest extends BaseDbUnitTest {
         assertEquals(PRO_PROCESS_POOL_PQC_RESULT_INVALID.getCode(), ex.getCode());
         assertEquals(0L, processPoolEventMapper.selectCount());
         assertEquals(0L, pqcRecordMapper.selectCount());
+    }
+
+    @Test
+    void processSignatureCoversTwoTasksAtOneTimeAndRejectsUnlistedTask() {
+        var req = validPqcReq();
+        req.setFeedbackSourceType("MES_PQC_INSPECTION_TASK");
+        req.setRecordbookSourceType("MES_PQC_INSPECTION_TASK");
+        var scope = new MesPqcProcessSignatureContext(1L, 2L, req.getQaProcessId(), java.util.List.of(
+                new MesPqcProcessSignatureContext.Member(7001L, "a".repeat(64)),
+                new MesPqcProcessSignatureContext.Member(7002L, "b".repeat(64))));
+        var time = LocalDateTime.of(2026, 12, 21, 10, 20);
+        for (long id : new long[]{7001, 7002, 7003}) {
+            req.setPqcSubmissionIdempotencyKey("pqc-task-" + id);
+            req.setFeedbackSourceId(id);
+            req.setRecordbookSourceId(id);
+            req.setSignatureSnapshot(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                    java.util.Map.of("pqcProcessScope", scope, "signedAt", time.toString(), "pqcTaskId", id)));
+            if (id == 7003) {
+                assertThrows(ServiceException.class, () -> processPoolEventService.createPqcInspectionEvent(req));
+                break;
+            }
+            var eventId = processPoolEventService.createPqcInspectionEvent(req);
+            var event = processPoolEventMapper.selectById(eventId);
+            assertEquals(scope, MesPqcProcessSignatureContext.fromSnapshot(event.getSignatureSnapshot()));
+            assertEquals(time, event.getServerSubmitTime());
+            assertEquals(req.getSignatureId(), pqcRecordMapper.selectByEventId(eventId).getSignatureId());
+            var content = new com.alibaba.fastjson.JSONObject();
+            content.put("cellValuesHash", scope.digest());
+            content.put("reviewSourceId", req.getQaProcessId());
+            org.junit.jupiter.api.Assertions.assertTrue(MesPqcProcessSignatureContext.matchesEvidence(event, 1L, content));
+            content.put("cellValuesHash", "c".repeat(64));
+            org.junit.jupiter.api.Assertions.assertFalse(MesPqcProcessSignatureContext.matchesEvidence(event, 1L, content));
+        }
+        assertEquals(2L, processPoolEventMapper.selectCount());
+        assertEquals(2L, pqcRecordMapper.selectCount());
     }
 
     private static MesProcessPoolCreatePqcInspectionReqDTO validPqcReq() {

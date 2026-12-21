@@ -7,7 +7,14 @@ import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizat
 import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFixedTestOrderModeGuard;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleasePageItem;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseService;
@@ -46,7 +53,14 @@ import static org.mockito.Mockito.*;
 class MesMarketReleaseRehearsalTest {
     @Mock ConfigApi config;
     @Mock TenantService tenants;
-    @Mock MesFixedTestOrderModeGuard testMode;
+    @Mock MesProEdhrBatchExecutionMapper batches;
+    @Mock MesProEdhrRecordChangeEventMapper changes;
+    @Mock MesMarketReleaseAccess marketAccess;
+    @Mock MesProEdhrNonconformanceReviewService reviews;
+    private final LoginUser login = new LoginUser();
+    private final MesProEdhrBatchExecutionDO batch = new MesProEdhrBatchExecutionDO()
+            .setId(90L).setTenantId(37L).setWorkOrderId(51L).setStatus(10)
+            .setWorkOrderCode("881MO008486").setBatchCode("20191211");
     @Mock MesProcessPoolActiveOrderReleaseApplicationMapper applications;
     @Mock MesPqcProductionReleaseService pqc;
     @Mock MesProductionReleaseRequiredCandidateResolver candidates;
@@ -66,8 +80,14 @@ class MesMarketReleaseRehearsalTest {
             .setWorkOrderCode("881MO008486").setBatchCode("20191211").setPqcReleaseWorkTaskId(854L)
             .setApplicationStatus("PQC_RELEASE_PENDING");
 
-    @BeforeEach void setup() { TenantContextHolder.setTenantId(37L); app.setTenantId(37L); }
-    @AfterEach void clear() { TenantContextHolder.clear(); }
+    @BeforeEach void setup() {
+        TenantContextHolder.setTenantId(37L);
+        app.setTenantId(37L);
+        login.setId(8L);
+        login.setTenantId(37L);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login, null, List.of()));
+    }
+    @AfterEach void clear() { TenantContextHolder.clear(); SecurityContextHolder.clearContext(); }
 
     @Test void scopeIsBoundToApplicationTenantOrderBatchAndPendingState() {
         assertTrue(MesReleaseRehearsalService.eligible(app));
@@ -80,12 +100,14 @@ class MesMarketReleaseRehearsalTest {
 
     private void tenant(String name) {
         var tenant = new TenantDO(); tenant.setName(name);
-        when(testMode.isEnabledFor(8L)).thenReturn(true);
         when(tenants.getTenant(37L)).thenReturn(tenant);
     }
 
-    @Test void testModeAndTenantAreIndependentGates() {
-        assertFalse(service.enabled(8L));
+    @Test void identityAndTenantAreRequired() {
+        assertThrows(ServiceException.class, () -> service.enabled(7L));
+        login.setVisitTenantId(38L);
+        assertThrows(ServiceException.class, () -> service.enabled(8L));
+        login.setVisitTenantId(null);
         tenant("其他");
         assertFalse(service.enabled(8L));
         verifyNoInteractions(config, writer);
@@ -95,18 +117,30 @@ class MesMarketReleaseRehearsalTest {
         tenant("测试A");
         when(config.getConfigValueByKey(ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED))
                 .thenReturn("true", null, "False", "false");
-        assertThrows(ServiceException.class, () -> service.sign(8L, PQC, 90L, 1, "unused"));
+        assertThrows(ServiceException.class, () -> service.sign(8L, PQC, 90L, 1, 854L, 90L, "unused", "已核对"));
         assertThrows(ServiceException.class, () -> service.enabled(8L));
         assertThrows(ServiceException.class, () -> service.enabled(8L));
         assertTrue(service.enabled(8L));
         verifyNoInteractions(authentication, writer);
     }
 
-    private void prepare() {
+    @Test void strictListDoesNotRequireTestModeOrLoadApplications() {
+        tenant("测试A");
+        when(config.getConfigValueByKey(ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED)).thenReturn("true");
+        assertTrue(service.list(8L, PQC).isEmpty());
+        assertTrue(service.list(8L, MARKET).isEmpty());
+        verifyNoInteractions(candidates, applications, writer);
+    }
+
+    private void openSetting() {
         tenant("测试A");
         when(config.getConfigValueByKey(ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED)).thenReturn("false");
         when(candidates.resolveRequiredCandidates(eq(37L), anyString())).thenAnswer(call ->
                 new MesProductionReleaseRoleCandidates(1L, call.getArgument(1), List.of(8L), "role"));
+    }
+
+    private void prepare() {
+        openSetting();
         var signer = new AuthenticatedSigner(37L, "SYSTEM_USER", 8L, 8L, UUID.randomUUID().toString(), 1L, "test");
         when(authentication.authenticate(any())).thenReturn(new SignatureAuthenticationOutcome(signer, null));
         when(transactions.getTransaction(any())).thenAnswer(i -> new SimpleTransactionStatus());
@@ -116,36 +150,75 @@ class MesMarketReleaseRehearsalTest {
     @Test void switchRecheckedInsideTransaction() {
         prepare();
         when(config.getConfigValueByKey(ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED)).thenReturn("false", "true");
-        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, "unused"));
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", "已核对"));
         verify(transactions).rollback(any()); verifyNoInteractions(writer);
+    }
+
+    @Test void marketListRequiresProductionAndWritableAccess() {
+        openSetting();
+        when(applications.selectList(any())).thenReturn(List.of(app));
+        when(marketAccess.get(90L, 8L)).thenReturn(
+                new MesMarketReleaseAccess.Access(true, false, true, true, 1L, 8L, 9L, "other"),
+                new MesMarketReleaseAccess.Access(true, true, false, false, null, null, null, null));
+        assertTrue(service.list(8L, MARKET).isEmpty());
+        when(batches.selectByTenantIdAndId(37L, 90L)).thenReturn(batch);
+        when(signatures.selectOne(any())).thenReturn(null, null, ElectronicSignatureRecordDO.builder().id(101L).build(), null);
+        assertTrue(service.list(8L, MARKET).isEmpty());
+        var row = service.list(8L, MARKET).get(0);
+        assertEquals("854", row.pqcReleaseWorkTaskId());
+        assertEquals("90", row.batchExecutionId());
+        assertEquals("101", row.productionSignatureId());
+        verify(verifier).requireVerifiedFact(101L);
+        verifyNoInteractions(writer);
+    }
+
+    @Test void changedTaskFrozenBatchAndPendingVoidRejectBeforeSigning() {
+        prepare();
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 999L, 90L, "unused", null));
+        when(batches.selectByTenantIdAndIdForUpdate(37L, 90L)).thenReturn(batch.setStatus(15));
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", null));
+        batch.setStatus(10);
+        when(reviews.isBatchFrozen(90L)).thenReturn(true, false);
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", null));
+        when(changes.exists(any())).thenReturn(true);
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", null));
+        verifyNoInteractions(writer, signatures);
     }
 
     @Test void marketRequiresProductionSignatureForSameRound() {
         prepare();
-        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, "unused"));
+        when(batches.selectByTenantIdAndIdForUpdate(37L, 90L)).thenReturn(batch);
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", "已核对"));
         verifyNoInteractions(writer);
     }
 
     @Test void bothSignaturesAreRehearsalOnlyAndPreserveWarnings() {
         prepare();
+        when(batches.selectByTenantIdAndIdForUpdate(37L, 90L)).thenReturn(batch);
         when(pqc.getPqcReleasePage(eq(8L), any())).thenReturn(new PageResult<>(List.of(new MesPqcProductionReleasePageItem()
-                .setApplicationId(90L).setApprovalReady(true).setUnderReview(false).setVersion(1)), 1L));
+                .setApplicationId(90L).setPqcReleaseWorkTaskId(854L).setBatchExecutionId(90L).setApprovalReady(true).setUnderReview(false).setVersion(1)), 1L));
         when(exceptions.read(90L, 33L, 51L)).thenReturn(List.of(new MesOrderException("PQC_INCOMPLETE", "检验未完成")));
         var user = new AdminUserRespDTO(); user.setNickname("演练人员"); when(users.getUser(8L)).thenReturn(user);
         var prod = ElectronicSignatureRecordDO.builder().id(101L).build();
         var market = ElectronicSignatureRecordDO.builder().id(102L).build();
         when(signatures.selectOne(any())).thenReturn(null, null, prod, null, prod, null, prod, market, prod, market);
         when(writer.executeAuthenticated(any(), any())).thenReturn(receipt(101L), receipt(102L));
-        assertEquals("101", service.sign(8L, PQC, 90L, 1, "unused").productionSignatureId());
-        assertEquals("102", service.sign(8L, MARKET, 90L, 1, "unused").marketSignatureId());
-        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, "unused"));
+        assertEquals("101", service.sign(8L, PQC, 90L, 1, 854L, 90L, "unused", "已核对").productionSignatureId());
+        assertEquals("102", service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", "已核对").marketSignatureId());
+        assertThrows(ServiceException.class, () -> service.sign(8L, MARKET, 90L, 1, 854L, 90L, "unused", "已核对"));
         var signed = ArgumentCaptor.forClass(AuthenticatedSignatureRequest.class);
         verify(writer, times(2)).executeAuthenticated(signed.capture(), any());
         for (var request : signed.getAllValues()) {
             assertEquals("MES_RELEASE_REHEARSAL", request.command().subjectType());
-            assertTrue(request.subject().canonicalContentJson().contains("PQC_INCOMPLETE"));
+            String content = request.subject().canonicalContentJson();
+            assertTrue(content.contains("PQC_INCOMPLETE"));
+            assertTrue(content.contains("已核对"));
+            assertTrue(content.contains(ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED));
+            assertTrue(content.contains("\"inspectionRequired\":false"));
+            assertFalse(content.contains("unused"));
         }
         assertTrue(signed.getValue().subject().canonicalContentJson().contains("\"productionSignatureId\":\"101\""));
+        verify(marketAccess, times(2)).requireWritable(90L);
         verify(pqc, never()).approve(any(), any());
         verify(applications, times(3)).selectByIdForUpdate(90L); verifyNoMoreInteractions(applications);
         assertEquals("PQC_RELEASE_PENDING", app.getApplicationStatus());

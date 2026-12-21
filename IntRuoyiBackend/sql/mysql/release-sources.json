@@ -1335,7 +1335,13 @@
     "20261220_mes_pro_work_order_output_accounting.sql",
     "20261220_mes_work_order_route_pin.sql",
     "20261220_mes_completion_pending_loss.sql",
-    "20261220_mes_tenant_copy_production_line.sql"
+    "20261220_mes_tenant_copy_production_line.sql",
+    "20261221_mes_completed_order_picker_summary.sql",
+    "20261221_mes_frontline_order_eligibility.sql",
+    "20261221_mes_pqc_process_signature.sql",
+    "20261221_edhr_review_prepare_retirement.sql",
+    "20261221_mes_edhr_release_opinion_4000.sql",
+    "20261221_mes_manager_release_task_entitlements.sql"
   ],
   "migrationScopes": [
     {

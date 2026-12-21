@@ -21,7 +21,8 @@ const first = {
   inspectionItems: [item('A'), item('B')]
 }
 const second = { ...scope, pqcTaskId: 2, taskStatus: 'PENDING', inspectionItems: [item('C')] }
-const done = { ...scope, pqcTaskId: 3, taskStatus: 'SUBMITTED', inspectionItems: [item('D')] }
+const done = { ...scope, pqcTaskId: 3, taskStatus: 'SUBMITTED', inspectionItems: [item('D')],
+  submittedById: 4, submittedByName: '检验员', submittedAt: 1000 }
 const current = {
   qaProcessName: '清洗',
   inspectionItems: [...first.inspectionItems, ...second.inspectionItems, ...done.inspectionItems],
@@ -41,7 +42,7 @@ const ctx = {
   isPqcNavigationUnavailable: { value: false },
   pqcSubmitResultUncertain: { value: false },
   computed: get => ({ get value() { return get() } }),
-  formatDateTimeValue: String,
+  toDateTimeValue: value => new Date(value),
   pqcRouteInspectionRows: {
     value: [first, first, second, done].map((taskOption, i) => ({
       taskOption, rowKey: String(i), process: { qaProcessId: 1, regulationVersionId: 7 }
@@ -86,7 +87,7 @@ assert.match(
 )
 assert.match(
   submit,
-  /for \(const taskOption of tasksToSubmit\)[\s\S]*assertPqcCurrentProcessAllMethodSubmissionReady\(taskOption\)[\s\S]*tasksToSubmit.map\(buildPqcInspectionSubmitPayloadForTask\)[\s\S]*buildPqcInspectionSubmitPayloads\(\)[\s\S]*index < submitPayloads.length[\s\S]*const submitPayload = submitPayloads\[index\]/
+  /for \(const taskOption of tasksToSubmit\)[\s\S]*assertPqcCurrentProcessAllMethodSubmissionReady\(taskOption\)[\s\S]*tasksToSubmit.map\(buildPqcInspectionSubmitPayloadForTask\)[\s\S]*buildPqcInspectionSubmitPayloads\(\)[\s\S]*for \(const indices of groups.values\(\)\)[\s\S]*const payloads = indices.map\(i => submitPayloads\[i\]\)[\s\S]*submitFrontlinePqcProcess\(payloads, options\)/
 )
 assert.match(
   declaration('buildPqcInspectionSubmitPayloads'),

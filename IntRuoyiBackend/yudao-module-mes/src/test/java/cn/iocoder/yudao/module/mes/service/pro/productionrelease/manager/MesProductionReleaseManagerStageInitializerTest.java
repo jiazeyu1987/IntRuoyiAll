@@ -71,6 +71,8 @@ class MesProductionReleaseManagerStageInitializerTest {
         initializer = new MesProductionReleaseManagerStageInitializerImpl(
                 applicationMapper, batchExecutionMapper, releaseTransactionMapper, workTaskMapper,
                 candidateResolver, businessReadinessService);
+        ReflectionTestUtils.setField(initializer, "workTaskService",
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService.class));
         ReflectionTestUtils.setField(initializer, "audit", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class));
         ReflectionTestUtils.setField(initializer, "approvalAuthority", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class));
         org.mockito.Mockito.lenient().when(batchExecutionMapper.selectByTenantIdAndIdForUpdate(1L, 901L))
@@ -163,6 +165,9 @@ class MesProductionReleaseManagerStageInitializerTest {
         assertNotNull(result.getReleaseTransactionId());
         assertNotNull(result.getManagerReleaseWorkTaskId());
         assertEquals("1".repeat(64), result.getManagerCandidateSnapshotHash());
+        verify((cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService)
+                ReflectionTestUtils.getField(initializer, "workTaskService"))
+                .syncRuntimeTaskEntitlement(any(MesProEdhrWorkTaskDO.class));
         ArgumentCaptor<MesProEdhrReleaseTransactionDO> transactionCaptor =
                 ArgumentCaptor.forClass(MesProEdhrReleaseTransactionDO.class);
         verify(releaseTransactionMapper).insert(transactionCaptor.capture());

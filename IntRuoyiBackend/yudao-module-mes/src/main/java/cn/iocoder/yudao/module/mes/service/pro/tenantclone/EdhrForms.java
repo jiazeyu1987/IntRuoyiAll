@@ -107,7 +107,6 @@ final class EdhrForms {
         }
         for (String table:List.of("mes_pro_edhr_process_form_permission_rule","mes_pro_edhr_work_task_assignment_rule"))
             require(graph.find(table,"route_process_id IN "+in(steps)).isEmpty(),"不能省略工序独立规则："+table);
-        require(graph.find("mes_pro_edhr_form_version_route","route_id=?",route).isEmpty(),"路线另有独立表单版本关联");
         collectReports(graph,bindings,route);
         collectScopes(graph,route);
         var versions=graph.find(TEMPLATE,"id IN "+in(new TreeSet<>(templates.values())));
@@ -149,7 +148,7 @@ final class EdhrForms {
             require(Objects.equals(current.get(number(v,"definition_id")),number(v,"id")) && "APPROVED".equals(v.get("status"))
                     && number(v,"child_form_member_count")==0 && number(v,"route_id")==route,"只能复制本路线当前已批准且无子表单的批记录版本");
         }
-        for (var table:List.of("mes_pro_batch_record_cell_link_rule","mes_pro_batch_record_repeat_group","mes_pro_batch_record_repeat_row_group"))
+        for (var table:List.of("mes_pro_batch_record_cell_link_rule","mes_pro_batch_record_repeat_row_group"))
             require(graph.find(table,"(route_id=? OR batch_record_version_id IN "+in(versions)+" OR batch_record_definition_id IN "+in(definitions)+")",route)
                     .isEmpty(),"批记录有关联或重复行规则，不能省略："+table);
         var meta=graph.find(REPORT,"batch_record_version_id IN "+in(versions));

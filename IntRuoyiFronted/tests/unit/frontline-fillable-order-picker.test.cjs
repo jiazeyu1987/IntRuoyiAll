@@ -31,8 +31,13 @@ for (const mode of ['production', 'pqc']) {
     keyword.value = ''
     assert.equal(result.filteredActiveOrderOptions.value.length, 0)
     assert.equal(result.activeOrderPickerEmptyText.value,
-      mode === 'pqc' ? '暂无待检工单' : '当前暂无活跃订单')
+      mode === 'pqc' ? '暂无待检工单' : '当前活跃订单暂不可填写')
     state.activeOrderOptions[0].readBlocked = false
     assert.deepEqual(result.filteredActiveOrderOptions.value.map(o => o.workOrderCode), ['FROZEN'])
+    keyword.value = 'FROZEN'
+    state.activeOrderOptions = []
+    assert.deepEqual(result.filteredActiveOrderOptions.value, [])
+    assert.equal(result.activeOrderPickerEmptyText.value,
+      mode === 'pqc' ? '暂无待检工单' : '没有活跃订单')
   })
 }

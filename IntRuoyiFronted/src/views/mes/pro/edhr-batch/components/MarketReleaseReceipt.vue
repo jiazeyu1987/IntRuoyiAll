@@ -23,7 +23,7 @@ import { Dialog } from '@/components/Dialog'
 import { useUserStore } from '@/store/modules/user'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { getEdhrRelease } from '@/api/mes/pro/edhr/release'
-import { getApprovalReviewReceipt, type ApprovalDecisionReceipt } from '@/api/approval-center'
+import { getApprovalReviewReceipt, recoverMarketReleaseReview, type ApprovalDecisionReceipt } from '@/api/approval-center'
 
 const props = defineProps<{
   releaseTransactionId: string | number
@@ -31,7 +31,7 @@ const props = defineProps<{
   sourceTaskId?: string
   prepareId?: string
 }>()
-const emit = defineEmits<{ confirmed: [receipt: ApprovalDecisionReceipt] }>()
+const emit = defineEmits<{ confirmed: [receipt: ApprovalDecisionReceipt]; retryable: [] }>()
 const visible = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -71,7 +71,25 @@ const openReceipt = async () => {
       evidenceHash = context.approvalSignoffEvidenceHash
     }
     if (!key || !taskId) throw new Error('缺少原签署请求或任务信息，无法核验回执。')
-    const result = await getApprovalReviewReceipt({ moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(taskId), idempotencyKey: key, prepareId: props.prepareId }, { isRequestContextCurrent: isCurrent })
+    const query = { moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(taskId), idempotencyKey: key } as const
+    const options = { isRequestContextCurrent: isCurrent }
+    let result: ApprovalDecisionReceipt | null | undefined
+    if (props.idempotencyKey && props.prepareId) {
+      const recovery = await recoverMarketReleaseReview({ ...query, prepareId: props.prepareId }, options)
+      if (!isCurrent() || !recovery) return
+      if (recovery.idempotencyKey !== key || recovery.prepareId !== props.prepareId) {
+        throw new Error('正式回执与原签署请求、签名或批准结果不一致。')
+      }
+      if (recovery.retired === true && !recovery.receipt) {
+        visible.value = false
+        emit('retryable')
+        return
+      }
+      if (recovery.retired !== false) return
+      result = recovery.receipt
+    } else {
+      result = await getApprovalReviewReceipt(query, options)
+    }
     if (!isCurrent() || !result) return
     if (result.idempotencyKey !== key || !result.receiptId || !result.signatureId || !result.evidenceHash ||
         (props.prepareId && result.prepareId !== props.prepareId) ||

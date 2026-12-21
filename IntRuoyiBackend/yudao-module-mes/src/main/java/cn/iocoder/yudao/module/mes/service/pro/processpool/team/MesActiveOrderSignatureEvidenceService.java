@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext;
 import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -211,6 +212,10 @@ public class MesActiveOrderSignatureEvidenceService {
                 throw exception(EVIDENCE_INVALID);
             }
             requireFormalActor(binding, evidence, content, subject, detail.getActiveOrderId());
+            if (binding.actions().contains("PQC_SUBMIT")
+                    && MesPqcProcessSignatureContext.SOURCE_TYPE.equals(subject[9])) {
+                continue; // requireFormalActor 已按工序签名中的任务清单逐条核对。
+            }
             if (binding.sourceType() != null && (!Objects.equals(content.getString("reviewSourceType"), binding.sourceType())
                     || !binding.sourceIds().contains(content.getLong("reviewSourceId")))) {
                 throw exception(EVIDENCE_INVALID);
@@ -703,6 +708,12 @@ public class MesActiveOrderSignatureEvidenceService {
                         if (!Objects.equals(domain, signatureIdentity.getString("domain")) || !Objects.equals(event.getTenantId(), signatureIdentity.getLong("tenantId"))
                                 || !Objects.equals(event.getSignatureUserId(), signatureIdentity.getLong("signerId"))
                                 || !Objects.equals(event.getDeviceAccountId(), signatureIdentity.getLong("operatorId"))) throw exception(EVIDENCE_INVALID);
+                    }
+                    if (binding.actions().contains("PQC_SUBMIT")
+                            && MesPqcProcessSignatureContext.SOURCE_TYPE.equals(subject[9])
+                            && (!binding.sourceIds().contains(event.getFeedbackSourceId())
+                                || !MesPqcProcessSignatureContext.matchesEvidence(event, activeOrderId, content))) {
+                        throw exception(EVIDENCE_INVALID);
                     }
                     if (binding.actions().contains("PRODUCTION_SUBMIT")
                             && MesProductionSubmitSignatureContext.SOURCE_TYPE.equals(subject[9])) {

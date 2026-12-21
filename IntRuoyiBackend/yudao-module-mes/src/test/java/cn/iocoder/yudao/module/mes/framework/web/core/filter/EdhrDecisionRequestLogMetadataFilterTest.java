@@ -4,7 +4,9 @@ import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrReleaseController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNonconformanceReviewController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProductionLeaderEntryController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.MesReleaseRehearsalController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController;
+import cn.iocoder.yudao.module.mes.framework.web.config.MesWebConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -47,9 +49,17 @@ class EdhrDecisionRequestLogMetadataFilterTest {
         ObjectProvider<MesProductionLeaderEntryController> productionEntry = mock(ObjectProvider.class);
         var entry = mock(MesProductionLeaderEntryController.class);
         when(productionEntry.getObject()).thenReturn(entry);
-        var filter = new EdhrDecisionRequestLogMetadataFilter(new WebProperties(), releases, reviews, frontline, productionEntry);
+        ObjectProvider<MesReleaseRehearsalController> rehearsal = mock(ObjectProvider.class);
+        var rehearsalController = mock(MesReleaseRehearsalController.class);
+        when(rehearsal.getObject()).thenReturn(rehearsalController);
+        var registration = new MesWebConfiguration().edhrDecisionRequestLogMetadataFilter(
+                new WebProperties(), releases, reviews, frontline, productionEntry, rehearsal);
+        assertTrue(registration.getOrder() < cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum.API_ACCESS_LOG_FILTER);
+        var filter = registration.getFilter();
         for (String path : new String[]{"/mes/pro/edhr-release/reject", "/mes/pro/edhr-nonconformance-review/dispose",
                 "/mes/pro/edhr-nonconformance-review/create",
+                "/mes/pro/production-release/rehearsal/pqc",
+                "/mes/pro/production-release/rehearsal/market",
                 "/mes/pro/process-pool/team-leader/production-entry/verify",
                 "/mes/pro/feedback/frontline/device-account/employee-profile/signature-password/change"}) {
             for (String method : new String[]{"POST", "GET"}) {
@@ -66,6 +76,6 @@ class EdhrDecisionRequestLogMetadataFilterTest {
             assertFalse(isRequestLoggingDisabled(unrelated));
             assertNull(unrelated.getAttribute(ATTRIBUTE_HANDLER_METHOD));
         });
-        verifyNoInteractions(release, review, device, entry);
+        verifyNoInteractions(release, review, device, entry, rehearsalController);
     }
 }

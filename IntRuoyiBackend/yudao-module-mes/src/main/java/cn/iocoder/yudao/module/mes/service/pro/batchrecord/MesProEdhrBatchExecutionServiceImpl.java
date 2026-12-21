@@ -126,6 +126,8 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureR
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowIdempotency;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStage;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchVisibilitySql;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseReportNodeEvidence;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordcelllink.BatchRecordCellLinkAutoPersistCommand;
@@ -496,18 +498,27 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource private MesProEdhrBatchSummaryReader batchSummaryReader;
     @Resource private MesProEdhrBatchVisibilityQueryService batchVisibilityQueryService;
     @Resource private MesProEdhrTraceSearchScopeService traceSearchScopeService;
+    @Resource @org.springframework.context.annotation.Lazy
+    private MesReleaseRehearsalService releaseRehearsals;
+
     @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchSearchMapper batchSearchMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
-        PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO);
+        var rehearsals = marketRehearsals(reqVO);
+        PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO, rehearsals.keySet());
         List<EdhrBatchExecutionRespVO> rows;
         if (Boolean.TRUE.equals(reqVO.getSummaryOnly())) {
             Long actor = currentUserId();
             boolean bypass = hasGoldenFingerActionBypass(actor);
-            var facts = batchSummaryReader.read(page.getList(), actor, this::activeOrderIdFromProvisionAudit);
-            rows = page.getList().stream().map(batch -> toListResp(batch, facts.get(batch.getId()), actor, bypass)).toList();
+            var formal = page.getList().stream().filter(b -> !rehearsals.containsKey(b.getId())).toList();
+            var facts = batchSummaryReader.read(formal, actor, this::activeOrderIdFromProvisionAudit);
+            rows = page.getList().stream().map(batch -> {
+                var item = rehearsals.get(batch.getId());
+                return item == null ? toListResp(batch, facts.get(batch.getId()), actor, bypass)
+                        : rehearsalSummary(batch, item);
+            }).toList();
         } else {
             rows = page.getList().stream().map(this::toPageResp).toList();
         }
@@ -519,10 +530,51 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return result;
     }
 
+    private Map<Long, MesReleaseRehearsalService.Item> marketRehearsals(EdhrBatchExecutionPageReqVO req) {
+        if (!Boolean.TRUE.equals(req.getIncludeReleaseRehearsals())) return Map.of();
+        if (!Boolean.TRUE.equals(req.getSummaryOnly()) || !Boolean.TRUE.equals(req.getExcludeReleased())
+                || Boolean.TRUE.equals(req.getCompletedTraceOnly()) || Boolean.TRUE.equals(req.getReleasedOnly())
+                || MesProEdhrBatchLookupService.requested(req) || req.getExactMaterialLot() != null
+                || req.getMaterialSpecification() != null || req.getOrderQuantity() != null) {
+            throw new IllegalArgumentException("放行签名仅可在待放行摘要列表中查询");
+        }
+        Long actor = currentUserId();
+        if (!permissionApi.hasAnyPermissions(actor, "mes:pro-edhr-release:approve")) return Map.of();
+        return releaseRehearsals.list(actor, MesReleaseRehearsalService.Stage.MARKET).stream()
+                .collect(Collectors.toMap(item -> Long.valueOf(item.batchExecutionId()), item -> item));
+    }
+
+    // Only a signed test subject is projected. Never use its visibility to return a formal dossier.
+    static EdhrBatchExecutionRespVO rehearsalSummary(MesProEdhrBatchExecutionDO batch, MesReleaseRehearsalService.Item item) {
+        if (item.productionSignatureId() == null || !item.batchExecutionId().equals(batch.getId().toString())
+                || !item.workOrderCode().equals(batch.getWorkOrderCode()) || !item.batchCode().equals(batch.getBatchCode())) {
+            throw new IllegalStateException("生产签名与上市批次不一致");
+        }
+        return new EdhrBatchExecutionRespVO().setId(batch.getId()).setBatchExecutionCode(batch.getBatchExecutionCode())
+                .setWorkOrderCode(item.workOrderCode()).setBatchCode(item.batchCode()).setStatus(batch.getStatus())
+                .setProductName(batch.getProductName()).setRouteName(batch.getRouteName()).setUpdateTime(batch.getUpdateTime())
+                .setMainStageLabel(item.marketSignatureId() == null ? "待上市签名（测试）" : "上市已签名（测试）")
+                .setReleaseRehearsal(item);
+    }
+
     private PageResult<MesProEdhrBatchExecutionDO> selectVisiblePage(EdhrBatchExecutionPageReqVO reqVO) {
+        return selectVisiblePage(reqVO, Set.of());
+    }
+
+    private PageResult<MesProEdhrBatchExecutionDO> selectVisiblePage(EdhrBatchExecutionPageReqVO reqVO,
+                                                                     Set<Long> rehearsalIds) {
         var traceScope = traceSearchScopeService.prepare(reqVO);
         var visibility = batchVisibilityQueryService.prepare(reqVO, currentUserId(), traceScope);
-        var query = visibility.apply(batchExecutionMapper.buildPageQuery(reqVO));
+        var query = batchExecutionMapper.buildPageQuery(reqVO);
+        if (rehearsalIds.isEmpty()) {
+            visibility.apply(query);
+        } else {
+            // Union before count/pagination; keep tenant, handover and all list filters outside the OR.
+            query.eq(MesProEdhrBatchExecutionDO::getTenantId, visibility.tenantId())
+                    .and(q -> q.apply(MesProEdhrBatchVisibilitySql.visible(
+                            visibility.userId(), visibility.overview(), visibility.ruleIds()))
+                            .or().in(MesProEdhrBatchExecutionDO::getId, rehearsalIds));
+        }
         cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrTraceSearchSql.apply(query, reqVO, traceScope);
         query.getExpression().getOrderBy().clear();
         long total = batchSearchMapper.selectSearchCount(visibility.tenantId(), query);

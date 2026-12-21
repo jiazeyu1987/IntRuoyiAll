@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.productionrelease.core;
 
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchExecutionPickListSource;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -45,6 +46,7 @@ public class MesReleaseFinalizationCommand {
     private Long signatureId;
     @JsonIgnore private String approvalContentPolicyVersion;
     @JsonIgnore private String signedDossierManifestJson;
+    @Size(max = 4000)
     private String approvalOpinion;
     private String decisionReason;
     private Long qaReviewerUserId;

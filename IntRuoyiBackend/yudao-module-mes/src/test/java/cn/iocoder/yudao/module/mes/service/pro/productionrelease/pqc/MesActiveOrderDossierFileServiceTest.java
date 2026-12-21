@@ -355,6 +355,28 @@ class MesActiveOrderDossierFileServiceTest {
     }
 
     @Test
+    void deleteRemovesAssociationWhenFileEntityIsMissing() throws Exception {
+        var fixture = fixture();
+        when(fixture.activeOrderMapper.selectById(10L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
+                .id(10L).leaderUserId(7L).workOrderId(20L).build());
+        when(fixture.adminUserApi.getUser(7L)).thenReturn(user(7L, "生产组长"));
+        when(fixture.dossierFileMapper.selectById(8001L)).thenReturn(
+                dossierFile(8001L, 10L, null, "INCOMING_INSPECTION_FILE", 7001L, "missing.pdf"));
+        when(fixture.dossierFileMapper.deleteById(8001L)).thenReturn(1);
+
+        fixture.service.delete(7L, new MesActiveOrderDossierFileService.DeleteCommand(
+                10L, null, "INCOMING_INSPECTION_FILE", 8001L));
+
+        verify(fixture.dossierFileMapper).deleteById(8001L);
+        verify(fixture.activeOrderMapper).advanceDossierRevision(10L, 0L);
+        verify(fixture.fileService, never()).deleteFile(7001L);
+        verify(fixture.operationAuditService).recordInCallerTransaction(
+                org.mockito.ArgumentMatchers.argThat(command -> "DOSSIER_DELETE".equals(command.getOperationType())));
+        verify(fixture.gxpAuditService).append(org.mockito.ArgumentMatchers.argThat(command ->
+                "mes.dossier.delete".equals(command.getOperationId())));
+    }
+
+    @Test
     void deleteRejectsFileOwnedByAnotherActiveOrderBeforePhysicalDelete() throws Exception {
         var fixture = fixture();
         when(fixture.activeOrderMapper.selectById(10L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
@@ -466,7 +488,7 @@ class MesActiveOrderDossierFileServiceTest {
         var gxpAuditService = mock(GxpAuditService.class);
         var readScope = mock(MesActiveOrderDossierReadScopeService.class);
         var service = new MesActiveOrderDossierFileService(applicationMapper, activeOrderMapper,
-                dossierFileMapper, nonconformanceReviewMapper, adminUserApi, fileService, operationAuditService);
+                dossierFileMapper, nonconformanceReviewMapper, adminUserApi, operationAuditService);
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         ReflectionTestUtils.setField(service, "attachmentUploads", mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesReleaseAttachmentUploadService.class));
         var transactions = mock(org.springframework.transaction.PlatformTransactionManager.class);

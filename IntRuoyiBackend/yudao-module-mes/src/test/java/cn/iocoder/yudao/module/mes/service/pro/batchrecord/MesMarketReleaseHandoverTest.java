@@ -74,6 +74,8 @@ class MesMarketReleaseHandoverTest {
             task.setAssigneeUserId(update.getAssigneeUserId()).setCandidateUserSnapshot(update.getCandidateUserSnapshot()); return 1;
         });
         when(handovers.history(50L)).thenAnswer(call -> List.copyOf(history));
+        when(handovers.currentRoundHistory(50L)).thenAnswer(call -> List.copyOf(history));
+        when(handovers.currentRoundHistoryForUpdate(50L)).thenAnswer(call -> List.copyOf(history));
         when(handovers.command(anyString())).thenAnswer(call -> history.stream().filter(row -> row.getCommandKey().equals(call.getArgument(0))).findFirst().orElse(null));
         when(handovers.insert(any(Row.class))).thenAnswer(call -> {Row row=call.getArgument(0);row.setId((long)history.size()+1);history.add(0,row);return 1;});
         when(handovers.updateById(any(Row.class))).thenReturn(1);
@@ -178,13 +180,13 @@ class MesMarketReleaseHandoverTest {
         org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
         try {
             access.requireWritable(50L);
-            verify(handovers).history(50L);
-            verify(handovers,never()).historyForUpdate(anyLong());
+            verify(handovers).currentRoundHistory(50L);
+            verify(handovers,never()).currentRoundHistoryForUpdate(anyLong());
             verify(ledger,never()).acquireLedgerLock();
             org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
-            when(handovers.historyForUpdate(50L)).thenReturn(List.of());
+            when(handovers.currentRoundHistoryForUpdate(50L)).thenReturn(List.of());
             access.requireWritable(50L);
-            verify(handovers).historyForUpdate(50L);
+            verify(handovers).currentRoundHistoryForUpdate(50L);
             verify(ledger).acquireLedgerLock();
         } finally {
             org.springframework.transaction.support.TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);

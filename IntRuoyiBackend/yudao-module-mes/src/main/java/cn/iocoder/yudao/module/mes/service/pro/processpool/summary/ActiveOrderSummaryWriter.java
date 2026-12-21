@@ -4,11 +4,17 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineExecutionStateGuard;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineOrderProjectCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcContextService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineReworkContextService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderServiceImpl;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +42,9 @@ public class ActiveOrderSummaryWriter {
     private final MesFrontlinePqcContextService inspections;
     private final MesFrontlineOrderProjectCodeService projects;
     private final MesFrontlineReworkContextService rework;
+    private final MesProWorkOrderMapper workOrders;
+    private final MesReportAllocationReleaseStateService releases;
+    private final MesProEdhrNonconformanceReviewMapper reviews;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void flushCurrentTransaction() {
@@ -80,6 +89,24 @@ public class ActiveOrderSummaryWriter {
 
     private record Key(long tenant, long id) {}
 
+    // 两个入口提交事件前都会校验工单冻结。放行锁仅针对当前活跃订单，不能误挡同工单的返工轮次。
+    private List<MesProcessPoolActiveOrderDO> executableOrders(List<MesProcessPoolActiveOrderDO> active) {
+        var open = active.stream().filter(MesFrontlineExecutionStateGuard::isOpenActiveOrder).toList();
+        if (open.isEmpty()) return List.of();
+        var ids = open.stream().map(MesProcessPoolActiveOrderDO::getId).toList();
+        var locked = releases.findReleaseApplicationLockedActiveOrderIds(ids);
+        var workIds = open.stream().map(MesProcessPoolActiveOrderDO::getWorkOrderId).distinct().toList();
+        var byId = workOrders.selectListByIds(workIds).stream()
+                .collect(Collectors.toMap(MesProWorkOrderDO::getId, Function.identity()));
+        var frozen = reviews.selectBlockingByWorkOrderIds(workIds).stream()
+                .map(MesProEdhrNonconformanceReviewDO::getWorkOrderId).collect(Collectors.toSet());
+        return open.stream()
+                .filter(o -> !locked.contains(o.getId()) && !frozen.contains(o.getWorkOrderId()))
+                .filter(o -> MesFrontlineExecutionStateGuard.isExecutableWorkOrder(
+                        byId.get(o.getWorkOrderId()), o.getTenantId()))
+                .toList();
+    }
+
     private void refresh(long tenant, List<Long> ids) {
         var args = Map.of("tenant", tenant, "ids", ids);
         var previous = new HashMap<Long, Long>();
@@ -93,8 +120,6 @@ public class ActiveOrderSummaryWriter {
         }
         var rows = leaders.projectActiveOrders(active).stream()
                 .collect(Collectors.toMap(row -> row.getId(), Function.identity()));
-        var pqc = inspections.projectActiveOrders(active).stream().map(ActiveOrderListPayload::pqc)
-                .collect(Collectors.toMap(MesFrontlineActiveOrderRespVO::getActiveOrderId, Function.identity()));
         var voided = jdbc.queryForList("""
                 SELECT n.active_order_id FROM mes_pro_edhr_nonconformance_review n
                 JOIN mes_pro_process_pool_active_order a ON a.id=n.active_order_id AND a.tenant_id=n.tenant_id
@@ -102,9 +127,20 @@ public class ActiveOrderSummaryWriter {
                 WHERE n.tenant_id=:tenant AND n.active_order_id IN (:ids) AND n.deleted=0
                     AND n.review_status='closed' AND n.disposition='void'
                 """, args, Long.class);
-        var production = rows.values().stream()
-                .filter(row -> !voided.contains(row.getId()) && ActiveOrderListPayload.productionVisible(row))
+        var executable = executableOrders(active);
+        var production = executable.stream()
+                .filter(o -> !voided.contains(o.getId()))
+                .map(o -> Objects.requireNonNull(rows.get(o.getId()), "活跃订单缺少组长汇总"))
+                .filter(row -> !Boolean.TRUE.equals(row.getReadBlocked()))
                 .map(ActiveOrderListPayload::production)
+                .collect(Collectors.toMap(MesFrontlineActiveOrderRespVO::getActiveOrderId, Function.identity()));
+        var pqcFrozen = reviews.selectBlockingPqcSubmissionsByActiveOrderIds(
+                        executable.stream().map(MesProcessPoolActiveOrderDO::getId).toList()).stream()
+                .map(MesProEdhrNonconformanceReviewDO::getActiveOrderId).collect(Collectors.toSet());
+        var inspectable = executable.stream().filter(o -> !pqcFrozen.contains(o.getId())).toList();
+        var pqc = inspections.projectActiveOrders(inspectable).stream()
+                .filter(candidate -> !candidate.readBlocked())
+                .map(ActiveOrderListPayload::pqc)
                 .collect(Collectors.toMap(MesFrontlineActiveOrderRespVO::getActiveOrderId, Function.identity()));
         var candidates = new ArrayList<>(production.values());
         candidates.addAll(pqc.values());

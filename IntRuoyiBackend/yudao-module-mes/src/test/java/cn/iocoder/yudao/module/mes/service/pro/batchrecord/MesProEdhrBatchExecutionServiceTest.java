@@ -125,6 +125,8 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFlow6Completi
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort;
 import cn.iocoder.yudao.module.mes.service.pro.simulation.stage2_5.MesStage2_5BackfillBatchExecutionSimulationCommand;
 import cn.iocoder.yudao.module.mes.service.pro.simulation.stage2_5.MesStage2_5BackfillBatchExecutionSimulationServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderServiceImpl;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
@@ -1347,6 +1349,40 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void futureBindingCanLeaveAnUnreportedScheduleAfterWorkOrderCascadesTaskCompletion() {
+        var fixture = insertRouteFixture(true, true);
+        var work = fixture.workOrderId();
+        var route = fixture.routeId();
+        var item = workOrderMapper.selectById(work).getProductId();
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_work_order SET quantity=10, quantity_produced=0, quantity_scheduled=140 WHERE id=?", work);
+        jdbc.update("INSERT INTO mes_pro_schedule_order (tenant_id,work_order_id,product_id,route_id,route_version_id,status,quantity) "
+                + "VALUES (1,?,?,?,?,1,10)", work, item, route, fixture.routeVersionId());
+        for (int i = 0; i < 14; i++) {
+            jdbc.update("INSERT INTO mes_pro_schedule_order_process (tenant_id,schedule_order_id,route_version_id,reported_quantity) "
+                    + "SELECT tenant_id,id,route_version_id,0 FROM mes_pro_schedule_order WHERE work_order_id=?", work);
+            jdbc.update("INSERT INTO mes_pro_task (tenant_id,work_order_id,item_id,route_id,status,quantity,produced_quantity,"
+                    + "qualify_quantity,unqualify_quantity,changed_quantity) VALUES (1,?,?,?,0,10,0,0,0,0)", work, item, route);
+        }
+        // 使用真实关单逻辑：完成生产单会级联完成所有草稿任务，但不写报工或排产进度。
+        var tasks = new MesProTaskServiceImpl();
+        ReflectionTestUtils.setField(tasks, "taskMapper", taskMapper);
+        var orders = new MesProWorkOrderServiceImpl();
+        ReflectionTestUtils.setField(orders, "workOrderMapper", workOrderMapper);
+        ReflectionTestUtils.setField(orders, "taskService", tasks);
+        orders.finishWorkOrder(work);
+        var closed = taskMapper.selectListByWorkOrderId(work);
+        assertEquals(14, closed.size());
+        assertTrue(closed.stream().allMatch(t -> t.getStatus() == 4 && t.getFinishDate() != null));
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        assertNull(routeProductMapper.selectOrderPin(work));
+        assertNotNull(migrationMapper.lockSchedule(item)); // 普通迁移仍拦截，不改旧计划。
+        jdbc.update("UPDATE mes_pro_task SET produced_quantity=1 WHERE id=?", closed.get(0).getId());
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+    }
+
+    @Test
     void migrationReconcilesScheduledTaskSumWithoutTreatingItAsProductQuantity() {
         var fixture = insertRouteFixture(true, true);
         var work = fixture.workOrderId();
@@ -1448,6 +1484,18 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         row.setItemId(item);
         assertEquals(1, migrationMapper.insertOrderPins(1L, row, orders));
         assertEquals(1, migrationMapper.lockMigrationOrders(item).get(0).pinned());
+        jdbc.update("INSERT INTO mes_pro_edhr_nonconformance_review (tenant_id,review_code,source_type,active_order_id,"
+                + "work_order_id,review_status,disposition,nonconformance_reason,frozen_at) "
+                + "VALUES(1,'MIG-VOID','ACTIVE_ORDER',8288,?,'closed','void','test',CURRENT_TIMESTAMP)", workOrder.getId());
+        // 仍有排产或执行批次，不能只凭作废结论排除。
+        assertEquals(1, migrationMapper.lockMigrationOrders(item).size());
+        jdbc.update("UPDATE mes_pro_schedule_order SET status=3 WHERE work_order_id=?", workOrder.getId());
+        jdbc.update("UPDATE mes_pro_edhr_batch_execution SET status=30 WHERE work_order_id=?", workOrder.getId());
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        jdbc.update("UPDATE mes_pro_edhr_nonconformance_review SET active_order_id=8289 WHERE review_code='MIG-VOID'");
+        assertEquals(1, migrationMapper.lockMigrationOrders(item).size());
+        jdbc.update("UPDATE mes_pro_schedule_order SET status=1 WHERE work_order_id=?", workOrder.getId());
+        jdbc.update("UPDATE mes_pro_edhr_batch_execution SET status=10 WHERE work_order_id=?", workOrder.getId());
         jdbc.update("UPDATE mes_pro_schedule_order SET route_version_id=NULL WHERE product_id=?", item);
         jdbc.update("UPDATE mes_pro_edhr_batch_execution SET product_id=NULL WHERE work_order_id=?", workOrder.getId());
         assertNotNull(migrationMapper.lockUnmatchedSchedule(item, fixture.routeId()));

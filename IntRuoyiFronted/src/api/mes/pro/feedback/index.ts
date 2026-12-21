@@ -354,6 +354,7 @@ export interface FrontlinePqcTaskOptionVO {
   quantitySourceEventId?: number
   submittedDate?: string
   submittedByName?: string
+  submittedById?: number
   submittedAt?: string | number
   submittedInspection?: {
     actualInspectionQuantity: number
@@ -1463,6 +1464,16 @@ export const ProFeedbackApi = {
       isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent
     })
   },
+  submitFrontlinePqcProcess: async (
+    data: FrontlinePqcInspectionSubmitReqVO[],
+    options: { isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
+  ) => request.post<FrontlinePqcInspectionSubmitRespVO[]>({
+    url: '/mes/pro/feedback/frontline/device-account/pqc/submit-process',
+    timeout: 180000,
+    data,
+    ignoreErrorMessage: true,
+    ...options
+  }),
   // 只读确认 PQC 正式提交回执
   getFrontlinePqcSubmitReceipt: async (params: { pqcTaskId: number }, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.get<FrontlinePqcInspectionSubmitRespVO | null>({

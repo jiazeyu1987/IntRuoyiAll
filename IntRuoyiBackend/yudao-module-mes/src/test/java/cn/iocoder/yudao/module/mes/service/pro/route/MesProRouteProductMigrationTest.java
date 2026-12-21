@@ -450,8 +450,27 @@ class MesProRouteProductMigrationTest {
             return MesProRouteVersionDO.builder().id(id).active(true).lifecycleStatus("ACTIVE").build();
         }).when(lifecycle).publishCandidate(anyLong(), eq(5L));
         assertEquals("APPLIED", service.submit(91L));
-        verify(snapshots, atLeast(3)).requireComplete(30L, old);
+        verify(snapshots, atLeast(3)).requirePreservable(30L, old);
         verify(migrations).insertOrderPins(9L, batchRows.get(0), List.of(active));
+    }
+
+    @Test
+    void historicalWarningIsVisibleAndPartOfSingleAndBatchPreviews() {
+        var lines = correction();
+        var order = new MesProRouteProductMigrationMapper.OrderRoute(400L, 1L, 6L, 500L, 1, 0);
+        when(migrations.lockMigrationOrders(30L)).thenReturn(List.of(order));
+        var clean = service.preview(30L, 1L, 2L, true);
+        var batch = service.previewCorrection(1L, lines, true);
+        when(snapshots.requirePreservable(30L, order)).thenReturn(List.of("77:digest"));
+        var warned = service.preview(30L, 1L, 2L, true);
+        var warnedBatch = service.previewCorrection(1L, lines, true);
+        assertTrue(warned.warning().contains("旧单不补系数"));
+        assertEquals(warned.warning(), warnedBatch.checks().get(0).warning());
+        assertNotNull(warnedBatch.fingerprint());
+        assertNotEquals(clean.fingerprint(), warned.fingerprint());
+        assertNotEquals(batch.fingerprint(), warnedBatch.fingerprint());
+        assertThrows(ServiceException.class, () -> service.createCorrection(1L, lines, batch.fingerprint(), "旧预览", true));
+        verify(migrations, never()).insertOrderPins(anyLong(), any(), any());
     }
 
     @Test
@@ -461,9 +480,20 @@ class MesProRouteProductMigrationTest {
         var active = new MesProRouteProductMigrationMapper.OrderRoute(401L, 1L, 11L, 501L, 1, 0);
         when(migrations.lockMigrationOrders(32L)).thenReturn(List.of(active));
         doThrow(cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("快照损坏"))
-                .when(snapshots).requireComplete(32L, active);
+                .when(snapshots).requirePreservable(32L, active);
         assertTrue(assertThrows(ServiceException.class, () -> executor.executeApproved(request.getContext(), request, 6L))
                 .getMessage().contains("快照损坏"));
+        verify(migrations, never()).insertOrderPins(anyLong(), any(), any());
+        verifyNoInteractions(workflow, lifecycle);
+    }
+
+    @Test
+    void directPublishRechecksHistoricalScheduleAfterSavingCorrection() {
+        saveBatch(true);
+        directPolicy();
+        when(migrations.lockUnmatchedSchedule(30L, 1L)).thenReturn(new MesProRouteProductMigrationMapper.ScheduleConflict(
+                77L, "SCH-77", "MO-88", 100L, null, "生产订单已完成，但无法确认原排产和关联任务均未执行"));
+        assertThrows(ServiceException.class, () -> service.submit(91L));
         verify(migrations, never()).insertOrderPins(anyLong(), any(), any());
         verifyNoInteractions(workflow, lifecycle);
     }
@@ -472,9 +502,11 @@ class MesProRouteProductMigrationTest {
     void unmatchedScheduleBatchUpgradeAndBomCannotUsePreservation() {
         assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true));
         correction();
-        when(migrations.lockUnmatchedSchedule(30L, 1L)).thenReturn(77L);
-        assertTrue(assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true))
-                .getMessage().contains("排产工单 77"));
+        when(migrations.lockUnmatchedSchedule(30L, 1L)).thenReturn(new MesProRouteProductMigrationMapper.ScheduleConflict(
+                77L, "SCH-77", "MO-88", 100L, 101L, "排产与活跃订单的工艺版本不同"));
+        String message = assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true)).getMessage();
+        assertTrue(message.contains("排产工单 77（SCH-77），生产订单 MO-88：排产与活跃订单的工艺版本不同"));
+        assertTrue(message.contains("排产版本编号 100，活跃版本编号 101"));
         when(migrations.lockUnmatchedSchedule(30L, 1L)).thenReturn(null);
         when(migrations.lockUnmatchedBatch(30L)).thenReturn(78L);
         assertTrue(assertThrows(ServiceException.class, () -> service.preview(30L, 1L, 2L, true))

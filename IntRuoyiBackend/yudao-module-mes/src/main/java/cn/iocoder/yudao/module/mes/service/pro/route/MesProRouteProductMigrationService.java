@@ -48,7 +48,7 @@ public class MesProRouteProductMigrationService {
 
     public record Preview(Long itemId, String itemCode, String specification, Long sourceRouteId, String sourceLabel,
                           Long sourceVersionId, Long targetRouteId, String targetLabel, Long targetVersionId,
-                          int bomCount, String fingerprint) {}
+                          int bomCount, String fingerprint, String warning) {}
 
     public Preview preview(Long itemId, Long source, Long target) {
         return preview(itemId, source, target, false);
@@ -64,7 +64,7 @@ public class MesProRouteProductMigrationService {
         Long target = plan.target().active().getRouteId();
         return new Preview(itemId, plan.item().getCode(), plan.item().getSpecification(), source, plan.source().label(),
                 plan.source().active().getId(), target, plan.target().label(), plan.target().active().getId(),
-                plan.bomCount(), plan.fingerprint());
+                plan.bomCount(), plan.fingerprint(), plan.warning());
     }
 
     public Long create(Long itemId, Long source, Long target, String fingerprint, String reason) {
@@ -237,11 +237,10 @@ public class MesProRouteProductMigrationService {
         }
         if (futureOnly) {
             requireNoBom(itemId);
-            eligibleOrders(itemId, source);
+            var preservation = eligibleOrders(itemId, source);
             var plan = MesProRouteProductMigrationPlan.correctWithoutBom(source < target ? first : second,
                     source < target ? second : first, item);
-            return new MesProRouteProductMigrationPlan(plan.source(), plan.target(), item, 0,
-                    DigestUtil.sha256Hex("KEEP_ACTIVE_SINGLE:" + plan.fingerprint()));
+            return preservation.describe(plan, true);
         }
         if (migrations.lockWorkOrder(itemId) != null) throw invalidParamException("该产品仍有未完成生产工单");
         requireIdle(itemId);
@@ -271,7 +270,7 @@ public class MesProRouteProductMigrationService {
     public record CorrectionLine(@NotBlank @Size(max = 255) String itemCode,
                                  @NotBlank @Size(max = 255) String sourceCode,
                                  @NotBlank @Size(max = 255) String targetCode) {}
-    public record Check(String itemCode, String targetCode, String specification, String problem) {}
+    public record Check(String itemCode, String targetCode, String specification, String problem, String warning) {}
     public record CorrectionPreview(String sourceLabel, List<Check> checks, String fingerprint) {}
     private record Selection(Long itemId, String code, Long targetId, String targetCode) {}
     private record Batch(CorrectionPreview preview, List<MesProRouteProductMigrationPlan> plans) {}
@@ -357,6 +356,7 @@ public class MesProRouteProductMigrationService {
                 throw invalidParamException("物料或目标流程编码已变化：" + line.code());
             }
             String problem = null;
+            String warning = null;
             try {
                 if (migrations.lockConflicts(id, source, line.targetId()).stream().anyMatch(other -> !self.contains(other))) {
                     throw invalidParamException("产品或流程已有未结束迁移单");
@@ -366,45 +366,68 @@ public class MesProRouteProductMigrationService {
                     throw invalidParamException("来源不是唯一正式归属，或其他流程版本已占用");
                 }
                 requireNoBom(id);
+                Preservation preservation = null;
                 if (futureOnly) {
-                    eligibleOrders(id, source);
+                    preservation = eligibleOrders(id, source);
                 } else {
                     requireIdle(id);
                     if (migrations.lockStartedWorkOrder(id) != null) throw invalidParamException("未结束工单已有生产、排产、放行记录或状态异常");
                 }
-                plans.add(MesProRouteProductMigrationPlan.correctWithoutBom(from, target, item));
+                var plan = MesProRouteProductMigrationPlan.correctWithoutBom(from, target, item);
+                if (preservation != null) plan = preservation.describe(plan, false);
+                warning = plan.warning();
+                plans.add(plan);
             } catch (ServiceException blocked) {
                 if (!self.isEmpty()) throw invalidParamException(line.code() + "：" + blocked.getMessage());
                 problem = blocked.getMessage();
             }
-            checks.add(new Check(line.code(), code, item.getSpecification(), problem));
+            checks.add(new Check(line.code(), code, item.getSpecification(), problem, warning));
         }
         String fingerprint = checks.size() == plans.size() ? DigestUtil.sha256Hex((futureOnly ? "KEEP_ACTIVE_BATCH:" : "CORRECTION:") +
                 String.join(":", plans.stream().map(MesProRouteProductMigrationPlan::fingerprint).toList())) : null;
         return new Batch(new CorrectionPreview(from.label(), checks, fingerprint), plans);
     }
 
-    private List<MesProRouteProductMigrationMapper.OrderRoute> eligibleOrders(Long item, Long route) {
+    private record Preservation(List<MesProRouteProductMigrationMapper.OrderRoute> orders,
+                                Map<Long, List<String>> unmetered) {
+        MesProRouteProductMigrationPlan describe(MesProRouteProductMigrationPlan plan, boolean single) {
+            String fingerprint = single ? DigestUtil.sha256Hex("KEEP_ACTIVE_SINGLE:" + plan.fingerprint()) : plan.fingerprint();
+            String warning = null;
+            if (!unmetered.isEmpty()) {
+                // 从预检到发布，任何新增或改变的历史计量异常都必须重新提示，不能沿用旧预览。
+                fingerprint = DigestUtil.sha256Hex(fingerprint + ":UNMETERED:" + unmetered);
+                warning = unmetered.size() + " 张旧单的原工艺和冻结记录都未配置输出系数。只切换后续订单，旧单不补系数，仍可能无法查看或报工。";
+            }
+            return new MesProRouteProductMigrationPlan(plan.source(), plan.target(), plan.item(), 0, fingerprint, warning);
+        }
+    }
+
+    private Preservation eligibleOrders(Long item, Long route) {
         var orders = migrations.lockMigrationOrders(item);
-        Long schedule = migrations.lockUnmatchedSchedule(item, route);
+        var schedule = migrations.lockUnmatchedSchedule(item, route);
         if (schedule != null) {
-            throw invalidParamException("排产工单 {} 与活跃订单不匹配，或不能确认是原工艺下尚未投产的计划，不能迁移", schedule);
+            throw invalidParamException("排产工单 {}（{}），生产订单 {}：{}。排产版本编号 {}，活跃版本编号 {}，不能迁移",
+                    schedule.id(), Objects.toString(schedule.scheduleCode(), "编号缺失"),
+                    Objects.toString(schedule.workOrderCode(), "编号缺失"), schedule.reason(),
+                    Objects.toString(schedule.scheduledVersion(), "缺失"), Objects.toString(schedule.activeVersion(), "无"));
         }
         Long batch = migrations.lockUnmatchedBatch(item);
         if (batch != null) {
             throw invalidParamException("执行批次 {} 与活跃订单的产品、工艺或版本不一致，不能迁移", batch);
         }
         Set<Long> seen = new HashSet<>();
+        Map<Long, List<String>> unmetered = new TreeMap<>();
         for (var order : orders) {
             if (!Integer.valueOf(1).equals(order.valid()) || order.activeId() == null || order.versionId() == null
                     || order.routeId() == null || !seen.add(order.workOrderId())
                     || (!Integer.valueOf(1).equals(order.pinned()) && !route.equals(order.routeId()))) {
                 throw invalidParamException("工单 {} 缺少唯一活跃订单、正在升版或原工艺冲突，不能迁移", order.workOrderId());
             }
-            snapshots.requireComplete(item, order);
+            var missing = snapshots.requirePreservable(item, order);
+            if (!missing.isEmpty()) unmetered.put(order.workOrderId(), missing);
         }
         // 重复迁移也要检查已保留的版本，但绝不覆盖它。
-        return orders.stream().filter(order -> Integer.valueOf(0).equals(order.pinned())).toList();
+        return new Preservation(orders.stream().filter(order -> Integer.valueOf(0).equals(order.pinned())).toList(), unmetered);
     }
 
     // 以生效事务为界，审批期间新入池的也要保留；没有入池的普通工单不固定工艺。
@@ -414,7 +437,7 @@ public class MesProRouteProductMigrationService {
             if (!Integer.valueOf(0).equals(row.getBomCount())) {
                 throw invalidParamException("仅无 BOM 归属纠正可保留旧工单工艺");
             }
-            var orders = eligibleOrders(row.getItemId(), row.getSourceRouteId());
+            var orders = eligibleOrders(row.getItemId(), row.getSourceRouteId()).orders();
             for (int offset = 0; offset < orders.size(); offset += 500) {
                 var part = orders.subList(offset, Math.min(offset + 500, orders.size()));
                 if (migrations.insertOrderPins(TenantContextHolder.getRequiredTenantId(), row, part) != part.size()) {

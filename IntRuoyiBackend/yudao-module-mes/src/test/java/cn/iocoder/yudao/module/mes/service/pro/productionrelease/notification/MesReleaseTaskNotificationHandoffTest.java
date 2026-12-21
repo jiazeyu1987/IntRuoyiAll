@@ -56,6 +56,7 @@ class MesReleaseTaskNotificationHandoffTest {
     void clearTransactionContext() {
         TransactionSynchronizationManager.clear();
         TenantContextHolder.clear();
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -83,6 +84,9 @@ class MesReleaseTaskNotificationHandoffTest {
 
     @Test
     void formalPqcApprovalCreatesManagerTaskWithoutInboxDelivery() {
+        var actor = new cn.iocoder.yudao.framework.security.core.LoginUser().setId(9908090346L).setTenantId(1L);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(actor, null, List.of()));
         MesProEdhrBatchExecutionMapper batches = mock(MesProEdhrBatchExecutionMapper.class);
         MesProEdhrReleaseTransactionMapper releases = mock(MesProEdhrReleaseTransactionMapper.class);
         MesProductionReleaseRequiredCandidateResolver candidates =
@@ -117,11 +121,43 @@ class MesReleaseTaskNotificationHandoffTest {
 
         var initializer = new MesProductionReleaseManagerStageInitializerImpl(applications, batches, releases, tasks,
                 candidates, readiness);
+        ReflectionTestUtils.setField(initializer, "workTaskService",
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService.class));
+        ReflectionTestUtils.setField(initializer, "approvalAuthority",
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class));
+        when(batches.selectByTenantIdAndIdForUpdate(1L, 952L))
+                .thenReturn(new MesProEdhrBatchExecutionDO().setId(952L).setTenantId(1L));
         ReflectionTestUtils.setField(initializer, "lifecycleGuard", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrBatchLifecycleGuard.class));
+        var releaseFacts = mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl.class);
+        ReflectionTestUtils.setField(initializer, "releaseFacts", releaseFacts);
+        var activeOrderFacts = mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrActiveOrderReleaseFactService.class);
+        ReflectionTestUtils.setField(initializer, "activeOrderFacts", activeOrderFacts);
+        var completionProof = new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrSourceCreationEvidence(
+                "COMPLETION_MAIN_V1", 12L, "12", "1", "d".repeat(64), 13L, "e".repeat(64));
+        when(activeOrderFacts.require(224L, 952L, hash)).thenReturn(
+                new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrVerifiedActiveOrderReleaseFact(
+                        224L, 952L, hash, "d".repeat(64), completionProof, 14L, "f".repeat(64), 15L));
+        when(releaseFacts.produceActiveOrderManagerPrecheck(any(), any(), any(), any())).thenAnswer(invocation -> {
+            MesProEdhrReleaseTransactionDO transaction = invocation.getArgument(0);
+            return transaction.setRequiredCheckCount(6).setFailedCheckCount(0).setBlockingCheckCount(0)
+                    .setPrecheckSnapshotJson("{\"requiredCheckCount\":6}");
+        });
+        var initializerAudit = mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class);
+        when(initializerAudit.append(any(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand.class)))
+                .thenReturn(new cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditAppendResult(
+                        21L, 1L, "f".repeat(64), false));
+        ReflectionTestUtils.setField(initializer, "audit", initializerAudit);
+        ReflectionTestUtils.setField(initializer, "handoffAssociations",
+                mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesEdhrManagedHandoffMaterialAssociationStore.class));
+        when(releases.updateById(any(MesProEdhrReleaseTransactionDO.class))).thenReturn(1);
         initializer.initializeManagerReleaseStage(
                 new MesProductionReleaseManagerStageInitializationCommand().setApplicationId(224L)
                         .setBatchExecutionId(952L).setExpectedApplicationVersion(5)
-                        .setReportSnapshotHash(hash).setActiveOrderFormalFacts(true));
+                        .setReportSnapshotHash(hash).setActiveOrderFormalFacts(true)
+                        .setSourceMethod("MANAGED_PQC_APPROVE").setSourceWorkTaskId(2734L)
+                        .setSourceActorId(9908090346L).setSourceExpectedApplicationVersion(4)
+                        .setSourceIdempotencyKey("notify-manager-handoff")
+                        .setSourcePayloadHash("a".repeat(64)).setReportEvidences(List.of()));
 
         ArgumentCaptor<MesProEdhrWorkTaskDO> task = ArgumentCaptor.forClass(MesProEdhrWorkTaskDO.class);
         verify(tasks).insert(task.capture());
