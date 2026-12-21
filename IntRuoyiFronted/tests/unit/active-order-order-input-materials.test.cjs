@@ -15,7 +15,11 @@ const body = names.map(name => {
 }).join('\n')
 const js = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const setup = detail => Function('props', 'computed', `${js}; return { pickListMaterials, pickListDocuments, productionMaterialListActualUsageByCode }`)({ detail }, computed)
-const material = (overrides = {}) => ({ materialCode: 'MAT-1', actualQuantity: 10, baseActualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListNos: ['PICK-1'], sourcePickListDocuments: [{ id: '2118566488787140609', billNo: 'PICK-1', productionOrderNos: ['WO-1'] }], ...overrides })
+const issue = (overrides = {}) => ({
+  id: '2118566488787140609', billNo: 'PICK-1', productionOrderNos: ['WO-1'],
+  actualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListItemIds: ['31'], ...overrides
+})
+const material = (overrides = {}) => ({ materialCode: 'MAT-1', actualQuantity: 10, baseActualQuantity: 10, batchCodes: ['LOT-1'], sourcePickListNos: ['PICK-1'], sourcePickListDocuments: [issue()], ...overrides })
 
 test('order inputs render without process bindings and retain document and batch evidence', () => {
   const detail = { inputMaterialUsages: [material()], processes: [{ processName: '初包装', inputMaterials: [] }] }
@@ -34,6 +38,46 @@ test('explicit process and order references to the same issue do not duplicate q
   assert.equal(s.pickListDocuments.value[0].rows.length, 1)
   assert.deepEqual(s.pickListMaterials.value[0].sourceProcessNames, ['订单级领料', '初包装'])
   assert.equal(s.productionMaterialListActualUsageByCode.value.get('MAT-1'), 10)
+})
+
+test('the same bill has one row across numeric and textual references, without rounding long IDs', () => {
+  const order = material({ sourcePickListDocuments: [issue({ id: 123 })] })
+  const process = material({ sourcePickListDocuments: [issue({ id: '123' })] })
+  const s = setup({ inputMaterialUsages: [order], processes: [{ processName: '包装', inputMaterials: [process] }] })
+  assert.equal(s.pickListDocuments.value.length, 1)
+  assert.deepEqual(s.pickListDocuments.value[0].rows[0].sourceProcessNames, ['订单级领料', '包装'])
+})
+
+test('each bill shows only its own frozen quantities and lots, independent of order and process totals', () => {
+  const first = issue({ billNo: '881SOUT00270924', batchCodes: ['XJC260211'] })
+  const second = issue({ id: '2118566488787140610', billNo: '881SOUT00270928', actualQuantity: 4,
+    batchCodes: ['XJC260324'], sourcePickListItemIds: ['32'] })
+  const boxes = material({ materialCode: 'BOX', sourcePickListNos: [first.billNo, second.billNo],
+    batchCodes: ['XJC260211', 'XJC260324'], sourcePickListDocuments: [first, second] })
+  const carton = material({ materialCode: 'CARTON', actualQuantity: 2, sourcePickListNos: [first.billNo],
+    sourcePickListDocuments: [{ ...first, actualQuantity: 3, batchCodes: ['A', 'B'], sourcePickListItemIds: ['33', '34'] }] })
+  const processBox = { ...boxes, actualQuantity: 14, baseActualQuantity: 14 }
+  const s = setup({ inputMaterialUsages: [boxes, carton], processes: [
+    { processName: '中包装', inputMaterials: [processBox] }, { processName: '复包装', inputMaterials: [processBox] }
+  ] })
+  const documents = s.pickListDocuments.value
+  assert.deepEqual(documents.map(d => [d.billNo, d.rows.map(r => [r.materialCode, r.actualQuantity, r.batchCodes, r.sourcePickListItemIds])]), [
+    ['881SOUT00270924', [['BOX', 10, ['XJC260211'], ['31']], ['CARTON', 3, ['A', 'B'], ['33', '34']]]],
+    ['881SOUT00270928', [['BOX', 4, ['XJC260324'], ['32']]]]
+  ])
+  for (const doc of documents) assert.deepEqual(doc.rows[0].sourceProcessNames, ['订单级领料', '中包装', '复包装'])
+  assert.deepEqual(documents[0].rows[1].sourceProcessNames, ['订单级领料'])
+  assert.equal(s.productionMaterialListActualUsageByCode.value.get('BOX'), 14)
+  assert.equal(s.productionMaterialListActualUsageByCode.value.get('CARTON'), 2)
+})
+
+test('process-only manual evidence is not relabelled as an order issue; missing bill facts cannot use aggregate values', () => {
+  const manual = setup({ processes: [{ processName: '包装', inputMaterials: [material()] }] })
+  assert.deepEqual(manual.pickListDocuments.value[0].rows[0].sourceProcessNames, ['包装'])
+  for (const invalid of [{ actualQuantity: null }, { batchCodes: [] }, { sourcePickListItemIds: [] }]) {
+    const s = setup({ inputMaterialUsages: [material({ sourcePickListDocuments: [issue(invalid)] })] })
+    assert.throws(() => s.pickListDocuments.value, /缺少本单实发明细/)
+  }
 })
 
 test('distinct batches remain separate and absent document metadata is not invented', () => {

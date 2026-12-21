@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.handoff;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionPayloadId;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
@@ -158,7 +159,9 @@ public class MesSignedReturnCorrectionResolver {
 
     private Long sourceActiveId(MesProProcessPoolEventDO event) {
         if("PRODUCTION_SUBMIT".equals(event.getEventType())) {
-            var n=JsonUtils.parseTree(event.getRawPayload()).path("activeOrderId");require(n.isIntegralNumber()&&n.longValue()>0,"补正原周期缺失");return n.longValue();
+            Long cycle = MesProductionPayloadId.positive(JsonUtils.parseTree(event.getRawPayload()).path("activeOrderId"));
+            require(cycle != null, "补正原周期缺失");
+            return cycle;
         }
         var task=pqcTasks.selectById(event.getFeedbackSourceId());require(task!=null&&Objects.equals(task.getTenantId(),tenant()),"PQC补正原周期缺失");return task.getActiveOrderId();
     }

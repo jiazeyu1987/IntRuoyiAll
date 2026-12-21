@@ -96,7 +96,7 @@
             {{ queryParams.submitDate }} · {{ total }} 条提交事件
           </div>
         </div>
-        <el-segmented v-model="viewMode" :options="viewModeOptions" />
+        <el-segmented v-model="viewMode" :options="viewModeOptions" @change="rememberPreference('config.timeline', String($event))" />
       </div>
 
       <div v-if="viewMode === 'timeline'" v-loading="loading" class="process-pool-timeline__list">
@@ -340,6 +340,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -417,7 +418,7 @@ const closureEvidenceAnswers = computed<ProductionExecutionEvidenceAnswerVO[]>((
     (answer): answer is ProductionExecutionEvidenceAnswerVO => Boolean(answer)
   )
 })
-const viewMode = ref<ViewMode>('timeline')
+const viewMode = ref<ViewMode>(preferredOption('config.timeline', ['timeline', 'gantt'] as const, 'timeline'))
 const viewModeOptions = [
   { label: '时间轴', value: 'timeline' },
   { label: '甘特图', value: 'gantt' }

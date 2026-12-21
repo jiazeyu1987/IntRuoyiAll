@@ -5,8 +5,10 @@ const materials = [
   { materialName: '乙', outputQuantity: 6, lossQuantity: 1 }
 ]
 const { buildProductionFormalSubmitConfirmation } = loadPanelFunctions(
-  ['buildProductionFormalSubmitConfirmation'],
+  ['buildProductionFormalSubmitConfirmation', 'resolveProductionLossQuantity', 'buildProductionLossDetailsForSubmitScope'],
   {
+    draft: { fieldValues: {} },
+    productionDefectDraft: {},
     resolveProductionProgressQuantity: (rows) => {
       assert.equal(rows, materials)
       return 6
@@ -14,8 +16,8 @@ const { buildProductionFormalSubmitConfirmation } = loadPanelFunctions(
   }
 )
 assert.equal(
-  buildProductionFormalSubmitConfirmation(materials),
-  '本次报工生产数量6；甲：实际产出10，损耗2；乙：实际产出6，损耗1'
+  buildProductionFormalSubmitConfirmation(materials).text,
+  '本次折算工序进度：6，损耗合计：3\n甲：实际产出10，损耗2\n乙：实际产出6，损耗1'
 )
 const payload = declaration('buildFrontlineFormalSubmitPayload')
 assert.match(payload, /selectedDevices: submittedSelectedDevices/)

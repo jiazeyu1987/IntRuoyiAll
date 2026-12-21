@@ -28,7 +28,7 @@ const requestFields = [...applyRequest.matchAll(/^\s*(\w+)\??\s*:/gm)].map((matc
 assert.deepStrictEqual(
   requestFields,
   ['activeOrderId', 'idempotencyKey', 'applyRemark', 'confirmNoReplenishmentInfo', 'confirmIncompleteProgress',
-    'outputSnapshotId', 'wholeOrderRework'],
+    'outputSnapshotId', 'wholeOrderRework', 'simulationLossReviewKey'],
   'release apply accepts the selected snapshot and rework confirmation, never a client-supplied quantity.'
 )
 assert.match(applyRequest, /activeOrderId:\s*number/)
@@ -38,6 +38,7 @@ assert.match(applyRequest, /confirmNoReplenishmentInfo\?:\s*boolean/)
 assert.match(applyRequest, /confirmIncompleteProgress\?:\s*boolean/)
 assert.match(applyRequest, /outputSnapshotId\?:\s*number\s*\|\s*string/)
 assert.match(applyRequest, /wholeOrderRework\?:\s*boolean/)
+assert.match(applyRequest, /simulationLossReviewKey\?:\s*string/)
 assert.doesNotMatch(
   api,
   /clientRequestId/,
@@ -119,9 +120,10 @@ assert.match(
 const applyCall =
   releaseFlow.match(/applyTeamLeaderActiveOrderRelease\(\{([\s\S]*?)\n\s*\},\s*\{/)?.[1]
 assert.ok(applyCall, 'the formal apply request payload must be found before checking its fields.')
+assert.match(applyCall, /preview\.simulationLossReviewKey \? \{ simulationLossReviewKey: preview\.simulationLossReviewKey \} : \{\}/)
 assert.doesNotMatch(
   applyCall,
-  /(?:batchExecutionId|releaseTransactionId|releaseApprovalWorkTaskId|sourceSnapshotHash|signatureEvidenceCount)\s*:/,
+  /(?:batchExecutionId|releaseTransactionId|releaseApprovalWorkTaskId|sourceSnapshotHash|signatureEvidenceCount|confirmedQuantity|outputQuantity)\s*:/,
   'the apply request must not construct backend ids, source hashes, or signature evidence.'
 )
 assert.doesNotMatch(

@@ -295,7 +295,7 @@ public class MesBatchExecutionAuthoritativeContextResolver {
         if (!exceptions.isEmpty()) {
             // The active-order link is content-hashed, unlike the external receipt witness.
             snapshot.put("orderExceptions", exceptions.stream()
-                    .map(item -> Map.of("code", item.code(), "message", item.message())).toList());
+                    .map(MesOrderException::snapshotFields).toList());
         }
         gaps.writeEvidence(snapshot);
         String snapshotJson = JSON.toJSONString(snapshot);

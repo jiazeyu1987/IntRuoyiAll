@@ -245,6 +245,23 @@ class MesProductionReleaseBusinessReadinessServiceTest {
     }
 
     @Test
+    void zeroCompletionAloneWarnsAndDoesNotWaiveMandatoryInspection() {
+        var batch = batch();
+        var app = application(batch);
+        var zero = new MesOrderException(MesOrderException.PRODUCTION_ZERO_CONFIRMED, "原始确认数量为 0，待核实");
+        when(orderExceptionReader.read(901L, 801L, 301L)).thenReturn(List.of(zero),
+                List.of(zero, new MesOrderException(MesOrderException.PQC_INCOMPLETE, "必检未完成")));
+        when(releaseCompletenessService.evaluateInspectionResult(batch)).thenReturn(passingInspection());
+        var ready = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals("WARNING", ready.dhrStatus());
+        assertFalse(ready.hasBlockingChecks());
+        var blocked = service.resolveActiveOrderFormalFactsReadiness(batch, app);
+        assertEquals("WARNING", blocked.dhrStatus());
+        assertEquals("BLOCKER", blocked.inspectionStatus());
+        assertTrue(blocked.hasBlockingChecks());
+    }
+
+    @Test
     void pendingLossWarnsWithoutPassingOrWaivingMandatoryInspection() {
         var batch = batch();
         var app = application(batch);

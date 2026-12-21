@@ -234,6 +234,7 @@ import cn.iocoder.yudao.module.mes.service.pro.frontline.PqcResultValueValidator
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.*;
 import com.alibaba.druid.spring.boot3.autoconfigure.DruidDataSourceAutoConfigure;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.baomidou.mybatisplus.autoconfigure.MybatisPlusAutoConfiguration;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.github.yulichang.autoconfigure.MybatisPlusJoinAutoConfiguration;
@@ -403,6 +404,190 @@ class MesCompletionSourceProducerPersistenceTest {
         var replay = completion.complete(LEADER, command().setConfirmIncompleteProgress(true));
         assertEquals(completed.getCompletionReceiptId(), replay.getCompletionReceiptId());
         assertEquals(before, watermark());
+    }
+
+    @Test
+    void confirmedReviewedZeroKeepsTheAllocationEventReviewAndOriginalQuantity() {
+        tx(() -> {
+            // Both outputs are required. The report has a positive pool, but no complete set yet.
+            var snapshots = context.getBean(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
+            var snapshot = snapshots.selectById(initialRow12().getId());
+            String config = JsonUtils.toJsonString(Map.of(
+                    "routeProcessId", snapshot.publishedNodeId(), "processId", snapshot.getProcessId(),
+                    "outputMaterialIds", List.of(76104108L, 76104117L),
+                    "outputMaterialQuantityFactors", Map.of("76104108", 1, "76104117", 1),
+                    "inputMaterialIds", List.of()));
+            snapshot.setProductionConfigSnapshotJson(config);
+            snapshot.setProductionConfigSnapshotSha256(DigestUtil.sha256Hex(config));
+            assertEquals(1, snapshots.updateById(snapshot));
+            var event = signedProduction(List.of(
+                    Map.of("materialId", 76104108L, "outputQuantity", new BigDecimal("1024.000000")),
+                    Map.of("materialId", 76104117L, "outputQuantity", BigDecimal.ZERO)));
+            var allocation = approvedAllocation(event);
+            assertTrue(allocation.getAllocatedQuantity().signum() > 0);
+            assertEquals(0, event.getReportOutputQuantity().compareTo(allocation.getAllocatedQuantity()));
+            context.getBean(MesTeamLeaderOrderProcessCompletionService.class)
+                    .applyConfirmedAllocations(event, List.of(allocation));
+        });
+        var source = zeroCompletion();
+        assertEquals(productionReviewId, source.getLastReviewId());
+        assertEquals(JsonUtils.toJsonString(List.of(productionEventId)), source.getSourceEventIdsJson());
+        assertEquals(JsonUtils.toJsonString(List.of(allocationId)), source.getSourceAllocationIdsJson());
+        var event = context.getBean(MesProProcessPoolEventMapper.class).selectById(productionEventId);
+        var review = context.getBean(MesProcessPoolSubmissionReviewMapper.class).selectById(productionReviewId);
+        var allocation = context.getBean(MesProcessPoolReportAllocationMapper.class).selectById(allocationId);
+        var receipt = confirmZeroAndVerifyReplay(source);
+        var frozen = JsonUtils.parseTree(receipt.getFormalSourceSnapshotJson());
+        assertFalse(frozen.has("unreportedZeroCompletions"));
+        var row = onlyRow(frozen.path("completions"), source.getId());
+        assertNumericZero(row.path("confirmedQuantity"));
+        assertEquals(source.getCompletionStatus(), row.path("completionStatus").asText());
+        assertEquals(source.getAggregateHash(), row.path("aggregateHash").asText());
+        assertEquals(source.getSourceEventIdsJson(), row.path("sourceEventIdsJson").asText());
+        assertEquals(source.getSourceAllocationIdsJson(), row.path("sourceAllocationIdsJson").asText());
+        assertEquals(productionEventId.toString(), row.path("lastEventId").asText());
+        assertEquals(productionReviewId.toString(), row.path("lastReviewId").asText());
+        var assigned = onlyRow(frozen.path("allocations"), allocationId);
+        assertEquals(productionEventId.toString(), assigned.path("eventId").asText());
+        assertEquals(productionReviewId.toString(), assigned.path("reviewId").asText());
+        assertEquals(0, allocation.getAllocatedQuantity().compareTo(assigned.path("allocatedQuantity").decimalValue()));
+        var submitted = onlyRow(frozen.at("/productionFacts/events"), productionEventId);
+        assertEquals(event.getRawPayload(), submitted.path("rawPayload").asText());
+        assertEquals(event.getSignatureId().toString(), submitted.path("signatureId").asText());
+        assertEquals(event.getSignatureSnapshot(), submitted.path("signatureSnapshot").asText());
+        var reviewed = onlyRow(frozen.at("/productionFacts/reviews"), productionReviewId);
+        assertEquals(productionEventId.toString(), reviewed.path("eventId").asText());
+        assertEquals("APPROVED", reviewed.path("reviewStatus").asText());
+        assertEquals(review.getReviewSignatureId().toString(), reviewed.path("reviewSignatureId").asText());
+        assertEquals(review.getReviewSignatureSnapshotJson(), reviewed.path("reviewSignatureSnapshotJson").asText());
+        var signatures = JsonUtils.parseTree(receipt.getSignatureSnapshotJson());
+        var signed = onlyRow(signatures.path("productionCompletionSignatures"), source.getId());
+        assertNumericZero(signed.path("confirmedQuantity"));
+        assertEquals(productionReviewId.toString(), signed.path("lastReviewId").asText());
+        assertBatchSourceIds(receipt, source.getId(), allocationId);
+        var persisted = context.getBean(MesProcessPoolOrderProcessCompletionMapper.class).selectById(source.getId());
+        assertEquals("IN_PROGRESS", persisted.getCompletionStatus());
+        assertEquals(0, persisted.getConfirmedQuantity().signum());
+        assertEquals("SUCCESS", persisted.getBackfillStatus());
+        assertEquals(receipt.getBatchRecordId(), persisted.getBackfillExecutionId());
+    }
+
+    @Test
+    void confirmedZeroAfterLastAllocationWasSupersededIsOnlyAnExceptionNotABackfillSource() {
+        tx(() -> {
+            var event = signedProduction(List.of(Map.of(
+                    "materialId", 76104108L, "outputQuantity", new BigDecimal("1024.000000"))));
+            var allocations = context.getBean(MesProcessPoolReportAllocationMapper.class);
+            var pending = initialRow8();
+            pending.setEventId(event.getId());
+            pending.setConfirmedAt(event.getServerSubmitTime());
+            insert(allocations, pending);
+            login(LEADER);
+            assertEquals(1, allocations.supersedeCurrentRows(List.of(pending.getId()), 2));
+            assertTrue(allocations.selectListByActiveOrderIds(List.of(ORDER)).isEmpty());
+            // Reconcile the affected target, not a fabricated empty completion or a zero allocation.
+            context.getBean(MesTeamLeaderOrderProcessCompletionService.class)
+                    .reconcileAffectedAllocations(event, List.of(pending));
+        });
+        var source = zeroCompletion();
+        assertNull(source.getLastReviewId());
+        assertEquals("[]", source.getSourceEventIdsJson());
+        assertEquals("[]", source.getSourceAllocationIdsJson());
+        var receipt = confirmZeroAndVerifyReplay(source);
+        var frozen = JsonUtils.parseTree(receipt.getFormalSourceSnapshotJson());
+        for (String path : List.of("/completions", "/allocations", "/productionFacts/events", "/productionFacts/reviews")) {
+            assertEquals(JsonUtils.parseTree("[]"), frozen.at(path), path);
+        }
+        assertEquals(JsonUtils.parseTree("[]"), JsonUtils.parseTree(receipt.getSignatureSnapshotJson())
+                .path("productionCompletionSignatures"));
+        assertBatchSourceIds(receipt);
+        var unreported = onlyRow(frozen.path("unreportedZeroCompletions"), source.getId());
+        assertNumericZero(unreported.path("confirmedQuantity"));
+        assertEquals(productionEventId.toString(), unreported.path("lastEventId").asText());
+        assertEquals(source.getAggregateHash(), unreported.path("aggregateHash").asText());
+        assertEquals("NOT_REQUIRED", unreported.path("backfillStatus").asText());
+        var persisted = context.getBean(MesProcessPoolOrderProcessCompletionMapper.class).selectById(source.getId());
+        assertEquals(source, persisted, "An unreported zero must not be updated by the backfill");
+    }
+
+    private MesProcessPoolOrderProcessCompletionDO zeroCompletion() {
+        login(LEADER);
+        var rows = context.getBean(MesProcessPoolOrderProcessCompletionMapper.class)
+                .selectListByWorkOrderIds(List.of(WORK_ORDER));
+        assertEquals(1, rows.size());
+        var source = rows.get(0);
+        assertEquals("IN_PROGRESS", source.getCompletionStatus());
+        assertEquals(0, source.getConfirmedQuantity().signum());
+        assertTrue(source.getTargetQuantity().signum() > 0);
+        assertNull(source.getCompletedAt());
+        assertEquals(productionEventId, source.getLastEventId());
+        assertFalse(source.getAggregateHash().isBlank());
+        assertEquals("NOT_REQUIRED", source.getBackfillStatus());
+        assertNull(source.getBackfillExecutionId());
+        assertNull(source.getBackfillError());
+        return source;
+    }
+
+    private MesFlow6CompletionBackfillReceipt confirmZeroAndVerifyReplay(MesProcessPoolOrderProcessCompletionDO source) {
+        var snapshot = context.getBean(MesProcessPoolActiveOrderProcessSnapshotMapper.class)
+                .selectByActiveOrderAndProcess(ORDER, source.getRouteProcessId(), source.getProcessId());
+        var expected = MesOrderException.zeroQuantity(snapshot, source);
+        var before = watermark();
+        var preview = completion.completionExceptions(LEADER, ORDER);
+        assertNull(preview.completedAt());
+        assertTrue(preview.productionBlockers().isEmpty(), () -> preview.productionBlockers().toString());
+        assertTrue(preview.lossBlockers().isEmpty());
+        assertZeroExceptions(preview.orderExceptions(), expected);
+        var rejected = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> completion.complete(LEADER, command()));
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                .PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PROGRESS_NOT_COMPLETE.getCode(), rejected.getCode());
+        assertEquals(before, watermark());
+
+        var result = completion.complete(LEADER, command().setConfirmIncompleteProgress(true));
+        var verified = flow6.requireVerifiedByReceiptId(result.getCompletionReceiptId(), TENANT);
+        var receipt = verified.receipt();
+        var json = receipt.getFormalSourceSnapshotJson();
+        assertTrue(MesOrderException.confirmedIncomplete(json, MesOrderException.PRODUCTION_INCOMPLETE));
+        var exceptions = MesOrderException.fromSnapshot(json);
+        assertZeroExceptions(exceptions, expected);
+        var completed = completion.completionExceptions(LEADER, ORDER);
+        assertEquals(LEADER, completed.completedBy());
+        assertNotNull(completed.completedAt());
+        assertEquals(exceptions, completed.orderExceptions());
+        var auditEvent = auditReader.requireVerifiedEvent(TENANT, verified.creation().creationEventId());
+        assertEquals(verified.transactionId(), auditEvent.columns().transactionId());
+        var after = JsonUtils.parseTree(auditEvent.columns().afterStateJson());
+        assertTrue(after.path("confirmIncompleteProgress").asBoolean());
+        assertNumericZero(after.path("productionProgressPercent"));
+        assertEquals(receipt.getReceiptId().toString(), after.path("completionReceiptId").asText());
+        assertEquals(receipt.getReceiptHash(), after.path("completionReceiptHash").asText());
+        assertEquals(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
+                json, receipt.getLossConditionFactsJson()), after.path("sourceSnapshotHash").asText());
+
+        var committed = watermark();
+        var replay = completion.complete(LEADER, command().setConfirmIncompleteProgress(true));
+        assertEquals(receipt.getReceiptId(), replay.getCompletionReceiptId());
+        assertEquals(committed, watermark());
+        return receipt;
+    }
+
+    private static void assertZeroExceptions(List<MesOrderException> issues, MesOrderException expected) {
+        assertTrue(issues.stream().anyMatch(issue -> MesOrderException.PRODUCTION_INCOMPLETE.equals(issue.code())));
+        assertEquals(List.of(expected), issues.stream()
+                .filter(issue -> MesOrderException.PRODUCTION_ZERO_CONFIRMED.equals(issue.code())).toList());
+    }
+
+    private static JsonNode onlyRow(JsonNode rows, Long id) {
+        assertTrue(rows.isArray());
+        assertEquals(1, rows.size());
+        assertEquals(id.toString(), rows.get(0).path("id").asText());
+        return rows.get(0);
+    }
+
+    private static void assertNumericZero(JsonNode value) {
+        assertTrue(value.isNumber(), "Expected an explicit numeric zero, got " + value);
+        assertEquals(0, value.decimalValue().signum());
     }
 
     @Test
@@ -596,36 +781,49 @@ class MesCompletionSourceProducerPersistenceTest {
         assertThrows(RuntimeException.class, () -> flow6.requireVerifiedByReceiptId(result.getCompletionReceiptId(), TENANT));
     }
 
+    private MesProProcessPoolEventDO signedProduction(List<Map<String, Object>> materials) {
+        login(OPERATOR);
+        var feedback = initialRow6(); feedback.setFeedbackTime(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+        insert(context.getBean(MesProFeedbackMapper.class), feedback);
+        var productionContext = new MesProductionSubmitSignatureContext(ORDER,76104105L,76104106L,"AC02_PROTOCOL_PRODUCTION_001");
+        String rawProduction = JsonUtils.toJsonString(Map.of("activeOrderId", ORDER,
+                "signatureIdentityDomain", "SYSTEM_USER", "source", SYNTHETIC,
+                "activeOrderProcess", Map.of("activeOrderProcessSnapshotId", initialRow12().getId()),
+                "lossQuantity", BigDecimal.ZERO, "lossDetails", List.of(),
+                "hasActualLoss", false, "zeroLossConfirmed", true, "lossDecision", "NO_LOSS",
+                "materialDetails", materials));
+        Long productionSignature = signatures.recordProductionSubmitSignature(OPERATOR,password,SYNTHETIC,productionContext);
+        var production = initialRow5(); production.setDeviceAccountId(OPERATOR);
+        production.setFeedbackSourceId(feedback.getId()); production.setSignatureId(productionSignature);
+        production.setServerSubmitTime(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+        production.setRawPayload(rawProduction);
+        production.setSignatureSnapshot(productionEvidence.snapshotForSubmission(OPERATOR,productionSignature,productionContext));
+        insert(context.getBean(MesProProcessPoolEventMapper.class),production); productionEventId=production.getId();
+        appendProductionAudit(production);
+        assertTrue(productionEvidence.isValidForEvent(production));
+        return production;
+    }
+
+    private MesProcessPoolReportAllocationDO approvedAllocation(MesProProcessPoolEventDO production) {
+        var productionReview = review(production, LEADER, initialRow7());
+        productionReviewId = productionReview.getId();
+        var allocation = initialRow8();
+        allocation.setEventId(production.getId());
+        allocation.setReviewId(productionReviewId);
+        allocation.setConfirmedAt(productionReview.getReviewedAt());
+        var mapper = context.getBean(MesProcessPoolReportAllocationMapper.class);
+        insert(mapper, allocation);
+        allocationId = allocation.getId();
+        return mapper.selectById(allocationId);
+    }
+
     private void history(int removePieces) {
         tx(() -> {
-            login(OPERATOR);
-            var feedback = initialRow6(); feedback.setFeedbackTime(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
-            insert(context.getBean(MesProFeedbackMapper.class), feedback);
-            var productionContext = new MesProductionSubmitSignatureContext(ORDER,76104105L,76104106L,"AC02_PROTOCOL_PRODUCTION_001");
-            // A approved synthetic upstream protocol; real configured writer, actual real signatures/audit.
-            String rawProduction = JsonUtils.toJsonString(Map.of("activeOrderId", ORDER,
-                    "signatureIdentityDomain", "SYSTEM_USER", "source", SYNTHETIC,
-                    "activeOrderProcess", Map.of("activeOrderProcessSnapshotId", initialRow12().getId()),
-                    "lossQuantity", BigDecimal.ZERO, "lossDetails", List.of(),
-                    "hasActualLoss", false, "zeroLossConfirmed", true, "lossDecision", "NO_LOSS",
-                    "materialDetails", List.of(Map.of("materialId",76104108L,"outputQuantity",new BigDecimal("1024.000000")))));
-            Long productionSignature = signatures.recordProductionSubmitSignature(OPERATOR,password,SYNTHETIC,productionContext);
-            var production = initialRow5(); production.setDeviceAccountId(OPERATOR);
-            production.setFeedbackSourceId(feedback.getId()); production.setSignatureId(productionSignature);
-            production.setServerSubmitTime(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
-            production.setRawPayload(rawProduction);
-            production.setSignatureSnapshot(productionEvidence.snapshotForSubmission(OPERATOR,productionSignature,productionContext));
-            insert(context.getBean(MesProProcessPoolEventMapper.class),production); productionEventId=production.getId();
-            appendProductionAudit(production);
-            assertTrue(productionEvidence.isValidForEvent(production));
-            var productionReview = review(production, LEADER, initialRow7()); productionReviewId=productionReview.getId();
-            var allocation=initialRow8(); allocation.setEventId(productionEventId);allocation.setReviewId(productionReviewId);
-            allocation.setConfirmedAt(productionReview.getReviewedAt());
-            insert(context.getBean(MesProcessPoolReportAllocationMapper.class),allocation); allocationId=allocation.getId();
-            // Re-read DECIMAL scale and timestamp from the actual mapper before reproducing original aggregate seed.
-            allocation=context.getBean(MesProcessPoolReportAllocationMapper.class).selectById(allocationId);
+            var production = signedProduction(List.of(Map.of(
+                    "materialId", 76104108L, "outputQuantity", new BigDecimal("1024.000000"))));
+            var allocation = approvedAllocation(production);
             var source=initialRow9(); source.setLastEventId(productionEventId);source.setLastReviewId(productionReviewId);
-            source.setCompletedAt(productionReview.getReviewedAt());
+            source.setCompletedAt(allocation.getConfirmedAt());
             source.setSourceEventIdsJson(JsonUtils.toJsonString(List.of(productionEventId)));
             source.setSourceAllocationIdsJson(JsonUtils.toJsonString(List.of(allocationId)));
             String aggregateHash=DigestUtil.sha256Hex("routeProcess:76104105\nprocess:76104106\nallocation:"+allocationId+"|"+productionEventId+"|"+allocation.getAllocatedQuantity()+"|"+allocation.getConfirmedAt()+"\n");
@@ -801,8 +999,8 @@ class MesCompletionSourceProducerPersistenceTest {
         assertFalse(receipt.getFormalSourceSnapshotJson().isBlank());
     }
 
-    private void assertSourceIdPhases(MesFlow6CompletionBackfillReceipt receipt) {
-        var expected=new ArrayList<Long>();expected.addAll(java.util.stream.Stream.of(completionSourceId,allocationId).distinct().sorted().toList());
+    private void assertBatchSourceIds(MesFlow6CompletionBackfillReceipt receipt, Long... productionIds) {
+        var expected = new ArrayList<>(Arrays.stream(productionIds).distinct().sorted().toList());
         var bindings=context.getBean(MesProcessPoolActiveOrderPickListBindingMapper.class).selectListByActiveOrderId(ORDER);
         for(var binding:bindings) { expected.add(binding.getId());context.getBean(MesProcessPoolActiveOrderPickListBindingItemMapper.class)
                 .selectListByBindingId(binding.getId()).forEach(item->expected.add(item.getId())); }
@@ -815,6 +1013,10 @@ class MesCompletionSourceProducerPersistenceTest {
                 assertTrue(node.isTextual());assertEquals(Long.toString(id),node.textValue());
             } else {assertTrue(node.isIntegralNumber());assertEquals(id,node.longValue());}
         }
+    }
+
+    private void assertSourceIdPhases(MesFlow6CompletionBackfillReceipt receipt) {
+        assertBatchSourceIds(receipt, completionSourceId, allocationId);
         var inspection=new ArrayList<Long>(aggregateIds);inspection.add(76104109L);
         assertEquals(JsonUtils.toJsonString(inspection.stream().distinct().sorted().toList()),receipt.getProcessInspectionSourceIdsJson());
         for(long value:List.of(Long.MIN_VALUE,-9007199254740992L,-9007199254740991L,-9007199254740990L,0L,9007199254740990L,9007199254740991L,9007199254740992L,Long.MAX_VALUE)) {
@@ -1313,6 +1515,8 @@ class MesCompletionSourceProducerPersistenceTest {
             MesTeamLeaderActiveOrderCompletionServiceImpl.class,
             MesProBatchRecordExecutionSignatureService.class,
             MesTeamLeaderActiveOrderCompletionProgressPortImpl.class,
+            MesTeamLeaderOrderProcessTargetService.class,
+            MesTeamLeaderOrderProcessCompletionService.class,
             MesTeamLeaderActiveOrderCompletionBackfillPortImpl.class,
             MesActiveOrderReplenishmentQueryService.class,
             MesTeamLeaderActiveOrderPickListCompletionSourceService.class,

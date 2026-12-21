@@ -14,10 +14,16 @@ test('detail tabs follow the requested business order and optional tabs depend o
   const blocks = template.slice(start, end).split(/(?=^        <el-tab-pane\b)/m).filter(Boolean)
   const openings = blocks.map(block => block.slice(0, block.indexOf('>\n') + 1))
   assert.deepEqual(openings.map(opening => /\s:?label="([^"]+)"/.exec(opening)?.[1]), [
-    '总表', '`异常（${orderExceptions.length}）`', '生产表单', '过程检表单', '领料单', '补料单', '生产用料清单', '生产订单',
+    '总表', '`异常（${exceptionCount}）`', '损耗汇总', '生产表单', '过程检表单', '领料单', '补料单', '生产用料清单', '生产订单',
     'category.label', '偏差', '返工', 'PQC检验损耗记录', '更正', '补正历史', '操作记录'
   ])
-  assert.match(openings[1], /v-if="orderExceptions\?\.length"/)
+  const beforeTabs = template.slice(template.indexOf('data-active-order-detail-record-boundary'), start)
+  assert.doesNotMatch(beforeTabs, /ActiveOrderFormalLossSummary|el-alert|重新加载/)
+  assert.match(openings[1], /v-if="exceptionCount"/)
+  assert.match(blocks[1], /v-for="message in conditionalTabErrors"/)
+  assert.doesNotMatch(blocks[1], /重新加载/)
+  assert.match(blocks[2], /<ActiveOrderFormalLossSummary/)
+  assert.match(openings[2], /showSummaryTab && \(detail.formalLossSummary \|\| pqcReleaseApplicationId != null \|\| recordScope === 'FORMAL_BATCH_SOURCE_DETAIL'\)/)
   assert.match(blocks[1], /<ReleaseOrderExceptions list :order-exceptions="orderExceptions"/)
   for (const [label, condition] of [
     ['补料单', "displayMode === 'full' && replenishmentMaterials.length > 0"],
@@ -40,7 +46,7 @@ function harness(deviations, corrections, released = {}) {
   }).outputText
   const state = { props: { detail: { activeOrderId: '100' } }, hasDeviations: { value: false },
     hasCorrections: { value: false }, hasReleasedCorrections: { value: false },
-    activeTab: { value: 'summary' }, ...released, conditionalTabError: { value: '' }, showSummaryTab: { value: true } }
+    activeTab: { value: 'summary' }, ...released, conditionalTabErrors: { value: [] }, showSummaryTab: { value: true } }
   const load = Function(...Object.keys(state), 'getDeviationPage', 'getActiveOrderCorrections',
     `let conditionalTabGeneration = 0; ${expression}; return load`)(...Object.values(state), deviations, corrections)
   return { ...state, load }
@@ -53,7 +59,7 @@ test('empty results hide tabs and actual records show tabs', async () => {
     await state.load()
     assert.equal(state.hasDeviations.value, present)
     assert.equal(state.hasCorrections.value, present)
-    assert.equal(state.conditionalTabError.value, '')
+    assert.deepEqual(state.conditionalTabErrors.value, [])
   }
 })
 
@@ -65,7 +71,7 @@ test('published field revisions and attachment versions independently enable the
     })
     state.props.releasedBatchId = '20'
     await state.load()
-    assert.equal(state.conditionalTabError.value, '')
+    assert.deepEqual(state.conditionalTabErrors.value, [])
     assert.equal(state.hasReleasedCorrections.value, expected)
     assert.equal(state.hasCorrections.value, false)
   }
@@ -77,7 +83,29 @@ test('one failed lookup reports its error while the other tab remains available'
   await state.load()
   assert.equal(state.hasDeviations.value, false)
   assert.equal(state.hasCorrections.value, true)
-  assert.match(state.conditionalTabError.value, /偏差查询失败：无偏差查询权限/)
+  assert.deepEqual(state.conditionalTabErrors.value, ['偏差查询失败：无偏差查询权限'])
+})
+
+test('three lookup failures stay separate and clear when switching orders', async () => {
+  const state = harness(async ({ activeOrderId }) => {
+    if (activeOrderId === '100') throw new Error('偏差不可用')
+    return { total: 0, list: [] }
+  }, async (_, activeOrderId) => {
+    if (activeOrderId === '100') throw new Error('补正不可用')
+    return { activeOrderId, corrections: [] }
+  }, {
+    getReleasedCorrections: async () => { throw new Error('更正不可用') },
+    getReleasedAttachmentVersions: async () => []
+  })
+  state.props.releasedBatchId = '20'
+  await state.load()
+  assert.deepEqual([...state.conditionalTabErrors.value].sort(), [
+    '偏差查询失败：偏差不可用', '补正历史查询失败：补正不可用', '更正记录查询失败：更正不可用'
+  ].sort())
+  state.props.detail = { activeOrderId: '200' }
+  state.props.releasedBatchId = undefined
+  await state.load()
+  assert.deepEqual(state.conditionalTabErrors.value, [])
 })
 
 test('switching orders discards stale lookup responses', async () => {

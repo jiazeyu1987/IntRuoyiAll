@@ -51,6 +51,8 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
     // 只保留已入池的工单。没有活跃订单却已有生产痕迹的工单也返回，交给业务层阻断。
     record OrderRoute(Long workOrderId, Long routeId, Long versionId, Long activeId, Integer valid, Integer pinned) {}
 
+    // 单张排产单的数量是产品数；自动排产写入工单的却是所有未取消任务的数量之和
+    // （ScheduleApplier.syncQuantityScheduled）。只有同产品、同路线、未开始的任务才能解释该汇总。
     @Select("""
             SELECT w.id AS workOrderId, a.route_id AS routeId, a.route_version_id AS versionId, a.id AS activeId,
                    CASE WHEN v.id IS NOT NULL AND a.active_status='ACTIVE' AND a.business_status IN ('ACTIVE','COMPLETED')
@@ -70,7 +72,17 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
                  OR (w.quantity_scheduled <> 0 AND NOT EXISTS (
                      SELECT 1 FROM mes_pro_schedule_order so WHERE so.tenant_id=w.tenant_id AND so.deleted=0
                        AND so.work_order_id=w.id AND so.product_id=w.product_id AND so.status IN (0,1)
-                       AND so.quantity=w.quantity_scheduled AND so.removed_from_schedule=0)))))))
+                       AND so.removed_from_schedule=0 AND (
+                         (so.quantity=w.quantity_scheduled AND NOT EXISTS (
+                            SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
+                              AND t.deleted=0 AND (t.status IS NULL OR t.status<>5)))
+                         OR (so.quantity=w.quantity AND w.quantity_scheduled=(
+                            SELECT SUM(t.quantity) FROM mes_pro_task t
+                            WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id AND t.deleted=0
+                              AND (t.status IS NULL OR t.status<>5)
+                            HAVING COUNT(*)=COUNT(CASE WHEN t.status=0 AND t.quantity>0
+                              AND t.route_id=so.route_id AND t.item_id=so.product_id THEN 1 END)))
+                       ))))))))
             ORDER BY w.id, a.id FOR UPDATE
             """)
     List<OrderRoute> lockMigrationOrders(Long itemId);
@@ -87,10 +99,9 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
             """)
     Long lockUnmatchedBatch(Long itemId);
 
-    String UNSTARTED_PLAN = """
-                  x.status IN (0,1) AND w.status=1
+    String UNTOUCHED_SCHEDULE = """
+                  x.status IN (0,1) AND x.quantity>0
                   AND x.removed_from_schedule=0 AND x.reentry_blocked=0 AND x.manual_finished=0
-                  AND w.quantity_produced=0 AND x.quantity>0
                   AND (x.completed_quantity IS NULL OR x.completed_quantity=0)
                   AND (x.progress_percent IS NULL OR x.progress_percent=0)
                   AND EXISTS (SELECT 1 FROM mes_pro_schedule_order_process sp
@@ -99,15 +110,19 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
                       WHERE sp.tenant_id=x.tenant_id AND sp.schedule_order_id=x.id AND sp.deleted=0
                         AND (sp.reported_quantity IS NULL OR sp.reported_quantity<>0 OR sp.progress_percent<>0
                              OR sp.actual_start_time IS NOT NULL OR sp.actual_end_time IS NOT NULL))
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
+                      AND t.deleted=0 AND (t.status IN (1,4) OR t.produced_quantity<>0))
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_feedback f WHERE f.tenant_id=w.tenant_id AND f.deleted=0
+                      AND (f.work_order_id=w.id OR f.schedule_order_id=x.id))
+            """;
+
+    String UNSTARTED_PLAN = UNTOUCHED_SCHEDULE + """
+                  AND w.status=1 AND w.quantity_produced=0
                   AND w.released_at IS NULL AND w.release_decision_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM mes_pro_work_order_route_pin p
                       WHERE p.tenant_id=w.tenant_id AND p.work_order_id=w.id)
                   AND NOT EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order h
                       WHERE h.tenant_id=w.tenant_id AND h.work_order_id=w.id AND h.deleted=0)
-                  AND NOT EXISTS (SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
-                      AND t.deleted=0 AND (t.status IN (1,4) OR t.produced_quantity<>0))
-                  AND NOT EXISTS (SELECT 1 FROM mes_pro_feedback f WHERE f.tenant_id=w.tenant_id AND f.deleted=0
-                      AND (f.work_order_id=w.id OR f.schedule_order_id=x.id))
             """;
 
     // 重排只处理已生效的保留式产品迁移。原计划的版本必须可追溯，且重新检查入池、批次和生产事实。
@@ -130,7 +145,8 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
 
     // 排产不等同于加入活跃池。已入池必须精确匹配原版本；未入池只接受有有效来源且无生产事实的计划。
     // 新排产单尚未汇总时表头进度可为空；须有工序明细且逐项证实未报工，不能只看页面进度。
-    // 不固定这类工单的工艺：以后加入活跃池时仍按届时的产品绑定。
+    // 已完结生产单不允许重排。没有活跃订单、且原排产从未执行时，只保留历史计划，不将其纳入新工艺重排。
+    // 不固定未投产工单的工艺：以后加入活跃池时仍按届时的产品绑定。
     @Select("""
             SELECT x.id FROM mes_pro_schedule_order x
             LEFT JOIN mes_pro_work_order w ON w.tenant_id=x.tenant_id AND w.id=x.work_order_id AND w.deleted=0
@@ -143,6 +159,9 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
               AND CASE
                 WHEN x.product_id IS NULL OR w.product_id IS NULL OR x.product_id<>w.product_id OR v.id IS NULL THEN 1
                 WHEN a.active_status='ACTIVE' AND a.route_id=x.route_id AND a.route_version_id=x.route_version_id THEN 0
+                WHEN a.id IS NULL AND x.route_id=#{source} AND w.status IN (2,3) AND x.quantity=w.quantity AND
+            """ + UNTOUCHED_SCHEDULE + """
+                THEN 0
                 WHEN a.id IS NULL AND x.route_id=#{source} AND
             """ + UNSTARTED_PLAN + """
                 THEN 0

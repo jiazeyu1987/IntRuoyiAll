@@ -1304,6 +1304,9 @@ public class MesProcessPoolTeamLeaderController {
                                 .setBillNo(document.getBillNo())
                                 .setDocumentStatus(document.getDocumentStatus())
                                 .setBillDate(document.getBillDate())
+                                .setSourcePickListItemIds(document.getSourcePickListItemIds())
+                                .setBatchCodes(document.getBatchCodes())
+                                .setActualQuantity(document.getActualQuantity())
                                 .setProductionOrderNos(document.getProductionOrderNos()))
                         .toList())
                 .setSourceSnapshotHash(material.getSourceSnapshotHash());

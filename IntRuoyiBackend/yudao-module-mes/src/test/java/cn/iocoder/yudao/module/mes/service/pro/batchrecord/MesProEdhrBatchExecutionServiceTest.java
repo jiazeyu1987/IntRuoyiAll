@@ -1347,6 +1347,35 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void migrationReconcilesScheduledTaskSumWithoutTreatingItAsProductQuantity() {
+        var fixture = insertRouteFixture(true, true);
+        var work = fixture.workOrderId();
+        var route = fixture.routeId();
+        var item = workOrderMapper.selectById(work).getProductId();
+        var jdbc = new JdbcTemplate(testDataSource);
+        jdbc.update("UPDATE mes_pro_work_order SET quantity=117, quantity_produced=0, quantity_scheduled=1638 WHERE id=?", work);
+        jdbc.update("INSERT INTO mes_pro_schedule_order (tenant_id,work_order_id,product_id,route_id,route_version_id,status,quantity) "
+                + "VALUES (1,?,?,?,?,1,117)", work, item, route, fixture.routeVersionId());
+        jdbc.update("INSERT INTO mes_pro_schedule_order_process (tenant_id,schedule_order_id,reported_quantity) "
+                + "SELECT tenant_id,id,0 FROM mes_pro_schedule_order WHERE work_order_id=?", work);
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        String task = "INSERT INTO mes_pro_task (tenant_id,work_order_id,item_id,route_id,status,quantity,produced_quantity) "
+                + "VALUES (?,?,?,?,?,?,0)";
+        for (int i = 0; i < 14; i++) jdbc.update(task, 1, work, item, route, 0, 117);
+        jdbc.update(task, 1, work, item, route, 5, 117);
+        jdbc.update(task, 2, work, item, route, 0, 117);
+        assertTrue(migrationMapper.lockMigrationOrders(item).isEmpty());
+        assertNull(migrationMapper.lockUnmatchedSchedule(item, route));
+        jdbc.update("UPDATE mes_pro_work_order SET quantity_scheduled=1637 WHERE id=?", work);
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        jdbc.update("UPDATE mes_pro_work_order SET quantity_scheduled=1638 WHERE id=?", work);
+        jdbc.update("UPDATE mes_pro_task SET route_id=? WHERE work_order_id=?", route + 1, work);
+        assertEquals(0, migrationMapper.lockMigrationOrders(item).get(0).valid());
+        jdbc.update("UPDATE mes_pro_task SET route_id=?,status=1 WHERE work_order_id=?", route, work);
+        assertNotNull(migrationMapper.lockUnmatchedSchedule(item, route));
+    }
+
+    @Test
     void unstartedScheduleIsNotAnActiveOrderAndCannotPinFutureAdmission() {
         var fixture = insertRouteFixture(true, true);
         var work = fixture.workOrderId();

@@ -311,9 +311,11 @@ class MesReportAllocationCommandServiceTest {
         verify(signatureService, never()).recordTeamLeaderReviewSignature(any(), any(), any(), any(), any(), any());
     }
 
-    @Test
-    void directProductionApprovalKeepsSubmittedOrderAndFullReportedQuantity() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void directProductionApprovalKeepsSubmittedOrderAndFullReportedQuantity(boolean stringId) {
         MesProProcessPoolEventDO event = event();
+        if (stringId) event.setRawPayload(event.getRawPayload().replace("8101", "\"8101\""));
         MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()
                 .id(7201L).eventId(1001L).currentVersion(0).build();
         MesProcessPoolActiveOrderDO submittedOrder = activeOrder(8101L, 9001L);

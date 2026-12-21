@@ -51,6 +51,24 @@ for (const [p,q] of [[7.1,0],[0,0],[90,100],[100,90],[90,90],[100,100]]) {
     if(p<100||q<100) { const text=JSON.stringify(h.dialogs[0][0]); assert.ok(text.includes(`${p}%`)&&text.includes(`${q}%`)) }
   })
 }
+for (const p of [73.3, 100]) test(`zero completion at ${p}% requires confirmation without changing quantity`, async () => {
+  for (const action of ['cancel', undefined]) {
+    const h = harness(action)
+    h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+      orderExceptions: [{ code: 'PRODUCTION_ZERO_CONFIRMED', message: '清洗工序原始确认数量为 0，待核实。' }]
+    })
+    await h.c.submitActiveOrderReleaseApplication(row(p, 100))
+    assert.equal(h.dialogs[0][2].confirmButtonText, '确认异常并继续')
+    const text = JSON.stringify(h.dialogs[0][0])
+    assert.ok(text.includes('不会补填产量'))
+    assert.equal(text.includes('生产或检验尚未全部完成'), p < 100)
+    assert.equal(h.sent.length, action ? 0 : 1)
+    if (!action) {
+      assert.equal(h.sent[0].confirmIncompleteProgress, true)
+      assert.deepEqual(Object.keys(h.sent[0]).sort(), ['activeOrderId', 'applyRemark', 'confirmIncompleteProgress', 'idempotencyKey'])
+    }
+  }
+})
 test('fully reported but unapproved order still requires incomplete progress confirmation', async () => {
   const h = harness()
   await h.c.submitActiveOrderReleaseApplication({ ...row(0, 100), reportedProductionProgressPercent: 100 })
@@ -83,7 +101,7 @@ test('完工和申请放行共用一次确认，异常不改变进度标志和�
     const display = body.children.find(child => child.tag === h.c.ActiveOrderCompletionExceptions)
     assert.equal(display.props.result, result)
     assert.equal(display.props.confirming, true)
-    assert.equal(options.confirmButtonText, '确认 1 条异常并继续')
+    assert.equal(options.confirmButtonText, '确认异常并继续')
     assert.equal(h.sent.length, 1)
     assert.equal(h.sent[0].activeOrderId, order.id)
     assert.equal(h.sent[0].confirmIncompleteProgress, progress < 100)
@@ -237,6 +255,30 @@ test('取消后重开不带上次选择，确认时订单版本变化不提交',
   assert.equal('wholeOrderRework' in sent[0], false)
 })
 
+test('93.3%/100%：零数量仅待确认时可继续，混有生产阻断时不显示确认且不提交', async () => {
+  const h = harness(), alerts = []
+  const order = row(93.3, 100)
+  const result = {
+    orderExceptions: [{ code: 'PRODUCTION_ZERO_CONFIRMED', message: '粗洗原始确认数量为 0，待核实' }],
+    productionBlockers: [{ code: 'PRODUCTION_COMPLETION', message: '工序“粗洗”：缺少组长复核确认记录' }]
+  }
+  h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => result
+  h.c.ElMessageBox.alert = async (...args) => { alerts.push(args) }
+  await h.c.submitActiveOrderReleaseApplication(order)
+  assert.equal(alerts[0][0].props.result, result)
+  assert.equal(alerts[0][1], '暂不能完工')
+  assert.equal(alerts[0][2].confirmButtonText, '返回核实')
+  assert.equal(h.dialogs.length, 0)
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.c.releaseApplicationSubmittingId.value, undefined)
+  assert.equal(h.c.releaseApplicationLocks.size, 0)
+  result.productionBlockers = []
+  await h.c.submitActiveOrderReleaseApplication(order)
+  assert.equal(h.dialogs[0][2].confirmButtonText, '确认异常并继续')
+  assert.equal(h.sent.length, 1)
+  assert.equal(h.sent[0].confirmIncompleteProgress, true)
+})
+
 test('预览已定位损耗来源错误，只展示原因，不能误提交', async () => {
   const h = harness(), alerts = []
   const result = { orderExceptions: [], lossBlockers: [{ code: 'LOSS_SOURCE_INVALID', message: '粗洗：签名来源归属不明' }] }
@@ -291,6 +333,19 @@ test('重复 P1 沿用当前模拟批次，缺失原批次不得新建替换', a
 })
 
 for (const handler of ['handleGenerateStage1Forms', 'handleSimulateStage2_5']) {
+  test(`${handler} 工序复核阻断时不进入模拟确认或提交`, async () => {
+    const h = simulationHarness(), alerts = []
+    h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+      orderExceptions: [], productionBlockers: [{ code: 'PRODUCTION_COMPLETION', message: '粗洗：缺少复核记录' }]
+    })
+    h.c.ElMessageBox.alert = async (...args) => { alerts.push(args) }
+    await h.c[handler](row(100, 100))
+    assert.match(alerts[0][1], /暂不能完工/)
+    assert.equal(h.dialogs.length, 0)
+    assert.equal(h.sent.length, 0)
+    assert.deepEqual(h.errors, [])
+  })
+
   test(`${handler} 预览后须明确确认才能传递模拟核对值`, async () => {
     for (const action of ['cancel', undefined]) {
       const h = simulationHarness(action)

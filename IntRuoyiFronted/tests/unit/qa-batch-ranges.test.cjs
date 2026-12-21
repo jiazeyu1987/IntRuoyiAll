@@ -2,8 +2,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('typescript')
 const { test } = require('node:test')
-const { computed, ref, nextTick } = require('vue')
-const { loadPanelFunctions } = require('../e2e/frontline-production-panel.cjs')
+const { computed, ref, nextTick, watch } = require('vue')
+const { loadPanelFunctions, panel } = require('../e2e/frontline-production-panel.cjs')
 
 function utility(file) {
   const source = fs.readFileSync(require.resolve('../../src/views/mes/pro/' + file), 'utf8')
@@ -66,6 +66,76 @@ function setup() {
   ], ctx)
   return { api, ctx, selected, errors }
 }
+
+function openInspection(storage, processes) {
+  const { api, ctx, errors } = setup()
+  if (processes) ctx.allSwitchablePqcProcessOptions.value = processes
+  const order = ref({ activeOrderId: 1 })
+  const context = {
+    ...api, watch, selectedActiveOrder: order, currentLoginUserId: ref(1), preferencesReady: ref(true),
+    isPqcSpecificTaskEntry: ref(false), readPreference: key => storage.get(key),
+    rememberPreference: (key, value) => storage.set(key, value)
+  }
+  const source = panel.slice(panel.indexOf('const rememberSelectedPqcRange ='), panel.indexOf('const inspectionPosition ='))
+  const { outputText } = ts.transpileModule(source + '\nreturn rememberSelectedPqcRange', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  })
+  const remember = new Function(...Object.keys(context), outputText)(...Object.values(context))
+  const choose = name => {
+    api.selectedPqcRange.value = name
+    remember(name)
+  }
+  return { api, ctx, errors, order, choose, context }
+}
+
+test('inspection restores the last manual range only when the loaded order offers it', async () => {
+  assert.match(panel, /<el-select v-model="selectedPqcRange"[^>]*@change="rememberSelectedPqcRange"/)
+  const storage = new Map()
+  const first = openInspection(storage)
+  assert.equal(first.api.selectedPqcRange.value, undefined)
+  first.choose('前')
+  first.api.startPqcBatchSelection()
+  first.api.handlePqcBatchSelectionChange(first.api.pqcRouteInspectionRows.value)
+  assert.ok(first.ctx.pqcBatchSelectedTaskIds.value.length)
+  first.choose('中')
+  assert.equal(first.ctx.pqcBatchSelectedTaskIds.value.length, 0)
+  const { api, ctx, order } = openInspection(storage, [])
+  assert.equal(api.selectedPqcRange.value, undefined)
+  const options = first.ctx.allSwitchablePqcProcessOptions.value
+  ctx.allSwitchablePqcProcessOptions.value = options
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, '中')
+  assert.equal(ctx.pqcBatchSelectionMode.value, false)
+  assert.equal(ctx.pqcBatchSelectedTaskIds.value.length, 0)
+  order.value = { activeOrderId: 2 }
+  ctx.allSwitchablePqcProcessOptions.value = [options[0]]
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, undefined)
+  assert.equal(api.hasPqcBatchPassChoices.value, false)
+  ctx.allSwitchablePqcProcessOptions.value = [{ ...options[0], batchRangeName: undefined }]
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, undefined)
+  assert.equal(api.hasPqcBatchPassChoices.value, true)
+  order.value = { activeOrderId: 3 }
+  ctx.allSwitchablePqcProcessOptions.value = options
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, '中')
+})
+
+test('task entry and missing identity cannot restore a regular range', async () => {
+  const storage = new Map([['inspection.range', '后']])
+  const { api, context, choose } = openInspection(storage)
+  assert.equal(api.selectedPqcRange.value, '后')
+  context.isPqcSpecificTaskEntry.value = true
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, undefined)
+  choose('中')
+  assert.equal(storage.get('inspection.range'), '后')
+  context.isPqcSpecificTaskEntry.value = false
+  context.preferencesReady.value = false
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, undefined)
+})
 
 test('range selection constrains batch pass, select-all, signature and stale task IDs', async () => {
   const { api, ctx, selected, errors } = setup()

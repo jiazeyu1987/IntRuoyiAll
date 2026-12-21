@@ -32,6 +32,8 @@ function load(relativePath) {
       exports,
       require(id) {
         if (id === 'vue') return vue
+        if (id === './ListPreferenceMenu.vue') return { default: stub('presets') }
+        if (id === '@/hooks/web/useOperationPreferences') return { preferencesEnabled: vue.ref(false) }
         if (id === '@/hooks/web/useTableTouchColumnResize')
           return { useTableTouchColumnResize() {} }
         if (id === 'element-plus')

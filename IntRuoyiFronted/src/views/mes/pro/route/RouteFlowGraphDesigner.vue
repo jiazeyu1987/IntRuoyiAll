@@ -239,16 +239,18 @@
                       data-flow-action="select-boundary-detail-field"
                       :title="'设置' + setting.label"
                       type="button"
-                      @click="handleSelectBoundaryDetailField(setting.key)"
+                      @click="handleSelectBoundaryDetailField(setting.key); rememberPreference('config.routeStart', setting.key)"
                     >
                       <span>{{ setting.label }}</span>
                     </button>
                   </div>
                 </div>
-                <div class="route-flow-graph-designer__selected-detail-item"
+                <div
+                  class="route-flow-graph-designer__selected-detail-item"
                   :class="{ 'is-selected': selectedBoundaryDetailFieldKey === 'lossCoefficient' }"
                   data-flow-boundary-field="lossCoefficient">
-                  <button class="route-flow-graph-designer__selected-detail-button" type="button"
+                  <button
+                    class="route-flow-graph-designer__selected-detail-button" type="button"
                     :aria-pressed="selectedBoundaryDetailFieldKey === 'lossCoefficient'"
                     @click="handleSelectBoundaryDetailField('lossCoefficient')">损耗系数</button>
                 </div>
@@ -649,7 +651,8 @@
           class="route-flow-graph-designer__panel-section route-flow-graph-designer__selected-field-section"
           data-flow-panel="selected-field-detail"
         >
-          <RouteLossCoefficient ref="lossCoefficientEditor"
+          <RouteLossCoefficient
+            ref="lossCoefficientEditor"
             v-show="selectedBoundaryType === 'START' && selectedBoundaryDetailFieldKey === 'lossCoefficient'"
             :version-id="props.routeVersionEditContext?.routeVersionId || props.activeRouteVersionId"
             :disabled="!isDraftCandidateEdit || !isEditable"
@@ -2207,6 +2210,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { checkPermi } from '@/utils/permission'
@@ -4301,12 +4305,22 @@ const buildRouteProcessMaterialSummaryValue = (kind: RouteProcessMaterialKind) =
   const groups = kind === 'input'
     ? selectedProcessAttributes.inputMaterialGroups
     : selectedProcessAttributes.outputMaterialGroups
-  if (!groups) return materialOptions.map(formatRouteProcessMaterialSummaryLine).join('\n')
+  // 只读核对取当前版本该工序的原始配置，不能把编辑器补入的初始值当作已发布系数。
+  const showFactors = kind === 'output' && !isProcessDetailFieldEditable('outputMaterialIds')
+  const factors = showFactors && selectedRouteProcessId.value != null
+    ? findRouteProcessConfig(selectedProcessRouteConfigCache.value?.batchConfigs, selectedRouteProcessId.value)
+        ?.outputMaterialQuantityFactors
+    : undefined
   const modes = { ALL: '全部必需', ANY: '组长任选一种', ORDER_LIST: '按订单用料清单', MODEL: '按工单型号' }
   return materialOptions.map((item) => {
     const id = normalizeRouteProcessMaterialId(item.id)
+    let material = formatRouteProcessMaterialSummaryLine(item)
+    if (showFactors) {
+      const factor = factors?.[id]
+      material += ` · 输出系数：${positiveNumber(factor) ? factor : '待核实'}`
+    }
+    if (!groups) return material
     const index = groups.findIndex((group) => group.materialIds.some((member) => String(member) === id))
-    const material = formatRouteProcessMaterialSummaryLine(item)
     if (index < 0) return `待分组：${material}`
     const group = groups[index]
     const model = group.mode === 'MODEL' ? `（${group.modelByMaterialId?.[id]?.trim() || '型号未填写'}）` : ''
@@ -8748,7 +8762,7 @@ const handleBoundaryNodeSelect = (boundaryType: RouteFlowBoundaryType) => {
   selectedRouteProcessId.value = null
   selectedBoundaryType.value = boundaryType
   selectedBoundaryDetailFieldKey.value =
-    boundaryType === 'START' ? 'basic' : undefined
+    boundaryType === 'START' ? preferredOption('config.routeStart', ['basic', 'product', 'dcc'] as const, 'basic') : undefined
   selectedEdgeKey.value = ''
 }
 

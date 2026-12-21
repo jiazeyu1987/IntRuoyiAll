@@ -214,8 +214,11 @@ public class MesProcessPoolProductionReportCorrectionService {
                     profileRejectedReviewId = previous.getId();
                 }
             }
-        } else if (!Objects.equals(ownReturn.event().getId(), event.getId())) {
-            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "ownReturn.eventChanged");
+        } else {
+            if (!Objects.equals(ownReturn.event().getId(), event.getId())) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "ownReturn.eventChanged");
+            }
+            ownReturnService.validateProductionCorrection(event, command);
         }
 
         ObjectNode afterPayload = requireObject(event.getRawPayload(), "rawPayload").deepCopy();
@@ -615,7 +618,7 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
         Set<String> aggregateKeys = new LinkedHashSet<>();
         for (JsonNode reading : aggregate) {
-            Long deviceId = longOrNull(reading.get("deviceId"));
+            Long deviceId = MesProductionPayloadId.positive(reading.get("deviceId"));
             if (deviceId != null && StrUtil.isNotBlank(text(reading, "parameterCode"))) {
                 aggregateKeys.add(parameterKey(deviceId, text(reading, "parameterCode")));
             }
@@ -666,7 +669,7 @@ public class MesProcessPoolProductionReportCorrectionService {
             if (!(node instanceof ObjectNode material)) {
                 continue;
             }
-            Long materialId = longOrNull(material.get("materialId"));
+            Long materialId = MesProductionPayloadId.positive(material.get("materialId"));
             if (materialId == null || materialId <= 0) {
                 continue;
             }
@@ -721,7 +724,7 @@ public class MesProcessPoolProductionReportCorrectionService {
                 ArrayNode aggregateReadings = optionalArray(payload.get("deviceParameterReadings"));
                 if (aggregateReadings != null) {
                     for (JsonNode reading : aggregateReadings) {
-                        Long deviceId = longOrNull(reading.get("deviceId"));
+                        Long deviceId = MesProductionPayloadId.positive(reading.get("deviceId"));
                         if (deviceId != null) {
                             sharedKeys.add(parameterKey(deviceId, text(reading, "parameterCode")));
                         }
@@ -830,7 +833,7 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
         ObjectNode detail = requireObject(details.get(0), "lossDetails[]");
         return new LossReasonSync(
-                requireLong(detail.get("reasonId"), "lossDetails.reasonId"),
+                requireLossReasonId(detail.get("reasonId")),
                 requiredText(detail, "reasonCode", "lossDetails.reasonCode"),
                 requiredText(detail, "reasonName", "lossDetails.reasonName"));
     }
@@ -921,7 +924,7 @@ public class MesProcessPoolProductionReportCorrectionService {
             if (!(node instanceof ObjectNode reading)) {
                 continue;
             }
-            Long deviceId = longOrNull(reading.get("deviceId"));
+            Long deviceId = MesProductionPayloadId.positive(reading.get("deviceId"));
             String parameterCode = text(reading, "parameterCode");
             if (deviceId == null || deviceId <= 0 || StrUtil.isBlank(parameterCode)) {
                 continue;
@@ -949,7 +952,7 @@ public class MesProcessPoolProductionReportCorrectionService {
             if (!(node instanceof ObjectNode reading)) {
                 continue;
             }
-            Long deviceId = longOrNull(reading.get("deviceId"));
+            Long deviceId = MesProductionPayloadId.positive(reading.get("deviceId"));
             String parameterCode = text(reading, "parameterCode");
             if (deviceId == null || deviceId <= 0 || StrUtil.isBlank(parameterCode)) {
                 continue;
@@ -1084,7 +1087,7 @@ public class MesProcessPoolProductionReportCorrectionService {
         ArrayNode details = requireArray(payload.get("lossDetails"), "rawPayload.lossDetails");
         Map<Long, JsonNode> result = new LinkedHashMap<>();
         for (JsonNode detail : details) {
-            Long reasonId = requireLong(detail.get("reasonId"), "lossDetails.reasonId");
+            Long reasonId = requireLossReasonId(detail.get("reasonId"));
             BigDecimal quantity = requireDecimal(detail.get("quantity"), "lossDetails.quantity");
             JsonNode previous = result.get(reasonId);
             if (previous == null) {
@@ -1202,24 +1205,20 @@ public class MesProcessPoolProductionReportCorrectionService {
     }
 
     private Long requireLong(JsonNode node, String fieldName) {
-        Long value = longOrNull(node);
+        Long value = MesProductionPayloadId.positive(node);
         if (value == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, fieldName);
         }
         return value;
     }
 
-    private Long longOrNull(JsonNode node) {
-        if (node == null || node.isNull()) return null;
-        if (node.isIntegralNumber() && node.canConvertToLong()) return node.longValue();
-        if (node.isTextual()) {
-            String value = node.textValue();
-            if (value.matches("[1-9][0-9]{0,18}") &&
-                    (value.length() < 19 || value.compareTo("9223372036854775807") <= 0)) {
-                return Long.valueOf(value);
-            }
+    private Long requireLossReasonId(JsonNode node) {
+        // -1 是正式的“其他损耗”原因，工序、物料和设备编号仍须为正数。
+        if (node != null && node.isIntegralNumber() && node.canConvertToLong()
+                && node.longValue() == MesFrontlineDefectReasonOption.OTHER_LOSS_ID) {
+            return MesFrontlineDefectReasonOption.OTHER_LOSS_ID;
         }
-        return null;
+        return requireLong(node, "lossDetails.reasonId");
     }
 
     private String text(JsonNode node, String fieldName) {

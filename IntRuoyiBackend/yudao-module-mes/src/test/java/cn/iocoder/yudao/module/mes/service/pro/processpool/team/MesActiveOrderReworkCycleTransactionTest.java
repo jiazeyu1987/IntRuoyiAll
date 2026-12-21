@@ -107,6 +107,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         config.addMapper(MesPqcInspectionTaskMapper.class);
         config.addMapper(MesProcessPoolReportAllocationMapper.class);
         config.addMapper(MesProcessPoolSubmissionReviewMapper.class);
+        config.addMapper(MesProcessPoolOrderProcessCompletionMapper.class);
         config.addMapper(MesProProcessPoolEventMapper.class);
         config.addMapper(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
         var bean = new MybatisSqlSessionFactoryBean();
@@ -127,6 +128,8 @@ public class MesActiveOrderReworkCycleTransactionTest {
         org.springframework.test.util.ReflectionTestUtils.setField(progress, "concessionProgressResolver",
                 new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
                         mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper.class)));
+        org.springframework.test.util.ReflectionTestUtils.setField(progress, "completionMapper",
+                session.getMapper(MesProcessPoolOrderProcessCompletionMapper.class));
         reviews = session.getMapper(MesProcessPoolSubmissionReviewMapper.class);
         org.springframework.test.util.ReflectionTestUtils.setField(progress, "reviewMapper", reviews);
         var backfill = mock(MesTeamLeaderActiveOrderCompletionBackfillPort.class);

@@ -187,6 +187,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     @Resource
     private MesTeamLeaderActiveOrderDetailService activeOrderDetailService;
     @Resource
+    private MesNcrPickTraceReader pickTraceReader;
+    @Resource
     private FileMapper fileMapper;
     @Resource
     private GxpAuditService unifiedAudit;
@@ -1303,8 +1305,13 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     }
 
     @Override
+    @Transactional(readOnly = true)
     public MesTeamLeaderActiveOrderDetail getActiveOrderDetail(Long id) {
-        return activeOrderDetailService.getArchivedFormalDetail(requireReviewActiveOrder(id));
+        var context = requireReviewOrder(id);
+        Long activeOrderId = context.order().getId();
+        summaryMarketReleaseAccess.requireActiveOrderReadable(activeOrderId);
+        var detail = activeOrderDetailService.getArchivedFormalDetail(activeOrderId);
+        return detail.setReviewPickTrace(pickTraceReader.read(context.order(), context.workOrderCode(), detail));
     }
 
     @Override
@@ -1315,6 +1322,12 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     /** The review's persisted cycle is authoritative, including after rework replaces the active order. */
     @Override
     public Long requireReviewActiveOrder(Long id) {
+        return requireReviewOrder(id).order().getId();
+    }
+
+    private record ReviewOrder(MesProcessPoolActiveOrderDO order, String workOrderCode) {}
+
+    private ReviewOrder requireReviewOrder(Long id) {
         if (id == null || id <= 0) throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         MesProEdhrNonconformanceReviewDO review = reviewMapper.selectById(id);
         if (review == null) throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_NOT_EXISTS);
@@ -1327,7 +1340,7 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 || !Objects.equals(order.getWorkOrderId(), review.getWorkOrderId())) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         }
-        return activeOrderId;
+        return new ReviewOrder(order, review.getWorkOrderCode());
     }
 
     @Override

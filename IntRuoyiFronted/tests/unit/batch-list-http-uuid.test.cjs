@@ -7,6 +7,7 @@ const ts = require('typescript')
 const { ref, reactive } = require('vue')
 const { webcrypto } = require('node:crypto')
 const loadUuid = require('../helpers/load-secure-uuid.cjs')
+const marketPreview = require('../helpers/market-release-preview.cjs')
 
 const source = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/edhr-batch/BatchExecutionListPage.vue'), 'utf8')
@@ -14,7 +15,8 @@ const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
 const names = ['releaseForm', 'marketReleaseRouteGeneration', 'marketReleaseWrites',
   'releaseResultUncertain', 'uncertainPrepareId', 'confirmedMarketReceipt',
-  'marketReleaseWriteScope', 'resetMarketReleaseDialog', 'openReleaseDialog']
+  'marketReleaseWriteScope', 'resetMarketReleaseDialog', 'openReleaseDialog',
+  'readMarketReleaseTarget', 'matchesMarketReleaseTarget']
 const code = ts.transpileModule(ast.statements.filter(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
   .map(statement => statement.getText(ast)).join('\n') +
@@ -26,15 +28,14 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(bytes) }) {
   const reads = []
   const context = { batchExecutionId: '11', releaseTransactionId: '21',
+    workOrderId: '41', workOrderCode: 'WO41', batchCode: 'LOT11', version: 1,
     releaseApprovalWorkTaskId: '31', releaseStatus: 'PENDING_APPROVAL' }
   const runtime = { exports: {}, ref, reactive, ...loadUuid(crypto),
     approvalInvalidation: { syncSession: () => ({ key: 'tenant:user' }), isCurrent: () => true },
     route: { fullPath: '/batches' }, message: { error() {} }, resolveErrorMessage: e => e.message,
     getEdhrReleasePage: async () => { reads.push('list'); return { list: [context] } },
     getEdhrRelease: async () => { reads.push('detail'); return context },
-    getApprovalReviewPreview: async () => { reads.push('preview'); return {
-      prepareId: 'prepare1', content: { canonicalBusinessContentJson: '{}', allowedActions: ['APPROVE'] }
-    } }
+    getApprovalReviewPreview: async () => { reads.push('preview'); return marketPreview(context, 'prepare1') }
   }
   for (const name of ['selectedReleaseBatch', 'releaseContext', 'releasePreview']) runtime[name] = ref()
   for (const name of ['releaseDialogVisible', 'releaseCompletedReadOnly', 'releaseTransactionMissing',
@@ -42,7 +43,8 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
   for (const name of ['releaseError', 'releaseAccessError']) runtime[name] = ref('')
   vm.runInNewContext(code, runtime)
   return { ...runtime.exports, runtime, context, reads,
-    row: { id: '11', batchExecutionCode: 'B11' },
+    row: { id: '11', batchExecutionCode: 'B11', releaseTransactionId: 21,
+      workOrderId: 41, workOrderCode: 'WO41', batchCode: 'LOT11' },
     task: { batchExecutionId: '11', releaseTransactionId: '21', workTaskId: '31' } }
 }
 

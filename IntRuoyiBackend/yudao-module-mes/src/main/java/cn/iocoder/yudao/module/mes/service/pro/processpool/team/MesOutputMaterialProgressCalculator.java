@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionPayloadId;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteMaterialGroups;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -429,15 +430,12 @@ public final class MesOutputMaterialProgressCalculator {
     }
 
     private static Long parseMaterialId(MesProcessPoolActiveOrderDO activeOrder, Object value, String field) {
+        // Fastjson 的小数、指数及超界大整数不能通过 Number.longValue() 截断成另一物料。
         Long materialId = null;
-        if (value instanceof Number number) {
-            materialId = number.longValue();
-        } else if (value instanceof String text && !text.isBlank()) {
-            try {
-                materialId = Long.valueOf(text.trim());
-            } catch (NumberFormatException ex) {
-                throw sourceMissing(activeOrder, field);
-            }
+        if (value instanceof Integer || value instanceof Long) {
+            materialId = ((Number) value).longValue();
+        } else if (value instanceof String text) {
+            materialId = MesProductionPayloadId.positiveDecimal(text);
         }
         if (materialId == null || materialId <= 0) {
             throw sourceMissing(activeOrder, field);

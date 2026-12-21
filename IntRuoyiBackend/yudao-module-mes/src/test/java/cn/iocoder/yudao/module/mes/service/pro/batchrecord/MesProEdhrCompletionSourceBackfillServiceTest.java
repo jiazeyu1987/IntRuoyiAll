@@ -728,6 +728,69 @@ class MesProEdhrCompletionSourceBackfillServiceTest {
         verify(auditService, never()).saveSystemCellLinkChanges(any());
     }
 
+    private MesProcessPoolOrderProcessCompletionDO freezeZeroCompletion() {
+        var snapshot = new MesProcessPoolActiveOrderProcessSnapshotDO().setRouteProcessId(15L).setProcessId(50L)
+                .setActiveOrderId(437L).setWorkOrderId(20L).setRouteVersionId(749L).setProcessNameSnapshot("包装");
+        var completion = new MesProcessPoolOrderProcessCompletionDO().setId(810L).setWorkOrderId(20L)
+                .setRouteProcessId(15L).setProcessId(50L).setCompletionStatus("IN_PROGRESS")
+                .setTargetQuantity(BigDecimal.TEN).setConfirmedQuantity(BigDecimal.ZERO)
+                .setLastEventId(500L).setLastReviewId(800L).setSourceEventIdsJson("[500]").setSourceAllocationIdsJson("[700]");
+        source.put("snapshots", List.of(snapshot));
+        source.put("confirmIncompleteProgress", true);
+        source.put("orderExceptions", List.of(MesOrderException.zeroQuantity(snapshot, completion)));
+        source.put("completions", List.of(completion));
+        receipt.setBatchRecordSourceIdsJson("[700,810]");
+        return completion;
+    }
+
+    @Test void confirmedZeroWithoutProgressGapUsesSignedReportNotAggregate() {
+        var completion = freezeZeroCompletion();
+        source.put("orderExceptions", List.of(new MesOrderException(MesOrderException.PRODUCTION_ZERO_CONFIRMED,
+                "旧回执文案：零产出待核实", completion.getId().toString())));
+        service.materialize(batch, task);
+        assertEquals(List.of("10", "2", "12", "342", "341", "341", "342"), persistedItems.stream()
+                .map(MesProBatchRecordExecutionFieldAuditItemDO::getNewValueJson).toList());
+        assertEquals(BigDecimal.ZERO, completion.getConfirmedQuantity());
+        assertEquals("APPLIED", service.preview(batch, task).evidence().getStatus());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unconfirmed", "incompleteOnly", "otherCompletion", "zeroAllocation", "wrongReview", "unsigned"})
+    void zeroAggregateNeverWaivesConfirmationAllocationOrReview(String fault) {
+        var completion = freezeZeroCompletion();
+        switch (fault) {
+            case "unconfirmed" -> source.put("confirmIncompleteProgress", false);
+            case "incompleteOnly" -> confirmIncompleteProduction();
+            case "otherCompletion" -> completion.setId(811L);
+            case "zeroAllocation" -> ((MesProcessPoolReportAllocationDO) ((List<?>) source.get("allocations")).get(0))
+                    .setAllocatedQuantity(BigDecimal.ZERO);
+            case "wrongReview" -> completion.setLastReviewId(801L);
+            case "unsigned" -> review.setReviewSignatureId(null);
+        }
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        verifyNoInteractions(backfill);
+        verify(auditService, never()).saveSystemCellLinkChanges(any());
+    }
+
+    @Test void unreportedZeroIsPendingOnlyWithConfirmedProductionGap() {
+        var row = freezeZeroCompletion().setLastReviewId(null).setSourceEventIdsJson("[]").setSourceAllocationIdsJson("[]")
+                .setBackfillStatus("NOT_REQUIRED");
+        source.put("unreportedZeroCompletions", List.of(row));
+        source.put("completions", List.of());
+        source.put("allocations", List.of());
+        source.put("productionFacts", Map.of("events", List.of(), "reviews", List.of()));
+        receipt.setBatchRecordSourceIdsJson("[]");
+        assertThrows(ServiceException.class, () -> service.materialize(batch, task));
+        var zero = ((List<?>) source.get("orderExceptions")).get(0);
+        source.put("orderExceptions", List.of(zero, new MesOrderException(MesOrderException.PRODUCTION_INCOMPLETE, "未报工")));
+        service.materialize(batch, task);
+        var preview = service.preview(batch, task);
+        assertEquals("PENDING", preview.evidence().getStatus());
+        assertEquals("[]", preview.cellValuesJson());
+        verifyNoInteractions(backfill);
+        verify(auditService, never()).saveSystemCellLinkChanges(any());
+    }
+
     @Test void partialProductionRequiresConfirmationAndSignedProductionReview() {
         ((MesProcessPoolOrderProcessCompletionDO) ((List<?>) source.get("completions")).get(0)).setCompletionStatus("IN_PROGRESS");
         assertThrows(ServiceException.class, () -> service.materialize(batch, task));

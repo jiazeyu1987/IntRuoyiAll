@@ -19,6 +19,7 @@ function setup() {
   const context = {
     document: { hidden: false }, handoverRefreshInFlight: false, batchListRequestsInFlight: 0,
     releaseLoading: ref(false), marketReleaseRouteGeneration: 1,
+    releaseNegativeBusy: ref(false), releaseNegativeUncertain: ref(false),
     approvalInvalidation: { syncSession: () => ({ key: 'tenant:user' }), isCurrent: key => key === 'tenant:user' },
     route: { fullPath: '/release' }, selectedReleaseBatch: ref({ id: '800' }),
     releaseDialogVisible: ref(true), releaseCompletedReadOnly: ref(false), releaseAccessError: ref(''),

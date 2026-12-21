@@ -97,7 +97,11 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
 
     @Test
     void ownReturnReusesSignedBusinessCorrectionAndSchedulesASeparateLeaderReview() {
-        var original=event();
+        var original=event().setRouteProcessId(2121333283992751767L);
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(original.getRawPayload());
+        payload.put("activeOrderId", "413");
+        payload.putObject("activeOrderProcess").put("activeOrderId", 413).put("routeProcessId", "2121333283992751767");
+        original.setRawPayload(payload.toString());
         var rejected=cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO
                 .builder().id(91L).eventId(176L).leaderType("PRODUCTION").reviewStatus("REJECTED").build();
         var context=new MesFrontlineReturnCorrectionService.ReturnContext(original,rejected,413L,0L,"1900000000000000001");
@@ -115,7 +119,11 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         assertEquals(result,service.correctOwnReturned(command(),413L,91L,0L));
         var captured=ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
         verify(revisionService).updateProductionReportRecord(captured.capture());
-        assertEquals(91L,JsonUtils.parseTree(captured.getValue().getAfterPayload()).path("supersededReviewId").longValue());
+        var after = JsonUtils.parseTree(captured.getValue().getAfterPayload());
+        assertEquals(91L, after.path("supersededReviewId").longValue());
+        assertEquals(payload.path("activeOrderProcess"), after.path("activeOrderProcess"));
+        assertEquals("413", after.path("activeOrderId").textValue());
+        verify(own).validateProductionCorrection(org.mockito.ArgumentMatchers.same(original), any());
         assertEquals(3001L,captured.getValue().getRevisionSignatureUserId());
         org.mockito.Mockito.verifyNoInteractions(scopeService);
         verify(own).complete(context,701L,3001L);

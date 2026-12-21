@@ -47,7 +47,7 @@ function harness(mode = 'production', permissions = ['mes:pro-feedback:query']) 
     getOwnReturnDetail: async (request, type) => { reads.push(['detail', request, type]); return detail },
     resubmitOwnProduction: request => save(request), resubmitOwnPqc: request => save(request) }
   const code = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,openSelected,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy};`)(...Object.values(context))
+  const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,openSelected,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy,newLossReasonIds,productionLossTotal,resetCorrection};`)(...Object.values(context))
   return { panel, reads, writes, emits, setDetail: value => { detail = value }, setSave: fn => { save = fn } }
 }
 test('生产页直接打开原报工，不提供历史列表、手动选择或绕过整改的入口', () => {
@@ -223,6 +223,59 @@ test('班长与本人退回：原物料含零产出都显示红框，不再出�
       }
     }
   }
+})
+
+test('本人退回粗洗：原损耗为零，补录弹簧损耗必须选原因，失败重试只计一次', async () => {
+  const h = harness()
+  const reasonId = '2121333283992751767'
+  const source = { row, production: { ...production, outputQuantity: 17,
+    materialDetails: outputs.map(item => ({ ...item, outputQuantity: 17 })) },
+    productionDisplayNames: { materials: names }, outputMaterialFactors: { 71: 1, 72: 1 },
+    newMaterialLossReasons: [{ reasonId, reasonName: '划伤' }, { reasonId: -1, reasonName: '其他损耗' }] }
+  h.setDetail(source)
+  await h.panel.openSelected(row)
+  const draft = h.panel.draft.value.production
+  draft.materialDetails[0].lossQuantity = 1
+  assert.equal(h.panel.productionLossTotal.value, 1)
+  h.panel.reason.value = '补录弹簧损耗'
+  h.panel.password.value = 'test-only-signature'
+  await h.panel.resubmit()
+  assert.equal(h.writes.length, 0)
+  assert.match(h.panel.errorText.value, /弹簧.*选择新增损耗原因/)
+  h.panel.newLossReasonIds.value['71'] = reasonId
+  const attempts = []
+  h.setSave(async request => { attempts.push(request); throw Error('签名未通过') })
+  for (let i = 0; i < 2; i++) {
+    h.panel.password.value = 'test-only-signature'
+    await h.panel.resubmit()
+    const saved = attempts[i].correction
+    assert.deepEqual(saved.lossDetails, [{ reasonId, quantity: 1 }])
+    assert.deepEqual(saved.materialDetails[0].lossDetails, saved.lossDetails)
+    assert.deepEqual(saved.materialDetails[1].lossDetails, [])
+    assert.equal(saved.outputQuantity, 17)
+    assert.equal(saved.newMaterialLossReasons, undefined)
+    assert.equal(h.panel.password.value, '')
+    assert.deepEqual(draft.lossDetails, [])
+  }
+  assert.equal(source.production.materialDetails[0].lossQuantity, 0)
+  h.panel.resetCorrection()
+  assert.deepEqual(h.panel.newLossReasonIds.value, {})
+  assert.equal(h.panel.productionLossTotal.value, 0)
+})
+
+test('两种物料补录相同原因，报工合计合并，物料分别记录', async () => {
+  const h = harness()
+  h.setDetail({ row, production: { ...production, materialDetails: outputs }, outputMaterialFactors: factors,
+    newMaterialLossReasons: [{ reasonId: -1, reasonName: '其他损耗' }] })
+  await h.panel.openSelected(row)
+  h.panel.draft.value.production.materialDetails[0].lossQuantity = 1
+  h.panel.draft.value.production.materialDetails[1].lossQuantity = 2
+  h.panel.newLossReasonIds.value = { 71: -1, 72: -1 }
+  h.panel.reason.value = '补录物料损耗'; h.panel.password.value = 'test-only-signature'
+  await h.panel.resubmit()
+  assert.equal(h.writes.length, 1, h.panel.errorText.value)
+  assert.deepEqual(h.writes[0].correction.lossDetails, [{ reasonId: -1, quantity: 3 }])
+  assert.deepEqual(h.writes[0].correction.materialDetails.map(row => row.lossDetails[0].quantity), [1, 2])
 })
 
 test('本人更正物料时使用原快照系数重算进度，不把系数写回签名字段', async () => {

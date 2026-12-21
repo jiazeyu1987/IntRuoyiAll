@@ -39,7 +39,7 @@ public class MesPqcPackagingLeaderOrderService {
                 || !Objects.equals(0, user.getStatus()) || !permissions.hasAnyRoles(actor, ROLE)) {
             throw exception(PRO_PROCESS_POOL_TEAM_TARGET_SCOPE_DENIED, "PQC包装组长角色");
         }
-        var activeOrders = orders.selectActiveList();
+        var activeOrders = orders.selectInProcessListForPqcLeader();
         if (activeOrders.isEmpty()) return List.of();
         var byId = workOrders.selectBatchIds(activeOrders.stream().map(order -> order.getWorkOrderId()).distinct().toList())
                 .stream().collect(java.util.stream.Collectors.toMap(order -> order.getId(), order -> order));

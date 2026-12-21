@@ -7,7 +7,7 @@ const names=['getScheduleOrderList','applyRouteProcessFilter','syncScheduleOrder
 const text=names.map(name=>ast.statements.find(n=>n.declarationList?.declarations.some(d=>d.name.text===name)).getText(ast)).join('\n')
 function harness(){
  const calls=[],pending=[]
- const state={route:{name:'MesProScheduleOrder',fullPath:'/mes/pro/schedule-order',query:{}},sourceRouteError:{value:''},scheduleOrderLoading:{value:false},scheduleOrderList:{value:[]},scheduleOrderTotal:{value:0},scheduleOrderQueryParams:{pageNo:1},MesProScheduleOrderApi:{getScheduleOrderPage:params=>{calls.push(JSON.parse(JSON.stringify(params)));return new Promise((resolve,reject)=>pending.push({resolve,reject}))}},sortScheduleOrderListForDisplay:rows=>rows,syncScheduleOrderPriorityAriaSort:()=>{}}
+ const state={scheduleOrderActiveTab:{value:'workOrderAdmission'},route:{name:'MesProScheduleOrder',fullPath:'/mes/pro/schedule-order',query:{}},sourceRouteError:{value:''},scheduleOrderLoading:{value:false},scheduleOrderList:{value:[]},scheduleOrderTotal:{value:0},scheduleOrderQueryParams:{pageNo:1},MesProScheduleOrderApi:{getScheduleOrderPage:params=>{calls.push(JSON.parse(JSON.stringify(params)));return new Promise((resolve,reject)=>pending.push({resolve,reject}))}},sortScheduleOrderListForDisplay:rows=>rows,syncScheduleOrderPriorityAriaSort:()=>{}}
  const code=ts.transpileModule('let getScheduleOrderListRequestSequence=0;\n'+text+'\nreturn {syncScheduleOrderRoute,getScheduleOrderList}',{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText
  return {...state,...new Function(...Object.keys(state),code)(...Object.values(state)),calls,pending}
 }

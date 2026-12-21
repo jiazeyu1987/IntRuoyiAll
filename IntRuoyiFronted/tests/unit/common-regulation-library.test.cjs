@@ -258,27 +258,26 @@ test('closing detail discards an in-flight response', async () => {
   assert.equal(h.detailLoading.value, false)
 })
 
-test('published library is the default page and parser opens the standalone regulation page', () => {
+test('published library is the default when there is no saved tab preference', () => {
   const page = fs.readFileSync(
     path.resolve(__dirname, '../../src/views/mes/pro/processpool/QaRegulationPage.vue'),
     'utf8'
   )
+  assert.match(page, /ref<CommonRegulationTabName>\(preferredOption\('config\.commonTab', .*?, 'published'\)\)/)
+  assert.match(page, /<el-tab-pane label="已发布规程" name="published"/)
+})
+
+test('common parser opens the published result in its result dialog', () => {
   const parser = fs.readFileSync(
     path.resolve(__dirname, '../../src/views/form-center/simple-common-parser/index.vue'),
     'utf8'
   )
-  assert.match(page, /ref<CommonRegulationTabName>\('published'\)/)
-  assert.match(page, /<el-tab-pane label="已发布规程" name="published"/)
-  assert.match(parser, /查看已发布规程/)
-  const click = parser.match(/@click="\s*(router\.push\([\s\S]*?\))\s*"/)
-  assert.ok(click, 'published-regulation button must navigate through the router')
-  const navigate = new Function('router', 'publishedResult', click[1])
-  const destinations = []
-  const router = { push: destination => destinations.push(destination) }
-  navigate(router, undefined)
-  navigate(router, { regulationId: 79 })
-  assert.deepEqual(destinations, [
-    { path: '/mes/pro/process-pool/common-regulation', query: {} },
-    { path: '/mes/pro/process-pool/common-regulation', query: { regulationId: 79 } }
-  ])
+  const { template, scriptSetup } = parse(parser).descriptor
+  assert.match(template.content, /<el-button\b[^>]*@click="viewResult"[^>]*>查看结果<\/el-button>/)
+  const dialog = template.content.match(/<ParserRegulationResult\b[^>]*\/>/)?.[0]
+  assert.ok(dialog, 'published result dialog must be present')
+  assert.match(dialog, /v-if="publishedResult"/)
+  assert.match(dialog, /v-model="resultVisible"/)
+  assert.match(dialog, /:result="publishedResult"/)
+  assert.match(scriptSetup.content, /function viewResult\(\)\s*\{\s*resultVisible\.value = true\s*\}/)
 })

@@ -38,14 +38,23 @@
             >有效注册证、当前版本和正式附件</el-checkbox
           >
           <el-checkbox value="SHOWROOM">展厅内容、布局与附件</el-checkbox>
-          <el-checkbox value="EDHR">指定订单的 eDHR 基础路线与检验规程</el-checkbox>
+          <el-checkbox value="EDHR">工艺路线、批记录配置与检验规程</el-checkbox>
         </el-checkbox-group>
       </el-form-item>
       <template v-if="edhr">
-        <el-form-item required label="生产订单号"
-          ><el-input v-model.trim="orderCode" placeholder="未投产的金蝶订单" maxlength="64"
+        <el-form-item label="工艺范围">
+          <el-radio-group v-model="allActiveRoutes">
+            <el-radio :value="true">全部启用路线</el-radio>
+            <el-radio :value="false">指定一条路线</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="!allActiveRoutes" label="生产订单号"
+          ><el-input
+            v-model.trim="orderCode"
+            placeholder="可选，填写后校验未投产订单与路线是否匹配"
+            maxlength="64"
         /></el-form-item>
-        <el-form-item required label="工艺路线编码"
+        <el-form-item v-if="!allActiveRoutes" required label="工艺路线编码"
           ><el-input v-model.trim="routeCode" placeholder="对应产品的正式路线" maxlength="100"
         /></el-form-item>
       </template>
@@ -78,8 +87,12 @@
         >
         <p v-if="has('SHOWROOM')">展厅不会自动对外发布。</p>
         <p v-if="edhr"
-          >仅复制指定订单所需的基础路线及关联数据，不复制全部工艺。暂不支持正式表单、表单槽位、设备组、SOP
-          和共享规程。</p
+          >{{
+            allActiveRoutes
+              ? '复制所有启用路线，任何一条检查失败都不会创建租户。'
+              : '仅复制指定路线，不代表全部工艺。'
+          }}按正式版本检查设备、工艺参数、批记录、独立表单槽位和通用检验规程。遇到
+          SOP、动态报表或不支持的关联时停止。</p
         >
         <p v-else>未选择 eDHR，不复制工艺路线和检验规程。</p>
       </div>
@@ -111,11 +124,27 @@
           result.exhibits
         }}</el-descriptions-item>
         <el-descriptions-item label="独立附件">{{ result.files }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="正式路线">{{
+          result.routes
+        }}</el-descriptions-item>
         <el-descriptions-item v-if="edhr" label="工序">{{ result.steps }}</el-descriptions-item>
         <el-descriptions-item v-if="edhr" label="检验项">{{
           result.inspections
         }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="工艺方案">{{
+          result.crafts
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="批记录绑定">{{
+          result.records
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="表单槽位">{{ result.slots }}</el-descriptions-item>
       </el-descriptions>
+      <el-alert
+        v-if="edhr && result.records === 0"
+        type="warning"
+        :closable="false"
+        title="所选路线没有正式批记录绑定，不能用于验收批记录填写。"
+      />
       <p v-if="!result.tenantId" class="copy-note"
         >请核对复制方向与数量，预览 15 分钟内有效。确认后将创建新租户，大批量复制请勿重复提交。</p
       >
@@ -150,8 +179,12 @@ interface Result {
   certificates: number
   exhibits: number
   files: number
+  routes: number
   steps: number
   inspections: number
+  records: number
+  slots: number
+  crafts: number
   previewId?: string
   tenantId?: number
 }
@@ -161,6 +194,7 @@ const visible = ref(false)
 const busy = ref(false)
 const source = ref<Source>()
 const name = ref('')
+const allActiveRoutes = ref(true)
 const orderCode = ref('')
 const routeCode = ref('')
 const result = ref<Result>()
@@ -181,7 +215,7 @@ const ready = computed(
     !!packageName.value &&
     !!name.value &&
     name.value !== source.value.name &&
-    (!edhr.value || (!!orderCode.value && !!routeCode.value))
+    (!edhr.value || allActiveRoutes.value || !!routeCode.value)
 )
 const open = (row: Source) => {
   if (busy.value) return
@@ -192,6 +226,7 @@ const open = (row: Source) => {
     accountCount: row.accountCount
   }
   name.value = ''
+  allActiveRoutes.value = true
   orderCode.value = ''
   routeCode.value = ''
   result.value = undefined
@@ -218,7 +253,10 @@ const submit = async () => {
         name: name.value,
         scopes: scopes.value,
         previewId,
-        ...(edhr.value ? { orderCode: orderCode.value, routeCode: routeCode.value } : {})
+        allActiveRoutes: edhr.value && allActiveRoutes.value,
+        ...(edhr.value && !allActiveRoutes.value
+          ? { orderCode: orderCode.value || undefined, routeCode: routeCode.value }
+          : {})
       },
       timeout: 7260000
     })

@@ -4,38 +4,47 @@
     :class="{ 'has-exceptions': result.orderExceptions.length }"
     data-active-order-completion-exceptions
   >
+    <div v-if="!completed && result.productionBlockers?.length" class="completion-exceptions__blocked" role="alert">
+      <strong>以下工序暂不能完工</strong>
+      <ul>
+        <li v-for="(item, index) in result.productionBlockers" :key="index">{{ formatCompletionException(item) }}</li>
+      </ul>
+      请先在“报工管理”中核对报工和组长复核记录，再重新预览。
+    </div>
     <div v-if="!completed && result.lossBlockers?.length" class="completion-exceptions__blocked" role="alert">
-      <strong>损耗来源需先核实（{{ result.lossBlockers.length }} 项）</strong>
-      <ol>
-        <li v-for="(item, index) in result.lossBlockers" :key="index">{{ item.message }} [{{ item.code }}]</li>
-      </ol>
+      <strong>请先核实损耗记录</strong>
+      <ul>
+        <li v-for="(item, index) in result.lossBlockers" :key="index">{{ formatCompletionException(item) }}</li>
+      </ul>
     </div>
     <strong
+      v-if="!blocked || result.orderExceptions.length"
       :class="{ 'completion-exceptions__warning': result.orderExceptions.length }"
       :role="result.orderExceptions.length ? 'alert' : undefined"
-    >{{ completed ? '完工异常记录' : '完工异常预览' }}（{{ result.orderExceptions.length }} 条）</strong>
-    <div v-if="completed" class="completion-exceptions__receipt">
-      <span v-if="result.completedAt != null">完工时间：{{ formatDateTimeValue(result.completedAt) }}</span>
-      <span v-if="result.completedBy != null">完工人 ID：{{ result.completedBy }}</span>
+    >{{ completed ? '完工异常记录' : blocked ? '其他待确认异常' : '完工异常预览' }}</strong>
+    <div v-if="completed && result.completedAt != null">
+      完工时间：{{ formatDateTimeValue(result.completedAt) }}
     </div>
+    <strong v-if="!completed && !blocked && result.orderExceptions.some(item => item.code === 'PRODUCTION_ZERO_CONFIRMED')">
+      部分工序的确认产量为零，请逐项核实后再确认。
+    </strong>
     <strong v-if="result.orderExceptions.some(item => item.code === 'LOSS_SOURCE_NOT_FORMED')">
-      正式生产损耗合计待核实，请核对以下工序。
+      生产损耗总量还不能确定。缺少记录的工序不能按零损耗计算。
     </strong>
-    <ol v-if="result.orderExceptions.length">
+    <ul v-if="result.orderExceptions.length">
       <li v-for="(item, index) in result.orderExceptions" :key="index">
-        <span class="completion-exceptions__code">{{ item.code }}</span>
-        {{ item.message }}
+        {{ formatCompletionException(item) }}
       </li>
-    </ol>
-    <div v-else-if="!result.lossBlockers?.length">{{ completed ? '完工回执中无异常。' : '本次预览未发现异常。' }}</div>
+    </ul>
+    <div v-else-if="!blocked">{{ completed ? '完工回执中无异常。' : '本次预览未发现异常。' }}</div>
     <div v-if="!completed" class="completion-exceptions__note">
-      本地没有领料明细时，提交会尝试同步 ERP，可能发现新的差异。最终异常记录以完工回执为准。
+      如果缺少领料明细，提交时系统会尝试同步领料记录，可能发现新的差异。请以完工回执为准。
     </div>
-    <strong v-if="confirming && !completed && !result.lossBlockers?.length && result.simulationLossReviewKey">
-      本单含旧版模拟报工。请核对模拟损耗为 0 后再提交，仅用于测试，不替代正式生产签名。
+    <strong v-if="confirming && !completed && !blocked && result.simulationLossReviewKey">
+      请确认模拟报工没有损耗后再提交。模拟记录仅用于测试，不替代正式生产签名。
     </strong>
-    <strong v-else-if="confirming && !completed && result.orderExceptions.length && !result.lossBlockers?.length">
-      可带异常申请，仍需质量审核和签名。是否继续提交生产放行申请？
+    <strong v-else-if="confirming && !completed && result.orderExceptions.length && !blocked">
+      有异常也可以提交，但仍需质量人员审核并签名。是否继续提交生产放行申请？
     </strong>
   </section>
 </template>
@@ -44,12 +53,16 @@
 import { computed } from 'vue'
 import type { TeamLeaderActiveOrderCompletionExceptionsRespVO } from '@/api/mes/pro/processpool/teamLeader'
 import { formatDateTimeValue } from '@/utils/formatTime'
+import { formatCompletionException } from './formatCompletionException'
 
 const props = defineProps<{
   result: TeamLeaderActiveOrderCompletionExceptionsRespVO
   confirming?: boolean
 }>()
 const completed = computed(() => props.result.completedAt != null || props.result.completedBy != null)
+const blocked = computed(() => !completed.value && Boolean(
+  props.result.productionBlockers?.length || props.result.lossBlockers?.length
+))
 </script>
 
 <style scoped>
@@ -77,23 +90,16 @@ const completed = computed(() => props.result.completedAt != null || props.resul
   border-left: 3px solid var(--el-color-warning);
 }
 
-.completion-exceptions ol {
+.completion-exceptions ul {
   max-height: 28vh;
   padding-left: 1.6em;
   margin: 6px 0;
   overflow-y: auto;
-  list-style: decimal;
+  list-style: disc;
 }
 
-.completion-exceptions__code {
-  margin-right: 6px;
-  font-weight: 600;
-}
-
-.completion-exceptions__receipt {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
+.completion-exceptions li + li {
+  margin-top: 6px;
 }
 
 .completion-exceptions__note {

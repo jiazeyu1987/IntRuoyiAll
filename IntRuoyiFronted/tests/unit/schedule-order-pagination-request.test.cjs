@@ -8,6 +8,7 @@ const ast = ts.createSourceFile('page.ts', source, ts.ScriptTarget.Latest, true)
 function setup() {
   const requests = []
   const context = {
+    sourceRouteError: { value: '' }, rememberPreference() {},
     scheduleOrderQueryParams: { pageNo: 1, pageSize: 10 },
     scheduleOrderLoading: { value: false }, scheduleOrderList: { value: [] }, scheduleOrderTotal: { value: 42 },
     MesProScheduleOrderApi: { getScheduleOrderPage(params) { return new Promise(resolve => requests.push({ params: { ...params }, resolve })) } },

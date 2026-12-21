@@ -88,7 +88,9 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         var order = order().setReworkSourceActiveOrderId(9L);
         var candidates = java.util.List.of(new MesFinishedOutputCalculator.Candidate(101L, "包装"));
         when(activeOrderMapper.selectById(10L)).thenReturn(order);
+        var blockers = java.util.List.of(new MesOrderException("PRODUCTION_COMPLETION", "工序“粗洗”：缺少组长复核确认记录"));
         when(progressPort.preview(20L, order)).thenReturn(progress().setOutputCandidates(candidates)
+                .setProductionBlockers(blockers)
                 .setProductionProgressPercent(BigDecimal.valueOf(98))
                 .setInspectionProgressPercent(BigDecimal.valueOf(80))
                 .setOrderExceptions(java.util.List.of(new MesOrderException("DEVIATION_OPEN", "偏差待关闭"))));
@@ -97,6 +99,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         var view = service.completionExceptions(20L, 10L);
         assertEquals(java.util.List.of("DEVIATION_OPEN", "PICK_LIST_MISSING", "PRODUCTION_INCOMPLETE", "PQC_INCOMPLETE"),
                 view.orderExceptions().stream().map(MesOrderException::code).toList());
+        assertEquals(blockers, view.productionBlockers());
         assertEquals(candidates, view.outputCandidates());
         org.junit.jupiter.api.Assertions.assertTrue(view.rework());
         org.junit.jupiter.api.Assertions.assertNull(view.completedAt());
@@ -119,6 +122,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         assertEquals(20L, view.completedBy());
         assertEquals(receipt.getCompletedAt(), view.completedAt());
         assertEquals("ROUTE_CHANGED", view.orderExceptions().get(0).code());
+        assertEquals(java.util.List.of(), view.productionBlockers());
         receipt.setFormalSourceSnapshotJson("{}");
         assertThrows(RuntimeException.class, () -> service.completionExceptions(20L, 10L));
         org.mockito.Mockito.verifyNoInteractions(progressPort, pickListCompletionSourceService);

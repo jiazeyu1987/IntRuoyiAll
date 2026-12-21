@@ -1,15 +1,18 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolOrderProcessCompletionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolOrderProcessCompletionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,12 +38,17 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     @Mock
     private MesProcessPoolReportAllocationMapper allocationMapper;
     @Mock
+    private MesProcessPoolOrderProcessCompletionMapper completionMapper;
+    @Mock
     private MesPqcInspectionTaskMapper taskMapper;
     @Mock
     private MesProProcessPoolEventMapper eventMapper;
 
     @Mock
     private MesProcessPoolSubmissionReviewMapper reviewMapper;
+
+    @Mock
+    private MesTeamLeaderActiveOrderCompletionBackfillPort backfillPort;
 
     private MesTeamLeaderActiveOrderCompletionProgressPortImpl port;
 
@@ -47,6 +57,8 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
         port = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshotMapper, allocationMapper, taskMapper,
                 eventMapper, org.mockito.Mockito.mock(MesOrderExceptionInspector.class));
         org.springframework.test.util.ReflectionTestUtils.setField(port, "reviewMapper", reviewMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "completionMapper", completionMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "backfillPort", backfillPort);
         org.mockito.Mockito.lenient().when(reviewMapper.selectListByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
                 .thenAnswer(invocation -> invocation.<List<Long>>getArgument(0).stream()
                         .map(id -> MesProcessPoolSubmissionReviewDO.builder().id(id).eventId(id - 1000)
@@ -75,10 +87,69 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                         new MesTeamLeaderActiveOrderReleaseBlocker().setBlockerType("LOSS_SOURCE_INVALID")
                                 .setRouteProcessId(101L).setProcessId(1L).setObjectId("401").setObjectType("PRODUCTION_EVENT")
                                 .setReason("缺少归属").setSuggestion("请核对报工"))));
-        var preview = port.preview(20L, order());
+        var production = List.of(new MesOrderException("PRODUCTION_COMPLETION", "工序“粗洗”：缺少组长复核确认记录"));
+        var order = order();
+        when(backfillPort.previewProductionBlockers(org.mockito.ArgumentMatchers.same(order),
+                org.mockito.ArgumentMatchers.eq(List.of(snapshot)), org.mockito.ArgumentMatchers.eq(List.of()),
+                org.mockito.ArgumentMatchers.eq(List.of()), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(production);
+        var preview = port.preview(20L, order);
+        assertEquals(production, preview.getProductionBlockers());
         assertEquals(1, preview.getLossBlockers().size());
         assertEquals("粗洗（PRODUCTION_EVENT #401）：缺少归属。请核对报工", preview.getLossBlockers().get(0).message());
         org.mockito.Mockito.verify(reader, org.mockito.Mockito.never()).read(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void previewAndSubmissionReportEachMatchingZeroRecordWithoutInferringApproval() {
+        var snapshot = snapshotWithOutputMaterials(101L, 10, 501L).setProcessNameSnapshot("粗洗")
+                .setPublishedRouteProcessId(102L);
+        var pending = zeroRecord(701L);
+        var reviewed = zeroRecord(702L).setLastReviewId(801L).setConfirmedQuantity(BigDecimal.ZERO);
+        var records = List.of(pending, reviewed, zeroRecord(703L).setWorkOrderId(31L),
+                zeroRecord(704L).setRouteProcessId(102L), zeroRecord(705L).setProcessId(2L),
+                zeroRecord(706L).setConfirmedQuantity(BigDecimal.ONE), zeroRecord(707L).setConfirmedQuantity(null));
+        var reader = org.mockito.Mockito.mock(MesTeamLeaderActiveOrderReleaseLossSourceReader.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "lossReader", reader);
+        when(reader.readOnly(org.mockito.ArgumentMatchers.any())).thenReturn(
+                new MesTeamLeaderActiveOrderReleaseLossSourceReadResult().setBlockers(List.of()).setProcessSources(List.of()));
+        when(snapshotMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(snapshot));
+        when(completionMapper.selectListByWorkOrderIds(List.of(30L))).thenReturn(records);
+
+        var preview = port.preview(20L, order());
+        verify(completionMapper).selectListByWorkOrderIds(List.of(30L));
+        verifyNoMoreInteractions(completionMapper);
+        var expected = List.of(MesOrderException.zeroQuantity(snapshot, pending), MesOrderException.zeroQuantity(snapshot, reviewed));
+        assertEquals(expected, preview.getOrderExceptions());
+        assertEquals(new MesOrderException(MesOrderException.PRODUCTION_ZERO_CONFIRMED,
+                "工序“粗洗”（节点 101，工序 ID 1）的生产完成记录 #701：原始确认数量为 0，待核实。", "701"), expected.get(0));
+
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(records);
+        var submission = port.read(20L, order());
+        verify(completionMapper).selectListByWorkOrderIdsForUpdate(List.of(30L));
+        verifyNoMoreInteractions(completionMapper);
+        assertEquals(expected, submission.getOrderExceptions());
+        assertEquals(0, submission.getProductionProgressPercent().signum());
+    }
+
+    @Test
+    void calculatedZeroDoesNotCreateARecordAndFailedReadsAreNotEmptyLists() {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
+                .thenReturn(List.of(snapshotWithOutputMaterials(101L, 10, 501L)));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
+                .thenReturn(List.of()).thenReturn(null).thenReturn(List.of(zeroRecord(null)));
+
+        var empty = port.read(20L, order());
+        assertEquals(0, empty.getProductionProgressPercent().signum());
+        assertEquals(List.of(), empty.getOrderExceptions());
+        assertThrows(ServiceException.class, () -> port.read(20L, order()));
+        assertThrows(ServiceException.class, () -> port.read(20L, order()));
+    }
+
+    private static MesProcessPoolOrderProcessCompletionDO zeroRecord(Long id) {
+        return MesProcessPoolOrderProcessCompletionDO.builder().id(id).workOrderId(30L)
+                .routeProcessId(101L).processId(1L).confirmedQuantity(new BigDecimal("0.000000")).build();
     }
 
     @Test

@@ -64,7 +64,7 @@
           highlight-current-row
           :show-overflow-tooltip="true"
           empty-text="暂无标准报表目录"
-          @row-click="selectCatalog"
+          @row-click="chooseCatalog"
         >
           <el-table-column label="报表" min-width="220">
             <template #default="{ row }">
@@ -90,7 +90,7 @@
               <el-button
                 link
                 type="primary"
-                @click.stop="selectCatalog(row)"
+                @click.stop="chooseCatalog(row)"
                 v-hasPermi="['mes:pro-edhr-report:query']"
               >
                 <Icon icon="ep:view" class="mr-4px" />
@@ -234,6 +234,7 @@
 </template>
 
 <script setup lang="ts">
+import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
@@ -273,11 +274,12 @@ const queryResult = ref<EdhrReportQueryRespVO>()
 
 
 
+const savedCategory = readPreference('record.reportCategory')
 const catalogQueryParams = reactive<EdhrReportCatalogPageReqVO>({
   pageNo: 1,
   pageSize: 10,
   reportName: '',
-  reportCategory: '',
+  reportCategory: savedCategory?.startsWith('category:') ? savedCategory.slice(9) : '',
   status: 'ACTIVE'
 })
 
@@ -352,7 +354,9 @@ const getCatalogList = async () => {
     catalogList.value = page.list
     catalogTotal.value = page.total
     if (!selectedCatalog.value && page.list.length > 0) {
-      await selectCatalog(page.list[0])
+      const lastCode = readPreference('record.reportCode')
+      const last = page.list.find(row => row.reportCode === lastCode)
+      await selectCatalog(last ?? page.list[0])
     }
   } catch (error) {
     catalogList.value = []
@@ -377,7 +381,8 @@ const getDefinitionList = async (reportCode: string) => {
       '报表定义'
     )
     definitionList.value = page.list
-    selectedDefinitionId.value = page.list[0]?.id
+    const saved = readPreference('record.reportDefinition')
+    selectedDefinitionId.value = page.list.find(item => `${reportCode}:${item.id}` === saved)?.id ?? page.list[0]?.id
     if (!selectedDefinitionId.value) {
       definitionError.value = '当前报表暂无已发布定义，不能执行只读查询。'
     }
@@ -401,11 +406,17 @@ const selectCatalog = async (row: EdhrReportCatalogRespVO) => {
   
 }
 
+const chooseCatalog = (row: EdhrReportCatalogRespVO) => {
+  rememberPreference('record.reportCode', row.reportCode)
+  return selectCatalog(row)
+}
 const handleDefinitionChange = () => {
+  if (selectedDefinition.value) rememberPreference('record.reportDefinition', `${selectedDefinition.value.reportCode}:${selectedDefinition.value.id}`)
   queryResult.value = undefined
 }
 
 const handleCatalogQuery = () => {
+  rememberPreference('record.reportCategory', `category:${catalogQueryParams.reportCategory?.trim() || ''}`)
   catalogQueryParams.pageNo = 1
   selectedCatalog.value = undefined
   selectedDefinitionId.value = undefined

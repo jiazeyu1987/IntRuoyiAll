@@ -290,6 +290,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             }
         }
         FormalInputSourceSnapshot inputSourceSnapshot = resolveInputSourceSnapshot(activeOrder, activeOrderId);
+        var usagesByCode = resolveInputMaterialUsages(inputSourceSnapshot);
         attachInputMaterials(activeOrder, activeOrderId, accumulators, inputSourceSnapshot, archivedFormalSource);
         var pqcSubmissions = readPqcSubmissions(activeOrder, activeOrderId, signatureId, revisionEventId);
         MesProcessPoolActiveOrderReleaseApplicationDO application =
@@ -308,17 +309,23 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setProductSpecification(first.getProductSpecification())
                 .setErpCreateTime(first.getErpCreateTime())
                 .setRouteName(first.getRouteName())
-                .setInputMaterialUsages(resolveInputMaterialUsages(inputSourceSnapshot))
+                .setCompletionPickSnapshotPresent(inputSourceSnapshot != null)
+                .setInputMaterialUsages(usagesByCode.values().stream().map(InputMaterialUsageAccumulator::toDetail).toList())
                 .setProcesses(accumulators.values().stream().map(ProcessAccumulator::toDetail).toList())
                 .setPqcSubmissions(pqcSubmissions)
                 .setActiveOrderStatus(resolveActiveOrderStatus(application))
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
         if (signatureId == null) attachFormalLossSummary(detail, activeOrder, rows);
-        attachPickListMetadata(detail, activeOrderId, OrderPickSelection.read(activeOrder.getPickSelectionJson()));
+        attachPickListMetadata(detail, OrderPickSelection.read(activeOrder.getPickSelectionJson()),
+                usagesByCode, inputSourceSnapshot != null);
         attachPqcProductionRelease(detail, application, signaturePurpose);
         List<MesTeamLeaderActiveOrderDetail.OperationFact> operationFacts = new ArrayList<>(detail.getOperationFacts());
-        if (signatureId == null) operationFacts.addAll(MesActiveOrderExecutionOperationFacts.project(detail));
+        if (signatureId == null) {
+            var rejectedTrace = MesRejectedProductionOperationFacts.read(activeOrder, rows, detailReadMapper,
+                    businessReviewMapper, eventRevisionMapper);
+            operationFacts.addAll(MesActiveOrderExecutionOperationFacts.project(detail, rejectedTrace));
+        }
         operationAuditEventMapper.selectListByObject("WORK_ORDER_PREPARATION", String.valueOf(activeOrder.getWorkOrderId()))
                 .forEach(event -> operationFacts.add(toActionOperationFact(event)));
         detail.setOperationFacts(operationFacts.stream().sorted(Comparator.comparing(
@@ -857,7 +864,9 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
     }
 
-    private void attachPickListMetadata(MesTeamLeaderActiveOrderDetail detail, Long activeOrderId, OrderPickSelection selection) {
+    private void attachPickListMetadata(MesTeamLeaderActiveOrderDetail detail, OrderPickSelection selection,
+                                        Map<String, InputMaterialUsageAccumulator> usagesByCode, boolean completed) {
+        Long activeOrderId = detail.getActiveOrderId();
         List<MesTeamLeaderActiveOrderDetail.InputMaterialDetail> materials = new ArrayList<>();
         materials.addAll(detail.getInputMaterialUsages());
         detail.getProcesses().forEach(process -> materials.addAll(process.getInputMaterials()));
@@ -884,24 +893,27 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                         LinkedHashMap::new,
                         Collectors.mapping(ErpKingdeeProductionPickListItemDO::getProductionOrderNo,
                                 Collectors.filtering(Objects::nonNull, Collectors.toList()))));
-        Map<Long, MesTeamLeaderActiveOrderDetail.SourcePickListDocument> documentsById = new LinkedHashMap<>();
-        for (Long pickListId : pickListIds) {
-            ErpKingdeeProductionPickListDO header = headersById.get(pickListId);
-            documentsById.put(pickListId, new MesTeamLeaderActiveOrderDetail.SourcePickListDocument()
-                    .setId(header.getId())
-                    .setBillNo(header.getSourceBillNo())
-                    .setDocumentStatus(header.getDocumentStatus())
-                    .setBillDate(header.getBillDate())
-                    .setProductionOrderNos(productionOrderNosByPickListId.getOrDefault(pickListId, List.of()).stream()
-                            .filter(Objects::nonNull)
-                            .distinct()
-                            .toList()));
-        }
         for (MesTeamLeaderActiveOrderDetail.InputMaterialDetail material : materials) {
-            material.setSourcePickListDocuments(material.getSourcePickListIds().stream()
-                    .map(documentsById::get)
-                    .filter(Objects::nonNull)
-                    .toList());
+            material.setSourcePickListDocuments(material.getSourcePickListIds().stream().map(pickListId -> {
+                var header = headersById.get(pickListId);
+                if (header == null) throw invalidCompletedInput(activeOrderId, "领料单正式表头缺失：" + pickListId);
+                var document = new MesTeamLeaderActiveOrderDetail.SourcePickListDocument()
+                        .setId(pickListId).setDocumentStatus(header.getDocumentStatus()).setBillDate(header.getBillDate())
+                        .setProductionOrderNos(productionOrderNosByPickListId.getOrDefault(pickListId, List.of())
+                                .stream().distinct().toList());
+                // Before completion only a manually registered, single-document issue has process evidence.
+                if (!completed && selected != null) {
+                    return document.setBillNo(selection.billNo()).setBatchCodes(material.getBatchCodes())
+                            .setActualQuantity(material.getActualQuantity()).setSourcePickListItemIds(material.getSourcePickListItemIds());
+                }
+                var usage = usagesByCode.get(material.getMaterialCode());
+                var issue = usage == null ? null : usage.issuesByDocument.get(pickListId);
+                if (issue == null) {
+                    throw invalidCompletedInput(activeOrderId, "缺少领料单实发明细：" + pickListId + "/" + material.getMaterialCode());
+                }
+                return document.setBillNo(issue.billNo).setBatchCodes(List.copyOf(issue.batches))
+                        .setActualQuantity(issue.actualQuantity).setSourcePickListItemIds(List.copyOf(issue.itemIds));
+            }).toList());
         }
     }
 
@@ -974,10 +986,10 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setSourceSnapshotHash(inputSourceSnapshot.sourceSnapshotHash());
     }
 
-    private List<MesTeamLeaderActiveOrderDetail.InputMaterialDetail> resolveInputMaterialUsages(
+    private Map<String, InputMaterialUsageAccumulator> resolveInputMaterialUsages(
             FormalInputSourceSnapshot inputSourceSnapshot) {
         if (inputSourceSnapshot == null) {
-            return List.of();
+            return Map.of();
         }
         JSONObject sources = inputSourceSnapshot.sources();
         JSONArray headers = sources.getJSONArray("pickListBindings");
@@ -986,6 +998,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             throw invalidCompletedInput(inputSourceSnapshot.activeOrderId(), "订单级输入物料来源缺少正式领料明细");
         }
         Map<String, InputMaterialUsageAccumulator> usagesByCode = new LinkedHashMap<>();
+        Map<Long, String> ownerByItemId = new LinkedHashMap<>();
         for (Object rawHeader : headers) {
             if (!(rawHeader instanceof JSONObject header)) {
                 throw invalidCompletedInput(inputSourceSnapshot.activeOrderId(), "订单级输入物料来源表头结构无效");
@@ -1002,13 +1015,22 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 if (materialCode == null) {
                     throw invalidCompletedInput(inputSourceSnapshot.activeOrderId(), "订单级输入物料来源缺少物料编码");
                 }
+                // A frozen source line has one owner even if its bill or material was mislabelled.
+                Long itemId = item.getLong("pickListItemId");
+                if (itemId == null) {
+                    throw invalidCompletedInput(inputSourceSnapshot.activeOrderId(), "订单级输入物料来源缺少领料明细 ID：" + materialCode);
+                }
+                String owner = header.getString("sourceBillNo") + "/" + materialCode;
+                String previous = ownerByItemId.putIfAbsent(itemId, owner);
+                if (previous != null) {
+                    throw invalidCompletedInput(inputSourceSnapshot.activeOrderId(),
+                            "订单级输入物料来源重复：领料明细 ID " + itemId + "，" + previous + " 与 " + owner);
+                }
                 usagesByCode.computeIfAbsent(materialCode, InputMaterialUsageAccumulator::new)
-                        .add(inputSourceSnapshot.activeOrderId(), header, item, inputSourceSnapshot.sourceSnapshotHash());
+                        .add(inputSourceSnapshot.activeOrderId(), header, itemId, item, inputSourceSnapshot.sourceSnapshotHash());
             }
         }
-        return usagesByCode.values().stream()
-                .map(InputMaterialUsageAccumulator::toDetail)
-                .toList();
+        return usagesByCode;
     }
 
     private static RuntimeException invalidCompletedInput(Long activeOrderId, String reason) {
@@ -1649,8 +1671,21 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
     }
 
+    private static final class PickListIssue {
+        private final String billNo;
+        private String explicitUnit;
+        private final Set<Long> itemIds = new java.util.TreeSet<>();
+        private final Set<String> batches = new java.util.TreeSet<>();
+        private BigDecimal actualQuantity = BigDecimal.ZERO;
+
+        private PickListIssue(String billNo) {
+            this.billNo = billNo;
+        }
+    }
+
     private static final class InputMaterialUsageAccumulator {
         private final String materialCode;
+        private final Map<Long, PickListIssue> issuesByDocument = new LinkedHashMap<>();
         private String materialName;
         private String materialSpecification;
         private String sourceSnapshotHash;
@@ -1666,19 +1701,33 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             this.materialCode = materialCode;
         }
 
-        private void add(Long activeOrderId, JSONObject header, JSONObject item, String sourceSnapshotHash) {
+        private void add(Long activeOrderId, JSONObject header, Long pickListItemId, JSONObject item,
+                         String sourceSnapshotHash) {
             String lotNumber = trimToNull(item.getString("lotNumber"));
             String sourceBillNo = trimToNull(header.getString("sourceBillNo"));
             Long pickListId = header.getLong("pickListId");
-            Long pickListItemId = item.getLong("pickListItemId");
             BigDecimal actualQuantity = item.getBigDecimal("actualQuantity");
-            if (lotNumber == null || sourceBillNo == null || pickListId == null
-                    || pickListItemId == null || actualQuantity == null) {
+            if (lotNumber == null || sourceBillNo == null || pickListId == null || actualQuantity == null) {
                 throw invalidCompletedInput(activeOrderId, "订单级输入物料来源缺少批号、来源身份或实发数量：" + materialCode);
             }
-            if (!pickListItemIds.add(pickListItemId)) {
-                throw invalidCompletedInput(activeOrderId, "订单级输入物料来源重复：" + materialCode);
+            // Actual issues sum distinct frozen lines within one bill. The material-list usage
+            // below is a separate maximum; it is not an issue quantity for any bill.
+            var issue = issuesByDocument.computeIfAbsent(pickListId, ignored -> new PickListIssue(sourceBillNo));
+            if (!issue.billNo.equals(sourceBillNo)) {
+                throw invalidCompletedInput(activeOrderId, "同一领料单来源单号不一致：" + pickListId);
             }
+            String unit = trimToNull(item.getString("unitName"));
+            if (unit != null) {
+                if (issue.explicitUnit != null && !issue.explicitUnit.equals(unit)) {
+                    throw invalidCompletedInput(activeOrderId, "同单同物料实发计量单位冲突：" + sourceBillNo + "/"
+                            + materialCode + "，" + issue.explicitUnit + " 与 " + unit + "，领料明细 ID " + pickListItemId);
+                }
+                issue.explicitUnit = unit;
+            }
+            issue.itemIds.add(pickListItemId);
+            issue.batches.add(lotNumber);
+            issue.actualQuantity = issue.actualQuantity.add(actualQuantity);
+            pickListItemIds.add(pickListItemId);
             batchCodes.add(lotNumber);
             pickListIds.add(pickListId);
             pickListNos.add(sourceBillNo);

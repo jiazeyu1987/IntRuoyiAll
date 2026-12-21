@@ -176,7 +176,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
         var receipt = confirmed ? completionReceiptPort.getByActiveOrderId(activeOrder.getId(), tenantId) : null;
         String frozen = matchesOrder(receipt, tenantId, activeOrder, batchCode) ? receipt.getFormalSourceSnapshotJson() : null;
         List<MesProcessPoolOrderProcessCompletionDO> completions =
-                requireFormalProductionCompletions(activeOrder, snapshots, confirmed, frozen);
+                requireFormalProductionCompletions(activeOrder, snapshots, confirmed, frozen, receipt);
         // 补正必须有实际补检或正式让步证据，不能凭原完工时的不足确认和附件再次跳过必检。
         InspectionEvidence inspectionEvidence = requireFormalInspectionCompletions(activeOrder,
                 rejectedApplicationId == null && confirmed, frozen);
@@ -349,9 +349,25 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
 
     private List<MesProcessPoolOrderProcessCompletionDO> requireFormalProductionCompletions(
             MesProcessPoolActiveOrderDO activeOrder,
-            List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots, boolean confirmIncompleteProgress, String frozen) {
+            List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots, boolean confirmIncompleteProgress, String frozen,
+            MesFlow6CompletionBackfillReceipt receipt) {
         List<MesProcessPoolOrderProcessCompletionDO> all = Objects.requireNonNull(
                 completionMapper.selectListByWorkOrderIds(List.of(activeOrder.getWorkOrderId())), "PRODUCTION_COMPLETIONS_REQUIRED");
+        // SP-1 必须再次核对 Tx-A 冻结的实绩，不能仅凭前端勾选允许零数量。
+        var issues = frozen == null || frozen.isBlank() ? List.<MesOrderException>of() : MesOrderException.fromSnapshot(frozen);
+        boolean frozenZero = issues.stream().anyMatch(issue -> MesOrderException.PRODUCTION_ZERO_CONFIRMED.equals(issue.code()));
+        if (frozenZero || all.stream().anyMatch(MesProductionCompletionRows::zero)) {
+            var seed = frozenZero ? MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(frozen) : null;
+            if (!confirmIncompleteProgress || seed == null || !seed.path("confirmIncompleteProgress").isBoolean()
+                    || !seed.path("confirmIncompleteProgress").booleanValue() || receipt.getBatchRecordId() == null
+                    || all.stream().filter(MesProductionCompletionRows::zero)
+                            .anyMatch(row -> issues.stream().noneMatch(issue -> issue.identifiesZero(row.getId())))
+                    || !MesProductionCompletionRows.split(all).matches(seed)) {
+                throw blocker(MesReleaseFlowBlockerType.PRODUCTION_PROGRESS_NOT_COMPLETED, null,
+                        "ACTIVE_ORDER", String.valueOf(activeOrder.getId()), null,
+                        "零数量工序缺少已确认的完工异常，或生产来源与完工回执不一致", "请核对完工回执和工序复核明细");
+            }
+        }
         Set<ProcessIdentity> pending = new LinkedHashSet<>();
         if (confirmIncompleteProgress && MesOrderException.confirmedIncomplete(frozen, MesOrderException.PRODUCTION_INCOMPLETE)) {
             var seed = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.parseExact(frozen);
@@ -369,20 +385,28 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
                             && Objects.equals(snapshot.getRouteProcessId(), item.getRouteProcessId())
                             && Objects.equals(snapshot.getProcessId(), item.getProcessId()))
                     .toList();
-            if (candidates.isEmpty() && pending.contains(new ProcessIdentity(snapshot.getRouteProcessId(), snapshot.getProcessId()))) {
-                continue; // No fabricated completion or signature for a process with no approved report.
+            boolean missing = pending.contains(new ProcessIdentity(snapshot.getRouteProcessId(), snapshot.getProcessId()));
+            if (candidates.isEmpty() && missing) continue;
+            var row = candidates.size() == 1 ? candidates.get(0) : null;
+            if (missing && frozenZero && MesProductionCompletionRows.isUnreported(row)) {
+                // 仅纳入与 PQC 同口径的防变更摘要；该行没有回填、报工或签名。
+                matched.add(row);
+                continue;
             }
-            if (candidates.size() != 1 || !isFormalProductionComplete(candidates.get(0), confirmIncompleteProgress)) {
+            boolean allowZero = frozenZero && MesProductionCompletionRows.zero(row)
+                    && receipt.getBatchRecordId().equals(row.getBackfillExecutionId());
+            if (row == null || !isFormalProductionComplete(row, confirmIncompleteProgress, allowZero)) {
                 throw progressBlocker(MesReleaseFlowBlockerType.PRODUCTION_PROGRESS_NOT_COMPLETED,
                         activeOrder, snapshot, "formal production progress is below 100%",
                         "complete and backfill the production confirmation for this frozen process");
             }
-            matched.add(candidates.get(0));
+            matched.add(row);
         }
         return List.copyOf(matched);
     }
 
-    private boolean isFormalProductionComplete(MesProcessPoolOrderProcessCompletionDO completion, boolean confirmIncompleteProgress) {
+    private boolean isFormalProductionComplete(MesProcessPoolOrderProcessCompletionDO completion,
+                                               boolean confirmIncompleteProgress, boolean allowZero) {
         return completion.getId() != null
                 && (MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED.equals(completion.getCompletionStatus())
                     || (confirmIncompleteProgress && MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS.equals(completion.getCompletionStatus())))
@@ -390,7 +414,7 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
                 && completion.getBackfillExecutionId() != null
                 && positive(completion.getTargetQuantity())
                 && completion.getConfirmedQuantity() != null
-                && completion.getConfirmedQuantity().signum() > 0
+                && (completion.getConfirmedQuantity().signum() > 0 || allowZero)
                 && (confirmIncompleteProgress || completion.getConfirmedQuantity().compareTo(completion.getTargetQuantity()) >= 0)
                 && completion.getLastEventId() != null && completion.getLastReviewId() != null
                 && StrUtil.isNotBlank(completion.getSourceEventIdsJson())

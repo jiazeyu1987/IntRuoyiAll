@@ -82,6 +82,7 @@ class MesIncompleteProgressBackfillTest {
         var progress = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots, allocations, tasks,
                 events, mock(MesOrderExceptionInspector.class));
         ReflectionTestUtils.setField(progress, "pqcCoverageService", mock(MesOrderReleaseCompletenessService.class));
+        ReflectionTestUtils.setField(progress, "completionMapper", completions);
         ReflectionTestUtils.setField(progress, "concessionProgressResolver", concessions);
         var actual = progress.read(20L, order);
         assertEquals(0, actual.getProductionProgressPercent().signum());
@@ -220,6 +221,93 @@ class MesIncompleteProgressBackfillTest {
         approvedProcess();
         assertThrows(ServiceException.class, () -> port.write(draft, 10L));
         verify(completions, never()).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
+    }
+
+    @Test
+    void zeroWithApprovedEvidenceRequiresSpecificConfirmationAndStillChecksSources() {
+        route(2, true);
+        var row = approvedProcess().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.ZERO);
+        var request = command(true, true, true);
+        assertThrows(MesReleaseFlowBlockerException.class, () -> port.prepare(20L, order, request));
+        var snapshot = snapshots.selectListByActiveOrderIdForUpdate(10L).get(0);
+        request.getOrderExceptions().add(MesOrderException.zeroQuantity(snapshot, row));
+        row.setSourceEventIdsJson("[999]");
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order, request));
+        row.setSourceEventIdsJson("[401]").setConfirmedQuantity(BigDecimal.ONE.negate());
+        assertThrows(MesReleaseFlowBlockerException.class, () -> port.prepare(20L, order, request));
+        row.setConfirmedQuantity(null);
+        assertThrows(MesReleaseFlowBlockerException.class, () -> port.prepare(20L, order, request));
+        row.setConfirmedQuantity(BigDecimal.ZERO);
+        var draft = prepareAndWrite(request);
+        assertEquals(BigDecimal.ZERO, row.getConfirmedQuantity());
+        assertEquals("IN_PROGRESS", row.getCompletionStatus());
+        assertEquals(draft.getBatchRecordId(), row.getBackfillExecutionId());
+        assertEquals(List.of(201L, 301L), JsonUtils.parseArray(draft.getBatchRecordSourceIdsJson(), Long.class));
+        assertEquals(601L, JsonUtils.parseTree(draft.getSignatureSnapshotJson()).at("/productionCompletionSignatures/0/lastReviewId").asLong());
+    }
+
+    @Test
+    void unreportedZeroIsFrozenSeparatelyAndNeverWrittenAsAReview() {
+        var row = emptyAggregate();
+        var request = command(true, true, true);
+        request.getOrderExceptions().add(MesOrderException.zeroQuantity(snapshots.selectListByActiveOrderIdForUpdate(10L).get(0), row));
+        var draft = prepareAndWrite(request);
+        var source = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        assertEquals(301L, source.at("/unreportedZeroCompletions/0/id").asLong());
+        assertEquals("[]", source.path("completions").toString());
+        assertEquals("[]", draft.getBatchRecordSourceIdsJson());
+        assertEquals("[]", JsonUtils.parseTree(draft.getSignatureSnapshotJson()).path("productionCompletionSignatures").toString());
+        assertNull(draft.getLossQuantity());
+        assertNull(row.getBackfillExecutionId());
+        verify(completions, never()).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
+        verifyNoInteractions(events, reviews);
+    }
+
+    @Test
+    void mixedOrderWritesOnlyTheRealReviewAndKeepsUnreportedLossPending() {
+        route(2, true);
+        var reported = approvedProcess();
+        var empty = emptyAggregate().setId(302L).setRouteProcessId(102L).setProcessId(2L).setLastEventId(402L);
+        when(completions.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(reported, empty));
+        var request = command(true, true, true);
+        request.getOrderExceptions().add(MesOrderException.zeroQuantity(snapshots.selectListByActiveOrderIdForUpdate(10L).get(1), empty));
+        var draft = prepareAndWrite(request);
+        var frozen = JsonUtils.parseTree(draft.getFormalSourceSnapshotJson());
+        assertEquals(301L, frozen.at("/completions/0/id").asLong());
+        assertEquals(302L, frozen.at("/unreportedZeroCompletions/0/id").asLong());
+        assertEquals(List.of(201L, 301L), JsonUtils.parseArray(draft.getBatchRecordSourceIdsJson(), Long.class));
+        verify(completions).updateById(reported);
+        verify(completions, never()).updateById(empty);
+        assertNull(draft.getLossQuantity());
+    }
+
+    @Test
+    void unreportedZeroCannotHideDamagedSourcesOrChangeDuringWrite() {
+        var row = emptyAggregate();
+        var request = command(true, true, true);
+        request.getOrderExceptions().add(MesOrderException.zeroQuantity(snapshots.selectListByActiveOrderIdForUpdate(10L).get(0), row));
+        for (String invalid : List.of("", "null", "[", "[401]", "[]garbage")) {
+            row.setSourceEventIdsJson(invalid);
+            assertThrows(ServiceException.class, () -> port.prepare(20L, order, request));
+        }
+        row.setSourceEventIdsJson("[]").setLastReviewId(601L);
+        assertThrows(ServiceException.class, () -> port.prepare(20L, order, request));
+        row.setLastReviewId(null);
+        var draft = port.prepare(20L, order, request).setMaterializedBy(20L);
+        row.setLastEventId(999L);
+        assertThrows(ServiceException.class, () -> port.write(draft, 10L));
+        verify(completions, never()).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
+    }
+
+    private MesProcessPoolOrderProcessCompletionDO emptyAggregate() {
+        var row = new MesProcessPoolOrderProcessCompletionDO().setId(301L).setWorkOrderId(30L)
+                .setRouteProcessId(101L).setProcessId(1L).setTargetQuantity(BigDecimal.TEN)
+                .setConfirmedQuantity(BigDecimal.ZERO).setCompletionStatus("IN_PROGRESS").setLastEventId(401L)
+                .setSourceEventIdsJson("[]").setSourceAllocationIdsJson("[ ]").setAggregateHash("empty")
+                .setBackfillStatus("NOT_REQUIRED");
+        row.setTenantId(1L);
+        when(completions.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(row));
+        return row;
     }
 
     private MesTeamLeaderActiveOrderCompletionBackfillDraft prepareAndWrite(MesTeamLeaderActiveOrderCompletionCommand cmd) {

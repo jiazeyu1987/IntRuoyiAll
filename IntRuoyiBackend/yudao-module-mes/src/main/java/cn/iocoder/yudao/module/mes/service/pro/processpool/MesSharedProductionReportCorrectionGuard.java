@@ -58,11 +58,11 @@ public class MesSharedProductionReportCorrectionGuard {
         Long tenant=TenantContextHolder.getTenantId();
         require(event!=null&&Objects.equals(tenant,event.getTenantId()),"共享报工来源租户不一致");
         var raw=JsonUtils.parseTree(event.getRawPayload());
-        var sourceId=raw.get("activeOrderId");
-        require(sourceId!=null&&sourceId.isIntegralNumber()&&sourceId.canConvertToLong()&&sourceId.asLong()>0,"共享报工缺少正式来源活跃订单");
+        Long sourceId = MesProductionPayloadId.positive(raw.get("activeOrderId"));
+        require(sourceId != null,"共享报工缺少正式来源活跃订单");
         var current=allocations.selectListByEventIdForUpdate(event.getId());
         require(current!=null,"共享报工分配查询失败");
-        var ids=new TreeSet<Long>();ids.add(sourceId.asLong());
+        var ids=new TreeSet<Long>();ids.add(sourceId);
         var positive=new ArrayList<MesProcessPoolReportAllocationDO>();
         for(var allocation:current) {
             require(allocation!=null&&Objects.equals(tenant,allocation.getTenantId())
@@ -88,7 +88,7 @@ public class MesSharedProductionReportCorrectionGuard {
             }
             freezes.ensureWorkOrderNotFrozen(order.getWorkOrderId(),"共享报工正文更正");locked.put(id,order);
         }
-        var source=locked.get(sourceId.asLong());
+        var source=locked.get(sourceId);
         require(Objects.equals(event.getWorkOrderId(),source.getWorkOrderId())&&Objects.equals(event.getRouteId(),source.getRouteId()),
                 "共享报工来源工单或路线不一致");
         var affected = new ArrayList<MesProcessPoolActiveOrderProcessSnapshotDO>();

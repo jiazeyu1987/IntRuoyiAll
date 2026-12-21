@@ -58,6 +58,8 @@ class MesActiveOrderMaintenanceAuditTransactionTest {
     private JdbcTemplate jdbc;
     private MesTeamLeaderActiveOrderService service;
     private MesProcessPoolActiveOrderMapper orders;
+    private static final String INSERT_REVIEW = "INSERT INTO mes_pro_edhr_nonconformance_review"
+            + "(id,tenant_id,active_order_id,work_order_id,review_status,disposition,deleted) VALUES(?,?,?,?,?,?,?)";
     private static final String ORDER_TABLE = "mes_pro_process_pool_active_order";
     private static final String SNAPSHOT_TABLE = ORDER_TABLE + "_process_snapshot";
     private static final String AUDIT_TABLE = "mes_pro_process_pool_team_maintenance_audit";
@@ -200,21 +202,51 @@ class MesActiveOrderMaintenanceAuditTransactionTest {
 
     @Test
     void activePoolExcludesOnlyTheSameTenantAndCycleFormalVoid() {
-        String review = "INSERT INTO mes_pro_edhr_nonconformance_review"
-                + "(id,tenant_id,active_order_id,work_order_id,review_status,disposition,deleted) VALUES(?,?,?,?,?,?,?)";
-        jdbc.update(review, 1, 1, 101, 1101, "pending_review", null, false);
-        jdbc.update(review, 2, 1, 102, 1102, "closed", "concession_release", false);
-        jdbc.update(review, 3, 2, 103, 1103, "closed", "void", false);
-        jdbc.update(review, 4, 1, 103, 1103, "closed", "void", true);
-        jdbc.update(review, 5, 1, 103, 9999, "closed", "void", false);
+        seedReviewVisibilityCases();
         assertEquals(List.of(101L, 102L, 103L), orders.selectActiveListByLeader(3001L).stream()
                 .map(MesProcessPoolActiveOrderDO::getId).toList());
-        jdbc.update(review, 6, 1, 101, 1101, "closed", "void", false);
+        jdbc.update(INSERT_REVIEW, 6, 1, 101, 1101, "closed", "void", false);
         assertEquals(List.of(102L, 103L), orders.selectActiveListByLeader(3001L).stream()
                 .map(MesProcessPoolActiveOrderDO::getId).toList());
         assertEquals("ACTIVE", orders.selectById(101L).getActiveStatus(),
                 "The read filter must retain the original order and signed history");
         assertEquals(6, count("mes_pro_edhr_nonconformance_review"));
+    }
+
+    @Test
+    void pqcLeaderKeepsFrozenAndConcessionOrdersUntilTheExactCycleIsVoided() {
+        seedReviewVisibilityCases();
+        jdbc.update(INSERT_REVIEW, 6, 1, 999, 1103, "closed", "void", false);
+        assertEquals(List.of(101L, 102L, 103L), pqcInProcessIds());
+
+        jdbc.update("UPDATE mes_pro_edhr_nonconformance_review SET review_status='closed', disposition='void' WHERE id=1");
+        assertEquals(List.of(102L, 103L), pqcInProcessIds());
+        assertEquals("ACTIVE", orders.selectById(101L).getActiveStatus());
+    }
+
+    @Test
+    void pqcLeaderShowsNewReworkCycleAndAwaitingReleaseButNotRetiredReleasedOrForeignOrders() {
+        var at = LocalDateTime.of(2026, 9, 29, 9, 0);
+        assertEquals(1, orders.retireForRework(101L, 7, at));
+        assertEquals(1, orders.closeForRelease(102L, 9, 200L, 3001L, at));
+        jdbc.update("UPDATE " + ORDER_TABLE + " SET business_status='COMPLETED' WHERE id=103");
+        seedOrder(104, 4001, 1, 1, 1, "ACTIVE");
+        jdbc.update("UPDATE " + ORDER_TABLE
+                + " SET work_order_id=1101, rework_source_active_order_id=101, joined_at=? WHERE id=104", at);
+        seedOrder(105, 4001, 2, 1, 2, "ACTIVE");
+        assertEquals(List.of(104L, 103L), pqcInProcessIds());
+    }
+
+    private void seedReviewVisibilityCases() {
+        jdbc.update(INSERT_REVIEW, 1, 1, 101, 1101, "pending_review", null, false);
+        jdbc.update(INSERT_REVIEW, 2, 1, 102, 1102, "closed", "concession_release", false);
+        jdbc.update(INSERT_REVIEW, 3, 2, 103, 1103, "closed", "void", false);
+        jdbc.update(INSERT_REVIEW, 4, 1, 103, 1103, "closed", "void", true);
+        jdbc.update(INSERT_REVIEW, 5, 1, 103, 9999, "closed", "void", false);
+    }
+
+    private List<Long> pqcInProcessIds() {
+        return orders.selectInProcessListForPqcLeader().stream().map(MesProcessPoolActiveOrderDO::getId).toList();
     }
 
     @Test

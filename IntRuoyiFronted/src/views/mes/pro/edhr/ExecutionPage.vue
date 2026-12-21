@@ -255,7 +255,7 @@
                         type="button"
                         :class="{ 'is-active': fillViewMode === 'assist' }"
                         :aria-pressed="fillViewMode === 'assist'"
-                        @click="fillViewMode = 'assist'"
+                        @click="fillViewMode = 'assist'; rememberPreference('record.fillMode', 'assist')"
                       >
                         <Icon icon="ep:list" />
                         <span>填写辅助模式</span>
@@ -264,7 +264,7 @@
                         type="button"
                         :class="{ 'is-active': fillViewMode === 'original' }"
                         :aria-pressed="fillViewMode === 'original'"
-                        @click="fillViewMode = 'original'"
+                        @click="fillViewMode = 'original'; rememberPreference('record.fillMode', 'original')"
                       >
                         <Icon icon="ep:grid" />
                         <span>原表模式</span>
@@ -1528,6 +1528,7 @@
 </template>
 
 <script setup lang="ts">
+import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
@@ -1845,7 +1846,7 @@ const userStore = useUserStore()
 const message = useMessage()
 const loading = ref(false)
 const fitMode = ref<'width' | 'height'>('width')
-const fillViewMode = ref<'assist' | 'original'>('assist')
+const fillViewMode = ref<'assist' | 'original'>(preferredOption('record.fillMode', ['assist', 'original'] as const, 'assist'))
 const fillWorkspaceRef = ref<HTMLElement>()
 const openedExecutionPageAssistRows = ref<ProFeedbackEdhrAssistRowVO[]>([])
 const openedExecutionPageAssistRowsContextKey = ref('')

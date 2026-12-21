@@ -270,9 +270,16 @@ public class MesProEdhrCompletionSourceBackfillService {
             throw sourceRequired("冻结来源缺少唯一工序完工及分配，taskId=" + task.getId());
         }
         MesProcessPoolOrderProcessCompletionDO completion = completions.get(0);
+        // 进度由分配计算，可能已达 100%。零值汇总只能凭本工序的冻结确认继续，数量仍取真实报工。
+        String json = context.receipt().getFormalSourceSnapshotJson();
+        boolean zero = completion.getConfirmedQuantity() != null && completion.getConfirmedQuantity().signum() == 0;
+        if (zero && (mapped == null || completion.getId() == null || !frozen.path("confirmIncompleteProgress").booleanValue()
+                || MesOrderException.fromSnapshot(json).stream().noneMatch(issue -> issue.identifiesZero(completion.getId()))
+                || allocations.stream().anyMatch(row -> row.getAllocatedQuantity() == null || row.getAllocatedQuantity().signum() <= 0))) {
+            throw sourceRequired("冻结零数量汇总缺少对应确认或有效生产分配，taskId=" + task.getId());
+        }
         boolean confirmedPartial = MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS.equals(completion.getCompletionStatus())
-                && MesOrderException.confirmedIncomplete(context.receipt().getFormalSourceSnapshotJson(),
-                        MesOrderException.PRODUCTION_INCOMPLETE);
+                && (zero || MesOrderException.confirmedIncomplete(json, MesOrderException.PRODUCTION_INCOMPLETE));
         if (!("COMPLETED".equals(completion.getCompletionStatus()) || confirmedPartial) || completion.getLastEventId() == null) {
             throw sourceRequired("冻结工序未正式完工，taskId=" + task.getId());
         }
@@ -316,6 +323,9 @@ public class MesProEdhrCompletionSourceBackfillService {
         List<MesProcessPoolReportAllocationDO> lastAllocations = allocations.stream()
                 .filter(row -> Objects.equals(event.getId(), row.getEventId())).toList();
         if (lastAllocations.size() != 1) throw sourceRequired("冻结末次分配不唯一，taskId=" + task.getId());
+        if (zero && !Objects.equals(completion.getLastReviewId(), lastAllocations.get(0).getReviewId())) {
+            throw sourceRequired("冻结零数量汇总与末次生产复核不匹配，taskId=" + task.getId());
+        }
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(batch.getWorkOrderId());
         if (workOrder == null || !Objects.equals(workOrder.getProductId(), batch.getProductId())) {
             throw sourceRequired("正式生产工单身份不匹配，taskId=" + task.getId());

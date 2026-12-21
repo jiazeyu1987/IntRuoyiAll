@@ -173,7 +173,7 @@ final class BusinessDataCopy {
     int fileCount() { return assets.size(); }
     long total() { return counts.values().stream().mapToLong(Long::longValue).sum()+certificateProducts.size(); }
 
-    Destination copy(Destination tenant,long operator,FileService files,EdhrSourceGraph graph) {
+    Destination copy(Destination tenant,long operator,FileService files,EdhrPlan graph) {
         long target=tenant.tenant();
         var ids=new HashMap<>(tenant.identities());
         var orderIds = graph == null ? Map.<String, Set<Long>>of() : graph.requiredIds();

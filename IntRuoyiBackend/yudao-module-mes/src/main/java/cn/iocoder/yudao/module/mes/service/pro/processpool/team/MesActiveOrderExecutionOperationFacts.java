@@ -10,6 +10,11 @@ final class MesActiveOrderExecutionOperationFacts {
     private MesActiveOrderExecutionOperationFacts() { }
 
     static List<MesTeamLeaderActiveOrderDetail.OperationFact> project(MesTeamLeaderActiveOrderDetail detail) {
+        return project(detail, List.of());
+    }
+
+    static List<MesTeamLeaderActiveOrderDetail.OperationFact> project(MesTeamLeaderActiveOrderDetail detail,
+            List<MesTeamLeaderActiveOrderDetail.OperationFact> rejectedTrace) {
         Map<String, MesTeamLeaderActiveOrderDetail.OperationFact> facts = new LinkedHashMap<>();
         for (var process : detail.getProcesses()) {
             for (var submission : process.getSubmissions()) {
@@ -43,6 +48,19 @@ final class MesActiveOrderExecutionOperationFacts {
                 addEarlierReviews(facts, identity, "PQC_REVIEW", "复核过程检验记录：" + submission.getQaProcessName() + "（" + inspection + "）");
             }
         }
+        // After reapproval CURRENT and the original trace describe the same event/review IDs.
+        for (var fact : rejectedTrace) {
+            String key = fact.getSourceType() + ":" + fact.getId();
+            var existing = facts.putIfAbsent(key, fact);
+            if (existing == null) continue;
+            if (!Objects.equals(existing.getOperationType(), fact.getOperationType())
+                    || !Objects.equals(existing.getActorUserId(), fact.getActorUserId())
+                    || !Objects.equals(existing.getOccurredAt(), fact.getOccurredAt())
+                    || !Objects.equals(existing.getResultStatus(), fact.getResultStatus())) {
+                throw new IllegalStateException("生产操作履历与当前报工证据不一致");
+            }
+            existing.setOperationName(fact.getOperationName()).setReviewOpinion(fact.getReviewOpinion());
+        }
         return List.copyOf(facts.values());
     }
 
@@ -71,23 +89,27 @@ final class MesActiveOrderExecutionOperationFacts {
         Long signatureId = identity.getLong(review ? "reviewSignatureId" : "signatureId");
         String time = identity.getString(review ? "reviewedAt" : "submittedAt");
         LocalDateTime occurredAt = submittedAt == null && time != null ? LocalDateTime.parse(time) : submittedAt;
-        if (id == null || actor == null || occurredAt == null)
-            throw new IllegalStateException("操作日志缺少原始操作人或发生时间");
         if (signature != null && !Objects.equals(signatureId, signature.getSignatureId()))
             throw new IllegalStateException("操作日志与正式签名身份不一致");
-        // A legacy business row can identify its actor even when no signed display name was retained.
-        // Keep that absence explicit; do not infer a historical name from today's user directory.
-        String name = signature == null ? actorName : signature.getSignerName();
-        if (name == null || name.isBlank()) name = "操作人编号：" + actor;
         String status = review ? identity.getString("reviewStatus") : "SUCCESS";
         if (review && !Set.of("APPROVED", "REJECTED").contains(status))
             throw new IllegalStateException("操作日志的复核结果无效");
         String source = review ? "SUBMISSION_REVIEW" : "PROCESS_POOL_EVENT";
-        var fact = new MesTeamLeaderActiveOrderDetail.OperationFact().setId(id).setSourceType(source)
+        facts.putIfAbsent(source + ":" + id, fact(source, id, operation, action, actor,
+                signature == null ? actorName : signature.getSignerName(), occurredAt, status));
+    }
+
+    static MesTeamLeaderActiveOrderDetail.OperationFact fact(String source, Long id, String operation,
+            String action, Long actor, String name, LocalDateTime occurredAt, String status) {
+        if (id == null || actor == null || occurredAt == null)
+            throw new IllegalStateException("操作日志缺少原始操作人或发生时间");
+        // A legacy business row can identify its actor even when no signed display name was retained.
+        // Keep that absence explicit; do not infer a historical name from today's user directory.
+        if (name == null || name.isBlank()) name = "操作人编号：" + actor;
+        return new MesTeamLeaderActiveOrderDetail.OperationFact().setId(id).setSourceType(source)
                 .setSourceId(id.toString()).setOperationType(operation).setOperationName(action)
                 .setActorUserId(actor).setActorName(name).setOccurredAt(occurredAt)
                 .setResultStatus("REJECTED".equals(status) ? "REJECTED" : "SUCCESS");
-        facts.putIfAbsent(source + ":" + id, fact);
     }
 
     private static boolean simulation(MesTeamLeaderActiveOrderDetail.SignatureDetail signature) {

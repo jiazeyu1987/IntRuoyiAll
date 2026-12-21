@@ -198,20 +198,14 @@ public class MesProcessPoolEventRevisionServiceImpl implements MesProcessPoolEve
                 && !originalNestedOrderId.isMissingNode() && !originalNestedOrderId.isNull();
         boolean correctedHasNestedId = correctedNestedOrderId != null
                 && !correctedNestedOrderId.isMissingNode() && !correctedNestedOrderId.isNull();
-        if (!positiveOrderIdentity(originalOrderId) || !positiveOrderIdentity(correctedOrderId)
-                || originalOrderId.asLong() != correctedOrderId.asLong()
-                || (originalHasNestedId && (!positiveOrderIdentity(originalNestedOrderId)
-                    || originalOrderId.asLong() != originalNestedOrderId.asLong()))
-                || (correctedHasNestedId && (!positiveOrderIdentity(correctedNestedOrderId)
-                    || correctedOrderId.asLong() != correctedNestedOrderId.asLong()))
+        Long orderId = MesProductionPayloadId.positive(originalOrderId);
+        if (orderId == null || !orderId.equals(MesProductionPayloadId.positive(correctedOrderId))
+                || (originalHasNestedId && !orderId.equals(MesProductionPayloadId.positive(originalNestedOrderId)))
+                || (correctedHasNestedId && !orderId.equals(MesProductionPayloadId.positive(correctedNestedOrderId)))
                 || (originalHasNestedId && !correctedHasNestedId)) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
                     "productionReportCorrection.activeOrderIdCannotChange");
         }
-    }
-
-    private boolean positiveOrderIdentity(com.fasterxml.jackson.databind.JsonNode value) {
-        return value != null && value.isIntegralNumber() && value.canConvertToLong() && value.asLong() > 0;
     }
 
     private void validateRequest(MesProcessPoolEventRevisionUpdateReqBO reqBO) {

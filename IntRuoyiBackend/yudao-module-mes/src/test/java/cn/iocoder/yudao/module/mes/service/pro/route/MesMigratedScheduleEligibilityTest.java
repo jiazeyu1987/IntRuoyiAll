@@ -52,6 +52,26 @@ class MesMigratedScheduleEligibilityTest {
             sql.execute("INSERT INTO mes_pro_route_product_migration VALUES(9,30,0,1,2,21,'APPLIED',1)");
             assertTrue(matches(sql, eligibility));
             db.setAutoCommit(false);
+            // 已完成或取消的生产单只留下旧计划，绝不能进入重排。活跃版本不符、已有执行事实仍阻断。
+            for (int terminal : List.of(2, 3)) {
+                sql.execute("UPDATE mes_pro_work_order SET status=" + terminal);
+                assertFalse(matches(sql, conflict));
+                assertFalse(matches(sql, eligibility));
+                var point = db.setSavepoint();
+                for (String change : List.of(
+                        "UPDATE mes_pro_schedule_order SET route_version_id=NULL",
+                        "UPDATE mes_pro_schedule_order SET product_id=31",
+                        "UPDATE mes_pro_schedule_order SET status=2",
+                        "UPDATE mes_pro_schedule_order_process SET reported_quantity=1",
+                        "INSERT INTO mes_pro_feedback VALUES(9,88,0,77)",
+                        "INSERT INTO mes_pro_process_pool_active_order VALUES(9,88,0,55,'ACTIVE',1,11)",
+                        "INSERT INTO mes_pro_process_pool_active_order VALUES(9,88,0,55,'VERSION_UPGRADE_PENDING',1,10)")) {
+                    sql.execute(change);
+                    assertTrue(matches(sql, conflict), change);
+                    db.rollback(point);
+                }
+                db.rollback();
+            }
             for (String change : List.of(
                     "UPDATE mes_pro_route_product_migration SET status='PENDING'",
                     "UPDATE mes_pro_route_product_migration SET future_only=0",

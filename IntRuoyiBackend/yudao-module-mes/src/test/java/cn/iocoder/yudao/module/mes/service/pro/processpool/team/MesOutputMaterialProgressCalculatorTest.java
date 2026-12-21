@@ -21,6 +21,27 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class MesOutputMaterialProgressCalculatorTest {
 
     @Test
+    void correctedMaterialIdentityCannotBeRoundedOrTruncatedDuringReview() {
+        var frozen = snapshot(10L, 30L, """
+                {"outputMaterialIds":["2121333283992751767"],"outputMaterialQuantityFactors":{"2121333283992751767":1}}
+                """);
+        var event = productionSubmit(401L, 30L, "100", "{}");
+        java.util.function.Function<String, BigDecimal> progress = id -> {
+            event.setRawPayload("""
+                    {"outputQuantity":100,"materialDetails":[{"materialId":%s,"outputQuantity":100}]}
+                    """.formatted(id));
+            return MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder(10L, 30L),
+                    frozen, List.of(event), List.of(allocation(201L, 10L, 30L, 401L, "100")));
+        };
+        assertEquals(BigDecimal.valueOf(100).setScale(6), progress.apply("\"2121333283992751767\""));
+        assertEquals(BigDecimal.valueOf(100).setScale(6), progress.apply("2121333283992751767"));
+        for (String id : List.of("2121333283992751767.5", "20568077357702303383", "\"02121333283992751767\"",
+                "\"2121333283992751768\"")) {
+            assertThrows(ServiceException.class, () -> progress.apply(id));
+        }
+    }
+
+    @Test
     void partialAllocationCapsWholeEventMaterialDetails() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),

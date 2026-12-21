@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.infra.api.config.ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.*;
 
 /**
@@ -57,6 +58,10 @@ public class ConfigServiceImpl implements ConfigService {
     public void updateConfig(ConfigSaveReqVO updateReqVO) {
         // 校验自己存在
         ConfigDO current = validateConfigExists(updateReqVO.getId());
+        if (RELEASE_REHEARSAL_INSPECTION_REQUIRED.equals(current.getConfigKey())
+                != RELEASE_REHEARSAL_INSPECTION_REQUIRED.equals(updateReqVO.getKey())) {
+            throw exception(CONFIG_REHEARSAL_INVALID);
+        }
         TenantConfigService.requireTenantKey(updateReqVO.getKey());
         if (PasswordMaxAgeConfig.KEY.equals(current.getConfigKey())
                 && !PasswordMaxAgeConfig.KEY.equals(updateReqVO.getKey())) {
@@ -143,6 +148,9 @@ public class ConfigServiceImpl implements ConfigService {
     }
 
     private void validateConfigValue(String key, String value) {
+        if (RELEASE_REHEARSAL_INSPECTION_REQUIRED.equals(key) && !"true".equals(value) && !"false".equals(value)) {
+            throw exception(CONFIG_REHEARSAL_INVALID);
+        }
         if (PasswordMaxAgeConfig.KEY.equals(key)) {
             PasswordMaxAgeConfig.parseRequired(value);
             return;

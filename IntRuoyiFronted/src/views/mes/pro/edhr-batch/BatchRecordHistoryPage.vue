@@ -15,13 +15,16 @@
         :selected-filter-definition="quickFilter.selectedDefinition.value"
         :operator-options="quickFilter.operatorOptions.value"
         :columns="columns"
-        :column-saving="columnSaving"
+        :column-saving="columnSaving || columnLoading"
+        reorderable-columns
+        show-column-reset
         :total="total"
         v-model:page="queryParams.pageNo"
         v-model:limit="queryParams.pageSize"
         @update:quick-filter-state="updateQuickFilterState"
         @quick-filter-query="quickFilter.applyQuickFilter"
         @column-change="saveColumnConfig"
+        @column-reset="resetColumnConfig"
         @pagination="getBatchList"
       >
         <template #table="{ resolveRows }">
@@ -273,7 +276,7 @@ const defaultColumns: UserTableColumnDefinition[] = [
   { key: 'pqcReleasedAt', label: 'PQC放行时间', width: 180 },
   { key: 'releaseApprovedAt', label: '上市放行时间', width: 180 },
   { key: 'statusLabel', label: '状态', width: 100 },
-  { key: 'operation', label: '操作', width: 190 }
+  { key: 'operation', label: '操作', width: 190, movable: false, business: false, hideable: false }
 ]
 const {
   columns,
@@ -282,8 +285,9 @@ const {
   isColumnVisible,
   getColumnWidthString,
   handleHeaderDragend,
-  saveConfig: saveColumnConfig
-} = useUserTableColumns('mes.pro.edhr-batch-history', defaultColumns)
+  saveConfig: saveColumnConfig,
+  resetConfig: resetColumnConfig
+} = useUserTableColumns('mes.pro.edhr-batch-history', defaultColumns, { reorderable: true })
 const visibleColumns = computed(() => columns.value.filter((column) => isColumnVisible(column.key)))
 const quickFilter = useTableQuickFilter(
   'mes.pro.edhr-batch-history',
