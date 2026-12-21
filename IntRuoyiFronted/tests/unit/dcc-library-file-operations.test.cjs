@@ -8,6 +8,40 @@ const { parse, compileScript } = require('vue/compiler-sfc')
 const panel = parse(fs.readFileSync('src/views/dcc/controlled-file/browser/ProjectBrowserPanel.vue', 'utf8')).descriptor
 const table = parse(fs.readFileSync('src/views/dcc/controlled-file/browser/ProjectFolderFileTable.vue', 'utf8')).descriptor
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+test('only an actual document controller can open the current file and saving reloads the list', async () => {
+  const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const names = ['identityVisible', 'identitySource', 'canModifyIdentity', 'openIdentityEditor', 'handleIdentitySaved']
+  const code = ast.statements.filter(n => n.declarationList?.declarations.some(d => names.includes(d.name.text)))
+    .map(n => n.getText(ast)).join('\n')
+  const events = [], user = vue.reactive({ getRoles: ['super_admin', 'tenant_admin'] })
+  const state = { invalidateFiles: () => events.push('invalidate'), loadFiles: async () => events.push('reload') }
+  const context = { exports: {}, ref: vue.ref, user, state, Error,
+    message: { success: message => events.push(message) } }
+  vm.runInNewContext(transpile(code + '\nObject.assign(exports, {' + names.join(',') + '})'), context)
+  const editor = context.exports
+  const file = { controlledFileId: '9223372036854775000', currentActiveControlledFileId: '9223372036854775000',
+    status: 'ACTIVE', fileName: '原名.pdf' }
+  editor.openIdentityEditor(file)
+  assert.equal(editor.identityVisible.value, false)
+  user.getRoles.push('doc_control')
+  for (const invalid of [{ status: 'SUPERSEDED' }, { status: 'WORKING' },
+    { currentActiveControlledFileId: '999' }, { currentActiveControlledFileId: null }]) {
+    editor.openIdentityEditor({ ...file, ...invalid })
+    assert.equal(editor.identityVisible.value, false)
+  }
+  editor.openIdentityEditor(file)
+  assert.equal(editor.identityVisible.value, true)
+  file.fileName = '其他人修改.pdf'
+  assert.equal(editor.identitySource.value.fileName, '原名.pdf')
+  await editor.handleIdentitySaved()
+  assert.deepEqual(events, ['invalidate', 'reload', '文件信息已修改'])
+  state.loadFiles = async () => { throw new Error('读取超时') }
+  await editor.handleIdentitySaved()
+  assert.match(state.error, /已保存.*列表刷新失败.*读取超时/)
+  assert.equal(panel.template.content.match(/:can-modify-identity="canModifyIdentity"/g).length, 2)
+  assert.equal(panel.template.content.match(/@modify="openIdentityEditor"/g).length, 2)
+})
+
 function host(scope, edit) {
   const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = ['canManageLibraryFile', 'openOperation', 'openOperationRow']

@@ -3586,6 +3586,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public boolean canViewFileName(Long userId, DccControlledFileDO file) {
         if (detailAuthorizationGuard.canReadProjectReference(userId, file)) return true;
+        return canViewSourceFileName(userId, file);
+    }
+
+    @Override
+    public boolean canViewSourceFileName(Long userId, DccControlledFileDO file) {
         return userId != null && file != null && isWithinAssignedFileScope(userId, file)
                 && canAccessQuery(userId, file, new DccControlledFilePageReqVO(),
                 directoryAccessPermissionService.hasDirectoryManagementPermission(userId));

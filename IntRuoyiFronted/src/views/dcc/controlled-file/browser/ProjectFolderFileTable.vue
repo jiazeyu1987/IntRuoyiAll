@@ -85,7 +85,7 @@
         >
       </template></el-table-column
     >
-    <el-table-column label="操作" min-width="230"
+    <el-table-column label="操作" :min-width="canModifyIdentity && files.some(canModifyIdentity) ? 296 : 230"
       ><template #default="{ row }">
         <div class="project-file-actions">
           <template v-if="row.reference">
@@ -139,6 +139,14 @@
               >操作面板</el-button
             >
             <el-button
+              v-if="canModifyIdentity?.(row.file)"
+              link
+              data-testid="dcc-project-file-modify"
+              :disabled="loading"
+              @click="emit('modify', row.file)"
+              >修改</el-button
+            >
+            <el-button
               v-if="canDelete"
               link
               type="danger"
@@ -164,6 +172,7 @@ import { buildFolderFileRows, type FolderFileRow } from './folder-file-list'
 import { getDccControlledFileStatusLabel, type DccControlledFileStatus } from '../shared/lifecycle'
 const props = defineProps<{
   canDownload?: boolean
+  canModifyIdentity?: (file: FileCandidate) => boolean
   readOnly?: boolean
   canManage?: (file: FileCandidate) => boolean
   canDelete?: boolean
@@ -186,6 +195,7 @@ const emit = defineEmits<{
   download: [row: FileCandidate]
   operation: [row: FileCandidate]
   delete: [row: FileCandidate]
+  modify: [row: FileCandidate]
   usage: [file: FileCandidate | ReferenceRow['selectedVersion']]
 }>()
 const rows = computed(() =>

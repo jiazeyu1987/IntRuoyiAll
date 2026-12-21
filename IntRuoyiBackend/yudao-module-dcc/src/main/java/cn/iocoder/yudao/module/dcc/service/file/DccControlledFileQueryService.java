@@ -64,6 +64,9 @@ public interface DccControlledFileQueryService {
 
     boolean canViewFileName(Long userId, DccControlledFileDO file);
 
+    /** Visibility in the source list, excluding grants obtained only through fixed references. */
+    boolean canViewSourceFileName(Long userId, DccControlledFileDO file);
+
     DccControlledFileRespVO checkoutControlledFile(Long userId, Long id);
 
     DccControlledFileRespVO checkoutControlledFile(Long userId, Long id,

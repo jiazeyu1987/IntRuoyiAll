@@ -12,6 +12,19 @@ import java.time.LocalDateTime;
 @Mapper
 public interface DccControlledFileNameClaimMapper extends BaseMapperX<DccControlledFileNameClaimDO> {
     @Update("""
+            UPDATE dcc_controlled_file_name_claim
+            SET normalized_file_number = #{newNumber}, updater = #{updater}, update_time = CURRENT_TIMESTAMP
+            WHERE tenant_id = #{tenant} AND master_id = #{master}
+              AND dcc_project_code_id = #{project} AND file_type_taxonomy_leaf_id = #{leaf}
+              AND number_key = #{oldNumberKey} AND source_original_file_name IS NOT NULL
+              AND obsolete_time IS NULL AND deleted = 0
+            """)
+    int updateActiveNumber(@Param("tenant") Long tenant, @Param("master") Long master,
+                           @Param("project") Long project, @Param("leaf") Long leaf,
+                           @Param("oldNumberKey") byte[] oldNumberKey, @Param("newNumber") String newNumber,
+                           @Param("updater") String updater);
+
+    @Update("""
             UPDATE dcc_controlled_file_name_claim SET file_type_taxonomy_leaf_id=#{targetLeaf},update_time=CURRENT_TIMESTAMP
             WHERE tenant_id=#{tenant} AND id=#{id} AND master_id=#{master} AND dcc_project_code_id=#{project}
               AND file_type_taxonomy_leaf_id=#{sourceLeaf} AND normalized_file_number=#{number}
