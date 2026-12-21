@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInsp
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcProcessInspectionAggregateDetailDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO;
@@ -25,12 +26,15 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadinessService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -578,6 +582,54 @@ class MesOrderReleaseCompletenessServiceTest {
             review.setDisposition(disposition);
             assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, service.evaluateInspectionResult(batch).checkResult());
         }
+    }
+
+    @Test
+    void confirmedFailedSampleRequiresIntactSignedConcessionWhenNoAttachmentsWereProvided() {
+        var batch = batch().setId(901L).setBatchCode("BATCH-A");
+        var tasks = completeInspectionGroup(1);
+        var task = tasks.get(0);
+        var order = activeOrder(batch);
+        order.setTenantId(186L);
+        task.setTenantId(order.getTenantId());
+        when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
+                batch.getRouteVersionId())).thenReturn(order);
+        when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(order.getId())).thenReturn(tasks);
+        mockFormalSuccessEvidence(tasks.subList(1, tasks.size()));
+        mockFormalPqcEvidence(task, MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE,
+                "{\"scrapQuantity\":0,\"inspectionResult\":\"FAILURE\"}",
+                MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE);
+        var review = closedPqcSubmissionReview(task.getSubmittedEventId()).setTenantId(order.getTenantId())
+                .setActiveOrderId(order.getId()).setWorkOrderId(order.getWorkOrderId())
+                .setUnfrozenAt(LocalDateTime.of(2026, 9, 13, 10, 0)).setQaSignature("电子签名#9001")
+                .setReviewMaterialUrl("").setReviewMaterialsJson("{\"activeMaterials\":[],\"reviewMaterialEvents\":[]}");
+        when(nonconformanceReviewMapper.selectLatestBySource(review.getSourceType(), task.getSubmittedEventId()))
+                .thenReturn(review);
+        String hash = MesEdhrQaDispositionAggregateHash.build(review, review.getDisposition(), "", null,
+                review.getReviewMaterialsJson(), review.getReviewOpinion(), review.getQaUserId());
+        review.setTraceSnapshotJson("""
+                {"reviewId":%d,"sourceType":"PQC_SUBMISSION","sourceId":%d,"disposition":"concession_release",
+                 "qaSignatureSnapshotJson":{"actionType":"QA_DISPOSITION","reviewId":%d,"qaUserId":9001,
+                  "disposition":"concession_release","signatureId":9001,"aggregateHash":"%s"}}
+                """.formatted(review.getId(), review.getSourceId(), review.getId(), hash));
+        var application = new MesProcessPoolActiveOrderReleaseApplicationDO()
+                .setId(701L).setActiveOrderId(order.getId()).setWorkOrderId(batch.getWorkOrderId())
+                .setBatchExecutionId(batch.getId()).setWorkOrderCode(batch.getWorkOrderCode())
+                .setBatchCode(batch.getBatchCode()).setSourceSnapshotHash("source")
+                .setPqcReleaseWorkTaskId(951L).setPqcDecision("APPROVE")
+                .setPqcDecidedBy(7002L).setPqcDecidedAt(review.getUnfrozenAt().plusHours(1));
+        var readiness = new MesProductionReleaseBusinessReadinessService(null, null, null, null, null, null, service);
+        var exceptions = org.mockito.Mockito.mock(MesReleaseOrderExceptionReader.class);
+        ReflectionTestUtils.setField(readiness, "orderExceptionReader", exceptions);
+        when(exceptions.read(batch.getId(), order.getId(), batch.getWorkOrderId())).thenReturn(List.of());
+        var handoff = readiness.resolveActiveOrderFormalFactsReadiness(batch, application);
+        assertFalse(handoff.hasBlockingChecks());
+        assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_PASS, handoff.inspectionStatus());
+        // 上市复核必须重新读取签署证据，不能沿用交接时的通过结果。
+        review.setQaSignature("电子签名#9002");
+        assertTrue(readiness.resolveActiveOrderFormalFactsReadiness(batch, application).hasBlockingChecks());
+        review.setQaSignature("电子签名#9001").setReviewMaterialsJson(null);
+        assertTrue(readiness.resolveActiveOrderFormalFactsReadiness(batch, application).hasBlockingChecks());
     }
 
     @Test

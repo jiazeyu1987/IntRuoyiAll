@@ -247,12 +247,48 @@ final class EdhrRecipe {
 
     static String qa(ObjectNode inspection,Ids ids) {
         var result = inspection.deepCopy();
-        array(result,"commonRegulationVersionIds",old -> ids.get(EdhrInspections.VERSION,old));
+        Map<String,Long> commonVersions=new HashMap<>();
+        array(result,"commonRegulationVersionIds",old -> {
+            long target=ids.get(EdhrInspections.VERSION,old);
+            commonVersions.put(Long.toString(old),target);
+            return target;
+        });
+        remapBatchRanges(result,commonVersions);
         remap(result,"regulationId","mes_qa_inspection_regulation",ids);
         remap(result,"dccProjectCodeId","dcc_project_code",ids);
         for (var process:result.path("processes")) for (var item:process.path("items"))
             for (var equipment:equipmentOptions(result,item)) remap(equipment,"equipmentId",MACHINE,ids);
         return result.toString();
+    }
+
+    // QaBatchRanges.Step 的通用工序键内含冻结版本号，不能沿用来源租户的编号。
+    private static void remapBatchRanges(ObjectNode snapshot,Map<String,Long> commonVersions) {
+        if (!snapshot.hasNonNull("batchRanges")) return;
+        require(snapshot.get("batchRanges").isArray(),"QA 检验范围必须是数组");
+        for (var range:snapshot.get("batchRanges")) {
+            require(range.isObject(),"QA 检验范围格式错误");
+            for (String field:List.of("startKey","endKey")) {
+                if (range.hasNonNull(field))
+                    ((ObjectNode)range).put(field,qaProcessKey(range.get(field),commonVersions));
+            }
+            if (!range.hasNonNull("processKeys")) continue;
+            require(range.get("processKeys").isArray(),"QA 自定义检验范围必须是工序键数组");
+            ArrayNode keys=JSON.createArrayNode();
+            for (var key:range.get("processKeys")) keys.add(qaProcessKey(key,commonVersions));
+            ((ObjectNode)range).set("processKeys",keys);
+        }
+    }
+
+    private static String qaProcessKey(JsonNode node,Map<String,Long> commonVersions) {
+        require(node.isTextual(),"QA 检验范围工序键必须是文本");
+        String key=node.textValue();
+        if (key.startsWith("P:") && !key.substring(2).isBlank()) return key;
+        int delimiter=key.indexOf(':',2);
+        require(key.startsWith("C:") && delimiter>2 && !key.substring(delimiter+1).isBlank(),
+                "QA 检验范围工序键格式错误："+key);
+        Long target=commonVersions.get(key.substring(2,delimiter));
+        require(target!=null,"QA 检验范围引用了未绑定的通用规程版本："+key);
+        return "C:"+target+key.substring(delimiter);
     }
 
     private static void keys(ObjectNode parent,String field,LongUnaryOperator mapping) {

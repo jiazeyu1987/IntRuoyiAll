@@ -131,6 +131,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -271,6 +272,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         lenient().when(activeOrderMapper.update(org.mockito.ArgumentMatchers.isNull(),
                 org.mockito.ArgumentMatchers.<com.baomidou.mybatisplus.core.conditions.Wrapper<MesProcessPoolActiveOrderDO>>any())).thenReturn(1);
         lenient().when(routeProductMapper.lockAdmissionVersion(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(3));
+        lenient().when(routeProductMapper.selectPendingMigrationReplanIds(any(), anyBoolean())).thenReturn(List.of());
         org.mockito.Mockito.lenient().when(routeMapper.selectByIdForUpdate(org.mockito.ArgumentMatchers.anyLong()))
                 .thenAnswer(call -> routeMapper.selectById((Long) call.getArgument(0)));
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
@@ -1244,7 +1246,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
 
         assertEquals(8101L, result.getActiveOrderId());
         assertEquals(MesTeamLeaderActiveOrderAddResult.ACTION_ADD, result.getAction());
-        verify(workOrderService).validateWorkOrderExists(9001L);
+        verify(workOrderService).validateWorkOrderExistsForUpdate(9001L);
         verify(workOrderService, never()).validateWorkOrderConfirmed(any());
         verify(scheduleOrderMapper, never()).selectEffectiveListByWorkOrderIds(any());
         verify(routeProductMapper).selectListByItemIds(List.of(1001L));
@@ -2812,6 +2814,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(workOrderService.validateWorkOrderExists(9001L)).thenReturn(sourceWork);
         when(workOrderService.createWorkOrder(any())).thenReturn(9101L);
         when(workOrderService.validateWorkOrderExists(9101L)).thenReturn(copiedWork);
+        when(workOrderService.validateWorkOrderExistsForUpdate(9101L)).thenReturn(copiedWork);
         stubFormalRouteQaContext(1001L,448L,publishedRegulation(9902L));
         when(activeOrderMapper.insert(any(MesProcessPoolActiveOrderDO.class))).thenAnswer(invocation -> {
             MesProcessPoolActiveOrderDO created=invocation.getArgument(0);
@@ -2985,7 +2988,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
 
         assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED.getCode(), ex.getCode());
         assertTrue(ex.getMessage().contains("缺少产品工艺路线绑定"));
-        verify(workOrderService).validateWorkOrderExists(9001L);
+        verify(workOrderService).validateWorkOrderExistsForUpdate(9001L);
         verify(workOrderService, never()).validateWorkOrderConfirmed(any());
         verify(scheduleOrderMapper, never()).selectEffectiveListByWorkOrderIds(any());
         verifyNoActiveOrderWrites();
@@ -3095,6 +3098,190 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void releasedWorkOrderWithoutClosedHistoryCannotBeOfferedOrInserted() {
+        MesProWorkOrderDO released = confirmedWorkOrder().setReleaseDecisionId(8801L);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), any(), any())).thenReturn(List.of(released));
+        when(activeOrderMapper.selectHistoryByWorkOrderIds(List.of(9001L))).thenReturn(List.of());
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+
+        MesTeamLeaderActiveOrderCandidateBO candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+
+        assertFalse(candidate.isEligible());
+        assertEquals("生产工单已放行，不能重新加入活跃订单", candidate.getIneligibleReason());
+
+        MesProWorkOrderDO locked = confirmedWorkOrder().setReleaseDecisionId(8801L);
+        when(workOrderService.validateWorkOrderExistsForUpdate(9001L)).thenReturn(locked);
+        when(activeOrderMapper.selectHistoryByWorkOrderIdForUpdate(9001L)).thenReturn(List.of());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addActiveOrder(activeOrderReq()));
+
+        assertTrue(exception.getMessage().contains("已放行"));
+        InOrder locks = inOrder(localTestRunSourceGuard, nonconformanceReviewService, workOrderService,
+                activeOrderMapper);
+        locks.verify(workOrderService).validateWorkOrderExistsForUpdate(9001L);
+        locks.verify(localTestRunSourceGuard).requireProductionAdmission(locked);
+        locks.verify(nonconformanceReviewService).ensureWorkOrderNotFrozen(9001L, "加入活跃订单");
+        locks.verify(activeOrderMapper).selectHistoryByWorkOrderIdForUpdate(9001L);
+        verifyNoActiveOrderWrites();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"NONE", "REMOVED"})
+    void releasedAtAloneBlocksAdmissionAndRecoveryWithoutClosedHistory(String historyStatus) {
+        MesProWorkOrderDO released = confirmedWorkOrder().setReleasedAt(LocalDateTime.of(2026, 12, 18, 9, 0));
+        List<MesProcessPoolActiveOrderDO> history = "NONE".equals(historyStatus) ? List.of()
+                : List.of(existingActiveOrder(8101L, "REMOVED", 7));
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), any(), any())).thenReturn(List.of(released));
+        when(activeOrderMapper.selectHistoryByWorkOrderIds(List.of(9001L))).thenReturn(history);
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+
+        assertTrue(service.searchActiveOrderCandidates(3001L, "WO-9").get(0)
+                .getIneligibleReason().contains("已放行"));
+
+        when(workOrderService.validateWorkOrderExistsForUpdate(9001L)).thenReturn(released);
+        when(activeOrderMapper.selectHistoryByWorkOrderIdForUpdate(9001L)).thenReturn(history);
+
+        assertTrue(assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()))
+                .getMessage().contains("已放行"));
+        verifyNoActiveOrderWrites();
+        verify(activeOrderMapper, never()).reactivateRemovedActiveOrder(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void pendingMigrationReplanBlocksCandidateAndSubmissionBeforeNewAdmission() {
+        MesProWorkOrderDO order = confirmedWorkOrder();
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), any(), any())).thenReturn(List.of(order));
+        when(activeOrderMapper.selectHistoryByWorkOrderIds(List.of(9001L))).thenReturn(List.of());
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        when(routeProductMapper.selectPendingMigrationReplanIds(List.of(9001L), false))
+                .thenReturn(List.of(9001L));
+
+        MesTeamLeaderActiveOrderCandidateBO candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+
+        assertFalse(candidate.isEligible());
+        assertTrue(candidate.getIneligibleReason().contains("先重排"));
+
+        stubWorkOrderExists(order);
+        when(activeOrderMapper.selectHistoryByWorkOrderIdForUpdate(9001L)).thenReturn(List.of());
+        when(routeProductMapper.selectPendingMigrationReplanIds(List.of(9001L), true))
+                .thenReturn(List.of(9001L));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addActiveOrder(activeOrderReq()));
+
+        assertTrue(exception.getMessage().contains("先重排"));
+        verify(routeProductMapper).selectPendingMigrationReplanIds(List.of(9001L), false);
+        verify(routeProductMapper).selectPendingMigrationReplanIds(List.of(9001L), true);
+        verifyNoActiveOrderWrites();
+        InOrder locks = inOrder(workOrderService, routeMapper, routeStartAuthorizationService, routeProductMapper);
+        locks.verify(workOrderService).validateWorkOrderExistsForUpdate(9001L);
+        locks.verify(routeMapper).selectByIdForUpdate(922119L);
+        locks.verify(routeStartAuthorizationService).assertCanJoinRoute(3001L, 922119L);
+        locks.verify(routeProductMapper).lockAdmissionVersion(9001L, 1001L, 922119L, 448L);
+        locks.verify(routeProductMapper).selectPendingMigrationReplanIds(List.of(9001L), true);
+    }
+
+    @Test
+    void migrationReplanCandidateCheckUsesOneBatchAndKeepsReusableOrders() {
+        var first = confirmedWorkOrder();
+        var second = confirmedWorkOrder(9002L, "WO-9002", BigDecimal.TEN, 1001L);
+        var reusable = confirmedWorkOrder(9003L, "WO-9003", BigDecimal.TEN, 1001L);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), any(), any()))
+                .thenReturn(List.of(first, second, reusable));
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        when(activeOrderMapper.selectHistoryByWorkOrderIds(List.of(9001L, 9002L, 9003L)))
+                .thenReturn(List.of(existingActiveOrder(8101L, "ACTIVE", 1).setWorkOrderId(9003L)));
+        when(routeProductMapper.selectPendingMigrationReplanIds(List.of(9001L, 9002L), false))
+                .thenReturn(List.of(9001L, 9002L));
+
+        var candidates = service.searchActiveOrderCandidates(3001L, "WO-9");
+
+        assertEquals(3, candidates.size());
+        assertEquals(9003L, candidates.get(0).getWorkOrderId());
+        assertTrue(candidates.get(0).isEligible());
+        assertEquals("REUSABLE", candidates.get(0).getCandidateState());
+        assertTrue(candidates.subList(1, 3).stream().allMatch(candidate -> !candidate.isEligible()
+                && candidate.getIneligibleReason().contains("先重排")));
+        verify(routeProductMapper, times(1)).selectPendingMigrationReplanIds(any(), eq(false));
+        verify(routeProductMapper, never()).selectPendingMigrationReplanIds(any(), eq(true));
+    }
+
+    @Test
+    void pendingMigrationDoesNotBypassAuthorizationOrBlockExistingActiveReuse() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        when(activeOrderMapper.selectHistoryByWorkOrderIdForUpdate(9001L))
+                .thenReturn(List.of(existingActiveOrder(8101L, "ACTIVE", 0)));
+        var denied = new ServiceException(104000001, "无权加入工艺路线");
+        doThrow(denied).when(routeStartAuthorizationService).assertCanJoinRoute(3001L, 922119L);
+
+        assertSame(denied, assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq())));
+        org.mockito.Mockito.doNothing().when(routeStartAuthorizationService).assertCanJoinRoute(3001L, 922119L);
+
+        assertEquals(MesTeamLeaderActiveOrderAddResult.ACTION_REUSE,
+                service.addActiveOrder(activeOrderReq()).getAction());
+        verify(routeStartAuthorizationService, times(2)).assertCanJoinRoute(3001L, 922119L);
+        verify(routeProductMapper, never()).selectPendingMigrationReplanIds(any(), eq(true));
+        verifyNoActiveOrderWrites();
+    }
+
+    @Test
+    void replannedFinishedErpWorkOrderCanJoinWithoutConfirmedStatus() {
+        stubWorkOrderExists(confirmedWorkOrder().setStatus(MesProWorkOrderStatusEnum.FINISHED.getStatus()));
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        stubSuccessfulActiveOrderInsert();
+
+        assertEquals(MesTeamLeaderActiveOrderAddResult.ACTION_ADD,
+                service.addActiveOrder(activeOrderReq()).getAction());
+
+        verify(routeProductMapper).selectPendingMigrationReplanIds(List.of(9001L), true);
+        verify(workOrderService, never()).validateWorkOrderConfirmed(any());
+        verify(activeOrderMapper).insert(any(MesProcessPoolActiveOrderDO.class));
+    }
+
+    @Test
+    void versionUpgradeAdmissionKeepsItsSeparateHistoryAndReplanRules() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        stubSuccessfulActiveOrderInsert();
+
+        assertEquals(MesTeamLeaderActiveOrderAddResult.ACTION_ADD,
+                service.addActiveOrder(activeOrderReq().setForceNewVersionUpgradeOrder(true)).getAction());
+
+        verify(activeOrderMapper, never()).selectHistoryByWorkOrderIdForUpdate(anyLong());
+        verify(routeProductMapper, never()).selectPendingMigrationReplanIds(any(), eq(true));
+        verify(routeStartAuthorizationService).assertCanJoinRoute(3001L, 922119L);
+    }
+
+    @Test
+    void pendingMigrationReplanBlocksRemovedCandidateAndRecoveryBeforeWrites() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        var removed = existingActiveOrder(8101L, "REMOVED", 7);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), any(), any()))
+                .thenReturn(List.of(confirmedWorkOrder()));
+        when(activeOrderMapper.selectHistoryByWorkOrderIds(List.of(9001L))).thenReturn(List.of(removed));
+        when(routeProductMapper.selectPendingMigrationReplanIds(List.of(9001L), false))
+                .thenReturn(List.of(9001L));
+
+        var candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+        assertFalse(candidate.isEligible());
+        assertTrue(candidate.getIneligibleReason().contains("先重排"));
+
+        when(activeOrderMapper.selectHistoryByWorkOrderIdForUpdate(9001L)).thenReturn(List.of(removed));
+        when(routeProductMapper.selectPendingMigrationReplanIds(List.of(9001L), true))
+                .thenReturn(List.of(9001L));
+
+        assertTrue(assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()))
+                .getMessage().contains("先重排"));
+        verify(routeProductMapper).selectPendingMigrationReplanIds(List.of(9001L), true);
+        verifyNoActiveOrderWrites();
+        verify(activeOrderMapper, never()).refreshActiveOrderSnapshot(any(MesProcessPoolActiveOrderDO.class));
+        verify(processSnapshotMapper, never()).deleteByActiveOrderId(any());
+        verifyNoInteractions(handoffService);
+    }
+
+    @Test
     void frozenOrVoidedWorkOrderCannotReuseAnExistingActiveOrder() {
         var order = confirmedWorkOrder();
         order.setTemporaryFrozen(true);
@@ -3131,6 +3318,22 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void recoveryChecksTargetPermissionAndCurrentBindingBeforeRestoringSnapshots() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        var removed = existingActiveOrder(8101L, "REMOVED", 7).setRouteId(922118L);
+        when(activeOrderMapper.selectHistoryByWorkOrderIdForUpdate(9001L)).thenReturn(List.of(removed));
+        when(routeProductMapper.lockAdmissionVersion(9001L, 1001L, 922119L, 448L)).thenReturn(null);
+
+        var failure = assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()));
+
+        assertTrue(failure.getMessage().contains("产品工艺绑定或版本已变化"));
+        verify(routeStartAuthorizationService).assertCanJoinRoute(3001L, 922119L);
+        verifyNoActiveOrderWrites();
+        verify(activeOrderMapper, never()).refreshActiveOrderSnapshot(any(MesProcessPoolActiveOrderDO.class));
+    }
+
+    @Test
     void shouldReactivateRemovedActiveOrderWhenSameWorkOrderRouteVersionIsJoinedAgain() {
         stubWorkOrderExists(confirmedWorkOrder());
         stubCandidatePqcPrerequisites(publishedRegulation(9902L));
@@ -3152,6 +3355,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(activeOrderMapper).refreshActiveOrderSnapshot(argThat((MesProcessPoolActiveOrderDO update) ->
                 Objects.equals(8101L, update.getId())
                         && Objects.equals(9902L, update.getQaRegulationVersionId())));
+        verify(routeProductMapper).selectPendingMigrationReplanIds(List.of(9001L), true);
         verify(processSnapshotMapper).insertBatch(any());
         verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
         verify(inspectionRegulationMapper, never()).selectByDccProjectCodeId(any());
@@ -4119,6 +4323,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
 
     private void stubWorkOrderExists(MesProWorkOrderDO workOrder) {
         lenient().when(workOrderService.validateWorkOrderExists(9001L)).thenReturn(workOrder);
+        lenient().when(workOrderService.validateWorkOrderExistsForUpdate(9001L)).thenReturn(workOrder);
     }
 
     private static MesProWorkOrderDO confirmedWorkOrder() {

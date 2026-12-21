@@ -153,7 +153,7 @@ const reverseTraceNotice = computed(() =>
 )
 let historyMounted = false
 
-const queryParams = reactive<HistoryFilters & { pageNo: number; pageSize: number }>({
+const emptyHistoryQuery = (): HistoryFilters & { pageNo: number; pageSize: number } => ({
   pageNo: 1,
   pageSize: 20,
   workOrderCode: '',
@@ -169,6 +169,7 @@ const queryParams = reactive<HistoryFilters & { pageNo: number; pageSize: number
   traceMaterial: '',
   traceMaterialLot: ''
 })
+const queryParams = reactive(emptyHistoryQuery())
 
 const formatTime = (value?: string | number | null) => {
   if (value == null || value === '') return '--'
@@ -372,6 +373,22 @@ watch(
   },
   { immediate: true }
 )
+
+// 标签页按路径缓存。下一单签完再进入同一历史页时，不能沿用上一单的筛选或页码。
+let historyDeactivated = false
+onDeactivated(() => { historyDeactivated = true })
+onActivated(() => {
+  if (!historyDeactivated) return
+  historyDeactivated = false
+  const { batchExecutionId, workOrderCode, batchCode, historyListState, reverseTraceRestore } = route.query
+  if (!batchExecutionId || historyListState || reverseTraceRestore ||
+    typeof workOrderCode !== 'string' || typeof batchCode !== 'string') return
+  Object.assign(queryParams, emptyHistoryQuery(), {
+    pageSize: queryParams.pageSize, workOrderCode: workOrderCode.trim(), batchCode: batchCode.trim()
+  })
+  restoreHistoryFilterState()
+  void getBatchList()
+})
 
 onMounted(() => {
   if (!readReverseTraceState(route.query.reverseTraceRestore)?.historyListState) {

@@ -161,7 +161,6 @@ function pqcDialog(read, readPage = async () => ({ list: [row], total: 1 }), sig
     'detailRequestSequence', 'listRequestSequence', 'listReturnState', 'selectReleaseForApproval'], {
     route, userStore: { permissions: new Set(['*:*:*']) }, clearOrderDetail() {}, releaseRequestStates: new Map(),
     navigatePqcReleaseSelection: () => false, PQC_RELEASE_VIEW_PENDING: 'PENDING', getPqcProductionRelease: read,
-    getRehearsals: async () => [], productionRehearsal: () => undefined,
     PQC_RELEASE_VIEW_COMPLETED: 'COMPLETED', getPqcProductionReleasePage: readPage, ...signing
   })
 }
@@ -224,8 +223,8 @@ function marketDialog(read, signing = {}) {
   return setup(market, [...common, 'marketReleaseRouteGeneration', 'marketReleaseWrites', 'releaseResultUncertain',
     'readMarketReleaseTarget', 'matchesMarketReleaseTarget', 'loadMarketReleasePreview',
     'uncertainPrepareId', 'confirmedMarketReceipt', 'marketReleaseWriteScope', 'resetMarketReleaseDialog',
-    'releaseContext', 'releasePreview', 'releaseContextLoading', 'releaseLoading', 'releaseCompletedReadOnly',
-    'releaseTransactionMissing', 'selectedReleaseBatch', 'releaseAccessError', 'marketRehearsal',
+    'releaseContext', 'releasePreview', 'marketRehearsal', 'releaseContextLoading', 'releaseLoading', 'releaseCompletedReadOnly',
+    'releaseTransactionMissing', 'selectedReleaseBatch', 'releaseAccessError',
     'releaseNegativeBusy', 'list', 'submitRelease'], {
     releaseNegativeUncertain: vue.ref(false), ...signing,
     createSecureUuid: require('node:crypto').randomUUID, getEdhrRelease: async id => ({ ...context, ...await read(id) }),
@@ -320,48 +319,69 @@ function signingModule(transport) {
   return { ...api, message: { success() {} } }
 }
 
-test('原放行弹窗完成两阶段测试签名，保留异常和意见，不调用正式放行', async () => {
-  const pending = { ...row, workOrderCode: 'WO61', batchCode: 'LOT31', batchExecutionId: '31' }
-  const item = { ...pending, exceptions: issues }
-  const produced = { ...item, productionSignatureId: '101' }
-  const signed = { ...produced, marketSignatureId: '102' }
-  const calls = []
-  const api = signingModule({
-    get: async ({ url }) => url.endsWith('/pqc') ? [item] : [produced],
-    post: async ({ url, data, skipAuthRefreshReplay }) => {
-      assert.equal(skipAuthRefreshReplay, true)
-      assert.equal(data.batchExecutionId, '31')
-      assert.equal(data.pqcReleaseWorkTaskId, '12')
-      calls.push([url, data.approvalOpinion])
-      return url.endsWith('/pqc') ? produced : signed
-    }
-  })
-  const h = pqcDialog(async () => ({ ...pending, status: row.applicationStatus }),
-    async () => ({ list: [pending], total: 1 }), api)
+test('旧签名不覆盖待放行按钮或异常清单，上市放行仍须读取正式事务和预览', async () => {
+  const legacy = { productionSignatureId: '101', marketSignatureId: '102', exceptions: [] }
+  const h = pqcDialog(async () => ({ ...row, status: row.applicationStatus, orderExceptions: issues }),
+    async () => ({ list: [{ ...row, rehearsal: legacy }], total: 1 }))
   await h.openPqcReleaseFromRoute()
   assert.equal(h.releaseDialogVisible.value, true, h.loadError.value)
   assert.deepEqual(h.selectedRow.value.orderExceptions, issues)
-  h.releaseForm.signaturePassword = 'unit-only'
-  h.releaseForm.approvalOpinion = '生产意见'
-  await h.submitRelease()
-  assert.equal(h.releaseDialogVisible.value, false, h.releaseError.value)
-  assert.equal(h.list.value[0].rehearsal.productionSignatureId, '101')
   assert.equal(h.releaseResult.value, undefined)
-  const marketRow = { id: 31, workOrderCode: 'WO61', batchCode: 'LOT31', releaseRehearsal: produced }
-  const next = marketDialog(() => assert.fail('unexpected formal read'), api)
-  next.list.value = [marketRow]
-  await next.openReleaseDialog(marketRow)
-  assert.deepEqual(next.marketRehearsal.value?.exceptions, issues, next.releaseError.value)
-  assert.equal(next.releaseContext.value, undefined)
-  next.releaseForm.password = 'unit-only'
-  next.releaseForm.reason = '上市意见'
-  await next.submitRelease()
-  assert.equal(next.releaseDialogVisible.value, false, next.releaseError.value)
-  assert.equal(next.list.value[0].releaseRehearsal.marketSignatureId, '102')
-  assert.deepEqual(calls, [
-    ['/mes/pro/production-release/rehearsal/pqc', '生产意见'],
-    ['/mes/pro/production-release/rehearsal/market', '上市意见']
-  ])
+  const next = marketDialog(async () => ({ orderExceptions: issues }))
+  const batch = { id: 31, workOrderId: 61, workOrderCode: 'WO61', batchCode: 'LOT31', releaseRehearsal: legacy }
+  await next.openReleaseDialog(batch)
+  assert.equal(next.releasePreview.value, undefined)
+  assert.match(next.releaseError.value, /不一致/)
+  await next.openReleaseDialog({ ...batch, releaseTransactionId: 41 })
+  assert.equal(next.releasePreview.value, undefined)
+  assert.match(next.releaseError.value, /不一致/)
+  await next.openReleaseDialog({ ...batch, releaseRehearsal: undefined, releaseTransactionId: 41 })
+  assert.equal(next.releaseContext.value?.releaseTransactionId, '41', next.releaseError.value)
+  assert.deepEqual(next.releaseContext.value.orderExceptions, issues)
+  assert.equal(next.releasePreview.value?.prepareId, 'p', next.releaseError.value)
+  assert.equal(next.marketReleaseWrites.size, 0)
+  for (const page of [pqc, market]) {
+    assert.doesNotMatch(page.template.content, /测试已签名|放行演练|测试签名/)
+    assert.match(page.scriptSetup.content, /includeReleaseRehearsals/)
+  }
+  assert.match(market.template.content, /<div v-else-if="uploadOnly"/)
+})
+
+test('同一放行入口：生产签完返回列表，上市签完进历史追溯，不触发正式签批', async () => {
+  const flow = { ...row, workOrderCode: 'WO61', batchCode: 'LOT31', batchExecutionId: '31', exceptions: issues }
+  const signed = { ...flow, productionSignatureId: '101' }
+  const steps = []
+  const api = signingModule({
+    get: async () => [signed],
+    post: async req => {
+      steps.push(req.url.split('/').at(-1))
+      return steps.length === 1 ? signed : { ...signed, marketSignatureId: '102' }
+    }
+  })
+  const p = pqcDialog(async () => ({ ...flow, status: row.applicationStatus }),
+    async query => {
+      assert.equal(query.includeReleaseRehearsals, true)
+      return { list: [{ ...flow, signatureFlow: flow }], total: 1 }
+    }, { ...api, handleDetailBack: async () => steps.push('list') })
+  await p.openPqcReleaseFromRoute()
+  assert.equal(p.releaseDialogVisible.value, true, p.loadError.value)
+  p.releaseForm.signaturePassword = 'unit-only'
+  await p.submitRelease()
+  assert.deepEqual(steps, ['pqc', 'list'], p.releaseError.value)
+  const m = marketDialog(() => assert.fail('不得读取正式事务'), {
+    ...api, router: { push: async target => {
+      assert.equal(target.query.workOrderCode, 'WO61')
+      assert.equal(target.query.batchCode, 'LOT31')
+      steps.push(target.path)
+    } }
+  })
+  await m.openReleaseDialog({ id: 31, workOrderCode: 'WO61', batchCode: 'LOT31', releaseRehearsal: signed })
+  assert.equal(m.marketRehearsal.value?.productionSignatureId, '101', m.releaseError.value)
+  m.releaseForm.password = 'unit-only'
+  await m.submitRelease()
+  assert.deepEqual(steps, ['pqc', 'list', 'market', '/mes/pro/feedback/edhr-batch-history'], m.releaseError.value)
+  assert.equal(m.marketReleaseWrites.size, 0)
+  assert.equal(m.releaseDialogVisible.value, false)
 })
 
 test('开关变化、版本不符、重复签名及错误回执不能转为正式提交', async () => {
@@ -372,11 +392,6 @@ test('开关变化、版本不符、重复签名及错误回执不能转为正�
     get: async () => [],
     post: async () => { writes++; return { ...item, productionSignatureId: '201', marketSignatureId: '202' } }
   })
-  const h = marketDialog(() => assert.fail('unexpected formal read'), api)
-  await h.openReleaseDialog({ id: 31, workOrderCode: 'WO61', batchCode: 'LOT31', releaseRehearsal: item })
-  assert.match(h.releaseError.value, /已变化/)
-  assert.equal(h.marketRehearsal.value, undefined)
-  assert.equal(h.releaseContext.value, undefined)
   assert.throws(() => api.productionRehearsal([item], { ...item, version: 2 }), /已变化/)
   await assert.rejects(api.signRehearsal('pqc', item, 'unit-only', '', () => true), /阶段已变化/)
   assert.equal(writes, 0)

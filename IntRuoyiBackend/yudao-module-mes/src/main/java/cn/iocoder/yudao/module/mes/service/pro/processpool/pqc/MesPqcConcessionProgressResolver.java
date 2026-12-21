@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrQaDispositionAggregateHash;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -77,7 +78,7 @@ public class MesPqcConcessionProgressResolver {
         Map<Long, ConcessionEvidence> completed = new TreeMap<>();
         for (MesPqcInspectionTaskDO task : candidates) {
             MesProEdhrNonconformanceReviewDO review = latestReviewsBySourceId.get(task.getSubmittedEventId());
-            if (review != null && isValidConcession(order, review)) {
+            if (review != null && isValidConcession(order, task, review)) {
                 completed.put(task.getId(), new ConcessionEvidence(task.getId(), task.getSubmittedEventId(),
                         review.getId(), review.getDisposition(), review.getQaUserId(), review.getQaSignature(),
                         review.getClosedAt(), review.getTraceSnapshotJson()));
@@ -90,17 +91,23 @@ public class MesPqcConcessionProgressResolver {
                                                          List<MesPqcInspectionTaskDO> tasks) {
         return tasks.stream().filter(task ->
                 MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
-                        && task.getSubmittedEventId() != null && task.getId() != null
-                        && order.getTenantId() != null && Objects.equals(order.getTenantId(), task.getTenantId())
-                        && Objects.equals(order.getId(), task.getActiveOrderId())
-                        && Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
-                        && Objects.equals(order.getRouteId(), task.getRouteId())
-                        && Objects.equals(order.getRouteVersionId(), task.getRouteVersionId())).toList();
+                        && belongsToOrder(order, task)).toList();
     }
 
-    private boolean isValidConcession(MesProcessPoolActiveOrderDO order, MesProEdhrNonconformanceReviewDO review) {
+    private static boolean belongsToOrder(MesProcessPoolActiveOrderDO order, MesPqcInspectionTaskDO task) {
+        return task.getSubmittedEventId() != null && task.getId() != null
+                && order.getTenantId() != null && Objects.equals(order.getTenantId(), task.getTenantId())
+                && Objects.equals(order.getId(), task.getActiveOrderId())
+                && Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
+                && Objects.equals(order.getRouteId(), task.getRouteId())
+                && Objects.equals(order.getRouteVersionId(), task.getRouteVersionId());
+    }
+
+    public static boolean isValidConcession(MesProcessPoolActiveOrderDO order, MesPqcInspectionTaskDO task,
+                                             MesProEdhrNonconformanceReviewDO review) {
         // Whole-order dispositions and prose references do not establish task-level coverage.
         if (!SOURCE_TYPE_PQC_SUBMISSION.equals(review.getSourceType())
+                || !belongsToOrder(order, task) || !task.getSubmittedEventId().equals(review.getSourceId())
                 || !Objects.equals(order.getTenantId(), review.getTenantId())
                 || !Objects.equals(order.getId(), review.getActiveOrderId())
                 || !Objects.equals(order.getWorkOrderId(), review.getWorkOrderId())
@@ -108,8 +115,7 @@ public class MesPqcConcessionProgressResolver {
                 || !DISPOSITION_CONCESSION_RELEASE.equals(review.getDisposition())
                 || review.getClosedAt() == null || review.getUnfrozenAt() == null || review.getVoidedAt() != null
                 || review.getQaUserId() == null || review.getId() == null
-                || StrUtil.hasBlank(review.getReviewMaterialUrl(), review.getReviewOpinion(),
-                        review.getQaSignature(), review.getTraceSnapshotJson())) return false;
+                || StrUtil.hasBlank(review.getReviewOpinion(), review.getQaSignature(), review.getTraceSnapshotJson())) return false;
         // Malformed stored JSON is surfaced rather than silently treated as valid evidence.
         var trace = JsonUtils.parseTree(review.getTraceSnapshotJson());
         var signature = trace.path("qaSignatureSnapshotJson");
@@ -123,7 +129,21 @@ public class MesPqcConcessionProgressResolver {
                 && DISPOSITION_CONCESSION_RELEASE.equals(signature.path("disposition").asText())
                 && signature.path("signatureId").asLong() > 0
                 && ("电子签名#" + signature.path("signatureId").asLong()).equals(review.getQaSignature())
-                && !signature.path("aggregateHash").asText().isBlank();
+                && !signature.path("aggregateHash").asText("").isBlank()
+                && (StrUtil.isNotBlank(review.getReviewMaterialUrl())
+                    || hasSignedEmptyMaterials(review, signature.path("aggregateHash").asText()));
+    }
+
+    // QA 处置允许不附文件。只有签署时明确记录了空清单，才能区分未附文件与处置证据丢失。
+    private static boolean hasSignedEmptyMaterials(MesProEdhrNonconformanceReviewDO review, String signedHash) {
+        if (!"".equals(review.getReviewMaterialUrl()) || review.getReviewMaterialFileId() != null
+                || StrUtil.isBlank(review.getReviewMaterialsJson())) return false;
+        var materials = JsonUtils.parseTree(review.getReviewMaterialsJson());
+        var active = materials.path("activeMaterials");
+        return active.isArray() && active.isEmpty() && materials.path("reviewMaterialEvents").isArray()
+                && signedHash.equals(MesEdhrQaDispositionAggregateHash.build(review, review.getDisposition(),
+                        review.getReviewMaterialUrl(), review.getReviewMaterialFileId(), review.getReviewMaterialsJson(),
+                        review.getReviewOpinion(), review.getQaUserId()));
     }
 
     /** The original task stays SUBMITTED. The QA decision, not a synthetic approval, closes it. */

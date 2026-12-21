@@ -20,7 +20,7 @@ public class EdhrBatchExecutionPageReqVO extends PageParam {
     /** Batch list projection; task capabilities and close/archive checks remain on detail. */
     private Boolean summaryOnly;
 
-    /** 仅上市放行摘要列表请求，查询权限和签署范围由服务端核实。 */
+    /** 上市待办摘要及历史追溯；查询权限和签署范围由服务端核实。 */
     private Boolean includeReleaseRehearsals;
 
     private List<Long> batchExecutionIds;

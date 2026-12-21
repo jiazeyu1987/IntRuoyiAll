@@ -51,6 +51,7 @@ export function buildHistorySources(
           pageNo,
           pageSize,
           completedTraceOnly: true,
+          includeReleaseRehearsals: true,
           excludeStatuses: [50],
           releasedOnly: filters.releaseApprovedTime?.length ? true : undefined,
           workOrderCode: filters.workOrderCode?.trim() || undefined,
@@ -74,6 +75,17 @@ export function buildHistorySources(
           total: data.total,
           list: data.list.map((row: EdhrBatchHistoryRowRespVO): HistoryRow => {
             const status = Number(row.status)
+            if (row.releaseStatus === 'SIGNATURE_FLOW_COMPLETED') {
+              if (!row.flowProductionAt || !row.flowMarketAt || row.releaseTransactionId != null ||
+                row.releaseApprovedAt != null || ![0, 10, 20, 30].includes(status)) {
+                throw new Error('历史签名流程与批次状态不一致。')
+              }
+              return {
+                ...row, key: 'signature-flow:' + row.id, batchExecutionId: row.id,
+                recordCode: row.batchExecutionCode, statusLabel: '流程结束（不可出货）',
+                pqcReleasedAt: row.flowProductionAt, releaseApprovedAt: row.flowMarketAt
+              }
+            }
             if (
               status === 50 ||
               (status !== 40 && status !== 60 && row.releaseStatus !== 'RELEASED')

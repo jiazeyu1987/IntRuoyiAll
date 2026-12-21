@@ -712,7 +712,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 continue;
             }
             if (!conceded) {
-                String dispositionReason = invalidNonconformanceDispositionReason(task);
+                String dispositionReason = invalidNonconformanceDispositionReason(activeOrder, task);
                 if (dispositionReason != null) {
                     missing.add(taskText + " " + dispositionReason);
                 }
@@ -934,7 +934,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 : MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS;
     }
 
-    private String invalidNonconformanceDispositionReason(MesPqcInspectionTaskDO task) {
+    private String invalidNonconformanceDispositionReason(MesProcessPoolActiveOrderDO activeOrder,
+                                                          MesPqcInspectionTaskDO task) {
         MesProEdhrNonconformanceReviewDO review = nonconformanceReviewMapper.selectLatestBySource(
                 MesProEdhrNonconformanceReviewService.SOURCE_TYPE_PQC_SUBMISSION, task.getSubmittedEventId());
         if (review == null) {
@@ -943,13 +944,17 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (!MesProEdhrNonconformanceReviewService.STATUS_CLOSED.equals(review.getReviewStatus())
                 || review.getDisposition() == null
                 || !ACCEPTED_NONCONFORMANCE_DISPOSITIONS.contains(review.getDisposition())
-                || StrUtil.hasBlank(review.getReviewMaterialUrl(), review.getReviewOpinion(), review.getQaSignature())
+                || StrUtil.hasBlank(review.getReviewOpinion(), review.getQaSignature())
                 || review.getQaUserId() == null
                 || review.getClosedAt() == null) {
             return "人工不合格评审状态或处置证据未闭环";
         }
         if (!MesProEdhrNonconformanceReviewService.DISPOSITION_CONCESSION_RELEASE.equals(review.getDisposition())) {
             return "人工不合格评审已选择返工或作废，原周期不得正常放行";
+        }
+        if (StrUtil.isBlank(review.getReviewMaterialUrl())
+                && !MesPqcConcessionProgressResolver.isValidConcession(activeOrder, task, review)) {
+            return "人工不合格评审状态或处置证据未闭环";
         }
         return null;
     }

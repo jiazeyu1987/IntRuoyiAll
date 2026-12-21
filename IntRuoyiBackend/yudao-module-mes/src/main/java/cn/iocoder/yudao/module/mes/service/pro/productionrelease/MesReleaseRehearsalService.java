@@ -39,6 +39,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDateTime;
 import java.util.*;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
@@ -117,11 +118,8 @@ public class MesReleaseRehearsalService {
     public List<Item> list(Long actor, Stage stage) {
         if (!enabled(actor) || !isCandidate(actor, stage)) return List.of();
         List<Item> result = new ArrayList<>();
-        for (var app : applications.selectList(new LambdaQueryWrapper<MesProcessPoolActiveOrderReleaseApplicationDO>()
-                .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getTenantId, TenantContextHolder.getRequiredTenantId())
-                .in(MesProcessPoolActiveOrderReleaseApplicationDO::getId, SCOPE.keySet())
-                .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId))) {
-            if (!eligible(app) || (stage == Stage.PQC && !assigned(actor, app))) continue;
+        for (var app : scopedApplications()) {
+            if (stage == Stage.PQC && !assigned(actor, app)) continue;
             if (stage == Stage.MARKET && !marketAccess.get(app.getBatchExecutionId(), actor).writable()) continue;
             if (!available(app, batches.selectByTenantIdAndId(app.getTenantId(), app.getBatchExecutionId()))) continue;
             var item = read(app);
@@ -130,11 +128,49 @@ public class MesReleaseRehearsalService {
         return result;
     }
 
-    static boolean eligible(MesProcessPoolActiveOrderReleaseApplicationDO app) {
+    private List<MesProcessPoolActiveOrderReleaseApplicationDO> scopedApplications() {
+        return applications.selectList(new LambdaQueryWrapper<MesProcessPoolActiveOrderReleaseApplicationDO>()
+                .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .in(MesProcessPoolActiveOrderReleaseApplicationDO::getId, SCOPE.keySet())
+                .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId))
+                .stream().filter(MesReleaseRehearsalService::eligible).toList();
+    }
+
+    public record Completion(String workOrderCode, String batchCode, LocalDateTime productionAt,
+                             LocalDateTime marketAt, Long marketSignerId) {}
+
+    // 历史只认同轮两份已验证的签名；关闭入口后仍可追溯。不生成正式放行事务、许可或出货记录。
+    public Map<Long, Completion> completedFlows() {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        var tenant = tenants.getTenant(tenantId);
+        if (tenant == null) throw invalidParamException("无法核对当前租户");
+        if (!"测试A".equals(tenant.getName())) return Map.of();
+        Map<Long, Completion> result = new HashMap<>();
+        for (var app : scopedApplications()) {
+            var market = verifiedRecord(app, Stage.MARKET);
+            if (market == null) continue;
+            var production = verifiedRecord(app, Stage.PQC);
+            if (production == null || market.getActorId() == null || production.getSignedAt() == null || market.getSignedAt() == null
+                    || market.getSignedAt().isBefore(production.getSignedAt())
+                    || !production.getId().toString().equals(JsonUtils.parseTree(market.getCanonicalContentJson())
+                            .path("application").path("productionSignatureId").asText())) {
+                throw new IllegalStateException("两阶段签名记录不一致");
+            }
+            var completion = new Completion(app.getWorkOrderCode(), app.getBatchCode(),
+                    production.getSignedAt(), market.getSignedAt(), market.getActorId());
+            if (result.putIfAbsent(app.getBatchExecutionId(), completion) != null) {
+                throw new IllegalStateException("同一批次存在多份签名流程");
+            }
+        }
+        return result;
+    }
+
+    public static boolean eligible(MesProcessPoolActiveOrderReleaseApplicationDO app) {
         return app != null && app.getId() != null && app.getVersion() != null && app.getVersion() > 0
                 && TenantContextHolder.getRequiredTenantId().equals(app.getTenantId())
                 && MesReleaseFlowStatus.PQC_RELEASE_PENDING.equals(app.getApplicationStatus())
                 && app.getPqcReleaseWorkTaskId() != null && app.getBatchExecutionId() != null
+                && app.getPqcDecision() == null && app.getReleaseTransactionId() == null
                 && (app.getWorkOrderCode() + "/" + app.getBatchCode()).equals(SCOPE.get(app.getId()));
     }
 
@@ -175,6 +211,11 @@ public class MesReleaseRehearsalService {
     }
 
     private String verifiedId(MesProcessPoolActiveOrderReleaseApplicationDO app, Stage stage) {
+        var record = verifiedRecord(app, stage);
+        return record == null ? null : record.getId().toString();
+    }
+
+    private ElectronicSignatureRecordDO verifiedRecord(MesProcessPoolActiveOrderReleaseApplicationDO app, Stage stage) {
         var record = signatures.selectOne(new LambdaQueryWrapper<ElectronicSignatureRecordDO>()
                 .eq(ElectronicSignatureRecordDO::getTenantId, app.getTenantId())
                 .eq(ElectronicSignatureRecordDO::getIdempotencyKey, key(app, stage))
@@ -184,7 +225,18 @@ public class MesReleaseRehearsalService {
                 .eq(ElectronicSignatureRecordDO::getSubjectVersion, app.getVersion().toString()));
         if (record == null) return null;
         verifier.requireVerifiedFact(record.getId());
-        return record.getId().toString();
+        var content = JsonUtils.parseTree(record.getCanonicalContentJson());
+        var signed = content.path("application");
+        if (!content.path("rehearsalOnly").asBoolean() || !stage.name().equals(content.path("stage").asText())
+                || !app.getId().toString().equals(signed.path("applicationId").asText())
+                || !app.getVersion().toString().equals(signed.path("version").asText())
+                || !app.getPqcReleaseWorkTaskId().toString().equals(signed.path("pqcReleaseWorkTaskId").asText())
+                || !app.getBatchExecutionId().toString().equals(signed.path("batchExecutionId").asText())
+                || !app.getWorkOrderCode().equals(signed.path("workOrderCode").asText())
+                || !app.getBatchCode().equals(signed.path("batchCode").asText())) {
+            throw new IllegalStateException("签名内容与当前申请、任务或批次不一致");
+        }
+        return record;
     }
 
     private String key(MesProcessPoolActiveOrderReleaseApplicationDO app, Stage stage) {

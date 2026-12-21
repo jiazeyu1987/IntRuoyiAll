@@ -307,7 +307,7 @@ class MesTeamLeaderActiveOrderErpPlannedStartTest {
 
     @Test
     void shouldUseJoinedDateForUnscheduledPqcTasksWhenErpPlannedStartMissing() {
-        when(workOrderService.validateWorkOrderExists(9001L)).thenReturn(confirmedWorkOrderWithoutPlannedStart());
+        stubUnscheduledAdmission();
         when(activeOrderMapper.insert(any(MesProcessPoolActiveOrderDO.class))).thenAnswer(invocation -> {
             invocation.getArgument(0, MesProcessPoolActiveOrderDO.class).setId(8101L);
             return 1;
@@ -327,20 +327,20 @@ class MesTeamLeaderActiveOrderErpPlannedStartTest {
         verify(activeOrderMapper).insert(activeOrderCaptor.capture());
         LocalDate joinedDate = activeOrderCaptor.getValue().getJoinedAt().toLocalDate();
         ArgumentCaptor<MesPqcInspectionTaskDO> taskCaptor = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
-        verify(pqcInspectionTaskMapper, times(1)).insert(taskCaptor.capture());
+        verify(pqcInspectionTaskMapper, times(3)).insert(taskCaptor.capture());
         assertTrue(taskCaptor.getAllValues().stream()
                 .allMatch(task -> joinedDate.equals(task.getBusinessDate())));
     }
 
     @Test
-    void shouldCreateOnlyFirstTaskAtJoinWhenFinalItemsHaveDifferentQuantities() {
+    void shouldKeepSeparateInspectionQuantitiesAtJoinWhenFinalItemsHaveDifferentQuantities() {
         List<MesQaInspectionRegulationItemDO> items = List.of(
                 pqcItem("FIRST", "FIRST-APPEARANCE", 5, null),
-                pqcItem("PATROL", "PATROL-SEAL", 10, null),
+                pqcItem("PATROL", "PATROL-SEAL", null, new BigDecimal("0.4")),
                 pqcItem("FINAL", "FINAL-APPEARANCE", 3, null),
                 pqcItem("FINAL", "FINAL-PRESSURE", 4, null));
         when(inspectionRegulationItemMapper.selectListByVersionId(9902L)).thenReturn(items);
-        when(workOrderService.validateWorkOrderExists(9001L)).thenReturn(confirmedWorkOrderWithoutPlannedStart());
+        stubUnscheduledAdmission();
         when(activeOrderMapper.insert(any(MesProcessPoolActiveOrderDO.class))).thenAnswer(invocation -> {
             invocation.getArgument(0, MesProcessPoolActiveOrderDO.class).setId(8101L);
             return 1;
@@ -355,13 +355,19 @@ class MesTeamLeaderActiveOrderErpPlannedStartTest {
 
         assertEquals(8101L, result.getActiveOrderId());
         ArgumentCaptor<MesPqcInspectionTaskDO> taskCaptor = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
-        verify(pqcInspectionTaskMapper, times(1)).insert(taskCaptor.capture());
-        assertEquals(List.of(""),
+        verify(pqcInspectionTaskMapper, times(4)).insert(taskCaptor.capture());
+        assertEquals(List.of("FIRST-APPEARANCE", "PATROL-SEAL", "FINAL-APPEARANCE", "FINAL-PRESSURE"),
                 taskCaptor.getAllValues().stream().map(MesPqcInspectionTaskDO::getQaItemCode).toList());
-        assertEquals(List.of("FIRST"),
+        assertEquals(List.of("FIRST", "PATROL", "FINAL", "FINAL"),
                 taskCaptor.getAllValues().stream().map(MesPqcInspectionTaskDO::getInspectionRuleKey).toList());
-        assertEquals(List.of(5),
+        assertEquals(List.of(5, 32, 3, 4),
                 taskCaptor.getAllValues().stream().map(MesPqcInspectionTaskDO::getPlannedInspectionQuantity).toList());
+    }
+
+    private void stubUnscheduledAdmission() {
+        var order = confirmedWorkOrderWithoutPlannedStart();
+        when(workOrderService.validateWorkOrderExistsForUpdate(9001L)).thenReturn(order);
+        when(routeProductMapper.lockAdmissionVersion(9001L, 1001L, 922119L, 448L)).thenReturn(448L);
     }
 
     private static MesProWorkOrderDO confirmedWorkOrderWithoutPlannedStart() {
@@ -409,7 +415,7 @@ class MesTeamLeaderActiveOrderErpPlannedStartTest {
     private static List<MesQaInspectionRegulationItemDO> pqcItems() {
         return List.of(
                 pqcItem("FIRST", "FIRST-001", 5, null),
-                pqcItem("PATROL", "PATROL-001", null, new BigDecimal("0.050000")),
+                pqcItem("PATROL", "PATROL-001", null, new BigDecimal("0.4")),
                 pqcItem("FINAL", "FINAL-001", 3, null));
     }
 

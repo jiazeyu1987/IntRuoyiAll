@@ -24,4 +24,6 @@ public class EdhrBatchHistoryRowRespVO {
     private Long releaseTransactionId;
     private String releaseStatus;
     private LocalDateTime releaseApprovedAt;
+    private LocalDateTime flowProductionAt;
+    private LocalDateTime flowMarketAt;
 }

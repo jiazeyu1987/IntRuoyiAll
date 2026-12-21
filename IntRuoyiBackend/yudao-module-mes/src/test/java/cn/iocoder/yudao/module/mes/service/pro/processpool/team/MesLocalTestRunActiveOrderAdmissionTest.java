@@ -29,7 +29,7 @@ class MesLocalTestRunActiveOrderAdmissionTest {
         ReflectionTestUtils.setField(service, "routeMapper", routes);
         var workOrder = new MesProWorkOrderDO(); workOrder.setId(19L);
         workOrder.setOrderSourceCode("LOCAL_TEST_RUN:R01:A:77");
-        when(workOrders.validateWorkOrderExists(19L)).thenReturn(workOrder);
+        when(workOrders.validateWorkOrderExistsForUpdate(19L)).thenReturn(workOrder);
         doThrow(new IllegalStateException(reason)).when(guard).requireProductionAdmission(workOrder);
         var command = MesTeamLeaderActiveOrderAddReqBO.builder().leaderUserId(2L).workOrderId(19L)
                 .idempotencyKey("local-admission-19").build();

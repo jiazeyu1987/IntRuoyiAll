@@ -16,7 +16,7 @@ const ast = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true)
 const names = ['releaseForm', 'marketReleaseRouteGeneration', 'marketReleaseWrites',
   'releaseResultUncertain', 'uncertainPrepareId', 'confirmedMarketReceipt',
   'marketReleaseWriteScope', 'resetMarketReleaseDialog', 'openReleaseDialog',
-  'readMarketReleaseTarget', 'matchesMarketReleaseTarget']
+  'readMarketReleaseTarget', 'matchesMarketReleaseTarget', 'loadMarketReleasePreview']
 const code = ts.transpileModule(ast.statements.filter(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
   .map(statement => statement.getText(ast)).join('\n') +
@@ -37,7 +37,7 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     getEdhrRelease: async () => { reads.push('detail'); return context },
     getApprovalReviewPreview: async () => { reads.push('preview'); return marketPreview(context, 'prepare1') }
   }
-  for (const name of ['selectedReleaseBatch', 'releaseContext', 'releasePreview']) runtime[name] = ref()
+  for (const name of ['selectedReleaseBatch', 'releaseContext', 'releasePreview', 'marketRehearsal']) runtime[name] = ref()
   for (const name of ['releaseDialogVisible', 'releaseCompletedReadOnly', 'releaseTransactionMissing',
     'releaseContextLoading', 'releaseLoading']) runtime[name] = ref(false)
   for (const name of ['releaseError', 'releaseAccessError']) runtime[name] = ref('')

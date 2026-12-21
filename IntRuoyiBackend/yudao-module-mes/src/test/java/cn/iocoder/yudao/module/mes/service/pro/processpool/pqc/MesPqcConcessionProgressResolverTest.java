@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrQaDispositionAggregateHash;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -76,6 +77,21 @@ class MesPqcConcessionProgressResolverTest {
                 r -> r.setReviewOpinion(null), r -> r.setTraceSnapshotJson("{}"),
                 r -> r.setQaSignature("电子签名#99"));
         assertInvalid(invalid);
+    }
+
+    @Test
+    void signedEmptyMaterialListCountsOnlyForTheReviewedSubmission() {
+        var review = review().setReviewMaterialUrl("")
+                .setReviewMaterialsJson("{\"activeMaterials\":[],\"reviewMaterialEvents\":[]}");
+        String hash = MesEdhrQaDispositionAggregateHash.build(review, review.getDisposition(), "", null,
+                review.getReviewMaterialsJson(), review.getReviewOpinion(), review.getQaUserId());
+        review.setTraceSnapshotJson(review.getTraceSnapshotJson().replace("signed-content-hash", hash));
+        when(mapper.selectLatestBySourceIds("PQC_SUBMISSION", Set.of(100L), 186L)).thenReturn(List.of(review));
+        assertEquals(Set.of(16L), resolver.completedTaskIds(order(), List.of(task())));
+        review.setReviewMaterialFileId(12L);
+        assertTrue(resolver.completedTaskIds(order(), List.of(task())).isEmpty());
+        review.setReviewMaterialFileId(null).setReviewOpinion("签名后修改");
+        assertTrue(resolver.completedTaskIds(order(), List.of(task())).isEmpty());
     }
 
     @Test

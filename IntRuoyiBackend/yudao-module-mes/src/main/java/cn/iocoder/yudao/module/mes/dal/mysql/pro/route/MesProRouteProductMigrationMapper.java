@@ -51,6 +51,15 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
     // 只保留已入池的工单。没有活跃订单却已有生产痕迹的工单也返回，交给业务层阻断。
     record OrderRoute(Long workOrderId, Long routeId, Long versionId, Long activeId, Integer valid, Integer pinned) {}
 
+    // 只有草稿、已取消任务且四项数量都明确为零，才有证据判为未执行。
+    String HAS_UNSAFE_TASK = """
+            EXISTS (SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
+                AND t.deleted=0 AND CASE WHEN t.status IN (0,5)
+                    AND t.produced_quantity=0 AND t.qualify_quantity=0
+                    AND t.unqualify_quantity=0 AND t.changed_quantity=0
+                    THEN 0 ELSE 1 END=1)
+            """;
+
     // QA 作废不删除活跃行。只排除本租户、本工单、本周期已关闭作废且无在途业务的记录。
     // 单张排产单的数量是产品数；自动排产写入工单的却是所有未取消任务的数量之和
     // （ScheduleApplier.syncQuantityScheduled）。只有同产品、同路线、未开始的任务才能解释该汇总。
@@ -82,6 +91,8 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
               AND (a.id IS NOT NULL OR (w.deleted=0 AND
               (w.status IS NULL OR w.status NOT IN (0,1,2,3) OR (w.status IN (0,1) AND
                 (w.quantity_produced <> 0 OR w.released_at IS NOT NULL OR w.release_decision_id IS NOT NULL
+                 OR
+            """ + HAS_UNSAFE_TASK + """
                  OR (w.quantity_scheduled <> 0 AND NOT EXISTS (
                      SELECT 1 FROM mes_pro_schedule_order so WHERE so.tenant_id=w.tenant_id AND so.deleted=0
                        AND so.work_order_id=w.id AND so.product_id=w.product_id AND so.status IN (0,1)
@@ -127,30 +138,36 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
                       AND (f.work_order_id=w.id OR f.schedule_order_id=x.id))
             """;
 
-    String NO_STARTED_TASKS = """
-                  NOT EXISTS (SELECT 1 FROM mes_pro_task t WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id
-                      AND t.deleted=0 AND (t.status IN (1,4) OR t.produced_quantity<>0))
+    String NO_STARTED_TASKS = "NOT " + HAS_UNSAFE_TASK;
+
+    // 排产刷新可以只更新工序明细，版本号不必等于表头，但每条明细都必须能追溯到同租户的原工艺。
+    String TRACEABLE_UNUSED_PLAN = UNREPORTED_SCHEDULE + """
+                  AND NOT EXISTS (SELECT 1 FROM mes_pro_schedule_order_process sp
+                      LEFT JOIN mes_pro_route_version pv ON pv.tenant_id=sp.tenant_id AND pv.id=sp.route_version_id
+                        AND pv.deleted=0 AND pv.lifecycle_status IN ('ACTIVE','SUPERSEDED')
+                      WHERE sp.tenant_id=x.tenant_id AND sp.schedule_order_id=x.id AND sp.deleted=0
+                        AND (pv.id IS NULL OR pv.route_id IS NULL OR pv.route_id<>x.route_id))
             """;
 
-    // finishWorkOrder 会将草稿任务一起置为已完成（4），这个状态本身不代表有报工。
-    // 只允许原样留存：关单前已结束、同产品同工艺、零产出，且计划明细与表头版本一致。
-    // 此条件不参与重排，也不替代活跃周期、执行批次和冻结快照的校验。
-    String CLOSED_UNUSED_PLAN = UNREPORTED_SCHEDULE + " AND (" + NO_STARTED_TASKS + """
-                  OR (w.status=2 AND w.finish_date IS NOT NULL AND w.quantity_produced=0
-                      AND w.released_at IS NULL AND w.release_decision_id IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM mes_pro_schedule_order_process sp
-                          WHERE sp.tenant_id=x.tenant_id AND sp.schedule_order_id=x.id AND sp.deleted=0
-                            AND (sp.route_version_id IS NULL OR sp.route_version_id<>x.route_version_id))
+    // 仅留存旧排产，不参与重排。已放行工单的成品账不等于原排产报工，须核实放行链及排产、任务各自的证据。
+    // 普通关单在级联任务完成后取时间，放行关单则先取时间，不能用两者的时间先后判断放行任务是否执行。
+    String CLOSED_UNUSED_PLAN = TRACEABLE_UNUSED_PLAN
+            + " AND ((w.released_at IS NULL AND w.release_decision_id IS NULL AND w.quantity_produced=0 AND "
+            + NO_STARTED_TASKS + """
+                  ) OR (w.status=2 AND w.finish_date IS NOT NULL
+                      AND ((w.released_at IS NULL AND w.release_decision_id IS NULL AND w.quantity_produced=0)
+                           OR (w.released_at IS NOT NULL AND rb.id IS NOT NULL))
                       AND NOT EXISTS (SELECT 1 FROM mes_pro_task t
                           WHERE t.tenant_id=w.tenant_id AND t.work_order_id=w.id AND t.deleted=0
                             AND CASE WHEN t.produced_quantity=0 AND t.qualify_quantity=0
                                        AND t.unqualify_quantity=0 AND t.changed_quantity=0
-                                       AND (t.status=5 OR (t.status=4 AND t.finish_date<=w.finish_date
+                                       AND (t.status=5 OR (t.status=4 AND t.finish_date IS NOT NULL
+                                            AND (rb.id IS NOT NULL OR t.finish_date<=w.finish_date)
                                             AND t.route_id=x.route_id AND t.item_id=x.product_id))
                                      THEN 0 ELSE 1 END=1)))
             """;
 
-    String UNSTARTED_PLAN = UNREPORTED_SCHEDULE + " AND " + NO_STARTED_TASKS + """
+    String UNSTARTED_PLAN = TRACEABLE_UNUSED_PLAN + " AND " + NO_STARTED_TASKS + """
                   AND w.status=1 AND w.quantity_produced=0
                   AND w.released_at IS NULL AND w.release_decision_id IS NULL
                   AND NOT EXISTS (SELECT 1 FROM mes_pro_work_order_route_pin p
@@ -195,6 +212,14 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
                         WHEN x.route_id<>#{source} THEN '排产不属于原工艺'
                         WHEN w.status IN (2,3) AND (w.quantity IS NULL OR x.quantity IS NULL OR x.quantity<>w.quantity)
                           THEN '已完结生产订单与排产数量不一致'
+                        WHEN w.status=2 AND (w.released_at IS NOT NULL OR w.release_decision_id IS NOT NULL) THEN
+                          CASE WHEN w.released_at IS NULL OR rt.id IS NULL THEN '上市放行时间缺失，或放行决定与事务未双向生效'
+                               WHEN rb.id IS NULL THEN '放行批次未关闭或归档，或与生产订单、产品、原工艺不一致'
+                               WHEN w.finish_date IS NULL THEN '已放行生产订单缺少完成时间'
+                               WHEN
+            """ + UNREPORTED_SCHEDULE + """
+                                 THEN '已放行，原排产工序版本或关联任务的结束状态、工艺、产品、数量校验未通过'
+                               ELSE '已放行，原排产缺少有效工序、状态异常或存在执行记录' END
                         WHEN w.status=2 THEN '生产订单已完成，但无法确认原排产和关联任务均未执行'
                         ELSE '没有匹配的活跃订单，且无法确认计划从未执行' END AS reason
             FROM mes_pro_schedule_order x
@@ -203,6 +228,14 @@ public interface MesProRouteProductMigrationMapper extends BaseMapperX<MesProRou
               AND a.deleted=0 AND (a.active_status IS NULL OR a.active_status NOT IN ('CLOSED','REMOVED'))
             LEFT JOIN mes_pro_route_version v ON v.tenant_id=x.tenant_id AND v.id=x.route_version_id
               AND v.route_id=x.route_id AND v.deleted=0 AND v.lifecycle_status IN ('ACTIVE','SUPERSEDED')
+            LEFT JOIN mes_pro_edhr_release_decision rd ON rd.tenant_id=w.tenant_id AND rd.work_order_id=w.id
+              AND rd.id=w.release_decision_id AND rd.deleted=0 AND rd.decision_status='RELEASED'
+            LEFT JOIN mes_pro_edhr_release_transaction rt ON rt.tenant_id=rd.tenant_id AND rt.work_order_id=rd.work_order_id
+              AND rt.id=rd.release_transaction_id AND rt.release_decision_id=rd.id AND rt.batch_execution_id=rd.batch_execution_id
+              AND rt.deleted=0 AND rt.release_status='RELEASED'
+            LEFT JOIN mes_pro_edhr_batch_execution rb ON rb.tenant_id=rt.tenant_id AND rb.work_order_id=rt.work_order_id
+              AND rb.id=rt.batch_execution_id AND rb.product_id=x.product_id AND rb.route_id=x.route_id
+              AND rb.deleted=0 AND rb.status IN (30,40)
             WHERE x.deleted=0 AND (x.product_id=#{itemId} OR w.product_id=#{itemId})
               AND (x.status IS NULL OR x.status NOT IN (3,4))
               AND CASE

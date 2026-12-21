@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -12,6 +13,7 @@ import java.time.LocalDateTime;
 public class MesPqcProductionReleasePageItemRespVO {
 
     private Long applicationId;
+    private MesReleaseRehearsalService.Item signatureFlow;
     private Long pqcReleaseWorkTaskId;
     private Integer version;
     private String viewStatus;
