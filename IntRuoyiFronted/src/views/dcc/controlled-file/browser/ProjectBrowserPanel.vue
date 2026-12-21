@@ -3,7 +3,8 @@
     <aside>
       <LibraryRoleAccessHint v-if="libraryScope" :scope="libraryScope" />
       <h4 v-if="!libraryScope">项目</h4>
-      <UnifiedListTemplate v-if="!libraryScope"
+      <UnifiedListTemplate
+        v-if="!libraryScope"
         @query="searchProjects"
         :server-filter-reset="resetProjects"
         :query-loading="state.projectLoading"
@@ -216,6 +217,8 @@
               }"
             >
               <ProjectFolderFileTable
+                :can-modify-identity="canModifyIdentity"
+                @modify="openIdentityEditor"
                 :resolve-rows="resolveRows"
                 :files="state.rows"
                 :references="state.references"
@@ -237,6 +240,8 @@
           </DccProjectReferences>
           <ProjectFolderFileTable
             v-else
+            :can-modify-identity="canModifyIdentity"
+            @modify="openIdentityEditor"
             :read-only="Boolean(libraryScope)" :can-manage="libraryScope ? canManageLibraryFile : undefined" :can-download="Boolean(libraryScope) && libraryCanEdit" @download="downloadLibraryFile"
             :resolve-rows="resolveRows"
             :files="state.rows"
@@ -256,6 +261,12 @@
 
     </main>
     <DccFileSelector v-if="state.folder" v-model="operationVisible" :source="selectorSource" purpose="operation" :directories="state.directories" :selected="[]" :load-page="loadPage" :open-preview="preview" :persist="openOperation" />
+    <ControlledFileIdentityDialog
+      v-if="identitySource"
+      v-model="identityVisible"
+      :file="identitySource"
+      @saved="handleIdentitySaved"
+    />
     <ProjectFileRelationsDialog v-if="relationsVisible && relationsSource" v-model="relationsVisible" :source="relationsSource" :context-key="listContextKey" />
     <DccReferenceUsageDialog v-if="usageVisible && usageSource" v-model="usageVisible" :source="usageSource" :context-key="listContextKey" :return-to="route.fullPath" />
     <ProjectFolderEditor v-if="state.project" :key="state.project.id" ref="folderEditor" :project-is-leader="state.canMaintainFolders" :library-scope="libraryScope" :library-can-edit="libraryCanEdit" @saved="handleFolderMaintenanceSaved" @deleted="handleFolderMaintenanceSaved" />
@@ -274,6 +285,7 @@ import LibraryRoleAccessHint from './LibraryRoleAccessHint.vue'
 import DccFileSelector from '../relations/DccFileSelector.vue'
 import DccProjectReferences from '../relations/DccProjectReferences.vue'
 import ProjectFolderFileTable from './ProjectFolderFileTable.vue'
+import ControlledFileIdentityDialog from './ControlledFileIdentityDialog.vue'
 import ProjectFileRelationsDialog from './ProjectFileRelationsDialog.vue'
 import DccReferenceUsageDialog from '../relations/DccReferenceUsageDialog.vue'
 import type { ReferenceUsageSource } from '../relations/DccReferenceUsageDialog.vue'
@@ -309,6 +321,7 @@ const fileFilterDefinitions: ListColumnFilterDefinition[] = [
   { key: 'projectCount', label: '引用情况', type: 'text', getValue: row => `${row.reference ? '引用 ' : ''}${row.projectCount} 个项目` }
 ]
 const route = useRoute(), router = useRouter(), user = useUserStore()
+const message = useMessage()
 const state = reactive(new ProjectBrowserState(referenceIdentity(getVisitTenantId() || getTenantId()), referenceIdentity(user.getUser.id)))
 const versionViewGroups = [
   ...new Set(PROJECT_BROWSER_VERSION_VIEWS.map((option) => option.group))
@@ -361,6 +374,12 @@ const directoryTree = computed<DirectoryNode[]>(() => !props.libraryScope && sta
 const currentDirectoryKey = computed(() => state.scope === 'project' && !props.libraryScope
   ? directoryRootKey.value : state.scope === 'directory' ? state.folder?.key : '')
 const operationVisible = ref(false)
+const identityVisible = ref(false)
+const identitySource = ref<FileCandidate>()
+const canModifyIdentity = (file: FileCandidate) =>
+  user.getRoles.includes('doc_control') &&
+  file.status === 'ACTIVE' &&
+  file.currentActiveControlledFileId === file.controlledFileId
 const folderEditor = ref<InstanceType<typeof ProjectFolderEditor>>()
 const canMaintainProjectFolders = computed(() => state.canMaintainFolders || checkPermi(['dcc:project-code:update']))
 const openFolderMaintenance = async (mode: 'create' | 'update' | 'delete') => {
@@ -544,6 +563,21 @@ const openOperationRow = async (row: FileCandidate) => {
     await openOperation([row])
   } catch (error) {
     state.error = error instanceof Error ? error.message : String(error)
+  }
+}
+const openIdentityEditor = (row: FileCandidate) => {
+  if (!canModifyIdentity(row)) return
+  identitySource.value = { ...row }
+  identityVisible.value = true
+}
+const handleIdentitySaved = async () => {
+  state.invalidateFiles()
+  try {
+    await state.loadFiles()
+    message.success('文件信息已修改')
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    state.error = `文件信息已保存，但列表刷新失败（${detail}）。请重新查询。`
   }
 }
 onMounted(async () => {

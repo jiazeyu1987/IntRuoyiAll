@@ -12,6 +12,15 @@ import java.util.List;
 @Mapper
 public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlledFileMasterDO> {
 
+    @Select("""
+            SELECT *
+            FROM dcc_controlled_file_master
+            WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = b'0'
+            LIMIT 1 FOR UPDATE
+            """)
+    DccControlledFileMasterDO selectByIdAndTenantForUpdate(@Param("tenantId") Long tenantId,
+                                                           @Param("id") Long id);
+
     @Update("""
             UPDATE dcc_controlled_file_master
             SET current_active_controlled_file_id = NULL,

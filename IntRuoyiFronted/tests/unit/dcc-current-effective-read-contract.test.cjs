@@ -40,6 +40,7 @@ test('default project browser selects current independently from latest', async 
   const { api } = load([active])
   const result = await api.loadDccProjectBrowserPage('1', query)
   assert.equal(result.list[0].controlledFileId, current)
+  assert.equal(result.list[0].currentActiveControlledFileId, current)
   assert.equal(result.list[0].executable, true)
 })
 test('project and library browser preserve only the selected version edit grant', async () => {
@@ -75,6 +76,7 @@ test('explicit history retains its selected version even when it is neither late
   const old = { ...active, id: '900', status: 'OBSOLETE', versionNo: 'Z/1', executable: false }
   const result = await load([old]).api.loadDccProjectBrowserPage('1', query, { latestVersionOnly: false, status: 'OBSOLETE' })
   assert.equal(result.list[0].controlledFileId, '900')
+  assert.equal(result.list[0].currentActiveControlledFileId, current)
   assert.equal(result.list[0].executable, false)
 })
 const relation = { ...active, controlledFileId: current, projectId: '5', canEdit: false,
