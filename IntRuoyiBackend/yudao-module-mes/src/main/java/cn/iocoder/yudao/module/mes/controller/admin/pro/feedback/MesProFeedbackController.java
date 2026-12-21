@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProductionReceiptQuery;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
@@ -117,6 +118,14 @@ public class MesProFeedbackController {
     public CommonResult<MesProFrontlineFeedbackSubmitRespVO> frontlineSubmit(
             @Valid @RequestBody MesProFrontlineFeedbackSubmitReqVO reqVO) {
         return success(frontlineFeedbackSubmitService.submit(reqVO));
+    }
+
+    @PostMapping("/frontline/submit-receipt")
+    @Operation(summary = "只读核对本账号一线报工回执，未查到不代表提交失败")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<MesProFrontlineFeedbackSubmitRespVO> frontlineSubmitReceipt(
+            @Valid @RequestBody MesProductionReceiptQuery query) {
+        return success(frontlineFeedbackSubmitService.findReceipt(query));
     }
 
     @PostMapping("/import-third-party-xlsx")

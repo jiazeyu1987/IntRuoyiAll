@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProductionReceiptQuery;
+
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDeviceParameterRanges;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
@@ -275,14 +277,48 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         if(login==null || !Objects.equals(login,request.getProcessPoolContext().getDeviceAccountUserId())) throw new IllegalArgumentException("PRODUCTION_REPLAY_OPERATOR_MISMATCH");
         var lookup=payloadSplitter.split(request,login,null).getProcessPoolEventPayload();
         var found=processPoolSubmitEventService.findExistingSubmitEvent(lookup);
-        if(found.isEmpty()) return null;
-        if(!Objects.equals(request.getSignatureIdentityDomain(),found.get().getSignatureIdentityDomain())) throw new IllegalArgumentException("PRODUCTION_REPLAY_IDENTITY_MISMATCH");
-        var event=productionReplayEvents.selectById(found.get().getProcessPoolEventId());
-        if(event==null || !productionReplayEvidence.isValidForEvent(event)) throw new IllegalStateException("PRODUCTION_REPLAY_EVIDENCE_INVALID");
-        MesProductionSubmitRequestIdentity.requireMatches(MesProductionSubmitRequestIdentity.hash(request),
-                JsonUtils.parseTree(event.getRawPayload()).get(MesProductionSubmitRequestIdentity.RAW_KEY));
-        var response = toSubmitResp(found.get());
-        var warning = JsonUtils.parseTree(event.getRawPayload()).path("productionQuantityWarning").path("message");
+        if (found.isEmpty()) return null;
+        return verifiedReceipt(found.get(), request.getSignatureIdentityDomain(),
+                raw -> MesProductionSubmitRequestIdentity.requireMatches(MesProductionSubmitRequestIdentity.hash(request),
+                        raw.get(MesProductionSubmitRequestIdentity.RAW_KEY)));
+    }
+
+    public MesProFrontlineFeedbackSubmitRespVO findReceipt(MesProductionReceiptQuery query) {
+        var context = query.processPoolContext();
+        Long login = SecurityFrameworkUtils.getLoginUserId();
+        if (login == null || !login.equals(context.getDeviceAccountUserId())) {
+            throw new IllegalArgumentException("PRODUCTION_REPLAY_OPERATOR_MISMATCH");
+        }
+        var lookup = new MesProcessPoolSubmitEventCreateReqBO()
+                .setProcessPoolSubmissionIdempotencyKey(query.processPoolSubmissionIdempotencyKey())
+                .setWorkOrderId(context.getWorkOrderId()).setRouteId(context.getRouteId())
+                .setRouteProcessId(context.getRouteProcessId()).setProcessId(context.getProcessId())
+                .setWorkstationId(context.getWorkstationId()).setDeviceId(context.getDeviceId())
+                .setDeviceAccountUserId(login).setActualEmployeeId(query.actualEmployeeId())
+                .setTemplateType(context.getTemplateType());
+        return processPoolSubmitEventService.findExistingSubmitEvent(lookup)
+                .map(result -> verifiedReceipt(result, query.signatureIdentityDomain(), raw -> {
+                    if (!String.valueOf(context.getActiveOrderId()).equals(raw.path("activeOrderId").asText())) {
+                        throw new IllegalArgumentException("PRODUCTION_REPLAY_ORDER_MISMATCH");
+                    }
+                }))
+                .orElse(null);
+    }
+
+    private MesProFrontlineFeedbackSubmitRespVO verifiedReceipt(
+            cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolSubmitEventResult result,
+            String domain, java.util.function.Consumer<com.fasterxml.jackson.databind.JsonNode> verifyIdentity) {
+        if (!Objects.equals(domain, result.getSignatureIdentityDomain())) {
+            throw new IllegalArgumentException("PRODUCTION_REPLAY_IDENTITY_MISMATCH");
+        }
+        var event = productionReplayEvents.selectById(result.getProcessPoolEventId());
+        if (event == null || !productionReplayEvidence.isValidForEvent(event)) {
+            throw new IllegalStateException("PRODUCTION_REPLAY_EVIDENCE_INVALID");
+        }
+        var raw = JsonUtils.parseTree(event.getRawPayload());
+        verifyIdentity.accept(raw);
+        var response = toSubmitResp(result);
+        var warning = raw.path("productionQuantityWarning").path("message");
         if (warning.isTextual()) response.setQuantityWarningMessage(warning.asText());
         return response;
     }

@@ -18,6 +18,7 @@ final class BusinessDataCopy {
     private final Set<Scope> scopes;
     private final ErpTenantCopyEngine engine;
     private final BusinessCopyFiles assets;
+    final int sopFiles;
     private final Map<String,Long> counts = new LinkedHashMap<>();
     private final Set<String> retain = new HashSet<>();
     private final List<Link> links = new ArrayList<>();
@@ -27,7 +28,7 @@ final class BusinessDataCopy {
 
     private record Link(String table, String field, String referenced, String reverse, List<Map<String,Object>> rows) {}
 
-    BusinessDataCopy(JdbcTemplate db, long source, Set<Scope> scopes) {
+    BusinessDataCopy(JdbcTemplate db, long source, Set<Scope> scopes,EdhrPlan graph) {
         this.db=db;
         this.source=source;
         this.scopes=scopes;
@@ -59,6 +60,7 @@ final class BusinessDataCopy {
                 GROUP BY index_name HAVING SUM(column_name='tenant_id')=0 AND SUM(column_name IN ('name','code'))>0) conflicts""",Integer.class)==0,
                 "产线编号或名称仍为全局唯一，请先执行租户产线唯一索引迁移");
         assets=new BusinessCopyFiles(db,source,tables);
+        sopFiles=graph==null ? 0 : graph.includeAttachments(assets);
         if (scopes.contains(Scope.PRODUCTS)) {
             link("dcc_project_product_create_request","relation_id","dcc_project_product_relation","request_id",
                     "EXISTS (SELECT 1 FROM dcc_project_product_relation r WHERE r.tenant_id=s.tenant_id AND r.request_id=s.id AND r.deleted=0)");
@@ -173,7 +175,7 @@ final class BusinessDataCopy {
     int fileCount() { return assets.size(); }
     long total() { return counts.values().stream().mapToLong(Long::longValue).sum()+certificateProducts.size(); }
 
-    Destination copy(Destination tenant,long operator,FileService files,EdhrPlan graph) {
+    void copy(Destination tenant,long operator,FileService files,EdhrPlan graph) {
         long target=tenant.tenant();
         var ids=new HashMap<>(tenant.identities());
         var orderIds = graph == null ? Map.<String, Set<Long>>of() : graph.requiredIds();
@@ -215,6 +217,6 @@ final class BusinessDataCopy {
                     r.get("product_code"),r.get("product_name"),r.get("state"),EdhrRowCopy.number(r,"created_by")==0 ? 0L : lookup.get("system_users",EdhrRowCopy.number(r,"created_by")),r.get("created_at"))==1,
                     "注册证产品关联写入失败");
         }
-        return destination;
+        if (graph!=null) graph.copy(destination,operator,replacements);
     }
 }

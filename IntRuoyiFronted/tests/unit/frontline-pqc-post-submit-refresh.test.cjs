@@ -28,6 +28,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     allSwitchablePqcProcessOptions: { get value() { return state.processOptions } },
     getPqcTaskDraftKey: task => `${task.pqcTaskId}:${task.quantitySourceEventId}`, pqcTaskDrafts: {},
     resetPqcBatchSignatureState: noop, pqcSignatureDialogVisible: ref(true),
+    savePendingInspectionDrafts: payloads => payloads.map(() => []),
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false), payloadLoading: ref(false),
     pqcSubmitResultUncertain: ref(false), pqcSignatureCredentialType: ref('PIN'), pqcSignaturePassword: ref('888888'),
     pqcActionInProgress: ref(false), pqcBatchSignedCount: ref(0), pqcPostSubmitSyncError: ref(''), initialHandoffEpoch: 0, frontlinePagePath: '/pqc',

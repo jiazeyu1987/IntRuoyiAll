@@ -1242,6 +1242,12 @@ export const ProFeedbackApi = {
     return await request.post({ url: `/mes/pro/feedback/create`, data })
   },
   // 一线报工与记录本一体提交
+  getFrontlineSubmitReceipt: (data: Pick<ProFrontlineFeedbackSubmitReqVO,
+    'processPoolContext' | 'processPoolSubmissionIdempotencyKey' | 'actualEmployeeId' | 'signatureIdentityDomain'>,
+    isRequestContextCurrent: () => boolean) =>
+    request.post<ProFrontlineFeedbackSubmitRespVO | null>({
+      url: '/mes/pro/feedback/frontline/submit-receipt', data, ignoreErrorMessage: true, isRequestContextCurrent
+    }),
   frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<ProFrontlineFeedbackSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/submit`,

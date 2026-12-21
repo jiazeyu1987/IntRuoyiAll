@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNo
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.MesProductionLeaderEntryController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.MesReleaseRehearsalController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.MesProWorkOrderController;
 import cn.iocoder.yudao.module.mes.framework.web.config.MesWebConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -52,8 +53,11 @@ class EdhrDecisionRequestLogMetadataFilterTest {
         ObjectProvider<MesReleaseRehearsalController> rehearsal = mock(ObjectProvider.class);
         var rehearsalController = mock(MesReleaseRehearsalController.class);
         when(rehearsal.getObject()).thenReturn(rehearsalController);
+        ObjectProvider<MesProWorkOrderController> workOrders = mock(ObjectProvider.class);
+        var workOrder = mock(MesProWorkOrderController.class);
+        when(workOrders.getObject()).thenReturn(workOrder);
         var registration = new MesWebConfiguration().edhrDecisionRequestLogMetadataFilter(
-                new WebProperties(), releases, reviews, frontline, productionEntry, rehearsal);
+                new WebProperties(), releases, reviews, frontline, productionEntry, rehearsal, workOrders);
         assertTrue(registration.getOrder() < cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum.API_ACCESS_LOG_FILTER);
         var filter = registration.getFilter();
         for (String path : new String[]{"/mes/pro/edhr-release/reject", "/mes/pro/edhr-nonconformance-review/dispose",
@@ -71,11 +75,24 @@ class EdhrDecisionRequestLogMetadataFilterTest {
                 });
             }
         }
+        String confirmPath = "/app/admin-api/mes/pro/work-order/confirm-output";
+        var confirm = new MockHttpServletRequest("PUT", confirmPath);
+        confirm.setContextPath("/app");
+        confirm.setContentType("application/json");
+        confirm.setContent("{\"evidence\":\"PRIVATE_TEST_VALUE\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        filter.doFilter(confirm, new MockHttpServletResponse(), (req, res) -> {
+            assertTrue(isRequestLoggingDisabled(confirm));
+            assertEquals(confirmPath, getLogRequestUri(confirm));
+            var handler = assertInstanceOf(org.springframework.web.method.HandlerMethod.class,
+                    confirm.getAttribute(ATTRIBUTE_HANDLER_METHOD));
+            assertSame(workOrder, handler.getBean());
+            assertEquals("confirmOutput", handler.getMethod().getName());
+        });
         var unrelated = new MockHttpServletRequest("GET", "/admin-api/mes/pro/edhr-release/get");
         filter.doFilter(unrelated, new MockHttpServletResponse(), (req, res) -> {
             assertFalse(isRequestLoggingDisabled(unrelated));
             assertNull(unrelated.getAttribute(ATTRIBUTE_HANDLER_METHOD));
         });
-        verifyNoInteractions(release, review, device, entry, rehearsalController);
+        verifyNoInteractions(release, review, device, entry, rehearsalController, workOrder);
     }
 }

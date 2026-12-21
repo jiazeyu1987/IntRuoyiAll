@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { beginProductionWrite, finishProductionWrite, receiptQuery, isUncertainWrite } from '../src/views/mes/pro/feedback/frontlineRecovery.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -83,7 +84,11 @@ for (const single of [false, true]) {
 const productionFixture = () => {
   const inv = invalidation(); let key = 'order33:process5:employee8', writes = 0, reads = 0, failedRead = true, resets = 0
   const guard = createFormalActionGuard(() => key), receipts = createFormalWriteReceiptState(), revision = ref(0), notices = []
+  const slots = new Map()
   const runtime = {
+    beginProductionWrite, finishProductionWrite, receiptQuery, isUncertainWrite,
+    productionReceiptKey: () => key, productionReceiptUncertain: computed(() => slots.has(key)),
+    localStorage: { getItem: k => slots.get(k) ?? null, setItem: (k, v) => slots.set(k, v), removeItem: k => slots.delete(k) },
     approvalInvalidation: inv.store, productionSubmitContextKey: () => key, productionSubmitGuard: guard,
     productionSubmitReceipts: receipts, productionSubmitReceiptRevision: revision,
     productionSubmitReadPending: computed(() => receipts.has(key)), payloadLoading: ref(false), productionActionInProgress: ref(false),
@@ -94,7 +99,9 @@ const productionFixture = () => {
     context: {}, draft: { fieldValues: {} }, productionSignaturePassword: ref('pw'), quantityDraftId: ref(undefined), quantityDraftMessage: ref(''),
     assertProductionSubmissionReady: () => [], buildProductionFieldValues: () => ({}), assertFormalPayloadContext: () => {},
     buildFrontlineTemplatePayload: () => ({}), requestProductionFormalSubmitConfirmation: async () => true,
-    buildProductionFormalSubmitConfirmation: () => ({}), buildFrontlineFormalSubmitPayload: () => ({ processPoolContext: { activeOrderId: 33 } }),
+    buildProductionFormalSubmitConfirmation: () => ({}), buildFrontlineFormalSubmitPayload: () => ({
+      processPoolContext: { activeOrderId: 33, routeProcessId: 5 }, processPoolSubmissionIdempotencyKey: 'write-1'
+    }),
     ProFeedbackApi: {
       frontlineSubmit: async () => { writes++; return { id: 10, submissionStatus: 'SUBMITTED', processPoolEventId: 10 } },
       getFrontlineProductionActiveOrderProcesses: async () => { reads++; if (failedRead) throw Error('read offline'); return [{ activeOrderId: 33, routeProcessId: 5 }] }
@@ -104,9 +111,32 @@ const productionFixture = () => {
     showFrontlineError: error => notices.push(String(error)), resolveErrorMessage: e => e.message,
     message: { warning: text => notices.push(text) }
   }
-  execute(extract('feedback/FrontlineFixedTemplatePanel.vue', 'refreshProductionSelectedProcessSubmittedQuantity', 'assertPqcSignatureAndQuantityReady'), ['handleProductionFormalSubmit', 'retryProductionSubmitRead'], runtime)
+  execute(extract('feedback/FrontlineFixedTemplatePanel.vue', 'refreshProductionSelectedProcessSubmittedQuantity', 'assertPqcSignatureAndQuantityReady'), ['handleProductionFormalSubmit', 'retryProductionSubmitRead', 'checkProductionReceipt'], runtime)
   return { runtime, inv, receipts, notices, get writes() { return writes }, get reads() { return reads }, get resets() { return resets }, readReady: () => { failedRead = false }, change: () => { key = 'new-context'; guard.invalidate() } }
 }
+test('lost production response checks the same receipt and never writes a second time', async () => {
+  const f = productionFixture()
+  let writes = 0, checks = 0
+  f.runtime.ProFeedbackApi.frontlineSubmit = async () => {
+    writes++
+    throw Object.assign(Error('network'), { isAxiosError: true, code: 'ERR_NETWORK' })
+  }
+  f.runtime.ProFeedbackApi.getFrontlineSubmitReceipt = async query => {
+    assert.equal(query.processPoolSubmissionIdempotencyKey, 'write-1')
+    return ++checks === 1 ? null : { submissionStatus: 'SUBMITTED', processPoolEventId: 17 }
+  }
+  await f.runtime.handleProductionFormalSubmit()
+  assert.equal(f.runtime.productionReceiptUncertain.value, true)
+  assert.equal(f.inv.events.length, 0)
+  await f.runtime.handleProductionFormalSubmit()
+  f.readReady()
+  await f.runtime.checkProductionReceipt()
+  assert.equal(checks, 2)
+  assert.equal(writes, 1)
+  assert.equal(f.runtime.productionReceiptUncertain.value, false)
+  assert.equal(f.inv.events.length, 1)
+})
+
 test('actual production write is terminal before failed read; repeat clicks cannot write; retry only reads', async () => {
   const f = productionFixture(); await f.runtime.handleProductionFormalSubmit()
   assert.equal(f.writes, 1); assert.equal(f.inv.events.length, 1); assert.equal(f.runtime.productionSubmitReadPending.value, true)
@@ -261,7 +291,9 @@ test('actual market release predicate freezes session, route, task and dialog ge
   execute(extract('edhr-batch/BatchExecutionListPage.vue', 'marketReleaseWriteScope', 'isDefinitiveMarketReleaseFailure'), ['marketReleaseWriteScope'], runtime)
   runtime.scopeKey = runtime.marketReleaseWriteScope(context)
   const source = readFileSync(new URL('../src/views/mes/pro/edhr-batch/BatchExecutionListPage.vue', import.meta.url), 'utf8')
-  const start = source.indexOf('const isCurrent = () => generation === marketReleaseRouteGeneration && releaseDialogVisible.value')
+  const writeScope = source.indexOf('const scopeKey = marketReleaseWriteScope(context)')
+  assert.ok(writeScope > 0)
+  const start = source.indexOf('const isCurrent = () => generation === marketReleaseRouteGeneration && releaseDialogVisible.value', writeScope)
   assert.ok(start > 0)
   const predicate = source.slice(start, source.indexOf('  releaseLoading.value = true', start))
   execute(predicate, ['isCurrent'], runtime)
@@ -326,7 +358,7 @@ const releaseHarness = () => {
   let session = { key: 's1', tenantId: '1', loginUserId: '7' }, routeKey = 'order1'
   const state = createApprovalInvalidationState(); state.setSession(session.key)
   const events = [], notices = [], payloads = []
-  const row = { id: '9007199254740993', workOrderId: 41, routeId: 42, routeVersionId: 43 }
+  const row = { id: '9007199254740993', workOrderId: 41, routeId: 42, routeVersionId: 43, batchCode: 'LOT-1' }
   const receipt = () => ({ applicationId: '11', activeOrderId: row.id, workOrderId: '41', routeId: '42', routeVersionId: '43', batchExecutionId: '12', pqcReleaseWorkTaskId: '13', status: 'PQC_RELEASE_PENDING', sourceSnapshotHash: 'formal-hash', version: 1, appliedAt: '2026-10-07', requestIdempotencyKey: 'current-request' })
   let reads = 0, writes = 0, refreshes = 0
   const runtime = {

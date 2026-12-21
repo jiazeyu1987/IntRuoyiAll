@@ -62,6 +62,16 @@ class BusinessCopyFilesTest {
         assertThrows(ErpOperationRejectedException.class,()->new BusinessCopyFiles(db,7,List.of(cover)));
     }
 
+    @Test void snapshotSopSharesOneCopyWithTheCurrentFileAndRequiresSourceOwnership() {
+        db.update("INSERT INTO system_users VALUES(50,7,0)");
+        var plan=new BusinessCopyFiles(db,7,List.of(cover));
+        String url="/admin-api/infra/file/2/get/a%20b.png";
+        assertEquals(12L,plan.includeUrl("SOP",url));
+        assertEquals(1,plan.size());
+        assertThrows(ErpOperationRejectedException.class,()->plan.includeUrl("SOP","https://external.invalid/file.pdf"));
+        assertThrows(ErpOperationRejectedException.class,()->plan.includeUrl("SOP","/admin-api/infra/file/2/get/signature.png"));
+    }
+
     @Test void rejectsWrongExplicitOwnerAndMissingDigest() {
         db.execute("ALTER TABLE infra_file ADD COLUMN tenant_id bigint");
         db.update("UPDATE infra_file SET tenant_id=8");

@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { isUncertainWrite, batchInterruption } from '../src/views/mes/pro/feedback/frontlineRecovery.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -45,13 +46,23 @@ const frontlineFixture = () => {
   let reader = async () => undefined
   let writer = async payload => receipt(payload.pqcTaskId)
   const payloads = taskOptions.map(option => ({ activeOrderId: 11, pqcTaskId: option.pqcTaskId,
-    regulationVersionId: 31, qaProcessId: 21, actualEmployeeId: 41, signaturePassword: 'original-password',
+    regulationVersionId: 31, qaProcessId: option.pqcTaskId === 1 ? 21 : 22, actualEmployeeId: 41, signaturePassword: 'original-password',
     rawPayload: reactive({ method: { field: 'original' } }) }))
   const runtime = evaluate(
     declaration(frontlineFile, 'pqcSubmitContextKey', 'isSubmitBlocked')
-    + declaration(frontlineFile, 'recoverPqcSubmitReceiptAfterUncertainError', 'assertFormalPayloadContext')
+    + declaration(frontlineFile, 'recoverPqcSubmitReceiptAfterUncertainError', 'handlePqcSignatureCredentialUpdate')
+    + declaration(frontlineFile, 'handleConfirmPqcSubmit', 'assertFormalPayloadContext')
     + '\nglobalThis.api = { handleConfirmPqcSubmit, recoverPqcSubmitReceiptAfterUncertainError, pqcSubmitContextKey, invalidatePqcSubmitContext, pqcMethodKey, pqcMethodReceipts, pqcUncertainMethods, pqcMethodWrites, pqcSubmitGuard, pqcActionInProgress }', {
       ref: value => ({ value }), createFormalActionGuard, cloneDeep,
+      pqcSignatureCredentialType: { value: 'PASSWORD' }, pqcRouteContextFullPath: { get value() { return route.fullPath } },
+      pqcRowSignatureTaskId: {}, pqcBatchSignatureTaskIds: { value: [] }, pqcBatchSignedCount: { value: 0 },
+      pqcBatchSignatureValidating: {}, pqcBatchSelectedTaskIds: {}, pqcBatchSelectedProcessCount: {},
+      pqcBatchSelectionMode: {}, pqcInspectionTableRef: {}, nextPqcProcess: {}, isUncertainWrite, batchInterruption,
+      allSwitchablePqcProcessOptions: { value: [deviceState.selectedProcess] },
+      savePendingInspectionDrafts: inputs => inputs.map(() => []),
+      resetPqcBatchSignatureState() {}, syncPqcSubmissionReceipts() {}, syncPqcSubmittedInspectionInBackground() {},
+      cleanupPqcReturnQueryAfterSubmit() {}, describePqcSubmissionIdentity: payload => payload.pqcTaskId,
+      FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
       watch: (key, invalidate, options) => { hooks.watch = { key, invalidate, options } },
       onBeforeUnmount: invalidate => { hooks.unmount = invalidate },
       onDeactivated: invalidate => { hooks.deactivate = invalidate },
@@ -72,7 +83,11 @@ const frontlineFixture = () => {
         submitFrontlinePqcInspection: payload => { writes.push(payload); return writer(payload) },
         getFrontlinePqcSubmitReceipt: input => reader(input)
       },
-      showFrontlineError: error => notices.push(String(error.message || error)),
+      frontlineErrorMessage: { value: '' },
+      showFrontlineError: error => {
+        runtime.frontlineErrorMessage.value = String(error.message || error)
+        notices.push(runtime.frontlineErrorMessage.value)
+      },
       clearFrontlineError: () => notices.push('clear'),
       resetPqcSubmissionDrafts: ids => resets.push(Array.from(ids)),
       message: { success: text => notices.push(text) }, resolveErrorMessage: error => error.message,
@@ -162,8 +177,8 @@ test('actual PQC duplicates are locked, and partial success is never written aga
   first.resolve(receipt(1))
   await pending
   assert.equal(f.events.length, 1)
-  assert.equal(f.resets.length, 0)
-  assert.match(f.notices[0], /method two rejected/)
+  assert.deepEqual(f.resets, [[1]])
+  assert.match(f.notices[0], /已确认提交 1 项.*method two rejected/)
   f.runtime.pqcSignaturePassword.value = 'retry-password'
   f.setWriter(async payload => receipt(payload.pqcTaskId))
   await f.handleConfirmPqcSubmit()

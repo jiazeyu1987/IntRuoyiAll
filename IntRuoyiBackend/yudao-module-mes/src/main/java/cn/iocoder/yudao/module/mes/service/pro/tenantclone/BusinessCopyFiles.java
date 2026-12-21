@@ -41,11 +41,7 @@ final class BusinessCopyFiles {
                     if (type.equals("@url")) {
                         String url=row.get("ref").toString();
                         if (url.isBlank()) continue;
-                        var matcher=ADMIN_URL.matcher(url);
-                        require(matcher.matches(),"文件不是独立的系统附件："+table.label()+"."+column);
-                        String path=UriUtils.decode(matcher.group(2),StandardCharsets.UTF_8);
-                        id=inspect(table.label(),null,new ObjectKey(Long.parseLong(matcher.group(1)),path),false);
-                        urls.put(url,id);
+                        id=includeUrl(table.label()+"."+column,url);
                     } else {
                         id=inspect(table.label(),EdhrRowCopy.number(row,"ref"),null,bound);
                     }
@@ -56,6 +52,17 @@ final class BusinessCopyFiles {
                 }
             });
         }
+    }
+
+    long includeUrl(String label,String url) {
+        if (urls.containsKey(url)) return urls.get(url);
+        var matcher=ADMIN_URL.matcher(url);
+        require(matcher.matches(),"文件不是独立的系统附件："+label);
+        String path=UriUtils.decode(matcher.group(2),StandardCharsets.UTF_8);
+        long id=inspect(label,null,new ObjectKey(Long.parseLong(matcher.group(1)),path),false);
+        urls.put(url,id);
+        files.putIfAbsent(id,"");
+        return id;
     }
 
     // FileDO is shared. Only a selected tenant business binding may provide a file key.

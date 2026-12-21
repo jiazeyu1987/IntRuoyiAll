@@ -45,20 +45,39 @@ class EdhrInspectionsTest {
                 +"VALUES (70,'ENABLED','COMMON_PACKAGING',4,40,2,20,'old'),(70,'DISABLED','COMMON_PACKAGING',4,40,2,21,'history')");
     }
     private void collect() {
-        var plan=new EdhrInspections(source,70,source.one(QA,"id=1"),source.one(VERSION,"id=10"),machines);
+        var plan=new EdhrInspections(source,Set.of(70L),machines);
         plan.collect(source);
+    }
+    @Test void missingInspectionPlanLeavesEmptyTablesEvenWhenLinking() {
+        new EdhrInspections(source,Set.of(71L),machines).collect(source);
+        for (var table:source.tables) assertTrue(table.rows().isEmpty());
+        copy();
+    }
+    @Test void draftWithoutCurrentVersionOrChecksStaysUnpublished() {
+        db.update("INSERT INTO "+QA+"(id,owner_module,dcc_project_code_id) VALUES(5,'MES_QA',71)");
+        db.update("INSERT INTO "+VERSION+"(id,regulation_id,lifecycle_status) VALUES(50,5,'DRAFT')");
+        new EdhrInspections(source,Set.of(71L),machines).collect(source);
+        var ids=copy();
+        var copy=new EdhrSourceTables(db,8);
+        assertNull(copy.one(QA,"dcc_project_code_id=72").get("current_version_id"));
+        assertNull(copy.one(VERSION,"regulation_id=? AND lifecycle_status='DRAFT'",ids.get(QA,5)).get("snapshot_json"));
+        assertTrue(copy.find(ITEM,"1=1").isEmpty());
+    }
+    private EdhrRowCopy copy() {
+        var ids=new EdhrRowCopy(db,7,new Destination(8,Map.of("dcc_project_code",Map.of(70L,71L,71L,72L),EdhrRecipe.MACHINE,Map.of(50L,51L))),5);
+        Map<String,EdhrSourceGraph.Table> tables=new LinkedHashMap<>();
+        for (var t:source.tables) {
+            tables.put(t.name(),t);
+            if (!t.rows().isEmpty()) ids.write(t,t.rows().get(0).keySet().stream().filter(k -> !k.equals("id")).toList());
+        }
+        EdhrInspections.validate(source.tables,ids);
+        EdhrInspections.link(db,tables,ids,8);
+        return ids;
     }
     @Test void frozenAndCurrentVersionsRemainDistinctAfterCopy() {
         collect();
         assertEquals(Set.of(50L),machines);
-        var ids=new EdhrRowCopy(db,7,new Destination(8,Map.of("dcc_project_code",Map.of(70L,71L),EdhrRecipe.MACHINE,Map.of(50L,51L))),5);
-        Map<String,EdhrSourceGraph.Table> tables=new LinkedHashMap<>();
-        for (var t:source.tables) {
-            tables.put(t.name(),t);
-            ids.write(t,t.rows().get(0).keySet().stream().filter(k -> !k.equals("id")).toList());
-        }
-        EdhrInspections.validate(source.tables,ids);
-        EdhrInspections.link(db,tables,ids,8);
+        var ids=copy();
         var copy=new EdhrSourceTables(db,8);
         var product=EdhrRecipe.parse((String)copy.one(VERSION,"id=?",ids.get(VERSION,10)).get("snapshot_json"));
         assertEquals(71,product.get("dccProjectCodeId").asLong());

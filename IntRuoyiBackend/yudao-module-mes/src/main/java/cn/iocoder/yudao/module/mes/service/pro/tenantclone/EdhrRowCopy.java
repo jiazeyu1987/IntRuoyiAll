@@ -15,12 +15,24 @@ final class EdhrRowCopy implements EdhrRecipe.Ids {
     private final long source;
     private final long target;
     private final String actor;
+    private final Map<String,String> files;
     private final Map<String,Map<Long,Long>> ids = new HashMap<>();
 
     EdhrRowCopy(JdbcTemplate db, long source, Destination destination, long actor) {
+        this(db,source,destination,actor,Map.of());
+    }
+
+    EdhrRowCopy(JdbcTemplate db, long source, Destination destination, long actor,Map<String,String> files) {
+        this.files=files;
         this.db=db; this.source=source; this.target=destination.tenant(); this.actor=String.valueOf(actor);
         require(source!=target && target>0,"来源和目标必须不同");
         ids.putAll(destination.identities());
+    }
+
+    @Override public String file(String url) {
+        String mapped=files.get(url);
+        require(mapped!=null && !mapped.isBlank() && !mapped.equals(url),"工序 SOP 未独立复制");
+        return mapped;
     }
 
     @Override public long get(String table,long id) {

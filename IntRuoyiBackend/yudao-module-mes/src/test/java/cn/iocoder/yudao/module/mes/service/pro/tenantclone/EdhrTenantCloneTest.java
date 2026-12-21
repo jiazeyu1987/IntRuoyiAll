@@ -29,7 +29,68 @@ class EdhrTenantCloneTest {
     private static final String QA = "{\"regulationId\":20,\"dccProjectCodeId\":21}";
 
     private EdhrRecipe parse(String route) {
-        return new EdhrRecipe(canonical,11,route,canonical.sha256(route),QA);
+        return new EdhrRecipe(canonical,11,route,canonical.sha256(route));
+    }
+
+    @Test void bomUsesProjectedRowAndCompositeMaterialKey() {
+        String bom="""
+                {"id":71,"processId":13,"productId":15,"itemId":18,"routeId":11,"quantity":0.123456789}
+                """;
+        for (String collection:List.of("["+bom+"]","{\"13:15:18\":"+bom+"}")) {
+            String route=ROUTE.replace("\"products\":","\"productBoms\":"+collection+",\"products\":");
+            var recipe=parse(route);
+            assertTrue(recipe.items().containsAll(Set.of(15L,18L)));
+            List<EdhrSourceGraph.Table> tables=new ArrayList<>();
+            for (String table:List.of("mes_pro_route_product",EdhrForms.CONFIG,"mes_pro_route_process_flow_edge",
+                    "mes_pro_route_process_flow_boundary_edge","mes_pro_route_process_flow_layout"))
+                tables.add(new EdhrSourceGraph.Table(table,List.of(),Map.of(),Set.of()));
+            var row=new HashMap<String,Object>(Map.of("id",72L,"process_id",13L,"product_id",15L,"item_id",18L,
+                    "quantity",new java.math.BigDecimal("0.123456789")));
+            tables.add(new EdhrSourceGraph.Table(EdhrRecipe.BOM,List.of(row),Map.of(),Set.of()));
+            recipe.bindProjections(tables);
+            var published=recipe.publish((table,id) -> id+100,122,Map.of(12L,117L));
+            var boms=EdhrRecipe.tree(published.json()).at("/configSnapshots/productBoms");
+            var mapped=boms.isArray()?boms.get(0):boms.get("113:115:118");
+            assertEquals(172L,mapped.get("id").asLong());
+            assertEquals(111L,mapped.get("routeId").asLong());
+            assertEquals(118L,mapped.get("itemId").asLong());
+            assertEquals("0.123456789",mapped.get("quantity").asText());
+            row.put("quantity",1);
+            assertThrows(ErpOperationRejectedException.class,()->parse(route).bindProjections(tables));
+            row.put("item_id",19L);
+            assertThrows(ErpOperationRejectedException.class,()->parse(route).bindProjections(tables));
+        }
+    }
+
+    @Test void attachmentOwnersUseSeparateRoleAndUserIdentities() {
+        String owners="""
+                "batchRecordAttachmentOwners":[{"candidateSourceType":"ROLE","candidateSourceIds":[16]},
+                {"candidateSourceType":"USERS","candidateSourceIds":[16]}],
+                """;
+        var recipe=parse(ROUTE.replace("\"products\":",owners+"\"products\":"));
+        var published=recipe.publish((table,id) -> table.equals("system_role")?id+200:id+100,122,Map.of(12L,117L));
+        var mapped=EdhrRecipe.tree(published.json()).at("/configSnapshots/batchRecordAttachmentOwners");
+        assertEquals(216L,mapped.at("/0/candidateSourceIds/0").asLong());
+        assertEquals(116L,mapped.at("/1/candidateSourceIds/0").asLong());
+    }
+
+    @Test void sopSnapshotRequiresIndependentFileAndNewDigest() {
+        String old="/admin-api/infra/file/2/get/mes/route-sop/old.pdf";
+        String next="/admin-api/infra/file/3/get/tenant-copy/8/unique/new.pdf";
+        String route=ROUTE.replace("\"sopFileUrl\":null","\"sopFileUrl\":\""+old+"\"");
+        var recipe=parse(route);
+        var destination=new Destination(8,Map.of());
+        assertThrows(ErpOperationRejectedException.class,()->new EdhrRowCopy(null,7,destination,1).file(old));
+        assertThrows(ErpOperationRejectedException.class,()->new EdhrRowCopy(null,7,destination,1,Map.of(old,old)).file(old));
+        var files=new EdhrRowCopy(null,7,destination,1,Map.of(old,next));
+        var ids=new EdhrRecipe.Ids() {
+            @Override public String file(String url) { return files.file(url); }
+            @Override public long get(String table,long id) { return id+100; }
+        };
+        var result=recipe.publish(ids,122,Map.of(12L,117L));
+        assertEquals(next,EdhrRecipe.tree(result.json()).at("/configSnapshots/flowGraph/nodes/0/sopFileUrl").textValue());
+        assertFalse(result.json().contains(old));
+        assertEquals(canonical.sha256(result.json()),result.digest());
     }
 
     @Test void remapsPublishedIdsIncludingNumericKeysWithoutRounding() throws Exception {
@@ -48,7 +109,7 @@ class EdhrTenantCloneTest {
         assertEquals(116,configs.at("/routeStartProductionLeaders/0/candidateSourceIds/0").asLong());
         assertEquals(2125979368110449933L,configs.at("/batchUseConfigs/0/outputMaterialIds/0").asLong());
         assertEquals("3.125",configs.at("/batchUseConfigs/0/outputMaterialQuantityFactors/2125979368110449933").asText());
-        assertEquals(121,json.readTree(recipe.qa(ids)).path("dccProjectCodeId").asInt());
+        assertEquals(121,json.readTree(EdhrRecipe.qa(EdhrRecipe.parse(QA),ids)).path("dccProjectCodeId").asInt());
         assertEquals(published,recipe.publish(ids,122,Map.of(12L,117L)));
     }
 
@@ -63,15 +124,23 @@ class EdhrTenantCloneTest {
                 "\"batchRecordReports\":[],\"reportId\":\"legacy-only\"")));
     }
 
+    @Test void emptyLeaderAndBatchConfigurationRemainEmpty() {
+        var root=EdhrRecipe.parse(ROUTE.replace("[16]","[]"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode)root.get("configSnapshots")).putArray("batchUseConfigs");
+        var recipe=parse(root.toString());
+        var mapped=EdhrRecipe.parse(recipe.publish((table,id) -> id+100,122,Map.of(12L,117L)).json());
+        assertEquals(EdhrRecipe.tree("[]"),mapped.at("/configSnapshots/routeStartProductionLeaders/0/candidateSourceIds"));
+        assertEquals(EdhrRecipe.tree("[]"),mapped.at("/configSnapshots/batchUseConfigs"));
+    }
+
     @Test void refusesMissingOrUnsupportedDependenciesRatherThanDroppingBindings() {
         for (String field : List.of("batchRecordReports","formBindings")) {
             String changed = ROUTE.replace(field + "\":[]",field + "\":[{\"reportId\":22}]");
             assertThrows(ErpOperationRejectedException.class,() -> parse(changed));
         }
-        assertThrows(ErpOperationRejectedException.class,() -> parse(ROUTE.replace("[16]","[]")));
         assertThrows(ErpOperationRejectedException.class,() -> parse(ROUTE.replace("formBindings","unbound")));
         assertThrows(ErpOperationRejectedException.class,() -> parse(ROUTE.replace("batchRecordReports","notExplicit")));
-        assertThrows(ErpOperationRejectedException.class,() -> new EdhrRecipe(canonical,11,ROUTE,"stale",QA));
+        assertThrows(ErpOperationRejectedException.class,() -> new EdhrRecipe(canonical,11,ROUTE,"stale"));
         assertThrows(ErpOperationRejectedException.class,() -> parse(ROUTE).publish((table,id) -> id,122,Map.of()));
     }
 
@@ -81,15 +150,15 @@ class EdhrTenantCloneTest {
                 {"processes":[{"items":[{"equipmentOptions":[{"equipmentId":91}]},
                  {"equipmentOptions":{"$ref":"$.processes[0].items[0].equipmentOptions"}}]}]}
                 """;
-        var recipe=new EdhrRecipe(canonical,11,route,canonical.sha256(route),qa);
+        var recipe=parse(route);
         EdhrRecipe.Ids ids=(table,id) -> table.equals("mes_dv_machinery")?id+300:id+100;
         var published=EdhrRecipe.parse(recipe.publish(ids,122,Map.of(12L,117L)).json());
         assertEquals(391,published.at("/configSnapshots/sharedSourceSnapshots/DEVICE:391/id").longValue());
         assertEquals(104,published.at("/configSnapshots/sharedSourceSnapshots/DEVICE:391/workshopId").longValue());
-        var inspection=EdhrRecipe.parse(recipe.qa(ids));
+        var inspection=EdhrRecipe.parse(EdhrRecipe.qa(EdhrRecipe.parse(qa),ids));
         assertEquals(391,inspection.at("/processes/0/items/0/equipmentOptions/0/equipmentId").longValue());
         assertEquals("$.processes[0].items[0].equipmentOptions",inspection.at("/processes/0/items/1/equipmentOptions/$ref").asText());
-        assertThrows(ErpOperationRejectedException.class,() -> new EdhrRecipe(canonical,11,route,canonical.sha256(route),qa.replace("items[0]","items[8]")));
+        assertThrows(ErpOperationRejectedException.class,() -> EdhrRecipe.collectMachines(EdhrRecipe.parse(qa.replace("items[0]","items[8]")),new TreeSet<>()));
         assertThrows(ErpOperationRejectedException.class,() -> parse(route.replace("DEVICE:91","DEVICE:92")));
     }
 

@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.MesReleaseRehearsalController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.MesProWorkOrderController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderConfirmOutputReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.tenantclone.BusinessTenantCopyService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,8 +22,8 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.server.RequestPath;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.method.HandlerMethod;
@@ -44,7 +46,8 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
                                            ObjectProvider<MesProEdhrNonconformanceReviewController> profiles,
                                            ObjectProvider<cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController> frontline,
                                            ObjectProvider<MesProductionLeaderEntryController> productionEntry,
-                                           ObjectProvider<MesReleaseRehearsalController> rehearsal) {
+                                           ObjectProvider<MesReleaseRehearsalController> rehearsal,
+                                           ObjectProvider<MesProWorkOrderController> workOrders) {
         endpoints = List.of(
                 endpoint(properties, MesProEdhrReleaseController.class, "reject", MesProEdhrReleaseRejectReqVO.class, users),
                 endpoint(properties, MesProEdhrNonconformanceReviewController.class, "dispose",
@@ -59,7 +62,9 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
                 endpoint(properties, MesReleaseRehearsalController.class, "signProduction",
                         MesReleaseRehearsalController.SignRequest.class, rehearsal),
                 endpoint(properties, MesReleaseRehearsalController.class, "signMarket",
-                        MesReleaseRehearsalController.SignRequest.class, rehearsal));
+                        MesReleaseRehearsalController.SignRequest.class, rehearsal),
+                endpoint(properties, MesProWorkOrderController.class, "confirmOutput",
+                        MesProWorkOrderConfirmOutputReqVO.class, workOrders));
         Assert.state(!endpoints.get(0).pattern().getPatternString().equals(endpoints.get(1).pattern().getPatternString()),
                 "eDHR decision log metadata mappings must be distinct");
     }
@@ -91,9 +96,12 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
             throw new IllegalStateException("eDHR decision log privacy endpoint method is missing", ex);
         }
         RequestMapping root = AnnotatedElementUtils.findMergedAnnotation(controllerClass, RequestMapping.class);
-        PostMapping action = AnnotatedElementUtils.findMergedAnnotation(method, PostMapping.class);
+        RequestMapping action = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
         ApiAccessLog privacy = AnnotatedElementUtils.findMergedAnnotation(method, ApiAccessLog.class);
         Assert.state(root != null && action != null, "eDHR decision endpoint mappings are required");
+        Assert.state(action.method().length == 1 &&
+                        (action.method()[0] == RequestMethod.POST || action.method()[0] == RequestMethod.PUT),
+                "eDHR decision endpoint must declare a single POST or PUT mapping");
         Assert.state(privacy != null && privacy.enable() && !privacy.requestEnable(),
                 "eDHR decision access auditing must remain enabled without request parameters");
         String rootPath = singlePath(root.path());

@@ -10,6 +10,11 @@ import org.springframework.transaction.annotation.*;
 public class MesProFrontlineFeedbackSubmitFacade implements MesProFrontlineFeedbackSubmitService {
     private final ElectronicSignatureAuthenticationFacade authentication;
     private final MesProFrontlineFeedbackSubmitServiceImpl executor;
+    @Override
+    @Transactional(readOnly = true)
+    public MesProFrontlineFeedbackSubmitRespVO findReceipt(MesProductionReceiptQuery query) {
+        return executor.findReceipt(query);
+    }
     public MesProFrontlineFeedbackSubmitFacade(ElectronicSignatureAuthenticationFacade authentication,MesProFrontlineFeedbackSubmitServiceImpl executor) {this.authentication=authentication;this.executor=executor;}
     @Override @Transactional(propagation=Propagation.NOT_SUPPORTED)
     public MesProFrontlineFeedbackSubmitRespVO submit(MesProFrontlineFeedbackSubmitReqVO request) {

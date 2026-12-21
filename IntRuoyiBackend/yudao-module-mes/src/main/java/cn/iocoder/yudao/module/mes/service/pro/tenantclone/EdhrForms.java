@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteVersionPublishProjectionServiceImpl.routeFormActionCode;
 import static cn.iocoder.yudao.module.mes.service.pro.tenantclone.EdhrRecipe.*;
 import static cn.iocoder.yudao.module.mes.service.pro.tenantclone.EdhrRowCopy.number;
 import static cn.iocoder.yudao.module.mes.service.pro.tenantclone.EdhrSourceGraph.*;
@@ -21,7 +22,6 @@ final class EdhrForms {
     private record Frozen(long step,boolean template,JsonNode json) {}
     private final Map<Long,Frozen> frozen=new LinkedHashMap<>();
     private final Map<Long,Map<String,Object>> rows=new HashMap<>();
-    private final Map<Long,Long> current=new TreeMap<>();
     private final Map<Long,Long> templates=new TreeMap<>();
     private final Map<Long,Map<String,Object>> scopeOwners=new HashMap<>();
     private EdhrStaticReports reports;
@@ -39,13 +39,13 @@ final class EdhrForms {
                     long form=id(row,"formTemplateId"), version=id(row,"lastPublishedTemplateVersionId");
                     templates.putIfAbsent(form,version);
                     require(templates.get(form)==version,"同一模板冻结了不同版本");
-                    require("USERS".equals(row.path("candidateSourceType").asText()) && row.path("candidateSourceIds").isArray()
-                            && !row.path("candidateSourceIds").isEmpty(),"槽位需要明确的填写人员");
+                    require(!row.hasNonNull("candidateSourceIds") || row.get("candidateSourceIds").isArray(),"槽位候选人编号不是数组");
                     require(!row.hasNonNull("permissionScopeId"),"槽位另有独立权限范围，不能省略");
                 } else {
                     require(!row.hasNonNull("formTemplateId") && row.path("batchRecordReportId").isTextual()
                             && !row.get("batchRecordReportId").asText().isBlank(),"正式批记录缺少字符串报表编号");
-                    id(row,"batchRecordDefinitionId"); id(row,"batchRecordVersionId"); id(row,"permissionScopeId");
+                    id(row,"batchRecordDefinitionId"); id(row,"batchRecordVersionId");
+                    if (row.hasNonNull("permissionScopeId")) id(row,"permissionScopeId");
                     if (row.hasNonNull("reportId")) require(row.get("reportId").equals(row.get("batchRecordReportId")),"报表编号不一致");
                 }
             }
@@ -61,12 +61,13 @@ final class EdhrForms {
 
     private static String candidates(JsonNode json,Ids ids) {
         List<String> mapped=new ArrayList<>();
-        for (var value:json.path("candidateSourceIds")) mapped.add(Long.toString(ids.get(USER,positive(value))));
+        for (var value:json.path("candidateSourceIds")) mapped.add(Long.toString(ids.get(candidateTable(json),positive(value))));
         require(new HashSet<>(mapped).size()==mapped.size(),"槽位候选人员重复");
         return String.join(",",mapped);
     }
 
-    void collect(EdhrSourceTables graph,EdhrStaticReports staticReports,long route,List<Map<String,Object>> configs,Set<Long> steps) {
+    void collect(EdhrSourceTables graph,EdhrStaticReports staticReports,long route,List<Map<String,Object>> configs,
+                 Set<Long> steps,Set<Long> selectedRoutes) {
         reports=staticReports;
         // Match MesProRouteFlowProcessBatchRecordMapper.selectCurrentProjectionListByRouteIdAndUseType.
         // Superseded process configurations can retain rows for earlier published versions.
@@ -80,9 +81,16 @@ final class EdhrForms {
                     && configs.stream().anyMatch(c -> number(c,"id")==number(row,"route_flow_process_config_id")
                     && number(c,"route_process_id")==f.step && "BATCH".equals(c.get("use_type"))),"正式绑定未关联对应的批记录工序："+key);
             rows.put(key,row);
-            require(!f.json.hasNonNull("requiredConditionJson") && !f.json.hasNonNull("formDefinitionId")
-                    && row.get("form_definition_id")==null && row.get("global_sync_key")==null && row.get("required_condition_json")==null,
-                    "绑定含独立表单定义、全局同步或条件规则，不能省略");
+            require(!f.json.hasNonNull("formDefinitionId") && row.get("form_definition_id")==null,
+                    "绑定含未支持的独立表单定义");
+            // globalSyncKey is a route-local editor group, not a database ID.
+            require(f.template || row.get("global_sync_key")==null,"批记录不能使用表单槽位同步组");
+            if (row.get("required_condition_json")!=null || f.json.hasNonNull("requiredConditionJson")) {
+                var condition=parse(f.json.path("requiredConditionJson").asText(null));
+                require(condition.size()==1 && "HAS_ACTUAL_LOSS".equals(condition.path("type").asText())
+                        && condition.equals(parse((String)row.get("required_condition_json"))),
+                        "条件必填规则未知或与快照不一致："+key);
+            }
             for (var field:List.of("batchRecordReportId","batchRecordDefinitionId","batchRecordVersionId","formSlotType","reportSort",
                     "permissionScopeId","recordCategory","validationProfile","requiredPolicy","ownerRoleKey","archiveVisibility",
                     "recordCategorySnapshotHash","slotConfigSnapshotHash","formTemplateId","lastPublishedTemplateVersionId",
@@ -98,24 +106,30 @@ final class EdhrForms {
                         parse(row.get("fillable_scope_json").toString()).equals(parse(f.json.get("fillableScopeJson").asText())),"可填范围不一致");
             }
             if (f.template) {
-                require(candidates(f.json,(table,id) -> id).equals(row.get("candidate_source_ids")),"槽位候选人与正式记录不符");
+                require(candidates(f.json,(table,id) -> id).equals(Objects.toString(row.get("candidate_source_ids"),"")),"槽位候选人与正式记录不符");
             } else {
                 require(row.get("candidate_source_ids")==null && row.get("candidate_source_type")==null,"批记录含未支持的独立候选人");
+                if (row.get("permission_scope_id")==null) continue;
                 long scope=number(row,"permission_scope_id");
-                require(scopeOwners.putIfAbsent(scope,row)==null,"多个绑定共用同一对象权限范围");
+                var first=scopeOwners.putIfAbsent(scope,row);
+                require(first==null || Objects.equals(first.get("batch_record_report_id"),row.get("batch_record_report_id")),
+                        "不同报表不能共用同一对象权限范围："+scope);
             }
         }
-        for (String table:List.of("mes_pro_edhr_process_form_permission_rule","mes_pro_edhr_work_task_assignment_rule"))
-            require(graph.find(table,"route_process_id IN "+in(steps)).isEmpty(),"不能省略工序独立规则："+table);
-        collectReports(graph,bindings,route);
-        collectScopes(graph,route);
+        collectReports(graph,bindings,selectedRoutes);
+        collectScopes(graph,route,steps);
         var versions=graph.find(TEMPLATE,"id IN "+in(new TreeSet<>(templates.values())));
         require(versions.size()==templates.size(),"缺少槽位已发布版本");
         for (var version:versions) {
             long form=number(version,"template_id");
             require(Objects.equals(templates.get(form),number(version,"id")) && "PUBLISHED".equals(version.get("status"))
-                    && version.get("batch_record_report_id")==null && version.get("source_file_content") instanceof byte[] data && data.length>0,
-                    "槽位模板缺少已发布内容或另有报表关联");
+                    && (version.get("batch_record_report_id")==null || ("FORMTPL:"+version.get("id")).equals(version.get("batch_record_report_id")))
+                    && version.get("source_file_content") instanceof String,"槽位模板缺少已发布内容或另有报表关联");
+            try {
+                require(Base64.getDecoder().decode((String)version.get("source_file_content")).length>0,"槽位模板源文件为空");
+            } catch (IllegalArgumentException ex) {
+                throw new cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException("槽位模板源文件不是有效的 Base64",ex);
+            }
             for (var field:List.of("recognized_schema_json","jimu_schema_json")) {
                 require(version.get(field) instanceof String,"模板缺少结构："+field);
                 var schema=tree((String)version.get(field));
@@ -134,66 +148,72 @@ final class EdhrForms {
                 "candidate_source_ids","record_category_snapshot_hash","slot_config_snapshot_hash"),this::mapped));
     }
 
-    private void collectReports(EdhrSourceTables graph,List<Map<String,Object>> bindings,long route) {
+    private void collectReports(EdhrSourceTables graph,List<Map<String,Object>> bindings,Set<Long> selectedRoutes) {
+        Map<Long,Long> current=new TreeMap<>();
         var definitions=refs(bindings,"batch_record_definition_id");
         var versions=refs(bindings,"batch_record_version_id");
         var defs=graph.find(DEFINITION,"id IN "+in(definitions));
-        var approved=graph.find(VERSION,"id IN "+in(versions));
-        require(defs.size()==definitions.size() && approved.size()==versions.size(),"缺少批记录定义或版本");
-        for (var def:defs) {
-            require(def.get("current_version_id")!=null,"批记录定义没有当前生效版本，不能用草稿代替正式表单："+number(def,"id"));
+        require(defs.size()==definitions.size(),"缺少批记录定义");
+        for (var def:defs) if (def.get("current_version_id")!=null)
             current.put(number(def,"id"),number(def,"current_version_id"));
+        // A binding and the definition's current pointer are independent. Never promote a draft.
+        versions.addAll(current.values());
+        var selected=graph.find(VERSION,"id IN "+in(versions));
+        require(selected.size()==versions.size(),"缺少批记录版本");
+        Map<Long,Long> owners=new HashMap<>();
+        for (var v:selected) {
+            require(v.get("route_id")==null || selectedRoutes.contains(number(v,"route_id")),
+                    "批记录版本引用了范围外的路线："+v.get("route_id")+"，不能改绑到当前路线");
+            require(number(v,"child_form_member_count")==0,"批记录版本含未支持的子表单关联");
+            owners.put(number(v,"id"),number(v,"definition_id"));
         }
-        for (var v:approved) {
-            require(Objects.equals(current.get(number(v,"definition_id")),number(v,"id")) && "APPROVED".equals(v.get("status"))
-                    && number(v,"child_form_member_count")==0 && number(v,"route_id")==route,"只能复制本路线当前已批准且无子表单的批记录版本");
-        }
-        for (var table:List.of("mes_pro_batch_record_cell_link_rule","mes_pro_batch_record_repeat_row_group"))
-            require(graph.find(table,"(route_id=? OR batch_record_version_id IN "+in(versions)+" OR batch_record_definition_id IN "+in(definitions)+")",route)
-                    .isEmpty(),"批记录有关联或重复行规则，不能省略："+table);
+        current.forEach((definition,version) -> require(definition.equals(owners.get(version)),"批记录当前版本不属于对应定义"));
         var meta=graph.find(REPORT,"batch_record_version_id IN "+in(versions));
         for (var report:meta) {
             require(report.get("form_definition_id")==null && report.get("form_version_id")==null
-                    && Objects.equals(current.get(number(report,"batch_record_definition_id")),number(report,"batch_record_version_id")),
+                    && Objects.equals(owners.get(number(report,"batch_record_version_id")),number(report,"batch_record_definition_id")),
                     "报表依赖独立表单或版本不一致");
             reports.collect(report);
         }
         for (var f:frozen.values()) if (!f.template) {
             var matches=meta.stream().filter(r -> Objects.equals(r.get("report_id"),f.json.get("batchRecordReportId").asText())).toList();
-            require(matches.size()==1,"冻结报表不在对应正式版本");
+            require(matches.size()==1,"冻结报表不在对应批记录版本");
             var report=matches.get(0);
             match(report,f.json,"batch_record_definition_id","batchRecordDefinitionId");
             match(report,f.json,"batch_record_version_id","batchRecordVersionId");
             if (f.json.hasNonNull("reportCode")) match(report,f.json,"report_code","reportCode");
         }
         graph.add(DEFINITION,defs,Map.of(),"current_version_id");
-        graph.add(VERSION,approved,Map.of("definition_id",DEFINITION,"route_id",ROUTE,"submitted_by",USER,"approved_by",USER),
+        graph.add(VERSION,selected,Map.of("definition_id",DEFINITION,"route_id",ROUTE,"submitted_by",USER,"approved_by",USER),
                 "source_version_id","source_route_id","approval_instance_id");
         graph.add(new Table(REPORT,meta,Map.of("batch_record_definition_id",DEFINITION,"batch_record_version_id",VERSION),
                 Set.of("form_definition_id","form_version_id"),Set.of("report_id","report_code","report_category_id","sample_key"),
                 (row,ids) -> reports.mapped(row)));
     }
 
-    private void collectScopes(EdhrSourceTables graph,long route) {
+    private void collectScopes(EdhrSourceTables graph,long route,Set<Long> steps) {
         var scopes=graph.find(SCOPE,"(id IN "+in(scopeOwners.keySet())+" OR (object_type='ROUTE' AND object_id=?))",Long.toString(route));
         require(refs(scopes,"id").containsAll(scopeOwners.keySet()),"正式报表权限范围缺失");
         var rules=graph.find(RULE,"scope_id IN "+in(refs(scopes,"id")));
+        Map<Long,Long> scopeSteps=new HashMap<>();
         for (var scope:scopes) {
             long key=number(scope,"id");
-            require(scope.get("parent_scope_id")==null && "ENABLED".equals(scope.get("status")),"权限范围已停用或有上级依赖");
+            require(scope.get("parent_scope_id")==null,"权限范围有上级依赖，不能省略");
             var binding=scopeOwners.get(key);
             if (binding==null) continue;
-            require("ROUTE_PROCESS_BATCH_RECORD".equals(scope.get("object_type")) &&
-                    (binding.get("route_process_id")+"|"+binding.get("batch_record_report_id")).equals(scope.get("object_id")),
-                    "权限范围与正式绑定对象不一致："+key);
-            require(rules.stream().anyMatch(r -> number(r,"scope_id")==key && "ENABLED".equals(r.get("status"))
-                    && "ALLOW".equals(r.get("decision")) && "FILL".equals(r.get("ability"))),"报表没有明确的填写授权："+key);
+            // Preserve the scope's own object. Replacing its step with the binding's step could grant new access.
+            String object=Objects.toString(scope.get("object_id"),"");
+            var step=steps.stream().filter(id -> object.equals(id+"|"+binding.get("batch_record_report_id"))).findFirst();
+            require("ROUTE_PROCESS_BATCH_RECORD".equals(scope.get("object_type")) && step.isPresent(),
+                    "权限范围引用的工序或报表无法映射："+key+"，原对象："+object);
+            scopeSteps.put(key,step.orElseThrow());
         }
         graph.add(new Table(SCOPE,scopes,Map.of("create_user_id",USER,"update_user_id",USER),Set.of("parent_scope_id"),Set.of("object_id"),
                 (row,ids) -> {
-                    var owner=scopeOwners.get(number(row,"id"));
+                    long key=number(row,"id");
+                    var owner=scopeOwners.get(key);
                     return Map.of("object_id",owner==null ? Long.toString(ids.get(ROUTE,route)) :
-                            ids.get(STEP,number(owner,"route_process_id"))+"|"+reports.report(owner.get("batch_record_report_id")));
+                            ids.get(STEP,scopeSteps.get(key))+"|"+reports.report(owner.get("batch_record_report_id")));
                 }));
         graph.add(new Table(RULE,rules,Map.of("scope_id",SCOPE,"create_user_id",USER,"update_user_id",USER),Set.of(),Set.of("subject_id"),
                 (row,ids) -> {
@@ -201,6 +221,61 @@ final class EdhrForms {
                     require(Set.of("USER","ROLE").contains(type),"权限规则主体不是人员或业务角色");
                     return Map.of("subject_id",ids.get(type.equals("USER")?USER:"system_role",number(row,"subject_id")));
                 }));
+    }
+
+    // Published MES slots are matched by the route VERSION and binding key, not by the route ID.
+    // Do not create a policy for an unconfigured source or copy unrelated DCC approval policies.
+    private record SlotPolicy(Map<String,Object> row,String bindingKey,long templateVersion) {}
+    private final List<SlotPolicy> policies=new ArrayList<>();
+
+    void collectPolicies(EdhrSourceTables graph,long routeVersion) {
+        Set<String> actions=new HashSet<>();
+        for (var f:frozen.values()) if (f.template) {
+            String key=f.json.get("formBindingKey").textValue();
+            String action=routeFormActionCode(routeVersion,key);
+            require(actions.add(action),"表单槽位操作编码重复："+key);
+            var matches=graph.find("bpm_business_approval_policy","data_domain='MES' AND system_code='MES' "+
+                    "AND object_type='EDHR_ROUTE_FORM' AND action_code=? AND object_state IN ('ACTIVE','ALL') AND status='PUBLISHED'",action);
+            if (matches.isEmpty()) continue;
+            require(matches.size()==1,"表单槽位有多个生效策略："+key);
+            var policy=matches.get(0);
+            require("DIRECT".equals(policy.get("policy_mode")) && policy.get("process_definition_key")==null
+                    && "MES_EDHR_ROUTE_FORM_FILL".equals(policy.get("effect_executor_code"))
+                    && "REQUIRED".equals(policy.get("form_policy_type")),"槽位含非标准审批流程："+key);
+            var slots=tree((String)policy.get("form_slots_json"));
+            var slot=slots.path(0);
+            var ref=slot.path("templateVersionRef");
+            require(slots.isArray() && slots.size()==1 && "EDHR_ROUTE_FORM".equals(slot.path("slotCode").asText())
+                    && slot.path("required").isBoolean() && ref.path("templateCode").isTextual()
+                    && ref.get("templateCode").textValue().equals(f.json.get("formTemplateId").asText())
+                    && (!ref.hasNonNull("versionId") || id(ref,"versionId")==id(f.json,"lastPublishedTemplateVersionId")),
+                    "槽位策略与冻结模板不一致："+key);
+            policies.add(new SlotPolicy(policy,key,id(f.json,"lastPublishedTemplateVersionId")));
+        }
+    }
+
+    List<Map<String,Object>> policyEvidence() {
+        return policies.stream().map(SlotPolicy::row).toList();
+    }
+
+    void copyPolicies(JdbcTemplate db,Ids ids,long source,long tenant,long actor,long newVersion) {
+        for (var policy:policies) {
+            long template=ids.get(TEMPLATE,policy.templateVersion);
+            var slots=tree((String)policy.row.get("form_slots_json"));
+            var ref=(ObjectNode)slots.get(0).get("templateVersionRef");
+            ref.put("templateCode",Long.toString(template));
+            if (ref.hasNonNull("versionId")) ref.put("versionId",template);
+            String action=routeFormActionCode(newVersion,policy.bindingKey);
+            require(db.update("""
+                    INSERT INTO bpm_business_approval_policy(tenant_id,data_domain,system_code,object_type,action_code,
+                        object_state,policy_mode,process_definition_key,effect_executor_code,form_policy_type,form_slots_json,
+                        status,remark,creator,updater)
+                    SELECT ?,data_domain,system_code,object_type,?,object_state,policy_mode,process_definition_key,
+                        effect_executor_code,form_policy_type,?,status,remark,?,? FROM bpm_business_approval_policy
+                    WHERE tenant_id=? AND id=? AND deleted=0 AND status='PUBLISHED' AND action_code=?
+                    """,tenant,action,slots.toString(),actor,actor,source,number(policy.row,"id"),policy.row.get("action_code"))==1,
+                    "表单槽位策略复制失败："+policy.bindingKey);
+        }
     }
 
     static String hash(Map<String,Object> row,boolean template,boolean slot) {
@@ -223,14 +298,15 @@ final class EdhrForms {
         var out=new HashMap<String,Object>();
         out.put("batch_record_report_id",f.template?null:reports.report(row.get("batch_record_report_id")));
         out.put("form_template_id",f.template?ids.get(TEMPLATE,id(f.json,"lastPublishedTemplateVersionId")):null);
-        out.put("candidate_source_ids",f.template?candidates(f.json,ids):null);
+        out.put("candidate_source_ids",row.get("candidate_source_ids")==null?null:candidates(f.json,ids));
         var values=new HashMap<>(row);
         values.putAll(out);
         values.put("route_id",ids.get(ROUTE,number(row,"route_id")));
         values.put("route_process_id",ids.get(STEP,f.step));
         values.put("last_published_template_version_id",out.get("form_template_id"));
-        values.put("permission_scope_id",f.template?null:ids.get(SCOPE,number(row,"permission_scope_id")));
+        values.put("permission_scope_id",row.get("permission_scope_id")==null?null:ids.get(SCOPE,number(row,"permission_scope_id")));
         values.put("fillable_scope_json",f.json.path("fillableScopeJson").asText(null));
+        values.put("required_condition_json",f.json.path("requiredConditionJson").asText(null));
         out.put("record_category_snapshot_hash",hash(values,f.template,false));
         out.put("slot_config_snapshot_hash",hash(values,f.template,true));
         return out;
@@ -256,7 +332,7 @@ final class EdhrForms {
             if (field.equals("formBindings")) {
                 remap(out,"lastPublishedTemplateVersionId",TEMPLATE,ids);
                 out.put("formTemplateId",id(out,"lastPublishedTemplateVersionId"));
-                array(out,"candidateSourceIds",x -> ids.get(USER,x));
+                remapCandidates(out,ids);
             } else {
                 String report=(String)mapped.get("batch_record_report_id");
                 out.put("batchRecordReportId",report);
@@ -270,10 +346,16 @@ final class EdhrForms {
         }
     }
 
-    void link(JdbcTemplate db,Ids ids,long tenant,Set<Long> linkedTemplates) {
-        current.forEach((def,version) -> require(db.update("UPDATE mes_pro_batch_record_definition SET current_version_id=? WHERE tenant_id=? AND id=? AND current_version_id IS NULL",
-                ids.get(VERSION,version),tenant,ids.get(DEFINITION,def))==1,"批记录当前版本回填失败"));
-        templates.values().stream().filter(linkedTemplates::add).forEach(version -> require(db.update("UPDATE bpm_form_template_version SET template_id=id WHERE tenant_id=? AND id=? AND template_id IS NULL",
-                tenant,ids.get(TEMPLATE,version))==1,"表单模板身份回填失败"));
+    // Link each identity once after merging all routes. Multiple routes may use the same definition.
+    static void link(JdbcTemplate db,Ids ids,long tenant,List<Map<String,Object>> definitions,List<Map<String,Object>> templates) {
+        for (var row:definitions) if (row.get("current_version_id")!=null) {
+            require(db.update("UPDATE mes_pro_batch_record_definition SET current_version_id=? WHERE tenant_id=? AND id=? AND current_version_id IS NULL",
+                    ids.get(VERSION,number(row,"current_version_id")),tenant,ids.get(DEFINITION,number(row,"id")))==1,"批记录当前版本回填失败");
+        }
+        for (var row:templates) {
+            long target=ids.get(TEMPLATE,number(row,"id"));
+            require(db.update("UPDATE bpm_form_template_version SET template_id=id,batch_record_report_id=? WHERE tenant_id=? AND id=? AND template_id IS NULL",
+                    row.get("batch_record_report_id")==null ? null : "FORMTPL:"+target,tenant,target)==1,"表单模板身份回填失败");
+        }
     }
 }
