@@ -2,8 +2,6 @@ package cn.iocoder.yudao.module.mes.service.pro.tenantclone;
 
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
-import cn.iocoder.yudao.module.infra.enums.config.PasswordMaxAgeConfig;
-import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCodes;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteSnapshotCanonicalizer;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -19,9 +17,9 @@ final class EdhrSourceGraph extends EdhrSourceTables {
     private static final String USER="system_users", ROUTE="mes_pro_route", VERSION="mes_pro_route_version",
             STEP="mes_pro_route_process", PROCESS="mes_pro_process", STATION="mes_md_workstation",
             ITEM="mes_md_item", ORDER="mes_pro_work_order", PROJECT="dcc_project_code",
-            QA="mes_qa_inspection_regulation", QA_VERSION="mes_qa_inspection_regulation_version",
+            QA_VERSION="mes_qa_inspection_regulation_version",
             SCHEDULE="mes_pro_route_schedule_config", CALENDAR="mes_pro_schedule_calendar_rule";
-    private static final String CONFIG_KEYS="('mes.edhr.release.dossier.requirements','mes.edhr.recordbook.global.enabled','system.user.password-max-age-days')";
+    private static final String CONFIG_KEYS="('mes.edhr.release.dossier.requirements','mes.edhr.recordbook.global.enabled')";
     record Table(String name,List<Map<String,Object>> rows,Map<String,String> references,Set<String> clear,
                  Set<String> custom, BiFunction<Map<String,Object>,EdhrRecipe.Ids,Map<String,Object>> transform) {
         Table(String name,List<Map<String,Object>> rows,Map<String,String> references,Set<String> clear) {
@@ -39,50 +37,55 @@ final class EdhrSourceGraph extends EdhrSourceTables {
     private final String identityJson, identityHash;
     private final String signature;
     private final List<Map<String,Object>> schedules;
-    private final int authorizations, passwordMaxAge;
+    private final int configCount;
+    final Set<String> sopUrls=new TreeSet<>();
 
-    EdhrSourceGraph(JdbcTemplate db, MesProRouteSnapshotCanonicalizer canonical, long source, String code, String routeCode, boolean deviceScope, EdhrStaticReports reports) {
+    EdhrSourceGraph(JdbcTemplate db, MesProRouteSnapshotCanonicalizer canonical, long source, String code,
+                    Map<String,Object> routeRow, boolean deviceScope, EdhrStaticReports reports, Set<Long> selectedRoutes,Set<Long> selectedSteps,Map<String,Map<Long,Long>> organization) {
         super(db,source);
         var order=code==null ? null : one(ORDER,"code=? AND order_source_type=2 AND business_status='6' AND status=1 AND temporary_frozen=0 AND quantity>0 AND quantity_produced=0 AND quantity_changed=0 "
                 +"AND quantity_scheduled=0 AND finish_date IS NULL AND cancel_date IS NULL AND client_id IS NULL AND vendor_id IS NULL AND release_decision_id IS NULL AND released_at IS NULL AND released_by IS NULL",code);
         Long work=order==null ? null : number(order,"id");
         if (order!=null) require(find("mes_pro_process_pool_active_order","work_order_id=?",work).isEmpty(),"请选用尚未加入活跃订单的生产订单");
-        var routeRow=one(ROUTE,"code=? AND node_type='FLOW' AND status=0",routeCode);
         route=number(routeRow,"id");
         var published=one(VERSION,"route_id=? AND active=1 AND lifecycle_status='ACTIVE'",route);
         version=number(published,"id");
-        var projectBinding=one("mes_pro_route_dcc_project_binding","route_id=?",route);
-        long project=number(projectBinding,"dcc_project_code_id");
-        var projectRow=one(PROJECT,"id=?",project);
-        var regulations=find(QA,"dcc_project_code_id=?",project);
-        require(regulations.size()==1,"项目需要唯一有效的检验规程，实际 "+regulations.size()+" 条");
-        var regulation=regulations.get(0);
-        require("MES_QA".equals(regulation.get("owner_module")), "项目未绑定 MES 检验规程");
-        long qa=number(regulation,"id"), qaVersion=number(regulation,"current_version_id");
-        var qaRow=one(QA_VERSION,"regulation_id=? AND id=? AND lifecycle_status='PUBLISHED'",qa,qaVersion);
-        recipe=new EdhrRecipe(canonical,route,(String)published.get("route_snapshot_json"),(String)published.get("route_snapshot_sha256"),
-                (String)qaRow.get("snapshot_json"));
+        var projectBindings=find("mes_pro_route_dcc_project_binding","route_id=?",route);
+        var projects=find(PROJECT,"id IN "+in(refs(projectBindings,"dcc_project_code_id")));
+        for (var project:projects) {
+            // Recognition stores names and business codes, not route/step database identities.
+            if (project.get("batch_record_total_recognition_json")!=null)
+                EdhrRecipe.parse((String)project.get("batch_record_total_recognition_json"));
+        }
+        recipe=new EdhrRecipe(canonical,route,(String)published.get("route_snapshot_json"),(String)published.get("route_snapshot_sha256"));
         if (order!=null) {
             require(recipe.items().contains(number(order,"product_id")),"生产订单产品与发布版路线不匹配");
             one("mes_pro_route_product","route_id=? AND item_id=?",route,number(order,"product_id"));
         }
-        require(find("mes_pro_route_product_bom","route_id=?",route).isEmpty(),"不能省略工艺路线的产品 BOM");
-        var inspections=new EdhrInspections(this,project,regulation,qaRow,recipe.machines);
-        require(projectRow.get("batch_record_total_recognition_json")==null,"项目含批记录识别配置，不能作为独立路线");
+        var productBoms=find(EdhrRecipe.BOM,"route_id=?",route);
+        var inspections=new EdhrInspections(this,refs(projects,"id"),recipe.machines);
         List<Map<String,Object>> materialRows=order==null ? List.of() : find("mes_kingdee_production_material_list","work_order_id=?",work);
         List<Map<String,Object>> bom=order==null ? List.of() : find("mes_pro_work_order_bom","work_order_id=?",work);
         require(order==null || !materialRows.isEmpty(),"生产订单没有生产用料清单");
         var itemIds=new TreeSet<>(recipe.items());
         itemIds.addAll(refs(materialRows,"child_material_id")); itemIds.addAll(refs(materialRows,"product_id"));
         itemIds.addAll(refs(bom,"item_id"));
+        itemIds.addAll(refs(productBoms,"product_id"));
+        itemIds.addAll(refs(productBoms,"item_id"));
         var items=find(ITEM,"id IN "+in(itemIds));
         require(items.size()==itemIds.size(),"工序或订单引用了缺失的物料");
-        var masters=refs(items,"product_master_id"); masters.addAll(refs(List.of(projectRow),"product_master_id"));
+        var masters=refs(items,"product_master_id"); masters.addAll(refs(projects,"product_master_id"));
         add("mdm_product",find("mdm_product","id IN "+in(masters)),Map.of());
-        add(PROJECT,List.of(projectRow),Map.of("product_master_id","mdm_product","project_leader_user_id",USER),"last_import_batch_id");
+        add(PROJECT,projects,Map.of("product_master_id","mdm_product","project_leader_user_id",USER),"last_import_batch_id");
         add("mes_md_unit_measure",find("mes_md_unit_measure","1=1"),Map.of("primary_id","mes_md_unit_measure"));
         add("mes_md_item_type",find("mes_md_item_type","1=1"),Map.of("parent_id","mes_md_item_type"));
         add(ITEM,items,Map.of("unit_measure_id","mes_md_unit_measure","item_type_id","mes_md_item_type","product_master_id","mdm_product"));
+        // A route BOM refers to the product's own material list. ERP, when selected, owns the same rows.
+        String materialBom="mes_md_product_bom";
+        add(materialBom,productBoms.isEmpty() ? List.of() : find(materialBom,
+                "EXISTS (SELECT 1 FROM mes_pro_route_product_bom b WHERE b.tenant_id=? AND b.deleted=0 AND b.route_id=? "+
+                "AND b.product_id=mes_md_product_bom.item_id AND b.item_id=mes_md_product_bom.bom_item_id)",source,route),
+                Map.of("item_id",ITEM,"bom_item_id",ITEM));
         add("erp_product_unit",find("erp_product_unit","1=1"),Map.of());
         add("erp_product_category",find("erp_product_category","1=1"),Map.of("parent_id","erp_product_category"));
         add("erp_product",find("erp_product","bar_code IN (SELECT code FROM mes_md_item WHERE tenant_id=? AND deleted=0 AND id IN "+in(itemIds)+")",source),
@@ -101,7 +104,6 @@ final class EdhrSourceGraph extends EdhrSourceTables {
             }
         }
         var steps=find(STEP,"route_id=?",route);
-        require(!steps.isEmpty(),"缺少工序");
         var stations=find(STATION,"id IN "+in(refs(steps,"workstation_id")));
         require(deviceScope || find("mes_md_workstation_machine","workstation_id IN "+in(refs(stations,"id"))).isEmpty(),"该工作站另有设备关联，请同时选择车间、工位、设备与分组");
         String equipment="mes_qa_inspection_regulation_item_equipment", group="mes_pqc_item_equipment_config",
@@ -119,7 +121,11 @@ final class EdhrSourceGraph extends EdhrSourceTables {
         add(EdhrRecipe.WORKSHOP,find(EdhrRecipe.WORKSHOP,"id IN "+in(workshops)),Map.of("charge_user_id",USER));
         add(EdhrRecipe.MACHINE_TYPE,machines.isEmpty() ? List.of() : find(EdhrRecipe.MACHINE_TYPE,"1=1"),Map.of("parent_id",EdhrRecipe.MACHINE_TYPE));
         add(EdhrRecipe.MACHINE,machinery,Map.of("machinery_type_id",EdhrRecipe.MACHINE_TYPE,"workshop_id",EdhrRecipe.WORKSHOP));
-        add(PROCESS,find(PROCESS,"id IN "+in(refs(steps,"process_id"))),Map.of());
+        var processIds=refs(steps,"process_id");
+        processIds.addAll(recipe.bomProcesses);
+        processIds.addAll(refs(productBoms,"process_id"));
+        add(new Table(PROCESS,find(PROCESS,"id IN "+in(processIds)),Map.of(),Set.of(),Set.of("sop_file_url"),
+                (row,ids) -> Collections.singletonMap("sop_file_url",EdhrRecipe.sop((String)row.get("sop_file_url"),ids))));
         add(STATION,stations,Map.of("workshop_id","mes_md_workshop","process_id",PROCESS,"production_line_id","mes_md_production_line",
                 "warehouse_id","mes_wm_warehouse","location_id","mes_wm_warehouse_location","area_id","mes_wm_warehouse_area"));
         var hierarchy=new LinkedList<Map<String,Object>>();
@@ -133,7 +139,8 @@ final class EdhrSourceGraph extends EdhrSourceTables {
         }
         add(ROUTE,hierarchy,Map.of("parent_id",ROUTE));
         add("mes_pro_route_product",find("mes_pro_route_product","route_id=?",route),Map.of("route_id",ROUTE,"item_id",ITEM));
-        add("mes_pro_route_dcc_project_binding",List.of(projectBinding),Map.of("route_id",ROUTE,"dcc_project_code_id",PROJECT));
+        add(EdhrRecipe.BOM,productBoms,Map.of("route_id",ROUTE,"process_id",PROCESS,"product_id",ITEM,"item_id",ITEM));
+        add("mes_pro_route_dcc_project_binding",projectBindings,Map.of("route_id",ROUTE,"dcc_project_code_id",PROJECT));
         add(recipe.forms.legacy(STEP,steps,Map.of("route_id",ROUTE,"process_id",PROCESS,"workstation_id",STATION,"next_process_id",PROCESS)));
         for(String name:List.of("mes_pro_route_process_flow_layout","mes_pro_route_process_flow_boundary_edge"))
             add(name,find(name,"route_id=?",route),Map.of("route_id",ROUTE,"route_process_id",STEP));
@@ -142,7 +149,8 @@ final class EdhrSourceGraph extends EdhrSourceTables {
         var processConfigs=find(EdhrForms.CONFIG,"route_id=?",route);
         add(recipe.forms.legacy(EdhrForms.CONFIG,processConfigs,Map.of("route_id",ROUTE,
                 "route_process_id",STEP,"route_flow_config_id","mes_pro_route_flow_config")));
-        recipe.forms.collect(this,reports,route,processConfigs,refs(steps,"id"));
+        recipe.forms.collect(this,reports,route,processConfigs,selectedSteps,selectedRoutes);
+        recipe.forms.collectPolicies(this,version);
         add(VERSION,List.of(published),Map.of("route_id",ROUTE,"last_saved_by",USER,"submitted_by",USER,"published_by",USER),
                 "source_route_version_id","approval_process_instance_id","change_summary_json","validation_result_json");
         schedules=find(SCHEDULE,"route_version_id=?",version);
@@ -161,65 +169,14 @@ final class EdhrSourceGraph extends EdhrSourceTables {
         add("mes_pro_process_pool_team_employee_profile",find("mes_pro_process_pool_team_employee_profile","1=1"),Map.of("leader_user_id",USER,"system_user_id",USER));
         add("mes_pro_process_pool_team_leader_scope",find("mes_pro_process_pool_team_leader_scope","1=1"),Map.of("leader_user_id",USER,
                 "employee_user_id","employee","work_order_id",ORDER,"process_id",PROCESS,"workstation_id",STATION,"production_line_id",ROUTE,"equipment_id","mes_pro_process_pool_team_device"));
-        authorizations=db.queryForObject("""
-                SELECT COUNT(*) FROM dcc_electronic_signature_authorization a JOIN system_users u
-                ON u.tenant_id=a.tenant_id AND u.id=a.user_id AND u.deleted=0 WHERE a.tenant_id=? AND a.deleted=0""",Integer.class,source);
         var configs=find("infra_tenant_config","config_key IN "+CONFIG_KEYS);
-        require(configs.size()==3,"缺少来源放行、记录本或密码期限配置");
+        configCount=configs.size();
         recipe.bindProjections(tables);
-        validateGraph();
-        int maxAge = PasswordMaxAgeConfig.parseRequired((String) configs.stream()
-                .filter(c -> PasswordMaxAgeConfig.KEY.equals(c.get("config_key"))).findFirst().orElseThrow().get("value"));
-        validateParticipants(source, recipe.leaders(), maxAge);
-        passwordMaxAge = maxAge;
-        signature=DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(List.of(tables.stream().map(Table::rows).toList(),configs,authorizations,columns,identityHash,recipe.production.evidence())));
+        validateGraph(selectedRoutes,selectedSteps,organization);
+        signature=DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(List.of(tables.stream().map(Table::rows).toList(),configs,columns,identityHash,recipe.production.evidence(),recipe.forms.policyEvidence())));
     }
 
-    // A role in a package is not evidence that an eligible person can actually take the task.
-    private void validateParticipants(long tenant, Set<Long> leaders, int maxAge) {
-        Map<String, Set<Long>> available = new HashMap<>();
-        var accounts = db.queryForList("""
-                SELECT r.code,u.id,u.status,
-                    (u.status=0 AND u.login_locked=0 AND u.password_credential_status='ACTIVE'
-                     AND DATE_ADD(u.password_update_time,INTERVAL ? DAY)>CURRENT_TIMESTAMP
-                     AND a.electronic_signature_enabled=1 AND a.authorization_state='ENABLED'
-                     AND (a.locked_until IS NULL OR a.locked_until<=CURRENT_TIMESTAMP)) AS ready
-                FROM system_role r
-                JOIN system_user_role ur ON ur.tenant_id=r.tenant_id AND ur.role_id=r.id AND ur.deleted=0
-                JOIN system_users u ON u.tenant_id=r.tenant_id AND u.id=ur.user_id AND u.deleted=0
-                JOIN dcc_electronic_signature_authorization a ON a.tenant_id=u.tenant_id AND a.user_id=u.id AND a.deleted=0
-                WHERE r.tenant_id=? AND r.deleted=0 AND r.status=0
-                """, maxAge, tenant);
-        for (var account : accounts) {
-            String code = (String) account.get("code");
-            if (MesProductionReleaseRoleCodes.isAllowed(code)) {
-                require(number(account,"status") == 0, "放行候选人中有停用人员：" + code);
-            }
-            if (number(account,"ready") == 1) {
-                available.computeIfAbsent(code, ignored -> new HashSet<>()).add(number(account,"id"));
-            }
-        }
-        for (String code : List.of(MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER,
-                MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE)) {
-            require(available.containsKey(code), "没有可直接登录并签署的放行人员：" + code);
-        }
-        var scopes = db.queryForList("""
-                SELECT leader_type,leader_user_id,employee_user_id FROM mes_pro_process_pool_team_leader_scope
-                WHERE tenant_id=? AND deleted=0 AND enabled=1 AND scope_type='EMPLOYEE'
-                """, tenant);
-        for (String team : List.of("production", "pqc")) {
-            Set<Long> supervisors = available.getOrDefault(team + "_leader_permission", Set.of());
-            Set<Long> employees = available.getOrDefault(team + "_permission", Set.of());
-            require(scopes.stream().anyMatch(row -> team.equalsIgnoreCase((String) row.get("leader_type"))
-                    && supervisors.contains(number(row,"leader_user_id"))
-                    && (!team.equals("production") || leaders.contains(number(row,"leader_user_id")))
-                    && employees.contains(number(row,"employee_user_id"))),
-                    "没有可直接登录并签署的组长与班组成员：" + team);
-        }
-    }
-
-    // Resolve in the same order as INSERTs, including self-referencing department-like trees.
-    private void validateGraph() {
+    static Map<String,Map<Long,Long>> organization(JdbcTemplate db,long source) {
         Map<String,Map<Long,Long>> known = new HashMap<>();
         Map<Long,Long> users = new HashMap<>();
         for (long user : db.queryForList("SELECT id FROM system_users WHERE tenant_id=? AND deleted=0", Long.class, source)) {
@@ -232,11 +189,25 @@ final class EdhrSourceGraph extends EdhrSourceTables {
                 roles.put(number(role,"id"),number(role,"id"));
         }
         known.put("system_role",roles);
-        require(users.keySet().containsAll(recipe.leaders()), "工序开始生产组长不存在");
-        require(authorizations == users.size(), "来源账号缺少签名授权记录");
-        EdhrRecipe.Ids lookup = (table, id) -> {
-            require(known.getOrDefault(table, Map.of()).containsKey(id), "未包含来源关联：" + table + " #" + id);
-            return id;
+        Map<Long,Long> departments=new HashMap<>();
+        for (long id:db.queryForList("SELECT id FROM system_dept WHERE tenant_id=? AND deleted=0",Long.class,source))
+            departments.put(id,id);
+        known.put("system_dept",departments);
+        return known;
+    }
+
+    // Resolve in INSERT order. Only an explicit permission object can point at another selected step.
+    private void validateGraph(Set<Long> selectedRoutes,Set<Long> selectedSteps,Map<String,Map<Long,Long>> organization) {
+        var known=new HashMap<>(organization);
+        EdhrRecipe.Ids lookup = new EdhrRecipe.Ids() {
+            @Override public long get(String table,long id) {
+                require(known.getOrDefault(table, Map.of()).containsKey(id), "未包含来源关联：" + table + " #" + id);
+                return id;
+            }
+            @Override public String file(String url) {
+                sopUrls.add(url);
+                return url;
+            }
         };
         for (var table : tables) {
             Map<Long,Long> seen = new HashMap<>();
@@ -244,10 +215,17 @@ final class EdhrSourceGraph extends EdhrSourceTables {
             if (table.rows.isEmpty()) continue;
             columns.put(table.name, EdhrRowCopy.fields(db, table));
             for (var row : table.rows) {
-                table.values(row,lookup);
+                if (table.name.equals(EdhrForms.SCOPE)) {
+                    table.values(row,(type,id) -> STEP.equals(type) && selectedSteps.contains(id) ? id : lookup.get(type,id));
+                } else table.values(row,lookup);
                 table.references.forEach((field, type) -> {
                     if (row.get(field) == null) return;
                     long ref = number(row, field);
+                    // All selected routes are inserted together before their shared batch versions.
+                    if (table.name.equals(EdhrForms.VERSION) && field.equals("route_id")) {
+                        require(selectedRoutes.contains(ref),"批记录版本引用了范围外的路线："+ref);
+                        return;
+                    }
                     if (ref > 0) lookup.get(EdhrRowCopy.reference(type, ref, known), ref);
                 });
                 long id = number(row, "id");
@@ -283,10 +261,10 @@ final class EdhrSourceGraph extends EdhrSourceTables {
     List<String> fields(String table) { return columns.get(table); }
     EdhrProduction production() { return recipe.production; }
 
-    void publish(EdhrRowCopy rows,long target,long actor,Set<Long> linkedTemplates) {
-        recipe.forms.link(db,rows,target,linkedTemplates);
+    void publish(EdhrRowCopy rows,long target,long actor) {
         long newVersion=rows.get(VERSION,version);
         var published=recipe.publish(rows,newVersion,scheduleIds(rows));
+        recipe.forms.copyPolicies(db,rows,source,target,actor,newVersion);
         require(db.update("UPDATE mes_pro_route_version SET route_snapshot_json=?,route_snapshot_sha256=? WHERE tenant_id=? AND id=? AND route_id=?",
                 published.json(),published.digest(),target,newVersion,rows.get(ROUTE,route))==1,"正式路线写入失败");
         String identities=recipe.production.identities(identityJson,identityHash,rows);
@@ -295,8 +273,6 @@ final class EdhrSourceGraph extends EdhrSourceTables {
                 SELECT ?,?,?,?,capture_source,? FROM mes_pro_route_device_identity_snapshot
                 WHERE tenant_id=? AND route_version_id=? AND identities_sha256=? AND identities_sha256=SHA2(identities_json,256)""",
                 target,newVersion,identities,DigestUtil.sha256Hex(identities),actor,source,version,identityHash)==1,"设备身份快照已变化");
-        validateParticipants(target, recipe.leaders().stream().map(id -> rows.get(USER,id)).collect(Collectors.toSet()),
-                passwordMaxAge);
     }
 
     void copySettings(long target) {
@@ -306,6 +282,6 @@ final class EdhrSourceGraph extends EdhrSourceTables {
                 WHERE s.tenant_id=? AND s.deleted=0 AND s.config_key IN """ + CONFIG_KEYS + " ON DUPLICATE KEY UPDATE value=s.value",target,source);
         require(db.queryForObject("SELECT COUNT(*) FROM infra_tenant_config s JOIN infra_tenant_config d ON d.config_key=s.config_key "
                 +"AND d.tenant_id=? AND d.deleted=0 AND d.value=s.value WHERE s.tenant_id=? AND s.deleted=0 AND s.config_key IN "+CONFIG_KEYS,
-                Integer.class,target,source)==3,"副本业务配置核验失败");
+                Integer.class,target,source)==configCount,"副本业务配置核验失败");
     }
 }

@@ -129,6 +129,7 @@
                     <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
                     <configuration><testIncludes>
                         <testInclude>**/MesFrontlineExecutionStateGuardTest.java</testInclude>
+                        <testInclude>**/ActiveOrderSummaryTest.java</testInclude>
                         <testInclude>**/MesFrontlineSubmitAuthorizationTest.java</testInclude>
                         <testInclude>**/MesFrontlinePqcContextServiceTest.java</testInclude>
                         <testInclude>**/MesFrontlinePqcPatrolRoundTest.java</testInclude>
@@ -1151,10 +1152,10 @@
                     <executions><execution><id>default-testResources</id><configuration><skip>false</skip></configuration></execution></executions>
                 </plugin>
                 <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
-                    <configuration><skip>false</skip><useIncrementalCompilation>false</useIncrementalCompilation><testIncludes><testInclude>**/MesMarketRelease*Test.java</testInclude></testIncludes></configuration>
+                    <configuration><skip>false</skip><useIncrementalCompilation>false</useIncrementalCompilation><testIncludes><testInclude>**/MesMarketRelease*Test.java</testInclude><testInclude>**/EdhrDecisionRequestLogMetadataFilterTest.java</testInclude></testIncludes></configuration>
                 </plugin>
                 <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
-                    <configuration><skip>false</skip><skipTests>false</skipTests><includes><include>**/MesMarketRelease*Test.java</include></includes><failIfNoTests>false</failIfNoTests></configuration>
+                    <configuration><skip>false</skip><skipTests>false</skipTests><includes><include>**/MesMarketRelease*Test.java</include><include>**/EdhrDecisionRequestLogMetadataFilterTest.java</include></includes><failIfNoTests>false</failIfNoTests></configuration>
                 </plugin>
             </plugins></build>
         </profile>

@@ -29,7 +29,7 @@ assert.ok(inspectionTable.includes('label="检验方式"') &&
   inspectionTable.includes('<span>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>') &&
   !inspectionTable.includes('data-pqc-row-activate') &&
   !inspectionTable.includes('@click="activatePqcInspectionRow(row)"'))
-assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signedDates[\s\S]*data-pqc-row-signed>\{\{ name \}\}[\s\S]*date in dates[\s\S]*data-pqc-row-signature/)
+assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed>\{\{ signer.name \}\}[\s\S]*formatDateTimeValue\(signer.at\)[\s\S]*data-pqc-row-signature/)
 assert.match(inspectionTable, /data-pqc-row-inspection-quantity[\s\S]*updatePqcRouteRowInspectionQuantity/)
 assert.match(source, /row\.ruleKey === 'FIRST' && row\.item\.firstInspectionQuantity/)
 const resultStart = source.indexOf('<el-table-column label="检验结果"')
@@ -48,7 +48,7 @@ assert.doesNotMatch(source, /data-pqc-piece-modal/)
 assert.match(source, /data-pqc-no-equipment>目测<\/span>/)
 assert.match(source, /data-pqc-item-judgement/)
 assert.match(resultColumn, /v-if="getPqcInspectionRowResultSummary\(row\)"\s+data-pqc-item-result-summary\s*>\{\{ getPqcInspectionRowResultSummary\(row\) \}\}/)
-assert.match(source, /task\?\.taskStatus === 'SUBMITTED' \|\| task\?\.taskStatus === 'CONFIRMED'[\s\S]*task.submittedByName[\s\S]*formatDateTimeValue\(task.submittedAt\)/)
+assert.match(source, /task\?\.taskStatus === 'SUBMITTED' \|\| task\?\.taskStatus === 'CONFIRMED'[\s\S]*submittedById, submittedByName, submittedAt[\s\S]*time > previous.at[\s\S]*group.signers.set\(submittedById/)
 assert.doesNotMatch(inspectionTable, /label="复核员 \/ 日期"/)
 
 const exactSamplesStart = source.indexOf('const getPqcExactPieceValuesForTask = (')

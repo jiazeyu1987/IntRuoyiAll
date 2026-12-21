@@ -6,7 +6,6 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
-import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDossierFileDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
@@ -65,7 +64,6 @@ public class MesActiveOrderDossierFileService {
     private final MesProcessPoolActiveOrderDossierFileMapper dossierFileMapper;
     private final MesProEdhrNonconformanceReviewMapper nonconformanceReviewMapper;
     private final AdminUserApi adminUserApi;
-    private final FileService fileService;
     private final MesProEdhrOperationAuditService operationAuditService;
 
     @Resource private MesDossierUploadStagingService staging;
@@ -264,10 +262,6 @@ public class MesActiveOrderDossierFileService {
             throw dossierFileBlocked("资料文件不属于当前活跃订单和资料页签，不能删除。");
         }
         String operatorName = resolveOperatorName(actorUserId);
-        FileDO file = fileService.getFile(row.getFileId());
-        if (file == null || file.getId() == null) {
-            throw dossierFileBlocked("资料文件对应的文件实体不存在：" + row.getFileId());
-        }
         int deleted = dossierFileMapper.deleteById(row.getId());
         if (deleted != 1) {
             throw new IllegalStateException("删除资料文件关系失败，不能确认删除成功：" + row.getId());

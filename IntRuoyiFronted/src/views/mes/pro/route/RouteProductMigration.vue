@@ -23,7 +23,11 @@
           <el-table-column prop="specification" label="型号" />
           <el-table-column prop="targetCode" label="目标流程" min-width="145" />
           <el-table-column label="检查结果" min-width="180">
-            <template #default="{ row }"><el-text :type="row.problem ? 'danger' : 'success'">{{ row.problem || '通过' }}</el-text></template>
+            <template #default="{ row }">
+              <el-text v-if="row.problem" type="danger">{{ row.problem }}</el-text>
+              <el-text v-else-if="row.warning" type="warning">{{ row.warning }}</el-text>
+              <el-text v-else type="success">通过</el-text>
+            </template>
           </el-table-column>
         </el-table>
       </template>
@@ -45,10 +49,12 @@
         <el-input v-model="reason" type="textarea" maxlength="300" show-word-limit :rows="2" placeholder="请说明为什么要更换路线" />
       </el-form-item>
       <el-alert
-        v-if="preview" type="success" :closable="false" show-icon
+        v-if="preview" :type="preview.warning ? 'warning' : 'success'" :closable="false" show-icon
         :title="`${preview.itemCode}（${preview.specification}）及 ${preview.bomCount} 行工序 BOM`">
         <div>{{ preview.sourceLabel }} → {{ preview.targetLabel }}</div>
-        <div>{{ futureOnly ? '已通过活跃订单快照检查。' : '未发现未结束订单或冲突版本。' }}送审和生效时会再次检查。</div>
+        <div v-if="preview.warning">{{ preview.warning }}</div>
+        <div v-else>{{ futureOnly ? '已通过活跃订单快照检查。' : '未发现未结束订单或冲突版本。' }}</div>
+        <div>送审和生效时会再次检查。</div>
       </el-alert>
       <p>保存草稿不会解绑。关闭审批时发布立即生效，开启审批时需审批通过后生效。历史订单保留原版本。</p>
     </el-form>
@@ -106,12 +112,12 @@ import { isRouteConfirmCancel, resolveRouteOperationErrorMessage } from './route
 type Impact = {
   itemCode: string; specification: string; bomCount: number; sourceLabel: string; targetLabel: string
 }
-type Preview = Impact & { fingerprint: string }
+type Preview = Impact & { fingerprint: string; warning?: string }
 const statuses = { DRAFT: '草稿', PENDING: '审批中', APPLIED: '已生效', REJECTED: '已驳回', CANCELLED: '已作废' }
 type Entry = Impact & { futureOnly?: boolean; id: MesRouteId; correctionId?: MesRouteId; status: keyof typeof statuses; reason: string; decisionReason?: string }
 type Correction = {
   sourceLabel: string; fingerprint?: string
-  checks: { itemCode: string; targetCode: string; specification: string; problem?: string }[]
+  checks: { itemCode: string; targetCode: string; specification: string; problem?: string; warning?: string }[]
 }
 const futureOnly = ref(false)
 const correcting = ref(false), manifest = ref(''), correction = ref<Correction>()

@@ -28,7 +28,6 @@
         :column-filter-definitions="listColumnFilterDefinitions0"
       >
         <template #actions>
-          <ReleaseRehearsal stage="market" />
           <UserTableColumnSettings
             class="edhr-batch-page__column-settings"
             :columns="edhrBatchExecutionColumns"
@@ -70,7 +69,7 @@
               v-bind="sortColumnAttrs('batchExecutionCode')"
             >
               <template #default="{ row }">
-                <el-button v-if="canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">{{ row.batchExecutionCode || row.id }}</el-button><span v-else>{{ row.batchExecutionCode || row.id }}</span>
+                <el-button v-if="!row.releaseRehearsal && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">{{ row.batchExecutionCode || row.id }}</el-button><span v-else>{{ row.batchExecutionCode || row.id }}</span>
               </template>
             </el-table-column>
             <el-table-column
@@ -81,7 +80,7 @@
               v-bind="sortColumnAttrs('workOrderCode')"
             >
               <template #default="{ row }">
-                <el-button v-if="row.workOrderCode && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
+                <el-button v-if="!row.releaseRehearsal && row.workOrderCode && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
                   {{ row.workOrderCode }}
                 </el-button>
                 <span v-else>{{ row.workOrderCode || '--' }}</span>
@@ -104,7 +103,7 @@
               v-bind="sortColumnAttrs('route')"
             >
               <template #default="{ row }">
-                <el-button v-if="(row.routeName || row.routeCode) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
+                <el-button v-if="!row.releaseRehearsal && (row.routeName || row.routeCode) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
                   {{ row.routeName || row.routeCode }}
                 </el-button>
                 <span v-else>{{ row.routeName || row.routeCode || '--' }}</span>
@@ -132,7 +131,19 @@
               <template #default="{ row }">
                 <div class="edhr-batch-page__operation-grid">
                   <fieldset class="market-release-actions" :disabled="row.marketReleaseAccess?.writable === false && !uploadOnly">
-                  <div v-if="uploadOnly" class="edhr-batch-page__actions">
+                  <div v-if="row.releaseRehearsal" class="edhr-batch-page__actions">
+                    <el-button
+                      v-hasPermi="['mes:pro-edhr-release:approve']"
+                      link
+                      type="primary"
+                      data-edhr-batch-action="release"
+                      :disabled="!!row.releaseRehearsal.marketSignatureId"
+                      @click="openReleaseDialog(row)"
+                    >
+                      {{ row.releaseRehearsal.marketSignatureId ? '测试已签名' : '放行' }}
+                    </el-button>
+                  </div>
+                  <div v-else-if="uploadOnly" class="edhr-batch-page__actions">
                     <el-button link type="primary" data-edhr-batch-action="upload"
                       v-hasPermi="['mes:pro-edhr-batch-execution:upload']"
                       @click="openActiveOrderOtherUploadTab(row)">上传</el-button>
@@ -284,12 +295,13 @@
 
     <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
       <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
-      <dl v-if="releasePreview" class="edhr-detail-summary" aria-label="上市放行对象">
-        <div><dt>工单号</dt><dd>{{ releasePreview.target.workOrderCode }}</dd></div>
-        <div><dt>批号</dt><dd>{{ releasePreview.target.batchCode }}</dd></div>
+      <dl v-if="releaseTarget" class="edhr-detail-summary" aria-label="上市放行对象">
+        <div><dt>工单号</dt><dd>{{ releaseTarget.workOrderCode }}</dd></div>
+        <div><dt>批号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
       </dl>
+      <el-alert v-if="marketRehearsal" title="本次为上市测试签名，不产生正式上市许可。" type="info" :closable="false" />
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
-      <ReleaseOrderExceptions :order-exceptions="releaseContext?.orderExceptions" />
+      <ReleaseOrderExceptions :order-exceptions="marketRehearsal ? marketRehearsal.exceptions : releaseContext?.orderExceptions" />
       <MarketReleaseNegativeDecision
         v-if="releaseContext && !releaseLoading && !releaseResultUncertain && !releaseCompletedReadOnly"
         :active="releaseDialogVisible"
@@ -383,8 +395,8 @@
         </div>
       </template>
       <el-form
-        v-else-if="releasePreview"
-        :key="releasePreview.prepareId"
+        v-else-if="releaseTarget"
+        :key="marketRehearsal?.productionSignatureId || releasePreview?.prepareId"
         label-width="120px"
         class="mt-12px"
       >
@@ -407,6 +419,7 @@
           :source-task-id="String(releaseContext.releaseApprovalWorkTaskId)"
           :prepare-id="uncertainPrepareId"
           @confirmed="confirmMarketReceipt"
+          @retryable="allowVerifiedMarketReleaseRetry"
         />
         <el-button
           v-if="releaseCompletedReadOnly"
@@ -417,10 +430,10 @@
           查看历史批记录
         </el-button>
         <el-button
-          v-else-if="releaseContext?.releaseTransactionId"
+          v-else-if="marketRehearsal || releaseContext?.releaseTransactionId"
           type="primary"
           :loading="releaseLoading"
-          :disabled="releaseNegativeBusy || releaseNegativeUncertain || releaseContextLoading || !releasePreview || releaseResultUncertain || !!releaseAccessError"
+          :disabled="releaseNegativeBusy || releaseNegativeUncertain || releaseContextLoading || !releaseTarget || releaseResultUncertain || !!releaseAccessError"
           @click="submitRelease"
         >
           确认上市放行
@@ -855,7 +868,7 @@ import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { createSecureUuid } from '@/utils/uuid'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import ReleaseRehearsal from '@/views/mes/pro/production-release/components/ReleaseRehearsal.vue'
+import { currentMarketRehearsal, signRehearsal, type RehearsalItem } from '@/api/mes/pro/productionRelease/rehearsal'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('MARKET_RELEASE')
@@ -1001,6 +1014,8 @@ const selectedReleaseBatch = ref<EdhrBatchExecutionRespVO>()
 const selectedRejectBatch = ref<EdhrBatchExecutionRespVO>()
 const releaseContext = ref<EdhrReleaseRowVO>()
 const releasePreview = ref<ApprovalReviewPreview & { target: MarketReleaseTarget }>()
+const marketRehearsal = ref<RehearsalItem>()
+const releaseTarget = computed(() => marketRehearsal.value || releasePreview.value?.target)
 const releaseCompletedReadOnly = ref(false)
 const releaseTransactionMissing = ref(false)
 const batchFlowTraceTimeline = ref<EdhrBatchReviewTimelineRespVO>()
@@ -1361,6 +1376,7 @@ const buildQuery = () => {
     status: queryParams.status,
     excludeStatuses: [...EDHR_BATCH_EXECUTION_TRACE_ONLY_STATUSES],
     excludeReleased: true,
+    includeReleaseRehearsals: !uploadOnly.value && (userStore.permissions.has('mes:pro-edhr-release:approve') || userStore.permissions.has('*:*:*')),
     createTime: queryParams.createTime,
     quickFilter: queryParams.quickFilter
   }
@@ -1485,6 +1501,12 @@ const refreshHandover = async (isActive: () => boolean) => {
       return
     }
     if (!selected?.id || releaseCompletedReadOnly.value) return
+    if (selected.releaseRehearsal) {
+      if (releaseContextLoading.value || !marketRehearsal.value) return
+      await currentMarketRehearsal(marketRehearsal.value, isCurrent)
+      if (isCurrent()) releaseAccessError.value = ''
+      return
+    }
     // A page of list results cannot establish authorization for a selected batch.
     const access = await getMarketReleaseAccess({ batchExecutionId: selected.id }, { isRequestContextCurrent: isCurrent })
     if (!isCurrent()) return
@@ -1496,6 +1518,7 @@ const refreshHandover = async (isActive: () => boolean) => {
     if (releaseAccessError.value) releaseForm.password = ''
   } catch (error) {
     if (isCurrent()) {
+      if (selected?.releaseRehearsal) releaseForm.password = ''
       releaseAccessError.value = resolveErrorMessage(error, '上市放行授权核查失败，暂不可确认，请等待核查恢复。')
     }
   } finally {
@@ -1715,6 +1738,25 @@ const matchesMarketReleaseTarget = (
   target.workOrderCode === context.workOrderCode && target.workOrderCode === batch.workOrderCode &&
   target.batchCode === context.batchCode && target.batchCode === batch.batchCode
 
+const loadMarketReleasePreview = async (
+  batch: EdhrBatchExecutionRespVO,
+  context: EdhrReleaseRowVO,
+  isCurrent: () => boolean
+) => {
+  const preview = await getApprovalReviewPreview({
+    moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(context.releaseApprovalWorkTaskId)
+  }, { timeout: 180000 })
+  if (!isCurrent()) return undefined
+  if (!preview.prepareId || !preview.content.canonicalBusinessContentJson || !preview.content.allowedActions.includes('APPROVE')) {
+    throw new Error('放行资料预览不完整，请重新打开后核对。')
+  }
+  const target = readMarketReleaseTarget(preview)
+  if (!matchesMarketReleaseTarget(target, batch, context)) {
+    throw new Error('签署资料与当前工单、批号或放行任务不一致，请刷新后重新核对。')
+  }
+  return { ...preview, target }
+}
+
 let marketReleaseRouteGeneration = 0
 const marketReleaseWrites = new Map<string, { status: 'WRITING' | 'CONFIRMED' | 'UNCERTAIN'; idempotencyKey: string; prepareId: string }>()
 const releaseResultUncertain = ref(false)
@@ -1735,6 +1777,7 @@ const isDefinitiveMarketReleaseFailure = (error: unknown) => {
 
 const resetMarketReleaseDialog = () => {
   marketReleaseRouteGeneration++
+  marketRehearsal.value = undefined
   selectedReleaseBatch.value = undefined
   releaseContext.value = undefined
   releasePreview.value = undefined
@@ -1820,6 +1863,16 @@ const openReleaseDialog = async (
   releaseDialogVisible.value = true
   releaseContextLoading.value = true
   try {
+    if (row.releaseRehearsal) {
+      const item = row.releaseRehearsal
+      if (taskContext || item.batchExecutionId !== String(row.id) ||
+        item.workOrderCode !== row.workOrderCode || item.batchCode !== row.batchCode) {
+        throw new Error('批次与当前签名申请不一致，请刷新。')
+      }
+      const current = await currentMarketRehearsal(item, isCurrent)
+      if (isCurrent()) marketRehearsal.value = current
+      return
+    }
     let context: EdhrReleaseRowVO | undefined
     if (taskContext) {
       context = await getEdhrRelease(taskContext.releaseTransactionId, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
@@ -1882,16 +1935,8 @@ const openReleaseDialog = async (
     if (!releaseCompletedReadOnly.value) {
       if (!context.releaseApprovalWorkTaskId) throw new Error('缺少正式上市放行任务，无法预览签署资料。')
       // This preview reads the complete production, inspection and dossier evidence.
-      const preview = await getApprovalReviewPreview({ moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(context.releaseApprovalWorkTaskId) }, { timeout: 180000 })
-      if (!isCurrent()) return
-      if (!preview.prepareId || !preview.content.canonicalBusinessContentJson || !preview.content.allowedActions.includes('APPROVE')) {
-        throw new Error('放行资料预览不完整，请重新打开后核对。')
-      }
-      const target = readMarketReleaseTarget(preview)
-      if (!matchesMarketReleaseTarget(target, row, context)) {
-        throw new Error('签署资料与当前工单、批号或放行任务不一致，请刷新后重新核对。')
-      }
-      releasePreview.value = { ...preview, target }
+      const preview = await loadMarketReleasePreview(row, context, isCurrent)
+      if (isCurrent() && preview) releasePreview.value = preview
     }
   } catch (error) {
     if (!isCurrent()) return
@@ -1954,6 +1999,41 @@ const confirmMarketReceipt = (receipt: ApprovalDecisionReceipt) => {
   }))
 }
 
+const allowVerifiedMarketReleaseRetry = async () => {
+  const context = releaseContext.value
+  const state = context && marketReleaseWrites.get(marketReleaseWriteScope(context))
+  if (!context || !state || state.status !== 'UNCERTAIN' || state.idempotencyKey !== releaseForm.idempotencyKey ||
+      state.prepareId !== uncertainPrepareId.value || context.releaseStatus === 'RELEASED') return
+  const batch = selectedReleaseBatch.value
+  if (!batch?.id || !context.releaseApprovalWorkTaskId) return
+  const generation = marketReleaseRouteGeneration
+  const sessionKey = approvalInvalidation.syncSession().key
+  const isCurrent = () => generation === marketReleaseRouteGeneration && releaseDialogVisible.value &&
+    approvalInvalidation.isCurrent(sessionKey) && releaseContext.value === context &&
+    marketReleaseWrites.get(marketReleaseWriteScope(context)) === state
+  releaseContextLoading.value = true
+  let recovered = false
+  try {
+    const preview = await loadMarketReleasePreview(batch, context, isCurrent)
+    if (!isCurrent() || !preview) return
+    // Recovery was explicitly requested and serialized against commits. Keep the original
+    // idempotency key, but use a fresh preview so an expired prepare cannot strand the page.
+    releaseForm.idempotencyKey = state.idempotencyKey
+    releasePreview.value = preview
+    releaseResultUncertain.value = false
+    uncertainPrepareId.value = undefined
+    releaseError.value = ''
+    recovered = true
+  } catch (error) {
+    if (isCurrent()) releaseError.value = resolveErrorMessage(error, '上市放行事务加载失败。')
+  } finally {
+    if (isCurrent()) {
+      releaseContextLoading.value = false
+      if (recovered) marketReleaseWrites.delete(marketReleaseWriteScope(context))
+    }
+  }
+}
+
 const submitRelease = async () => {
   if (!releaseDialogVisible.value || releaseNegativeBusy.value || releaseNegativeUncertain.value || releaseLoading.value || releaseContextLoading.value) return
   if (releaseAccessError.value) return
@@ -1963,7 +2043,8 @@ const submitRelease = async () => {
     return
   }
   const preview = releasePreview.value
-  if (!preview) {
+  const rehearsal = marketRehearsal.value
+  if (!preview && !rehearsal) {
     releaseError.value = '请先读取完整放行资料。'
     return
   }
@@ -1971,6 +2052,30 @@ const submitRelease = async () => {
     releaseError.value = '请输入所选签名方式的六位 PIN 码或密码。'
     return
   }
+  if (rehearsal) {
+    const generation = marketReleaseRouteGeneration
+    const session = approvalInvalidation.syncSession().key
+    const isCurrent = () => generation === marketReleaseRouteGeneration && releaseDialogVisible.value &&
+      approvalInvalidation.isCurrent(session) && marketRehearsal.value === rehearsal
+    releaseLoading.value = true
+    releaseError.value = ''
+    try {
+      const receipt = await signRehearsal('market', rehearsal, releaseForm.password.trim(), releaseForm.reason.trim(), isCurrent)
+      if (!isCurrent()) return
+      list.value = list.value.map(row => row.releaseRehearsal?.productionSignatureId === receipt.productionSignatureId
+        ? { ...row, releaseRehearsal: receipt, mainStageLabel: '上市已签名（测试）' } : row)
+      releaseDialogVisible.value = false
+      message.success('上市测试签名已记录，不产生正式上市许可。')
+    } catch (error) {
+      if (!isCurrent()) return
+      releaseForm.password = ''
+      releaseLoading.value = false
+      releaseResultUncertain.value = true
+      releaseError.value = resolveErrorMessage(error, '未确认上市测试签名。') + ' 请刷新列表核对后再操作。'
+    }
+    return
+  }
+  if (!preview) return
   const batch = selectedReleaseBatch.value
   const context = releaseContext.value
   if (!batch?.id || !context?.releaseTransactionId) {

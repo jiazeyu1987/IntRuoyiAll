@@ -40,6 +40,7 @@ import java.util.Objects;
 public class MesProductionReleaseManagerStageInitializerImpl
         implements MesProductionReleaseManagerStageInitializer {
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService workTaskService;
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrBatchLifecycleGuard lifecycleGuard;
 
     private final MesProcessPoolActiveOrderReleaseApplicationMapper applicationMapper;
@@ -166,6 +167,7 @@ public class MesProductionReleaseManagerStageInitializerImpl
         if (workTaskMapper.insert(workTask) != 1 || workTask.getId() == null) {
             throw new IllegalStateException("manager release work task insert failed");
         }
+        workTaskService.syncRuntimeTaskEntitlement(workTask);
         appendHandoff(command, application, transaction, workTask, candidates, businessReadiness, material, activeFact, priorRaw, priorState, priorVersion);
         if (isActiveOrderFormalFacts(command)) {
             workTask.setActionUrl("/mes/pro/feedback/edhr-batch-execution?batchExecutionId=" + batch.getId()

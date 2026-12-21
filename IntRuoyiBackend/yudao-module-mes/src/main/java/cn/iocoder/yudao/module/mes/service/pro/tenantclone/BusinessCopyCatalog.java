@@ -194,8 +194,7 @@ public final class BusinessCopyCatalog {
             of("showroom_product_revision_attachment","展厅附件","product_id","showroom_product","product_revision_id","showroom_product_revision","file_id","infra_file"),
             of("showroom_product_revision_relation","产品关联","product_revision_id","showroom_product_revision","related_product_id","showroom_product"),
             of("showroom_hall_item","展厅展项","hall_id","showroom_hall","item_id","@exhibit"),
-            of("showroom_hall_product","展厅产品布局","hall_id","showroom_hall","product_id","showroom_product"),
-            of("showroom_product_frozen_hall_mapping","冻结展项","product_id","showroom_product","hall_id","showroom_hall")
+            of("showroom_hall_product","展厅产品布局","hall_id","showroom_hall","product_id","showroom_product")
         ));
     }
 }

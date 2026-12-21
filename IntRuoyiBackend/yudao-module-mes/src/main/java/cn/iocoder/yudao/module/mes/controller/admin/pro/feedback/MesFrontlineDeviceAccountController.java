@@ -285,33 +285,47 @@ public class MesFrontlineDeviceAccountController {
     @PreAuthorize("isAuthenticated() and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<MesFrontlinePqcSubmitRespVO> submitPqcInspection(
             @Valid @RequestBody MesFrontlinePqcSubmitReqVO reqVO) {
-        Long loginUserId = getLoginUserId();
-        MesFrontlinePqcSubmitResult result = pqcContextService.submitPqcInspection(loginUserId,
-                MesFrontlinePqcSubmitCommand.builder()
-                        .activeOrderId(reqVO.getActiveOrderId())
-                        .pqcTaskId(reqVO.getPqcTaskId())
-                        .regulationVersionId(reqVO.getRegulationVersionId())
-                        .workOrderId(reqVO.getWorkOrderId())
-                        .routeId(reqVO.getRouteId())
-                        .qaProcessId(reqVO.getQaProcessId())
-                        .inspectionType(reqVO.getInspectionType())
-                        .businessDate(reqVO.getBusinessDate())
-                        .shiftCode(reqVO.getShiftCode())
-                        .roundNo(reqVO.getRoundNo())
-                        .inspectionTotal(reqVO.getInspectionTotal())
-                        .quantitySourceEventId(reqVO.getQuantitySourceEventId())
-                        .actualInspectionQuantity(reqVO.getActualInspectionQuantity())
-                        .actualEmployeeId(reqVO.getActualEmployeeId())
-                        .signaturePassword(reqVO.getSignaturePassword())
-                        .templateType(FrontlineTemplateCodes.PQC_SIMPLIFIED)
-                        .scrapQuantity(reqVO.getScrapQuantity())
-                        .itemResults(reqVO.getItemResults().stream()
-                                .map(MesFrontlineDeviceAccountController::toPqcItemResultCommand)
-                                .toList())
-                        .rawPayload(reqVO.getRawPayload())
-                        .clientSubmitTime(reqVO.getClientSubmitTime())
-                        .build());
-        return success(toPqcSubmitRespVO(result));
+        return success(toPqcSubmitRespVO(pqcContextService.submitPqcInspection(getLoginUserId(), toPqcCommand(reqVO))));
+    }
+
+    @PostMapping("/pqc/submit-process")
+    @Operation(summary = "一次签名提交同一工序的检验任务")
+    @PreAuthorize("isAuthenticated() and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<List<MesFrontlinePqcSubmitRespVO>> submitPqcProcess(
+            @RequestBody @jakarta.validation.constraints.Size(min = 2) List<@NotNull @Valid MesFrontlinePqcSubmitReqVO> tasks) {
+        var commands = tasks.stream().map(MesFrontlineDeviceAccountController::toPqcCommand).toList();
+        return success(pqcContextService.submitPqcProcess(getLoginUserId(), commands).stream()
+                .map(MesFrontlineDeviceAccountController::toPqcSubmitRespVO).toList());
+    }
+
+    private static MesFrontlinePqcSubmitCommand toPqcCommand(MesFrontlinePqcSubmitReqVO reqVO) {
+        if (reqVO.getItemResults() == null) {
+            throw new IllegalArgumentException("检验项目结果不能为空");
+        }
+        return MesFrontlinePqcSubmitCommand.builder()
+                .activeOrderId(reqVO.getActiveOrderId())
+                .pqcTaskId(reqVO.getPqcTaskId())
+                .regulationVersionId(reqVO.getRegulationVersionId())
+                .workOrderId(reqVO.getWorkOrderId())
+                .routeId(reqVO.getRouteId())
+                .qaProcessId(reqVO.getQaProcessId())
+                .inspectionType(reqVO.getInspectionType())
+                .businessDate(reqVO.getBusinessDate())
+                .shiftCode(reqVO.getShiftCode())
+                .roundNo(reqVO.getRoundNo())
+                .inspectionTotal(reqVO.getInspectionTotal())
+                .quantitySourceEventId(reqVO.getQuantitySourceEventId())
+                .actualInspectionQuantity(reqVO.getActualInspectionQuantity())
+                .actualEmployeeId(reqVO.getActualEmployeeId())
+                .signaturePassword(reqVO.getSignaturePassword())
+                .templateType(FrontlineTemplateCodes.PQC_SIMPLIFIED)
+                .scrapQuantity(reqVO.getScrapQuantity())
+                .itemResults(reqVO.getItemResults().stream()
+                        .map(MesFrontlineDeviceAccountController::toPqcItemResultCommand)
+                        .toList())
+                .rawPayload(reqVO.getRawPayload())
+                .clientSubmitTime(reqVO.getClientSubmitTime())
+                .build();
     }
 
     private static MesFrontlineActiveOrderProcessRespVO toProductionActiveOrderProcessRespVO(

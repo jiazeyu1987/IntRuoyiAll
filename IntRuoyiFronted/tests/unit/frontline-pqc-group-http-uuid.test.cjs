@@ -6,6 +6,7 @@ const vm = require('node:vm')
 const ts = require('typescript')
 const { webcrypto } = require('node:crypto')
 const loadUuid = require('../helpers/load-secure-uuid.cjs')
+const { batchInterruption, writeResultDraft } = require('../../src/views/mes/pro/feedback/frontlineRecovery.ts')
 
 const source = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')
@@ -18,6 +19,7 @@ vm.runInNewContext(ts.transpileModule(availabilitySource, {
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', script, ts.ScriptTarget.Latest, true)
 const names = ['buildPqcInspectionSubmitPayloads', 'handleConfirmPqcSubmit', 'handlePqcBatchSignatureAction',
+  'savePendingInspectionDrafts', 'saveInspectionDraft', 'inspectionDraftKey', 'requirePqcScrapQuantity',
   'assertPqcFormalSubmissionReady', 'getPqcProcessForTaskOption', 'isFrontlinePqcProcess', 'hasPqcTaskOptionSnapshot']
 const statements = ast.statements.filter(node => ts.isFunctionDeclaration(node)
   ? names.includes(node.name.text)
@@ -35,16 +37,23 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     pqcTaskId, taskStatus: 'PENDING', regulationVersionId: 2, qaProcessId: 3, inspectionType: 'FIRST',
     businessDate: '2026-12-19', shiftCode: 'A', roundNo: 1, plannedInspectionQuantity: 1, inspectionItems: [{}]
   }))
-  const payloads = options.map(({ pqcTaskId }) => ({ pqcTaskId, rawPayload: { original: pqcTaskId } }))
+  const payloads = options.map(({ pqcTaskId }) => ({ pqcTaskId, activeOrderId: 1, qaProcessId: 3, regulationVersionId: 2,
+    itemResults: [{ itemCode: 'appearance', sampleValues: ['合格'] }], rawPayload: { original: pqcTaskId } }))
   const errors = [], writes = [], warnings = []
   const batchIds = { value: [] }, rowId = { value: undefined }
   let singleBuilds = 0
   const context = {
+    batchInterruption, recoveryOwner: () => [10, 10, 4, 'SYSTEM_USER', 9],
+    getPqcItemSelection: () => ({}), getPqcTaskDraft: () => ({ scrapQuantity: 0 }),
+    writeResultDraft, getPqcInspectionQuantityForTask: () => 1,
+    localStorage: { data: new Map(), getItem(k) { return this.data.get(k) ?? null },
+      setItem(k, v) { this.data.set(k, v) }, removeItem(k) { this.data.delete(k) } },
     exports: {}, ...loadUuid(crypto), ...availability,
     FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
     message: { warning: text => warnings.push(text) },
     persistCurrentPqcTaskDraft() {}, getPqcCurrentSubmitTaskContexts: () => options.map(taskOption => ({ taskOption })),
     pqcRowSignatureTaskId: rowId, pqcBatchSignatureTaskIds: batchIds,
+    pqcBatchSignedCount: { value: 0 },
     pqcRouteInspectionRows: { value: options.map(taskOption => ({ taskOption })) },
     nextPqcProcess: { value: undefined },
     allSwitchablePqcProcessOptions: { value: [{ activeOrderId: 1, regulationVersionId: 2, qaProcessId: 3, taskSummary: { totalCount: options.length }, pqcTaskOptions: options }] },
@@ -74,6 +83,10 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     syncPqcSubmissionReceipts() {}, syncPqcSubmittedInspectionInBackground() {}, cleanupPqcReturnQueryAfterSubmit() {},
     showFrontlineError: error => errors.push(error.message || String(error)),
     ProFeedbackApi: {
+      submitFrontlinePqcProcess(payloads) {
+        writes.push(payloads)
+        return payloads.map(({ pqcTaskId }) => ({ pqcTaskId, pqcEventId: 1000 + pqcTaskId, signatureId: 23, serverSubmitTime: 42 }))
+      },
       submitFrontlinePqcInspection(payload) {
         writes.push(payload)
         return { pqcEventId: 1000 + payload.pqcTaskId }
@@ -125,15 +138,17 @@ test('confirmation rechecks selected process, employee, task, range and order be
   }
 })
 
-test('batch signing keeps each selected task independent for leader review, just like row signing', async () => {
+test('one process sends one request while keeping tasks independent for review', async () => {
   const batch = setup()
   batch.batchIds.value = [11, 12]
   await batch.handleConfirmPqcSubmit()
   assert.deepEqual(batch.errors, [])
   assert.deepEqual(batch.warnings, [])
-  assert.deepEqual(batch.writes.map(p => p.pqcTaskId), [11, 12])
-  assert.equal(batch.writes[1].quantitySourceEventId, 1011)
-  for (const payload of batch.writes) {
+  assert.equal(batch.writes.length, 1)
+  assert.deepEqual(Array.from(batch.writes[0], p => p.pqcTaskId), [11, 12])
+  assert.equal(batch.writes[0][1].quantitySourceEventId, undefined)
+  assert.equal(batch.context.pqcBatchSignedCount.value, 2)
+  for (const payload of batch.writes[0]) {
     assert.equal(payload.rawPayload.pqcSubmissionGroupId, undefined)
     assert.equal(payload.rawPayload.original, payload.pqcTaskId)
   }
@@ -142,7 +157,38 @@ test('batch signing keeps each selected task independent for leader review, just
   row.rowId.value = 11
   await row.handleConfirmPqcSubmit()
   assert.deepEqual(row.errors, [])
-  assert.deepEqual(row.writes, [batch.writes[0]])
+  assert.deepEqual(row.writes, [batch.writes[0][0]])
+})
+
+test('batch progress counts confirmed tasks only and reuses their receipts on retry', async () => {
+  const h = setup()
+  const c = h.context
+  h.batchIds.value = [11, 12]
+  h.payloads[1].qaProcessId = 4
+  c.pqcBatchSignedCount.value = 5
+  c.resolveErrorMessage = error => error.message
+  c.recoverPqcSubmitReceiptAfterUncertainError = async () => false
+  const attempts = []
+  c.ProFeedbackApi.submitFrontlinePqcInspection = ({ pqcTaskId }) => {
+    attempts.push([pqcTaskId, c.pqcBatchSignedCount.value, c.pqcActionInProgress.value])
+    if (attempts.length === 2) throw new Error('second task failed')
+    return { pqcEventId: 1000 + pqcTaskId }
+  }
+
+  await h.handleConfirmPqcSubmit()
+  assert.deepEqual(attempts, [[11, 0, true], [12, 1, true]])
+  assert.match(h.errors[0], /已确认提交 1 项，提交失败 1 项，尚未提交 0 项.*second task failed/)
+  assert.equal(c.localStorage.data.size, 1)
+  assert.equal(c.pqcBatchSignedCount.value, 1)
+  assert.equal(c.pqcActionInProgress.value, false)
+  assert.equal(c.pqcSignatureDialogVisible.value, true)
+
+  c.pqcSignaturePassword.value = 'test-signature'
+  await h.handleConfirmPqcSubmit()
+  assert.deepEqual(attempts, [[11, 0, true], [12, 1, true], [12, 1, true]])
+  assert.equal(c.pqcBatchSignedCount.value, 2)
+  assert.equal(c.pqcActionInProgress.value, false)
+  assert.equal(c.pqcSignatureDialogVisible.value, false)
 })
 
 test('batch with a failed inspection warns once after both tasks are submitted', async () => {
@@ -151,10 +197,51 @@ test('batch with a failed inspection warns once after both tasks are submitted',
   batch.payloads[1].rawPayload.inspectionResult = 'DETECTION_FAILED'
   await batch.handleConfirmPqcSubmit()
   assert.deepEqual(batch.errors, [])
-  assert.equal(batch.writes.length, 2)
+  assert.equal(batch.writes.length, 1)
+  assert.equal(batch.writes[0].length, 2)
   assert.equal(batch.warnings.length, 1)
   assert.match(batch.warnings[0], /检验已提交，包含不合格结果/)
 })
+
+for (const sizes of [[1, 1, 1, 4, 2, 4, 14, 2, 10, 12, 5, 6], [1, 1, 4, 12, 12, 12, 5, 6]]) {
+  const total = sizes.reduce((a, b) => a + b)
+  test(`${total} inspections: failed process keeps only unsigned drafts; retry signs remaining tasks once`, async () => {
+    const h = setup(), c = h.context
+    const processes = c.allSwitchablePqcProcessOptions.value
+    const base = processes[0], option = base.pqcTaskOptions[0], payload = h.payloads[0]
+    processes.length = h.payloads.length = 0
+    const submitted = [], taskIds = []
+    sizes.forEach((size, i) => {
+      const qaProcessId = 30 + i
+      const pqcTaskOptions = Array.from({ length: size }, () => {
+        const pqcTaskId = 501 + taskIds.length
+        taskIds.push(pqcTaskId)
+        h.payloads.push({ ...payload, pqcTaskId, qaProcessId })
+        return { ...option, pqcTaskId, qaProcessId }
+      })
+      processes.push({ ...base, qaProcessId, taskSummary: { totalCount: size }, pqcTaskOptions })
+    })
+    c.pqcRouteInspectionRows.value = processes.flatMap(p => p.pqcTaskOptions.map(taskOption => ({ taskOption })))
+    h.batchIds.value = taskIds
+    c.resolveErrorMessage = e => e.message
+    c.recoverPqcSubmitReceiptAfterUncertainError = async () => false
+    c.resetPqcSubmissionDrafts = ids => submitted.push(...ids)
+    const writeGroup = c.ProFeedbackApi.submitFrontlinePqcProcess
+    c.ProFeedbackApi.submitFrontlinePqcProcess = () => { throw Error('请求的资料不存在') }
+    await h.handleConfirmPqcSubmit()
+    const count = sizes.findIndex(n => n > 1)
+    assert.deepEqual(submitted, taskIds.slice(0, count))
+    assert.ok(h.errors[0].includes(`已确认提交 ${count} 项，提交失败 4 项，尚未提交 ${total - count - 4} 项`))
+    assert.equal(c.localStorage.data.size, total - count)
+    c.ProFeedbackApi.submitFrontlinePqcProcess = writeGroup
+    h.batchIds.value = taskIds.slice(count)
+    c.pqcSignaturePassword.value = 'test-signature'
+    await h.handleConfirmPqcSubmit()
+    assert.deepEqual(submitted, taskIds)
+    assert.equal(c.localStorage.data.size, 0)
+    assert.equal(h.writes.length, sizes.length)
+  })
+}
 
 test('HTTP PQC method payloads share one UUID v4 group and a new submission creates a fresh group', () => {
   const h = setup()
@@ -183,5 +270,21 @@ test('missing or failing entropy stops actual formal submit before any API write
     assert.equal(h.writes.length, 0)
     assert.equal(h.errors.length, 1)
     assert.match(h.errors[0], /不支持安全随机数|entropy failed/)
+  }
+})
+
+test('a partial process receipt or mismatched signature cannot mark any task submitted', async () => {
+  for (const invalid of ['partial', 'signature']) {
+    const h = setup()
+    h.batchIds.value = [11, 12]
+    const c = h.context
+    c.resolveErrorMessage = e => e.message
+    c.recoverPqcSubmitReceiptAfterUncertainError = async () => false
+    c.ProFeedbackApi.submitFrontlinePqcProcess = () => [11, 12].slice(0, invalid === 'partial' ? 1 : 2)
+      .map(pqcTaskId => ({ pqcTaskId, pqcEventId: 1000 + pqcTaskId, signatureId: pqcTaskId, serverSubmitTime: 42 }))
+    await h.handleConfirmPqcSubmit()
+    assert.match(h.errors[0], /工序签名回执/)
+    assert.equal(c.pqcBatchSignedCount.value, 0)
+    assert.equal(c.pqcMethodReceipts.size, 0)
   }
 })

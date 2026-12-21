@@ -404,6 +404,27 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     }
 
     @Test
+    void processSignatureBindsBothTaskContentsInOneAuthorizedSignature() {
+        when(authorizationService.isElectronicSignatureEnabled(9102L)).thenReturn(true);
+        when(adminUserService.getUser(9102L)).thenReturn(AdminUserDO.builder().id(9102L).nickname("检验员").build());
+        when(electronicSignatureService.signAuthorized(any(), any(), org.mockito.ArgumentMatchers.isNull()))
+                .thenReturn(unifiedSignatureResult(7201L));
+        var scope = new MesPqcProcessSignatureContext(101L, 102L, 103L, java.util.List.of(
+                new MesPqcProcessSignatureContext.Member(10001L, "a".repeat(64)),
+                new MesPqcProcessSignatureContext.Member(10002L, "b".repeat(64))));
+        assertEquals(7201L, signatureService.recordPqcProcessSignature(9102L, "secret", scope).signatureId());
+        var captor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+        verify(electronicSignatureService).signAuthorized(captor.capture(), any(), org.mockito.ArgumentMatchers.isNull());
+        var command = captor.getValue();
+        var subject = MesBatchRecordSignatureSubjectAdapter.decodeFrozenSubject(command.subjectId());
+        assertEquals("PQC_SUBMIT", command.actionCode());
+        assertEquals(MesPqcProcessSignatureContext.SOURCE_TYPE, subject.reviewSourceType());
+        assertEquals("103", subject.reviewSourceId());
+        assertEquals(scope.digest(), subject.cellValuesHash());
+        assertTrue(command.idempotencyKey().length() < 191);
+    }
+
+    @Test
     void recordPqcSubmitSignatureGivesRepeatedTaskFillingFreshEvidence() {
         when(authorizationService.isElectronicSignatureEnabled(9102L)).thenReturn(true);
         when(adminUserService.getUser(9102L)).thenReturn(AdminUserDO.builder()

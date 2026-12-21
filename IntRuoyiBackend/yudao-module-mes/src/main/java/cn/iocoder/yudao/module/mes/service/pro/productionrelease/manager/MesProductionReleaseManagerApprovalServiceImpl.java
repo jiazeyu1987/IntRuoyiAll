@@ -70,6 +70,7 @@ public class MesProductionReleaseManagerApprovalServiceImpl
     private final MesProductionReleaseBusinessReadinessService businessReadinessService;
     private final MesReleaseFlowAuditRecorder auditRecorder;
     private final Clock clock;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService workTaskService;
 
     @Autowired
     public MesProductionReleaseManagerApprovalServiceImpl(
@@ -245,6 +246,7 @@ public class MesProductionReleaseManagerApprovalServiceImpl
                     "manager release work task changed concurrently",
                     "refresh the manager release task before retrying");
         }
+        workTaskService.revokeRuntimeTaskEntitlement(workTask);
         recordEvent(released, application, workTask, actorUserId, command,
                 prepared.getApprovalPayloadHash(), occurredAt);
         auditRecorder.record(new MesReleaseFlowAuditCommand()

@@ -17,6 +17,8 @@ class MesFrontlineExecutionStateGuardTest {
                 .businessStatus("ACTIVE").build();
         var work = MesProWorkOrderDO.builder().status(status).build();
         work.setTenantId(166L);
+        assertTrue(MesFrontlineExecutionStateGuard.isOpenActiveOrder(active));
+        assertTrue(MesFrontlineExecutionStateGuard.isExecutableWorkOrder(work, 166L));
         assertDoesNotThrow(() -> {
             MesFrontlineExecutionStateGuard.requireOpenActiveOrder(active);
             MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(work, 166L);
@@ -34,6 +36,7 @@ class MesFrontlineExecutionStateGuardTest {
         if (state.equals("releasedAt")) {
             active.setBusinessStatus("ACTIVE").setReleasedAt(java.time.LocalDateTime.now());
         }
+        assertFalse(MesFrontlineExecutionStateGuard.isOpenActiveOrder(state.equals("missing") ? null : active));
         var error = assertThrows(ServiceException.class, () ->
                 MesFrontlineExecutionStateGuard.requireOpenActiveOrder(state.equals("missing") ? null : active));
         assertEquals(PRO_FRONTLINE_EXECUTION_STATE_BLOCKED.getCode(), error.getCode());
@@ -54,6 +57,7 @@ class MesFrontlineExecutionStateGuardTest {
             case "releaseDecision" -> work.setReleaseDecisionId(8L);
             case "releasedAt" -> work.setReleasedAt(java.time.LocalDateTime.now());
         }
+        assertFalse(MesFrontlineExecutionStateGuard.isExecutableWorkOrder(state.equals("missing") ? null : work, 166L));
         var error = assertThrows(ServiceException.class, () -> MesFrontlineExecutionStateGuard
                 .requireExecutableWorkOrder(state.equals("missing") ? null : work, 166L));
         assertEquals(PRO_FRONTLINE_EXECUTION_STATE_BLOCKED.getCode(), error.getCode());

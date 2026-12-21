@@ -88,11 +88,10 @@
         <p v-if="has('SHOWROOM')">展厅不会自动对外发布。</p>
         <p v-if="edhr"
           >{{
-            allActiveRoutes
-              ? '复制所有启用路线，任何一条检查失败都不会创建租户。'
-              : '仅复制指定路线，不代表全部工艺。'
-          }}按正式版本检查设备、工艺参数、批记录、独立表单槽位和通用检验规程。遇到
-          SOP、动态报表或不支持的关联时停止。</p
+            allActiveRoutes ? '复制全部启用路线。' : '仅复制指定路线。'
+          }}批记录保留源版本状态，未配置的检验规程、人员和权限不会自动补齐。 工序 SOP
+          作为独立附件复制。外部文件、动态数据源或无法对应的关联会阻止复制。
+          预览通过不代表可以投产或填写。</p
         >
         <p v-else>未选择 eDHR，不复制工艺路线和检验规程。</p>
       </div>
@@ -134,16 +133,34 @@
         <el-descriptions-item v-if="edhr" label="工艺方案">{{
           result.crafts
         }}</el-descriptions-item>
-        <el-descriptions-item v-if="edhr" label="批记录绑定">{{
+        <el-descriptions-item v-if="edhr" label="批记录绑定（含草稿）">{{
           result.records
         }}</el-descriptions-item>
         <el-descriptions-item v-if="edhr" label="表单槽位">{{ result.slots }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="路线 BOM 明细">{{
+          result.productBoms
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="工序 SOP 附件">{{
+          result.sopFiles
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="工序表单权限规则">{{
+          result.formRules
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="任务分配与时限规则">{{
+          result.taskRules
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="单元格联动规则">{{
+          result.cellLinks
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="edhr" label="重复行组">{{
+          result.repeatGroups
+        }}</el-descriptions-item>
       </el-descriptions>
       <el-alert
         v-if="edhr && result.records === 0"
         type="warning"
         :closable="false"
-        title="所选路线没有正式批记录绑定，不能用于验收批记录填写。"
+        title="所选路线没有批记录绑定，复制后仍需配置才能填写。"
       />
       <p v-if="!result.tenantId" class="copy-note"
         >请核对复制方向与数量，预览 15 分钟内有效。确认后将创建新租户，大批量复制请勿重复提交。</p
@@ -185,6 +202,12 @@ interface Result {
   records: number
   slots: number
   crafts: number
+  productBoms: number
+  sopFiles: number
+  formRules: number
+  taskRules: number
+  cellLinks: number
+  repeatGroups: number
   previewId?: string
   tenantId?: number
 }

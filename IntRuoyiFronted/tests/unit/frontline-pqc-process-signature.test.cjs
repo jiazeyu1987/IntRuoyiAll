@@ -10,7 +10,7 @@ function setup() {
   const row = (process, label, id, taskStatus = 'PENDING') => ({
     rowKey: `${process.regulationVersionId}:${process.qaProcessId}:${label}:${id}`,
     process, item: { label, key: label },
-    taskOption: { pqcTaskId: id, taskStatus, submittedByName: 'A', submittedAt: 123 }
+    taskOption: { pqcTaskId: id, taskStatus, submittedById: 1, submittedByName: 'A', submittedAt: 123 }
   })
   const rows = ref([
     row(process, 'A', 11), row(process, 'A', 12), row(process, 'B', 11), row(process, 'B', 13),
@@ -18,7 +18,7 @@ function setup() {
   ])
   const checked = [], errors = [], activated = [], single = []
   const ctx = {
-    computed, formatDateTimeValue: String, pqcRouteInspectionRows: rows,
+    computed, toDateTimeValue: value => new Date(value), pqcRouteInspectionRows: rows,
     pqcBatchSelectedTaskIds: ref([]), pqcBatchSelectedProcessCount: ref(0),
     pqcBatchSignatureTaskIds: ref([]), pqcBatchSelectionMode: ref(false),
     pqcBatchSignatureValidating: ref(false), pqcSubmitResultUncertain: ref(false),
@@ -91,10 +91,21 @@ test('signed first row leaves only remaining tasks actionable, retaining names a
   assert.deepEqual(single, [22])
   rows[5].taskOption.taskStatus = 'CONFIRMED'
   rows[5].taskOption.submittedByName = 'B'
+  rows[5].taskOption.submittedById = 2
   assert.equal(api.isPqcBatchRowSelectable(rows[4]), false)
-  const dates = api.pqcSignatureGroups.value.get(rows[4].rowKey).signedDates
-  assert.deepEqual([...dates.keys()], ['A', 'B'])
-  assert.deepEqual([...dates.get('B')], ['123'])
+  const signers = api.pqcSignatureGroups.value.get(rows[4].rowKey).signers
+  assert.deepEqual([...signers.values()].map(s => s.name), ['A', 'B'])
+  assert.equal(signers.get(2).at.getTime(), 123)
+})
+
+test('historical rows show only the latest time per inspector even out of order', () => {
+  const { api, rows } = setup()
+  rows.slice(0, 4).forEach((row, i) => Object.assign(row.taskOption, {
+    taskStatus: 'SUBMITTED', submittedAt: [120, 150, 120, 140][i]
+  }))
+  const signers = api.pqcSignatureGroups.value.get(rows[0].rowKey).signers
+  assert.equal(signers.size, 1)
+  assert.equal(signers.get(1).at.getTime(), 150)
 })
 
 test('a missing result on the last task blocks the whole process and targets that cell', async () => {

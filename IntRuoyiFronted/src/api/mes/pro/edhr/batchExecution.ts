@@ -66,6 +66,7 @@ export interface EdhrBatchExecutionPageReqVO extends PageParam {
   listFilters?: string
   /** Omit task details, current fillers and close/archive capabilities from list rows. */
   summaryOnly?: boolean
+  includeReleaseRehearsals?: boolean
   batchExecutionIds?: number[]
   batchExecutionCode?: string
   workOrderCode?: string
@@ -417,6 +418,7 @@ export interface EdhrBatchExecutionTaskRespVO {
 }
 
 export interface EdhrBatchExecutionRespVO {
+  releaseRehearsal?: import('../productionRelease/rehearsal').RehearsalItem
   marketReleaseAccess?: import('./marketReleaseHandover').MarketReleaseAccess
   id: number
   batchExecutionCode?: string

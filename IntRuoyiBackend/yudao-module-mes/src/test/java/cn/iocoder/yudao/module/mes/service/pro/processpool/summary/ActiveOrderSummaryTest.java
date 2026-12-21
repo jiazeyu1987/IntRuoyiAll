@@ -4,6 +4,13 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderCandidate;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineOrderProjectCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcContextService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineReworkContextService;
@@ -23,7 +30,10 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -39,7 +49,8 @@ class ActiveOrderSummaryTest {
         TenantContextHolder.setTenantId(1L);
         db = new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
         sql = new JdbcTemplate(db);
-        sql.execute("CREATE TABLE mes_pro_active_order_dirty(tenant_id BIGINT, active_order_id BIGINT, writer BIGINT)");
+        sql.execute("CREATE TABLE mes_pro_active_order_dirty(tenant_id BIGINT, active_order_id BIGINT, writer BIGINT, "
+                + "PRIMARY KEY (tenant_id, active_order_id))");
         sql.execute("""
                 CREATE TABLE mes_pro_active_order_summary(tenant_id BIGINT,active_order_id BIGINT,
                     leader_user_id BIGINT, sort_order BIGINT, joined_at BIGINT, leader_visible INT,
@@ -87,6 +98,99 @@ class ActiveOrderSummaryTest {
     }
 
     @Test
+    void bothPickersFollowSubmissionLocksAndRecoverWithoutHidingLeaderOrders() {
+        sql.execute("SET MODE MySQL");
+        sql.execute("ALTER TABLE mes_pro_active_order_summary ADD work_order_id BIGINT");
+        sql.execute("ALTER TABLE mes_pro_active_order_summary ADD refreshed_at TIMESTAMP");
+        sql.execute("CREATE TABLE mes_pro_process_pool_active_order(tenant_id BIGINT, id BIGINT, work_order_id BIGINT)");
+        sql.execute("""
+                CREATE TABLE mes_pro_edhr_nonconformance_review(tenant_id BIGINT, active_order_id BIGINT,
+                    work_order_id BIGINT, deleted INT, review_status VARCHAR, disposition VARCHAR)
+                """);
+        var orders = mock(MesProcessPoolActiveOrderMapper.class);
+        var workOrders = mock(MesProWorkOrderMapper.class);
+        var reviews = mock(MesProEdhrNonconformanceReviewMapper.class);
+        var releases = mock(MesReportAllocationReleaseStateService.class);
+        var leaders = mock(MesTeamLeaderActiveOrderService.class);
+        var inspections = mock(MesFrontlinePqcContextService.class);
+        var writer = new ActiveOrderSummaryWriter(new NamedParameterJdbcTemplate(db), orders, leaders, inspections,
+                mock(MesFrontlineOrderProjectCodeService.class), mock(MesFrontlineReworkContextService.class),
+                workOrders, releases, reviews);
+        var order = MesProcessPoolActiveOrderDO.builder().id(101L).workOrderId(7L).leaderUserId(11L)
+                .activeStatus("ACTIVE").businessStatus("ACTIVE").build();
+        order.setTenantId(1L);
+        var work = MesProWorkOrderDO.builder().id(7L).status(2).build();
+        work.setTenantId(1L);
+        var row = new MesTeamLeaderActiveOrderRow().setId(101L).setBusinessStatus("ACTIVE");
+        when(orders.selectByIds(List.of(101L))).thenReturn(List.of(order));
+        when(workOrders.selectListByIds(List.of(7L))).thenReturn(List.of(work));
+        when(leaders.projectActiveOrders(List.of(order))).thenReturn(List.of(row));
+        when(inspections.projectActiveOrders(List.of(order))).thenReturn(List.of(pqcCandidate(false)));
+        assertPickerVisibility(writer, true, true);
+        when(releases.findReleaseApplicationLockedActiveOrderIds(List.of(101L))).thenReturn(Set.of(101L));
+        assertPickerVisibility(writer, false, false);
+        when(releases.findReleaseApplicationLockedActiveOrderIds(List.of(101L))).thenReturn(Set.of());
+        assertPickerVisibility(writer, true, true);
+        work.setTemporaryFrozen(true);
+        assertPickerVisibility(writer, false, false);
+        work.setTemporaryFrozen(false).setStatus(3);
+        assertPickerVisibility(writer, false, false);
+        work.setStatus(1);
+        var freeze = new MesProEdhrNonconformanceReviewDO().setWorkOrderId(7L).setActiveOrderId(101L);
+        when(reviews.selectBlockingByWorkOrderIds(List.of(7L))).thenReturn(List.of(freeze));
+        assertPickerVisibility(writer, false, false);
+        when(reviews.selectBlockingByWorkOrderIds(List.of(7L))).thenReturn(List.of());
+        when(reviews.selectBlockingPqcSubmissionsByActiveOrderIds(List.of(101L))).thenReturn(List.of(freeze));
+        assertPickerVisibility(writer, true, false);
+        when(reviews.selectBlockingPqcSubmissionsByActiveOrderIds(List.of(101L))).thenReturn(List.of());
+        row.setReadBlocked(true);
+        assertPickerVisibility(writer, false, true);
+        row.setReadBlocked(false);
+        when(inspections.projectActiveOrders(List.of(order))).thenReturn(List.of(pqcCandidate(true)));
+        assertPickerVisibility(writer, true, false);
+        when(inspections.projectActiveOrders(List.of(order))).thenReturn(List.of(pqcCandidate(false)));
+        order.setBusinessStatus("COMPLETED");
+        row.setBusinessStatus("COMPLETED");
+        assertPickerVisibility(writer, false, false);
+    }
+
+    private static MesFrontlineActiveOrderCandidate pqcCandidate(boolean blocked) {
+        return new MesFrontlineActiveOrderCandidate(101L, 7L, "WO-7", "工单", 1L, "A", "产品", "B",
+                BigDecimal.TEN, 2L, 3L, "R", "路线", null, BigDecimal.ZERO, blocked, blocked ? "规程缺失" : null);
+    }
+
+    private void assertPickerVisibility(ActiveOrderSummaryWriter writer, boolean production, boolean pqc) {
+        sql.update("INSERT INTO mes_pro_active_order_dirty VALUES(1,101,0)");
+        assertEquals(1, writer.initializeBatch());
+        assertEquals(production, reader.production(11L).stream().anyMatch(r -> r.getActiveOrderId() == 101L));
+        assertEquals(pqc, reader.pqc().stream().anyMatch(r -> r.getActiveOrderId() == 101L));
+        assertTrue(reader.leaderList(11L).stream().anyMatch(r -> r.getId() == 101L));
+    }
+
+    @Test
+    void migrationOnlyRebuildsCompletedOrdersStillVisibleInEitherPicker() throws Exception {
+        sql.execute("SET MODE MySQL");
+        sql.execute("""
+                CREATE TABLE mes_pro_process_pool_active_order(tenant_id BIGINT, id BIGINT,
+                    active_status VARCHAR, business_status VARCHAR, deleted INT)
+                """);
+        sql.update("UPDATE mes_pro_active_order_summary SET pqc_visible=0 WHERE active_order_id=104");
+        sql.execute("""
+                INSERT INTO mes_pro_process_pool_active_order VALUES
+                (1,101,'ACTIVE','ACTIVE',0), (1,102,'ACTIVE','COMPLETED',0),
+                (1,103,'ACTIVE','COMPLETED',0), (1,104,'ACTIVE','COMPLETED',0),
+                (1,105,'ACTIVE','COMPLETED',0), (2,105,'ACTIVE','ACTIVE',0)
+                """);
+        String migration = Files.readString(Path.of("../sql/mysql/20261221_mes_completed_order_picker_summary.sql"));
+        sql.execute(migration);
+        sql.execute(migration);
+        assertEquals(List.of(102L, 103L), sql.queryForList(
+                "SELECT active_order_id FROM mes_pro_active_order_dirty ORDER BY active_order_id", Long.class));
+        TenantContextHolder.setTenantId(2L);
+        assertEquals(List.of(105L), reader.pqc().stream().map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
+    }
+
+    @Test
     void lastPageAndHandoffAnchorDoNotLeakAnotherLeadersOrder() {
         sql.update("UPDATE mes_pro_active_order_summary SET stage1_source_id=101 WHERE active_order_id=102");
         var page = new PageParam();
@@ -113,7 +217,9 @@ class ActiveOrderSummaryTest {
         when(orders.selectByIds(List.of(101L))).thenThrow(new IllegalStateException("source unavailable"));
         var writer = new ActiveOrderSummaryWriter(new NamedParameterJdbcTemplate(db), orders,
                 mock(MesTeamLeaderActiveOrderService.class), mock(MesFrontlinePqcContextService.class),
-                mock(MesFrontlineOrderProjectCodeService.class), mock(MesFrontlineReworkContextService.class));
+                mock(MesFrontlineOrderProjectCodeService.class), mock(MesFrontlineReworkContextService.class),
+                mock(MesProWorkOrderMapper.class), mock(MesReportAllocationReleaseStateService.class),
+                mock(MesProEdhrNonconformanceReviewMapper.class));
         var tx = new TransactionTemplate(new DataSourceTransactionManager(db));
         var ex = assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
             sql.update("UPDATE mes_pro_active_order_summary SET revision=9 WHERE active_order_id=101");

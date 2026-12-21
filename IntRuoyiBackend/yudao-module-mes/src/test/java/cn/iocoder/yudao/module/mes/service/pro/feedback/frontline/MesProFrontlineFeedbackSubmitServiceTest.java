@@ -6,6 +6,12 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackMaterialReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackSubmitRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProductionReceiptQuery;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolSubmitEventResult;
+import org.springframework.test.util.ReflectionTestUtils;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSubmitSignatureContext;
@@ -100,6 +106,38 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         org.mockito.Mockito.lenient().when(activeOrderSnapshotResolver.requireEffective(81L))
                 .thenReturn(new ActiveOrderSnapshotResolver.ActiveOrderSnapshot(
                         81L, 41L, 21L, 627L, 71L, 72L, 73L));
+    }
+
+    @Test
+    void receiptOnlyReadsMatchingSignedSubmissionAndNeverResubmits() {
+        var request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
+        var query = new MesProductionReceiptQuery(request.getProcessPoolContext(), "submission-1", 9001L, "SYSTEM_USER");
+        var mapper = org.mockito.Mockito.mock(MesProProcessPoolEventMapper.class);
+        var evidence = org.mockito.Mockito.mock(MesProductionSignatureEvidenceService.class);
+        ReflectionTestUtils.setField(submitService, "productionReplayEvents", mapper);
+        ReflectionTestUtils.setField(submitService, "productionReplayEvidence", evidence);
+        var event = new MesProProcessPoolEventDO().setId(801L).setRawPayload("{\"activeOrderId\":81}");
+        var result = new MesProcessPoolSubmitEventResult().setProcessPoolEventId(801L).setFeedbackId(11L)
+                .setSignatureIdentityDomain("SYSTEM_USER").setParameterAuditResult(MesFrontlineParameterAuditResult.empty());
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9002L);
+            assertThrows(IllegalArgumentException.class, () -> submitService.findReceipt(query));
+            verify(processPoolSubmitEventService, never()).findExistingSubmitEvent(any());
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            when(processPoolSubmitEventService.findExistingSubmitEvent(argThat(q ->
+                    "submission-1".equals(q.getProcessPoolSubmissionIdempotencyKey())
+                            && q.getDeviceAccountUserId().equals(9001L) && q.getActualEmployeeId().equals(9001L)
+                            && q.getWorkOrderId().equals(41L) && q.getRouteProcessId().equals(71L))))
+                    .thenReturn(Optional.empty()).thenReturn(Optional.of(result));
+            assertNull(submitService.findReceipt(query));
+            when(mapper.selectById(801L)).thenReturn(event);
+            assertThrows(IllegalStateException.class, () -> submitService.findReceipt(query));
+            when(evidence.isValidForEvent(event)).thenReturn(true);
+            assertEquals(801L, submitService.findReceipt(query).getProcessPoolEventId());
+            event.setRawPayload("{\"activeOrderId\":82}");
+            assertThrows(IllegalArgumentException.class, () -> submitService.findReceipt(query));
+            verify(processPoolSubmitEventService, never()).createSubmitEvent(any());
+        }
     }
 
     @Test

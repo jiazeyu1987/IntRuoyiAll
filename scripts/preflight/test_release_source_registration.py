@@ -84,6 +84,21 @@ class ReleaseSourceRegistrationTest(unittest.TestCase):
         for reason in ('UNSAFE_QUEUE', 'INVALID_BOUNDARY', 'INVALID_TENANT_SCOPE', 'FROZEN_EVIDENCE_CHANGED'):
             self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid + ':' + reason, check)
 
+    def test_completed_order_picker_preflight_matches_visible_completed_orders(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261221_mes_completed_order_picker_summary'
+        sql = (root / (mid + '.sql')).read_text('utf8')
+        check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        scope = sql[sql.index('FROM mes_pro_process_pool_active_order'):sql.index('ON DUPLICATE')].strip()
+        self.assertIn(scope, check)
+        self.assertIn('s.tenant_id = ao.tenant_id', scope)
+        self.assertIn('tenant_id,active_order_id', check)
+        self.assertIn('mes_pro_active_order_dirty', check)
+        self.assertIn('NON_UNIQUE=0', check)
+        self.assertEqual(1, check.count('TARGET_PREFLIGHT_PASS:' + mid))
+        self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid, check)
+        self.assertNotRegex(check.upper(), r'(INSERT|UPDATE|DELETE|REPLACE|ALTER|DROP)')
+
     def test_pqc_summary_refresh_preflights(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         for simulated, name in enumerate(('initial', 'simulated_initial')):

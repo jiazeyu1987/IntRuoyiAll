@@ -37,7 +37,9 @@ function setup() {
     inspectionTypeRules: [{ key: 'FIRST' }, { key: 'PATROL' }],
     pqcTaskOptions: ['FIRST', 'PATROL'].map((inspectionRuleKey, j) => ({
       pqcTaskId: i * 10 + j + 1, businessDate: day, inspectionRuleKey, inspectionItems: [item],
-      taskStatus: i === 3 && j === 0 ? 'SUBMITTED' : 'PENDING'
+      ...(i === 3 && j === 0
+        ? { taskStatus: 'SUBMITTED', submittedById: 1, submittedByName: '检验员', submittedAt: 1000 }
+        : { taskStatus: 'PENDING' })
     }))
   }))
   const selected = []
@@ -46,7 +48,7 @@ function setup() {
     computed, ref, nextTick, allSwitchablePqcProcessOptions: ref(processes),
     selectedPqcBusinessDate: ref(day), selectedPqcPatrolRound: ref(), activePqcTaskOptionId: ref(),
     getBrowsablePqcTaskOptions: process => process.pqcTaskOptions,
-    mapPqcInspectionItem: item => item, getPqcRowApproval() {}, formatDateTimeValue: String,
+    mapPqcInspectionItem: item => item, getPqcRowApproval() {}, toDateTimeValue: value => new Date(value),
     isPqcNavigationUnavailable: ref(false), isPqcProcessNavigationBlocked: ref(false),
     pqcBatchSignatureValidating: ref(false), payloadLoading: ref(false), pqcSubmitResultUncertain: ref(false),
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false), pqcBatchSelectedTaskIds: ref([]),

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
@@ -238,18 +239,11 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             return List.of();
         }
 
-        for (MesProcessPoolActiveOrderDO activeOrder : activeOrders) {
-            requireActiveOrderIdentity(activeOrder);
-        }
-        Set<Long> activeOrderIds = activeOrders.stream()
-                .map(MesProcessPoolActiveOrderDO::getId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Set<Long> pendingActiveOrderIds = pqcTaskMapper.selectActiveOrderIdsByTaskStatus(
-                activeOrderIds, PQC_TASK_STATUS_PENDING);
         List<LatestActiveOrderContext> activeOrderContexts = new ArrayList<>();
         for (MesProcessPoolActiveOrderDO activeOrder : activeOrders) {
-            if (pendingActiveOrderIds.contains(activeOrder.getId())
-                    || ("ACTIVE".equals(activeOrder.getBusinessStatus()) && activeOrder.getReleaseDecisionId() == null)) {
+            requireActiveOrderIdentity(activeOrder);
+            // 允许带未完成检验确认完工，遗留待检任务不能让订单重新进入填报列表。
+            if (MesFrontlineExecutionStateGuard.isOpenActiveOrder(activeOrder)) {
                 activeOrderContexts.add(new LatestActiveOrderContext(activeOrder, activeOrder.getJoinedAt()));
             }
         }
@@ -287,7 +281,6 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             MesProcessPoolActiveOrderDO activeOrder = context.activeOrder();
             MesProWorkOrderDO workOrder = requireWorkOrder(workOrderMap, activeOrder.getWorkOrderId());
             MesProRouteDO route = requireRoute(routeMap, activeOrder.getRouteId());
-            requireActiveOrderIdentity(activeOrder);
             requirePositive(activeOrder.getRouteVersionId(), "activeOrder.routeVersionId");
             MesProRouteVersionDO routeVersion = routeVersions.computeIfAbsent(
                     activeOrder.getRouteVersionId(), routeVersionMapper::selectById);
@@ -863,6 +856,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         String performedBy = MesFrontlineAuditIdentity.persistedPqc(
                                 signatureSnapshot.get("performedBy"), event.getActualEmployeeId());
                         Map<String, Object> persistedIdentity = JsonUtils.parseObject(performedBy, Map.class);
+                        option.setSubmittedById(event.getActualEmployeeId());
                         option.setSubmittedByName(String.valueOf(persistedIdentity.get("displayName")));
                         option.setSubmittedInspection(buildSubmittedInspection(task, event,
                                 pqcPieceDetailMapper.selectListByTaskId(task.getId())));
@@ -1560,56 +1554,66 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     @Transactional(rollbackFor = Exception.class)
     @MesWorkflowOperation("PQC_SUBMIT_PQC_INSPECTION")
     public MesFrontlinePqcSubmitResult submitPqcInspection(Long loginUserId, MesFrontlinePqcSubmitCommand command) {
-        MesWorkflowDiagnostics.transaction();
-        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
-        MesWorkflowDiagnostics.reference("actualEmployeeId", command == null ? null : command.getActualEmployeeId());
-        MesWorkflowDiagnostics.reference("workOrderId", command == null ? null : command.getWorkOrderId());
-        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
-        MesWorkflowDiagnostics.reference("pqcTaskId", command == null ? null : command.getPqcTaskId());
-        MesWorkflowDiagnostics.reference("routeId", command == null ? null : command.getRouteId());
-        log.info("PQC submit request identity received: loginUserId={}, pqcTaskId={}, activeOrderId={}, "
-                        + "regulationVersionId={}, workOrderId={}, routeId={}, qaProcessId={}, inspectionType={}, "
-                        + "businessDate={}, shiftCode={}, roundNo={}, actualEmployeeId={}, itemCodes={}",
-                loginUserId, command == null ? null : command.getPqcTaskId(),
-                command == null ? null : command.getActiveOrderId(),
-                command == null ? null : command.getRegulationVersionId(),
-                command == null ? null : command.getWorkOrderId(), command == null ? null : command.getRouteId(),
-                command == null ? null : command.getQaProcessId(), command == null ? null : command.getInspectionType(),
-                command == null ? null : command.getBusinessDate(), command == null ? null : command.getShiftCode(),
-                command == null ? null : command.getRoundNo(), command == null ? null : command.getActualEmployeeId(),
-                pqcSubmitItemCodes(command));
-
-        requireValue(loginUserId, "loginUserId");
-        MesWorkflowDiagnostics.stage("VALIDATE_PQC");
         requirePqcSubmitCommand(command);
+        return submitPqcTasks(loginUserId, List.of(command)).get(0);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_SUBMIT_PQC_INSPECTION")
+    public List<MesFrontlinePqcSubmitResult> submitPqcProcess(Long loginUserId, List<MesFrontlinePqcSubmitCommand> commands) {
+        if (commands == null || commands.size() < 2) {
+            throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "pqcProcess.tasks");
+        }
+        commands.forEach(this::requirePqcSubmitCommand);
+        var first = commands.get(0);
+        Set<Long> ids = new LinkedHashSet<>();
+        for (var command : commands) {
+            if (!ids.add(command.getPqcTaskId())
+                    || !first.getActiveOrderId().equals(command.getActiveOrderId())
+                    || !first.getRegulationVersionId().equals(command.getRegulationVersionId())
+                    || !first.getQaProcessId().equals(command.getQaProcessId())
+                    || !first.getActualEmployeeId().equals(command.getActualEmployeeId())
+                    || !first.getSignaturePassword().equals(command.getSignaturePassword())
+                    || !Objects.equals(first.getQuantitySourceEventId(), command.getQuantitySourceEventId())) {
+                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "工序签名任务重复或订单、工序、签名人、数量来源不一致");
+            }
+        }
+        return submitPqcTasks(loginUserId, commands);
+    }
+
+    private record PreparedInspection(MesFrontlinePqcSubmitCommand command, MesPqcInspectionTaskDO task,
+                                       List<MesPqcInspectionPieceDetailDO> pieceDetails,
+                                       String inspectionResult, String contentHash) {}
+
+    private List<MesFrontlinePqcSubmitResult> submitPqcTasks(Long loginUserId, List<MesFrontlinePqcSubmitCommand> commands) {
+        requireValue(loginUserId, "loginUserId");
+        MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
-        // 与生产分配及下游进度回写保持同序：先锁活跃订单，再锁任务和工单。
-        activeOrderMapper.selectByIdForUpdate(command.getActiveOrderId());
-        MesPqcInspectionTaskDO task = pqcTaskMapper.selectInitialByIdForUpdate(command.getPqcTaskId());
-        Long regulationDccProjectCodeId = applyPqcTaskContext(command, task, loginUserId);
-        nonconformanceReviewService.ensurePqcSubmissionNotFrozen(task.getActiveOrderId(), task.getWorkOrderId(),
-                "PQC提交");
-        List<MesFrontlinePqcInspectionItem> inspectionItems = resolveSubmittedInspectionItems(
-                task, command, regulationDccProjectCodeId);
-        List<MesPqcInspectionPieceDetailDO> pieceDetails = buildPieceDetails(task, command,
-                inspectionItems);
-        String inspectionResult = resolvePqcInspectionResult(pieceDetails);
-        signatureService.validatePqcSubmitSignature(command.getActualEmployeeId(), command.getSignaturePassword());
-        String contentHash = CanonicalPqcSubmissionV2.hash(task, command, pieceDetails);
+        var first = commands.get(0);
+        activeOrderMapper.selectByIdForUpdate(first.getActiveOrderId());
+        // 整组在第一次写入前校验，同一工序内的检验总数均以提交前的订单记录为依据。
+        var prepared = commands.stream().map(cmd -> prepareInspection(loginUserId, cmd)).toList();
+        var task = prepared.get(0).task();
+        if (prepared.stream().anyMatch(p -> !Objects.equals(task.getWorkOrderId(), p.task().getWorkOrderId())
+                || !Objects.equals(task.getTaskStatus(), p.task().getTaskStatus()))) {
+            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验任务归属或提交状态不一致，请刷新后重新签名");
+        }
+        var scope = commands.size() == 1 ? null : new MesPqcProcessSignatureContext(first.getActiveOrderId(),
+                first.getRegulationVersionId(), first.getQaProcessId(), prepared.stream()
+                .map(p -> new MesPqcProcessSignatureContext.Member(p.task().getId(), p.contentHash())).toList());
         if (PQC_TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())) {
-            MesProProcessPoolEventDO event = requireUniqueSubmittedEvent(task);
-            if (!Objects.equals(contentHash, task.getSubmittedContentHash())
-                    && !Objects.equals(
-                    CanonicalPqcSubmissionV1.hash(task, command, readLegacyNonconformanceDescription(event),
-                            pieceDetails),
-                    task.getSubmittedContentHash())) {
-                throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
+            signatureService.validatePqcSubmitSignature(first.getActualEmployeeId(), first.getSignaturePassword());
+            List<MesFrontlinePqcSubmitResult> receipts = new ArrayList<>();
+            for (var inspection : prepared) {
+                var receipt = replayPqcInspection(inspection, scope);
+                if (!receipts.isEmpty() && !receipts.get(0).signatureId().equals(receipt.signatureId())) {
+                    throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, receipt.pqcTaskId());
+                }
+                receipts.add(receipt);
             }
-            MesFrontlinePqcSubmitResult result = loadPqcSubmitResult(event.getId(), task.getId(),
-                    task.getSubmittedContentHash());
-            appendPqcSubmitGxpAudit(task, event.getId());
-            return result;
+            return receipts;
         }
         var formalWorkOrder = workOrderMapper.selectByIdForUpdate(task.getWorkOrderId());
         MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(formalWorkOrder, task.getTenantId());
@@ -1620,6 +1624,78 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         .contains(activeOrder.getId())) {
             throw exception(PRO_FRONTLINE_EXECUTION_STATE_BLOCKED, "放行申请已锁定或订单已放行");
         }
+        if (scope == null) {
+            signatureService.validatePqcSubmitSignature(first.getActualEmployeeId(), first.getSignaturePassword());
+        }
+        var signature = scope == null ? null : signatureService.recordPqcProcessSignature(
+                first.getActualEmployeeId(), first.getSignaturePassword(), scope);
+        if (scope != null) {
+            requireValue(signature, "pqcProcess.signature");
+            requirePositive(signature.signatureId(), "pqcProcess.signatureId");
+            requireValue(signature.signedAt(), "pqcProcess.signedAt");
+        }
+        List<MesFrontlinePqcSubmitResult> receipts = new ArrayList<>();
+        for (var inspection : prepared) {
+            receipts.add(persistInspection(loginUserId, inspection, scope, signature));
+        }
+        return receipts;
+    }
+
+    private PreparedInspection prepareInspection(Long loginUserId, MesFrontlinePqcSubmitCommand command) {
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("actualEmployeeId", command.getActualEmployeeId());
+        MesWorkflowDiagnostics.reference("workOrderId", command.getWorkOrderId());
+        MesWorkflowDiagnostics.reference("activeOrderId", command.getActiveOrderId());
+        MesWorkflowDiagnostics.reference("pqcTaskId", command.getPqcTaskId());
+        MesWorkflowDiagnostics.reference("routeId", command.getRouteId());
+        log.info("PQC submit request identity received: loginUserId={}, pqcTaskId={}, activeOrderId={}, "
+                        + "regulationVersionId={}, workOrderId={}, routeId={}, qaProcessId={}, inspectionType={}, "
+                        + "businessDate={}, shiftCode={}, roundNo={}, actualEmployeeId={}, itemCodes={}",
+                loginUserId, command.getPqcTaskId(),
+                command.getActiveOrderId(),
+                command.getRegulationVersionId(),
+                command.getWorkOrderId(), command.getRouteId(),
+                command.getQaProcessId(), command.getInspectionType(),
+                command.getBusinessDate(), command.getShiftCode(),
+                command.getRoundNo(), command.getActualEmployeeId(),
+                pqcSubmitItemCodes(command));
+
+        MesWorkflowDiagnostics.stage("VALIDATE_PQC");
+        MesPqcInspectionTaskDO task = pqcTaskMapper.selectInitialByIdForUpdate(command.getPqcTaskId());
+        Long regulationDccProjectCodeId = applyPqcTaskContext(command, task, loginUserId);
+        nonconformanceReviewService.ensurePqcSubmissionNotFrozen(task.getActiveOrderId(), task.getWorkOrderId(),
+                "PQC提交");
+        List<MesFrontlinePqcInspectionItem> inspectionItems = resolveSubmittedInspectionItems(
+                task, command, regulationDccProjectCodeId);
+        List<MesPqcInspectionPieceDetailDO> pieceDetails = buildPieceDetails(task, command,
+                inspectionItems);
+        String inspectionResult = resolvePqcInspectionResult(pieceDetails);
+        return new PreparedInspection(command, task, pieceDetails, inspectionResult,
+                CanonicalPqcSubmissionV2.hash(task, command, pieceDetails));
+    }
+
+    private MesFrontlinePqcSubmitResult replayPqcInspection(PreparedInspection inspection,
+                                                            MesPqcProcessSignatureContext scope) {
+        var task = inspection.task();
+        var event = requireUniqueSubmittedEvent(task);
+        if ((scope != null && !scope.equals(MesPqcProcessSignatureContext.fromSnapshot(event.getSignatureSnapshot())))
+                || (!Objects.equals(inspection.contentHash(), task.getSubmittedContentHash())
+                && (scope != null || !Objects.equals(CanonicalPqcSubmissionV1.hash(task, inspection.command(),
+                    readLegacyNonconformanceDescription(event), inspection.pieceDetails()), task.getSubmittedContentHash())))) {
+            throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
+        }
+        var result = loadPqcSubmitResult(event.getId(), task.getId(), task.getSubmittedContentHash());
+        appendPqcSubmitGxpAudit(task, event.getId());
+        return result;
+    }
+
+    private MesFrontlinePqcSubmitResult persistInspection(Long loginUserId, PreparedInspection inspection,
+            MesPqcProcessSignatureContext scope, cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult signature) {
+        var task = inspection.task();
+        var command = inspection.command();
+        var contentHash = inspection.contentHash();
+        var pieceDetails = inspection.pieceDetails();
+        var inspectionResult = inspection.inspectionResult();
         if (PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
             var planUpdate = MesPqcInspectionTaskDO.builder().id(task.getId())
                     .inspectionSamplingPlanJson(task.getInspectionSamplingPlanJson())
@@ -1641,7 +1717,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (taskUpdated != 1) {
             throw exception(PRO_FRONTLINE_PQC_TASK_STATUS_INVALID, task.getId(), task.getTaskStatus());
         }
-        Long signatureId = signatureService.recordPqcSubmitSignature(command.getActualEmployeeId(), task.getId(),
+        Long signatureId = scope != null ? signature.signatureId() : signatureService.recordPqcSubmitSignature(command.getActualEmployeeId(), task.getId(),
                 command.getSignaturePassword(),
                 "PQC任务" + task.getId() + "正式提交");
         requirePositive(signatureId, "signatureId");
@@ -1651,6 +1727,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         signatureSnapshot.put("requestUserId", loginUserId);
         signatureSnapshot.put("actionType", MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT);
         signatureSnapshot.put("pqcTaskId", task.getId());
+        if (scope != null) {
+            signatureSnapshot.put("pqcProcessScope", scope);
+            signatureSnapshot.put("signedAt", signature.signedAt().toString());
+        }
         signatureSnapshot.put("performedBy", JsonUtils.parseObject(performedBy, Map.class));
 
         if (CollUtil.isNotEmpty(pieceDetails)) {
@@ -1687,6 +1767,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 .setSubmittedEventId(eventId)
                 .setTaskStatus(PQC_TASK_STATUS_SUBMITTED);
         MesFrontlinePqcSubmitResult result = loadPqcSubmitResult(eventId, task.getId(), contentHash);
+        if (!signatureId.equals(result.signatureId())) {
+            throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
+        }
         appendPqcSubmitGxpAudit(task, eventId);
         handoffService.pqcSubmitted(task.getId(), eventId, command.getActualEmployeeId());
         return result;

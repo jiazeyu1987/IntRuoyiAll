@@ -95,4 +95,13 @@ public class ApprovalCenterController {
                 request.getModuleCode().name(), request.getSourceTaskType(), request.getSourceTaskId(),
                 request.getPrepareId()));
     }
+
+    @PostMapping("/tasks/review-recovery")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<cn.iocoder.yudao.module.bpm.approval.content.ApprovalCenterReceiptService.Recovery> recoverMarketRelease(
+            @Valid @RequestBody ApprovalReceiptQueryReqVO request) {
+        return success(receiptService.recoverMarketRelease(getLoginUserId(), request.getIdempotencyKey(),
+                request.getModuleCode().name(), request.getSourceTaskType(), request.getSourceTaskId(),
+                request.getPrepareId()));
+    }
 }

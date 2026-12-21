@@ -8,10 +8,6 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 public final class ActiveOrderListPayload {
     private ActiveOrderListPayload() {}
 
-    public static boolean productionVisible(MesTeamLeaderActiveOrderRow row) {
-        return "ACTIVE".equals(row.getBusinessStatus());
-    }
-
     public static MesFrontlineActiveOrderRespVO pqc(MesFrontlineActiveOrderCandidate candidate) {
         MesFrontlineActiveOrderRespVO respVO = new MesFrontlineActiveOrderRespVO();
         respVO.setReadBlocked(candidate.readBlocked());

@@ -46,6 +46,12 @@ public class ApprovalCenterReviewExecutor {
         command.setReason(ApprovalReviewReason.requireValid(command.getResult(),command.getReason()));
         diagnostic.stage("AUDIT_LEDGER_LOCK");
         audit.acquireLedgerLock();
+        if (command.getModuleCode() == cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode.EDHR
+                && "EDHR_WORK_TASK".equals(command.getSourceTaskType())
+                && receiptMapper.lockEdhrPreview(TenantContextHolder.getRequiredTenantId(), actor,
+                        command.getPrepareId(), command.getSourceTaskId()) == null) {
+            throw new IllegalArgumentException("APPROVAL_PREPARE_NOT_FOUND");
+        }
         diagnostic.stage("LOCKED_EXISTING_RECEIPT"); var prior=receipts.findVerifiedCurrent(actor,command.getIdempotencyKey());
         if(!Objects.equals(signer.actorId(),actor) || !Objects.equals(signer.operatorId(),actor) || !Objects.equals(signer.tenantId(),TenantContextHolder.getRequiredTenantId()) || !Objects.equals(signer.requestIdentity(),command.getIdempotencyKey())) throw new IllegalArgumentException("APPROVAL_SIGNER_REQUEST_MISMATCH");
         if(prior!=null) { var priorIdentity=ApprovalContentJson.parse(prior.getIdentityJson());if(command.getModuleCode()==null || !command.getModuleCode().name().equals(priorIdentity.path("ownerCode").asText()) || !Objects.equals(command.getSourceTaskType(),priorIdentity.path("sourceTaskType").textValue()) || !Objects.equals(command.getSourceTaskId(),priorIdentity.path("sourceTaskId").textValue()) || !Objects.equals(command.getProcessInstanceId(),priorIdentity.path("processInstanceId").isNull()?null:priorIdentity.path("processInstanceId").textValue()) || !requestHash.equals(prior.getRequestHash())) throw new IllegalArgumentException("APPROVAL_IDEMPOTENCY_CONFLICT"); return receipts.response(prior); }
@@ -56,6 +62,12 @@ public class ApprovalCenterReviewExecutor {
         authority.lockTenantApprovalAuthority(signer.tenantId());
         diagnostic.stage("PREPARE_REVALIDATE");
         var prepared=prepares.require(actor,command.getPrepareId(),true);
+        // A delayed request can reach this point after the user has recovered a lost response.
+        // Check before either signature, under the same ledger lock as recovery.
+        if ("EDHR".equals(prepared.getOwnerCode()) && "EDHR_RELEASE".equals(prepared.getSubjectType())
+                && receiptMapper.retiredRequest(signer.tenantId(), command.getPrepareId()) != null) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400, "审批预览已过期，请重新预览并签名。");
+        }
         var identity=new ApprovalIdentity(prepared.getTenantId(),prepared.getOwnerCode(),prepared.getSourceTaskType(),prepared.getSourceTaskId(),prepared.getProcessInstanceId(),prepared.getSubjectType(),prepared.getSubjectId());
         if(command.getModuleCode()==null || !Objects.equals(command.getModuleCode().name(),identity.ownerCode()) || !Objects.equals(command.getSourceTaskType(),identity.sourceTaskType()) || !Objects.equals(command.getSourceTaskId(),identity.sourceTaskId()) || !Objects.equals(command.getProcessInstanceId(),identity.processInstanceId())) throw new IllegalArgumentException("APPROVAL_PREPARE_IDENTITY_MISMATCH");
         var provider=providers.requireProvider(command.getModuleCode()); if(!provider.isVisibleTo(actor) || !(provider instanceof ApprovalTrustedDecisionProvider decision)) throw new IllegalArgumentException("APPROVAL_TRUSTED_PROVIDER_REQUIRED");

@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -27,7 +28,8 @@ public class MesReleaseRehearsalController {
     private static final String MARKET = "@ss.hasPermission('mes:pro-edhr-release:approve')";
 
     public record SignRequest(@NotNull @Positive Long applicationId, @NotNull @Positive Integer version,
-                              @NotBlank String signaturePassword) {
+                              @NotNull @Positive Long pqcReleaseWorkTaskId, @NotNull @Positive Long batchExecutionId,
+                              @NotBlank String signaturePassword, @Size(max = 4000) String approvalOpinion) {
         @Override public String toString() { return "SignRequest[applicationId=" + applicationId + "]"; }
     }
 
@@ -53,13 +55,15 @@ public class MesReleaseRehearsalController {
     @ApiAccessLog(requestEnable = false)
     @PreAuthorize(PQC)
     public CommonResult<Item> signProduction(@Valid @RequestBody SignRequest req) {
-        return success(service.sign(getLoginUserId(), Stage.PQC, req.applicationId(), req.version(), req.signaturePassword()));
+        return success(service.sign(getLoginUserId(), Stage.PQC, req.applicationId(), req.version(),
+                req.pqcReleaseWorkTaskId(), req.batchExecutionId(), req.signaturePassword(), req.approvalOpinion()));
     }
 
     @PostMapping("/market")
     @ApiAccessLog(requestEnable = false)
     @PreAuthorize(MARKET)
     public CommonResult<Item> signMarket(@Valid @RequestBody SignRequest req) {
-        return success(service.sign(getLoginUserId(), Stage.MARKET, req.applicationId(), req.version(), req.signaturePassword()));
+        return success(service.sign(getLoginUserId(), Stage.MARKET, req.applicationId(), req.version(),
+                req.pqcReleaseWorkTaskId(), req.batchExecutionId(), req.signaturePassword(), req.approvalOpinion()));
     }
 }

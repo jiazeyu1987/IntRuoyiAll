@@ -61,7 +61,7 @@ public class MesMarketReleaseHandoverService {
         visibility.requireVisibleBatch(batch,actor);
         var current=access.get(batchId,actor);
         require(current.visible(),"该批记录的交接授权已被回收");
-        var history=handovers.history(batchId);
+        var history=handovers.currentRoundHistory(batchId);
         var transaction=transactions.selectCurrentByBatchExecutionId(batchId);
         require(transaction==null || Objects.equals(transaction.getTenantId(),TenantContextHolder.getRequiredTenantId()),"放行事务租户归属不一致");
         var task=transaction==null ? null : releaseTask(batchId,transaction.getId());
@@ -107,7 +107,7 @@ public class MesMarketReleaseHandoverService {
         ledger.acquireLedgerLock();
         var revision=authority.lockTenantApprovalAuthority(tenant);
         var batch=requireBatch(batchId,true);
-        var history=handovers.history(batchId);
+        var history=handovers.currentRoundHistoryForUpdate(batchId);
         Row prior=history.isEmpty() ? null : history.get(0);
         Row replay=recall ? prior : handovers.command(commandKey);
         if(replay!=null && (recall ? commandKey.equals(replay.getRecallCommandKey()) : commandKey.equals(replay.getCommandKey()))) {

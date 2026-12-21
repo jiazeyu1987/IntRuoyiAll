@@ -20,6 +20,21 @@ export const getApprovalReviewReceipt = async (params: {
   url: '/approval-center/tasks/review-receipt', params, timeout: 60000, ignoreErrorMessage: true,
   isRequestContextCurrent: options?.isRequestContextCurrent
 })
+export const recoverMarketReleaseReview = async (data: {
+  moduleCode: 'EDHR'
+  sourceTaskType: 'EDHR_WORK_TASK'
+  sourceTaskId: string
+  idempotencyKey: string
+  prepareId: string
+}, options?: { isRequestContextCurrent?: () => boolean }) => await request.post<{
+  idempotencyKey: string
+  prepareId: string
+  retired: boolean
+  receipt?: ApprovalDecisionReceipt
+}>({
+  url: '/approval-center/tasks/review-recovery', data, timeout: 60000, ignoreErrorMessage: true,
+  isRequestContextCurrent: options?.isRequestContextCurrent
+})
 export interface ApprovalReviewPreview {
   prepareId: string
   expiresAt: string

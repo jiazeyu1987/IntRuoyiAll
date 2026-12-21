@@ -69,11 +69,14 @@ assert.ok(submitStart >= 0)
 let previous = submitStart
 for (const step of [
   'tasksToSubmit.map(buildPqcInspectionSubmitPayloadForTask)', 'buildPqcInspectionSubmitPayloads()',
-  'if (!submitPayloads.length) throw', 'index < submitPayloads.length', 'const submitPayload = submitPayloads[index]',
-  'submitPayload.quantitySourceEventId = previousReceipt.pqcEventId',
-  'await submitReturnedPqcInspection(returned, submitPayload, options)',
-  'await ProFeedbackApi.submitFrontlinePqcInspection(submitPayload, options)',
-  'submitReceipts.push({ pqcTaskId: submitPayload.pqcTaskId, ...submitReceipt })',
+  'if (!submitPayloads.length) throw', 'for (const indices of groups.values())',
+  'const payloads = indices.map(i => submitPayloads[i])',
+  'payload.quantitySourceEventId = previous.pqcEventId',
+  'await submitReturnedPqcInspection(returned, first, options)',
+  'await ProFeedbackApi.submitFrontlinePqcInspection(first, options)',
+  'await ProFeedbackApi.submitFrontlinePqcProcess(payloads, options)',
+  'r.signatureId !== results[0].signatureId',
+  'submitReceipts.push({ ...receipt, pqcTaskId: submitPayloads[i].pqcTaskId })',
   'resetPqcSubmissionDrafts(submitPayloads.map((payload) => payload.pqcTaskId), submitReceipts, submittedByName)'
 ]) {
   const index = panelSource.indexOf(step, previous + 1)

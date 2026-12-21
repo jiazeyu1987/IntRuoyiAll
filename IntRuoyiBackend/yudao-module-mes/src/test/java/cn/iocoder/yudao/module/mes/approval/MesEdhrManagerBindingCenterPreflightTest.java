@@ -76,6 +76,8 @@ class MesEdhrManagerBindingCenterPreflightTest {
         var manager = new MesProductionReleaseManagerApprovalServiceImpl(applications, transactions, events,
                 taskRows, batches, batchTasks, signoff, readiness, audit);
         ReflectionTestUtils.setField(release, "workTaskService", tasks);
+        ReflectionTestUtils.setField(release, "marketReleaseAccess",
+                mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess.class));
         ReflectionTestUtils.setField(release, "releaseTransactionMapper", transactions);
         ReflectionTestUtils.setField(release, "batchExecutionMapper", batches);
         ReflectionTestUtils.setField(release, "managerApprovalService", manager);

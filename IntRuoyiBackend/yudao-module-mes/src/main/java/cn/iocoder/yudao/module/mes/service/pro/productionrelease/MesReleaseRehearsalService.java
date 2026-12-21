@@ -7,7 +7,14 @@ import cn.iocoder.yudao.module.infra.api.config.ConfigApi;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFixedTestOrderModeGuard;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionServiceImpl.*;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesOrderException;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleasePageQuery;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcProductionReleaseService;
@@ -56,12 +63,16 @@ public class MesReleaseRehearsalService {
         String action() { return name() + "_RELEASE_REHEARSAL"; }
     }
 
-    public record Item(Long applicationId, String workOrderCode, String batchCode, Integer version,
+    public record Item(Long applicationId, String pqcReleaseWorkTaskId, String batchExecutionId,
+                       String workOrderCode, String batchCode, Integer version,
                        List<MesOrderException> exceptions, String productionSignatureId, String marketSignatureId) {}
 
     private final ConfigApi config;
     private final TenantService tenants;
-    private final MesFixedTestOrderModeGuard testMode;
+    private final MesProEdhrBatchExecutionMapper batches;
+    private final MesProEdhrRecordChangeEventMapper changes;
+    private final MesMarketReleaseAccess marketAccess;
+    private final MesProEdhrNonconformanceReviewService reviews;
     private final MesProcessPoolActiveOrderReleaseApplicationMapper applications;
     private final MesPqcProductionReleaseService pqc;
     private final MesProductionReleaseRequiredCandidateResolver candidates;
@@ -78,7 +89,11 @@ public class MesReleaseRehearsalService {
 
     public boolean enabled(Long actor) {
         Long tenant = TenantContextHolder.getRequiredTenantId();
-        if (!testMode.isEnabledFor(actor)) return false;
+        var login = SecurityFrameworkUtils.getLoginUser();
+        if (actor == null || actor <= 0 || tenant <= 0 || TenantContextHolder.isIgnore() || login == null
+                || !actor.equals(login.getId()) || !tenant.equals(login.getTenantId()) || login.getVisitTenantId() != null) {
+            throw invalidParamException("请使用当前租户的本人账号办理放行");
+        }
         var current = tenants.getTenant(tenant);
         if (current == null) throw invalidParamException("无法核对当前演练租户");
         if (!"测试A".equals(current.getName())) return false;
@@ -91,18 +106,24 @@ public class MesReleaseRehearsalService {
 
     private void authorize(Long actor, Stage stage) {
         if (!enabled(actor)) throw invalidParamException("当前未开放放行演练，请刷新页面");
-        var role = candidates.resolveRequiredCandidates(TenantContextHolder.getRequiredTenantId(), stage.role);
-        if (!role.candidateUserIds().contains(actor)) throw invalidParamException("当前账号不是该阶段的放行候选人");
+        if (!isCandidate(actor, stage)) throw invalidParamException("当前账号不是该阶段的放行候选人");
+    }
+
+    private boolean isCandidate(Long actor, Stage stage) {
+        return candidates.resolveRequiredCandidates(TenantContextHolder.getRequiredTenantId(), stage.role)
+                .candidateUserIds().contains(actor);
     }
 
     public List<Item> list(Long actor, Stage stage) {
-        authorize(actor, stage);
+        if (!enabled(actor) || !isCandidate(actor, stage)) return List.of();
         List<Item> result = new ArrayList<>();
         for (var app : applications.selectList(new LambdaQueryWrapper<MesProcessPoolActiveOrderReleaseApplicationDO>()
                 .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .in(MesProcessPoolActiveOrderReleaseApplicationDO::getId, SCOPE.keySet())
                 .orderByDesc(MesProcessPoolActiveOrderReleaseApplicationDO::getId))) {
             if (!eligible(app) || (stage == Stage.PQC && !assigned(actor, app))) continue;
+            if (stage == Stage.MARKET && !marketAccess.get(app.getBatchExecutionId(), actor).writable()) continue;
+            if (!available(app, batches.selectByTenantIdAndId(app.getTenantId(), app.getBatchExecutionId()))) continue;
             var item = read(app);
             if (stage == Stage.PQC || item.productionSignatureId() != null) result.add(item);
         }
@@ -117,10 +138,29 @@ public class MesReleaseRehearsalService {
                 && (app.getWorkOrderCode() + "/" + app.getBatchCode()).equals(SCOPE.get(app.getId()));
     }
 
+    private boolean available(MesProcessPoolActiveOrderReleaseApplicationDO app, MesProEdhrBatchExecutionDO batch) {
+        if (batch == null || !app.getTenantId().equals(batch.getTenantId())
+                || !app.getBatchExecutionId().equals(batch.getId()) || !app.getWorkOrderCode().equals(batch.getWorkOrderCode())
+                || !app.getBatchCode().equals(batch.getBatchCode()) || !Objects.equals(app.getWorkOrderId(), batch.getWorkOrderId())) {
+            throw invalidParamException("申请与批次信息不一致，请核对放行记录");
+        }
+        return batch.getSupersededByBatchExecutionId() == null && batch.getStatus() != null
+                && Set.of(BATCH_STATUS_CREATED, BATCH_STATUS_IN_PROGRESS, BATCH_STATUS_READY_TO_CLOSE,
+                          BATCH_STATUS_CLOSED).contains(batch.getStatus())
+                && !reviews.isBatchFrozen(batch.getId())
+                && !changes.exists(new LambdaQueryWrapper<MesProEdhrRecordChangeEventDO>()
+                    .eq(MesProEdhrRecordChangeEventDO::getBatchExecutionId, batch.getId())
+                    .eq(MesProEdhrRecordChangeEventDO::getTargetScope, "BATCH")
+                    .eq(MesProEdhrRecordChangeEventDO::getChangeType, "VOID")
+                    .eq(MesProEdhrRecordChangeEventDO::getChangeStatus, "SUBMITTED"));
+    }
+
     private boolean assigned(Long actor, MesProcessPoolActiveOrderReleaseApplicationDO app) {
         var page = pqc.getPqcReleasePage(actor, new MesPqcProductionReleasePageQuery().setPageNo(1).setPageSize(1)
                 .setViewStatus("PENDING").setApplicationId(app.getId()).setPqcReleaseWorkTaskId(app.getPqcReleaseWorkTaskId()));
         return page.getList().stream().anyMatch(row -> app.getId().equals(row.getApplicationId())
+                && app.getPqcReleaseWorkTaskId().equals(row.getPqcReleaseWorkTaskId())
+                && app.getBatchExecutionId().equals(row.getBatchExecutionId())
                 && app.getVersion().equals(row.getVersion()) && Boolean.TRUE.equals(row.getApprovalReady())
                 && Boolean.FALSE.equals(row.getUnderReview()));
     }
@@ -130,7 +170,8 @@ public class MesReleaseRehearsalService {
         String production = verifiedId(app, Stage.PQC);
         String market = verifiedId(app, Stage.MARKET);
         if (market != null && production == null) throw new IllegalStateException("上市演练缺少生产演练签名");
-        return new Item(app.getId(), app.getWorkOrderCode(), app.getBatchCode(), app.getVersion(), issues, production, market);
+        return new Item(app.getId(), app.getPqcReleaseWorkTaskId().toString(), app.getBatchExecutionId().toString(),
+                app.getWorkOrderCode(), app.getBatchCode(), app.getVersion(), issues, production, market);
     }
 
     private String verifiedId(MesProcessPoolActiveOrderReleaseApplicationDO app, Stage stage) {
@@ -150,7 +191,8 @@ public class MesReleaseRehearsalService {
         return stage.action() + ":" + app.getTenantId() + ":" + app.getId() + ":" + app.getVersion();
     }
 
-    public Item sign(Long actor, Stage stage, Long applicationId, Integer version, String password) {
+    public Item sign(Long actor, Stage stage, Long applicationId, Integer version,
+                     Long taskId, Long batchId, String password, String opinion) {
         authorize(actor, stage);
         if (!SCOPE.containsKey(applicationId)) throw invalidParamException("不在本轮演练范围内");
         Long tenant = TenantContextHolder.getRequiredTenantId();
@@ -165,12 +207,17 @@ public class MesReleaseRehearsalService {
             if (!eligible(app) || !app.getVersion().equals(version) || (stage == Stage.PQC && !assigned(actor, app))) {
                 throw invalidParamException("演练申请已变化或不可处理，请刷新");
             }
+            if (!app.getPqcReleaseWorkTaskId().equals(taskId) || !app.getBatchExecutionId().equals(batchId)
+                    || !available(app, batches.selectByTenantIdAndIdForUpdate(tenant, batchId))) {
+                throw invalidParamException("放行任务或批次状态已变化，请刷新");
+            }
+            if (stage == Stage.MARKET) marketAccess.requireWritable(batchId);
             Item item = read(app);
             if (stage == Stage.MARKET && item.productionSignatureId() == null) throw invalidParamException("请先完成生产放行演练");
             if ((stage == Stage.PQC && item.productionSignatureId() != null) || item.marketSignatureId() != null) {
                 throw invalidParamException("该阶段已签名，请刷新演练记录");
             }
-            Long signatureId = record(auth.signer(), stage, app, item);
+            Long signatureId = record(auth.signer(), stage, app, item, opinion);
             Item receipt = read(app);
             if (!signatureId.toString().equals(stage == Stage.PQC ? receipt.productionSignatureId() : receipt.marketSignatureId())) {
                 throw new IllegalStateException("演练签名回执与当前申请不匹配");
@@ -179,7 +226,7 @@ public class MesReleaseRehearsalService {
         });
     }
 
-    private Long record(AuthenticatedSigner signer, Stage stage, MesProcessPoolActiveOrderReleaseApplicationDO app, Item item) {
+    private Long record(AuthenticatedSigner signer, Stage stage, MesProcessPoolActiveOrderReleaseApplicationDO app, Item item, String opinion) {
         authorization.validateElectronicSignatureEnabledLocked(signer.actorId());
         var user = users.getUser(signer.actorId());
         String reason = stage.label + "，仅供测试，不构成产品放行";
@@ -187,7 +234,8 @@ public class MesReleaseRehearsalService {
         var cmd = new ElectronicSignatureCommand("MES", stage.action(), SUBJECT, app.getId().toString(),
                 app.getVersion().toString(), null, reason, key(app, stage), null, null);
         var content = Map.of("rehearsalOnly", true, "stage", stage.name(), "application", item,
-                "batchExecutionId", app.getBatchExecutionId().toString(), "inspectionRequired", false);
+                "batchExecutionId", app.getBatchExecutionId().toString(), "inspectionRequired", false,
+                "settingKey", ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED, "approvalOpinion", Objects.toString(opinion, ""));
         var snapshot = new SignatureSubjectSnapshot(SUBJECT, cmd.subjectId(), cmd.expectedSubjectVersion(),
                 ElectronicSignatureV2Protocol.canonical(content), null, null, null, null, null, null, null);
         var request = new AuthenticatedSignatureRequest(cmd, snapshot, action,

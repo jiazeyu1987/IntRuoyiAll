@@ -25,6 +25,10 @@ public interface MesProEdhrWorkTaskService {
 
     void syncMarketReleaseHandoverEntitlements(MesProEdhrWorkTaskDO task, Long originalUserId);
 
+    void syncRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task);
+
+    void revokeRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task);
+
 
     String TASK_TYPE_FILL = "FILL";
     String TASK_TYPE_REVIEW = "REVIEW";

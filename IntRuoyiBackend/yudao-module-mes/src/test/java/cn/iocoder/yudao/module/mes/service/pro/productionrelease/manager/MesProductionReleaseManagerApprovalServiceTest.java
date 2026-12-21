@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerT
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowStatus;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowIdempotency;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseReportNodeEvidence;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.report.MesProductionReleaseReportSnapshots;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRequiredCandidateResolver;
@@ -40,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -81,6 +83,7 @@ class MesProductionReleaseManagerApprovalServiceTest {
     @Mock private MesProductionReleaseSignoffService signoffService;
     @Mock private MesProductionReleaseBusinessReadinessService businessReadinessService;
     @Mock private MesReleaseFlowAuditRecorder auditRecorder;
+    @Mock private MesProEdhrWorkTaskService workTaskService;
 
     private MesProductionReleaseManagerApprovalServiceImpl service;
     private TimeZone originalTimeZone;
@@ -94,6 +97,7 @@ class MesProductionReleaseManagerApprovalServiceTest {
                 applicationMapper, releaseTransactionMapper, releaseEventMapper, workTaskMapper,
                 batchExecutionMapper, batchTaskMapper, signoffService, businessReadinessService,
                 auditRecorder, Clock.fixed(Instant.parse("2026-08-16T00:00:00Z"), ZoneOffset.UTC));
+        ReflectionTestUtils.setField(service, "workTaskService", workTaskService);
     }
 
     @AfterEach
@@ -227,6 +231,7 @@ class MesProductionReleaseManagerApprovalServiceTest {
         assertEquals(expected, prepared.getOccurredAt());
         assertEquals(expected, result.getOccurredAt());
         verify(workTaskMapper).completeManagerReleaseTask(2001L, expected, "approved");
+        verify(workTaskService).revokeRuntimeTaskEntitlement(prepared.getWorkTask());
         ArgumentCaptor<MesReleaseFlowAuditCommand> audit =
                 ArgumentCaptor.forClass(MesReleaseFlowAuditCommand.class);
         verify(auditRecorder).record(audit.capture());
@@ -239,6 +244,29 @@ class MesProductionReleaseManagerApprovalServiceTest {
         assertEquals(expected, event.getValue().getOccurredAt());
         assertEquals(instant.toEpochMilli(),
                 mapper.valueToTree(event.getValue()).get("occurredAt").longValue());
+    }
+
+    @Test
+    void managerApprovalPreservesFourThousandCharacterOpinionAcrossTaskAndAudit() {
+        Fixture fixture = fixture();
+        String opinion = "意".repeat(4000);
+        fixture.command().setApprovalOpinion(opinion);
+        stubApproval(fixture);
+        when(applicationMapper.releaseFromManager(
+                701L, 5, fixture.reportSnapshotHash(), 1001L, 2001L)).thenReturn(1);
+        when(workTaskMapper.completeManagerReleaseTask(eq(2001L), any(), eq(opinion))).thenReturn(1);
+
+        MesProductionReleaseManagerApprovalResult prepared = service.prepareForFinalization(
+                ACTOR_USER_ID, fixture.command());
+        service.completeAfterFinalization(ACTOR_USER_ID, fixture.command(), prepared, fixture.releasedTransaction());
+
+        verify(workTaskMapper).completeManagerReleaseTask(eq(2001L), any(), eq(opinion));
+        ArgumentCaptor<MesProEdhrReleaseTransactionEventDO> event =
+                ArgumentCaptor.forClass(MesProEdhrReleaseTransactionEventDO.class);
+        verify(releaseEventMapper).insert(event.capture());
+        assertEquals(opinion, event.getValue().getOpinion());
+        assertEquals(opinion, JSONObject.parseObject(event.getValue().getEventSnapshotJson()).getString("opinion"));
+        verify(auditRecorder).record(any(MesReleaseFlowAuditCommand.class));
     }
 
     @Test
@@ -450,6 +478,10 @@ class MesProductionReleaseManagerApprovalServiceTest {
         var command = negativeCommand(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationAction.REJECT);
         var prepared = service.prepareNegativeDecision(command);
         assertEquals(701L, prepared.getApplication().getId());
+        when(applicationMapper.compareAndSetStatus(701L, 5,
+                MesReleaseFlowStatus.MANAGER_RELEASE_PENDING, "MARKET_RELEASE_REJECTED")).thenReturn(1);
+        service.completeNegativeDecision(prepared, "MARKET_RELEASE_REJECTED");
+        verifyNoInteractions(workTaskService);
         verifyNoInteractions(businessReadinessService, auditRecorder);
     }
 
@@ -469,7 +501,12 @@ class MesProductionReleaseManagerApprovalServiceTest {
         var command = negativeCommand(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationAction.WITHDRAW);
         assertThrows(IllegalArgumentException.class, () -> service.prepareNegativeDecision(command));
         fixture.application().setAppliedBy(ACTOR_USER_ID);
-        assertEquals(701L, service.prepareNegativeDecision(command).getApplication().getId());
+        var prepared = service.prepareNegativeDecision(command);
+        assertEquals(701L, prepared.getApplication().getId());
+        when(applicationMapper.compareAndSetStatus(701L, 5,
+                MesReleaseFlowStatus.MANAGER_RELEASE_PENDING, "MARKET_RELEASE_WITHDRAWN")).thenReturn(1);
+        service.completeNegativeDecision(prepared, "MARKET_RELEASE_WITHDRAWN");
+        verifyNoInteractions(workTaskService);
         command.setExpectedVersion(2);
         assertThrows(MesReleaseFlowBlockerException.class, () -> service.prepareNegativeDecision(command));
     }

@@ -387,11 +387,11 @@ class MesFrontlinePqcContextServiceTest {
     }
 
     @Test
-    void listActiveOrdersIncludesOpenOrdersAndPendingInitialTasks() {
+    void listActiveOrdersExcludesCompletedOrderEvenWithPendingInspectionOnSameWorkOrder() {
         List<MesProcessPoolActiveOrderDO> activeOrders = List.of(
                 activeOrder(5001L, 1001L, LocalDateTime.of(2026, 8, 12, 8, 0)),
                 activeOrder(5002L, 1001L, LocalDateTime.of(2026, 8, 12, 8, 1)),
-                activeOrder(5003L, 1001L, LocalDateTime.of(2026, 8, 12, 8, 2)));
+                activeOrder(5003L, 1001L, LocalDateTime.of(2026, 8, 12, 8, 2)).setBusinessStatus("COMPLETED"));
         when(activeOrderMapper.selectActiveList()).thenReturn(activeOrders);
         when(pqcTaskMapper.selectActiveOrderIdsByTaskStatus(Set.of(5001L, 5002L, 5003L), "PENDING"))
                 .thenReturn(Set.of(5001L, 5003L));
@@ -402,14 +402,13 @@ class MesFrontlinePqcContextServiceTest {
 
         List<MesFrontlineActiveOrderCandidate> result = service.listActiveOrders();
 
-        assertEquals(3, result.size());
-        assertEquals(List.of(5003L, 5002L, 5001L),
+        assertEquals(List.of(5002L, 5001L),
                 result.stream().map(MesFrontlineActiveOrderCandidate::activeOrderId).toList());
-        assertEquals(List.of(1001L, 1001L, 1001L),
+        assertEquals(List.of(1001L, 1001L),
                 result.stream().map(MesFrontlineActiveOrderCandidate::workOrderId).toList());
-        assertEquals(List.of(ROUTE_VERSION_ID, ROUTE_VERSION_ID, ROUTE_VERSION_ID),
+        assertEquals(List.of(ROUTE_VERSION_ID, ROUTE_VERSION_ID),
                 result.stream().map(MesFrontlineActiveOrderCandidate::routeVersionId).toList());
-        verify(pqcTaskMapper).selectActiveOrderIdsByTaskStatus(Set.of(5001L, 5002L, 5003L), "PENDING");
+        verify(pqcTaskMapper).selectInitialListByActiveOrderIds(Set.of(5001L, 5002L));
     }
 
     @Test
@@ -979,10 +978,7 @@ class MesFrontlinePqcContextServiceTest {
                 "ID-001");
     }
 
-    @ParameterizedTest(name = "{0} inspection with {3} formal work order")
-    @MethodSource("adjustableTaskIdentities")
-    void submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType(
-            String inspectionType, String ruleKey, String shiftCode, String workState) {
+    private MesFrontlinePqcSubmitCommand preparePqcSubmit(String inspectionType, String ruleKey, String shiftCode) {
         long loginUserId = 3001L;
         long actualEmployeeId = selfSubmission ? loginUserId : 3002L;
         long pqcTaskId = 9101L;
@@ -1069,7 +1065,7 @@ class MesFrontlinePqcContextServiceTest {
                 .serverSubmitTime(submitTime)
                 .build());
 
-        MesFrontlinePqcSubmitCommand command = MesFrontlinePqcSubmitCommand.builder()
+        return MesFrontlinePqcSubmitCommand.builder()
                 .activeOrderId(ACTIVE_ORDER_ID)
                 .pqcTaskId(pqcTaskId)
                 .regulationVersionId(REGULATION_VERSION_ID)
@@ -1089,7 +1085,62 @@ class MesFrontlinePqcContextServiceTest {
                         "pqcDraft", Map.of("defectDescription", "must-not-be-written")))
                 .clientSubmitTime(submitTime)
                 .build();
+    }
 
+    @Test
+    void submitProcessSignsOnceAndPersistsSeparateEventsAndAudits() {
+        var first = preparePqcSubmit("FIRST", "FIRST", "FIRST");
+        var second = JsonUtils.parseObject(JsonUtils.toJsonString(first), MesFrontlinePqcSubmitCommand.class);
+        second.setPqcTaskId(9102L);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(9102L)).thenReturn(pendingTask(9102L, "FIRST", "FIRST", "FIRST"));
+        var time = first.getClientSubmitTime();
+        when(signatureService.recordPqcProcessSignature(eq(3002L), eq(first.getSignaturePassword()), any()))
+                .thenReturn(new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult(
+                        9301L, "VALID", time, null, null, null, null, null, null));
+        when(eventService.createPqcInspectionEvent(any())).thenReturn(9401L, 9402L);
+        when(pqcTaskMapper.updateSubmittedEventId(9102L, 9402L)).thenReturn(1);
+        var details = pieceDetailMapper.selectListByTaskId(9101L);
+        when(pieceDetailMapper.selectListByTaskId(9102L)).thenReturn(details);
+        when(processPoolEventMapper.selectById(9402L)).thenReturn(MesProProcessPoolEventDO.builder()
+                .id(9402L).eventType("PQC_INSPECTION").feedbackSourceType("MES_PQC_INSPECTION_TASK")
+                .feedbackSourceId(9102L).signatureId(9301L).actualEmployeeId(3002L).signatureUserId(3002L)
+                .signatureSnapshot(pqcIdentitySnapshot(9301L, 3002L, 9102L)).serverSubmitTime(time).build());
+        when(pqcRecordMapper.selectByEventId(9402L)).thenReturn(MesProProcessPoolPqcRecordDO.builder()
+                .id(9502L).eventId(9402L).signatureId(9301L).actualEmployeeId(3002L).signatureUserId(3002L)
+                .inspectionResult("SUCCESS").serverSubmitTime(time).build());
+        var results = service.submitPqcProcess(3001L, List.of(first, second));
+        assertEquals(List.of(9401L, 9402L), results.stream().map(MesFrontlinePqcSubmitResult::pqcEventId).toList());
+        assertEquals(List.of(9301L, 9301L), results.stream().map(MesFrontlinePqcSubmitResult::signatureId).toList());
+        verify(signatureService).recordPqcProcessSignature(eq(3002L), eq(first.getSignaturePassword()), any());
+        verify(signatureService, never()).recordPqcSubmitSignature(any(), any(), any(), any());
+        verify(gxpAuditService, org.mockito.Mockito.times(2)).append(any());
+    }
+
+    @Test
+    void rejectDuplicateForeignAndInvalidTasksBeforeSigningOrWriting() {
+        var first = preparePqcSubmit("FIRST", "FIRST", "FIRST");
+        var second = JsonUtils.parseObject(JsonUtils.toJsonString(first), MesFrontlinePqcSubmitCommand.class);
+        assertThrows(ServiceException.class, () -> service.submitPqcProcess(3001L, List.of(first, second)));
+        second.setPqcTaskId(9102L);
+        second.setQaProcessId(QA_PROCESS_ID + 1);
+        assertThrows(ServiceException.class, () -> service.submitPqcProcess(3001L, List.of(first, second)));
+        second.setQaProcessId(QA_PROCESS_ID);
+        assertThrows(ServiceException.class, () -> service.submitPqcProcess(3001L, List.of(first, second)));
+        verify(signatureService, never()).recordPqcProcessSignature(any(), any(), any());
+        verify(eventService, never()).createPqcInspectionEvent(any());
+    }
+
+    @ParameterizedTest(name = "{0} inspection with {3} formal work order")
+    @MethodSource("adjustableTaskIdentities")
+    void submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType(
+            String inspectionType, String ruleKey, String shiftCode, String workState) {
+        long loginUserId = 3001L;
+        long actualEmployeeId = selfSubmission ? loginUserId : 3002L;
+        long pqcTaskId = 9101L;
+        long pqcEventId = 9401L;
+        long signatureId = 9301L;
+        var command = preparePqcSubmit(inspectionType, ruleKey, shiftCode);
+        var activeOrder = activeOrderMapper.selectById(ACTIVE_ORDER_ID);
         if (explicitUnboundEquipment && !currentEquipmentConfigured && !legacyUnboundEquipment) {
             var error = assertThrows(ServiceException.class, () -> service.submitPqcInspection(loginUserId, command));
             if (missingLockedSnapshot) {

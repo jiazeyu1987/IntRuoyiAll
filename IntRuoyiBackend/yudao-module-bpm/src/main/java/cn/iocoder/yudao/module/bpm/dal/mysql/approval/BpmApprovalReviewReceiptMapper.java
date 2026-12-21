@@ -3,6 +3,21 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewRece
 import org.apache.ibatis.annotations.*;
 @Mapper
 public interface BpmApprovalReviewReceiptMapper {
+    // Same row and lock order for commit and recovery, including environments without ledger auditing.
+    @Select("SELECT id FROM bpm_approval_review_prepare WHERE tenant_id=#{tenantId} AND actor_id=#{actor} "
+            + "AND prepare_id=#{prepareId} AND owner_code='EDHR' AND source_task_type='EDHR_WORK_TASK' "
+            + "AND source_task_id=#{taskId} FOR UPDATE")
+    Long lockEdhrPreview(@Param("tenantId") Long tenantId, @Param("actor") Long actor,
+                         @Param("prepareId") String prepareId, @Param("taskId") String taskId);
+
+    @Select("SELECT idempotency_key FROM bpm_edhr_review_prepare_retirement WHERE tenant_id=#{tenantId} AND prepare_id=#{prepareId} FOR UPDATE")
+    String retiredRequest(@Param("tenantId") Long tenantId, @Param("prepareId") String prepareId);
+
+    @Insert("INSERT INTO bpm_edhr_review_prepare_retirement (tenant_id,prepare_id,actor_id,source_task_id,idempotency_key) "
+            + "VALUES (#{tenantId},#{prepareId},#{actor},#{taskId},#{key})")
+    int retirePreview(@Param("tenantId") Long tenantId, @Param("prepareId") String prepareId,
+                      @Param("actor") Long actor, @Param("taskId") String taskId, @Param("key") String key);
+
     @Select("SELECT * FROM bpm_approval_review_receipt WHERE tenant_id=#{tenantId} AND idempotency_key=#{key}")
     BpmApprovalReviewReceiptDO selectExact(@Param("tenantId") Long tenantId,@Param("key") String key);
     @Select("SELECT * FROM bpm_approval_review_receipt WHERE tenant_id=#{tenantId} AND idempotency_key=#{key} AND actor_id=#{actorId} AND operator_id=#{actorId}")

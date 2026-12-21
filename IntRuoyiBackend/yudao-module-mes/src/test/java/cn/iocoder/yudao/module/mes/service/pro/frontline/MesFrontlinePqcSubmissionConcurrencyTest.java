@@ -132,6 +132,34 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
     }
 
     @Test
+    void processReplayReturnsBothOriginalReceiptsAndOnlyOneSignature() {
+        var fixture = new Fixture();
+        fixture.jdbc.update("INSERT INTO pqc_task(id, status) VALUES (?, 'PENDING')", TASK_ID + 1);
+        var initial = fixture.submitProcess("合格");
+        assertEquals(initial, fixture.submitProcess("合格"));
+        assertEquals(2, initial.size());
+        assertEquals(initial.get(0).signatureId(), initial.get(1).signatureId());
+        org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class, () -> fixture.submitProcess("不合格"));
+        assertEquals(1, fixture.count("pqc_signature"));
+        assertEquals(2, fixture.count("pqc_record"));
+        assertEquals(2, fixture.count("pqc_event"));
+        assertEquals(2, fixture.count("pqc_detail"));
+    }
+
+    @Test
+    void secondEventWriteFailureRollsBackEntireProcessAndSignature() {
+        var fixture = new Fixture();
+        fixture.jdbc.update("INSERT INTO pqc_task(id, status) VALUES (?, 'PENDING')", TASK_ID + 1);
+        fixture.jdbc.execute("ALTER TABLE pqc_event ADD CHECK (task_id <> " + (TASK_ID + 1) + ")");
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> fixture.submitProcess("合格"));
+        for (String table : List.of("pqc_signature", "pqc_record", "pqc_event", "pqc_detail")) {
+            assertEquals(0, fixture.count(table));
+        }
+        assertEquals(2, fixture.jdbc.queryForObject("SELECT COUNT(*) FROM pqc_task WHERE status = 'PENDING'", Integer.class));
+    }
+
+    @Test
     void sameContentReplayReturnsPersistedSourceRevisionAndPayloadHash() {
         Fixture fixture = new Fixture();
 
@@ -271,7 +299,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             DccProjectCodeMapper dccMapper = mock(DccProjectCodeMapper.class);
             MesProcessPoolEventService eventService = mock(MesProcessPoolEventService.class);
 
-            when(taskMapper.selectInitialByIdForUpdate(TASK_ID)).thenAnswer(ignored -> selectTaskForUpdate());
+            when(taskMapper.selectInitialByIdForUpdate(anyLong())).thenAnswer(call -> selectTaskForUpdate(call.getArgument(0)));
             when(taskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenAnswer(invocation -> {
                 MesPqcInspectionTaskDO update = invocation.getArgument(0);
                 return jdbc.update("UPDATE pqc_task SET sampling_plan = ?, item_plan = ?, planned_quantity = ? WHERE id = ?",
@@ -307,6 +335,9 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                     invocation.getArgument(0, Long.class)));
             when(signatureService.recordPqcSubmitSignature(anyLong(), anyLong(), anyString(), anyString()))
                     .thenAnswer(invocation -> insertSignature(invocation.getArgument(0)));
+            when(signatureService.recordPqcProcessSignature(anyLong(), anyString(), any()))
+                    .thenAnswer(call -> new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult(
+                            insertSignature(call.getArgument(0)), "VALID", SUBMIT_TIME, null, null, null, null, null, null));
             when(eventService.createPqcInspectionEvent(any(MesProcessPoolCreatePqcInspectionReqDTO.class)))
                     .thenAnswer(invocation -> insertEventAndRecord(invocation.getArgument(0)));
             when(eventMapper.selectById(anyLong())).thenAnswer(invocation -> selectEvent(invocation.getArgument(0)));
@@ -373,6 +404,13 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                 return null;
             }).when(handoff).pqcSubmitted(anyLong(), anyLong(), anyLong());
             org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", handoff);
+        }
+
+        private List<MesFrontlinePqcSubmitResult> submitProcess(String secondValue) {
+            var second = command(EMPLOYEE_A, secondValue);
+            second.setPqcTaskId(TASK_ID + 1);
+            return transactionTemplate.execute(status -> service.submitPqcProcess(LOGIN_USER_ID,
+                    List.of(command(EMPLOYEE_A, "合格"), second)));
         }
 
         private Pair submitConcurrently(MesFrontlinePqcSubmitCommand firstCommand,
@@ -474,11 +512,11 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             jdbc.queryForObject("SELECT id FROM " + table + " WHERE id = ? FOR UPDATE", Long.class, id);
         }
 
-        private MesPqcInspectionTaskDO selectTaskForUpdate() {
+        private MesPqcInspectionTaskDO selectTaskForUpdate(Long taskId) {
             return jdbc.queryForObject("SELECT status, actual_quantity, submitted_content_hash, submitted_event_id, " +
                             "sampling_plan, item_plan, planned_quantity " +
                             "FROM pqc_task WHERE id = ? FOR UPDATE",
-                    (rs, rowNum) -> MesPqcInspectionTaskDO.builder().id(TASK_ID)
+                    (rs, rowNum) -> MesPqcInspectionTaskDO.builder().id(taskId)
                             .activeOrderId(ACTIVE_ORDER_ID).workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID)
                             .routeVersionId(ROUTE_VERSION_ID).qaProcessId(QA_PROCESS_ID)
                             .qaItemCode("").inspectionItemPlanJson(rs.getString(6)).inspectionSamplingPlanJson(rs.getString(5))
@@ -486,7 +524,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                             .inspectionRuleKey("FIRST").businessDate(BUSINESS_DATE).shiftCode("FIRST").roundNo(1)
                             .plannedInspectionQuantity(rs.getInt(7)).actualInspectionQuantity((Integer) rs.getObject(2))
                             .taskStatus(rs.getString(1)).submittedContentHash(rs.getString(3))
-                            .submittedEventId((Long) rs.getObject(4)).build(), TASK_ID);
+                            .submittedEventId((Long) rs.getObject(4)).build(), taskId);
         }
 
         private int updateSubmittedIfPending(Long taskId, Integer actualQuantity, String contentHash,

@@ -29,6 +29,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -36,6 +37,51 @@ import static org.mockito.ArgumentMatchers.*;
 /** Actual center executor and receipt MyBatis statements in isolated H2 physical transactions.
  * Signature, identity, image and domain systems are explicit boundary doubles, not crypto evidence. */
 class ApprovalCenterReviewExecutorTest {
+    @org.junit.jupiter.api.Test
+    void recoverySerializesWithAnInFlightSignatureEvenWithoutAuditLock() throws Exception {
+        var f = new Fixture(null);
+        var started = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var submission = f.tx.execute(recovery -> {
+                assertNotNull(f.mapper.lockEdhrPreview(1L, 4L, f.command.getPrepareId(), "2"));
+                assertNull(f.mapper.selectExactCurrent(1L, f.command.getIdempotencyKey()));
+                var pending = pool.submit(() -> {
+                    TenantContextHolder.setTenantId(1L);
+                    try {
+                        return f.tx.execute(tx -> {
+                            started.countDown();
+                            return f.executor.execute(4L, f.command, f.signer, "c".repeat(64));
+                        });
+                    } finally { TenantContextHolder.clear(); }
+                });
+                assertTrue(assertDoesNotThrow(() -> started.await(5, TimeUnit.SECONDS)));
+                assertThrows(TimeoutException.class, () -> pending.get(150, TimeUnit.MILLISECONDS));
+                assertEquals(1, f.mapper.retirePreview(1L, f.command.getPrepareId(), 4L, "2", f.command.getIdempotencyKey()));
+                return pending;
+            });
+            var error = assertThrows(ExecutionException.class, () -> submission.get(5, TimeUnit.SECONDS));
+            var expired = assertInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class, error.getCause());
+            assertEquals(400, expired.getCode());
+            assertEquals(0, f.ordinal);
+            assertNull(f.mapper.selectExact(1L, f.command.getIdempotencyKey()));
+        } finally { pool.shutdownNow(); }
+    }
+
+    @org.junit.jupiter.api.Test
+    void delayedRequestCannotSignAfterItsPreviewWasRetired() throws Exception {
+        var f = new Fixture(null);
+        TenantContextHolder.setTenantId(1L);
+        try {
+            f.mapper.retirePreview(1L, f.command.getPrepareId(), 4L, "2", f.command.getIdempotencyKey());
+            var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> f.tx.execute(s -> f.executor.execute(4L, f.command, f.signer, "c".repeat(64))));
+            assertEquals(400, error.getCode());
+            assertEquals(0, f.jdbc.queryForObject("SELECT COUNT(*) FROM committed_effect", Integer.class));
+            assertNull(f.mapper.selectExact(1L, f.command.getIdempotencyKey()));
+        } finally { TenantContextHolder.clear(); }
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "\t\r\n", "\u2003", "\u00a0\u202f\u2007", "\uFEFF", "\000"})
@@ -139,6 +185,9 @@ class ApprovalCenterReviewExecutorTest {
             var content=new PreparedApprovalContent(identity,"approval-content-v1",version,hash,"EDHR_RELEASE","scope","{}",List.of(),List.of("APPROVE"));
             command=new ApprovalTaskReviewCommand().setModuleCode(ApprovalModuleCode.EDHR).setSourceTaskType("EDHR_WORK_TASK").setSourceTaskId("2").setResult(ApprovalTaskReviewResult.APPROVE).setReason("reviewed").setPrepareId(UUID.randomUUID().toString()).setIdempotencyKey(UUID.randomUUID().toString()).setExpectedSubjectVersion(version).setExpectedContentHash(hash).setContentPolicyVersion("approval-content-v1");
             signer=new AuthenticatedSigner(1L,"SYSTEM_USER",4L,4L,UUID.randomUUID().toString(),1L,command.getIdempotencyKey());
+            jdbc.execute("CREATE TABLE bpm_approval_review_prepare(id BIGINT, tenant_id BIGINT, actor_id BIGINT, prepare_id VARCHAR(36), owner_code VARCHAR(32),source_task_type VARCHAR(64),source_task_id VARCHAR(64))");
+            jdbc.update("INSERT INTO bpm_approval_review_prepare VALUES(1,1,4,?,'EDHR','EDHR_WORK_TASK','2')",command.getPrepareId());
+            jdbc.execute("CREATE TABLE bpm_edhr_review_prepare_retirement(tenant_id BIGINT,prepare_id VARCHAR(36),actor_id BIGINT,source_task_id VARCHAR(64),idempotency_key VARCHAR(36),PRIMARY KEY(tenant_id,prepare_id))");
             var audit=mock(GxpAuditService.class);
             doAnswer(i -> {assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());return null;}).when(audit).acquireLedgerLock();
             when(audit.reserveEventId(anyString(),anyString(),anyString(),anyString())).thenAnswer(i -> {

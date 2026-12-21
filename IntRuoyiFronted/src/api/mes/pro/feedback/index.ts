@@ -354,6 +354,7 @@ export interface FrontlinePqcTaskOptionVO {
   quantitySourceEventId?: number
   submittedDate?: string
   submittedByName?: string
+  submittedById?: number
   submittedAt?: string | number
   submittedInspection?: {
     actualInspectionQuantity: number
@@ -1241,6 +1242,12 @@ export const ProFeedbackApi = {
     return await request.post({ url: `/mes/pro/feedback/create`, data })
   },
   // 一线报工与记录本一体提交
+  getFrontlineSubmitReceipt: (data: Pick<ProFrontlineFeedbackSubmitReqVO,
+    'processPoolContext' | 'processPoolSubmissionIdempotencyKey' | 'actualEmployeeId' | 'signatureIdentityDomain'>,
+    isRequestContextCurrent: () => boolean) =>
+    request.post<ProFrontlineFeedbackSubmitRespVO | null>({
+      url: '/mes/pro/feedback/frontline/submit-receipt', data, ignoreErrorMessage: true, isRequestContextCurrent
+    }),
   frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<ProFrontlineFeedbackSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/submit`,
@@ -1463,6 +1470,16 @@ export const ProFeedbackApi = {
       isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent
     })
   },
+  submitFrontlinePqcProcess: async (
+    data: FrontlinePqcInspectionSubmitReqVO[],
+    options: { isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
+  ) => request.post<FrontlinePqcInspectionSubmitRespVO[]>({
+    url: '/mes/pro/feedback/frontline/device-account/pqc/submit-process',
+    timeout: 180000,
+    data,
+    ignoreErrorMessage: true,
+    ...options
+  }),
   // 只读确认 PQC 正式提交回执
   getFrontlinePqcSubmitReceipt: async (params: { pqcTaskId: number }, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.get<FrontlinePqcInspectionSubmitRespVO | null>({

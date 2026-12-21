@@ -56,6 +56,22 @@ test('a blocked, missing or absent previous order never selects another order im
   }
 })
 
+for (const mode of ['Production', 'Pqc']) {
+  test(`${mode} refresh removes a completed selection and keeps the other order on the same work order`, async () => {
+    const completed = { activeOrderId: 1, workOrderId: 10 }
+    const open = { activeOrderId: 2, workOrderId: 10 }
+    const api = context({ [`getFrontline${mode}ActiveOrders`]: async () => [open] })
+    const state = api.createFrontlineDeviceEmployeeState()
+    Object.assign(state, { activeOrderOptions: [completed, open], selectedActiveOrder: completed,
+      selectedProcess: {}, processOptions: [{}] })
+    await api[`loadFrontline${mode}ActiveOrders`](state)
+    assert.deepEqual(state.activeOrderOptions, [open])
+    assert.equal(state.selectedActiveOrder, undefined)
+    assert.equal(state.selectedProcess, undefined)
+    assert.deepEqual(state.processOptions, [])
+  })
+}
+
 test('refresh clears a blocked selection and its process cache while retaining usable orders', async () => {
   const api = context({ getFrontlinePqcActiveOrders: async () => [blocked, healthy] })
   const state = api.createFrontlineDeviceEmployeeState()

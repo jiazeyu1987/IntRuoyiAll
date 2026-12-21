@@ -89,6 +89,37 @@ class MesProductionReleaseRequiredCandidateResolverTest {
     }
 
     @Test
+    void shouldKeepEnabledManagementRepresentativesAndRecalculateSnapshot() {
+        String roleCode = MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE;
+        Set<Long> memberIds = Set.of(2001L, 2002L, 2003L);
+        when(roleApi.getRoleByCode(roleCode)).thenReturn(role(520L, roleCode, CommonStatusEnum.ENABLE.getStatus()));
+        when(permissionApi.getUserRoleIdListByRoleIds(Set.of(520L))).thenReturn(memberIds);
+        when(adminUserApi.getUserList(memberIds)).thenReturn(List.of(
+                user(2001L, CommonStatusEnum.DISABLE.getStatus()),
+                user(2002L, CommonStatusEnum.ENABLE.getStatus()),
+                user(2003L, CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProductionReleaseRoleCandidates result = resolver.resolveRequiredCandidates(TENANT_ID, roleCode);
+
+        assertEquals(List.of(2002L, 2003L), result.candidateUserIds());
+        assertEquals(DigestUtil.sha256Hex("11|520|MES_MANAGEMENT_REPRESENTATIVE|2002,2003"),
+                result.candidateSnapshotHash());
+    }
+
+    @Test
+    void shouldRejectManagementRepresentativeRoleWhenAllMembersAreDisabled() {
+        String roleCode = MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE;
+        Set<Long> memberIds = Set.of(2001L, 2002L);
+        when(roleApi.getRoleByCode(roleCode)).thenReturn(role(520L, roleCode, CommonStatusEnum.ENABLE.getStatus()));
+        when(permissionApi.getUserRoleIdListByRoleIds(Set.of(520L))).thenReturn(memberIds);
+        when(adminUserApi.getUserList(memberIds)).thenReturn(List.of(
+                user(2001L, CommonStatusEnum.DISABLE.getStatus()),
+                user(2002L, CommonStatusEnum.DISABLE.getStatus())));
+
+        assertResolutionFailure(roleCode, MesProductionReleaseRoleResolutionReason.CANDIDATE_USER_DISABLED);
+    }
+
+    @Test
     void shouldRejectUnsupportedRoleCodeBeforeReadingSystemRole() {
         assertThrows(IllegalArgumentException.class,
                 () -> resolver.resolveRequiredCandidates(TENANT_ID, "super_admin"));
@@ -134,10 +165,10 @@ class MesProductionReleaseRequiredCandidateResolverTest {
 
     @Test
     void shouldRejectDisabledCandidateInsteadOfFilteringIt() {
-        String roleCode = MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE;
+        String roleCode = MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER;
         Set<Long> memberIds = Set.of(2001L, 2002L);
-        when(roleApi.getRoleByCode(roleCode)).thenReturn(role(520L, roleCode, CommonStatusEnum.ENABLE.getStatus()));
-        when(permissionApi.getUserRoleIdListByRoleIds(Set.of(520L))).thenReturn(memberIds);
+        when(roleApi.getRoleByCode(roleCode)).thenReturn(role(510L, roleCode, CommonStatusEnum.ENABLE.getStatus()));
+        when(permissionApi.getUserRoleIdListByRoleIds(Set.of(510L))).thenReturn(memberIds);
         when(adminUserApi.getUserList(memberIds)).thenReturn(List.of(
                 user(2001L, CommonStatusEnum.ENABLE.getStatus()),
                 user(2002L, CommonStatusEnum.DISABLE.getStatus())));

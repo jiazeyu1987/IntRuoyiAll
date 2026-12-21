@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcProcessSignatureContext;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
@@ -84,8 +85,10 @@ public class MesSubmissionSignatureIdentityReader {
         } else {
             require("PQC_SUBMIT".equals(action) && "PQC_INSPECTION".equals(event.getEventType())
                     && "MES_PQC_INSPECTION_TASK".equals(event.getFeedbackSourceType())
-                    && "MES_PQC_INSPECTION_TASK".equals(subject[9])
-                    && Objects.equals(event.getFeedbackSourceId(), content.getLong("reviewSourceId")));
+                    && (MesPqcProcessSignatureContext.SOURCE_TYPE.equals(subject[9])
+                        ? MesPqcProcessSignatureContext.matchesEvidence(event, activeOrderId, content)
+                        : "MES_PQC_INSPECTION_TASK".equals(subject[9])
+                            && Objects.equals(event.getFeedbackSourceId(), content.getLong("reviewSourceId"))));
         }
         var verification = fact.verification();
         require(verification != null && Objects.equals(verification.signatureId(), signatureId)

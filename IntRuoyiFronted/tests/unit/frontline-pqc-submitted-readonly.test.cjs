@@ -96,13 +96,28 @@ test('submitted result cards derive bulk status from formal samples, including m
   assert.equal(h.isPqcSubmittedChoiceActive('合格'), false)
 })
 
+test('signed receipt before detail sync does not present a missing sample or pending judgement', () => {
+  const h = load(['getPqcInspectionRowQuantity', 'getPqcInspectionRowJudgement', 'getPqcInspectionRowResultSummary',
+    'isPqcInspectionRowSigned', 'isPqcReceiptAwaitingDetail'], {
+    getPqcItemJudgement: () => '合格', getPqcDisplayedPieceValues: () => ['合格'], getPqcUniformChoiceResult: () => '合格'
+  })
+  const row = { item: { type: 'choice' }, isApplicable: true, taskOption: { taskStatus: 'SUBMITTED', submittedEventId: 45 } }
+  assert.equal(h.getPqcInspectionRowQuantity(row), '待同步')
+  assert.equal(h.getPqcInspectionRowJudgement(row), '待同步')
+  assert.equal(h.getPqcInspectionRowResultSummary(row), '已签署，明细待同步')
+  row.taskOption.submittedInspection = { items: [{ sampleValues: ['合格'] }] }
+  assert.equal(h.getPqcInspectionRowQuantity(row), 1)
+  assert.equal(h.getPqcInspectionRowJudgement(row), '合格')
+  assert.equal(h.getPqcInspectionRowResultSummary(row), '合格')
+})
+
 test('submitted result detail copies formal samples and never saves or bulk-modifies them', async () => {
   const activePqcResultDetail = ref()
   const pqcResultDetailValues = ref([])
   const errors = []
   const h = load(['openPqcInspectionRowResultDetail', 'closePqcInspectionRowResultDetail',
     'activePqcResultDetailEditable', 'activePqcResultDetailSamples', 'getPqcDisplayedPieceValues',
-    'getPqcInspectionRowQuantity', 'isPqcInspectionRowSigned', 'updatePqcResultDetailChoice',
+    'getPqcInspectionRowQuantity', 'isPqcInspectionRowSigned', 'isPqcReceiptAwaitingDetail', 'updatePqcResultDetailChoice',
     'setAllPqcResultDetailChoices', 'savePqcInspectionRowResultDetail'], {
     computed, activePqcResultDetail, pqcResultDetailValues, showFrontlineError: message => errors.push(message),
     getPqcNumericDraftValues: () => ['99'], pqcEmptyInspectionQuantities: new Set(),

@@ -63,17 +63,18 @@ class MesProEdhrSummaryAggregationSqlTest {
 
     @Test void handoverProjectionMatchesFullHistoryForNullAndFormerRecipientsAndRecall() throws Exception {
         try (Connection db = database()) {
-            try (var insert = db.prepareStatement("INSERT INTO mes_pro_edhr_market_release_handover VALUES(?,?,?,?,?,?,?,?,?)")) {
+            execute(db,"INSERT INTO mes_pro_edhr_release_transaction VALUES(1,1,0,1,'PENDING_APPROVAL'),(2,1,0,2,'PENDING_APPROVAL'),(3,1,0,3,'PENDING_APPROVAL'),(4,1,0,4,'PENDING_APPROVAL')");
+            try (var insert = db.prepareStatement("INSERT INTO mes_pro_edhr_market_release_handover(id,tenant_id,deleted,batch_execution_id,original_user_id,original_user_name,recipient_user_id,recipient_user_name,recalled_at,release_transaction_id) VALUES(?,?,?,?,?,?,?,?,?,?)")) {
                 for (long batch=1;batch<=4;batch++) for (int i=1;i<=250;i++) {
                     insert.setLong(1,batch*1000+i);insert.setLong(2,1);insert.setInt(3,0);insert.setLong(4,batch);
                     insert.setObject(5,batch==4?null:10L);insert.setString(6,"original");
                     insert.setObject(7,i==1?null:(i==250?30L:20L));insert.setString(8,"recipient");
-                    insert.setObject(9,batch%2==0?Timestamp.valueOf("2026-10-01 10:00:00"):null);insert.addBatch();
+                    insert.setObject(9,batch%2==0?Timestamp.valueOf("2026-10-01 10:00:00"):null);insert.setLong(10,batch);insert.addBatch();
                 }
                 insert.executeBatch();
             }
-            execute(db,"INSERT INTO mes_pro_edhr_market_release_handover VALUES(99999,2,0,1,99,'foreign',99,'foreign',NULL)");
-            execute(db,"INSERT INTO mes_pro_edhr_market_release_handover VALUES(99998,1,1,1,99,'deleted',99,'deleted',NULL)");
+            execute(db,"INSERT INTO mes_pro_edhr_market_release_handover VALUES(99999,2,0,1,99,'foreign',99,'foreign',NULL,1)");
+            execute(db,"INSERT INTO mes_pro_edhr_market_release_handover VALUES(99998,1,1,1,99,'deleted',99,'deleted',NULL,1)");
             for (Long actor : Arrays.asList(null,10L,20L,30L,40L,99L)) {
                 Map<String,Object> params = new HashMap<>();
                 params.put("batchIds",List.of(1L,2L,3L,4L,5L));params.put("actor",actor);params.put("tenantId",1L);
@@ -171,7 +172,7 @@ class MesProEdhrSummaryAggregationSqlTest {
     private static Connection database() throws Exception {
         var db=DriverManager.getConnection("jdbc:h2:mem:edhr_summary_"+UUID.randomUUID()+";MODE=MySQL");
         execute(db,"CREATE TABLE mes_pro_edhr_release_transaction(id BIGINT,tenant_id BIGINT,deleted INT,batch_execution_id BIGINT,release_status VARCHAR(40))");
-        execute(db,"CREATE TABLE mes_pro_edhr_market_release_handover(id BIGINT,tenant_id BIGINT,deleted INT,batch_execution_id BIGINT,original_user_id BIGINT,original_user_name VARCHAR(40),recipient_user_id BIGINT,recipient_user_name VARCHAR(40),recalled_at TIMESTAMP)");
+        execute(db,"CREATE TABLE mes_pro_edhr_market_release_handover(id BIGINT,tenant_id BIGINT,deleted INT,batch_execution_id BIGINT,original_user_id BIGINT,original_user_name VARCHAR(40),recipient_user_id BIGINT,recipient_user_name VARCHAR(40),recalled_at TIMESTAMP,release_transaction_id BIGINT)");
         execute(db,"CREATE TABLE mes_pro_edhr_nonconformance_review(id BIGINT,tenant_id BIGINT,deleted INT,batch_execution_id BIGINT,work_order_id BIGINT,active_order_id BIGINT,review_status VARCHAR_IGNORECASE(40),disposition VARCHAR_IGNORECASE(40),source_type VARCHAR_IGNORECASE(40))");
         return db;
     }

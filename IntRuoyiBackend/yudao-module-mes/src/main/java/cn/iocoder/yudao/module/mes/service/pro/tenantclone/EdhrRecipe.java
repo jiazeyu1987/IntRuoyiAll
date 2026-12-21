@@ -22,21 +22,31 @@ final class EdhrRecipe {
     final EdhrProduction production;
     final EdhrForms forms=new EdhrForms();
     private final ObjectNode recipe;
-    private final ObjectNode inspection;
     static final String MACHINE="mes_dv_machinery", MACHINE_TYPE="mes_dv_machinery_type", WORKSHOP="mes_md_workshop";
     final Set<Long> machines=new TreeSet<>(), workshops=new TreeSet<>();
+    static final String BOM="mes_pro_route_product_bom";
+    final Set<Long> bomProcesses=new TreeSet<>();
     private final Set<Long> items = new TreeSet<>();
-    private final Set<Long> leaders = new TreeSet<>();
 
-    EdhrRecipe(MesProRouteSnapshotCanonicalizer canonical, long route, String json, String digest, String qa) {
+    EdhrRecipe(MesProRouteSnapshotCanonicalizer canonical, long route, String json, String digest) {
         this.canonical = canonical;
         require(canonical.validate(route,json).ready() && canonical.sha256(json).equals(digest), "来源正式路线快照无效");
         recipe = parse(json);
-        inspection = parse(qa);
         JsonNode configs = recipe.path("configSnapshots");
         for (String key:List.of("products","scheduleConfigs"))
-            require(configs.path(key).isContainerNode(),"缺少正式配置："+key);
-        require(configs.path("productBoms").isEmpty(),"当前不支持带产品 BOM 的路线");
+            require(!configs.hasNonNull(key) || configs.get(key).isContainerNode(),"路线配置格式错误："+key);
+        var boms=configs.path("productBoms");
+        if (configs.hasNonNull("productBoms")) {
+            require(boms.isContainerNode(),"产品 BOM 配置格式错误");
+            Set<String> keys=new HashSet<>();
+            for (var bom:boms) {
+                String key=bomKey(bom);
+                require(keys.add(key) && (!boms.isObject() || boms.get(key)==bom),"产品 BOM 组合键重复或与内容不符："+key);
+                bomProcesses.add(id(bom,"processId"));
+                items.add(id(bom,"productId"));
+                items.add(id(bom,"itemId"));
+            }
+        }
         var shared=configs.path("sharedSourceSnapshots");
         require(shared.isMissingNode() || shared.isObject(),"共享快照不是按对象编号保存");
         shared.fields().forEachRemaining(entry -> {
@@ -46,16 +56,9 @@ final class EdhrRecipe {
             machines.add(key);
             if (machine.hasNonNull("workshopId")) workshops.add(id(machine,"workshopId"));
         });
-        require(configs.path("batchUseConfigs").isArray() && !configs.path("batchUseConfigs").isEmpty(),
-                "缺少逐工序批记录配置");
+        for (String key:List.of("batchUseConfigs","scheduleUseConfigs","routeStartProductionLeaders","batchRecordAttachmentOwners"))
+            require(!configs.hasNonNull(key) || configs.get(key).isArray(),"路线配置不是数组："+key);
         for (var product : configs.path("products")) items.add(id(product,"itemId"));
-        for (var row : configs.path("routeStartProductionLeaders")) {
-            require("USERS".equals(row.path("candidateSourceType").asText()),"复制路线要求按人员绑定生产组长");
-            for (var person : row.path("candidateSourceIds")) leaders.add(positive(person));
-        }
-        require(!leaders.isEmpty(),"缺少工序开始生产组长");
-        for (var node : configs.path("flowGraph").path("nodes"))
-            require(node.path("sopFileUrl").asText("").isBlank(),"复制尚不支持带 SOP 文件的工序");
         production = new EdhrProduction(configs.path("productionProcessConfigs"));
         for (String key : List.of("batchUseConfigs","scheduleUseConfigs")) {
             for (var step : configs.path(key)) {
@@ -75,7 +78,10 @@ final class EdhrRecipe {
                     for (var material : step.path(field)) items.add(positive(material));
             }
         }
-        collectMachines(inspection,machines);
+    }
+
+    private static String bomKey(JsonNode bom) {
+        return id(bom,"processId")+":"+id(bom,"productId")+":"+id(bom,"itemId");
     }
 
     static void collectMachines(ObjectNode inspection,Set<Long> machines) {
@@ -101,6 +107,7 @@ final class EdhrRecipe {
     void bindProjections(List<EdhrSourceGraph.Table> tables) {
         JsonNode configs=recipe.get("configSnapshots"),graph=configs.get("flowGraph");
         bind(configs.path("products"),tables,"mes_pro_route_product","itemId");
+        bind(configs.path("productBoms"),tables,BOM,"processId","productId","itemId");
         for (String group:List.of("batchUseConfigs","scheduleUseConfigs")) {
             bind(configs.path(group),tables,EdhrForms.CONFIG,"routeProcessId","useType");
         }
@@ -112,21 +119,32 @@ final class EdhrRecipe {
     private static void bind(JsonNode nodes,List<EdhrSourceGraph.Table> tables,String name,String... fields) {
         var rows=tables.stream().filter(t -> name.equals(t.name())).findFirst().orElseThrow().rows();
         for (var node:nodes) {
-            if (!node.hasNonNull("id") && !node.hasNonNull("routeFlowConfigId")) continue;
+            if (!name.equals(BOM) && !node.hasNonNull("id") && !node.hasNonNull("routeFlowConfigId")) continue;
             var matches=rows.stream().filter(row -> Arrays.stream(fields).allMatch(field ->
                     node.hasNonNull(field) && node.get(field).asText().equals(Objects.toString(
                             row.get(field.replaceAll("([A-Z])","_$1").toLowerCase(Locale.ROOT)),null)))).toList();
             require(matches.size()==1,"正式快照无法唯一关联当前配置："+name);
             var current=matches.get(0);
-            ((ObjectNode)node).put("id",EdhrRowCopy.number(current,"id"));
+            if (name.equals(BOM)) {
+                require(node.path("quantity").isNumber() && current.get("quantity") instanceof Number quantity
+                        && node.get("quantity").decimalValue().compareTo(new java.math.BigDecimal(quantity.toString()))==0,
+                        "产品 BOM 数量与正式配置不符："+bomKey(node));
+            }
+            if (!name.equals(BOM) || node.hasNonNull("id")) ((ObjectNode)node).put("id",EdhrRowCopy.number(current,"id"));
             if (node.hasNonNull("routeFlowConfigId")) ((ObjectNode)node).put("routeFlowConfigId",EdhrRowCopy.number(current,"route_flow_config_id"));
         }
     }
 
     Set<Long> items() { return Set.copyOf(items); }
-    Set<Long> leaders() { return Set.copyOf(leaders); }
     record Published(String json, String digest) {}
-    interface Ids { long get(String table, long source); }
+    interface Ids {
+        long get(String table, long source);
+        default String file(String url) { throw new ErpOperationRejectedException("未提供工序附件映射"); }
+    }
+
+    static String sop(String url,Ids ids) {
+        return url==null || url.isBlank() ? url : ids.file(url);
+    }
 
     Published publish(Ids ids, long version, Map<Long,Long> schedules) {
         ObjectNode root = recipe.deepCopy();
@@ -150,6 +168,8 @@ final class EdhrRecipe {
             configs.set("sharedSourceSnapshots",shared);
         }
         for (var node : graph.path("nodes")) {
+            if (node.hasNonNull("sopFileUrl"))
+                ((ObjectNode)node).put("sopFileUrl",sop(node.get("sopFileUrl").textValue(),ids));
             remap(node,"processId","mes_pro_process",ids);
             remap(node,"workstationId","mes_md_workstation",ids);
             remap(node,"routeProcessWorkstationId","mes_md_workstation",ids);
@@ -163,16 +183,30 @@ final class EdhrRecipe {
             remap(edge,"sourceRouteProcessId","mes_pro_route_process",ids);
             remap(edge,"targetRouteProcessId","mes_pro_route_process",ids);
         }
+        for (var owner:configs.path("batchRecordAttachmentOwners")) remapCandidates(owner,ids);
         for (var row : configs.path("routeStartProductionLeaders")) {
             remap(row,"productionLineId","mes_pro_route",ids);
-            array(row,"candidateSourceIds",old -> ids.get("system_users",old));
+            remapCandidates(row,ids);
         }
         for (var product : configs.path("products")) {
             remap(product,"id","mes_pro_route_product",ids);
             remap(product,"itemId","mes_md_item",ids);
             remap(product,"routeId","mes_pro_route",ids);
         }
-        if (configs.get("products").isObject()) keys(configs,"products",old -> ids.get("mes_md_item",old));
+        if (configs.path("products").isObject()) keys(configs,"products",old -> ids.get("mes_md_item",old));
+        ObjectNode bomKeys=configs.objectNode();
+        for (var bom:configs.path("productBoms")) {
+            ((ObjectNode)bom).remove(List.of("creator","updater","createTime","updateTime","tenantId"));
+            remap(bom,"id",BOM,ids);
+            remap(bom,"routeId","mes_pro_route",ids);
+            remap(bom,"processId","mes_pro_process",ids);
+            remap(bom,"productId","mes_md_item",ids);
+            remap(bom,"itemId","mes_md_item",ids);
+            String key=bomKey(bom);
+            require(!bomKeys.has(key),"目标产品 BOM 组合键重复："+key);
+            bomKeys.set(key,bom);
+        }
+        if (configs.path("productBoms").isObject()) configs.set("productBoms",bomKeys);
         for (var row : configs.path("scheduleConfigs")) {
             long process = id(row,"routeProcessId");
             require(schedules.containsKey(process),"工序缺少正式版排产参数");
@@ -184,7 +218,7 @@ final class EdhrRecipe {
             for (var field : List.of("creator","updater")) if(row.hasNonNull(field))
                 ((ObjectNode)row).put(field,Long.toString(ids.get("system_users",Long.parseLong(row.get(field).asText()))));
         }
-        if (configs.get("scheduleConfigs").isObject()) keys(configs,"scheduleConfigs",old -> ids.get("mes_pro_route_process",old));
+        if (configs.path("scheduleConfigs").isObject()) keys(configs,"scheduleConfigs",old -> ids.get("mes_pro_route_process",old));
         for (var group : List.of("batchUseConfigs","scheduleUseConfigs")) {
             for (var row : configs.path(group)) {
                 forms.remapConfig(row,ids);
@@ -201,8 +235,14 @@ final class EdhrRecipe {
         return new Published(json,canonical.sha256(json));
     }
 
-    String qa(Ids ids) {
-        return qa(inspection,ids);
+    static void remapCandidates(JsonNode row,Ids ids) {
+        array(row,"candidateSourceIds",old -> ids.get(candidateTable(row),old));
+    }
+
+    static String candidateTable(JsonNode row) {
+        String type=row.path("candidateSourceType").asText();
+        require(Set.of("USERS","USER","ROLE").contains(type),"无法映射候选人类型："+type);
+        return "ROLE".equals(type)?"system_role":"system_users";
     }
 
     static String qa(ObjectNode inspection,Ids ids) {

@@ -405,15 +405,39 @@ const resetApprovalActionContext = () => {
   actionLoading.value = false
   actionForm.password = ''
 }
+watch(actionDialogVisible, resetApprovalActionContext, { flush: 'sync' })
+const closeApprovalAction = () => {
+  if (actionDialogVisible.value) actionDialogVisible.value = false
+  else resetApprovalActionContext()
+}
+const clearApprovalTask = () => {
+  closeApprovalAction()
+  detail.value = undefined
+  trackingTimeline.value = []
+  signatureRows.value = []
+  latestArchive.value = undefined
+  actionError.value = ''
+  loadError.value = ''
+}
 watch(() => route.fullPath, () => {
-  resetApprovalActionContext()
-  actionDialogVisible.value = false
+  clearApprovalTask()
   void loadDetail()
 }, { flush: 'sync' })
-watch(actionDialogVisible, () => resetApprovalActionContext(), { flush: 'sync' })
-watch(() => approvalInvalidation.syncSession().key, () => { resetApprovalActionContext(); actionDialogVisible.value = false }, { flush: 'sync' })
-onDeactivated(resetApprovalActionContext)
-onBeforeUnmount(resetApprovalActionContext)
+watch(() => approvalInvalidation.syncSession().key, clearApprovalTask, { flush: 'sync' })
+// 签名只对打开弹窗时的任务和审批快照有效。
+watch([
+  () => detail.value?.executionId,
+  () => detail.value?.workTaskId,
+  () => detail.value?.processInstanceId,
+  () => detail.value?.bpmTaskId,
+  () => detail.value?.signatureCellKey,
+  () => detail.value?.approvalSnapshotId,
+  () => detail.value?.approvalSnapshotHash
+], () => {
+  if (actionDialogVisible.value) actionDialogVisible.value = false
+}, { flush: 'sync' })
+onDeactivated(closeApprovalAction)
+onBeforeUnmount(closeApprovalAction)
 const allowedSignatureCellKey = computed(() => detail.value?.signatureCellKey || '')
 const resolveApprovalTaskKind = () => {
   const taskType = detail.value?.taskType
@@ -680,6 +704,7 @@ const loadDetail = async () => {
 }
 
 const openActionDialog = (mode: 'approve' | 'reject') => {
+  if (actionDialogVisible.value) return
   resetApprovalActionContext()
   const disabledReason = resolveActionDisabledReason(mode)
   if (disabledReason) {
@@ -696,7 +721,7 @@ const openActionDialog = (mode: 'approve' | 'reject') => {
 }
 
 const submitAction = async () => {
-  if (actionLoading.value) return
+  if (!actionDialogVisible.value || actionLoading.value) return
   const disabledReason = resolveActionDisabledReason(actionMode.value)
   if (!detail.value || disabledReason) {
     actionError.value = disabledReason || '审批详情接口缺少必填字段，无法审批。'

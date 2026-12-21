@@ -49,7 +49,9 @@ public class BusinessTenantCopyService {
     }
     public record Result(String sourceName, long packageId, String name, int users, int signatures,
                          long orders, long projects, long devices, long documentRoutes, long certificates, long exhibits,
-                         int files, int routes, int steps, int inspections, int records, int slots, int crafts, String previewId, Long tenantId) {}
+                         int files, int routes, int steps, int inspections, int records, int slots, int crafts,
+                         int productBoms, int sopFiles, int formRules, int taskRules, int cellLinks, int repeatGroups,
+                         String previewId, Long tenantId) {}
 
     @Transactional(isolation=Isolation.REPEATABLE_READ,rollbackFor=Exception.class,timeout=7200)
     public Result run(Request request, boolean execute) {
@@ -57,9 +59,9 @@ public class BusinessTenantCopyService {
         var scopes=request.selection();
         var plan=provisioner.inspect(request.source(),request.name(),execute);
         var login=new TenantLoginSettings(db,plan.source(),plan.users());
-        var data=new BusinessDataCopy(db,plan.source(),scopes);
         var graph=scopes.contains(Scope.EDHR) ? new EdhrPlan(db,canonical,plan.source(),request.orderCode(),request.routeCode(),
                 request.allActiveRoutes(),scopes.contains(Scope.DEVICES)) : null;
+        var data=new BusinessDataCopy(db,plan.source(),scopes,graph);
         String ticket=execute ? request.previewId() : UUID.randomUUID().toString();
         String key="tenant:business-copy:"+plan.platform()+":"+plan.operator()+":"+ticket;
         String digest=DigestUtil.sha256Hex(JsonUtils.toJsonString(Arrays.asList(plan.fingerprint(),login.fingerprint,data.fingerprint,
@@ -73,8 +75,7 @@ public class BusinessTenantCopyService {
             login.copy(target.tenant());
             if (scopes.contains(Scope.DOCUMENT_RULES))
                 TenantUtils.execute(target.tenant(), () -> workflows.initializeCopiedTenant(target.tenant()));
-            var destination=data.copy(target,plan.operator(),files,graph);
-            if (graph!=null) graph.copy(destination,plan.operator());
+            data.copy(target,plan.operator(),files,graph);
             tenantId=target.tenant();
         }
         return new Result(plan.sourceName(),plan.packageId(),plan.name(),plan.users(),login.authorizations,
@@ -83,6 +84,10 @@ public class BusinessTenantCopyService {
                 data.count("mes_dv_machinery"),data.count("dcc_category_approval_route"),data.count("dcc_registration_certificate"),
                 data.count("showroom_product"),data.fileCount(),graph==null ? 0 : graph.routes(),graph==null ? 0 : graph.count("mes_pro_route_process"),
                 graph==null ? 0 : graph.count("mes_qa_inspection_regulation_item"),
-                graph==null ? 0 : graph.records(),graph==null ? 0 : graph.slots(),graph==null ? 0 : graph.count(EdhrProduction.CRAFT),execute?null:ticket,tenantId);
+                graph==null ? 0 : graph.records(),graph==null ? 0 : graph.slots(),graph==null ? 0 : graph.count(EdhrProduction.CRAFT),
+                graph==null ? 0 : graph.count(EdhrRecipe.BOM),data.sopFiles,
+                graph==null ? 0 : graph.count(EdhrRules.PERMISSION),graph==null ? 0 : graph.count(EdhrRules.TASK),
+                graph==null ? 0 : graph.count(EdhrRules.LINK),graph==null ? 0 : graph.count(EdhrRules.REPEAT),
+                execute?null:ticket,tenantId);
     }
 }

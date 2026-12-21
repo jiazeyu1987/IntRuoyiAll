@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBat
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCodes;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementRevokeReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.dto.SystemEntitlementSyncReqDTO;
@@ -2959,7 +2960,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                         .operatorUsername(SecurityFrameworkUtils.getLoginUserNickname()).build()));
     }
 
-    void syncRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
+    @Override
+    public void syncRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
         if (!requiresRuntimeTaskEntitlement(task)) {
             return;
         }
@@ -2996,7 +2998,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .collect(java.util.stream.Collectors.toSet());
     }
 
-    private void revokeRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
+    @Override
+    public void revokeRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
         if (!requiresRuntimeTaskEntitlement(task)) {
             return;
         }
@@ -3045,6 +3048,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private String buildRuntimeWorkTaskSourceDigest(MesProEdhrWorkTaskDO task) {
+        // The frozen candidate list can be 1,000 chars; the claim and audit digests are limited to 500.
+        if (TASK_TYPE_RELEASE_APPROVE.equals(task.getTaskType())
+                && MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE.equals(task.getResponsibilitySourceKey())) {
+            return DigestUtil.sha256Hex(task.getCandidateUserSnapshot());
+        }
         return "taskType=" + task.getTaskType()
                 + ";status=" + task.getStatus()
                 + ";candidateSourceType=" + task.getCandidateSourceType()

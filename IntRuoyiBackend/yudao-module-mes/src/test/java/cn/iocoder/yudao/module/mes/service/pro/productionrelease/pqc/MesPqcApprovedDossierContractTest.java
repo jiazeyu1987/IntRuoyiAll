@@ -18,7 +18,12 @@ import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
-import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi;
+import cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner;
+import cn.iocoder.yudao.module.system.api.signature.dto.SignatureAuthenticationOutcome;
+import cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess;
+import org.springframework.transaction.PlatformTransactionManager;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,6 +44,7 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
     @Resource private MesProEdhrBatchExecutionOriginMapper origins;
     @Resource private MesProcessPoolActiveOrderDossierFileMapper attachments;
     @Resource private MesProEdhrRecordChangeEventMapper changes;
+    @Resource private PlatformTransactionManager transactions;
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -50,7 +56,7 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
                 .setWorkOrderCode("WORK-001").setBatchCode("BATCH-001").setSourceSnapshotHash("source");
         app.setTenantId(1L);
         var active = new MesProcessPoolActiveOrderDO().setId(activeId).setWorkOrderId(workId).setLeaderUserId(99L)
-                .setBusinessStatus("COMPLETED");
+                .setBusinessStatus("COMPLETED").setDossierRevision(0L);
         active.setTenantId(1L);
         tasks.insert(new MesProEdhrWorkTaskDO().setId(taskId).setTaskCode("PQC-001").setTaskType("PQC_PRODUCTION_RELEASE")
                 .setBusinessScopeType("RELEASE_APPLICATION").setBusinessScopeId(appId).setBatchExecutionId(batchId)
@@ -69,6 +75,8 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
         when(apps.selectById(appId)).thenReturn(app);
         when(apps.selectByIdForUpdate(appId)).thenReturn(app);
         when(apps.selectLatestByActiveOrderId(activeId)).thenReturn(app);
+        when(apps.selectByBatchExecutionId(batchId)).thenReturn(app);
+        when(orders.advanceDossierRevision(activeId, 0L)).thenReturn(1);
         when(apps.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(app));
         when(orders.selectById(activeId)).thenReturn(active);
         when(orders.selectByIdForUpdate(activeId)).thenReturn(active);
@@ -78,7 +86,14 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
         when(apps.handoffReportsToManager(eq(appId), eq(2), any(), eq(9201L), eq(9301L), eq("candidates")))
                 .thenAnswer(inv -> { app.setApplicationStatus("MANAGER_RELEASE_PENDING").setVersion(3); return 1; });
         var signatures = mock(MesProBatchRecordExecutionSignatureService.class);
-        when(signatures.recordPqcReleaseSignature(eq(actor), eq(batchId), eq(appId), any(), any())).thenReturn(9901L);
+        var authentication = mock(SystemSignatureAuthenticationService.class);
+        var signer = new AuthenticatedSigner(1L, "SYSTEM_USER", actor, actor, UUID.randomUUID().toString(), 1L, "request");
+        when(authentication.authenticate(any())).thenReturn(new SignatureAuthenticationOutcome(signer, null));
+        var authenticated = mock(MesPqcReleaseAuthenticatedSignatureService.class);
+        when(authenticated.record(eq(signer), eq(batchId), eq(appId), eq("approved"), any())).thenReturn(9901L);
+        var uploads = mock(MesReleaseAttachmentUploadService.class);
+        var completion = mock(MesActiveOrderDossierCompletionService.class);
+        var reviews = mock(MesProEdhrNonconformanceReviewService.class);
         var manager = mock(MesProductionReleaseManagerStageInitializer.class);
         when(manager.initializeManagerReleaseStage(any())).thenReturn(new MesProductionReleaseManagerStageInitializationResult()
                 .setReleaseTransactionId(9201L).setManagerReleaseWorkTaskId(9301L).setManagerCandidateSnapshotHash("candidates"));
@@ -86,13 +101,21 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
         var ncr = mock(MesProEdhrNonconformanceReviewMapper.class);
         when(ncr.selectPendingCountByWorkOrderId(workId)).thenReturn(0L);
         var guard = new MesEdhrBatchLifecycleGuard();
+        var marketAccess = mock(MesMarketReleaseAccess.class);
+        ReflectionTestUtils.setField(guard, "marketReleaseAccess", marketAccess);
         ReflectionTestUtils.setField(guard, "reviewMapper", ncr);
         ReflectionTestUtils.setField(guard, "changeMapper", changes);
         ReflectionTestUtils.setField(guard, "batchMapper", batches);
         var pqc = new MesPqcProductionReleaseServiceImpl(apps, orders, workOrders, tasks,
                 mock(MesPqcReleaseDossierPort.class), mock(MesProductionReleaseBatchExecutionPort.class),
                 manager, mock(MesReleaseFlowAuditRecorder.class),
-                signatures, mock(MesProEdhrNonconformanceReviewService.class), ncr, Clock.systemUTC());
+                signatures, reviews, ncr, Clock.systemUTC());
+        ReflectionTestUtils.setField(pqc, "signatureAuthentication", authentication);
+        ReflectionTestUtils.setField(pqc, "authenticatedSignatures", authenticated);
+        ReflectionTestUtils.setField(pqc, "transactionManager", transactions);
+        ReflectionTestUtils.setField(pqc, "approvalAuthority", mock(ApprovalAuthorityApi.class));
+        ReflectionTestUtils.setField(pqc, "contentBatchMapper", batches);
+        ReflectionTestUtils.setField(pqc, "attachmentUploads", uploads);
         ReflectionTestUtils.setField(pqc, "gxpAuditService", audit);
         ReflectionTestUtils.setField(pqc, "lifecycleGuard", guard);
         var affectedStates = mock(MesReleaseAffectedStateCollector.class);
@@ -105,18 +128,27 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
                         permission.equals("mes:pro-edhr-batch-execution:upload")));
         var scope = new MesActiveOrderDossierReadScopeService(apps, orders, batches,
                 mock(MesProEdhrBatchExecutionVisibilityService.class), origins, pqc, tasks, permissions,
-                mock(MesMarketReleaseAccess.class));
+                marketAccess);
         var users = mock(AdminUserApi.class);
         when(users.getUser(actor)).thenReturn(new AdminUserRespDTO().setId(actor).setNickname("PQC"));
-        var storage = mock(FileService.class);
-        when(storage.createFileAndReturnId(any(), any(), any(), any())).thenReturn(70001L);
-        when(storage.getFile(70001L)).thenReturn(new FileDO().setId(70001L).setConfigId(1L).setName("report.pdf")
-                .setPath("mes/report.pdf").setUrl("/file/report.pdf").setType("application/pdf").setSize(3L));
-        var files = new MesActiveOrderDossierFileService(apps, orders, attachments, ncr, users, storage,
+        ReflectionTestUtils.setField(scope, "packagingAccess", mock(MesPackagingLeaderAccess.class));
+        ReflectionTestUtils.setField(scope, "attachmentUploads", uploads);
+        ReflectionTestUtils.setField(scope, "dossierCompletionService", completion);
+        var staging = mock(MesDossierUploadStagingService.class);
+        var staged = new MesDossierUploadStagingService.Staged(70000L, new FileDO().setId(70001L).setConfigId(1L)
+                .setName("report.pdf").setPath("mes/report.pdf").setUrl("/file/report.pdf").setType("application/pdf").setSize(3L));
+        when(staging.upload(eq(actor), eq(activeId), eq("OTHER_FILE"), eq("report.pdf"), eq("application/pdf"), any())).thenReturn(staged);
+        var files = new MesActiveOrderDossierFileService(apps, orders, attachments, ncr, users,
                 mock(MesProEdhrOperationAuditService.class));
         ReflectionTestUtils.setField(files, "gxpAuditService", audit);
         ReflectionTestUtils.setField(files, "dossierReadScopeService", scope);
         ReflectionTestUtils.setField(files, "lifecycleGuard", guard);
+        ReflectionTestUtils.setField(files, "transactions", transactions);
+        ReflectionTestUtils.setField(files, "staging", staging);
+        ReflectionTestUtils.setField(files, "nonconformanceReviewService", reviews);
+        ReflectionTestUtils.setField(files, "attachmentUploads", uploads);
+        ReflectionTestUtils.setField(files, "correctionService", mock(MesPqcReleaseCorrectionService.class));
+        ReflectionTestUtils.setField(files, "dossierCompletionService", completion);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new LoginUser().setId(actor).setTenantId(1L).setUserType(2), null, List.of()));
         try {
@@ -140,7 +172,9 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
                     () -> files.upload(actor, upload));
             assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
                     .PRO_PROCESS_POOL_ACTIVE_ORDER_DOSSIER_FILE_BLOCKED.getCode(), blocked.getCode());
-            verify(storage, times(1)).createFileAndReturnId(any(), any(), any(), any());
+            verify(staging).upload(eq(actor), eq(activeId), eq("OTHER_FILE"), eq("report.pdf"), eq("application/pdf"), any());
+            verify(staging).bind(staged, actor, activeId);
+            verifyNoMoreInteractions(staging);
         } finally { SecurityContextHolder.clearContext(); }
     }
 }

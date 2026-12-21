@@ -64,7 +64,7 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
                             null, null, null),
                     new cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.MesProProcessPoolEventRevisionController(
                             null, null, null, null));
-            int protectedMethods = 0;
+            var protectedMethods = new java.util.HashSet<String>();
             for (Object target : targets) {
                 var factory = new org.springframework.aop.framework.ProxyFactory(target);
                 factory.setProxyTargetClass(true);
@@ -78,7 +78,7 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
                 for (Method method : target.getClass().getDeclaredMethods()) {
                     PreAuthorize guard = method.getAnnotation(PreAuthorize.class);
                     if (guard == null || !guard.value().contains("pqc_permission")) continue;
-                    protectedMethods++;
+                    org.junit.jupiter.api.Assertions.assertTrue(protectedMethods.add(method.getName()), method.toString());
                     Object[] args = new Object[method.getParameterCount()];
                     for (int i = 0; i < args.length; i++) {
                         args[i] = method.getParameterTypes()[i] == String.class ? "PQC"
@@ -101,7 +101,14 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
                     }
                 }
             }
-            assertEquals(17, protectedMethods);
+            // 旧的每日首检、追加巡检和末检入口已撤销；按方法核对，不能用新增入口抵消漏掉的权限。
+            assertEquals(java.util.Set.of("getPqcActiveOrders", "getPqcActiveOrderProcesses", "getPqcPersonnel",
+                    "previewSampling", "savePatrolItemQuantityDraft", "cancelPatrolRound", "restorePatrolRound",
+                    "correctPatrolRound", "switchPqcActualEmployee", "getPqcSubmitReceipt", "submitPqcInspection",
+                    "submitPqcProcess", "list", "detail", "pqcResubmit", "correctPqcInspection"), protectedMethods);
+            var submit = MesFrontlineDeviceAccountController.class.getMethod("submitPqcProcess", java.util.List.class);
+            assertArrayEquals(new String[]{"/pqc/submit-process"},
+                    submit.getAnnotation(org.springframework.web.bind.annotation.PostMapping.class).value());
             // The shared return endpoints remain available to production for their own production returns.
             var returnFactory = new org.springframework.aop.framework.ProxyFactory(targets.get(1));
             returnFactory.setProxyTargetClass(true);

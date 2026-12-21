@@ -413,6 +413,7 @@
                   data-pqc-row-scrap-quantity
                   @input="updatePqcRouteRowScrapQuantity(row, $event)"
                 />
+                <span v-else-if="isPqcReceiptAwaitingDetail(row)">待同步</span>
                 <template v-else-if="isPqcInspectionRowSigned(row)">
                   {{ row.taskOption.submittedInspection?.scrapQuantity }}
                 </template>
@@ -518,6 +519,7 @@
                   </template>
                   <el-button
                     v-if="row.taskOption && row.isApplicable && !isPqcInspectionRowEditable(row) && row.taskOption.taskStatus !== 'CANCELLED'"
+                    :disabled="isPqcReceiptAwaitingDetail(row)"
                     link
                     type="primary"
                     data-pqc-row-result-detail
@@ -591,9 +593,12 @@
             </el-table-column>
             <el-table-column label="检验员 / 日期" column-key="pqc-signature" min-width="164" align="center">
               <template #default="{ row }">
-                <div v-for="[name, dates] in pqcSignatureGroups.get(row.rowKey)?.signedDates" :key="name">
-                  <span data-pqc-row-signed>{{ name }}</span>
-                  <small v-for="date in dates" :key="date" class="frontline-pqc-table-subtext">{{ date }}</small>
+                <small v-if="pqcSignatureGroups.get(row.rowKey)?.invalidSignature" class="text-red-500">
+                  检验员或签名时间缺失，请刷新核对
+                </small>
+                <div v-for="[id, signer] in pqcSignatureGroups.get(row.rowKey)?.signers" :key="id">
+                  <span data-pqc-row-signed>{{ signer.name }}</span>
+                  <small class="frontline-pqc-table-subtext">{{ formatDateTimeValue(signer.at) }}</small>
                 </div>
                 <el-button
                   v-if="pqcSignatureGroups.get(row.rowKey)?.pendingTasks.size"
@@ -646,7 +651,19 @@
       >
         <section class="frontline-pqc-signature-dialog">
           <h3>电子签名</h3>
-          <p v-if="pqcBatchSignatureTaskIds.length" data-pqc-batch-signature-confirm-summary>
+          <p
+            v-if="pqcActionInProgress && pqcBatchSignatureTaskIds.length"
+            class="frontline-pqc-signature-progress"
+            role="status"
+          >
+            <span>已签 {{ pqcBatchSignedCount }} / {{ pqcBatchSignatureTaskIds.length }} 个检验任务</span>
+            <progress
+              aria-label="签名进度"
+              :value="pqcBatchSignedCount"
+              :max="pqcBatchSignatureTaskIds.length"
+            ></progress>
+          </p>
+          <p v-else-if="pqcBatchSignatureTaskIds.length" data-pqc-batch-signature-confirm-summary>
             <span v-if="pqcBatchSelectionMode && selectedPqcRange">检验范围：{{ selectedPqcRange }}。</span>
             本次签名将提交{{ pqcBatchSelectionMode ? '所选工序' : '本工序' }}的 {{ pqcBatchSignatureTaskIds.length }} 个待签检验任务。
           </p>
@@ -672,6 +689,7 @@
               data-pqc-submit-confirm-accept
               @click="handleConfirmPqcSubmit"
             >
+              <Icon v-if="pqcActionInProgress" icon="ep:loading" class="is-loading" aria-hidden="true" />
               {{ payloadLoading ? '签名提交中' : pqcBatchSelectionMode ? '确认批量签名并提交' : '确认签名并提交' }}
             </button>
           </div>
@@ -1408,10 +1426,11 @@
                 </template>
               </div>
               <footer class="frontline-production-submit-bar bottom">
+                <span v-if="productionReceiptState.error" role="alert">{{ productionReceiptState.error }}</span>
                 <button
                   class="frontline-production-reset-button minor-btn"
                   type="button"
-                  :disabled="payloadLoading || productionSubmitSuccessOpen || productionSubmitReadPending || productionSubmitWritePending"
+                  :disabled="payloadLoading || productionSubmitSuccessOpen || productionSubmitReadPending || productionSubmitWritePending || productionReceiptUncertain"
                   @click="handleResetProduction"
                 >
                   <span class="frontline-production-action-icon" aria-hidden="true">
@@ -1423,7 +1442,13 @@
                   <span>重填</span>
                 </button>
                 <button
-                  v-if="productionSubmitReadPending && !payloadLoading"
+                  v-if="productionReceiptUncertain && !payloadLoading"
+                  class="frontline-production-submit-button submit-btn"
+                  type="button"
+                  @click="checkProductionReceipt"
+                >核对原报工</button>
+                <button
+                  v-else-if="productionSubmitReadPending && !payloadLoading"
                   class="frontline-production-submit-button submit-btn"
                   type="button"
                   @click="retryProductionSubmitRead"
@@ -1847,6 +1872,10 @@ v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled=
 
 <script setup lang="ts">
 import { createSecureUuid } from '@/utils/uuid'
+import {
+  batchInterruption, beginProductionWrite, finishProductionWrite, isUncertainWrite,
+  readResultDraft, writeResultDraft, receiptQuery, type ProductionReceiptQuery, type ResultDraft
+} from './frontlineRecovery'
 import { useTagsView } from '@/hooks/web/useTagsView'
 import { useTagsViewStore } from '@/store/modules/tagsView'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
@@ -1876,7 +1905,7 @@ import { getTeamLeaderSubmissionDetail } from '@/api/mes/pro/processpool/teamLea
 import FrontlineRejectedProduction from './FrontlineRejectedProduction.vue'
 import { createReturnDraft, firstProductionReturn, isProductionReturnTask, matchProductionReturn, type PendingProductionReturn, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
 const returnCorrectionPanel = ref<InstanceType<typeof FrontlineReturnCorrectionPanel>>()
-import axios, { isAxiosError } from 'axios'
+import axios from 'axios'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalizedLoaded } from 'vue-router'
 import {
@@ -2391,6 +2420,7 @@ const markPqcTaskTouched = (taskOption: PqcTaskOptionSnapshot | undefined = acti
 const activePqcTaskOptionId = ref<number>()
 const pqcRowSignatureTaskId = ref<number>()
 const pqcBatchSignatureTaskIds = ref<number[]>([])
+const pqcBatchSignedCount = ref(0)
 const pqcBatchSelectionMode = ref(false)
 const pqcBatchSelectedTaskIds = ref<number[]>([])
 const pqcBatchSelectedProcessCount = ref(0)
@@ -3265,6 +3295,32 @@ const productionSubmitGuard = createFormalActionGuard(productionActionContextKey
 const productionActionInProgress = ref(false)
 const productionSubmitReceipts = createFormalWriteReceiptState<{ finish: () => void }>()
 const productionSubmitReceiptRevision = ref(0)
+const recoveryOwner = () => {
+  const tenant = getTenantId()
+  const login = userStore.getUser?.id
+  const employee = deviceState.selectedEmployee
+  if (!tenant || !login || !employee?.userId) throw new Error('缺少租户、登录账号或操作人员，无法核对本机记录。')
+  return [tenant, getVisitTenantId() ?? tenant, login, employee.systemUserId ? 'SYSTEM_USER' : 'MES_EMPLOYEE_PROFILE',
+    employee.userId, employee.employeeProfileId]
+}
+const productionReceiptKey = () => {
+  const process = deviceState.selectedProcess
+  if (!isFrontlineProductionProcess(process) || !deviceState.selectedActiveOrder?.activeOrderId) {
+    throw new Error('缺少报工订单或工序，无法核对原报工。')
+  }
+  return 'mes:production:pending:' + JSON.stringify([...recoveryOwner(), deviceState.selectedActiveOrder.activeOrderId,
+    process.routeProcessId, process.processId])
+}
+const productionReceiptState = computed(() => {
+  void productionSubmitReceiptRevision.value
+  if (isPqcMode.value || !deviceState.selectedEmployee || !deviceState.selectedActiveOrder ||
+      !isFrontlineProductionProcess(deviceState.selectedProcess)) return { pending: false, error: '' }
+  try { return { pending: localStorage.getItem(productionReceiptKey()) !== null, error: '' } }
+  catch (error) {
+    return { pending: true, error: '无法读取本机报工记录，已阻止提交：' + resolveErrorMessage(error) }
+  }
+})
+const productionReceiptUncertain = computed(() => productionReceiptState.value.pending)
 const productionSubmitReadPending = computed(() => {
   void productionSubmitReceiptRevision.value
   return productionSubmitReceipts.has(productionSubmitContextKey())
@@ -3306,7 +3362,7 @@ const pqcPostSubmitSyncError = ref('')
 const pqcSuccessfulReturnCleanup = ref(false)
 let pqcPostSubmitSyncVersion = 0
 const pqcMethodWrites = new Set<string>()
-type PqcSubmissionReceipt = { pqcTaskId: number; pqcEventId: number; serverSubmitTime?: string | number }
+type PqcSubmissionReceipt = { pqcTaskId: number; pqcEventId: number; submittedById?: number; serverSubmitTime?: string | number }
 const pqcMethodReceipts = new Map<string, Omit<PqcSubmissionReceipt, 'pqcTaskId'>>()
 const pqcUncertainMethods = new Set<string>()
 const pqcMethodKey = (sessionKey: string, payload: FrontlinePqcInspectionSubmitReqVO) =>
@@ -3340,6 +3396,7 @@ onDeactivated(() => {
 })
 
 const isSubmitBlocked = computed(() =>
+  productionReceiptUncertain.value ||
   showingProductionReturn.value || returnReadPending.value || productionProcessLoading.value ||
   payloadLoading.value ||
   productionSubmitReadPending.value ||
@@ -4076,7 +4133,8 @@ const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
 interface PqcSignatureGroup {
   rowspan: number
   pendingTasks: Map<number, PqcRouteInspectionRow>
-  signedDates: Map<string | undefined, Set<string>>
+  invalidSignature?: boolean
+  signers: Map<number, { name: string; at: Date }>
 }
 
 // 只按表格实际显示的任务分组。首行代表整道工序，即使首行本身已签名。
@@ -4087,7 +4145,7 @@ const pqcSignatureGroups = computed(() => {
   let previous: FrontlinePqcProcessVO | undefined
   for (const row of rows) {
     if (!group || !isSameProcess(previous, row.process)) {
-      group = { rowspan: 0, pendingTasks: new Map(), signedDates: new Map() }
+      group = { rowspan: 0, pendingTasks: new Map(), signers: new Map() }
       groups.set(row.rowKey, group)
     }
     previous = row.process
@@ -4096,9 +4154,17 @@ const pqcSignatureGroups = computed(() => {
     if (task?.taskStatus === 'PENDING' && !group.pendingTasks.has(task.pqcTaskId)) {
       group.pendingTasks.set(task.pqcTaskId, row)
     } else if (task?.taskStatus === 'SUBMITTED' || task?.taskStatus === 'CONFIRMED') {
-      const dates = group.signedDates.get(task.submittedByName) ?? new Set<string>()
-      dates.add(formatDateTimeValue(task.submittedAt))
-      group.signedDates.set(task.submittedByName, dates)
+      const { submittedById, submittedByName, submittedAt } = task
+      const time = toDateTimeValue(submittedAt)
+      if (submittedById == null || !submittedByName || !time) {
+        group.invalidSignature = true
+        continue
+      }
+      // 历史逐项签名按检验员显示最后一次时间，保留不同检验员的身份。
+      const previous = group.signers.get(submittedById)
+      if (!previous || time > previous.at) {
+        group.signers.set(submittedById, { name: submittedByName, at: time })
+      }
     }
   }
   return groups
@@ -4190,6 +4256,9 @@ const isPqcInspectionRowEditable = (row: PqcRouteInspectionRow) =>
 
 const isPqcInspectionRowSigned = (row: PqcRouteInspectionRow) =>
   Boolean(row.taskOption && ['SUBMITTED', 'CONFIRMED'].includes(row.taskOption.taskStatus))
+
+const isPqcReceiptAwaitingDetail = (row: PqcRouteInspectionRow) =>
+  Boolean(isPqcInspectionRowSigned(row) && row.taskOption?.submittedEventId && !row.taskOption.submittedInspection)
 
 const selectPqcInspectionRowResult = async (row: PqcRouteInspectionRow, result: PqcChoiceResult) => {
   if (!isPqcInspectionRowEditable(row) || isPqcNavigationUnavailable.value || pqcSubmitResultUncertain.value) return
@@ -4471,6 +4540,7 @@ const getPqcInspectionRowQuantityKey = (row: PqcRouteInspectionRow) =>
   row.taskOption ? String(row.taskOption.pqcTaskId) + ':' + row.item.key : ''
 
 const getPqcInspectionRowQuantity = (row: PqcRouteInspectionRow) => {
+  if (isPqcReceiptAwaitingDetail(row)) return '待同步'
   if (isPqcInspectionRowSigned(row)) {
     const samples = getPqcDisplayedPieceValues(row.item, row.taskOption)
     return samples.length ? samples.length : '未取得样本'
@@ -4605,6 +4675,7 @@ const savePqcPatrolRowQuantity = async (row: PqcRouteInspectionRow, input: HTMLI
 const getPqcInspectionRowResultSummary = (row: PqcRouteInspectionRow) => {
   if (!row.isApplicable) return '—'
   if (!row.taskOption) return '待填写'
+  if (isPqcReceiptAwaitingDetail(row)) return '已签署，明细待同步'
   if (row.item.type === 'choice') {
     const uniformResult = getPqcUniformChoiceResult(row.item, row.taskOption)
     if (uniformResult) return uniformResult
@@ -4705,6 +4776,12 @@ const savePqcInspectionRowResultDetail = () => {
     showFrontlineError('请为每件样品填写有效测量值后再保存。')
     return
   }
+  try {
+    saveInspectionDraft(taskOption, row.item.key, values)
+  } catch (error) {
+    showFrontlineError('本机草稿保存失败，请勿刷新：' + resolveErrorMessage(error))
+    return
+  }
   if (!updatePqcItemPieceValues(row.item.key, values, taskOption)) return
   const stateKey = getPqcPieceStateKeyForTask(row.item.key, taskOption)
   if (row.item.type === 'choice' && stateKey) {
@@ -4718,6 +4795,7 @@ const savePqcInspectionRowResultDetail = () => {
     if (pqcExpandedNumericItemKey.value === row.item.key) pqcExpandedNumericItemKey.value = undefined
   }
   closePqcInspectionRowResultDetail()
+  message.success('已保存到本浏览器，尚未签署。')
 }
 
 const closePqcInspectionRowResultDetail = () => {
@@ -4727,6 +4805,7 @@ const closePqcInspectionRowResultDetail = () => {
 
 const getPqcInspectionRowJudgement = (row: PqcRouteInspectionRow) => !row.isApplicable
   ? '不适用'
+  : isPqcReceiptAwaitingDetail(row) ? '待同步'
   : row.taskOption ? getPqcItemJudgement(row.item, row.taskOption) : '待判定'
 
 const applyPqcInspectionRowContext = (row: PqcRouteInspectionRow) => {
@@ -5372,7 +5451,7 @@ const resetProductionSubmissionDraft = () => {
 }
 
 const handleResetProduction = () => {
-  if (productionSubmitReadPending.value || productionSubmitWritePending.value || payloadLoading.value) return
+  if (productionReceiptUncertain.value || productionSubmitReadPending.value || productionSubmitWritePending.value || payloadLoading.value) return
   resetProductionSubmissionDraft()
   quantityDraftId.value = undefined
   quantityDraftMessage.value = ''
@@ -5620,6 +5699,7 @@ const applyPqcTaskOptionToSelectedProcess = (option: PqcTaskOptionSnapshot) => {
 }
 
 const clearPqcPieceValues = () => {
+  restoredInspectionKeys.clear()
   for (const state of [pqcPieceValues, pqcNumericDraftValues, pqcNumericEntryConfirmed, pqcChoiceEditingStateKeys, pqcItemSelections]) {
     for (const key of Object.keys(state)) delete state[key]
   }
@@ -5647,15 +5727,99 @@ const applyPqcItemEquipmentDefaults = (
   }
 }
 
-watch(pqcRouteInspectionRows, (rows) => {
+// 数量来源事件在相邻工序提交后会变更，不能用它区分草稿；退回重签必须区分修订轮次。
+const inspectionDraftKey = (task: PqcTaskOptionSnapshot) => {
+  const order = getPqcProcessForTaskOption(task)?.activeOrderId
+  if (!order || !task.pqcTaskId) throw new Error('检验草稿缺少订单或任务编号。')
+  return 'mes:pqc:unsigned:' + JSON.stringify([...recoveryOwner(), order, task.regulationVersionId,
+    task.qaProcessId, task.pqcTaskId, task.inspectionType, task.businessDate, task.shiftCode, task.roundNo,
+    task.returnedSubmission?.row.rejectedReviewId, task.returnedSubmission?.row.expectedRevisionId])
+}
+const saveInspectionDraft = (task: PqcTaskOptionSnapshot, item: string, values: string[]) => {
+  if (task.taskStatus !== 'PENDING') throw new Error('只允许保存未签署项目。')
+  if (!item) throw new Error('检验草稿缺少项目编号。')
+  const key = inspectionDraftKey(task)
+  const loss = requirePqcScrapQuantity(getPqcTaskDraft(task).scrapQuantity, getPqcInspectionQuantityForTask(task))
+  const selection = getPqcItemSelection(item, task)
+  const result: ResultDraft = {
+    values,
+    selectedEquipmentId: selection.selectedEquipmentId,
+    selectedEquipmentNumber: selection.selectedEquipmentNumber
+  }
+  writeResultDraft(localStorage, key, item, result, loss)
+  return key
+}
+
+const savePendingInspectionDrafts = (payloads: FrontlinePqcInspectionSubmitReqVO[], methodKeys: string[]) => {
+  const tasks = new Map(allSwitchablePqcProcessOptions.value.flatMap(p => p.pqcTaskOptions)
+    .filter(hasPqcTaskOptionSnapshot).map(t => [t.pqcTaskId, t] as const))
+  return payloads.map((payload, index) => {
+    if (pqcMethodReceipts.has(methodKeys[index])) return []
+    const task = tasks.get(payload.pqcTaskId)
+    if (!task || !payload.itemResults?.length) throw new Error('无法定位待签任务或检验项目，请核对后再签署。')
+    return [...new Set(payload.itemResults.map(item => saveInspectionDraft(task, item.itemCode, item.sampleValues)))]
+  })
+}
+
+const restoredInspectionKeys = new Set<string>()
+// 切工序会暂时取消选人再选回同一人。只有实际换人或切换登录账号才清理内存草稿。
+let inspectionEmployeeKey: string | undefined
+const trackInspectionOwner = (employee: string | undefined, loginChanged: boolean) => {
+  if (!isPqcMode.value || (!employee && !loginChanged)) return
+  const changed = loginChanged || (inspectionEmployeeKey !== undefined && employee !== inspectionEmployeeKey)
+  inspectionEmployeeKey = employee
+  if (!changed) return
+  clearPqcPieceValues()
+  clearAllPqcTaskDrafts()
+  pqcDraft.scrapQuantity = undefined
+  closePqcInspectionRowResultDetail()
+}
+watch([() => {
+  const employee = deviceState.selectedEmployee
+  return employee && JSON.stringify([employee.userId, employee.systemUserId, employee.employeeProfileId])
+}, () => userStore.getUser?.id], ([employee, login], [, previousLogin]) => {
+  trackInspectionOwner(employee, login !== previousLogin)
+}, { flush: 'sync' })
+const restoreInspectionDraft = (task: PqcTaskOptionSnapshot, item: PqcInspectionItem) => {
+  if (!deviceState.selectedEmployee || task.taskStatus !== 'PENDING') return
+  const key = inspectionDraftKey(task)
+  const itemKey = JSON.stringify([key, item.key])
+  const stateKey = getPqcPieceStateKeyForTask(item.key, task)
+  if (!stateKey || restoredInspectionKeys.has(itemKey)) return
+  restoredInspectionKeys.add(itemKey)
+  const result = readResultDraft(localStorage, key, item.key, getPqcInspectionQuantityForItem(task, item.key),
+    value => item.type === 'choice' ? ['合格', '不合格'].includes(value) : isPqcNumericValue(value, item.standardPrecision))
+  if (!result) return
+  if (!restoredInspectionKeys.has(key)) {
+    requirePqcScrapQuantity(result.scrapQuantity, getPqcInspectionQuantityForTask(task))
+    restoredInspectionKeys.add(key)
+    getPqcTaskDraft(task).scrapQuantity = result.scrapQuantity
+    if (task.pqcTaskId === activePqcTaskOptionId.value) pqcDraft.scrapQuantity = result.scrapQuantity
+  }
+  pqcPieceValues[stateKey] = result.values
+  if (item.type === 'number') pqcNumericEntryConfirmed[stateKey] = true
+  if (result.selectedEquipmentId || result.selectedEquipmentNumber) {
+    Object.assign(getPqcItemSelection(item.key, task), {
+      selectedEquipmentId: result.selectedEquipmentId, selectedEquipmentNumber: result.selectedEquipmentNumber,
+      equipmentSelectionExplicit: true
+    })
+  }
+  markPqcTaskTouched(task)
+}
+
+watch([pqcRouteInspectionRows, () => deviceState.selectedEmployee?.userId,
+  () => deviceState.selectedEmployee?.systemUserId, () => deviceState.selectedEmployee?.employeeProfileId,
+  () => userStore.getUser?.id], ([rows]) => {
   const initialized = new Set<string>()
   for (const row of rows) {
     const taskOption = row.taskOption
-    if (!taskOption || taskOption.taskStatus !== 'PENDING' || taskOption.returnedSubmission) continue
+    if (!taskOption || taskOption.taskStatus !== 'PENDING') continue
     const key = `${taskOption.pqcTaskId}:${row.item.key}`
     if (initialized.has(key)) continue
     initialized.add(key)
-    applyPqcItemEquipmentDefaults([row.item], taskOption)
+    if (!taskOption.returnedSubmission) applyPqcItemEquipmentDefaults([row.item], taskOption)
+    try { restoreInspectionDraft(taskOption, row.item) }
+    catch (error) { showFrontlineError('未恢复本机草稿：' + resolveErrorMessage(error)) }
   }
 }, { immediate: true, flush: 'post' })
 
@@ -6852,7 +7016,7 @@ const updatePqcSubmittedTasksInProcess = (
       returnedSubmission: undefined,
       taskStatus: 'SUBMITTED' as FrontlinePqcTaskStatus,
       currentReviewStatus: 'PENDING' as const,
-      ...(receipt ? { submittedEventId: receipt.pqcEventId } : {}),
+      ...(receipt ? { submittedEventId: receipt.pqcEventId, submittedById: receipt.submittedById } : {}),
       ...(submittedByName ? { submittedByName } : {}),
       ...(receipt?.serverSubmitTime != null ? { submittedAt: receipt.serverSubmitTime } : {})
     }
@@ -7918,6 +8082,62 @@ const retryProductionSubmitRead = async () => {
   } finally { if (isCurrent()) { payloadLoading.value = false; productionActionInProgress.value = false } }
 }
 
+const requireProductionReceipt = (result: ProFrontlineFeedbackSubmitRespVO | null) => {
+  if (result?.submissionStatus !== 'SUBMITTED' || !result.processPoolEventId) {
+    throw Object.assign(new Error('尚未查到有效报工回执'), { code: 'INVALID_RECEIPT' })
+  }
+  return result
+}
+
+const checkProductionReceipt = async () => {
+  if (payloadLoading.value) return
+  const current = productionSubmitGuard.capture()
+  const key = productionSubmitContextKey()
+  productionActionInProgress.value = true
+  payloadLoading.value = true
+  let confirmed = false
+  try {
+    const slot = productionReceiptKey()
+    const raw = localStorage.getItem(slot)
+    if (!raw) throw new Error('本机核对记录不存在，请刷新并核对已提交明细。')
+    const query = receiptQuery(JSON.parse(raw))
+    const context = query.processPoolContext
+    if (context.activeOrderId !== deviceState.selectedActiveOrder?.activeOrderId ||
+        !isFrontlineProductionProcess(deviceState.selectedProcess) ||
+        context.routeProcessId !== deviceState.selectedProcess.routeProcessId ||
+        context.processId !== deviceState.selectedProcess.processId ||
+        query.actualEmployeeId !== deviceState.selectedEmployee?.userId) {
+      throw new Error('原报工与当前人员、订单或工序不一致。')
+    }
+    const event = approvalInvalidation.captureHandoffSourceSuccess('ACTIVE_ORDER', context.activeOrderId)
+    const result = requireProductionReceipt(await ProFeedbackApi.getFrontlineSubmitReceipt(query, current))
+    if (!current()) return
+    confirmed = true
+    finishProductionWrite(localStorage, slot, query.processPoolSubmissionIdempotencyKey)
+    approvalInvalidation.publishEdhrSuccess(event)
+    const finish = () => {
+      resetProductionSubmissionDraft()
+      quantityDraftId.value = undefined
+      quantityDraftMessage.value = ''
+      clearFrontlineError()
+      showParameterAuditWarning(result)
+    }
+    productionSubmitReceipts.complete(key, { finish })
+    productionSubmitReceiptRevision.value++
+    if (result.quantityWarningMessage) message.warning(result.quantityWarningMessage)
+    openProductionSubmitSuccessDialog()
+    if (!(await refreshProductionSelectedProcessSubmittedQuantity(current)) || !current()) return
+    finish()
+    productionSubmitReceipts.reconcile(key)
+  } catch (error) {
+    if (current()) showFrontlineError((confirmed ? '原报工已成功，回执同步异常：' :
+      '原报工仍待核实，请稍后核对或联系组长，勿重复提交：') + resolveErrorMessage(error))
+  } finally {
+    productionSubmitReceiptRevision.value++
+    if (current()) { productionActionInProgress.value = false; payloadLoading.value = false }
+  }
+}
+
 const handleProductionFormalSubmit = async () => {
   if (hasReturnNotification.value) {
     showFrontlineError('退回通知仅允许更正原任务，禁止普通生产提交。')
@@ -7927,7 +8147,7 @@ const handleProductionFormalSubmit = async () => {
   if (
     payloadLoading.value ||
     productionSubmitReadPending.value ||
-    productionSubmitReceipts.isWriting(productionSubmitContextKey()) ||
+    productionReceiptUncertain.value || productionSubmitReceipts.isWriting(productionSubmitContextKey()) ||
     submitConfirmationOpen.value ||
     productionSubmitSuccessOpen.value
   ) {
@@ -7963,11 +8183,28 @@ const handleProductionFormalSubmit = async () => {
     productionSubmitReceiptRevision.value++
     payloadLoading.value = true
     const approvalEvent = approvalInvalidation.captureHandoffSourceSuccess('ACTIVE_ORDER', formalPayload.processPoolContext.activeOrderId)
-    const submitResult = await ProFeedbackApi.frontlineSubmit(formalPayload, { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvent.session.key) })
-    if (submitResult.submissionStatus !== 'SUBMITTED' || !submitResult.processPoolEventId) {
-      throw new Error('生产提交未返回有效正式回执，请核对后再操作。')
+    const slot = productionReceiptKey()
+    const query = receiptQuery(formalPayload)
+    beginProductionWrite(localStorage, slot, query)
+    let submitResult: ProFrontlineFeedbackSubmitRespVO
+    try {
+      const result = await ProFeedbackApi.frontlineSubmit(formalPayload, { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvent.session.key) })
+      if (result?.submissionStatus === 'QUANTITY_BLOCKED') throw new Error(result.quantityBlockMessage || '数量校验未通过，未形成报工。')
+      submitResult = requireProductionReceipt(result)
+    } catch (error) {
+      if (!isUncertainWrite(error)) {
+        finishProductionWrite(localStorage, slot, query.processPoolSubmissionIdempotencyKey)
+        throw error
+      }
+      if (!isCurrent()) return
+      try {
+        submitResult = requireProductionReceipt(await ProFeedbackApi.getFrontlineSubmitReceipt(query, isCurrent))
+      } catch (readError) {
+        throw new Error(`报工结果待核实，已禁止重复提交。请点击“核对原报工”或联系组长。提交：${resolveErrorMessage(error)}；核对：${resolveErrorMessage(readError)}`)
+      }
     }
     writeSucceeded = true
+    finishProductionWrite(localStorage, slot, query.processPoolSubmissionIdempotencyKey)
     if (isCurrent() && submitResult.quantityWarningMessage) {
       message.warning(submitResult.quantityWarningMessage)
     }
@@ -8214,8 +8451,7 @@ const recoverPqcSubmitReceiptAfterUncertainError = async (
   methodKey: string,
   isCurrent: () => boolean
 ) => {
-  if (!isAxiosError(submitError) || submitError.response ||
-    !['ECONNABORTED', 'ETIMEDOUT'].includes(submitError.code || '')) {
+  if (!isUncertainWrite(submitError)) {
     return false
   }
   // A persisted task receipt cannot prove the identity of this attempted payload.
@@ -8315,6 +8551,7 @@ const syncPqcSubmittedInspectionInBackground = async (
         const source = confirmed.get(task.pqcTaskId)
         if (!source || task.submittedEventId !== source.submittedEventId ||
             !['SUBMITTED', 'CONFIRMED'].includes(task.taskStatus)) continue
+        task.submittedById = source.submittedById
         task.submittedByName = source.submittedByName
         task.submittedAt = source.submittedAt
         task.submittedInspection = source.submittedInspection
@@ -8440,7 +8677,7 @@ const handleConfirmPqcSubmit = async () => {
       assertPqcCurrentProcessAllMethodSubmissionReady(taskOption)
       assertPqcCurrentProcessInspectionDisplayFieldsReady(taskOption)
     }
-    // 批量签名和逐行签名一样，每个任务独立复核，不共用提交组号。
+    // 签名按工序合并，任务仍独立复核，不共用复核组号。
     submitPayloads = cloneDeep(tasksToSubmit.length
       ? tasksToSubmit.map(buildPqcInspectionSubmitPayloadForTask)
       : buildPqcInspectionSubmitPayloads())
@@ -8460,55 +8697,107 @@ const handleConfirmPqcSubmit = async () => {
   const approvalEvents = submitPayloads.map((payload) =>
     approvalInvalidation.captureHandoffSourceSuccess('PQC_INSPECTION_TASK', payload.pqcTaskId))
   methodKeys.forEach((key) => pqcMethodWrites.add(key))
+  pqcBatchSignedCount.value = 0
   pqcActionInProgress.value = true
   payloadLoading.value = true
   try {
+    const draftKeys = savePendingInspectionDrafts(submitPayloads, methodKeys)
     const submitReceipts: PqcSubmissionReceipt[] = []
     const submittedByName = deviceState.selectedEmployee?.nickname?.trim()
-    for (let index = 0; index < submitPayloads.length; index++) {
+    // 退回更正有独立的修订凭据，不与新检验任务共享原始签名。
+    const returnedByTask = new Map(allSwitchablePqcProcessOptions.value
+      .flatMap(process => process.pqcTaskOptions)
+      .filter(task => task.returnedSubmission)
+      .map(task => [task.pqcTaskId, task.returnedSubmission] as const))
+    const groups = new Map<string, number[]>()
+    submitPayloads.forEach((payload, index) => {
+      const key = returnedByTask.has(payload.pqcTaskId)
+        ? 'return:' + payload.pqcTaskId
+        : JSON.stringify([payload.activeOrderId, payload.regulationVersionId, payload.qaProcessId])
+      const indices = groups.get(key) ?? []
+      indices.push(index)
+      groups.set(key, indices)
+    })
+    for (const indices of groups.values()) {
       if (!isCurrent()) return
-      const submitPayload = submitPayloads[index]
-      const methodKey = methodKeys[index]
-      const recordedReceipt = pqcMethodReceipts.get(methodKey)
-      if (recordedReceipt) {
-        submitReceipts.push({ pqcTaskId: submitPayload.pqcTaskId, ...recordedReceipt })
+      const index = indices[0]
+      const payloads = indices.map(i => submitPayloads[i])
+      const first = payloads[0]
+      const cached = indices.map(i => pqcMethodReceipts.get(methodKeys[i]))
+      if (cached.some(Boolean)) {
+        if (!cached.every(Boolean)) throw new Error('本工序的提交回执不完整，请刷新后核对。')
+        cached.forEach((receipt, i) => submitReceipts.push({ ...receipt!, pqcTaskId: payloads[i].pqcTaskId }))
+        pqcBatchSignedCount.value = submitReceipts.length
         continue
       }
       try {
-        const previousReceipt = submitReceipts[index - 1]
-        if (previousReceipt) {
-          // The backend checks the latest submitted event for the whole work order.
-          submitPayload.quantitySourceEventId = previousReceipt.pqcEventId
+        const previous = submitReceipts[submitReceipts.length - 1]
+        if (previous) payloads.forEach(payload => { payload.quantitySourceEventId = previous.pqcEventId })
+        const options = {
+          isRequestContextCurrent: isCurrent,
+          isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key)
         }
-        const task = allSwitchablePqcProcessOptions.value
-          .flatMap(process => process.pqcTaskOptions)
-          .find(option => option.pqcTaskId === submitPayload.pqcTaskId)
-        const returned = task?.returnedSubmission
-        console.info('[PQC签名诊断] 发送正式提交', {
-          index,
-          taskCount: submitPayloads.length,
-          submission: describePqcSubmissionIdentity(submitPayload)
-        })
-        const options = { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key) }
-        let submitReceipt: Omit<PqcSubmissionReceipt, 'pqcTaskId'>
+        const returned = returnedByTask.get(first.pqcTaskId)
+        let receipts: Omit<PqcSubmissionReceipt, 'pqcTaskId'>[]
         if (returned) {
-          const corrected = await submitReturnedPqcInspection(returned, submitPayload, options)
-          submitReceipt = { pqcEventId: corrected.eventId }
+          const corrected = await submitReturnedPqcInspection(returned, first, options)
+          receipts = [{ pqcEventId: corrected.eventId }]
+        } else if (payloads.length === 1) {
+          receipts = [await ProFeedbackApi.submitFrontlinePqcInspection(first, options)]
         } else {
-          submitReceipt = await ProFeedbackApi.submitFrontlinePqcInspection(submitPayload, options)
+          const results = await ProFeedbackApi.submitFrontlinePqcProcess(payloads, options)
+          if (!Array.isArray(results) || results.length !== payloads.length ||
+              results.some((r, i) => r.pqcTaskId !== payloads[i].pqcTaskId || !r.pqcEventId ||
+                !r.signatureId || r.signatureId !== results[0].signatureId ||
+                r.serverSubmitTime == null || r.serverSubmitTime !== results[0].serverSubmitTime)) {
+            throw Object.assign(new Error('工序签名回执与提交的检验任务不一致，请刷新后核对。'), { code: 'INVALID_RECEIPT' })
+          }
+          receipts = results
         }
-        pqcMethodReceipts.set(methodKey, submitReceipt)
-        approvalInvalidation.publishEdhrSuccess(approvalEvents[index])
+        if (receipts.some(receipt => !receipt?.pqcEventId)) {
+          throw Object.assign(new Error('未收到完整检验回执。'), { code: 'INVALID_RECEIPT' })
+        }
+        indices.forEach((i, offset) => {
+          const receipt = { ...receipts[offset], submittedById: submitPayloads[i].actualEmployeeId }
+          pqcMethodReceipts.set(methodKeys[i], receipt)
+          approvalInvalidation.publishEdhrSuccess(approvalEvents[i])
+          submitReceipts.push({ ...receipt, pqcTaskId: submitPayloads[i].pqcTaskId })
+          for (const key of draftKeys[i]) {
+            try { localStorage.removeItem(key) }
+            catch (cleanupError) { message.warning('检验已提交，但本机草稿清理失败：' + resolveErrorMessage(cleanupError)) }
+          }
+        })
         if (!isCurrent()) return
-        submitReceipts.push({ pqcTaskId: submitPayload.pqcTaskId, ...submitReceipt })
+        pqcBatchSignedCount.value = submitReceipts.length
       } catch (error) {
         console.error('[PQC签名诊断] 正式提交失败', {
-          index,
-          submission: describePqcSubmissionIdentity(submitPayload),
+          submissions: payloads.map(describePqcSubmissionIdentity),
           message: resolveErrorMessage(error)
         })
-        await recoverPqcSubmitReceiptAfterUncertainError(error, submitPayload.pqcTaskId, methodKey, isCurrent)
+        const uncertain = await recoverPqcSubmitReceiptAfterUncertainError(error, first.pqcTaskId, methodKeys[index], isCurrent)
+        if (uncertain) {
+          indices.forEach(i => pqcUncertainMethods.add(methodKeys[i]))
+        }
         if (!isCurrent()) return
+        if (submitReceipts.length) {
+          const orderId = first.activeOrderId
+          const detail = uncertain ? frontlineErrorMessage.value : resolveErrorMessage(error)
+          const summary = batchInterruption(submitPayloads.length, submitReceipts.length, indices.length, uncertain)
+          payloadLoading.value = false
+          pqcActionInProgress.value = false
+          resetPqcSubmissionDrafts(submitReceipts.map(r => r.pqcTaskId), submitReceipts, submittedByName)
+          resetPqcBatchSignatureState()
+          syncPqcSubmissionReceipts(orderId, submitReceipts)
+          pqcSubmitResultUncertain.value = Boolean(uncertain)
+          showFrontlineError(summary + ' ' + detail)
+          void syncPqcSubmittedInspectionInBackground(orderId, submitReceipts)
+          return
+        }
+        if (submitPayloads.length > 1) {
+          const detail = uncertain ? frontlineErrorMessage.value : resolveErrorMessage(error)
+          showFrontlineError(batchInterruption(submitPayloads.length, 0, indices.length, Boolean(uncertain)) + ' ' + detail)
+          return
+        }
         throw error
       }
     }

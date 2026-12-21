@@ -22,16 +22,49 @@ public interface MesMarketReleaseHandoverMapper extends BaseMapperX<MesMarketRel
                 +"FROM mes_pro_edhr_market_release_handover h_prior JOIN mes_pro_edhr_market_release_handover h_current "
                 +"ON h_current.tenant_id=h_prior.tenant_id AND h_current.batch_execution_id=h_prior.batch_execution_id "
                 +"WHERE h_prior.tenant_id={1} AND h_prior.recipient_user_id={0} AND h_prior.deleted=0 AND h_current.deleted=0 "
+                +"AND h_prior.release_transaction_id=h_current.release_transaction_id "
                 +"AND h_current.id=(SELECT MAX(h_latest.id) FROM mes_pro_edhr_market_release_handover h_latest "
-                +"WHERE h_latest.tenant_id=h_current.tenant_id AND h_latest.batch_execution_id=h_current.batch_execution_id AND h_latest.deleted=0) "
+                +"WHERE h_latest.tenant_id=h_current.tenant_id AND h_latest.batch_execution_id=h_current.batch_execution_id "
+                +"AND h_latest.release_transaction_id=h_current.release_transaction_id AND h_latest.deleted=0) "
+                +"AND h_current.release_transaction_id=(SELECT MAX(rt.id) FROM mes_pro_edhr_release_transaction rt "
+                +"WHERE rt.tenant_id=h_current.tenant_id AND rt.batch_execution_id=h_current.batch_execution_id AND rt.deleted=0 "
+                +"AND rt.release_status NOT IN ('REJECTED','WITHDRAWN')) "
                 +"AND h_current.original_user_id<>{0} AND (h_current.recalled_at IS NOT NULL OR h_current.recipient_user_id<>{0})))",actor,tenant);
         return query;
     }
     default List<Row> history(Long batchId) {
         return selectList(new LambdaQueryWrapperX<Row>().eq(Row::getBatchExecutionId, batchId).orderByDesc(Row::getId));
     }
-    default List<Row> historyForUpdate(Long batchId) {
-        return selectList(new LambdaQueryWrapperX<Row>().eq(Row::getBatchExecutionId,batchId).orderByDesc(Row::getId).last("FOR UPDATE"));
+    /** Access decisions are scoped to the current release round; audit history remains available via history(). */
+    default List<Row> currentRoundHistory(Long batchId) {
+        return currentRoundHistoryInternal(batchId,
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
+    }
+    @org.apache.ibatis.annotations.Select("""
+            SELECT h.* FROM mes_pro_edhr_market_release_handover h
+            WHERE h.tenant_id = #{tenantId} AND h.batch_execution_id = #{batchId} AND h.deleted = 0
+              AND h.release_transaction_id = (
+                SELECT MAX(rt.id) FROM mes_pro_edhr_release_transaction rt
+                WHERE rt.tenant_id = h.tenant_id AND rt.batch_execution_id = #{batchId} AND rt.deleted = 0
+                  AND rt.release_status NOT IN ('REJECTED', 'WITHDRAWN'))
+            ORDER BY h.id DESC
+            """)
+    List<Row> currentRoundHistoryInternal(@org.apache.ibatis.annotations.Param("batchId") Long batchId,
+                                          @org.apache.ibatis.annotations.Param("tenantId") Long tenantId);
+    @org.apache.ibatis.annotations.Select("""
+            SELECT h.* FROM mes_pro_edhr_market_release_handover h
+            WHERE h.tenant_id = #{tenantId} AND h.batch_execution_id = #{batchId} AND h.deleted = 0
+              AND h.release_transaction_id = (
+                SELECT MAX(rt.id) FROM mes_pro_edhr_release_transaction rt
+                WHERE rt.tenant_id = h.tenant_id AND rt.batch_execution_id = #{batchId} AND rt.deleted = 0
+                  AND rt.release_status NOT IN ('REJECTED', 'WITHDRAWN'))
+            ORDER BY h.id DESC FOR UPDATE
+            """)
+    List<Row> currentRoundHistoryForUpdateInternal(@org.apache.ibatis.annotations.Param("batchId") Long batchId,
+                                                   @org.apache.ibatis.annotations.Param("tenantId") Long tenantId);
+    default List<Row> currentRoundHistoryForUpdate(Long batchId) {
+        return currentRoundHistoryForUpdateInternal(batchId,
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
     }
     default boolean hasActorHistory(Long actor) {
         return actor!=null && selectCount(new LambdaQueryWrapperX<Row>().and(q -> q.eq(Row::getOriginalUserId,actor).or().eq(Row::getRecipientUserId,actor)))>0;
@@ -54,6 +87,7 @@ public interface MesMarketReleaseHandoverMapper extends BaseMapperX<MesMarketRel
                    h.recipient_user_id, h.recipient_user_name, h.recalled_at, CASE WHEN EXISTS (SELECT 1 FROM mes_pro_edhr_market_release_handover h_prior
                 WHERE h_prior.tenant_id = h.tenant_id AND h_prior.deleted = 0
                   AND h_prior.batch_execution_id = h.batch_execution_id
+                  AND h_prior.release_transaction_id = h.release_transaction_id
                   <choose><when test="actor != null">AND h_prior.recipient_user_id = #{actor}</when>
                   <otherwise>AND h_prior.recipient_user_id IS NULL</otherwise></choose>) THEN 1 ELSE 0 END AS actor_recipient
             FROM mes_pro_edhr_market_release_handover h
@@ -62,7 +96,12 @@ public interface MesMarketReleaseHandoverMapper extends BaseMapperX<MesMarketRel
               <foreach collection="batchIds" item="id" open="(" separator="," close=")">#{id}</foreach>
               AND h.id = (SELECT MAX(latest.id) FROM mes_pro_edhr_market_release_handover latest
                   WHERE latest.tenant_id = h.tenant_id AND latest.deleted = 0
-                    AND latest.batch_execution_id = h.batch_execution_id)
+                    AND latest.batch_execution_id = h.batch_execution_id
+                    AND latest.release_transaction_id = h.release_transaction_id)
+              AND h.release_transaction_id = (SELECT MAX(rt.id) FROM mes_pro_edhr_release_transaction rt
+                  WHERE rt.tenant_id = h.tenant_id AND rt.deleted = 0
+                    AND rt.batch_execution_id = h.batch_execution_id
+                    AND rt.release_status NOT IN ('REJECTED', 'WITHDRAWN'))
             </script>
             """)
     List<AccessRow> selectAccessByBatchIdsInternal(

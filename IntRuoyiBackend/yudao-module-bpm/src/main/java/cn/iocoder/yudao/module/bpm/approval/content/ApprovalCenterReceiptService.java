@@ -6,7 +6,9 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewRece
 import cn.iocoder.yudao.module.bpm.dal.mysql.approval.BpmApprovalReviewReceiptMapper;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpCreationAuditVerificationService;
+import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
 @Service
@@ -14,13 +16,60 @@ public class ApprovalCenterReceiptService {
     private final BpmApprovalReviewReceiptMapper mapper;
     private final ElectronicSignatureVerifiedFactService signatures;
     private final GxpCreationAuditVerificationService audits;
-    public ApprovalCenterReceiptService(BpmApprovalReviewReceiptMapper mapper, ElectronicSignatureVerifiedFactService signatures, GxpCreationAuditVerificationService audits) { this.mapper = mapper; this.signatures = signatures; this.audits = audits; }
+    private final GxpAuditService ledger;
+    private final ApprovalReviewPrepareService prepares;
+    public ApprovalCenterReceiptService(BpmApprovalReviewReceiptMapper mapper,
+            ElectronicSignatureVerifiedFactService signatures, GxpCreationAuditVerificationService audits,
+            GxpAuditService ledger, ApprovalReviewPrepareService prepares) {
+        this.mapper = mapper;
+        this.signatures = signatures;
+        this.audits = audits;
+        this.ledger = ledger;
+        this.prepares = prepares;
+    }
     public BpmApprovalReviewReceiptDO findVerified(Long actor, String key) {
         return verify(actor,mapper.selectExact(TenantContextHolder.getRequiredTenantId(),key));
     }
     public BpmApprovalReviewReceiptDO findVerifiedCurrent(Long actor,String key) {
         return verify(actor,mapper.selectExactCurrent(TenantContextHolder.getRequiredTenantId(),key));
     }
+    public record Recovery(String idempotencyKey, String prepareId, ApprovalDecisionReceipt receipt, boolean retired) {}
+
+    @Transactional(rollbackFor = Exception.class)
+    public Recovery recoverMarketRelease(Long actor, String key, String moduleCode,
+            String sourceTaskType, String sourceTaskId, String prepareId) {
+        if (!"EDHR".equals(moduleCode) || !"EDHR_WORK_TASK".equals(sourceTaskType)
+                || prepareId == null || key == null || !key.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")) {
+            throw new IllegalArgumentException("APPROVAL_REQUEST_IDENTITY_MISMATCH");
+        }
+        ledger.acquireLedgerLock();
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        if (mapper.lockEdhrPreview(tenant, actor, prepareId, sourceTaskId) == null) {
+            throw new IllegalArgumentException("APPROVAL_PREPARE_NOT_FOUND");
+        }
+        var committed = findVerifiedCurrent(actor, key);
+        if (committed != null) {
+            requireIdentity(committed, moduleCode, sourceTaskType, sourceTaskId, prepareId);
+            return new Recovery(key, prepareId, response(committed), false);
+        }
+        // Absence alone is insufficient: a request may still be authenticating outside the transaction.
+        var preview = prepares.require(actor, prepareId, false);
+        if (!moduleCode.equals(preview.getOwnerCode()) || !"EDHR_RELEASE".equals(preview.getSubjectType())
+                || !sourceTaskType.equals(preview.getSourceTaskType()) || !Objects.equals(sourceTaskId, preview.getSourceTaskId())
+                || !prepareId.equals(preview.getPrepareId())) {
+            throw new IllegalArgumentException("APPROVAL_REQUEST_IDENTITY_MISMATCH");
+        }
+        String retired = mapper.retiredRequest(tenant, prepareId);
+        if (retired == null) {
+            if (mapper.retirePreview(tenant, prepareId, actor, sourceTaskId, key) != 1) {
+                throw new IllegalStateException("APPROVAL_PREVIEW_RETIREMENT_FAILED");
+            }
+        } else if (!retired.equals(key)) {
+            throw new IllegalArgumentException("APPROVAL_IDEMPOTENCY_CONFLICT");
+        }
+        return new Recovery(key, prepareId, null, true);
+    }
+
     public ApprovalDecisionReceipt findDecisionReceipt(Long actor, String key, String moduleCode,
             String sourceTaskType, String sourceTaskId, String prepareId) {
         return ApprovalReviewDiagnostics.observe("RECEIPT_QUERY", actor, key, prepareId, sourceTaskId, diagnostic -> {
@@ -32,6 +81,13 @@ public class ApprovalCenterReceiptService {
         if (row == null) { diagnostic.outcome("NOT_FOUND_UNCONFIRMED"); return null; }
         diagnostic.references(null, null, row.getCenterSignatureId(), row.getId());
         diagnostic.stage("RECEIPT_TASK_IDENTITY");
+        requireIdentity(row, moduleCode, sourceTaskType, sourceTaskId, prepareId);
+        diagnostic.outcome("VERIFIED_RECEIPT_FOUND");
+        return response(row);
+        });
+    }
+    private static void requireIdentity(BpmApprovalReviewReceiptDO row, String moduleCode,
+            String sourceTaskType, String sourceTaskId, String prepareId) {
         var identity = ApprovalContentJson.parse(row.getIdentityJson());
         if (!Objects.equals(moduleCode, identity.path("ownerCode").asText())
                 || !Objects.equals(sourceTaskType, identity.path("sourceTaskType").asText())
@@ -39,9 +95,6 @@ public class ApprovalCenterReceiptService {
                 || (prepareId != null && !Objects.equals(prepareId, row.getPrepareId()))) {
             throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400, "签署回执与本次任务或预览不一致。");
         }
-        diagnostic.outcome("VERIFIED_RECEIPT_FOUND");
-        return response(row);
-        });
     }
     private BpmApprovalReviewReceiptDO verify(Long actor,BpmApprovalReviewReceiptDO row) {
         if (row == null) return null;
