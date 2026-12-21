@@ -4,12 +4,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { runInNewContext } from 'node:vm'
-import { reactive } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { parsePositiveRouteQueryId } from '../src/utils/routeQueryId.ts'
 import cloneDeep from 'lodash-es/cloneDeep.js'
-import { createFormalActionGuard, completeApprovalWrite } from '../src/store/modules/approvalCenterInvalidationState.ts'
+import { createFormalActionGuard, createApprovalListLoader } from '../src/store/modules/approvalCenterInvalidationState.ts'
 
 const frontlineFile = 'feedback/FrontlineFixedTemplatePanel.vue'
-const candidateFile = 'edhr-work-task/WorkTaskBoardPage.vue'
 const source = file => readFileSync(new URL(`../src/views/mes/pro/${file}`, import.meta.url), 'utf8')
 const declaration = (file, name, nextName) => {
   const text = source(file)
@@ -271,137 +271,215 @@ test('actual PQC receipt read cannot prove the attempt even in the same original
   assert.equal(f.writes.length, 1)
 })
 
-const candidateFixture = () => {
-  let sessionKey = 'original-session'
-  let confirm = async () => true, write = async () => true
-  const notices = [], events = [], writes = []
-  const hooks = {}
-  let confirms = 0
-  const route = { fullPath: '/work-task?taskType=REVIEW' }
-  const activeTab = { value: 'candidate' }, queryParams = { pageNo: 1, taskType: 'REVIEW' }
-  const row = { id: '9223372036854775806', executionId: '22', taskType: 'REVIEW', status: 'TODO',
-    batchExecutionId: '33', signatureCellKey: 'cell-1', bpmTaskId: 'bpm-task-1' }
-  const runtime = evaluate(
-    declaration(candidateFile, 'candidateSignatureWrites', 'initializeRouteFilters')
-    + '\nglobalThis.api = { handleCompleteCandidateSignature, invalidateCandidateSignatureContext, candidateSignatureTaskIdentity, candidateSignatureWrites }', {
-      route, activeTab, queryParams, completeApprovalWrite,
-      watch: (key, invalidate, options) => { hooks.watch = { key, invalidate, options } },
-      onBeforeUnmount: invalidate => { hooks.unmount = invalidate },
-      onDeactivated: invalidate => { hooks.deactivate = invalidate },
-      approvalInvalidation: {
-        syncSession: () => ({ key: sessionKey }),
-        captureEdhrSuccess: identity => ({ session: { key: sessionKey }, identity }),
-        isCurrent: key => sessionKey === key, publishEdhrSuccess: event => events.push(event)
-      },
-      message: { confirm: () => { confirms++; return confirm() },
-        success: text => notices.push(text), warning: text => notices.push(text), error: text => notices.push(text) },
-      completeEdhrCandidateSignatureTask: (id, executionId) => { writes.push({ id, executionId }); return write() },
-      getList: async () => {}, loadError: { value: '' }, resolveErrorMessage: error => error.message
+// REVIEW_IN_MODULE opens the approval detail. The retired board no longer signs from a list row.
+const centerFile = '../../approval-center/index.vue'
+const detailFile = 'edhr/ApprovalDetailPage.vue'
+const taskId = '9223372036854775806'
+const taskQuery = { id: '22', workTaskId: taskId }
+const detailPath = '/mes/pro/feedback/edhr-approval/detail'
+
+test('candidate review opens the formal approval task without a list-side write', () => {
+  const locations = []
+  const f = evaluate(
+    declaration(centerFile, 'isDccModuleHandlingAction', 'resolveViewDisabledReason')
+    + declaration(centerFile, 'canReview', 'resetReviewRequestContext')
+    + '\nglobalThis.open = openReviewAction', {
+      queryParams: { viewType: 'TODO' }, bpmMissingPermissionReason: () => '',
+      DCC_OFFLINE_TRAINING_RECORD: 'DCC_OFFLINE_TRAINING_RECORD',
+      router: { push: location => locations.push(location) }, openReviewDialog: assert.fail
     })
-  return { ...runtime.api, runtime, row, route, notices, events, writes, hooks,
-    get confirms() { return confirms }, setConfirm: fn => { confirm = fn }, setWrite: fn => { write = fn },
-    setSession: key => { sessionKey = key } }
+  f.open({ moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: taskId,
+    availableActions: ['REVIEW_IN_MODULE', 'PROCESS_IN_MODULE'],
+    decisionDetailRoute: detailPath, decisionDetailQuery: taskQuery })
+  assert.equal(locations.length, 1)
+  assert.equal(locations[0].path, detailPath)
+  assert.deepEqual({ ...locations[0].query }, taskQuery)
+})
+
+const candidateFixture = () => {
+  const session = ref('original-session')
+  const route = reactive({ fullPath: detailPath + '?id=22&workTaskId=' + taskId, query: { ...taskQuery } })
+  const hooks = {}, notices = [], events = [], writes = [], reads = []
+  const write = deferred(), read = deferred()
+  const row = { id: 22, executionId: 22, workTaskId: taskId, taskType: 'REVIEW', status: 1,
+    canApprove: true, signatureCellKey: 'cell-1', bpmTaskId: 'bpm-1', processInstanceId: 'instance-1',
+    approvalSnapshotId: 33, approvalSnapshotHash: 'hash-1', executionSnapshotJson: '{}' }
+  const runtime = evaluate(
+    declaration(detailFile, 'loading', 'resolveApprovalTaskKind')
+    + declaration(detailFile, 'requiredDetailError', 'canApprove')
+    + declaration(detailFile, 'resolveApproveSuccessMessage', 'loadArchive')
+    + 'let approvalDetailReadGeneration = 0;\n'
+    + declaration(detailFile, 'loadDetail', 'openArchiveGenerateDialog')
+    + '\nglobalThis.api = { detail, loading, loadError, actionError, actionLoading, actionDialogVisible, actionForm, openActionDialog, submitAction }', {
+      route, ref, reactive, computed, watch, createFormalActionGuard, parsePositiveRouteQueryId,
+      onDeactivated: callback => { hooks.deactivate = callback },
+      onBeforeUnmount: callback => { hooks.unmount = callback },
+      hasApprovePermission: ref(true), buildSignatureTimePayload: () => ({}),
+      EDHR_EXECUTION_STATUS: { SUBMITTED: 1 }, EDHR_APPROVAL_ACTION_RESULT_TYPE: { REVIEW_INTERMEDIATE: 'REVIEW_INTERMEDIATE' },
+      approvalInvalidation: {
+        syncSession: () => ({ key: session.value }), isCurrent: key => session.value === key,
+        captureEdhrSuccess: identity => ({ session: { key: session.value }, identity }),
+        publishEdhrSuccess: event => events.push(event)
+      },
+      approveEdhrExecution: (payload, options) => { writes.push({ payload, options }); return write.promise },
+      getEdhrApprovalDetail: (id, workTaskId, bpmTaskId, options) => {
+        reads.push({ id, workTaskId, options })
+        return read.promise
+      },
+      getEdhrTrackingTimeline: async () => [], getEdhrExecutionSignaturePage: async () => ({ list: [] }),
+      loadArchive: async () => {}, resolveErrorMessage: error => error.message,
+      message: { success: text => notices.push(text), error: text => notices.push(text) }
+    })
+  const api = runtime.api
+  api.detail.value = row
+  api.openActionDialog('approve')
+  assert.equal(api.actionDialogVisible.value, true)
+  api.actionForm.password = 'test-only'
+  return { ...api, row, route, session, hooks, notices, events, writes, reads, write, read }
 }
+
 for (const [name, change] of [
   ['route', f => { f.route.fullPath += '&away=1' }],
-  ['session', f => f.setSession('new-session')],
-  ['deactivate', f => f.hooks.deactivate()],
+  ['session', f => { f.session.value = 'new-session' }],
+  ['deactivation', f => f.hooks.deactivate()],
   ['unmount', f => f.hooks.unmount()],
-  ['formal task', f => { f.row.bpmTaskId = 'another-task' }],
-  ['list view', f => { f.runtime.activeTab.value = 'done' }],
-  ['query', f => { f.runtime.queryParams.pageNo = 2 }]
+  ['formal task', f => { f.detail.value.bpmTaskId = 'another-task' }],
+  ['snapshot', f => { f.detail.value.approvalSnapshotHash = 'replaced' }],
+  ['route round trip', f => {
+    const original = f.route.fullPath
+    f.route.fullPath += '&away=1'
+    f.route.fullPath = original
+  }]
 ]) {
-  test(`actual candidate confirmation ${name} switch stops writes and duplicate confirmation`, async () => {
-    const f = candidateFixture(), confirmation = deferred()
-    f.setConfirm(() => confirmation.promise)
-    const pending = f.handleCompleteCandidateSignature(f.row)
-    await f.handleCompleteCandidateSignature({ ...f.row })
-    assert.equal(f.confirms, 1)
+  test('candidate confirmation is revoked on ' + name, async () => {
+    const f = candidateFixture()
     change(f)
-    confirmation.resolve(true)
-    await pending
+    assert.equal(f.actionDialogVisible.value, false)
+    assert.equal(f.actionForm.password, '')
+    if (name === 'session' || name.startsWith('route')) assert.equal(f.detail.value, undefined)
+    await f.submitAction()
     assert.equal(f.writes.length, 0)
     assert.equal(f.events.length, 0)
     assert.equal(f.notices.length, 0)
-    assert.equal(f.candidateSignatureWrites.size, 0)
   })
 }
-test('actual candidate registered context watcher invalidates confirmation after leaving and returning', async () => {
-  const f = candidateFixture(), confirmation = deferred()
-  f.setConfirm(() => confirmation.promise)
-  const pending = f.handleCompleteCandidateSignature(f.row)
-  await f.handleCompleteCandidateSignature({ ...f.row, executionId: 'changed-execution' })
-  assert.equal(f.confirms, 1)
-  assert.equal(f.hooks.watch.options.flush, 'sync')
-  f.route.fullPath += '&away=1'
-  f.hooks.watch.invalidate()
-  f.route.fullPath = '/work-task?taskType=REVIEW'
-  f.hooks.watch.invalidate()
-  confirmation.resolve(true)
+
+const reviewReceipt = { status: 1, resultType: 'REVIEW_INTERMEDIATE' }
+test('candidate signs once, closes the dialog and refreshes the current task', async () => {
+  const f = candidateFixture()
+  const pending = f.submitAction()
+  f.openActionDialog('approve')
+  await f.submitAction()
+  assert.equal(f.writes.length, 1)
+  f.write.resolve(reviewReceipt)
+  f.read.resolve({ ...f.row, canApprove: false })
   await pending
-  assert.equal(f.writes.length, 0)
-  assert.equal(f.events.length, 0)
-  assert.equal(f.notices.length, 0)
-  assert.equal(f.candidateSignatureWrites.size, 0)
+  assert.equal(f.events.length, 1)
+  assert.equal(f.actionDialogVisible.value, false)
+  assert.equal(f.actionForm.password, '')
+  assert.equal(f.actionLoading.value, false)
+  assert.equal(f.loading.value, false)
+  assert.equal(f.detail.value.canApprove, false)
+  assert.equal(f.actionError.value, '')
+  assert.equal(f.loadError.value, '')
+  assert.equal(f.reads.length, 1)
 })
+
 for (const outcome of ['success', 'failure']) {
-  test(`actual candidate late write ${outcome} cannot notify or load a new context`, async () => {
-    const f = candidateFixture(), write = deferred()
-    let reads = 0
-    f.setWrite(() => write.promise)
-    f.runtime.getList = async () => { reads++ }
-    const pending = f.handleCompleteCandidateSignature(f.row)
-    await tick()
+  test('duplicate candidate signature is locked and late ' + outcome + ' cannot update a new session', async () => {
+    const f = candidateFixture()
+    const pending = f.submitAction()
+    await f.submitAction()
     assert.equal(f.writes.length, 1)
-    await f.handleCompleteCandidateSignature(f.row)
-    assert.equal(f.confirms, 1)
-    f.route.fullPath += '&away=1'
-    f.setSession('new-session')
-    if (outcome === 'success') write.resolve(true)
-    else write.reject(Error('old failure'))
+    const { payload, options } = f.writes[0]
+    assert.equal(payload.workTaskId, taskId)
+    assert.equal(payload.executionId, f.row.executionId)
+    assert.equal(payload.bpmTaskId, f.row.bpmTaskId)
+    assert.equal(payload.approvalSnapshotHash, f.row.approvalSnapshotHash)
+    assert.equal(options.isRequestContextCurrent(), true)
+    f.session.value = 'new-session'
+    assert.equal(options.isRequestContextCurrent(), false)
+    f.actionError.value = 'new-error'
+    f.actionLoading.value = true
+    if (outcome === 'success') f.write.resolve(reviewReceipt)
+    else f.write.reject(Error('old failure'))
     await pending
     assert.equal(f.events.length, outcome === 'success' ? 1 : 0)
-    if (outcome === 'success') assert.equal(f.events[0].session.key, 'original-session')
-    assert.equal(reads, 0)
+    if (outcome === 'success') {
+      assert.equal(f.events[0].session.key, 'original-session')
+      assert.equal(f.events[0].identity.sourceTaskId, taskId)
+    }
+    assert.equal(f.reads.length, 0)
     assert.equal(f.notices.length, 0)
-    assert.equal(f.candidateSignatureWrites.size, 0)
+    assert.equal(f.actionError.value, 'new-error')
+    assert.equal(f.actionLoading.value, true)
   })
 }
-test('actual candidate refresh receives the guard and its stale failure has no new UI warning', async () => {
-  const f = candidateFixture(), read = deferred()
-  let guard
-  f.runtime.getList = current => { guard = current; return read.promise }
-  const pending = f.handleCompleteCandidateSignature(f.row)
-  await tick()
-  assert.equal(guard(), true)
-  f.route.fullPath += '&away=1'
-  assert.equal(guard(), false)
-  read.reject(Error('old read failure'))
-  await pending
-  assert.deepEqual(f.notices, ['签名完成'])
-  assert.equal(f.events.length, 1)
-})
-test('actual work task list read/finally cannot clear or overwrite a new context during candidate refresh', async () => {
-  const f = candidateFixture(), read = deferred()
-  const listRuntime = evaluate('let workTaskListSequence = 0;\n'
-    + declaration(candidateFile, 'getList', 'handleQuery') + '\nglobalThis.get = getList', {
-      loading: { value: false }, loadError: f.runtime.loadError, list: { value: ['original'] }, total: { value: 1 },
-      activeTab: { value: 'candidate' }, buildQuery: () => ({}), resolveMyPageStatus: () => 'TODO',
-      getEdhrWorkTaskCandidateTodoPage: () => read.promise, refreshStats: assert.fail,
-      resolveErrorMessage: error => error.message
-    })
-  f.runtime.getList = listRuntime.get
-  const pending = f.handleCompleteCandidateSignature(f.row)
-  await tick()
-  f.invalidateCandidateSignatureContext()
-  f.route.fullPath += '&new=1'
-  listRuntime.loading.value = true
-  listRuntime.list.value = ['new-context']
-  listRuntime.loadError.value = 'new-error'
-  read.resolve({ list: ['old'], total: 20 })
-  await pending
-  assert.equal(listRuntime.loading.value, true)
-  assert.deepEqual(listRuntime.list.value, ['new-context'])
-  assert.equal(listRuntime.loadError.value, 'new-error')
-  assert.equal(f.events.length, 1)
-})
+
+for (const outcome of ['success', 'failure']) {
+  test('late candidate detail refresh ' + outcome + ' cannot replace a newer task or clear its loading state', async () => {
+    const f = candidateFixture()
+    const pending = f.submitAction()
+    f.write.resolve(reviewReceipt)
+    await tick()
+    assert.equal(f.reads.length, 1)
+    const { id, workTaskId, options } = f.reads[0]
+    assert.equal(id, taskQuery.id)
+    assert.equal(workTaskId, taskId)
+    assert.equal(options.isRequestContextCurrent(), true)
+    f.hooks.deactivate()
+    assert.equal(options.isRequestContextCurrent(), false)
+    f.detail.value = { ...f.row, workTaskId: '44' }
+    f.loading.value = true
+    f.loadError.value = 'new-error'
+    if (outcome === 'success') f.read.resolve(f.row)
+    else f.read.reject(Error('old read failure'))
+    await pending
+    assert.equal(f.detail.value.workTaskId, '44')
+    assert.equal(f.loading.value, true)
+    assert.equal(f.loadError.value, 'new-error')
+    assert.equal(f.actionError.value, '')
+    assert.equal(f.events.length, 1)
+    assert.equal(f.notices.length, 1)
+    assert.match(f.notices[0], /审核签名已完成/)
+  })
+}
+
+for (const [name, change] of [
+  ['list view', query => { query.viewType = 'DONE' }],
+  ['query', query => { query.pageNo = 2 }]
+]) {
+  test('old approval task list cannot overwrite a new ' + name + ' during refresh', async () => {
+    const read = deferred(), next = deferred()
+    const requests = []
+    const f = evaluate(
+      'let listUiGeneration = 0, approvalLastLoadedRouteStateKey;\n'
+      + declaration(centerFile, 'approvalListLoader', 'handlePagination')
+      + '\nglobalThis.load = getList', {
+        createApprovalListLoader, queryParams: { viewType: 'TODO', moduleCode: 'EDHR', pageNo: 1, pageSize: 10 },
+        list: ref([]), total: ref(0), loading: ref(false), loadError: ref(''),
+        approvalInvalidation: { syncSession: () => ({ key: 'session' }), isCurrent: key => key === 'session', revision: () => 0 },
+        buildApprovalCenterRouteStateKey: () => 'approval-center', isUnfilteredTodoQuery: () => false,
+        getApprovalTaskPage: (query, options) => {
+          requests.push(options)
+          return requests.length === 1 ? read.promise : next.promise
+        }
+      })
+    const pending = f.load()
+    change(f.queryParams)
+    assert.equal(requests[0].isRequestContextCurrent(), false)
+    const current = f.load()
+    f.loadError.value = 'new-error'
+    read.resolve({ list: [{ id: taskId }], total: 20 })
+    assert.equal(await pending, false)
+    assert.equal(f.loading.value, true)
+    assert.equal(f.loadError.value, 'new-error')
+    assert.equal(f.list.value.length, 0)
+    assert.equal(f.total.value, 0)
+    next.resolve({ list: [{ id: '44' }], total: 11 })
+    assert.equal(await current, true)
+    assert.equal(f.list.value[0].id, '44')
+    assert.equal(f.total.value, 11)
+    assert.equal(f.loading.value, false)
+  })
+}
