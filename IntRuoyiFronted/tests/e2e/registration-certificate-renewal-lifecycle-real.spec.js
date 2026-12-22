@@ -755,11 +755,7 @@ async function submitInitialUpload(page, evidence, testInfo) {
   await fillFormInput(dialog, '产品名称', initialProductName())
   const selectedOwnerCompanyName = await selectUploadOwnerCompany(page, dialog)
   await fillFormInput(dialog, '注册证号', certificateNo)
-  await selectBooleanOption(
-    page,
-    dialog.locator('[data-testid="registration-certificate-upload-classification"]'),
-    '二类'
-  )
+  await dialog.locator('[data-testid="registration-certificate-upload-classification"]').selectOption('第二类')
   const dateInputs = dialog.locator('input[placeholder="请选择日期"]')
   await fillDateInput(dateInputs.nth(0), '2025-12-31')
   await fillDateInput(dateInputs.nth(1), INITIAL_EFFECTIVE_DATE)
@@ -921,12 +917,12 @@ async function submitRenewal(page, currentRow, evidence, testInfo) {
   await fillDateInput(dateInputs.nth(0), config.businessDate)
   await fillDateInput(dateInputs.nth(1), config.businessDate)
   await fillDateInput(dateInputs.nth(2), RENEWAL_EXPIRY_DATE)
-  await selectDialogOption(page, dialog, '类别否变更', '是')
-  await dialog.locator('input[placeholder="请输入变更后的注册证号"]').fill(renewalCertificateNo)
+  await selectDialogOption(page, dialog, '产品分类是否变更', '是')
+  await dialog.locator('input[placeholder="请输入延续后的注册证号"]').fill(renewalCertificateNo)
   await selectBooleanOption(
     page,
     dialog.locator('[data-testid="registration-certificate-renewal-classification"]'),
-    '三类'
+    '第三类'
   )
   await dialog.locator('input[type="file"]').setInputFiles(renewalFilePath)
 
@@ -955,7 +951,7 @@ async function submitRenewal(page, currentRow, evidence, testInfo) {
     effectiveDate: config.businessDate,
     expiryDate: RENEWAL_EXPIRY_DATE,
     categoryChanged: true,
-    classification: '三类'
+    classification: '第三类'
   }
   return { certificateNo: renewalCertificateNo, requestId: renewalPayload.data }
 }
@@ -1135,7 +1131,7 @@ test.describe('registration certificate renewal lifecycle real path', () => {
             expectedSummary: expectedRegistrationSummary(
               '注册证上传审批',
               initialUpload.certificateNo,
-              '二类',
+              '第二类',
               initialUpload.selectedOwnerCompanyName
             )
           },
@@ -1179,7 +1175,7 @@ test.describe('registration certificate renewal lifecycle real path', () => {
           expectedSummary: expectedRegistrationSummary(
             '注册证延续审批',
             renewalUpload.certificateNo,
-            '三类',
+            '第三类',
             currentRow.ownerCompanyName || initialUpload.selectedOwnerCompanyName
           )
         },
@@ -1236,7 +1232,7 @@ test.describe('registration certificate renewal lifecycle real path', () => {
       }
       expect(renewalDetail.certificateNo).toBe(renewalUpload.certificateNo)
       expect(renewalDetail.versionId).toBe(renewalCurrentRow.versionId)
-      expect(renewalDetail.classification).toBe('三类')
+      expect(renewalDetail.classification).toBe('第三类')
 
       await page.goto(`${config.baseUrl}/mdm/registration-certificate`, {
         waitUntil: 'commit',

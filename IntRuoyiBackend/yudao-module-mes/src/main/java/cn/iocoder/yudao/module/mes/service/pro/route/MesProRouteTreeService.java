@@ -36,9 +36,15 @@ public class MesProRouteTreeService {
         List<MesProRouteDO> routeList = routes.selectList();
         Map<Long, String> productCodes = routeService.getObject().getProductCodesByRouteIds(routeList.stream()
                 .filter(route -> "FLOW".equals(route.getNodeType())).map(MesProRouteDO::getId).toList());
+        // 租户复制会保留上级目录，但只复制所选流程的正式版本。目录存在与模板可用是两件事。
+        Map<Long, List<Long>> groupTemplates = new HashMap<>();
         for (MesProRouteDO route : routeList) {
             MesProRouteVersionDO active = versions.selectActiveByRouteId(route.getId());
             MesProRouteVersionDO candidate = versions.selectOpenCandidateByRouteId(route.getId());
+            List<Long> processIds = structure(active);
+            boolean group = "GROUP".equals(route.getNodeType());
+            boolean unassigned = UNASSIGNED_CODE.equals(route.getCode());
+            if (group) groupTemplates.put(route.getId(), active == null || unassigned ? null : processIds);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", route.getId()); row.put("parentId", route.getParentId());
             row.put("nodeType", route.getNodeType()); row.put("name", route.getName()); row.put("code", route.getCode());
@@ -46,10 +52,18 @@ public class MesProRouteTreeService {
             row.put("status", route.getStatus()); row.put("activeRouteVersionId", active == null ? null : active.getId());
             row.put("activeRouteVersionNo", active == null ? null : active.getVersionNo());
             row.put("pendingStatus", candidate == null ? null : candidate.getLifecycleStatus());
-            row.put("processIds", structure(active));
-            MesProRouteVersionDO parent = route.getParentId() == null ? null : groupTemplate(route.getParentId());
-            row.put("different", parent != null && !structure(active).equals(structure(parent)));
+            row.put("processIds", processIds);
+            row.put("missingTemplate", group && !unassigned && active == null);
             result.add(row);
+        }
+        // 先收齐目录再比较，避免依赖查询顺序。不能比较时不应标成“与父级一致”。
+        for (Map<String, Object> row : result) {
+            Long parentId = (Long) row.get("parentId");
+            if (parentId != null && !groupTemplates.containsKey(parentId))
+                throw invalid("上级工艺目录不存在或不是分组：" + parentId);
+            List<Long> template = groupTemplates.get(parentId);
+            row.put("different", template == null || row.get("activeRouteVersionId") == null
+                    ? null : !template.equals(row.get("processIds")));
         }
         return result;
     }

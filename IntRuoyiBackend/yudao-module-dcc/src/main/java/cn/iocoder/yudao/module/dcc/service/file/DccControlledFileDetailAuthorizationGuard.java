@@ -64,23 +64,6 @@ class DccControlledFileDetailAuthorizationGuard {
     @Resource
     private cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper masterMapper;
 
-    @org.springframework.context.annotation.Lazy
-    @Resource
-    private cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService qmsFolderAccess;
-
-    /** Folder grants are for daily body preview only. Attachments and application records keep their own gates. */
-    boolean requirePreviewBodyRead(Long userId, DccControlledFileDO file, DccControlledFileBodyReadContext context) {
-        if (context.intent() == DccControlledFileBodyReadContext.Intent.DAILY && file != null
-                && "ACTIVE".equals(file.getStatus()) && file.getActivatedTime() != null
-                && file.getControlledTime() != null && hasAuthenticatedActor(userId, file)
-                && permissionSupport.isLibrary(file.getDccProjectCodeId()) && qmsFolderAccess.canRead(userId, file)) {
-            context.requireFile(file.getId(), file.getVersionNo());
-            return true;
-        }
-        requireBodyRead(userId, file, context);
-        return false;
-    }
-
     /** Body access is separate from metadata access. The requested intent never grants permission. */
     void requireBodyRead(Long userId, DccControlledFileDO file, DccControlledFileBodyReadContext context) {
         if (file == null || file.getId() == null || Boolean.TRUE.equals(file.getDeleted())

@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccQmsFolderDownloadGrantMapper;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccQmsFolderDownloadGrantVO.*;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderDownloadGrantService;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
@@ -263,13 +264,17 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
     }
     @Test
     @org.springframework.test.context.jdbc.SqlMergeMode(org.springframework.test.context.jdbc.SqlMergeMode.MergeMode.MERGE)
-    @org.springframework.test.context.jdbc.Sql({"/sql/g49_project_application_notify_tables.sql", "/sql/qms_folder_download_grant.sql"})
+    @org.springframework.test.context.jdbc.Sql(scripts = {"/sql/g49_project_application_notify_tables.sql", "/sql/qms_folder_download_grant.sql"},
+            config = @org.springframework.test.context.jdbc.SqlConfig(encoding = "UTF-8"))
     void qmsFolderGrantsUseCurrentMembershipAndPlacementWithoutOpeningTheLibrary() {
         var grants = new DccQmsFolderDownloadGrantService();
         var roles = mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);
         when(roles.hasAnyRoles(99L, "doc_control")).thenReturn(true);
         ReflectionTestUtils.setField(grants, "mapper", grantMapper);
         ReflectionTestUtils.setField(grants, "permissionApi", roles);
+        ReflectionTestUtils.setField(grants, "projectAccess", projects);
+        ReflectionTestUtils.setField(grants, "supervisors", mock(cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService.class));
+        when(projects.hasProjectEditorOrOwner(99L, 5L)).thenReturn(true);
         var access = new DccQmsFolderAccessService();
         ReflectionTestUtils.setField(access, "mapper", grantMapper);
         ReflectionTestUtils.setField(access, "grants", grants);
@@ -286,7 +291,7 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
                 INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,sort_order,active,source_template_id,source_node_key,deleted)
                 VALUES(502,1,5,500,'授权',1,TRUE,1,'sub',0),(503,1,5,500,'同级',2,TRUE,1,'sibling',0)
                 """);
-        grants.save(502L, List.of(7L), List.of());
+        saveGrants(grants, 502L, List.of(7L), List.of());
         // Both this folder and its file placement are created after the parent grant.
         jdbc.update("""
                 INSERT INTO dcc_project_folder(id,tenant_id,project_code_id,parent_id,name,sort_order,active,source_template_id,source_node_key,deleted)
@@ -297,45 +302,53 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
                 VALUES(3,1,5,504,20,5),(4,1,5,503,9007199254740993,5)
                 """);
         assertEquals(List.of("7"), grants.get(504L).inheritedFrom().get(0).deptIds());
-        var allowed = access.requireBrowse(100L, project);
-        assertFalse(allowed.fullProject());
-        assertEquals(Set.of(500L,502L,504L), allowed.scope().visibleIds());
-        assertEquals(Set.of(502L,504L), allowed.scope().downloadIds());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> access.requireBrowse(100L, project));
+        assertEquals(Set.of(502L,504L), access.scope(100L,5L).downloadIds());
         assertTrue(access.canRead(100L, files.selectById(20L)));
         assertFalse(access.canRead(100L, files.selectById(21L)));
         assertFalse(access.canRead(101L, files.selectById(20L)));
         var request = new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO();
         request.setDccProjectCodeId(5L); request.setBrowserScope("GLOBAL");
         request.setLatestVersionOnly(false); request.setPageNo(1); request.setPageSize(20);
-        var global = query.getControlledFileBrowserPage(100L, request);
-        assertEquals(1L, global.getTotal());
-        var row = global.getList().get(0);
-        assertEquals(20L, row.getId());
-        assertTrue(row.getCanDownloadOriginal());
-        assertTrue(row.getFolderGrantOnly());
-        assertTrue(row.getCanPreview());
-        assertFalse(row.getCanEditFile());
-        assertNull(row.getLatestControlledFileId());
-        request.setBrowserScope("PROJECT_FOLDER"); request.setProjectFolderId(500L);
-        assertEquals(0L, query.getControlledFileBrowserPage(100L, request).getTotal());
-        request.setProjectFolderId(503L);
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> query.getControlledFileBrowserPage(100L, request));
-        request.setProjectFolderId(504L);
-        assertEquals(1L, query.getControlledFileBrowserPage(100L, request).getTotal());
+        request.setBrowserScope("PROJECT_FOLDER"); request.setProjectFolderId(504L);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> query.getControlledFileBrowserPage(100L, request));
+        jdbc.update("INSERT INTO system_dept(id,tenant_id,parent_id,name,status,deleted) VALUES(10,1,7,'子',0,0),(11,1,10,'孙',0,0),(12,1,11,'组',0,0)");
+        jdbc.update("UPDATE system_users SET dept_id=12 WHERE id=100");
+        assertTrue(access.canRead(100L, files.selectById(20L)));
+        jdbc.update("UPDATE system_dept SET parent_id=8 WHERE id=10");
+        assertFalse(access.canRead(100L, files.selectById(20L)));
+        jdbc.update("UPDATE system_dept SET parent_id=7 WHERE id=10");
+        assertTrue(access.canRead(100L, files.selectById(20L)));
+        jdbc.update("UPDATE system_users SET status=1 WHERE id=100");
+        assertFalse(access.canRead(100L, files.selectById(20L)));
+        jdbc.update("UPDATE system_users SET status=0 WHERE id=100");
         jdbc.update("UPDATE system_users SET dept_id=8 WHERE id=100");
         assertFalse(access.canRead(100L, files.selectById(20L)));
-        grants.save(502L, List.of(7L), List.of(100L));
+        saveGrants(grants, 502L, List.of(7L), List.of(100L));
         assertTrue(access.canRead(100L, files.selectById(20L)));
         jdbc.update("UPDATE dcc_project_file_placement SET storage_directory_id=6 WHERE id=3");
         assertFalse(access.canRead(100L, files.selectById(20L)));
         jdbc.update("UPDATE dcc_project_file_placement SET storage_directory_id=5,project_folder_id=503 WHERE id=3");
         assertFalse(access.canRead(100L, files.selectById(20L)));
         jdbc.update("UPDATE dcc_project_file_placement SET project_folder_id=504 WHERE id=3");
-        grants.save(502L, List.of(), List.of());
+        saveGrants(grants, 502L, List.of(), List.of());
         assertFalse(access.canRead(100L, files.selectById(20L)));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> query.getControlledFileBrowserPage(100L, request));
+    }
+
+    private void saveGrants(DccQmsFolderDownloadGrantService grants, long id, List<Long> depts, List<Long> users) {
+        var revision = grants.get(id).revision();
+        var options = grants.options(id, new Filter(new Save(depts, users, revision, null), null, "", null, 1, 10, false));
+        Save save = new Save(depts, users, revision, options.preview());
+        grants.save(id, save);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> grants.save(id, save));
+        var history = grants.history(id, "文控测试", "", 1, 10);
+        assertFalse(history.list().isEmpty(), () -> "operation rows " + grantMapper.history(1L, id));
+        assertEquals(options.change(), history.list().get(0).change());
     }
 
     @Test void qmsOrdersAfterFilteringAndBeforePagingInBothBrowserScopes() {
@@ -344,7 +357,7 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
         project.setId(5L); project.setTenantId(1L); project.setLibraryScope("QMS"); project.setStatus("ENABLE");
         var qmsAccess = (DccQmsFolderAccessService) ReflectionTestUtils.getField(query, "qmsFolderAccess");
         when(qmsAccess.requireBrowse(99L, project)).thenReturn(
-                new DccQmsFolderAccessService.Browse(true, true, DccQmsFolderAccessService.Scope.EMPTY));
+                DccQmsFolderAccessService.Scope.EMPTY);
         var mapper = (cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper)
                 ReflectionTestUtils.getField(query, "projectCodeMapper");
         when(mapper.selectById(5L)).thenReturn(project);

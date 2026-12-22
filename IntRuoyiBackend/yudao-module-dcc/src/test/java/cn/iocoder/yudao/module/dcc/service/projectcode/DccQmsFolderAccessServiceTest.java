@@ -20,7 +20,6 @@ class DccQmsFolderAccessServiceTest {
                 new Folder(7L, 7L, 6L, "cycle"),
                 new Folder(8L, 8L, 2L, "foreign project"),
                 new Folder(9L, 7L, 1L, "sibling")));
-        assertEquals(Set.of(1L,2L,3L,4L), scope.visibleIds());
         assertEquals(Set.of(2L,3L,4L), scope.downloadIds());
     }
 
@@ -30,7 +29,6 @@ class DccQmsFolderAccessServiceTest {
         var parent = DccQmsFolderAccessService.expand(1L, 7L, Set.of(1L, 2L), folders);
         assertEquals(Set.of(1L,2L,3L), parent.downloadIds());
         var child = DccQmsFolderAccessService.expand(1L, 7L, Set.of(2L), folders);
-        assertEquals(Set.of(1L,2L), child.visibleIds());
         assertEquals(Set.of(2L), child.downloadIds());
     }
 }

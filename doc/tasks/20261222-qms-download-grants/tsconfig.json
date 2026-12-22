@@ -1,0 +1,19 @@
+{
+  "extends": "../../../IntRuoyiFronted/tsconfig.relaxed.json",
+  "compilerOptions": {
+    "types": [
+      "../../../IntRuoyiFronted/node_modules/vite/client"
+    ]
+  },
+  "include": [
+    "../../../IntRuoyiFronted/src/views/dcc/controlled-file/browser/GrantChanges.vue",
+    "../../../IntRuoyiFronted/src/views/dcc/controlled-file/browser/GrantPeople.vue",
+    "../../../IntRuoyiFronted/src/views/dcc/controlled-file/browser/QmsFolderDownloadGrants.vue",
+    "../../../IntRuoyiFronted/src/views/dcc/controlled-file/browser/qms-grants.ts",
+    "../../../IntRuoyiFronted/src/views/system/dept/components/DeptTreeSelect.vue",
+    "../../../IntRuoyiFronted/src/views/dcc/controlled-file/browser/ProjectBrowserPanel.vue",
+    "../../../IntRuoyiFronted/types/**/*.d.ts",
+    "../../../IntRuoyiFronted/src/types/*.d.ts",
+    "../../../IntRuoyiFronted/src/views/system/user/index.vue"
+  ]
+}

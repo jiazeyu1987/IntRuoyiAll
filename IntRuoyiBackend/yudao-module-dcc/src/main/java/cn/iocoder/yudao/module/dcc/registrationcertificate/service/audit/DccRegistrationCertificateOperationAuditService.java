@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.audit;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -77,7 +78,15 @@ public class DccRegistrationCertificateOperationAuditService {
                   LEFT JOIN dcc_registration_certificate_access_request r
                     ON r.tenant_id = v.tenant_id
                    AND r.deleted = 0
-                   AND r.id = (
+                   AND r.certificate_id = v.certificate_id
+                   AND r.request_type = 'UPLOAD_CERTIFICATE'
+                   AND r.status = 'APPROVED'
+                   AND ((f.id IS NULL AND v.version_type = 'INITIAL_CERTIFICATE'
+                         AND JSON_UNQUOTE(JSON_EXTRACT(r.detail_json, '$.operation')) = 'UPLOAD_CERTIFICATE'
+                         AND EXISTS (SELECT 1 FROM dcc_registration_certificate_snapshot s
+                                      WHERE s.tenant_id = v.tenant_id AND s.version_id = v.id
+                                        AND s.deleted = 0 AND %s))
+                     OR r.id = (
                          SELECT MIN(candidate_request.id)
                            FROM dcc_registration_certificate_access_request candidate_request
                            JOIN dcc_registration_certificate_access_request_file candidate_request_file
@@ -91,14 +100,14 @@ public class DccRegistrationCertificateOperationAuditService {
                             AND candidate_request.certificate_id = v.certificate_id
                             AND candidate_request.request_type = 'UPLOAD_CERTIFICATE'
                             AND candidate_request.status = 'APPROVED'
-                            AND candidate_request.deleted = 0)
+                            AND candidate_request.deleted = 0))
                  WHERE v.tenant_id = ?
                    AND v.certificate_id = ?
                    AND v.version_type = ?
                    AND v.status != 'DRAFT'
                    AND v.deleted = 0
                  ORDER BY v.version_no ASC, v.id ASC
-                """, (rs, rowNum) -> new OperationAuditRow(
+                """.formatted(DccRegistrationCertificateClassification.FILING_SQL), (rs, rowNum) -> new OperationAuditRow(
                 rs.getLong("version_id"),
                 rs.getObject("operator_id", Long.class),
                 rs.getObject("operated_at", LocalDateTime.class),

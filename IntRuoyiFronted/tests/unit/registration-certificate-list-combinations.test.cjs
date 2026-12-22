@@ -17,7 +17,7 @@ function load(file) {
 const model = load('src/views/dcc/registration-certificate/index/listModel.ts')
 const expected = {
   DOMESTIC:
-    'productName projectCode certificateNo classification effectiveDate expiryDate entrustedProduction status',
+    'productName projectCode certificateNo classification productionMode approvalDate effectiveDate expiryDate entrustedProduction status',
   CE: 'productNameEn productName projectCode ceCertificateNo classification firstApprovalDate effectiveDate expiryDate entrustedProduction notifiedBodyCode status',
   FDA: 'productNameEn productName submissionType kpNumber productCode classification approvalDate listingNumber listingDate customerHeld customerName factoryRegistrationStatus status'
 }
@@ -106,4 +106,28 @@ test('each local SFC compiles with the installed Vue compiler', () => {
     })
     assert.deepEqual(result.errors, [])
   }
+})
+
+test('domestic classification selects the right columns, names and filter fields without using page data', () => {
+  const types = ['DOMESTIC']
+  const filing = model.listScope({ classification: ['DOMESTIC|第一类'] })
+  const registration = model.listScope({ classification: ['DOMESTIC|第二类', 'DOMESTIC|第三类'] })
+  const mixed = model.listScope({ classification: ['DOMESTIC|第一类', 'CE|Class I'] })
+  assert.equal(model.fieldLabel('certificateNo', types, filing), '备案编号')
+  assert.equal(model.fieldLabel('certificateNo', types, registration), '注册证号')
+  assert.equal(model.fieldLabel('certificateNo', types, mixed), '注册证号 / 备案编号')
+  assert.deepEqual(model.defaultKeys(types, filing), ['certificateType', 'classification', 'productName', 'certificateNo', 'productionMode', 'approvalDate', 'projectCode', 'status'])
+  for (const key of ['expiryDate', 'effectiveDate', 'reminder', 'firstObtainedDate', 'entrustedProduction']) {
+    assert.equal(model.applicable(key, types, filing), false)
+    assert.equal(model.applicable(key, types, registration), true)
+  }
+  for (const key of ['productionMode', 'approvalDate']) {
+    assert.equal(model.applicable(key, types, registration), false)
+    assert.equal(model.defaultKeys(types, registration).includes(key), false)
+    assert.equal(model.applicable(key, types, filing), true)
+  }
+  const row = { factsJson: JSON.stringify({certificateType:'DOMESTIC',classification:'Ⅰ类',expiryDate:'2020-01-01',certificateNo:'备案-02',approvalDate:'2026-01-02'}), entrustedProduction:true, selfProduction:false }
+  assert.equal(model.cellValue(row, 'productionMode'), '委托生产')
+  assert.equal(model.cellValue(row, 'expiryDate'), '')
+  assert.equal(model.cellValue(row, 'reminder'), '')
 })

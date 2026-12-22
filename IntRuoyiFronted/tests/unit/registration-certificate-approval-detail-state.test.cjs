@@ -16,7 +16,7 @@ const changes=moduleFrom('src/views/dcc/registration-certificate/shared/changeDi
 const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve();await vue.nextTick()}
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
 const snapshot=(name='本次冻结产品')=>({status:'BPM_BOUND',requestedAt:1794933475000,purpose:'本次说明',submission:{ownerCompanyName:'冻结公司',factsJson:JSON.stringify({certificateType:'DOMESTIC',certificateNo:'旧顶层数据',ceCertificates:[]}),draft:{productName:name,registrantName:'冻结注册人',factsJson:JSON.stringify({certificateType:'FDA',submissionType:'EXEMPT',registrationNumber:'FDA-冻结号',ceCertificates:[]})}},changes:[{itemType:'PRODUCT_NAME',beforeValueJson:JSON.stringify({value:'变更前产品'}),afterValueJson:JSON.stringify({value:'变更后产品'})}],files:[{id:'71',fileKind:'REGISTRATION_CERTIFICATE',originalName:'批准信函.pdf'},{id:'72',fileKind:'CERTIFICATE_ATTACHMENT',originalName:'本次附件.pdf'},{id:'73',fileKind:'FDA_PRODUCT_DESCRIPTION',originalName:'产品描述.pdf'}]})
-function mount(get){
+function mount(get,downloads={}){
  const path='src/views/dcc/registration-certificate/approval/RequestDetailPanel.vue',descriptor=parse(fs.readFileSync(path,'utf8')).descriptor
  const script=compileScript(descriptor,{id:path}),compiled=compileTemplate({id:path,source:descriptor.template.content,compilerOptions:{bindingMetadata:script.bindings}});assert.deepEqual(compiled.errors,[])
  const exports={},template={}
@@ -26,6 +26,8 @@ function mount(get){
  new Function('exports','require','ref','computed','watch','shallowRef',transpile(script.content))(exports,id=>{
   if(id==='vue')return vue
   if(id==='@/config/axios')return {default:{get}}
+  if(id==='@/utils/permission')return {checkPermi:()=>true}
+  if(id==='@/utils/filt'||id==='@/api/dcc/registrationCertificate')return downloads
   if(id.endsWith('/facts'))return facts
   if(id==='./fields')return approvalFields
   if(id==='@/api/common/filePreview')return previewApi
@@ -40,7 +42,8 @@ function mount(get){
  new Function('exports','require',transpile(compiled.code))(template,()=>vue);exports.default.render=template.render
  const node=(type,text='')=>({type,text,props:{},children:[],parent:null})
  const renderer=vue.createRenderer({createElement:tag=>node(tag),createText:s=>node('#text',s),createComment:s=>node('#comment',s),insert(c,p,anchor){if(c.parent){const old=c.parent.children.indexOf(c);if(old>=0)c.parent.children.splice(old,1)}const i=anchor?p.children.indexOf(anchor):-1;if(i<0)p.children.push(c);else p.children.splice(i,0,c);c.parent=p},remove(c){if(c.parent)c.parent.children.splice(c.parent.children.indexOf(c),1)},setText:(n,s)=>n.text=s,setElementText:(n,s)=>{n.text=s;n.children=[]},parentNode:n=>n.parent,nextSibling:n=>n.parent?.children[n.parent.children.indexOf(n)+1],patchProp:(n,k,old,v)=>n.props[k]=v})
- const props=vue.reactive({requestId:42,processInstanceId:'process-A'}),root=node('root'),app=renderer.createApp({render:()=>vue.h(exports.default,props)})
+ const active=vue.ref(true)
+ const props=vue.reactive({requestId:42,processInstanceId:'process-A'}),root=node('root'),app=renderer.createApp({render:()=>vue.h(vue.KeepAlive,null,{default:()=>active.value?vue.h(exports.default,props):null})})
  const ordinary=tag=>vue.defineComponent({inheritAttrs:false,setup:(_,ctx)=>()=>vue.h(tag,ctx.attrs,[ctx.slots.header?.(),ctx.slots.default?.()])})
  for(const tag of ['el-card','el-descriptions','el-descriptions-item','el-form','el-button'])app.component(tag,ordinary(tag))
  app.component('el-alert',vue.defineComponent({props:['title'],setup:p=>()=>vue.h('alert',{},p.title)}))
@@ -51,8 +54,48 @@ function mount(get){
  app.mount(root)
  const nodes=(type,n=root)=>[...(n.type===type?[n]:[]),...n.children.flatMap(c=>nodes(type,c))]
  const text=(n=root)=>n.type==='#comment'?'':n.text+n.children.map(text).join(' ')
- return {props,app,nodes,text,state:app._instance.subTree.component.setupState}
+ return {props,app,nodes,text,active,state:app._instance.subTree.component.subTree.component.setupState}
 }
+test('审批通过后重新查看同一申请，下载第二行对应文件',async()=>{
+ let status='BPM_BOUND'
+ const ids=[]
+ const panel=mount(async()=>({...snapshot(),requestType:'DOWNLOAD_FILE',status}),{
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:72,canDownload:true}],
+  downloadRegistrationCertificateFile:async id=>{ids.push(id);return {blob:new Blob(['pdf']),fileName:'本次附件.pdf'}},
+  downloadByData:(_,name)=>ids.push(name)
+ })
+ try {
+  await drain()
+  const buttons=()=>panel.nodes('el-button').filter(n=>panel.text(n).trim()==='下载')
+  assert.equal(buttons().length,0)
+  panel.active.value=false
+  await drain()
+  status='APPROVED'
+  panel.active.value=true
+  await drain()
+  assert.equal(buttons().length,1)
+  await buttons()[0].props.onClick()
+  assert.deepEqual(ids,['72','本次附件.pdf'])
+ } finally {panel.app.unmount()}
+})
+test('仅已批准且当前有授权的文件可下载，保存后刷新授权',async()=>{
+ let available=true
+ const saved=[]
+ const panel=mount(async()=>({...snapshot(),requestType:'DOWNLOAD_FILE',status:'APPROVED'}),{
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:71,canDownload:available},{businessFileId:72,canDownload:false}],
+  downloadRegistrationCertificateFile:async id=>{assert.equal(id,'71');available=false;return {blob:new Blob(['pdf']),fileName:'证件.pdf'}},
+  downloadByData:(_,name)=>saved.push(name)
+ })
+ await drain()
+ const buttons=()=>panel.nodes('el-button').filter(n=>panel.text(n).trim()==='下载')
+ assert.equal(buttons().length,1)
+ await buttons()[0].props.onClick()
+ await drain()
+ assert.deepEqual(saved,['证件.pdf'])
+ assert.equal(buttons().length,0)
+ assert.match(panel.text(),/在线查看/)
+ panel.app.unmount()
+})
 
 test('actual approval render uses current frozen draft facts, all file kinds and change before/after',async()=>{
  const c=mount(async()=>snapshot())

@@ -41,6 +41,19 @@ class RegistrationCertificateExcelExportTest {
     DccRegistrationCertificateExportService.Preview preview() {
         return service.preview(1L, 2L, new DccRegistrationCertificateExportService.Scope("current", "FILTERED", null, List.of()));
     }
+    @Test void filingExportsTheCurrentNumberAndLeavesUnrelatedDatesBlankEvenForImportedData() {
+        var row = DccRegistrationCertificatePageItem.builder().versionId(13L).ownerCompanyId(31L)
+                .productName("备案产品").certificateNo("版本旧号").factsJson("""
+                {"certificateType":"DOMESTIC","classification":"第一类","certificateNo":"备案新号",
+                 "historicalSheet":"国内注册证","approvalDate":"2026-01-01","effectiveDate":"2021-01-01",
+                 "expiryDate":"2022-01-01","historicalValues":{"首次获证日期":"2019年","有效期至":"2022年"}}
+                """).build();
+        var line = new RegistrationCertificateExportWorkbook().map(row);
+        assertEquals("备案新号", line.values()[3]);
+        for (int i : List.of(4, 5, 6)) assertNull(line.values()[i]);
+        assertEquals("第一类", line.values()[7]);
+    }
+
     @Test void mixedHistoricalFdaDateKeepsUninterpretedDateAndCurrentListing() throws Exception {
         var row = DccRegistrationCertificatePageItem.builder().versionId(12L).ownerCompanyId(31L)
                 .productName("止血带").factsJson("""

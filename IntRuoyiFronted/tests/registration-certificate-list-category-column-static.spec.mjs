@@ -119,7 +119,7 @@ for (let mask = 1; mask < 8; mask++) {
       const factsJson = JSON.stringify({ certificateType, classification: 'null' })
       return [classification, null].map(value => {
         const [cell] = slots.default({ row: { classification: value, factsJson } })
-        assert.equal(cell.children, value ?? '', 'classification must use the formal server field')
+        assert.equal(cell.children, value === 'Ⅱ类' ? '第二类' : value ?? '—', 'classification must use the formal server field')
         return cell
       })
     })
@@ -135,18 +135,18 @@ assert.match(
 
 assert.match(
   index,
-  /queryParamKey:\s*'classification'[\s\S]{0,60}placeholder:\s*'输入分类'/,
+  /type: 'select',\s+queryParamKey: 'classification',\s+options: classificationFilterOptions\(/,
   'classification quick filter must keep querying the formal classification field with classification wording'
 )
 assert.match(index, /<ListFilters\s[^>]*v-model:query="queryParams"[^>]*@search="submitCurrentFilters"/)
 assert.equal(model.filterFields.filter(key => key === 'classification').length, 1)
-assert.match(filters, /v-for="key in visibleFields"[^>]*:label="fieldLabel\(key,\s*types\)"/)
-assert.match(filters, /v-else-if="key === 'classification'"\s+v-model="filters\[key\]"\s+multiple/)
-assert.match(filters, /classifications\.value\s*=\s*await getRegistrationCertificateFilterClassifications\(\)/)
+assert.match(filters, /v-for="key in visibleFields"[^>]*:label="fieldLabel\(key,\s*types,\s*scope\)"/)
+assert.match(filters, /v-else-if="key === 'classification'"\s+@change="clearInapplicable"\s+v-model="filters\[key\]"\s+multiple/)
+assert.match(filters, /classificationOptions\(type\)/)
 assert.match(filters, /<el-option-group v-for="type in types"[^>]*:label="typeNames\[type\]"/)
-assert.match(filters, /item\.certificateType === type && item\.classification/)
-assert.ok(filters.includes(':label="item.classification"'))
-assert.ok(filters.includes(':value="`${type}|${item.classification}`"'),
+assert.doesNotMatch(filters, /getRegistrationCertificateFilterClassifications/)
+assert.ok(filters.includes(':label="value"'))
+assert.ok(filters.includes(':value="`${type}|${value}`"'),
   'identical CE and FDA classifications must submit different type/value pairs')
 assert.match(filters, /query\.value\.combinedFilters/)
 assert.match(filters, /delete filters\.value\.classification/)

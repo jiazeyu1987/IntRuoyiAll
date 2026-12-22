@@ -57,13 +57,11 @@ import javax.sql.DataSource;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_FILE_DELIVERY_AUDIT_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -132,6 +130,21 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
                 .thenReturn(project(DccProjectCodeStatusConstants.ENABLE, 20L));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DOMESTIC", "CE", "FDA"})
+    void preservesUploadedNameCaseSpacesAndBytesAcrossCertificateTypes(String type) throws Exception {
+        String original = "原件 + 规格.第二版 (1) %25.PdF";
+        var f = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", original);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                "{\"certificateType\":\"" + type + "\",\"approvalDate\":\"2026-10-10\"}", f.snapshotId());
+        byte[] bytes = {0, 13, 10, -1, 42};
+        when(fileService.getFile(f.infraFileId())).thenReturn(infraFile(f, "storage-key.pdf"));
+        when(fileService.getFileContent(f.infraConfigId(), f.infraPath())).thenReturn(bytes);
+        var result = deliveryService.download(1L, 99L, f.businessFileId(), "unchanged", context("REQ-ORIGINAL"));
+        assertEquals(original, result.fileName());
+        assertArrayEquals(bytes, result.bytes());
+    }
+
     @Test
     void managerDownloadsOriginalBytesWithoutAnApprovalGrantAndAuditsTheRole() throws Exception {
         var fixture = seedDownloadCandidate("ACTIVE", "CURRENT", "BOUND", "manager.pdf", 20L, 40L);
@@ -146,7 +159,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         assertNotNull(audit);
         assertNull(audit.getGrantId());
         assertTrue(audit.getDetailJson().contains("REGISTRATION_MANAGER_ROLE"));
-        assertEquals("BUSINESS_FILE_NAME_RULE", JsonUtils.parseObject(audit.getDetailJson(), Map.class).get("fileNameSource"));
+        assertEquals("ORIGINAL_UPLOAD_NAME", JsonUtils.parseObject(audit.getDetailJson(), Map.class).get("fileNameSource"));
         assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
     }
 
@@ -164,18 +177,19 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"dcc_registration_certificate_upload", "dcc_registration_certificate_visitor", "tenant_admin", "super_admin"})
-    void approvedApplicantCanDownloadOnceRegardlessOfRole(String role) throws Exception {
+    void approvedApplicantCanDownloadRepeatedlyRegardlessOfRole(String role) throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "legacy.pdf");
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(false);
         org.mockito.Mockito.lenient().when(permissionApi.hasAnyRoles(99L, role)).thenReturn(true);
         when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture, "legacy.pdf"));
         when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(new byte[]{1});
         deliveryService.download(1L, 99L, fixture.businessFileId(), "grant-once", context("REQ-GRANT"));
-        assertEquals(1L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
-        assertFalse(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
-        var denied = assertThrows(ServiceException.class, () -> deliveryService.download(
-                1L, 99L, fixture.businessFileId(), "grant-twice", context("REQ-TWICE")));
-        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED.getCode(), denied.getCode());
+        assertEquals(0L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
+        assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
+        deliveryService.download(1L, 99L, fixture.businessFileId(), "grant-twice", context("REQ-TWICE"));
+        for (String key : java.util.List.of("grant-once", "grant-twice")) {
+            assertEquals(fixture.grantId(), accessAuditMapper.selectByEventKey(1L, key + ":DOWNLOAD:SUCCESS").getGrantId());
+        }
     }
 
     @Test
@@ -252,7 +266,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         var audit = accessAuditMapper.selectByEventKey(1L, "original-name:DOWNLOAD:SUCCESS");
         var details = JsonUtils.parseObject(audit.getDetailJson(), Map.class);
         assertEquals("REGISTRATION_MANAGER_ROLE", details.get("grantSource"));
-        assertEquals("ORIGINAL_NAME_MISSING_APPROVAL_DATE", details.get("fileNameSource"));
+        assertEquals("ORIGINAL_UPLOAD_NAME", details.get("fileNameSource"));
         assertEquals(originalName, details.get("fileName"));
         assertNull(consumptionMapper.selectByAttemptKey(1L, "original-name"));
     }
@@ -262,7 +276,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
             "DOMESTIC,dcc_registration_certificate_upload", "CE,dcc_registration_certificate_upload",
             "DOMESTIC,dcc_registration_certificate_visitor", "CE,dcc_registration_certificate_visitor",
             "DOMESTIC,tenant_admin", "CE,tenant_admin", "DOMESTIC,super_admin", "CE,super_admin"})
-    void originalNameFallbackCannotAuthorizeRolesWithoutAFileGrant(String type, String role) {
+    void originalNameCannotAuthorizeRolesWithoutAFileGrant(String type, String role) {
         var fixture = seedDownloadCandidate("ACTIVE", "CURRENT", "BOUND", "original.pdf", 20L, 40L);
         clearApprovalDate(fixture, type);
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(false);
@@ -277,7 +291,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"DOMESTIC", "CE"})
-    void approvedFileGrantStillAllowsOneDownloadWithTheOriginalName(String type) throws Exception {
+    void approvedFileGrantAllowsRepeatedDownloadsWithTheOriginalName(String type) throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "original.pdf");
         clearApprovalDate(fixture, type);
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(false);
@@ -290,22 +304,20 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         assertEquals("original.pdf", result.fileName());
         assertEquals(fixture.grantId(), result.grantId());
         assertArrayEquals(new byte[]{1, 2}, result.bytes());
-        assertEquals(1L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
-        assertFalse(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
+        assertEquals(0L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
+        assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
         var audit = accessAuditMapper.selectByEventKey(1L, "original-grant-once:DOWNLOAD:SUCCESS");
         var details = JsonUtils.parseObject(audit.getDetailJson(), Map.class);
         assertEquals("DOWNLOAD_GRANT", details.get("grantSource"));
-        assertEquals("ORIGINAL_NAME_MISSING_APPROVAL_DATE", details.get("fileNameSource"));
-        var denied = assertThrows(ServiceException.class, () -> deliveryService.download(
-                1L, 99L, fixture.businessFileId(), "original-grant-twice", context("REQ-ORIGINAL-GRANT-TWICE")));
-        assertEquals(REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED.getCode(), denied.getCode());
-        assertEquals(1L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
-        assertNull(accessAuditMapper.selectByEventKey(1L, "original-grant-twice:DOWNLOAD:SUCCESS"));
+        assertEquals("ORIGINAL_UPLOAD_NAME", details.get("fileNameSource"));
+        deliveryService.download(1L, 99L, fixture.businessFileId(), "original-grant-twice", context("REQ-ORIGINAL-GRANT-TWICE"));
+        assertEquals(0L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
+        assertEquals(fixture.grantId(), accessAuditMapper.selectByEventKey(1L, "original-grant-twice:DOWNLOAD:SUCCESS").getGrantId());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"../secret.pdf", "..\\secret.pdf", "bad\r\nname.pdf"})
-    void originalNameFallbackRejectsUnsafeHeaderOrPathNames(String originalName) {
+    void originalNameRejectsUnsafeHeaderOrPathNames(String originalName) {
         var fixture = seedDownloadCandidate("ACTIVE", "CURRENT", "BOUND", originalName, 20L, 40L);
         clearApprovalDate(fixture, "DOMESTIC");
         var denied = assertThrows(ServiceException.class, () -> deliveryService.download(
@@ -348,7 +360,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "ce-change-certificate", context("REQ-CE-CHANGE"));
 
         assertArrayEquals(content, result.bytes());
-        assertTrue(result.fileName().contains("ce-change.pdf"));
+        assertEquals("ce-change.pdf", result.fileName());
     }
 
     private String clearApprovalDate(FormalFixture fixture, String type) {
@@ -377,7 +389,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         var result=deliveryService.download(
                 1L, 99L, fixture.businessFileId(), "attempt-no-project-name", context("REQ-NO-PROJECT-NAME"));
         assertArrayEquals(new byte[]{1,2},result.bytes());
-        assertFalse(result.fileName().startsWith("_"));
+        assertEquals("registration.pdf", result.fileName());
         verify(projectCodeService, never()).getProjectCode(40L);
     }
 
@@ -392,12 +404,12 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         when(projectCodeService.getProjectCode(40L)).thenReturn(project(DccProjectCodeStatusConstants.ENABLE,20L));
         when(fileService.getFileContent(fixture.infraConfigId(),fixture.infraPath())).thenReturn(new byte[]{1,2});
         var result = deliveryService.download(1L,99L,fixture.businessFileId(),"domestic-support",context("REQ-DOMESTIC-SUPPORT"));
-        assertEquals(label + "_attachment.pdf", result.fileName());
+        assertEquals("attachment.pdf", result.fileName());
         assertArrayEquals(new byte[]{1,2}, result.bytes());
     }
 
     @Test
-    void domesticMainCertificateUsesLatestFormalProductNameWithoutChangingBytes() throws Exception {
+    void domesticNameSurvivesProductRename() throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "certificate.pdf");
         var latest = snapshotMapper.selectById(fixture.snapshotId());
         latest.setId(null); latest.setRevisionNo(2); latest.setProductName("ProductRenamed");
@@ -406,12 +418,12 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         when(projectCodeService.getProjectCode(40L)).thenReturn(project(DccProjectCodeStatusConstants.ENABLE, 20L));
         when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(new byte[]{7, 8});
         var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "domestic-latest", context("REQ-DOMESTIC-LATEST"));
-        assertEquals("PRJ-001_20200201_ProductRenamed_CERT-DL-001.pdf", result.fileName());
+        assertEquals("certificate.pdf", result.fileName());
         assertArrayEquals(new byte[]{7, 8}, result.bytes());
     }
 
     @Test
-    void ceDownloadUsesActualApprovalDateRatherThanRevisionIssueDate() throws Exception {
+    void ceDownloadKeepsOriginalNameDespiteApprovalAndRevisionDates() throws Exception {
         var fixture=seedGrantedDownload("ACTIVE","CURRENT","BOUND","certificate.pdf");
         var facts=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("CE");facts.setCertificateStatus("VALID");facts.setOwnProduct(true);facts.setClassification("IIa");
@@ -425,13 +437,13 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         var updated=snapshotMapper.selectById(fixture.snapshotId());updated.setId(null);updated.setRevisionNo(2);
         revision.setCertificateNo("CE002-CHG01");updated.setFactsJson(facts.toJson());snapshotMapper.insert(updated);
         var result=deliveryService.download(1L,99L,fixture.businessFileId(),"ce-dates",context("REQ-CE-DATES"));
-        assertEquals("ProductA_20260304_CE002-CHG01.pdf",result.fileName());
+        assertEquals("certificate.pdf",result.fileName());
         verify(projectCodeService, never()).getProjectCode(any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"certificateNo"})
-    void ceFilenameRejectsMissingCertificateNumberBeforeStorageIo(String missingField) {
+    void ceDownloadNameDoesNotDependOnCertificateNumber(String missingField) throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "certificate.pdf");
         var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("CE");
@@ -444,17 +456,16 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
                 facts.toJson(), fixture.snapshotId());
 
-        var failure = assertThrows(ServiceException.class, () -> deliveryService.download(
-                1L, 99L, fixture.businessFileId(), "missing-ce-field", context("REQ-MISSING-CE")));
-
-        assertTrue(failure.getMessage().contains("CE下载文件名CE号不能为空"));
-        verify(fileService, never()).getFile(any());
-        assertNotNull(accessAuditMapper.selectByEventKey(1L, "missing-ce-field:DOWNLOAD:FAILURE"));
-        assertNull(accessAuditMapper.selectByEventKey(1L, "missing-ce-field:DOWNLOAD:SUCCESS"));
+        when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture, "certificate.pdf"));
+        when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(new byte[]{4, 5});
+        var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "missing-ce-field", context("REQ-MISSING-CE"));
+        assertEquals("certificate.pdf", result.fileName());
+        assertArrayEquals(new byte[]{4, 5}, result.bytes());
+        assertNotNull(accessAuditMapper.selectByEventKey(1L, "missing-ce-field:DOWNLOAD:SUCCESS"));
     }
 
     @Test
-    void oldCeDownloadKeepsHistoricalFactsAndMarksInvalidBeforeExpiry() throws Exception {
+    void oldCeDownloadKeepsOriginalName() throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "OLD", "BOUND", "certificate.pdf");
         var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("CE"); facts.setCertificateStatus("VALID"); facts.setOwnProduct(true);
@@ -468,12 +479,12 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         when(projectCodeService.getProjectCode(40L)).thenReturn(project(DccProjectCodeStatusConstants.ENABLE, 20L));
         when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(new byte[]{7, 8});
         var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "ce-old", context("REQ-CE-OLD"));
-        assertEquals("ProductA_20260304_CE-OLD_已失效.pdf", result.fileName());
+        assertEquals("certificate.pdf", result.fileName());
         assertArrayEquals(new byte[]{7, 8}, result.bytes());
     }
 
     @Test
-    void otherDomesticDownloadUsesStatedProjectCodeWithoutAnySystemAssociation() throws Exception {
+    void otherDomesticDownloadDoesNotPrefixProjectCode() throws Exception {
         var fixture=seedGrantedDownload("ACTIVE","CURRENT","BOUND","certificate.pdf",null,null);
         var snapshot=snapshotMapper.selectById(fixture.snapshotId());
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
@@ -481,7 +492,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture,"certificate.pdf"));
         when(fileService.getFileContent(fixture.infraConfigId(),fixture.infraPath())).thenReturn("CERT-BYTES".getBytes(StandardCharsets.UTF_8));
         var result=deliveryService.download(1L,99L,fixture.businessFileId(),"other-code",context("REQ-OTHER-CODE"));
-        assertEquals("CUSTOMER-PRJ-01_20200201_ProductA_CERT-DL-001.pdf",result.fileName());
+        assertEquals("certificate.pdf",result.fileName());
         verify(projectCodeService,never()).getProjectCode(any());
     }
 
@@ -540,7 +551,6 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
                 .grantKey("grant-download-" + System.nanoTime())
                 .status("ACTIVE")
                 .grantedAt(businessClock.now().minusMinutes(30))
-                .expiresAt(businessClock.now().plusHours(24))
                 .detailJson("{}")
                 .build();
         grant.setTenantId(1L);

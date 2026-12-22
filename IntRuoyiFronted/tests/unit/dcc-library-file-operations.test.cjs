@@ -10,11 +10,11 @@ const table = parse(fs.readFileSync('src/views/dcc/controlled-file/browser/Proje
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 test('browser deletion needs an administrator even when document control can grant downloads', async () => {
   const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
-  const names = ['canDeleteControlledFiles', 'canGrantQmsFolder', 'deleteControlledFile']
+  const names = ['grantAllowed', 'canDeleteControlledFiles', 'canGrantQmsFolder', 'deleteControlledFile']
   const code = ast.statements.filter(n => n.declarationList?.declarations.some(d => names.includes(d.name.text)))
     .map(n => n.getText(ast)).join('\n')
   const events = [], user = vue.reactive({ getRoles: [] })
-  const context = { exports: {}, computed: vue.computed, user, props: { libraryScope: 'QMS' },
+  const context = { exports: {}, computed: vue.computed, ref: vue.ref, user, props: { libraryScope: 'QMS' },
     message: { delConfirm: async () => events.push('confirm'), success: () => events.push('success') },
     deleteControlledFileFromBrowser: async id => events.push(id),
     state: { referencesChanged: async () => events.push('reload') } }
@@ -23,6 +23,9 @@ test('browser deletion needs an administrator even when document control can gra
   for (const roles of [[], ['doc_control'], ['wenkong'], ['employee', 'doc_control']]) {
     user.getRoles = roles
     assert.equal(panelActions.canDeleteControlledFiles.value, false)
+    panelActions.grantAllowed.value = false
+    assert.equal(panelActions.canGrantQmsFolder.value, false)
+    panelActions.grantAllowed.value = roles.includes('doc_control')
     assert.equal(panelActions.canGrantQmsFolder.value, roles.includes('doc_control'))
     await panelActions.deleteControlledFile({ controlledFileId: '123' })
     assert.deepEqual(events, [])

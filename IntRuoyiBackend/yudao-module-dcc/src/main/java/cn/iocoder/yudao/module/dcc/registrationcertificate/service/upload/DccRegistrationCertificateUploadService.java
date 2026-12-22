@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProjectProduct;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -226,19 +227,25 @@ public class DccRegistrationCertificateUploadService {
             Long tenantId, Long approverId, Long requestId, String approvalKey) {
         DccRegistrationCertificateAccessRequestDO request = requireUploadRequest(tenantId, requestId);
         UploadRequestDetail detail = parseUploadRequestDetail(request);
-        DccRegistrationCertificateAccessRequestFileDO requestFile = requireSingleRequestFile(tenantId, requestId);
+        DccRegistrationCertificateAccessRequestFileDO requestFile = primaryRequestFile(request, detail);
+        Long fileId = requestFile == null ? null : requestFile.getBusinessFileId();
         commandService.formalizeApprovedUpload(tenantId, approverId, requireRequesterUserId(request),
                 approvalKey, approvalKey, request.getCertificateId(), detail.draftRowVersion(),
-                detail.draftSnapshotRevision(), requestFile.getBusinessFileId());
-        requestFile.setStatus(REQUEST_FILE_STATUS_APPROVED);
-        requireUpdated(requestFileMapper.updateById(requestFile));
-        DccRegistrationCertificateVersionDO version = requireFormalizedVersion(
-                tenantId, request.getCertificateId(), requestFile.getBusinessFileId());
-        bindAdditionalFiles(tenantId, approverId, version.getId(), requestId);
-        projectCodeFileAssociationService.bindAdditionalVersionMaterials(tenantId,version.getId(),approverId);
-        projectCodeFileAssociationService.bindVersionRegistrationFile(
-                tenantId, version.getId(), requestFile.getBusinessFileId(), approverId);
-        DccRegistrationCertificateSnapshotDO snapshot = requireFormalizedSnapshot(tenantId, version);
+                detail.draftSnapshotRevision(), fileId);
+        DccRegistrationCertificateVersionDO version;
+        if (requestFile == null) {
+            version = requireVersion(tenantId, request.getCertificateId(), "CURRENT");
+        } else {
+            requestFile.setStatus(REQUEST_FILE_STATUS_APPROVED);
+            requireUpdated(requestFileMapper.updateById(requestFile));
+            version = requireFormalizedVersion(tenantId, request.getCertificateId(), fileId);
+            bindAdditionalFiles(tenantId, approverId, version.getId(), requestId);
+            projectCodeFileAssociationService.bindAdditionalVersionMaterials(tenantId, version.getId(), approverId);
+            projectCodeFileAssociationService.bindVersionRegistrationFile(tenantId, version.getId(), fileId, approverId);
+        }
+        DccRegistrationCertificateSnapshotDO snapshot = requireVersionSnapshot(tenantId, version);
+        if (fileId == null && !DccRegistrationCertificateFacts.parse(snapshot.getFactsJson()).isFiling())
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         businessEventNotifier.notifyNewCertificateFormalized(
                 tenantId, request.getOwnerCompanyId(), request.getCertificateId(), version.getId(),
                 approverId, approvalKey, snapshot.getProductName(), DccRegistrationCertificateBusinessEventNotifier.notificationNumber(snapshot.getFactsJson()),
@@ -267,19 +274,34 @@ public class DccRegistrationCertificateUploadService {
         List<Long> entrustedEnterpriseIds = requireUploadProductionRelation(command);
         var source = command.sourceRequestId() == null ? null : requireRejectedSource(tenantId, actorId, command.sourceRequestId());
         Long handlingTaskId = registrationHandlingTasks.resolveUploadTaskId(command.sourceRequestId(), command.handlingTaskId());
+        var facts = DccRegistrationCertificateFacts.parse(command.factsJson());
+        if (facts.isFiling()) {
+            DccRegistrationCertificateFacts.validateFilingInput(command.factsJson());
+            if (command.firstObtainedDate() != null || command.effectiveDate() != null || command.expiryDate() != null
+                    || command.remark() != null || command.certificateNo() != null
+                    && !Objects.equals(trim(command.certificateNo()), trim(facts.getCertificateNo())))
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("备案凭证字段与证载信息不一致");
+            if (command.file() != null || !command.additionalPrimaryFiles().isEmpty()
+                    || command.retainedFileIds() != null && !command.retainedFileIds().isEmpty()
+                    || command.attachments() != null && !command.attachments().isEmpty()
+                    || command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty())
+                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        }
         var retained = retainedFiles(tenantId, source, command.retainedFileIds());
         var retainedPrimary = retained.stream().filter(f -> FILE_KIND_REGISTRATION_CERTIFICATE.equals(f.getFileKind())).findFirst().orElse(null);
         UploadFile uploadFile = command.file() != null ? requireUploadFile(command.file()) : retainedPrimary == null ? null
                 : new UploadFile(retainedPrimary.getOriginalName(), retainedPrimary.getMimeType(), retainedPrimary.getFileSize(), null, retainedPrimary.getSha256());
-        if (uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
+        if (!facts.isFiling() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
+        facts.validateCreation();
         MdmEnterpriseRespDTO ownerCompany = resolveOwnerCompany(tenantId, actorId, command.companyId());
         Long ownerCompanyId = ownerCompany.getId();
         DccProjectCodeDO projectCode = requireProjectCode(tenantId, actorId, command.projectCodeId(), handlingTaskId != null);
         Long projectCodeId = projectCode == null ? null : projectCode.getId();
         String productName = requireProductName(command.productName());
-        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
-        facts.validateCreation();
-        if (!facts.isFda() && (facts.getCertificateStatus() == null
+        if (!Objects.equals(facts.getClassification(), command.classification())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("提交的产品分类与注册证信息不一致");
+        }
+        if (!facts.isFda() && !facts.isFiling() && (facts.getCertificateStatus() == null
                 || java.util.Set.of("VALID", "EXPIRED").contains(facts.getCertificateStatus()))) {
             facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
         }
@@ -291,9 +313,10 @@ public class DccRegistrationCertificateUploadService {
         var selected = facts.getProjectCodeIds() == null ? List.<Long>of() : facts.getProjectCodeIds();
         if (selected.size() > 100 || selected.size() != new java.util.HashSet<>(selected).size())
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择不重复的系统项目代码，最多100个");
+        List<String> projectCodes = new java.util.ArrayList<>();
         for (Long id : selected) {
             if (id == null) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码不能为空");
-            requireProjectCode(tenantId, actorId, id, handlingTaskId != null);
+            projectCodes.add(requireProjectCode(tenantId, actorId, id, handlingTaskId != null).getProjectCode());
         }
         if (!Objects.equals(selected.isEmpty() ? null : selected.get(0), projectCodeId))
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码与所选项目不一致");
@@ -311,7 +334,7 @@ public class DccRegistrationCertificateUploadService {
         List<UploadFile> fdaSummary = command.fdaSummaryFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaLabeling = command.fdaLabelingFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaOther = command.fdaOtherFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
-        if ("DOMESTIC".equals(facts.getCertificateType())) {
+        if ("DOMESTIC".equals(facts.getCertificateType()) && !facts.isFiling()) {
             requireDomesticCategory(command.domesticTechnicalFiles(), retained, "DOMESTIC_TECHNICAL_REQUIREMENTS", "技术要求");
             requireDomesticCategory(command.domesticInstructionFiles(), retained, "DOMESTIC_INSTRUCTIONS", "说明书");
         } else if (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty()
@@ -373,7 +396,7 @@ public class DccRegistrationCertificateUploadService {
             rowVersion = oldDetail.draftRowVersion() + 1;
             snapshotRevision = oldDetail.draftSnapshotRevision() + 1;
         }
-        DccRegistrationCertificateVersionDO draftVersion = requireDraftVersion(tenantId, certificateId);
+        DccRegistrationCertificateVersionDO draftVersion = requireVersion(tenantId, certificateId, "DRAFT");
 
         DccRegistrationCertificateFileDO businessFile;
         if (command.file() == null) {
@@ -400,7 +423,16 @@ public class DccRegistrationCertificateUploadService {
                 productMasterId, projectCodeId, facts.getCertificateNo(), facts.getClassification());
         frozenDetail.put("draftRowVersion", rowVersion);
         frozenDetail.put("draftSnapshotRevision", snapshotRevision);
-        frozenDetail.put("draft", draft);
+        if (facts.isFiling()) {
+            // Freeze the names as submitted, including rejected applications whose draft may later change.
+            var snapshot = requireVersionSnapshot(tenantId, draftVersion);
+            Map<String, Object> frozenDraft = new LinkedHashMap<>(JsonUtils.parseObject(JsonUtils.toJsonString(draft), Map.class));
+            frozenDraft.put("entrustedEnterprisesJson", snapshot.getEntrustedEnterprisesJson());
+            frozenDetail.put("draft", frozenDraft);
+            frozenDetail.put("projectCodes", projectCodes);
+        } else {
+            frozenDetail.put("draft", draft);
+        }
         frozenDetail.put("factsJson", facts.toJson());
         frozenDetail.put("sourceRequestId", command.sourceRequestId());
         frozenDetail.put("handlingTaskId", handlingTaskId);
@@ -411,7 +443,7 @@ public class DccRegistrationCertificateUploadService {
                 .requesterUserId(actorId)
                 .requestType(REQUEST_TYPE_UPLOAD_CERTIFICATE)
                 .requestKey(idempotencyKey)
-                .purpose(UPLOAD_REQUEST_PURPOSE)
+                .purpose(facts.isFiling() ? "新建备案凭证，待注册部经理审批" : UPLOAD_REQUEST_PURPOSE)
                 .projectCodeId(projectCodeId)
                 .status(STATUS_SUBMITTED)
                 .requestedAt(businessClock.now())
@@ -420,16 +452,18 @@ public class DccRegistrationCertificateUploadService {
         request.setTenantId(tenantId);
         requireUpdated(requestMapper.insert(request));
 
-        DccRegistrationCertificateAccessRequestFileDO requestFile = DccRegistrationCertificateAccessRequestFileDO.builder()
-                .requestId(request.getId())
-                .businessFileId(businessFile.getId())
-                .fileKind(FILE_KIND_REGISTRATION_CERTIFICATE)
-                .downloadRequested(false)
-                .status(REQUEST_FILE_STATUS_REQUESTED)
-                .detailJson(JsonUtils.toJsonString(Map.of("payloadHash", payloadHash)))
-                .build();
-        requestFile.setTenantId(tenantId);
-        requireUpdated(requestFileMapper.insert(requestFile));
+        if (businessFile != null) {
+            DccRegistrationCertificateAccessRequestFileDO requestFile = DccRegistrationCertificateAccessRequestFileDO.builder()
+                    .requestId(request.getId())
+                    .businessFileId(businessFile.getId())
+                    .fileKind(FILE_KIND_REGISTRATION_CERTIFICATE)
+                    .downloadRequested(false)
+                    .status(REQUEST_FILE_STATUS_REQUESTED)
+                    .detailJson(JsonUtils.toJsonString(Map.of("payloadHash", payloadHash)))
+                    .build();
+            requestFile.setTenantId(tenantId);
+            requireUpdated(requestFileMapper.insert(requestFile));
+        }
         for (var retainedFile : retained) {
             if (Objects.equals(retainedFile.getId(), businessFile.getId())) continue;
             var linked = DccRegistrationCertificateAccessRequestFileDO.builder().requestId(request.getId())
@@ -453,7 +487,7 @@ public class DccRegistrationCertificateUploadService {
         for (MultipartFile material : command.ceIfuFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_IFU", payloadHash);
         for (MultipartFile material : command.ceOtherFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_OTHER_FILE", payloadHash);
         registrationHandlingTasks.bindRequest(tenantId, actorId, projectCodeId, certificateId, request.getId(), "UPLOAD", handlingTaskId);
-        return new DccRegistrationCertificateUploadSubmitResult(request.getId(), certificateId, businessFile.getId());
+        return new DccRegistrationCertificateUploadSubmitResult(request.getId(), certificateId, businessFile == null ? null : businessFile.getId());
     }
 
     public List<Map<String,Object>> listMyRequests(Long tenantId, Long actorId) {
@@ -558,10 +592,9 @@ public class DccRegistrationCertificateUploadService {
         if (!Objects.equals(payloadHash, detail.payloadHash())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
-        DccRegistrationCertificateAccessRequestFileDO requestFile = requireSingleRequestFile(
-                request.getTenantId(), request.getId());
+        DccRegistrationCertificateAccessRequestFileDO requestFile = primaryRequestFile(request, detail);
         return new DccRegistrationCertificateUploadSubmitResult(
-                request.getId(), request.getCertificateId(), requestFile.getBusinessFileId());
+                request.getId(), request.getCertificateId(), requestFile == null ? null : requestFile.getBusinessFileId());
     }
 
     private DccRegistrationCertificateAccessRequestDO requireUploadRequest(Long tenantId, Long requestId) {
@@ -584,6 +617,16 @@ public class DccRegistrationCertificateUploadService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
         return request.getRequesterUserId();
+    }
+
+    private DccRegistrationCertificateAccessRequestFileDO primaryRequestFile(
+            DccRegistrationCertificateAccessRequestDO request, UploadRequestDetail detail) {
+        if (!isBlank(detail.factsJson()) && DccRegistrationCertificateFacts.parse(detail.factsJson()).isFiling()) {
+            if (!requestFileMapper.selectByRequestId(request.getTenantId(), request.getId()).isEmpty())
+                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+            return null;
+        }
+        return requireSingleRequestFile(request.getTenantId(), request.getId());
     }
 
     private DccRegistrationCertificateAccessRequestFileDO requireSingleRequestFile(Long tenantId, Long requestId) {
@@ -670,12 +713,12 @@ public class DccRegistrationCertificateUploadService {
         return normalizedProductName;
     }
 
-    private DccRegistrationCertificateVersionDO requireDraftVersion(Long tenantId, Long certificateId) {
+    private DccRegistrationCertificateVersionDO requireVersion(Long tenantId, Long certificateId, String status) {
         List<DccRegistrationCertificateVersionDO> versions = versionMapper.selectList(
                 new LambdaQueryWrapperX<DccRegistrationCertificateVersionDO>()
                         .eq(DccRegistrationCertificateVersionDO::getTenantId, tenantId)
                         .eq(DccRegistrationCertificateVersionDO::getCertificateId, certificateId)
-                        .eq(DccRegistrationCertificateVersionDO::getStatus, "DRAFT"));
+                        .eq(DccRegistrationCertificateVersionDO::getStatus, status));
         if (versions == null || versions.size() != 1) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         }
@@ -700,7 +743,7 @@ public class DccRegistrationCertificateUploadService {
         return version;
     }
 
-    private DccRegistrationCertificateSnapshotDO requireFormalizedSnapshot(
+    private DccRegistrationCertificateSnapshotDO requireVersionSnapshot(
             Long tenantId, DccRegistrationCertificateVersionDO version) {
         List<DccRegistrationCertificateSnapshotDO> snapshots = snapshotMapper.selectListByVersionId(version.getId());
         if (snapshots == null || snapshots.size() != 1) {
@@ -776,10 +819,12 @@ public class DccRegistrationCertificateUploadService {
         payload.put("selfProduction", command.selfProduction());
         payload.put("entrustedEnterpriseIds", entrustedEnterpriseIds);
         payload.put("remark", trim(command.remark()));
-        payload.put("fileName", uploadFile.originalName());
-        payload.put("mimeType", uploadFile.mimeType());
-        payload.put("fileSize", uploadFile.fileSize());
-        payload.put("fileSha256", uploadFile.sha256());
+        if (uploadFile != null) {
+            payload.put("fileName", uploadFile.originalName());
+            payload.put("mimeType", uploadFile.mimeType());
+            payload.put("fileSize", uploadFile.fileSize());
+            payload.put("fileSha256", uploadFile.sha256());
+        }
         return sha256Hex(JsonUtils.toJsonString(payload));
     }
 
@@ -808,7 +853,7 @@ public class DccRegistrationCertificateUploadService {
         if (file == null || file.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         }
-        String originalName = trim(file.getOriginalFilename());
+        String originalName = file.getOriginalFilename();
         String mimeType = trim(file.getContentType());
         if (isBlank(originalName) || isBlank(mimeType) || file.getSize() <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);

@@ -64,6 +64,25 @@ class DccRegistrationCertificateTaskDelegateTest {
                 () -> delegate.page(query(200L, ApprovalTaskViewType.TODO))));
     }
 
+    @Test void filingSummariesAndSearchUseOnlyTheFrozenDomesticClassification() {
+        var row = row(10L, "DCC-LOCAL:10", "BPM_BOUND", 99L);
+        row.setRequestType("UPLOAD_CERTIFICATE");
+        when(requests.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(row));
+        for (String type : List.of("DOMESTIC", "CE", "FDA")) {
+            String json = JsonUtils.toJsonString(Map.of("certificateType", type, "classification", "I"));
+            row.setDetailJson(JsonUtils.toJsonString(Map.of("operation", "CHANGE_CERTIFICATE",
+                    "certificateNo", "ABC001", "classification", "I", "factsJson", json)));
+            var matches = delegate.page(ApprovalTaskQueryContext.of(99L, ApprovalTaskViewType.MY_INITIATED,
+                    ApprovalModuleCode.DCC, "备案编号", 1, 20)).getList();
+            if ("DOMESTIC".equals(type)) {
+                assertEquals("备案凭证变更审批", matches.get(0).getBusinessTitle());
+                assertTrue(matches.get(0).getBusinessContextTags().contains("备案编号：ABC001"));
+            } else {
+                assertTrue(matches.isEmpty());
+            }
+        }
+    }
+
     @Test void summariesDescribeEveryOperationUsingTheFrozenSubmission() {
         var cases = Map.of("UPLOAD_CERTIFICATE", "注册证上传审批", "RENEWAL_CERTIFICATE", "注册证延续审批",
                 "CHANGE_CERTIFICATE", "注册证变更审批", "MODIFY_CERTIFICATE_ATTRIBUTES", "注册证属性修改审批",

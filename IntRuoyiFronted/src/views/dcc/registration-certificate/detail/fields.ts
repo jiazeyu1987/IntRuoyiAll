@@ -1,6 +1,6 @@
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import type { ArchiveSnapshot, RegistrationArchive, Id } from '@/api/dcc/registrationCertificate/archive'
-import { factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
+import { isFiling, productionLabel, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, formatRegistrationCertificateDate as date, formatRegistrationCertificateStatus } from '../shared/state'
 import { appData, beforeActivation, same, snapshotFor, versionRequest, versionSnapshot } from './materials'
@@ -50,11 +50,11 @@ function frozenNames(a: RegistrationArchive, s: ArchiveSnapshot, f: CertificateF
   const selection = original ?? modification?.after
   return {
     ownerCompanyName: appData(exact).ownerCompanyName ?? selection?.ownerCompanyName ?? creation.ownerCompanyName,
-    projectCode: f.projectCode || (selection && matchingIds(selection.projectCodeIds)
-      ? selection.projectCodes?.join('、') || selection.projectCode : undefined)
+    projectCode: f.projectCode || appData(exact).projectCodes?.join('、') || (selection && matchingIds(selection.projectCodeIds)
+      ? selection.projectCodes?.join('、') || selection.projectCode : !selection ? creation.projectCodes?.join('、') : undefined)
   }
 }
-export function ceRecords(a: RegistrationArchive, s: ArchiveSnapshot, f: CertificateFacts) {
+export function ceRecords(a: RegistrationArchive, f: CertificateFacts) {
   if (f.certificateType !== 'CE') return []
   if (a.version.versionType === 'RENEWAL_CERTIFICATE') {
     const initial = parseFacts(versionSnapshot(a).factsJson)
@@ -71,7 +71,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const ce = type === 'CE'
   const fda = type === 'FDA'
   const exempt = fda && facts.submissionType === 'EXEMPT'
-  const revisionRows = ceRecords(a, s, facts)
+  const revisionRows = ceRecords(a, facts)
   const number = fda ? exempt ? undefined : facts.kpNumber
     : ce && revisionRows.length ? revisionRows[revisionRows.length - 1].certificateNo : facts.certificateNo
   const title = type === 'DOMESTIC' ? s.productName : facts.productNameEn || s.productName
@@ -86,7 +86,14 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const production: Field[] = []
   const product: Field[] = []
   if (type !== 'DOMESTIC') product.push(fact('tradeName'))
-  if (fda) {
+  const domesticFiling = isFiling(facts)
+  if (domesticFiling) {
+    primary.push(fact('approvalDate'), field(facts, 'productionMode',
+      productionLabel(s.entrustedProduction, s.selfProduction), '生产方式'))
+    other.push(field(facts, 'projectCode', names.projectCode, '系统项目代码'))
+    if (yesNo(s.entrustedProduction) === '是') production.push(field(facts, 'entrustedEnterpriseName',
+      s.enterpriseNames?.length ? s.enterpriseNames.join('、') : formatEntrustedEnterpriseNames(s.entrustedEnterprisesJson)))
+  } else if (fda) {
     primary.unshift(fact('submissionType'), fact('productCode'))
     if (!exempt) primary.push(fact('approvalDate'))
     primary.push(fact('listingNumber'), fact('listingDate'), fact('customerHeld'), fact('factoryRegistrationStatus'))
@@ -120,23 +127,24 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
       s.enterpriseNames?.length ? s.enterpriseNames.join('、') : formatEntrustedEnterpriseNames(s.entrustedEnterprisesJson)))
   }
 
-  other.push(fact('registrationLink'))
-  const notes = [fact('otherContentDescription'), fact('remark')]
-  if (hasFactValue(facts.changeDescription)) notes.unshift(fact('changeDescription'))
+  if (!domesticFiling) other.push(fact('registrationLink'))
+  const notes = domesticFiling ? [] : [fact('otherContentDescription'), fact('remark')]
+  if (!domesticFiling && hasFactValue(facts.changeDescription)) notes.unshift(fact('changeDescription'))
   const filing = [
-    field(facts, 'uploader', detail.uploadOperatorName, '上传人'),
-    field(facts, 'uploadedAt', dateTime(detail.uploadedAt, '—'), '上传时间（北京时间）'),
-    field(facts, 'approver', detail.uploadApproverName, '上传审批人'),
+    field(facts, 'uploader', detail.uploadOperatorName, domesticFiling ? '提交人' : '上传人'),
+    field(facts, 'uploadedAt', dateTime(detail.uploadedAt, '—'), domesticFiling ? '提交时间（北京时间）' : '上传时间（北京时间）'),
+    field(facts, 'approver', detail.uploadApproverName, domesticFiling ? '审批人' : '上传审批人'),
     field(facts, 'formalizedAt', dateTime(detail.uploadApprovedAt, '—'), '首次正式建档时间（北京时间）')
   ]
   const groups = [group('证件信息', other), group('产品信息', product), group('生产信息', production),
     group('其他说明与备注', notes), group('上传与建档', filing)].filter(g => g.fields.length)
-  const status = beforeActivation(a, s) ? '待生效' : historical
+  const status = domesticFiling ? (historical ? '历史快照' : formatRegistrationCertificateStatus(a.version.status))
+    : beforeActivation(a, s) ? '待生效' : historical
     ? facts.certificateStatus ? fieldText('certificateStatus', facts.certificateStatus, facts) : '当时状态未记录'
     : (facts.certificateStatus === 'SUSPENDED' || facts.certificateStatus === 'REVOKED')
       ? states[facts.certificateStatus]
       : formatRegistrationCertificateStatus(a.version.status, active ? detail.visualState : undefined, facts.expiryDate)
-  return { title, subtitle, type, number, numberLabel: fda ? (is510k(facts) ? 'K 号' : 'P 号') : ce ? '证书编号' : '注册证号',
+  return { title, subtitle, type, number, numberLabel: domesticFiling ? '备案编号' : fda ? (is510k(facts) ? 'K 号' : 'P 号') : ce ? '证书编号' : '注册证号',
     exempt, status, facts, primary, groups, revisionRows, unrecordedProjects,
     products: facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : []) }
 }
@@ -149,10 +157,13 @@ export function compareValues(before: Record<string, any>, after: Record<string,
   const rows: Comparison[] = []
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (!(key in labels)) continue
+    if (isFiling(f) && !['productName', 'certificateNo', 'approvalDate', 'ownProduct', 'ownerCompanyName',
+      'projectCode', 'projectCodes', 'products', 'projectProducts', 'entrustedProduction', 'selfProduction',
+      'entrustedEnterprisesJson'].includes(key)) continue
     const show = (v: any) => key === 'entrustedEnterprisesJson' ? formatEntrustedEnterpriseNames(v) : fieldText(key, v, f)
     const previous = show(before[key])
     const current = show(after[key])
-    const label = key === 'firstObtainedDate' && f.certificateType === 'CE' ? '首次批准日期' : labels[key]
+    const label = isFiling(f) && key === 'certificateNo' ? '备案编号' : key === 'firstObtainedDate' && f.certificateType === 'CE' ? '首次批准日期' : labels[key]
     if (previous !== current && !rows.some(r => r.label === label && r.before === previous && r.after === current)) {
       rows.push({ label, before: previous, after: current })
     }

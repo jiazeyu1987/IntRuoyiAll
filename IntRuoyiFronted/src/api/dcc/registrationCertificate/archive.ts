@@ -121,6 +121,21 @@ export const downloadRegistrationSource = async (businessFileId: Id, params: Fil
   return registrationCertificateDownloadResult(response)
 }
 
+export const downloadRegistrationZip = async (
+  certificateId: Id, files: { businessFileId: Id; versionId: Id; sourceSnapshotId?: Id }[]
+) => {
+  const response = await request.downloadOriginal<any>({
+    url: '/dcc/registration-certificates/files/download-zip',
+    method: 'POST',
+    data: { certificateId, files },
+    headers: { 'X-DCC-Download-Attempt-Key': 'DCC-REG-CERT-ZIP-' + generateUUID() }
+  })
+  const file = registrationCertificateDownloadResult(response)
+  if (!(file.blob instanceof Blob) || file.blob.type.split(';')[0] !== 'application/zip' ||
+    (await file.blob.slice(0, 4).text()) !== 'PK\x03\x04') throw new Error('批量下载响应不是有效的 ZIP，已停止保存。')
+  return file
+}
+
 export const downloadFdaMergedPdf = async (params: { certificateId: Id; versionId: Id; snapshotId: Id; historical: boolean }) => {
   const response = await request.downloadOriginal<any>({
     url: '/dcc/registration-certificates/files/fda-510k/merged-pdf',

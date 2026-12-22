@@ -33,11 +33,14 @@
             <template #default="{ data }">
               <span class="route-tree__node" :data-tree-node="data.name">
                 <Icon v-if="data.nodeType === 'GROUP'" icon="ep:folder-opened" />
+                <Icon v-else-if="data.different == null" icon="ep:document" color="var(--el-text-color-secondary)"
+                  title="工序未比较" role="img" aria-label="工序未比较" />
                 <Icon v-else icon="ep:document"
                   :color="data.different ? 'var(--el-color-warning)' : 'var(--el-color-success)'"
                   :title="data.different ? '工序有差异' : '工序无差异'"
                   role="img" :aria-label="data.different ? '工序有差异' : '工序无差异'" />
                 <span :title="nodeLabel(data)">{{ nodeLabel(data) }}</span>
+                <el-tag v-if="data.missingTemplate" size="small" type="warning">缺少模板</el-tag>
               </span>
             </template>
           </el-tree>
@@ -46,9 +49,9 @@
         <div class="route-tree__sidebar-actions" aria-label="目录操作">
           <el-button v-if="hasPermission(['mes:pro-route:create'])" plain type="primary" @click="openGroup()">新增顶级目录</el-button>
           <template v-if="selected?.nodeType === 'GROUP'">
-            <el-button v-if="hasPermission(['mes:pro-route:create'])" plain type="primary" @click="openGroup(selected)">新增下级目录</el-button>
+            <el-button v-if="hasPermission(['mes:pro-route:create'])" plain type="primary" :disabled="selected.missingTemplate" @click="openGroup(selected)">新增下级目录</el-button>
             <el-button v-if="hasPermission(['mes:pro-route:update'])" plain type="primary" @click="renameGroup">重命名目录</el-button>
-            <el-button v-if="hasPermission(['mes:pro-route:update'])" plain @click="openMove()">移动</el-button>
+            <el-button v-if="hasPermission(['mes:pro-route:update'])" plain :disabled="selected.missingTemplate" @click="openMove()">移动</el-button>
             <el-button v-if="hasPermission(['mes:pro-route:delete'])" plain type="danger"
               :disabled="loading || saving || publishing || productBusy || quickConfigBusy" :loading="deleting"
               :title="selected.children?.length ? '请先移出或删除下级目录及流程' : '删除当前目录'"
@@ -88,6 +91,8 @@
         </div>
         </div>
         <el-alert v-if="publishError" :title="publishError" type="error" :closable="false" />
+        <el-alert v-if="selected.missingTemplate" type="warning" :closable="false" show-icon
+          title="此目录缺少已发布的工艺模板，无法比较工序、移动此目录或新增下级。可选择下方的具体流程单独配置。" />
         <div v-if="isFlowLeaf" v-loading="bindingsLoading" class="route-tree__bindings" aria-label="流程绑定信息">
           <el-alert v-if="bindingsError" :title="bindingsError" type="error" :closable="false" />
           <template v-else-if="bindings">
@@ -127,7 +132,7 @@
             <el-table-column label="名称"><template #default="{ row }">{{ nodeLabel(row) }}</template></el-table-column>
             <el-table-column label="类型" width="110"><template #default="{ row }">{{ row.nodeType === 'GROUP' ? '目录' : '流程' }}</template></el-table-column>
             <el-table-column prop="activeRouteVersionNo" label="已发布版本" width="120" />
-            <el-table-column label="工序结构" width="130"><template #default="{ row }">{{ row.different ? '有差异' : '与父级一致' }}</template></el-table-column>
+            <el-table-column label="工序结构" width="130"><template #default="{ row }">{{ comparisonLabel(row) }}</template></el-table-column>
           </el-table>
         </template>
       </section>
@@ -162,7 +167,7 @@
       </el-form-item>
       <el-form-item label="目标父节点">
         <el-select v-model="move.parentId" filterable clearable placeholder="留空移至根目录" aria-label="目标父节点">
-          <el-option v-for="row in rows.filter(item => item.nodeType === 'GROUP' && item.id !== move.id)" :key="row.id" :value="row.id!" :label="row.name" />
+          <el-option v-for="row in rows.filter(item => item.nodeType === 'GROUP' && item.id !== move.id)" :key="row.id" :value="row.id!" :label="row.name" :disabled="row.missingTemplate" />
         </el-select>
       </el-form-item>
     </el-form>
@@ -279,6 +284,7 @@ watch([filter, searchType, rows], ([value, type], _previous, onCleanup) => {
   }, 300)
 }, { flush: 'sync' })
 const searchEmptyText = computed(() => {
+  if (error.value) return '工艺树加载失败'
   if (!filter.value.trim()) return '暂无流程，请先在列表中新增流程'
   if (searchType.value !== 'order') return '未找到匹配的目录、流程或产品编码'
   if (orderSearchLoading.value) return '正在查询订单对应产品…'
@@ -430,6 +436,10 @@ const tree = computed(() => {
   return roots
 })
 const nodeLabel = (node: RouteTreeNode) => node.nodeType === 'GROUP' ? `${node.name}(${node.flowCount ?? 0})` : node.name
+const comparisonLabel = (node: RouteTreeNode) => {
+  if (node.different == null) return '未比较'
+  return node.different ? '有差异' : '与父级一致'
+}
 watch(tree, roots => {
   const find = (nodes: RouteTreeNode[]): RouteTreeNode | undefined => {
     for (const node of nodes) {
@@ -573,7 +583,10 @@ const saveMove = () => run(async () => {
   moveVisible.value = false; message.success('移动成功，流程配置保持原值')
 })
 onMounted(load)
-onActivated(load)
+onActivated(() => {
+  // 首次挂载缓存页面时，onMounted 已发起查询。
+  if (!loading.value) return load()
+})
 defineExpose({ load })
 </script>
 

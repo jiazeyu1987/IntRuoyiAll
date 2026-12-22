@@ -28,16 +28,14 @@ const requestFields = [...applyRequest.matchAll(/^\s*(\w+)\??\s*:/gm)].map((matc
 assert.deepStrictEqual(
   requestFields,
   ['activeOrderId', 'idempotencyKey', 'applyRemark', 'confirmNoReplenishmentInfo', 'confirmIncompleteProgress',
-    'outputSnapshotId', 'wholeOrderRework', 'simulationLossReviewKey'],
-  'release apply accepts the selected snapshot and rework confirmation, never a client-supplied quantity.'
+    'simulationLossReviewKey'],
+  'release apply only carries the order, request key, remark and completion confirmations.'
 )
 assert.match(applyRequest, /activeOrderId:\s*number/)
 assert.match(applyRequest, /idempotencyKey:\s*string/)
 assert.match(applyRequest, /applyRemark\?:\s*string/)
 assert.match(applyRequest, /confirmNoReplenishmentInfo\?:\s*boolean/)
 assert.match(applyRequest, /confirmIncompleteProgress\?:\s*boolean/)
-assert.match(applyRequest, /outputSnapshotId\?:\s*number\s*\|\s*string/)
-assert.match(applyRequest, /wholeOrderRework\?:\s*boolean/)
 assert.match(applyRequest, /simulationLossReviewKey\?:\s*string/)
 assert.doesNotMatch(
   api,

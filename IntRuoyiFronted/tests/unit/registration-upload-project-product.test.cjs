@@ -44,7 +44,7 @@ const renderer = vue.createRenderer({
 })
 const file = name => ({ name, raw: new Blob([name], { type: 'application/pdf' }) })
 const fillDomestic = state => {
-  Object.assign(state.facts, { certificateType: 'DOMESTIC', classification: 'II', certificateNo: 'CN-01',
+  Object.assign(state.facts, { certificateType: 'DOMESTIC', classification: '第二类', certificateNo: 'CN-01',
     firstObtainedDate: '2024-01-01', effectiveDate: '2024-02-01', expiryDate: '2029-01-01' })
   state.companyId = '21'
   state.entrustedProduction = false

@@ -85,7 +85,14 @@ public class DccRegistrationCertificatePrerequisiteValidator {
                 || !Objects.equals(trim(facts.getRemark()), trim(draft.remark()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         if (!facts.isFda() && (draft.entrustedProduction() == null || draft.selfProduction() == null)) throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
         validateRequiredText(draft);
-        validateDates(draft);
+        if (facts.isFiling()) {
+            if (draft.firstObtainedDate() != null || draft.effectiveDate() != null || draft.expiryDate() != null)
+                throw invalidParamException("备案凭证仅填写批准日期");
+            if (draft.approvalDate().isAfter(businessClock.businessDate()))
+                throw new ServiceException(REGISTRATION_CERTIFICATE_APPROVAL_DATE_INVALID);
+        } else {
+            validateDates(draft);
+        }
         var projectIds = facts.boundProjectCodeIds();
         if (projectIds.size() > 100 || projectIds.stream().anyMatch(Objects::isNull)
                 || facts.getProjectCodeIds() != null && facts.getProjectCodeIds().size() != new HashSet<>(facts.getProjectCodeIds()).size())

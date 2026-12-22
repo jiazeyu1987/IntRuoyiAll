@@ -1,7 +1,7 @@
 import type {
   Application, ArchiveFile, ArchiveSnapshot, Change, FdaSelection, Id, RegistrationArchive, Time
 } from '@/api/dcc/registrationCertificate/archive'
-import { is510k, parseFacts, type CertificateFacts } from '../shared/facts'
+import { is510k, isFiling, parseFacts, type CertificateFacts } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatRegistrationCertificateDate } from '../shared/state'
 
@@ -89,9 +89,10 @@ const toDate = (at?: Time) => formatRegistrationCertificateDateTime(at, '—').s
 const byId = <T extends { id: Id }>(files: T[]) => Array.from(new Map(files.map(f => [String(f.id), f])).values())
 export const appData = (app?: Application) => app?.detailJson ? JSON.parse(app.detailJson) : {}
 export const versionRequest = (a: RegistrationArchive) => {
+  const filing = a.version.versionType === 'INITIAL_CERTIFICATE' && isFiling(parseFacts(versionSnapshot(a).factsJson))
   const candidates = a.applications.filter(app => app.status === 'APPROVED' &&
-    app.files.some(file => file.ownerType === 'VERSION' && same(file.ownerId, a.version.id) &&
-      a.files.some(f => same(f.id, file.id))) &&
+    ((filing && !app.files.length) || app.files.some(file => file.ownerType === 'VERSION' && same(file.ownerId, a.version.id) &&
+      a.files.some(f => same(f.id, file.id)))) &&
     appData(app).operation === (isRenewal(a) ? 'RENEWAL_CERTIFICATE' : 'UPLOAD_CERTIFICATE'))
   if (candidates.length > 1) throw new Error('同一版本对应多次正式建档申请，无法确认材料来源。')
   return candidates[0]

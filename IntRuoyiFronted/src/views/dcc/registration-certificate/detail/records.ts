@@ -1,3 +1,4 @@
+import { isFiling } from '../shared/facts'
 import type { Application, Id, RegistrationArchive, Time } from '@/api/dcc/registrationCertificate/archive'
 import { parseFacts } from '../shared/facts'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
@@ -82,7 +83,7 @@ function differences(archive: RegistrationArchive, changeId: Id, facts: Entry['f
         continue
       }
     }
-    rows.push({ label: formatRegistrationCertificateChangeType(item.itemType),
+    rows.push({ label: isFiling(facts) && item.itemType === 'PRODUCTION_RELATION' ? '生产方式' : formatRegistrationCertificateChangeType(item.itemType),
       before: formatRegistrationCertificateChangeValue(item.itemType, item.beforeValueJson),
       after: formatRegistrationCertificateChangeValue(item.itemType, item.afterValueJson) })
   }
@@ -112,7 +113,7 @@ export function buildRecords(view: MaterialView, archives: RegistrationArchive[]
     const renewal = operation === 'renewal'
     const pending = renewal && (archive.version.status === 'PENDING_EFFECTIVE' || (historicalSnapshotId != null &&
       beforeActivation(archive, snapshotFor(archive, historicalSnapshotId))))
-    if (renewal && facts.certificateType === 'FDA') continue
+    if (renewal && (isFiling(facts) || facts.certificateType === 'FDA')) continue
     if (renewal) {
       const v = archive.version
       if (facts.certificateType === 'DOMESTIC') {
@@ -129,7 +130,7 @@ export function buildRecords(view: MaterialView, archives: RegistrationArchive[]
       if (facts.certificateType === 'DOMESTIC') relations = renewalDecisions(pending && archive.renewal
         ? { ...archive, renewal: { ...archive.renewal, activatedSnapshotId: undefined } } : archive, archives)
     } else if (change) {
-      if (facts.certificateType !== 'FDA') fields.push(value('本次批准日期', date(change.approvalDate)))
+      if (!isFiling(facts) && facts.certificateType !== 'FDA') fields.push(value('本次批准日期', date(change.approvalDate)))
       if (change.sourceKpNumber || change.targetKpNumber) fields.push(value('原 K 号', change.sourceKpNumber), value('本次 K 号', change.targetKpNumber))
       fields.push(value('变更生效时间', dateTime(change.appliedAt, '—')))
     }
@@ -153,7 +154,7 @@ export function buildRecords(view: MaterialView, archives: RegistrationArchive[]
       const facts = parseFacts(snapshotFor(a, change.sourceSnapshotId).factsJson)
       const time = request?.requestedAt
       const fields: RecordRow['fields'] = []
-      if (facts.certificateType !== 'FDA') fields.push(value('本次批准日期', date(change.approvalDate)))
+      if (!isFiling(facts) && facts.certificateType !== 'FDA') fields.push(value('本次批准日期', date(change.approvalDate)))
       if (request?.rejectReason) fields.push(value('驳回原因', request.rejectReason))
       records.push({
         key: 'change-' + change.id, title: note.historicalApprovalDateSupplement ? '历史补录' : '变更',

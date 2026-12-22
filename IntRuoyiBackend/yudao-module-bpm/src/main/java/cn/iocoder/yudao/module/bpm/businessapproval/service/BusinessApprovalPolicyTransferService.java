@@ -5,15 +5,18 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalProcessTransferService.NewTenant;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyTransferVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.businessapproval.BusinessApprovalPolicyDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.businessapproval.BusinessApprovalPolicyMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.service.FormBusinessEffectExecutor;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import org.flowable.engine.RepositoryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
@@ -21,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -35,6 +39,29 @@ public class BusinessApprovalPolicyTransferService {
     @Resource private BusinessApprovalProcessTransferService processTransferService;
 
     public BusinessApprovalPolicyTransferVO exportPolicies() {
+        return exportPolicies(false);
+    }
+
+    /** 文控固定流程与工序表单槽位由各自的复制范围负责，不能把源路线编号写进新租户。 */
+    @Valid
+    public BusinessApprovalPolicyTransferVO exportForTenantCopy() {
+        var transfer = exportPolicies(true);
+        for (var process : transfer.getProcesses()) {
+            for (var role : process.getRoles()) {
+                if (RoleCodeEnum.isAdminRole(role.getCode().trim().toLowerCase(Locale.ROOT))) {
+                    throw invalid("流程 " + process.getKey() + " 引用了不随租户复制的管理角色：" + role.getCode());
+                }
+            }
+            var meta = process.getMetaInfo();
+            if (meta.getProcessBeforeTriggerSetting() != null || meta.getProcessAfterTriggerSetting() != null
+                    || meta.getTaskBeforeTriggerSetting() != null || meta.getTaskAfterTriggerSetting() != null) {
+                throw invalid("审批流程含不能跨租户复制的外部请求配置：" + process.getKey());
+            }
+        }
+        return transfer;
+    }
+
+    private BusinessApprovalPolicyTransferVO exportPolicies(boolean tenantCopy) {
         BusinessApprovalPolicyTransferVO result = new BusinessApprovalPolicyTransferVO();
         result.setSchemaVersion(2);
         result.setFormat("BUSINESS_APPROVAL_POLICIES");
@@ -42,7 +69,8 @@ public class BusinessApprovalPolicyTransferService {
         Map<List<String>, Long> latest = new HashMap<>();
         all.forEach(policy -> latest.put(identity(policy), policy.getId()));
         // Export current configuration plus any still-effective version, not retired audit history.
-        result.setPolicies(all.stream()
+        var selected = all.stream()
+                .filter(policy -> !tenantCopy || !ownedByBusinessScope(policy))
                 .filter(policy -> "PUBLISHED".equals(policy.getStatus())
                         || Objects.equals(policy.getId(), latest.get(identity(policy))))
                 .sorted(Comparator.comparing(BusinessApprovalPolicyDO::getDataDomain)
@@ -50,14 +78,39 @@ public class BusinessApprovalPolicyTransferService {
                         .thenComparing(BusinessApprovalPolicyDO::getObjectType)
                         .thenComparing(BusinessApprovalPolicyDO::getActionCode)
                         .thenComparing(BusinessApprovalPolicyDO::getObjectState)
-                        .thenComparing(BusinessApprovalPolicyDO::getId))
+                        .thenComparing(BusinessApprovalPolicyDO::getId)).toList();
+        if (tenantCopy) {
+            validatePolicies(List.of(), selected);
+            for (var policy : selected) {
+                String slots = policy.getFormSlotsJson();
+                if (StrUtil.isNotBlank(slots) && !slots.matches("\\s*\\[\\s*]\\s*")) {
+                    throw invalid("审批策略含未映射的自定义表单槽位：" + describe(policy));
+                }
+            }
+        }
+        result.setPolicies(selected.stream()
                 .map(policy -> BeanUtils.toBean(policy, BusinessApprovalPolicyTransferVO.Item.class)).toList());
-        result.setProcesses(processTransferService.exportProcesses(result.getPolicies()));
+        result.setProcesses(tenantCopy ? processTransferService.exportForTenantCopy(result.getPolicies())
+                : processTransferService.exportProcesses(result.getPolicies()));
         return result;
+    }
+
+    private static boolean ownedByBusinessScope(BusinessApprovalPolicyDO policy) {
+        return ("DCC".equals(policy.getSystemCode()) && "CONTROLLED_FILE".equals(policy.getObjectType()))
+                || ("MES".equals(policy.getSystemCode()) && "EDHR_ROUTE_FORM".equals(policy.getObjectType()));
     }
 
     @Transactional(rollbackFor = Exception.class)
     public int importPolicies(@Valid BusinessApprovalPolicyTransferVO transfer) {
+        return importPolicies(transfer, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
+    public int importForNewTenant(@Valid BusinessApprovalPolicyTransferVO transfer, NewTenant target) {
+        return importPolicies(transfer, Objects.requireNonNull(target));
+    }
+
+    private int importPolicies(BusinessApprovalPolicyTransferVO transfer, NewTenant target) {
         if (!Objects.equals(transfer.getSchemaVersion(), 2) || transfer.getProcesses() == null) {
             throw invalid("旧版审批策略文件不包含依赖流程，请从源租户重新导出版本2完整配置");
         }
@@ -69,7 +122,37 @@ public class BusinessApprovalPolicyTransferService {
         List<BusinessApprovalPolicyDO> existing = currentTenantPolicies(true);
         List<BusinessApprovalPolicyDO> incoming = transfer.getPolicies().stream()
                 .map(item -> BeanUtils.toBean(item, BusinessApprovalPolicyDO.class)).toList();
-        // Validate the whole package before any writes. Preserve field values, row order and status exactly.
+        validatePolicies(existing, incoming);
+        if (target != null) {
+            if (incoming.stream().anyMatch(BusinessApprovalPolicyTransferService::ownedByBusinessScope)
+                    || existing.stream().anyMatch(row -> incoming.stream().anyMatch(item -> identity(item).equals(identity(row))))) {
+                throw conflict("新租户审批策略与模块初始化范围重复，已取消复制");
+            }
+            processTransferService.importForNewTenant(transfer, target);
+        } else {
+            processTransferService.importProcesses(transfer);
+        }
+        for (BusinessApprovalPolicyDO policy : incoming) {
+            if ("PUBLISHED".equals(policy.getStatus()) && "BPM_REQUIRED".equals(policy.getPolicyMode())) {
+                requireTargetProcess(policy, tenantId);
+            }
+        }
+        // Retain old row identities for in-flight approval references; replace only matched business scopes.
+        for (BusinessApprovalPolicyDO policy : existing) {
+            if ("PUBLISHED".equals(policy.getStatus())
+                    && incoming.stream().anyMatch(item -> identity(item).equals(identity(policy)))) {
+                policy.setStatus("DISABLED");
+                policyMapper.updateById(policy);
+            }
+        }
+        for (BusinessApprovalPolicyDO policy : incoming) {
+            policy.setTenantId(tenantId);
+            if (policyMapper.insert(policy) != 1) throw invalid("审批策略写入失败：" + describe(policy));
+        }
+        return incoming.size();
+    }
+
+    private void validatePolicies(List<BusinessApprovalPolicyDO> existing, List<BusinessApprovalPolicyDO> incoming) {
         for (BusinessApprovalPolicyDO policy : incoming) {
             if ("PUBLISHED".equals(policy.getStatus())) {
                 requireRegisteredExecutor(policy.getEffectExecutorCode());
@@ -87,26 +170,6 @@ public class BusinessApprovalPolicyTransferService {
             }
             published.add(policy);
         }
-        // Flowable, role creation and policy writes share the same transaction.
-        processTransferService.importProcesses(transfer);
-        for (BusinessApprovalPolicyDO policy : incoming) {
-            if ("PUBLISHED".equals(policy.getStatus()) && "BPM_REQUIRED".equals(policy.getPolicyMode())) {
-                requireTargetProcess(policy, tenantId);
-            }
-        }
-        // Retain old row identities for in-flight approval references; replace only matched business scopes.
-        for (BusinessApprovalPolicyDO policy : existing) {
-            if ("PUBLISHED".equals(policy.getStatus())
-                    && incoming.stream().anyMatch(item -> identity(item).equals(identity(policy)))) {
-                policy.setStatus("DISABLED");
-                policyMapper.updateById(policy);
-            }
-        }
-        for (BusinessApprovalPolicyDO policy : incoming) {
-            policy.setTenantId(tenantId);
-            policyMapper.insert(policy);
-        }
-        return incoming.size();
     }
 
     private void requireRegisteredExecutor(String executorCode) {

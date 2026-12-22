@@ -39,7 +39,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
 
  return {props:reactive,state,app,messages}
 }
-const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'II',certificateNo:'原证号',projectCode:'CUSTOMER-PRJ-01',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
+const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'第二类',certificateNo:'原证号',projectCode:'CUSTOMER-PRJ-01',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
 test('二次延续只列出有效沿用和当前批件，按授权读取原版本文件名并按 ID 去重', async () => {
   const visits = [], submitted = []
   const certificate = { certificateId:100, versionId:200, rowVersion:8,
@@ -115,7 +115,7 @@ for(const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510K
  const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
  try{
   c.props.modelValue=true;await drain();c.state.facts.certificateType='FDA';await drain()
-  await fillUpload(c.state,{certificateType:'FDA',ownProduct:false,classification:'II',tradeName:'无',submissionType,kpNumber:'K260001',regulationCode:'21 CFR 870',listingNumber:'D1',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE'})
+  await fillUpload(c.state,{certificateType:'FDA',ownProduct:false,classification:'Class II',tradeName:'无',submissionType,kpNumber:'K260001',regulationCode:'21 CFR 870',listingNumber:'D1',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE'})
   c.state.files=[raw('SE.pdf')];c.state.fdaOtherFiles=[raw('other.pdf')]
   await c.state.submit();assert.match(c.state.error,/Indications|Summary/);assert.equal(calls.length,0)
   c.state.fdaSummaryFiles=[raw('summary.pdf')];c.state.fdaLabelingFiles=[raw('old-label.pdf')]
@@ -127,7 +127,7 @@ for(const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510K
  }finally{c.app.unmount()}
 })
 
-const fda=()=>({certificateType:'FDA',ownProduct:false,classification:'II',tradeName:'无',submissionType:'TRADITIONAL_510K',kpNumber:'K260001',regulationCode:'21 CFR 870',listingNumber:'D1',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',fdaFileReferences:{FDA_SE_LETTER:[1],FDA_PRODUCT_DESCRIPTION_SUMMARY:[2],FDA_INDICATIONS_FOR_USE:[3]}})
+const fda=()=>({certificateType:'FDA',ownProduct:false,classification:'Class II',tradeName:'无',submissionType:'TRADITIONAL_510K',kpNumber:'K260001',regulationCode:'21 CFR 870',listingNumber:'D1',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',fdaFileReferences:{FDA_SE_LETTER:[1],FDA_PRODUCT_DESCRIPTION_SUMMARY:[2],FDA_INDICATIONS_FOR_USE:[3]}})
 const kKinds=['FDA_SE_LETTER','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_INDICATIONS_FOR_USE']
 const kNames=['A1.pdf','B1.pdf','C1.pdf']
 const current510=(facts=fda(),ids=[1,2,3])=>{
@@ -238,16 +238,30 @@ test('驳回的历史批准日期补录不能把依据文件带入普通变更',
   } finally {c.app.unmount()}
 })
 
-test('CE category deselection preserves selected files and their real category',async()=>{
- const c=mount('shared/OptionalCeMaterials.vue',{doc:[],ifu:[],other:[]})
+test('CE always shows DOC, IFU and other in order and preserves each group when another is cleared',async()=>{
+ const c=mount('shared/OptionalCeMaterials.vue',{
+  doc:[],ifu:[],other:[],
+  'onUpdate:doc':value=>{c.props.doc=value},
+  'onUpdate:ifu':value=>{c.props.ifu=value},
+  'onUpdate:other':value=>{c.props.other=value}
+ })
  try{
-  c.state.selected=['doc','ifu'];c.props.doc=[raw('DOC.pdf')];await drain();c.state.changeSelection(['ifu'])
-  assert.deepEqual(c.state.selected,['doc','ifu']);assert.equal(c.props.doc.length,1);assert.equal(c.props.ifu.length,0)
-  c.props.doc=[];await drain();c.state.changeSelection(['ifu']);assert.deepEqual(c.state.selected,['ifu'])
+  const groups=()=>c.state.categories.map(({key,label})=>[key,label,c.state.files(key).map(file=>file.name)])
+  const empty=[['doc','DOC',[]],['ifu','说明书',[]],['other','其他',[]]]
+  assert.deepEqual(groups(),empty)
+  c.props.doc=[raw('DOC.pdf')];await drain()
+  assert.deepEqual(groups(),[['doc','DOC',['DOC.pdf']],['ifu','说明书',[]],['other','其他',[]]])
+  c.state.updateFiles('ifu',[raw('IFU.pdf'),raw('IFU2.pdf')])
+  c.state.updateFiles('other',[raw('other.pdf')]);await drain()
+  assert.deepEqual(groups(),[['doc','DOC',['DOC.pdf']],['ifu','说明书',['IFU.pdf','IFU2.pdf']],['other','其他',['other.pdf']]])
+  c.state.updateFiles('doc',[]);await drain()
+  assert.deepEqual(groups(),[['doc','DOC',[]],['ifu','说明书',['IFU.pdf','IFU2.pdf']],['other','其他',['other.pdf']]])
+  c.state.updateFiles('ifu',[]);c.state.updateFiles('other',[]);await drain()
+  assert.deepEqual(groups(),empty)
  }finally{c.app.unmount()}
 })
 
-const ce=()=>({certificateType:'CE',ownProduct:false,classification:'II',tradeName:'测试商品名',approvalDate:'2026-01-01',expiryDate:'2031-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1'},{revision:'2',issueDate:'2026-01-02'}]})
+const ce=()=>({certificateType:'CE',ownProduct:false,classification:'Class IIa',tradeName:'测试商品名',approvalDate:'2026-01-01',expiryDate:'2031-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1'},{revision:'2',issueDate:'2026-01-02'}]})
 for(const scene of ['upload','change','renewal'])test(`CE ${scene}: primary required, optional DOC/IFU/other retain exact categories without contract or quotation`,async()=>{
  const calls=[],original=ce()
  const props=scene==='upload'?{modelValue:false}:{modelValue:false,certificate:{certificateId:100,versionId:200,rowVersion:8,factsJson:JSON.stringify(original)}}

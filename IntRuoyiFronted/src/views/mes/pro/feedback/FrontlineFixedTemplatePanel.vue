@@ -66,9 +66,9 @@
         <div class="frontline-pqc-batch-signature-actions" data-pqc-batch-signature-actions>
           <template v-if="pqcRangeNames.length">
             <span>检验范围</span>
-            <el-select v-model="selectedPqcRange" aria-label="检验范围" placeholder="请先选择检验范围"
-              style="width: 200px" :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating"
-              @change="rememberSelectedPqcRange">
+            <el-select v-model="selectedPqcRange" aria-label="检验范围"
+              style="width: 200px" :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating">
+              <el-option label="全部" :value="ALL_PQC_RANGES" />
               <el-option v-for="name in pqcRangeNames" :key="name" :label="name" :value="name" />
             </el-select>
           </template>
@@ -664,7 +664,7 @@
             ></progress>
           </p>
           <p v-else-if="pqcBatchSignatureTaskIds.length" data-pqc-batch-signature-confirm-summary>
-            <span v-if="pqcBatchSelectionMode && selectedPqcRange">检验范围：{{ selectedPqcRange }}。</span>
+            <span v-if="pqcBatchSelectionMode && pqcRangeNames.length">检验范围：{{ selectedPqcRange === ALL_PQC_RANGES ? '全部' : selectedPqcRange }}。</span>
             本次签名将提交{{ pqcBatchSelectionMode ? '所选工序' : '本工序' }}的 {{ pqcBatchSignatureTaskIds.length }} 个待签检验任务。
           </p>
           <p v-else>确认后将生成本次PQC正式提交签名。</p>
@@ -1886,6 +1886,7 @@ import { formatParameterRanges, inParameterRanges, parameterReadingError } from 
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
+import { ALL_PQC_RANGES } from '@/views/mes/pro/processpool/qaBatchRanges'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { createFormalActionGuard, createFormalWriteReceiptState } from '@/store/modules/approvalCenterInvalidationState'
 import { cloneDeep, isEqual } from 'lodash-es'
@@ -1954,7 +1955,7 @@ import {
 import { useUserStore } from '@/store/modules/user'
 import { useAppStore } from '@/store/modules/app'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
-import { readPreference, rememberPreference, preferencesReady } from '@/hooks/web/useOperationPreferences'
+import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { handoffNavigationContext, myHandoffs, type HandoffTask } from '@/api/mes/pro/handoff'
 import { resolveActiveOrderHandoffTarget } from '@/utils/activeOrderHandoffNavigation'
 import {
@@ -4119,7 +4120,7 @@ const selectedPqcDailyProcesses = computed(() => allSwitchablePqcProcessOptions.
       task.inspectionRuleKey === 'FINAL' || task.businessDate === selectedPqcBusinessDate.value)
   })))
 
-const selectedPqcRange = ref<string>()
+const selectedPqcRange = ref<string | typeof ALL_PQC_RANGES>(ALL_PQC_RANGES)
 const pqcRangeNames = computed(() => [...new Set(allSwitchablePqcProcessOptions.value
   .map(process => process.batchRangeName).filter((name): name is string => Boolean(name)))])
 
@@ -4143,7 +4144,8 @@ const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
           })[0]
         const taskItem = taskOption?.inspectionItems.find((item) => item.itemCode === sourceItem.itemCode)
         return {
-          outsideBatchRange: Boolean(process.batchRangeName && process.batchRangeName !== selectedPqcRange.value),
+          outsideBatchRange: Boolean(process.batchRangeName && selectedPqcRange.value !== ALL_PQC_RANGES &&
+            process.batchRangeName !== selectedPqcRange.value),
           rowKey: `${process.regulationVersionId}:${process.qaProcessId}:${sourceItem.itemCode}:${ruleKey}:${taskOption?.pqcTaskId}`,
           ruleKey,
           process,
@@ -4441,18 +4443,13 @@ const resetPqcBatchSignatureState = () => {
   void nextTick(() => pqcInspectionTableRef.value?.clearSelection())
 }
 
-// 只有主动选择才保存。换单时的空列表、未分段订单和临时任务不覆盖偏好。
-const rememberSelectedPqcRange = (name: string) => {
-  if (!isPqcSpecificTaskEntry.value && pqcRangeNames.value.includes(name)) rememberPreference('inspection.range', name)
-}
 watch([
-  preferencesReady, currentLoginUserId, isPqcSpecificTaskEntry,
+  currentLoginUserId, isPqcSpecificTaskEntry,
   () => selectedActiveOrder.value?.activeOrderId,
   () => JSON.stringify(pqcRangeNames.value)
-], ([ready, user, targeted, orderId]) => {
-  const name = ready && user && !targeted && orderId ? readPreference('inspection.range') : undefined
-  selectedPqcRange.value = name && pqcRangeNames.value.includes(name) ? name : undefined
-}, { immediate: true })
+], () => {
+  selectedPqcRange.value = ALL_PQC_RANGES
+})
 watch(selectedPqcRange, () => resetPqcBatchSignatureState(), { flush: 'sync' })
 
 const inspectionPosition = (row: PqcRouteInspectionRow) =>
@@ -4462,8 +4459,8 @@ const rememberInspectionPosition = (row: PqcRouteInspectionRow) => {
     rememberPreference('inspection.position', inspectionPosition(row))
   }
 }
-watch([pqcInspectionTableRef, selectedPqcRange, () => selectedActiveOrder.value?.activeOrderId], ([table, range]) => {
-  if (!table || isPqcSpecificTaskEntry.value || (!range && pqcRangeNames.value.length)) return
+watch([pqcInspectionTableRef, selectedPqcRange, () => selectedActiveOrder.value?.activeOrderId], ([table]) => {
+  if (!table || isPqcSpecificTaskEntry.value) return
   const position = readPreference('inspection.position')
   const row = pqcRouteInspectionRows.value.find(item => !item.outsideBatchRange && inspectionPosition(item) === position)
   if (row) table.$el.querySelector(`[data-inspection-position="${inspectionPosition(row)}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -4473,8 +4470,8 @@ const startPqcBatchSelection = () => {
   if (!hasPqcBatchSelectableRows.value || isPqcProcessNavigationBlocked.value) return
   pqcBatchSignatureTaskIds.value = []
   pqcBatchSelectionMode.value = true
-  // 已手工勾选时保留子集；否则只勾选当前段每道工序的代表行。
-  if (selectedPqcRange.value && !pqcBatchSelectedTaskIds.value.length) {
+  // 有范围选项时按当前选择勾选各工序代表行，保留已手工勾选的子集。
+  if (pqcRangeNames.value.length && !pqcBatchSelectedTaskIds.value.length) {
     for (const row of pqcRouteInspectionRows.value.filter(isPqcBatchRowSelectable)) {
       pqcInspectionTableRef.value?.toggleRowSelection(row, true)
     }

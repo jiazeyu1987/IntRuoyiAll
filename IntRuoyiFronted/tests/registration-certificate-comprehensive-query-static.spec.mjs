@@ -47,7 +47,7 @@ function load(url) {
 const { buildFields } = load(new URL('fields.ts', view))
 for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   const factsJson = JSON.stringify({ certificateType, ownProduct: true, projectCodeIds: [97314],
-    projectCode: 'HISTORY-01', classification: 'II', certificateStatus: 'SUSPENDED' })
+    projectCode: 'HISTORY-01', classification: certificateType === 'CE' ? 'IIa' : 'II', certificateStatus: 'SUSPENDED' })
   const snapshot = { id: 2, versionId: 1, revisionNo: 1, factsJson, productName: '测试产品' }
   const archive = { version: { id: 1, versionType: 'INITIAL_CERTIFICATE', status: 'CURRENT' },
     snapshots: [snapshot], applications: [], modifications: [], changes: [] }
@@ -57,6 +57,8 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
     const current = { versionId: 1, snapshotId: 2, projectCodeId: 97314, projectCode, factsJson }
     const data = buildFields(current, archive, snapshot, historical)
     const fields = [...data.primary, ...data.groups.flatMap(group => group.fields)]
+    const classifications = fields.filter(field => field.key === 'classification')
+    assert.deepEqual(classifications.map(field => field.text), [{ DOMESTIC: '第二类', CE: 'Class IIa', FDA: 'Class II' }[certificateType]])
     const project = fields.filter(field => field.key === 'projectCode')
     assert.equal(project.length, 1)
     assert.equal(project[0].text, expected, certificateType + ' must use the business value for this version')

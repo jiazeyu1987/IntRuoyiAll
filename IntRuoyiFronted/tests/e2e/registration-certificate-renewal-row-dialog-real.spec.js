@@ -275,16 +275,16 @@ test.describe('registration certificate renewal row dialog real UI', () => {
       await expect(dialog.getByText('批准日期')).toBeVisible()
       await expect(dialog.getByText('生效日期')).toBeVisible()
       await expect(dialog.getByText('有效期至')).toBeVisible()
-      await expect(dialog.getByText('类别否变更')).toBeVisible()
+      await expect(dialog.getByText('产品分类是否变更')).toBeVisible()
       await expect(dialog.locator('[data-testid="registration-certificate-renewal-file"]')).toBeVisible()
       await expect(dialog.getByRole('button', { name: '提交审批' })).toBeVisible()
 
-      await expect(dialog.locator('input[placeholder="请输入变更后的注册证号"]')).toHaveCount(0)
+      await expect(dialog.locator('input[placeholder="请输入延续后的注册证号"]')).toHaveCount(0)
       await expect(
-        dialog.locator('[data-testid="registration-certificate-renewal-classification"]')
-      ).toHaveCount(0)
-      await selectDialogOption(page, dialog, '类别否变更', '是')
-      await expect(dialog.locator('input[placeholder="请输入变更后的注册证号"]')).toBeVisible()
+        dialog.locator('[data-testid="registration-certificate-renewal-classification"] input')
+      ).toBeDisabled()
+      await selectDialogOption(page, dialog, '产品分类是否变更', '是')
+      await expect(dialog.locator('input[placeholder="请输入延续后的注册证号"]')).toBeVisible()
       await expect(
         dialog.locator('[data-testid="registration-certificate-renewal-classification"]')
       ).toBeVisible()
@@ -292,11 +292,11 @@ test.describe('registration certificate renewal row dialog real UI', () => {
       const screenshotPath = testInfo.outputPath('registration-certificate-renewal-dialog.png')
       await page.screenshot({ path: screenshotPath, fullPage: true })
 
-      await selectDialogOption(page, dialog, '类别否变更', '否')
-      await expect(dialog.locator('input[placeholder="请输入变更后的注册证号"]')).toHaveCount(0)
+      await selectDialogOption(page, dialog, '产品分类是否变更', '否')
+      await expect(dialog.locator('input[placeholder="请输入延续后的注册证号"]')).toHaveCount(0)
       await expect(
-        dialog.locator('[data-testid="registration-certificate-renewal-classification"]')
-      ).toHaveCount(0)
+        dialog.locator('[data-testid="registration-certificate-renewal-classification"] input')
+      ).toBeDisabled()
 
       expect(evidence.writeRequests, 'read-only dialog inspection must not submit writes').toEqual([])
       expect(evidence.requestFailures, 'targeted auth and registration requests must not fail').toEqual([])
@@ -306,8 +306,8 @@ test.describe('registration certificate renewal row dialog real UI', () => {
       evidence.dialog = {
         rowActions: ['详情', '延续'],
         fixedRenewalFields: ['批准日期', '生效日期', '有效期至', '延续注册证文件'],
-        categoryChangeToggle: '类别否变更',
-        categoryChangedYesFields: ['注册证号', '类别'],
+        categoryChangeToggle: '产品分类是否变更',
+        categoryChangedYesFields: ['注册证号', '产品分类'],
         screenshotPath
       }
       writeResult(evidence)

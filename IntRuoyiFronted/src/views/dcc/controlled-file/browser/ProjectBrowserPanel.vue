@@ -281,29 +281,13 @@
     />
     <ProjectFileRelationsDialog v-if="relationsVisible && relationsSource" v-model="relationsVisible" :source="relationsSource" :context-key="listContextKey" />
     <DccReferenceUsageDialog v-if="usageVisible && usageSource" v-model="usageVisible" :source="usageSource" :context-key="listContextKey" :return-to="route.fullPath" />
-    <QmsFolderDownloadGrants v-if="canGrantQmsFolder" ref="downloadGrants" />
-    <el-dialog
-      v-if="folderPreview"
-      v-model="folderPreviewVisible"
-      :title="`${folderPreview.fileName} · ${folderPreview.fileNumber} · ${folderPreview.versionNo}`"
-      fullscreen
-      append-to-body
-      destroy-on-close
-      @closed="folderPreview = undefined"
-    >
-      <ProtectedPdfViewer
-        v-if="folderPreviewVisible"
-        :key="folderPreview.controlledFileId"
-        :controlled-file-id="folderPreview.controlledFileId"
-        :title="folderPreview.fileName"
-      />
-    </el-dialog>
+    <QmsFolderDownloadGrants v-if="canGrantQmsFolder" ref="downloadGrants" @saved="state.loadFiles()" />
     <ProjectFolderEditor v-if="state.project" :key="state.project.id" ref="folderEditor" :project-is-leader="state.canMaintainFolders" :library-scope="libraryScope" :library-can-edit="libraryCanEdit" @saved="handleFolderMaintenanceSaved" @deleted="handleFolderMaintenanceSaved" />
   </section>
 </template>
 <script setup lang="ts">
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { completeProjectWindow } from './project-list-scroll'
 import { useRoute, useRouter } from 'vue-router'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
@@ -352,12 +336,10 @@ const fileFilterDefinitions: ListColumnFilterDefinition[] = [
 ]
 const route = useRoute(), router = useRouter(), user = useUserStore()
 const downloadGrants = ref<InstanceType<typeof QmsFolderDownloadGrants>>()
-const ProtectedPdfViewer = defineAsyncComponent(() => import('../view/index.vue'))
-const folderPreview = ref<FileCandidate>()
-const folderPreviewVisible = ref(false)
 const message = useMessage()
+const grantAllowed = ref(false)
 const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin'].includes(role)))
-const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && user.getRoles.includes('doc_control'))
+const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && grantAllowed.value)
 const openDownloadGrants = async () => {
   const folder = state.folder
   if (canGrantQmsFolder.value && state.scope === 'directory' && folder?.folderId) {
@@ -589,15 +571,6 @@ const canManageLibraryFile = (file: FileCandidate) => !file.folderGrantOnly && l
   && ['WORKING', 'ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE'].includes(file.status)
 const previewRow = async (row: FileCandidate) => {
   try {
-    // A folder recipient may read the protected body without access to workflow details.
-    if (row.folderGrantOnly === true && props.libraryScope === 'QMS') {
-      if (!row.canPreview || !row.executable || row.currentActiveControlledFileId !== row.controlledFileId) {
-        throw new Error('当前版本不可预览，请刷新文件列表')
-      }
-      folderPreview.value = row
-      folderPreviewVisible.value = true
-      return
-    }
     const bodyReadContext =
       row.status === 'SUPERSEDED' || row.status === 'OBSOLETE'
         ? serializeDccBodyReadContext(row.controlledFileId, {
@@ -662,6 +635,7 @@ onMounted(async () => {
     if (!library || !library.id || library.libraryScope!==props.libraryScope || typeof library.canEdit!=='boolean')
       throw new Error('独立文件库身份或权限响应不完整')
     libraryCanEdit.value=library.canEdit
+    grantAllowed.value = library.canGrantDownload === true
     await state.selectLibrary({...library,id:String(library.id)})
   } catch (error) {
     state.projectError = error instanceof Error ? error.message : String(error)

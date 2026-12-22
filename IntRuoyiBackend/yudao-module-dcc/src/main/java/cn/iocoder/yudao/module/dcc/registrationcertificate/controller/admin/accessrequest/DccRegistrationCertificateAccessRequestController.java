@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.acce
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest.vo.DccRegistrationCertificateAccessRequestSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest.vo.DccRegistrationCertificateAccessRequestStatusRespVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest.DccRegistrationCertificateAccessRequestService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest.DccRegistrationCertificateDownloadOptions;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalResult;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalStartCommand;
@@ -22,7 +23,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
@@ -35,6 +40,8 @@ public class DccRegistrationCertificateAccessRequestController {
 
     private final DccRegistrationCertificateAccessRequestService accessRequestService;
     private final DccRegistrationCertificateApprovalService approvalService;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateDownloadOptions downloadOptions;
 
     public DccRegistrationCertificateAccessRequestController(
             DccRegistrationCertificateAccessRequestService accessRequestService,
@@ -57,6 +64,24 @@ public class DccRegistrationCertificateAccessRequestController {
         approvalService.startNativeApproval(
                 tenantId, actorId, new DccRegistrationCertificateApprovalStartCommand(requestId));
         return success(requestId);
+    }
+
+    @PostMapping("/download-options")
+    @Operation(summary = "查询本人注册证材料下载申请条件")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:access-request:create')")
+    public CommonResult<List<DccRegistrationCertificateDownloadOptions.Option>> downloadOptions(
+            @RequestParam("certificateId") @Positive Long certificateId, @RequestBody List<Long> businessFileIds) {
+        return success(downloadOptions.list(TenantContextHolder.getRequiredTenantId(), getLoginUserId(),
+                certificateId, businessFileIds));
+    }
+
+    @GetMapping("/download-submission")
+    @Operation(summary = "按幂等键核实本人的下载申请是否已提交")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:access-request:create')")
+    public CommonResult<Map<String, Object>> downloadSubmission(
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        return success(accessRequestService.downloadSubmission(
+                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), idempotencyKey));
     }
 
     @GetMapping("/{requestId}")

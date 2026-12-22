@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import { isFiling, parseFacts } from '@/views/dcc/registration-certificate/shared/facts'
 import type { DccRegistrationCertificatePageItemVO } from './index'
 const base = '/dcc/registration-certificates/handling-tasks'
 export interface HandlingConfig { responsibleUserId: string; responsibleName: string; projectUploadDays: number; renewalDays: number }
@@ -10,7 +11,7 @@ export interface HandlingTask {
 export interface TaskProject { id: string; projectCode: string; projectName: string }
 export interface HandlingDetail {
  task: HandlingTask; events: Array<{ eventType: string; actorId: string; actorName: string; assignedName?: string; assignedUserId?: string; dueAt?: string; requestId?: string; reason: string; createdAt: string }>
- canDelegate: boolean; canHandle: boolean; restartRequestId?: string; project?: TaskProject; certificate?: DccRegistrationCertificatePageItemVO
+ filingRenewal?: boolean; canDelegate: boolean; canHandle: boolean; restartRequestId?: string; project?: TaskProject; certificate?: DccRegistrationCertificatePageItemVO
 }
 type HandlingCertificateWire = Omit<DccRegistrationCertificatePageItemVO, 'firstObtainedDate'|'effectiveDate'|'expiryDate'> & {
  firstObtainedDate?: number|null; effectiveDate: number|null; expiryDate: number|null
@@ -33,6 +34,15 @@ export const getHandlingTask = async (id: string): Promise<HandlingDetail> => {
  const detail = await request.get<HandlingDetailWire>({url:`${base}/${id}`})
  if (!detail.certificate) return { ...detail, certificate: undefined }
  const certificate = detail.certificate
+ if (certificate.factsJson && isFiling(parseFacts(certificate.factsJson))) {
+  // Historical filing tasks stay readable. Their dates never authorize a renewal.
+  const renewal = detail.task.taskKind === 'RENEWAL'
+  return {
+   ...detail,
+   ...(renewal ? { filingRenewal: true, canDelegate: false, canHandle: false, restartRequestId: undefined } : {}),
+   certificate: { ...certificate, firstObtainedDate: undefined, effectiveDate: undefined, expiryDate: undefined }
+  }
+ }
  return { ...detail, certificate: {
   ...certificate,
   firstObtainedDate: certificate.firstObtainedDate == null ? undefined : certificateDate(certificate.firstObtainedDate, '首次获证日'),

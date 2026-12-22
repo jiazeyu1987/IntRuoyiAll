@@ -355,23 +355,23 @@ test.describe('AC-040 domestic registration certificate real flow', () => {
       await expect(renewalDialog.getByText('批准日期')).toBeVisible()
       await expect(renewalDialog.getByText('生效日期')).toBeVisible()
       await expect(renewalDialog.getByText('有效期至')).toBeVisible()
-      await expect(renewalDialog.getByText('类别否变更')).toBeVisible()
+      await expect(renewalDialog.getByText('产品分类是否变更')).toBeVisible()
       await expect(
         renewalDialog.locator('[data-testid="registration-certificate-renewal-file"]')
       ).toBeVisible()
       await expect(
-        renewalDialog.locator('input[placeholder="请输入变更后的注册证号"]')
+        renewalDialog.locator('input[placeholder="请输入延续后的注册证号"]')
       ).toHaveCount(0)
-      await selectDialogOption(page, renewalDialog, '类别否变更', '是')
+      await selectDialogOption(page, renewalDialog, '产品分类是否变更', '是')
       await expect(
-        renewalDialog.locator('input[placeholder="请输入变更后的注册证号"]')
+        renewalDialog.locator('input[placeholder="请输入延续后的注册证号"]')
       ).toBeVisible()
       await expect(
         renewalDialog.locator('[data-testid="registration-certificate-renewal-classification"]')
       ).toBeVisible()
-      await selectDialogOption(page, renewalDialog, '类别否变更', '否')
+      await selectDialogOption(page, renewalDialog, '产品分类是否变更', '否')
       await expect(
-        renewalDialog.locator('input[placeholder="请输入变更后的注册证号"]')
+        renewalDialog.locator('input[placeholder="请输入延续后的注册证号"]')
       ).toHaveCount(0)
       await expect(renewalDialog.getByRole('button', { name: '提交审批' })).toBeVisible()
       await renewalDialog.getByRole('button', { name: '取消' }).click()
@@ -379,8 +379,8 @@ test.describe('AC-040 domestic registration certificate real flow', () => {
       evidence.renewalDialog = {
         rowActions: ['详情', '延续'],
         requiredFields: ['批准日期', '生效日期', '有效期至', '延续注册证文件'],
-        categoryChangeToggle: '类别否变更',
-        categoryChangedYesFields: ['注册证号', '类别']
+        categoryChangeToggle: '产品分类是否变更',
+        categoryChangedYesFields: ['注册证号', '产品分类']
       }
 
       const oldIndexResponsePromise = page.waitForResponse(

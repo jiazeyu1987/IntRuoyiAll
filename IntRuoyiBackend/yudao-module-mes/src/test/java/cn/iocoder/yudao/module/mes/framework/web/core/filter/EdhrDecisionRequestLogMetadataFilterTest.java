@@ -86,19 +86,6 @@ class EdhrDecisionRequestLogMetadataFilterTest {
             assertSame(workOrder, handler.getBean());
             assertEquals("supplementBatchCode", handler.getMethod().getName());
         });
-        String confirmPath = "/app/admin-api/mes/pro/work-order/confirm-output";
-        var confirm = new MockHttpServletRequest("PUT", confirmPath);
-        confirm.setContextPath("/app");
-        confirm.setContentType("application/json");
-        confirm.setContent("{\"evidence\":\"PRIVATE_TEST_VALUE\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        filter.doFilter(confirm, new MockHttpServletResponse(), (req, res) -> {
-            assertTrue(isRequestLoggingDisabled(confirm));
-            assertEquals(confirmPath, getLogRequestUri(confirm));
-            var handler = assertInstanceOf(org.springframework.web.method.HandlerMethod.class,
-                    confirm.getAttribute(ATTRIBUTE_HANDLER_METHOD));
-            assertSame(workOrder, handler.getBean());
-            assertEquals("confirmOutput", handler.getMethod().getName());
-        });
         var unrelated = new MockHttpServletRequest("GET", "/admin-api/mes/pro/edhr-release/get");
         filter.doFilter(unrelated, new MockHttpServletResponse(), (req, res) -> {
             assertFalse(isRequestLoggingDisabled(unrelated));

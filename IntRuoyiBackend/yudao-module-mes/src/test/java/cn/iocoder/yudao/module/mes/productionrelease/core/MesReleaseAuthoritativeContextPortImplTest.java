@@ -194,8 +194,6 @@ class MesReleaseAuthoritativeContextPortImplTest {
         MesReleaseFinalizationEvidence evidence = port().require(command);
 
         assertSame(gate, evidence.getMaterialGateReceipt());
-        assertEquals(100L, evidence.getFinishedOutput().snapshotId());
-        assertEquals(new java.math.BigDecimal("9.123456"), evidence.getFinishedOutput().quantity());
         assertEquals(MesReleaseOrigin.ACTIVE_ORDER, command.getOrigin());
         assertEquals("ACTIVE_ORDER_COMPLETION", command.getEntryType());
         assertEquals("900", evidence.getCompletionBackfillReceipt().getReceiptId());
@@ -245,7 +243,6 @@ class MesReleaseAuthoritativeContextPortImplTest {
         assertNull(completion.getHasActualLoss());
         assertNull(completion.getLossQuantity());
         assertNull(completion.getLossRecordId());
-        assertNull(evidence.getFinishedOutput());
         assertEquals("13", completion.getAuditEventId());
         assertEquals("13", command.getCompletionEventId());
         assertEquals("completion-event", completion.getIdempotencyKey());

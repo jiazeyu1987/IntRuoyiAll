@@ -1,9 +1,9 @@
 <template>
   <el-collapse v-model="expanded" class="mb-12px">
     <el-collapse-item name="filters" title="分类组合筛选与日期范围">
-      <el-form label-width="108px" @submit.prevent="apply">
+      <el-form class="filter-form" label-width="var(--filter-label-width)" @submit.prevent="apply">
         <div class="fields">
-          <el-form-item v-for="key in visibleFields" :key="key" :label="fieldLabel(key, types)">
+          <el-form-item v-for="key in visibleFields" :key="key" :label="fieldLabel(key, types, scope)">
             <el-popover
               v-if="key === 'ownerCompanyId'"
               v-model:visible="companyOpen"
@@ -49,20 +49,18 @@
             </el-popover>
             <el-select
               v-else-if="key === 'classification'"
+              @change="clearInapplicable"
               v-model="filters[key]"
               multiple
               clearable
               collapse-tags
-              filterable
             >
               <el-option-group v-for="type in types" :key="type" :label="typeNames[type]"
                 ><el-option
-                  v-for="item in classifications.filter(
-                    (item) => item.certificateType === type && item.classification
-                  )"
-                  :key="item.classification"
-                  :label="item.classification"
-                  :value="`${type}|${item.classification}`"
+                  v-for="value in classificationOptions(type)"
+                  :key="value"
+                  :label="value"
+                  :value="`${type}|${value}`"
               /></el-option-group>
             </el-select>
             <el-select
@@ -117,7 +115,7 @@
               v-for="key in sortKeys"
               :key="key"
               :value="key"
-              :label="fieldLabel(key, types)" /></el-select
+              :label="fieldLabel(key, types, scope)" /></el-select
           ><el-select v-model="query.sortOrder" :disabled="!query.sortField"
             ><el-option label="升序" value="asc" /><el-option
               label="降序"
@@ -137,24 +135,23 @@
     ><span
       >{{
         applied.sortField
-          ? `${labels[applied.sortField]}${applied.sortOrder === 'asc' ? '升序' : '降序'}`
+          ? `${fieldLabel(applied.sortField, selectedTypes(applied.combinedFilters), listScope(applied.combinedFilters))}${applied.sortOrder === 'asc' ? '升序' : '降序'}`
           : '创建时间倒序'
       }}
-      · 过期置底</span
+      <template v-if="listScope(applied.combinedFilters) !== 'filing'"> · 过期置底</template></span
     ></div
   >
 </template>
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watchSyncEffect } from 'vue'
-import {
-  getRegistrationCertificateFilterCompanies,
-  getRegistrationCertificateFilterClassifications
-} from '@/api/dcc/registrationCertificate'
+import { computed, reactive, ref, watchSyncEffect } from 'vue'
+import { getRegistrationCertificateFilterCompanies } from '@/api/dcc/registrationCertificate'
+import { classificationOptions } from '../shared/facts'
 import {
   REGISTRATION_CERTIFICATE_STATUS_OPTIONS,
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS
 } from '../shared/state'
 import {
+  listScope,
   applicable,
   dateFields,
   defaultKeys,
@@ -175,12 +172,13 @@ watchSyncEffect(() => {
 })
 const filters = computed<Record<string, string[]>>(() => query.value.combinedFilters)
 const types = computed(() => selectedTypes(filters.value))
-const visibleFields = computed(() => filterFields.filter((key) => applicable(key, types.value)))
-const visibleDates = computed(() => dateFields.filter((key) => applicable(key, types.value)))
+const scope = computed(() => listScope(filters.value))
+const visibleFields = computed(() => filterFields.filter((key) => applicable(key, types.value, scope.value)))
+const visibleDates = computed(() => dateFields.filter((key) => applicable(key, types.value, scope.value)))
 const sortKeys = computed(() => [
-  ...defaultKeys(types.value),
+  ...defaultKeys(types.value, scope.value),
   ...['ownerCompanyName', 'reminder', 'firstObtainedDate'].filter((key) =>
-    applicable(key, types.value)
+    applicable(key, types.value, scope.value)
   )
 ])
 const options = (key: string) =>
@@ -198,8 +196,11 @@ const syncDirection = () => {
 }
 const changeTypes = () => {
   delete filters.value.classification
+  clearInapplicable()
+}
+const clearInapplicable = () => {
   for (const key of Object.keys(filters.value)) {
-    if (!applicable(key.replace(/(Start|End)$/, ''), types.value)) delete filters.value[key]
+    if (!applicable(key.replace(/(Start|End)$/, ''), types.value, scope.value)) delete filters.value[key]
   }
   if (query.value.sortField && !sortKeys.value.includes(query.value.sortField)) {
     query.value.sortField = undefined
@@ -240,7 +241,7 @@ const appliedTags = computed(() =>
       const base = key.replace(/(Start|End)$/, '')
       return {
         key,
-        text: `${labels[base]}${key.endsWith('Start') ? '起始' : key.endsWith('End') ? '截止' : ''}：${key === 'ownerCompanyId' ? `已选 ${values.length} 家` : values.map((value) => (key === 'classification' ? value.replace('|', ' · ') : (options(key).find((o) => String(o.value) === value)?.label ?? value))).join('、')}`
+        text: `${fieldLabel(base, selectedTypes(props.applied.combinedFilters), listScope(props.applied.combinedFilters))}${key.endsWith('Start') ? '起始' : key.endsWith('End') ? '截止' : ''}：${key === 'ownerCompanyId' ? `已选 ${values.length} 家` : values.map((value) => (key === 'classification' ? value.replace('|', ' · ') : (options(key).find((o) => String(o.value) === value)?.label ?? value))).join('、')}`
       }
     })
 )
@@ -252,10 +253,6 @@ const remove = (key: string) => {
   query.value.sortOrder = props.applied.sortOrder
   apply()
 }
-const classifications = ref<Array<{ certificateType: string; classification: string }>>([])
-onMounted(async () => {
-  classifications.value = await getRegistrationCertificateFilterClassifications()
-})
 const companyOpen = ref(false),
   companyKeyword = ref(''),
   onlySelected = ref(false),
@@ -299,6 +296,18 @@ const confirmCompany = () => {
 }
 </script>
 <style scoped>
+.filter-form {
+  /* “产品名称（中文）”等八字标签需留出右侧间距。 */
+  --filter-label-width: 128px;
+
+  container: certificate-filters / inline-size;
+}
+
+.filter-form :deep(.el-form-item__label) {
+  min-width: max-content;
+  white-space: nowrap;
+}
+
 .fields,
 .ranges {
   display: grid;
@@ -306,27 +315,33 @@ const confirmCompany = () => {
   gap: 14px 22px;
   margin: 4px 0 16px;
 }
+
 .ranges {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding-top: 15px;
   border-top: 1px dashed #dfe5ea;
 }
+
 .fields :deep(.el-form-item),
 .ranges :deep(.el-form-item) {
-  margin: 0;
   min-width: 0;
+  margin: 0;
 }
+
 .fields :deep(.el-form-item__content),
 .ranges :deep(.el-form-item__content) {
   min-width: 0;
 }
+
 .fields .el-select,
 .company-button {
   width: 100%;
 }
+
 .company-button {
   justify-content: flex-start;
 }
+
 .range {
   display: flex;
   align-items: center;
@@ -334,27 +349,34 @@ const confirmCompany = () => {
   width: 100%;
   min-width: 0;
 }
+
 .range :deep(.el-date-editor) {
-  min-width: 0;
   width: 0;
+  min-width: 0;
   flex: 1;
 }
+
 .footer {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
+
 .footer > span {
-  width: 98px;
+  width: calc(var(--filter-label-width) - 10px);
   text-align: right;
+  white-space: nowrap;
 }
+
 .footer > .el-select {
   width: 180px;
 }
+
 .footer > .el-select:nth-of-type(2) {
   width: 100px;
 }
+
 .applied {
   display: flex;
   flex-wrap: wrap;
@@ -362,42 +384,67 @@ const confirmCompany = () => {
   align-items: center;
   margin-bottom: 10px;
 }
+
 .applied > span {
-  color: #84929f;
   font-size: 12px;
+  color: #84929f;
 }
+
 .companies {
   max-height: 230px;
-  overflow: auto;
   margin: 8px 0;
+  overflow: auto;
 }
+
 .companies .el-checkbox {
   display: flex;
   margin: 0;
 }
+
 .company-footer {
   display: flex;
   align-items: center;
   gap: 6px;
 }
+
 .company-footer > span {
   margin-right: auto;
 }
+
 .company-footer .el-button {
   margin: 0;
 }
-@media (max-width: 1120px) {
+
+@container certificate-filters (max-width: 1244px) {
+  .ranges {
+    /* 每组保留标签、两个完整日期和“至”的空间。 */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  }
+}
+
+@container certificate-filters (max-width: 1120px) {
   .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ranges {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container certificate-filters (max-width: 700px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 700px) {
-  .fields,
-  .ranges {
-    grid-template-columns: 1fr;
+
+@container certificate-filters (max-width: 400px) {
+  .ranges :deep(.el-form-item) {
+    flex-direction: column;
+  }
+
+  .ranges :deep(.el-form-item__label) {
+    justify-content: flex-start;
+  }
+
+  .range :deep(.el-input__wrapper) {
+    padding-inline: 6px;
   }
 }
 </style>

@@ -16,6 +16,8 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistra
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateVersionMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest.DccRegistrationCertificateDownloadOptions.Option;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import org.springframework.dao.DuplicateKeyException;
@@ -36,6 +38,8 @@ import java.util.Map;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_KEY_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_TYPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_COMPANY_SCOPE_DENIED;
@@ -60,9 +64,10 @@ public class DccRegistrationCertificateAccessRequestService {
     private static final String FILE_STATUS_REQUESTED = "REQUESTED";
     private static final String FILE_KIND_REGISTRATION_CERTIFICATE = "REGISTRATION_CERTIFICATE";
     private static final String FILE_OWNER_TYPE_VERSION = "VERSION";
-    private static final String FILE_OWNER_TYPE_CHANGE = "CHANGE";
     private static final String FILE_STATUS_BOUND = "BOUND";
-    private static final String CHANGE_STATUS_APPLIED = "APPLIED";
+
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateAccessPolicyService policy;
 
     private final DccRegistrationCertificateAccessRequestMapper requestMapper;
     private final DccRegistrationCertificateAccessRequestFileMapper requestFileMapper;
@@ -98,7 +103,9 @@ public class DccRegistrationCertificateAccessRequestService {
             DccRegistrationCertificateAccessRequestCommand command) {
         String normalizedKey = requireText(requestKey, "requestKey", REGISTRATION_CERTIFICATE_ACCESS_REQUEST_KEY_REQUIRED);
         NormalizedCommand requested = normalize(command);
-        DccRegistrationCertificateDO certificate = requireCertificate(tenantId, requested.certificateId());
+        boolean download = TYPE_DOWNLOAD_FILE.equals(requested.requestType());
+        // 在任何普通查询建立事务快照前锁定主档，串行复核同证的重叠选件（包括不同幂等键）。
+        DccRegistrationCertificateDO certificate = requireCertificate(tenantId, requested.certificateId(), download);
         requireOwnerCompany(certificate.getOwnerCompanyId());
         NormalizedCommand normalized = resolveFormalReferences(tenantId, certificate, requested);
         String payloadHash = payloadHash(normalized);
@@ -107,14 +114,23 @@ public class DccRegistrationCertificateAccessRequestService {
         if (existing != null) {
             return replay(existing, payloadHash, actorId);
         }
-        if (TYPE_DOWNLOAD_FILE.equals(normalized.requestType())) {
+        if (download) {
+            // 旧入口可省略唯一主证的版本标识；多件必须来自一次完整的选件确认。
+            if (normalized.businessFileIds().size() > 1 && command.fileRevisions() == null) {
+                throw new ServiceException(400, "多文件申请缺少选件版本，请刷新材料后重新确认。");
+            }
             validateProjectCodeIfPresent(tenantId, normalized.projectCodeId(), null);
         }
-        List<DccRegistrationCertificateFileDO> files = validateFiles(
-                tenantId, certificate, normalized.requestType(), normalized.businessFileIds());
         LocalDateTime now = businessClock.now();
-        String certificateNo = TYPE_DOWNLOAD_FILE.equals(normalized.requestType())
-                ? requireCurrentCertificateNo(tenantId, certificate) : null;
+        String certificateNo = download ? requireCurrentCertificateNo(tenantId, certificate) : null;
+        var files = download ? eligibleFiles(tenantId, actorId, certificate, normalized.businessFileIds(), now, null)
+                : Map.<Long, Material>of();
+        if (download && (files.size() != normalized.businessFileIds().size()
+                || command.fileRevisions() != null && !command.fileRevisions().equals(revisions(files)))) {
+            throw new ServiceException(400, "部分材料已变更、无权申请、已授权或正在审批。请刷新材料后重新确认，本次未提交。");
+        }
+        String certificateName = download ? String.join("；", files.values().stream()
+                .map(Material::productName).distinct().toList()) : null;
         DccRegistrationCertificateAccessRequestDO request = DccRegistrationCertificateAccessRequestDO.builder()
                 .ownerCompanyId(certificate.getOwnerCompanyId())
                 .certificateId(certificate.getId())
@@ -125,7 +141,7 @@ public class DccRegistrationCertificateAccessRequestService {
                 .projectCodeId(normalized.projectCodeId())
                 .status(STATUS_SUBMITTED)
                 .requestedAt(now)
-                .detailJson(detailJson(payloadHash, normalized, certificateNo, resolveOwnerCompanyName(tenantId, certificate.getOwnerCompanyId()), resolveCertificateName(tenantId, certificate, files)))
+                .detailJson(detailJson(payloadHash, normalized, certificateNo, resolveOwnerCompanyName(tenantId, certificate.getOwnerCompanyId()), certificateName))
                 .build();
         request.setTenantId(tenantId);
         try {
@@ -138,7 +154,13 @@ public class DccRegistrationCertificateAccessRequestService {
             }
             throw ex;
         }
-        for (DccRegistrationCertificateFileDO file : files) {
+        for (Material material : files.values()) {
+            var file = material.file();
+            Map<String, Object> identity = new LinkedHashMap<>();
+            identity.put("payloadHash", payloadHash);
+            identity.put("versionId", material.versionId());
+            identity.put("sourceSnapshotId", material.sourceSnapshotId());
+            identity.put("revision", material.revision());
             DccRegistrationCertificateAccessRequestFileDO requestFile =
                     DccRegistrationCertificateAccessRequestFileDO.builder()
                             .requestId(request.getId())
@@ -146,14 +168,21 @@ public class DccRegistrationCertificateAccessRequestService {
                             .fileKind(file.getFileKind())
                             .downloadRequested(TYPE_DOWNLOAD_FILE.equals(normalized.requestType()))
                             .status(FILE_STATUS_REQUESTED)
-                            .detailJson(JsonUtils.toJsonString(Map.of("payloadHash", payloadHash)))
+                            .detailJson(JsonUtils.toJsonString(identity))
                             .build();
             requestFile.setTenantId(tenantId);
             requestFileMapper.insert(requestFile);
         }
         return new DccRegistrationCertificateAccessRequestResult(request.getId(), request.getCertificateId(),
-                request.getOwnerCompanyId(), request.getStatus(), files.stream()
-                .map(DccRegistrationCertificateFileDO::getId).toList());
+                request.getOwnerCompanyId(), request.getStatus(), normalized.businessFileIds());
+    }
+
+    public Map<String, Object> downloadSubmission(Long tenantId, Long actorId, String key) {
+        var request = requestMapper.selectByTenantAndRequestKey(tenantId,
+                requireText(key, "requestKey", REGISTRATION_CERTIFICATE_ACCESS_REQUEST_KEY_REQUIRED));
+        if (request == null || actorId == null || !actorId.equals(request.getRequesterUserId())
+                || !TYPE_DOWNLOAD_FILE.equals(request.getRequestType())) return Map.of();
+        return Map.of("requestId", request.getId(), "status", request.getStatus());
     }
 
     private DccRegistrationCertificateAccessRequestResult replay(
@@ -185,7 +214,10 @@ public class DccRegistrationCertificateAccessRequestService {
                 REGISTRATION_CERTIFICATE_ACCESS_REQUEST_TYPE_INVALID);
         List<Long> businessFileIds = normalizeFileIds(command.businessFileIds());
         if (TYPE_DOWNLOAD_FILE.equals(type)) {
-            // Project and file identities are resolved from the formal certificate facts in submit().
+            purpose = purpose.strip();
+            if (purpose.isEmpty() || purpose.length() > 512 || command.fileRevisions() != null && businessFileIds.isEmpty()) {
+                throw new ServiceException(400, "请选择申请文件并填写不超过 512 字的用途");
+            }
         } else if (!businessFileIds.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_TYPE_INVALID);
         }
@@ -234,15 +266,17 @@ public class DccRegistrationCertificateAccessRequestService {
         }
         LinkedHashSet<Long> ids = new LinkedHashSet<>();
         for (Long rawId : rawIds) {
-            if (rawId == null || rawId <= 0 || !ids.add(rawId)) {
+            if (rawId == null || rawId <= 0) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
             }
+            ids.add(rawId);
         }
         return new ArrayList<>(ids);
     }
 
-    private DccRegistrationCertificateDO requireCertificate(Long tenantId, Long certificateId) {
-        DccRegistrationCertificateDO certificate = certificateMapper.selectById(certificateId);
+    private DccRegistrationCertificateDO requireCertificate(Long tenantId, Long certificateId, boolean lock) {
+        DccRegistrationCertificateDO certificate = lock ? certificateMapper.selectByIdForUpdate(certificateId)
+                : certificateMapper.selectById(certificateId);
         if (certificate == null || !Objects.equals(certificate.getTenantId(), tenantId)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_NOT_EXISTS);
         }
@@ -250,29 +284,6 @@ public class DccRegistrationCertificateAccessRequestService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_STATUS_INVALID);
         }
         return certificate;
-    }
-
-    private String resolveCertificateName(Long tenantId, DccRegistrationCertificateDO certificate,
-                                          List<DccRegistrationCertificateFileDO> files) {
-        if (files.isEmpty()) return null; // Old-view applications do not select files.
-        java.util.Set<String> names = new java.util.LinkedHashSet<>();
-        for (var file : files) {
-            List<String> values = jdbcTemplate.queryForList("""
-                SELECT s.product_name FROM dcc_registration_certificate_file f
-                JOIN dcc_registration_certificate_version v ON v.tenant_id=f.tenant_id AND v.deleted=0
-                 AND v.id=CASE f.owner_type
-                   WHEN 'VERSION' THEN f.owner_id
-                   WHEN 'CHANGE' THEN (SELECT c.source_version_id FROM dcc_registration_certificate_change c WHERE c.id=f.owner_id AND c.tenant_id=f.tenant_id AND c.certificate_id=? AND c.deleted=0)
-                   WHEN 'SUPPORTING_DOCUMENT' THEN (SELECT sd.version_id FROM dcc_registration_certificate_supporting_document sd WHERE sd.id=f.owner_id AND sd.tenant_id=f.tenant_id AND sd.business_file_id=f.id AND sd.certificate_id=? AND sd.deleted=0)
-                 END
-                JOIN dcc_registration_certificate_snapshot s ON s.version_id=v.id AND s.tenant_id=v.tenant_id AND s.deleted=0
-                 AND s.id=(SELECT s2.id FROM dcc_registration_certificate_snapshot s2 WHERE s2.version_id=v.id AND s2.tenant_id=v.tenant_id AND s2.deleted=0 ORDER BY s2.revision_no DESC,s2.id DESC LIMIT 1)
-                WHERE f.tenant_id=? AND f.id=? AND f.deleted=0 AND v.certificate_id=?
-                """, String.class, certificate.getId(), certificate.getId(), tenantId, file.getId(), certificate.getId());
-            if (values.size()!=1 || isBlank(values.get(0))) throw new ServiceException(400,"申请文件关联的注册证名称缺失");
-            names.add(values.get(0).trim());
-        }
-        return String.join("；", names);
     }
 
     private String resolveOwnerCompanyName(Long tenantId, Long ownerCompanyId) {
@@ -345,60 +356,119 @@ public class DccRegistrationCertificateAccessRequestService {
                 && !Objects.equals(certificateProductMasterId, projectProductMasterId);
     }
 
-    private List<DccRegistrationCertificateFileDO> validateFiles(
-            Long tenantId, DccRegistrationCertificateDO certificate, String requestType, List<Long> businessFileIds) {
-        if (!TYPE_DOWNLOAD_FILE.equals(requestType)) {
-            return List.of();
-        }
-        List<DccRegistrationCertificateFileDO> files = new ArrayList<>();
-        for (Long businessFileId : businessFileIds) {
-            DccRegistrationCertificateFileDO file = fileMapper.selectById(businessFileId);
-            if (file == null || !Objects.equals(file.getTenantId(), tenantId)
-                    || !FILE_STATUS_BOUND.equals(file.getStatus())) {
-                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_NOT_STAGED);
-            }
-            if (!DccRegistrationCertificateFileKind.supports(file.getOwnerType(), file.getFileKind())) {
-                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
-            }
-            if (FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())) {
-                validateVersionFile(tenantId, certificate, file);
-            } else if (FILE_OWNER_TYPE_CHANGE.equals(file.getOwnerType())) {
-                validateChangeApprovalFile(tenantId, certificate, file);
-            } else if ("SUPPORTING_DOCUMENT".equals(file.getOwnerType())) {
-                Integer matches = jdbcTemplate.queryForObject("""
-                        SELECT COUNT(*) FROM dcc_registration_certificate_supporting_document sd
-                        JOIN dcc_registration_certificate_version v ON v.id=sd.version_id AND v.tenant_id=sd.tenant_id AND v.certificate_id=sd.certificate_id AND v.deleted=0
-                        WHERE sd.tenant_id=? AND sd.id=? AND sd.business_file_id=? AND sd.certificate_id=? AND sd.document_type=? AND sd.status='EFFECTIVE' AND sd.deleted=0
-                        """, Integer.class, tenantId, file.getOwnerId(), file.getId(), certificate.getId(), file.getFileKind());
-                if (!Integer.valueOf(1).equals(matches)) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
-            } else {
-                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
-            }
-            files.add(file);
-        }
-        return files;
+    public Map<Long, Option> downloadEligibility(Long tenantId, Long userId, Long certificateId,
+                                                 List<Long> businessFileIds) {
+        var certificate = requireCertificate(tenantId, certificateId, false);
+        Map<Long, Option> options = new LinkedHashMap<>();
+        eligibleFiles(tenantId, userId, certificate, normalizeFileIds(businessFileIds), businessClock.now(), options);
+        return options;
     }
 
-    private void validateVersionFile(
-            Long tenantId, DccRegistrationCertificateDO certificate, DccRegistrationCertificateFileDO file) {
-        DccRegistrationCertificateVersionDO version = versionMapper.selectById(file.getOwnerId());
-        if (version == null || !Objects.equals(version.getTenantId(), tenantId)
-                || !Objects.equals(version.getCertificateId(), certificate.getId())) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
-        }
+    private static Map<Long, String> revisions(Map<Long, Material> files) {
+        Map<Long, String> result = new LinkedHashMap<>();
+        files.forEach((id, material) -> result.put(id, material.revision()));
+        return result;
     }
 
-    private void validateChangeApprovalFile(
-            Long tenantId, DccRegistrationCertificateDO certificate, DccRegistrationCertificateFileDO file) {
-        Long count = jdbcTemplate.queryForObject("""
-                SELECT COUNT(*)
-                  FROM dcc_registration_certificate_change
-                 WHERE tenant_id = ? AND id = ? AND certificate_id = ?
-                   AND status = ? AND deleted = 0
-                """, Long.class, tenantId, file.getOwnerId(), certificate.getId(), CHANGE_STATUS_APPLIED);
-        if (!Objects.equals(count, 1L)) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
+    private record Material(DccRegistrationCertificateFileDO file, Long versionId, Long sourceSnapshotId,
+                            String productName, String revision) { }
+
+    private Map<Long, Material> eligibleFiles(Long tenantId, Long userId, DccRegistrationCertificateDO certificate,
+                                              List<Long> ids, LocalDateTime now, Map<Long, Option> options) {
+        boolean submitting = options == null;
+        Map<Long, Material> result = new LinkedHashMap<>();
+        if (ids.isEmpty() || userId == null || userId <= 0) return result;
+        var query = new LambdaQueryWrapperX<DccRegistrationCertificateFileDO>()
+                .eq(DccRegistrationCertificateFileDO::getTenantId, tenantId)
+                .in(DccRegistrationCertificateFileDO::getId, ids)
+                .eq(DccRegistrationCertificateFileDO::getStatus, FILE_STATUS_BOUND)
+                .orderByAsc(DccRegistrationCertificateFileDO::getId);
+        if (submitting) query.last("FOR UPDATE");
+        var bound = fileMapper.selectList(query).stream().collect(java.util.stream.Collectors.toMap(
+                DccRegistrationCertificateFileDO::getId, file -> file));
+        if (submitting && bound.size() != ids.size()) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_NOT_STAGED.getCode(),
+                    "部分材料已失效或被替换，请刷新材料后重新确认，本次未提交。");
         }
+        Map<Long, Boolean> visible = new LinkedHashMap<>();
+        for (Long id : ids) {
+            var file = bound.get(id);
+            if (file == null || !DccRegistrationCertificateFileKind.supports(file.getOwnerType(), file.getFileKind())) continue;
+            var source = source(tenantId, certificate.getId(), file);
+            if (source == null || isBlank(source.productName())
+                    || !("CURRENT".equals(source.status()) || "OLD".equals(source.status()))) continue;
+            boolean allowed = visible.computeIfAbsent(source.versionId(), versionId -> {
+                var version = versionMapper.selectById(versionId);
+                if (version == null || !tenantId.equals(version.getTenantId())
+                        || !certificate.getId().equals(version.getCertificateId())) return false;
+                return policy.canRequestDownloadForVersion(tenantId, userId, version, now);
+            });
+            if (!allowed) continue;
+            try {
+                if (policy.canDownloadFile(tenantId, userId, id, now)) {
+                    if (!submitting) options.put(id, new Option(id, null, "AUTHORIZED", null));
+                    continue;
+                }
+            } catch (ServiceException denied) {
+                if (REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID.getCode().equals(denied.getCode())
+                        || REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED.getCode().equals(denied.getCode())) continue;
+                throw denied;
+            }
+            if (policy.findPendingDownloadRequestId(tenantId, userId, id) != null) {
+                if (!submitting) options.put(id, new Option(id, null, "PENDING", null));
+                continue;
+            }
+            // 选件后，即使原文件仍能作为历史材料访问，版本切换或后续变更也需用户重新确认。
+            String revision = sha256Hex(JsonUtils.toJsonString(java.util.Arrays.asList(
+                    tenantId, certificate.getId(), certificate.getCurrentVersionId(), source.versionId(),
+                    source.status(), source.sourceSnapshotId(), source.latestSnapshotId(), file.getId(),
+                    file.getOwnerType(), file.getOwnerId(), file.getFileKind(), file.getInfraFileId(),
+                    file.getSha256(), file.getOriginalName(), file.getBoundAt())));
+            result.put(id, new Material(file, source.versionId(), source.sourceSnapshotId(),
+                    source.productName().trim(), revision));
+            if (!submitting) options.put(id, new Option(id, revision, "AVAILABLE", null));
+        }
+        return result;
+    }
+
+    private record Source(Long versionId, String status, Long sourceSnapshotId, Long latestSnapshotId,
+                          String productName) { }
+
+    // 与按来源下载一致：续证取上传事件的目标快照，base_snapshot_id 属于续证前的旧版。
+    private Source source(Long tenantId, Long certificateId, DccRegistrationCertificateFileDO file) {
+        return jdbcTemplate.query("""
+                SELECT v.id,v.status,s.id AS latest_id,s.product_name,origin.id AS source_id
+                  FROM dcc_registration_certificate_file f
+                  LEFT JOIN dcc_registration_certificate_change ch
+                    ON f.owner_type='CHANGE' AND ch.tenant_id=f.tenant_id AND ch.id=f.owner_id
+                   AND ch.certificate_id=? AND ch.status='APPLIED' AND ch.deleted=0
+                  LEFT JOIN dcc_registration_certificate_supporting_document sd
+                    ON f.owner_type='SUPPORTING_DOCUMENT' AND sd.tenant_id=f.tenant_id AND sd.id=f.owner_id
+                   AND sd.certificate_id=? AND sd.status='EFFECTIVE' AND sd.deleted=0
+                   AND sd.business_file_id=f.id AND sd.document_type=f.file_kind
+                  JOIN dcc_registration_certificate_version v ON v.tenant_id=f.tenant_id AND v.deleted=0
+                   AND v.id=CASE f.owner_type WHEN 'VERSION' THEN f.owner_id
+                         WHEN 'CHANGE' THEN ch.source_version_id WHEN 'SUPPORTING_DOCUMENT' THEN sd.version_id END
+                  JOIN dcc_registration_certificate_snapshot s ON s.version_id=v.id AND s.tenant_id=v.tenant_id AND s.deleted=0
+                  LEFT JOIN dcc_registration_certificate_snapshot origin
+                    ON origin.tenant_id=v.tenant_id AND origin.version_id=v.id AND origin.deleted=0
+                   AND origin.id=CASE
+                        WHEN f.owner_type='CHANGE' THEN ch.resulting_snapshot_id
+                        WHEN f.owner_type='VERSION' AND v.version_type='RENEWAL_CERTIFICATE' THEN
+                            (SELECT e.target_snapshot_id FROM dcc_registration_certificate_lifecycle_event e
+                              WHERE e.tenant_id=v.tenant_id AND e.certificate_id=v.certificate_id
+                                AND e.target_version_id=v.id AND e.event_type='RENEWAL_UPLOADED')
+                        WHEN f.owner_type='VERSION' THEN
+                            (SELECT initial.id FROM dcc_registration_certificate_snapshot initial
+                              WHERE initial.tenant_id=v.tenant_id AND initial.version_id=v.id AND initial.deleted=0
+                              ORDER BY initial.revision_no,initial.id LIMIT 1)
+                       END
+                 WHERE f.tenant_id=? AND f.id=? AND f.deleted=0 AND f.status='BOUND' AND v.certificate_id=?
+                   AND (f.owner_type='SUPPORTING_DOCUMENT' OR origin.id IS NOT NULL)
+                 ORDER BY s.revision_no DESC,s.id DESC LIMIT 1
+                """, rs -> rs.next() ? new Source(rs.getLong("id"), rs.getString("status"),
+                rs.getObject("source_id", Long.class), rs.getLong("latest_id"), rs.getString("product_name")) : null,
+                certificateId, certificateId, tenantId, file.getId(), certificateId);
     }
 
     private String payloadHash(NormalizedCommand command) {

@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistra
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateSnapshotEntrustedMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateVersionMapper;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.activation.DccRegistrationCertificateActivationCommand;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.activation.DccRegistrationCertificateActivationService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.association.DccRegistrationCertificateProjectCodeFileAssociationService;
@@ -506,6 +507,9 @@ public class DccRegistrationCertificateRenewalService {
         if (certificate.getPendingVersionId() != null) {
             return false;
         }
+        if (certificate.getCurrentVersionId() != null && cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                .parse(requireSnapshot(certificate.getCurrentSnapshotId(), certificate.getCurrentVersionId()).getFactsJson()).isFiling())
+            return false;
         Integer stagedApprovalCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                   FROM dcc_registration_certificate_access_request r
@@ -616,6 +620,7 @@ public class DccRegistrationCertificateRenewalService {
     private boolean isCeRenewal(DccRegistrationCertificateDO certificate, DccRegistrationCertificateVersionDO version) {
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 requireSnapshot(certificate.getCurrentSnapshotId(), version.getId()).getFactsJson());
+        if (facts.isFiling()) throw new ServiceException(400, "第一类备案凭证不办理延续");
         if (facts.isFda()) throw new ServiceException(400, "FDA不适用到期延续，请通过变更办理批准信函或产品资料更新");
         return "CE".equals(facts.getCertificateType());
     }
@@ -906,7 +911,7 @@ public class DccRegistrationCertificateRenewalService {
         if (file == null || file.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         }
-        String originalName = normalize(file.getOriginalFilename());
+        String originalName = file.getOriginalFilename();
         String mimeType = normalize(file.getContentType());
         if (isBlank(originalName) || isBlank(mimeType) || file.getSize() <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
@@ -946,10 +951,6 @@ public class DccRegistrationCertificateRenewalService {
         detail.put("voidChangeIds", command.voidChangeIds());
         detail.put("productName", productName);
         detail.put("ownerCompanyName", ownerCompanyName);
-        if (Boolean.TRUE.equals(command.categoryChanged())) {
-            detail.put("certificateNo", normalize(command.certificateNo()));
-            detail.put("classification", normalize(command.classification()));
-        }
         detail.put("fileSha256", uploadFile.sha256());
         detail.put("originalName", uploadFile.originalName());
         detail.put("fileSize", uploadFile.fileSize());
@@ -989,6 +990,8 @@ public class DccRegistrationCertificateRenewalService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
         Boolean categoryChanged = requireDetailBoolean(parsed, "categoryChanged");
+        boolean ce = "CE".equals(parsed.get("certificateType"));
+        boolean hasRenewalFields = ce || categoryChanged;
         return new RenewalRequestDetail(
                 requireDetailText(parsed, "payloadHash"),
                 requireDetailLong(parsed, "currentVersionId"),
@@ -998,9 +1001,9 @@ public class DccRegistrationCertificateRenewalService {
                 optionalDetailText(parsed, "effectiveDate") == null ? null : LocalDate.parse(requireDetailText(parsed, "effectiveDate")),
                 LocalDate.parse(requireDetailText(parsed, "expiryDate")),
                 categoryChanged,
-                Boolean.TRUE.equals(categoryChanged) || "CE".equals(parsed.get("certificateType"))
-                        ? optionalDetailText(parsed, "certificateNo") : null,
-                Boolean.TRUE.equals(categoryChanged) ? optionalDetailText(parsed, "classification") : null,
+                hasRenewalFields ? optionalDetailText(parsed, "certificateNo") : null,
+                hasRenewalFields ? DccRegistrationCertificateClassification.label(
+                        ce ? "CE" : "DOMESTIC", optionalDetailText(parsed, "classification")) : null,
                 Boolean.TRUE.equals(parsed.get("voidOriginalCertificate")),
                 parsed.get("voidChangeIds") instanceof List<?> ids ? ids.stream().map(id -> id instanceof Number n ? n.longValue() : Long.valueOf(String.valueOf(id))).toList() : List.of());
     }
@@ -1153,23 +1156,23 @@ public class DccRegistrationCertificateRenewalService {
 
     private static String resolveRenewalClassification(boolean ceRenewal, Boolean categoryChangedValue, String classification,
                                                        cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts currentFacts) {
-        if (ceRenewal) {
-            if (Boolean.TRUE.equals(categoryChangedValue) || !isBlank(classification))
-                throw new ServiceException(REGISTRATION_CERTIFICATE_RENEWAL_FIELD_FORBIDDEN);
-            return currentFacts.getClassification();
+        String type = currentFacts.getCertificateType();
+        if (currentFacts.isFiling() || DccRegistrationCertificateClassification.isFiling(type, classification))
+            throw new ServiceException(400, "第一类备案凭证不能作为延续的原证或目标证");
+        if (ceRenewal && classification != null) {
+            return DccRegistrationCertificateClassification.requireStandard(type, classification);
         }
-        boolean categoryChanged = requireCategoryChanged(categoryChangedValue);
-        String requestedClassification = normalize(classification);
-        if (!categoryChanged) {
-            if (!isBlank(requestedClassification)) {
-                throw new ServiceException(REGISTRATION_CERTIFICATE_RENEWAL_FIELD_FORBIDDEN);
+        if (!ceRenewal && requireCategoryChanged(categoryChangedValue)) {
+            if (isBlank(classification) || classification.length() > MAX_CLASSIFICATION_LENGTH) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_RENEWAL_CATEGORY_CHANGE_REQUIRED);
             }
-            return currentFacts.getClassification();
+            return DccRegistrationCertificateClassification.requireStandard(type, classification);
         }
-        if (isBlank(requestedClassification) || requestedClassification.length() > MAX_CLASSIFICATION_LENGTH) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_RENEWAL_CATEGORY_CHANGE_REQUIRED);
+        if (!isBlank(classification)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_RENEWAL_FIELD_FORBIDDEN);
         }
-        return requestedClassification;
+        return DccRegistrationCertificateClassification.requireStandard(type,
+                DccRegistrationCertificateClassification.label(type, currentFacts.getClassification()));
     }
 
     private static String voidPayloadHash(Long certificateId, Integer expectedRowVersion,

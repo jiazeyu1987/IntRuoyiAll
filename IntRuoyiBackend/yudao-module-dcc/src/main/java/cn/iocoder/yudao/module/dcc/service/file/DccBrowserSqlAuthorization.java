@@ -6,7 +6,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
-import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import jakarta.annotation.Resource;
@@ -49,20 +48,6 @@ public class DccBrowserSqlAuthorization {
     public QueryWrapper<Object> scope(Long actor, boolean manager, Set<Long> assigned, boolean projectBrowser,
                                        boolean readableRequired, List<String> blacklist) {
         return scope(actor,manager,assigned,projectBrowser,readableRequired,blacklist,"permission");
-    }
-
-    /** Used only by the QMS library browser, never by the reference, history or export queries. */
-    public QueryWrapper<Object> qmsFolders(DccQmsFolderAccessService.Scope grants, List<String> blacklist) {
-        var scope = new QueryWrapper<>();
-        scope.setParamAlias("permission");
-        scope.eq("f.tenant_id", TenantContextHolder.getRequiredTenantId())
-                .eq("f.dcc_project_code_id", grants.projectId())
-                .eq("p.library_scope", "QMS").eq("p.status", "ENABLE")
-                .apply("m.dcc_project_code_id=f.dcc_project_code_id AND m.current_active_controlled_file_id=f.id")
-                .eq("f.status", "ACTIVE").isNotNull("f.activated_time").isNotNull("f.controlled_time");
-        in(scope, "folder.id", grants.downloadIds());
-        excludeBlacklisted(scope, blacklist);
-        return scope;
     }
 
     private static void excludeBlacklisted(QueryWrapper<Object> scope, List<String> blacklist) {

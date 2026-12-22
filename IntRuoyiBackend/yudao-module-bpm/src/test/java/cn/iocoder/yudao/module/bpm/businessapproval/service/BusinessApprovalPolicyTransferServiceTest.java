@@ -85,6 +85,45 @@ class BusinessApprovalPolicyTransferServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void tenantCopySeparatesModuleOwnedPoliciesAndRetainsLiveAndLatestVersions() {
+        var document = row("CONTROLLED_FILE", "PUBLISHED", "BPM_REQUIRED");
+        document.setDataDomain("DCC");
+        document.setSystemCode("DCC");
+        document.setEffectExecutorCode("DCC_UPLOAD");
+        document.setProcessDefinitionKey("dcc-controlled-file-upload");
+        mapper.insert(document);
+        var slot = row("EDHR_ROUTE_FORM", "PUBLISHED", "DIRECT");
+        slot.setFormSlotsJson("[{\"templateVersionRef\":{\"versionId\":123}}]");
+        mapper.insert(slot);
+        mapper.insert(row("ROUTE_VERSION", "DISABLED", "DIRECT"));
+        mapper.insert(row("ROUTE_VERSION", "PUBLISHED", "BPM_REQUIRED"));
+        mapper.insert(row("ROUTE_VERSION", "DRAFT", "DIRECT"));
+        mapper.insert(row("BATCH_RECORD_VERSION", "DISABLED", "DIRECT"));
+        var pack = service.exportForTenantCopy();
+        assertEquals(List.of("DISABLED", "PUBLISHED", "DRAFT"),
+                pack.getPolicies().stream().map(BusinessApprovalPolicyTransferVO.Item::getStatus).toList());
+        verify(processTransferService).exportForTenantCopy(pack.getPolicies());
+        TenantContextHolder.setTenantId(202L);
+        var target = new BusinessApprovalProcessTransferService.NewTenant(900L, java.util.Map.of());
+        assertEquals(3, service.importForNewTenant(pack, target));
+        verify(processTransferService).importForNewTenant(pack, target);
+        assertEquals(pack, service.exportPolicies());
+        assertThrows(BusinessApprovalException.class, () -> service.importForNewTenant(pack, target));
+        assertEquals(pack, service.exportPolicies());
+    }
+
+    @Test
+    void tenantPreviewRejectsUnmappedTemplateBeforeExportingDependencies() {
+        var policy = row("ROUTE_VERSION", "PUBLISHED", "BPM_REQUIRED");
+        policy.setFormSlotsJson("[{\"templateVersionRef\":{\"versionId\":123}}]");
+        mapper.insert(policy);
+        var error = assertThrows(BusinessApprovalException.class, service::exportForTenantCopy);
+        assertTrue(error.getMessage().contains("ROUTE_VERSION"));
+        verify(processTransferService, never()).exportForTenantCopy(anyList());
+    }
+
+    @Test
     void missingProcessInLaterRowLeavesExistingPoliciesAndAllNewRowsUnchanged() {
         TenantContextHolder.setTenantId(202L);
         BusinessApprovalPolicyDO existing = row("ROUTE_VERSION", "PUBLISHED", "DIRECT");

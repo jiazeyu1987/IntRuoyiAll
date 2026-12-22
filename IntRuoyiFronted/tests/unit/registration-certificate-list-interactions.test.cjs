@@ -136,8 +136,9 @@ test('all seven modes keep the date sort choices aligned with their applicable c
       query.combinedFilters = mask === 7 ? {} : { certificateType: types }
       state.changeTypes()
       for (const [type, key] of Object.entries(dates)) {
-        assert.equal(state.sortKeys.filter(value => value === key).length, types.includes(type) ? 1 : 0)
-        assert.equal(state.visibleDates.includes(key), types.includes(type))
+        const applicable = types.includes(type) || (key === 'approvalDate' && types.includes('DOMESTIC'))
+        assert.equal(state.sortKeys.filter(value => value === key).length, applicable ? 1 : 0)
+        assert.equal(state.visibleDates.includes(key), applicable)
       }
     }
     query.combinedFilters = { certificateType: ['DOMESTIC'] }

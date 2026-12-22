@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.formalization;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateFileDO;
@@ -55,7 +56,9 @@ public class DccRegistrationCertificateFormalizationService {
             DccRegistrationCertificateResolvedDraft resolved,
             Long tenantId, Long actorId, Integer expectedRowVersion, Long businessFileId) {
         assertResolvedProjection(state, resolved);
-        DccRegistrationCertificateFileDO file = requireStagedFile(
+        boolean filing = DccRegistrationCertificateFacts.parse(state.snapshot().getFactsJson()).isFiling();
+        if (filing && businessFileId != null) throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
+        DccRegistrationCertificateFileDO file = filing ? null : requireStagedFile(
                 tenantId, state.version().getId(), businessFileId);
         boolean immediate = state.version().getEffectiveDate() == null
                 || !state.version().getEffectiveDate().isAfter(businessClock.businessDate());
@@ -90,18 +93,19 @@ public class DccRegistrationCertificateFormalizationService {
         requireSingle(certificateMapper.update(null, masterUpdate),
                 REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
 
-        int fileUpdated = fileMapper.update(null, new LambdaUpdateWrapper<DccRegistrationCertificateFileDO>()
-                .eq(DccRegistrationCertificateFileDO::getId, file.getId())
-                .eq(DccRegistrationCertificateFileDO::getTenantId, tenantId)
-                .eq(DccRegistrationCertificateFileDO::getOwnerType, "VERSION")
-                .eq(DccRegistrationCertificateFileDO::getOwnerId, state.version().getId())
-                .eq(DccRegistrationCertificateFileDO::getFileKind, "REGISTRATION_CERTIFICATE")
-                .eq(DccRegistrationCertificateFileDO::getStatus, "STAGED")
-                .set(DccRegistrationCertificateFileDO::getStatus, "BOUND")
-                .set(DccRegistrationCertificateFileDO::getBoundAt, businessClock.now())
-                .set(DccRegistrationCertificateFileDO::getBoundBy, actorId));
-        requireSingle(fileUpdated, REGISTRATION_CERTIFICATE_FILE_NOT_STAGED);
-
+        if (file != null) {
+            int fileUpdated = fileMapper.update(null, new LambdaUpdateWrapper<DccRegistrationCertificateFileDO>()
+                    .eq(DccRegistrationCertificateFileDO::getId, file.getId())
+                    .eq(DccRegistrationCertificateFileDO::getTenantId, tenantId)
+                    .eq(DccRegistrationCertificateFileDO::getOwnerType, "VERSION")
+                    .eq(DccRegistrationCertificateFileDO::getOwnerId, state.version().getId())
+                    .eq(DccRegistrationCertificateFileDO::getFileKind, "REGISTRATION_CERTIFICATE")
+                    .eq(DccRegistrationCertificateFileDO::getStatus, "STAGED")
+                    .set(DccRegistrationCertificateFileDO::getStatus, "BOUND")
+                    .set(DccRegistrationCertificateFileDO::getBoundAt, businessClock.now())
+                    .set(DccRegistrationCertificateFileDO::getBoundBy, actorId));
+            requireSingle(fileUpdated, REGISTRATION_CERTIFICATE_FILE_NOT_STAGED);
+        }
         ControlledContentKey key = ControlledContentKey.of(
                 tenantId, DCC_REGISTRATION_CERTIFICATE, String.valueOf(state.certificate().getId()));
         ControlledContentProjectionSnapshot before = ControlledContentProjectionSnapshot.of(key, null, null);
@@ -125,7 +129,7 @@ public class DccRegistrationCertificateFormalizationService {
             throw mapped;
         }
         return new DccRegistrationCertificateFormalizationResult(
-                state.certificate().getId(), state.version().getId(), state.snapshot().getId(), file.getId());
+                state.certificate().getId(), state.version().getId(), state.snapshot().getId(), file == null ? null : file.getId());
     }
 
     private DccRegistrationCertificateFileDO requireStagedFile(Long tenantId, Long versionId, Long businessFileId) {

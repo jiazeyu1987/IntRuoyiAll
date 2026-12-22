@@ -447,7 +447,6 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
         try {accessPolicy.assertFilePreviewAllowed(tenantId,actorId,row.certificateId(),row.versionId(),businessClock.now());return true;}
         catch(ServiceException error) {
             if(java.util.Set.of(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID.getCode(),
-                    cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED.getCode(),
                     cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED.getCode()).contains(error.getCode()))return false;
             throw error;
         }

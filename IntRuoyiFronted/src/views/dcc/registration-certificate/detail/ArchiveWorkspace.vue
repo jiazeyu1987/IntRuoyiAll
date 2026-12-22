@@ -38,8 +38,8 @@
     </div>
     <div id="tabs" class="tabs" role="tablist" data-testid="registration-certificate-detail-tabs">
       <button role="tab" data-tab="basic" :aria-selected="tab === 'basic'" :class="{ on: tab === 'basic' }" @click="tab = 'basic'">证件详情</button>
-      <button role="tab" data-tab="files" :aria-selected="tab === 'files'" :class="{ on: tab === 'files' }" @click="tab = 'files'">证件与附件（{{ view.current.length }}）</button>
-      <button role="tab" data-tab="changes" :aria-selected="tab === 'changes'" :class="{ on: tab === 'changes' }" @click="tab = 'changes'">{{ data.type === 'FDA' ? '变更记录' : '变更与延续记录' }}</button>
+      <button v-if="showFileTab" role="tab" data-tab="files" :aria-selected="tab === 'files'" :class="{ on: tab === 'files' }" @click="tab = 'files'">证件与附件（{{ view.current.length }}）</button>
+      <button role="tab" data-tab="changes" :aria-selected="tab === 'changes'" :class="{ on: tab === 'changes' }" @click="tab = 'changes'">{{ filing || data.type === 'FDA' ? '变更记录' : '变更与延续记录' }}</button>
       <button role="tab" data-tab="approvals" :aria-selected="tab === 'approvals'" :class="{ on: tab === 'approvals' }" @click="tab = 'approvals'">审批记录</button>
     </div>
     <main id="main" class="main">
@@ -49,7 +49,7 @@
       <div v-if="data.unrecordedProjects" class="banner">该快照记录了项目关联，但未保存当时的项目代码文本。</div>
       <div
         ref="work" class="work" role="tabpanel"
-        :class="{ single: tab !== 'basic' && !previewing, preview: previewing && !expanded, enlarge: previewing && expanded,
+        :class="{ single: (tab !== 'basic' || !showSidePanel) && !previewing, preview: previewing && !expanded, enlarge: previewing && expanded,
                   'show-materials': showMaterials && tab === 'basic' && !previewing }"
       >
         <div class="left" :hidden="tab !== 'basic'">
@@ -57,7 +57,7 @@
             <div class="search">
               <input id="q" v-model="keyword" placeholder="搜索字段名称或内容…" aria-label="搜索字段名或内容" />
               <button @click="keyword = ''">清除</button>
-              <button class="mobile-toggle" @click="showMaterials = true">材料（{{ view.current.length }}）</button>
+              <button v-if="showSidePanel" class="mobile-toggle" @click="showMaterials = true">材料（{{ view.current.length }}）</button>
             </div>
             <div class="nav" role="navigation" aria-label="定位分组">
               <button v-for="name in navigation" :key="name" :class="{ on: location === name }" @click="jump(name)">{{ name }}</button>
@@ -104,19 +104,20 @@
             <slot v-if="same(archive.version.id, detail.versionId) && same(snapshot.id, detail.snapshotId)" name="supplement"></slot>
           </div>
         </div>
-        <div class="left" :hidden="tab !== 'files'">
+        <div v-if="showFileTab" class="left" :hidden="tab !== 'files'">
           <MaterialPanel
+:request-picker="requestPicker"
             :archive="archive" :source-available="sourceAvailable" :snapshot="snapshot" :view="view" :facts="data.facts" :focus="focus"
             :historical="historical" v-bind="rowProps" @focus="goToFiles" @clear="goToFiles('')" @select="select"
             @preview="preview" @download="download" @merge="merge" @reset-preview="emit('resetPreview')"
           >
-            <template #access><slot name="access" :requested-id="requestedId" :version-id="archive.version.id"></slot></template>
+            <template #access><slot name="access" :selected-files="selectedFiles" :archives="archives" :requested-id="requestedId" :version-id="archive.version.id"></slot></template>
           </MaterialPanel>
         </div>
         <div class="left" :hidden="tab !== 'changes'">
           <div class="scroll">
             <RegistrationRecords
-:records="records" :fda="data.type === 'FDA'" :certificate-id="detail.certificateId" :active="tab === 'changes'"
+:records="records" :filing="filing" :fda="data.type === 'FDA'" :certificate-id="detail.certificateId" :active="tab === 'changes'"
               v-bind="rowProps" @select="select" @focus="goToFiles"
               @approval="openApproval" @preview="preview" @download="download" />
             <slot v-if="!historical && !pending" name="confirmations"></slot>
@@ -137,7 +138,7 @@
             />
           </div>
         </div>
-        <aside class="right" :hidden="tab !== 'basic' && !previewing">
+        <aside v-if="showSidePanel || previewing" class="right" :hidden="tab !== 'basic' && !previewing">
           <slot v-if="previewing" name="preview" :download="download"></slot>
           <div id="rightscroll" ref="materialScroll" class="scroll" :hidden="previewing" aria-label="适用材料">
             <section class="panel">
@@ -164,11 +165,13 @@ v-else :rows="view.current" compact v-bind="rowProps"
 </template>
 
 <script setup lang="ts">
+import type { RequestPicker } from '../download/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import { getRegistrationArchive, type FileSource, type Id, type RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { formatRegistrationCertificateDate as date } from '../shared/state'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
+import { isFiling } from '../shared/facts'
 import { appData, beforeActivation, materialView, same, snapshotFor, type Material } from './materials'
 import { buildFields, type Field } from './fields'
 import { fieldMaterials } from './fieldMaterials'
@@ -182,7 +185,7 @@ import EvidencePanel from '../history/EvidencePanel.vue'
 
 const props = defineProps<{
   detail: Detail; historicalRecord: boolean; activeTab: string; authorized: Set<string>
-  previewing?: boolean; expanded?: boolean; requestedId?: Id; canDownload: boolean; busy: string
+  previewing?: boolean; expanded?: boolean; requestedId?: Id; requestPicker?: RequestPicker; canDownload: boolean; busy: string
 }>()
 const emit = defineEmits<{
   'update:activeTab': [string]; saved: []; current: []; download: [Id, FileSource?]
@@ -240,6 +243,9 @@ const view = computed(() => archive.value && snapshot.value
   ? materialView(archives.value, archive.value, snapshot.value, historical.value) : undefined)
 const linkedFiles = computed(() => archive.value && snapshot.value && data.value && view.value
   ? fieldMaterials(archive.value, snapshot.value, data.value, view.value.current) : undefined)
+const filing = computed(() => isFiling(data.value?.facts))
+const showFileTab = computed(() => !filing.value || !!view.value?.all.length)
+const showSidePanel = computed(() => !filing.value || !!view.value?.current.length)
 const fieldFiles = computed<Record<string, Material[]>>(() => linkedFiles.value?.fields ?? {})
 const numberFiles = computed(() => linkedFiles.value?.number ?? [])
 const showRelated = (key: string) => {
@@ -292,7 +298,9 @@ const sections = computed(() => {
     const items = keys.map(key => fields.find(f => f.key === key)).filter((f): f is Field => !!f)
     if (items.length) groups.push({ title, fields: items })
   }
-  if (info.type === 'FDA') {
+  if (isFiling(info.facts)) {
+    add('生产信息', 'entrustedEnterpriseName')
+  } else if (info.type === 'FDA') {
     add('FDA 审批信息', 'regulationCode', 'registrationLink', 'approvalLetterStatus')
     add('产品信息', 'tradeName')
     add('持证信息', 'certificateHolder', 'customerName')
@@ -310,7 +318,7 @@ const sections = computed(() => {
   add('建档信息', 'uploader', 'uploadedAt', 'approver', 'formalizedAt')
   return groups
 })
-const showProducts = computed(() => !!data.value?.facts.ownProduct &&
+const showProducts = computed(() => !!data.value?.facts.ownProduct && (!filing.value || data.value.products.length > 0) &&
   matches('产品归属与关联 关联产品 DCC产品编码 ' + data.value.products.map(p => p.productCode + p.productName).join(' ')))
 const matching = computed(() => {
   const info = data.value
@@ -395,16 +403,29 @@ const copy = async (value: string) => {
   }
 }
 const preview = (row: Material, rows: Material[]) => emit('preview', row, rows)
-const download = (id: Id) => {
-  const file = view.value?.all.find(f => same(f.id, id))
-  if (!file) { message.error('此文件不属于当前可查看的材料。'); return }
+const downloadTarget = (file: Material): { id: Id; versionId: Id; source?: FileSource } => {
   const source = file.source
   const pinned = historical.value || !file.applicable || source.archive.version.status === 'OLD' ||
     focus.value || tab.value === 'changes' || tab.value === 'approvals'
   if (pinned && source.operation !== 'support') {
-    emit('download', file.id, { certificateId: props.detail.certificateId, versionId: source.archive.version.id,
-      sourceSnapshotId: source.snapshot.id })
-  } else emit('download', file.id)
+    return { id: file.id, versionId: source.archive.version.id, source: { certificateId: props.detail.certificateId, versionId: source.archive.version.id,
+      sourceSnapshotId: source.snapshot.id } }
+  }
+  return { id: file.id, versionId: source.archive.version.id }
+}
+const selectedFiles = (ids: string[]) => {
+  const files = new Map(view.value?.all.map(file => [String(file.id), file]))
+  return ids.map(id => {
+    const file = files.get(id)
+    if (!file) throw new Error('所选材料已变更，请刷新后重新选择。')
+    return downloadTarget(file)
+  })
+}
+const download = (id: Id) => {
+  const file = view.value?.all.find(f => same(f.id, id))
+  if (!file) { message.error('此文件不属于当前可查看的材料。'); return }
+  const target = downloadTarget(file)
+  emit('download', target.id, target.source)
 }
 const approvalPreview = (id: Id) => {
   const list = view.value?.all ?? []

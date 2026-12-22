@@ -29,9 +29,9 @@ public class RegistrationCertificateExportWorkbook {
         return switch (Objects.toString(f.getCertificateType(), "")) {
             case "DOMESTIC" -> new Line(row.getVersionId(), "DOMESTIC", 0, group, new Object[]{
                     row.getOwnerCompanyName(), row.getProjectCode(), row.getProductName(), f.getCertificateNo(),
-                    date(f.getFirstObtainedDate(), original.get("首次获证日期")),
-                    date(f.getEffectiveDate(), original.get("生效日期")),
-                    date(f.getExpiryDate(), original.get("有效期至")), f.getClassification(), f.getRemark()}, null);
+                    f.isFiling() ? null : date(f.getFirstObtainedDate(), original.get("首次获证日期")),
+                    f.isFiling() ? null : date(f.getEffectiveDate(), original.get("生效日期")),
+                    f.isFiling() ? null : date(f.getExpiryDate(), original.get("有效期至")), f.getClassification(), f.isFiling() ? null : f.getRemark()}, null);
             // -1 means unsegmented. Neither historical row numbers nor free-text revisions establish a segment.
             case "CE" -> {
                 var ce = "CE证书".equals(f.getHistoricalSheet()) ? original : Map.<String,String>of();

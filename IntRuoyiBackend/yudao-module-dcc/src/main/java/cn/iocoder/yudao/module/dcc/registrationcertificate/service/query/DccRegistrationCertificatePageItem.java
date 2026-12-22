@@ -30,6 +30,7 @@ public class DccRegistrationCertificatePageItem {
     private String status;
     private String classification;
     private Boolean entrustedProduction;
+    private Boolean selfProduction;
     private String remark;
     private Boolean hasPendingChange;
     private Boolean hasProjectCode;

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.reminder;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -154,8 +155,9 @@ public class DccRegistrationCertificateReminderService {
                    AND c.status = 'ACTIVE'
                    AND c.deleted = 0
                    AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')), 'null') IS NOT NULL
+                   AND NOT %s
                  ORDER BY c.id
-                """, (rs, rowNum) -> new CertificateExpiry(
+                """.formatted(DccRegistrationCertificateClassification.FILING_SQL), (rs, rowNum) -> new CertificateExpiry(
                 rs.getLong("certificate_id"),
                 rs.getLong("owner_company_id"),
                 rs.getLong("current_version_id"),

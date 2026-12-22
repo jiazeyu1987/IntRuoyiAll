@@ -14,7 +14,7 @@ function utility(file) {
   new Function('exports', outputText)(api)
   return api
 }
-const { previewBatchRanges } = utility('processpool/qaBatchRanges.ts')
+const { previewBatchRanges, ALL_PQC_RANGES } = utility('processpool/qaBatchRanges.ts')
 const { fillMissingPqcChoiceValues } = utility('feedback/frontlinePqcBatchPass.ts')
 
 test('preview uses process identity, not label, and reports gaps and overlaps', () => {
@@ -45,7 +45,7 @@ function setup() {
   const selected = []
   const errors = []
   const ctx = {
-    computed, ref, nextTick, allSwitchablePqcProcessOptions: ref(processes),
+    computed, ref, nextTick, ALL_PQC_RANGES, allSwitchablePqcProcessOptions: ref(processes),
     selectedPqcBusinessDate: ref(day), selectedPqcPatrolRound: ref(), activePqcTaskOptionId: ref(),
     getBrowsablePqcTaskOptions: process => process.pqcTaskOptions,
     mapPqcInspectionItem: item => item, getPqcRowApproval() {}, toDateTimeValue: value => new Date(value),
@@ -69,82 +69,57 @@ function setup() {
   return { api, ctx, selected, errors }
 }
 
-function openInspection(storage, processes) {
-  const { api, ctx, errors } = setup()
-  if (processes) ctx.allSwitchablePqcProcessOptions.value = processes
-  const order = ref({ activeOrderId: 1 })
-  const context = {
-    ...api, watch, selectedActiveOrder: order, currentLoginUserId: ref(1), preferencesReady: ref(true),
-    isPqcSpecificTaskEntry: ref(false), readPreference: key => storage.get(key),
-    rememberPreference: (key, value) => storage.set(key, value)
-  }
-  const source = panel.slice(panel.indexOf('const rememberSelectedPqcRange ='), panel.indexOf('const inspectionPosition ='))
-  const { outputText } = ts.transpileModule(source + '\nreturn rememberSelectedPqcRange', {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 }
-  })
-  const remember = new Function(...Object.keys(context), outputText)(...Object.values(context))
-  const choose = name => {
-    api.selectedPqcRange.value = name
-    remember(name)
-  }
-  return { api, ctx, errors, order, choose, context }
-}
-
-test('inspection restores the last manual range only when the loaded order offers it', async () => {
-  assert.match(panel, /<el-select v-model="selectedPqcRange"[^>]*@change="rememberSelectedPqcRange"/)
-  const storage = new Map()
-  const first = openInspection(storage)
-  assert.equal(first.api.selectedPqcRange.value, undefined)
-  first.choose('前')
-  first.api.startPqcBatchSelection()
-  first.api.handlePqcBatchSelectionChange(first.api.pqcRouteInspectionRows.value)
-  assert.ok(first.ctx.pqcBatchSelectedTaskIds.value.length)
-  first.choose('中')
-  assert.equal(first.ctx.pqcBatchSelectedTaskIds.value.length, 0)
-  const { api, ctx, order } = openInspection(storage, [])
-  assert.equal(api.selectedPqcRange.value, undefined)
-  const options = first.ctx.allSwitchablePqcProcessOptions.value
-  ctx.allSwitchablePqcProcessOptions.value = options
-  await nextTick()
-  assert.equal(api.selectedPqcRange.value, '中')
-  assert.equal(ctx.pqcBatchSelectionMode.value, false)
-  assert.equal(ctx.pqcBatchSelectedTaskIds.value.length, 0)
-  order.value = { activeOrderId: 2 }
-  ctx.allSwitchablePqcProcessOptions.value = [options[0]]
-  await nextTick()
-  assert.equal(api.selectedPqcRange.value, undefined)
-  assert.equal(api.hasPqcBatchPassChoices.value, false)
-  ctx.allSwitchablePqcProcessOptions.value = [{ ...options[0], batchRangeName: undefined }]
-  await nextTick()
-  assert.equal(api.selectedPqcRange.value, undefined)
+test('inspection defaults to all ranges and includes only pending tasks in batch pass and signature', () => {
+  assert.match(panel, /<el-select v-model="selectedPqcRange"[^>]*>\s*<el-option label="全部" :value="ALL_PQC_RANGES"/)
+  assert.doesNotMatch(panel, /readPreference\('inspection\.range'\)/)
+  const { api, ctx, selected } = setup()
+  assert.equal(api.selectedPqcRange.value, ALL_PQC_RANGES)
   assert.equal(api.hasPqcBatchPassChoices.value, true)
-  order.value = { activeOrderId: 3 }
-  ctx.allSwitchablePqcProcessOptions.value = options
-  await nextTick()
-  assert.equal(api.selectedPqcRange.value, '中')
+  assert.equal(api.hasPqcBatchSelectableRows.value, true)
+  api.handlePqcBatchPass()
+  assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2', '11', '12', '21', '22', '32'])
+  api.startPqcBatchSelection()
+  assert.deepEqual(selected.map(row => row.process.qaProcessId), [1, 2, 3, 4])
+  api.handlePqcBatchSelectionChange(selected)
+  assert.deepEqual([...ctx.pqcBatchSelectedTaskIds.value], [1, 2, 11, 12, 21, 22, 32])
 })
 
-test('task entry and missing identity cannot restore a regular range', async () => {
-  const storage = new Map([['inspection.range', '后']])
-  const { api, context, choose } = openInspection(storage)
-  assert.equal(api.selectedPqcRange.value, '后')
+test('changing ranges clears selection, and changing order or task entry starts at all ranges', async () => {
+  const { api, ctx } = setup()
+  const order = ref({ activeOrderId: 1 })
+  const context = {
+    ...api, watch, ALL_PQC_RANGES, selectedActiveOrder: order, currentLoginUserId: ref(1),
+    isPqcSpecificTaskEntry: ref(false)
+  }
+  const source = panel.slice(panel.indexOf('watch([', panel.indexOf('const resetPqcBatchSignatureState =')),
+    panel.indexOf('const inspectionPosition ='))
+  new Function(...Object.keys(context), source)(...Object.values(context))
+  api.startPqcBatchSelection()
+  api.handlePqcBatchSelectionChange(api.pqcRouteInspectionRows.value)
+  assert.ok(ctx.pqcBatchSelectedTaskIds.value.length)
+  api.selectedPqcRange.value = '中'
+  assert.equal(ctx.pqcBatchSelectedTaskIds.value.length, 0)
+  assert.equal(ctx.pqcBatchSelectionMode.value, false)
+  order.value = { activeOrderId: 2 }
+  await nextTick()
+  assert.equal(api.selectedPqcRange.value, ALL_PQC_RANGES)
+  api.selectedPqcRange.value = '前'
   context.isPqcSpecificTaskEntry.value = true
   await nextTick()
-  assert.equal(api.selectedPqcRange.value, undefined)
-  choose('中')
-  assert.equal(storage.get('inspection.range'), '后')
-  context.isPqcSpecificTaskEntry.value = false
-  context.preferencesReady.value = false
-  await nextTick()
-  assert.equal(api.selectedPqcRange.value, undefined)
+  assert.equal(api.selectedPqcRange.value, ALL_PQC_RANGES)
+})
+
+test('unsegmented inspection keeps manual selection and does not auto-check tasks', () => {
+  const { api, ctx, selected } = setup()
+  ctx.allSwitchablePqcProcessOptions.value.forEach(process => { process.batchRangeName = undefined })
+  assert.equal(api.pqcRangeNames.value.length, 0)
+  assert.equal(api.hasPqcBatchPassChoices.value, true)
+  api.startPqcBatchSelection()
+  assert.equal(selected.length, 0)
 })
 
 test('range selection constrains batch pass, select-all, signature and stale task IDs', async () => {
   const { api, ctx, selected, errors } = setup()
-  assert.equal(api.hasPqcBatchPassChoices.value, false)
-  assert.equal(api.hasPqcBatchSelectableRows.value, false)
-  api.handlePqcBatchPass()
-  assert.deepEqual(ctx.pqcPieceValues, {})
   api.selectedPqcRange.value = '前'
   api.handlePqcBatchPass()
   assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2', '32'])
@@ -164,23 +139,29 @@ test('range selection constrains batch pass, select-all, signature and stale tas
 })
 
 
-test('leader select-all keeps orders separate even when the range names are identical', () => {
+test('leader defaults to all eligible submissions, specific ranges still match both order and name', () => {
   const page = fs.readFileSync('src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue', 'utf8')
-  const source = page.slice(page.indexOf('const approvalRangeKey ='), page.indexOf('const refreshBatchApprovedSubmissions ='))
+  assert.match(page, /v-model="pqcApprovalRange"[^>]*@change="clearApprovalSelection">\s*<el-option label="全部" :value="ALL_PQC_RANGES"/)
+  assert.match(page, /:all-pqc-ranges="pqcApprovalRange === ALL_PQC_RANGES"/)
+  assert.doesNotMatch(page, /readPreference\('leader\.range'\)/)
+  const source = page.slice(page.indexOf('const pqcApprovalRange ='), page.indexOf('const refreshBatchApprovedSubmissions ='))
   const context = {
-    computed, activeLeaderTab: ref('PQC'), isProductionLeader: ref(false),
+    computed, ref, ALL_PQC_RANGES, activeLeaderTab: ref('PQC'), isProductionLeader: ref(false),
     isSubmissionHead: row => row.head, canReviewSubmission: row => row.pending,
-    selectedApprovalRows: ref([]), approvalTable: ref(), pqcApprovalRange: ref(),
+    selectedApprovalRows: ref([]), approvalTable: ref(),
     submissionList: ref([[1, '前段'], [1, '后段'], [2, '前段'], [3, undefined]].map(([activeOrderId, batchRangeName]) =>
       ({ activeOrderId, batchRangeName, head: true, pending: true, workOrderCode: `W${activeOrderId}` })))
   }
-  const { outputText } = ts.transpileModule(source + '\nreturn { canBatchApproveSubmission, pqcApprovalRanges, clearApprovalSelection }', {
+  const { outputText } = ts.transpileModule(source + '\nreturn { canBatchApproveSubmission, pqcApprovalRange, pqcApprovalRanges, clearApprovalSelection }', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   })
   const actions = new Function(...Object.keys(context), outputText)(...Object.values(context))
   const rows = context.submissionList.value
-  assert.equal(rows.filter(actions.canBatchApproveSubmission).length, 0)
-  context.pqcApprovalRange.value = actions.pqcApprovalRanges.value[0].key
+  assert.equal(actions.pqcApprovalRange.value, ALL_PQC_RANGES)
+  assert.deepEqual(rows.filter(actions.canBatchApproveSubmission), [...rows])
+  assert.equal(actions.canBatchApproveSubmission({ ...rows[0], pending: false }), false)
+  assert.equal(actions.canBatchApproveSubmission({ ...rows[0], head: false }), false)
+  actions.pqcApprovalRange.value = actions.pqcApprovalRanges.value[0].key
   assert.deepEqual(rows.filter(actions.canBatchApproveSubmission), [rows[0]])
   context.selectedApprovalRows.value = [rows[0]]
   actions.clearApprovalSelection()

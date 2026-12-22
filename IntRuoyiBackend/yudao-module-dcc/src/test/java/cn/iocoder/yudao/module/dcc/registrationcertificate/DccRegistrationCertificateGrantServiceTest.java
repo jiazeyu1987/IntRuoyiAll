@@ -47,7 +47,7 @@ class DccRegistrationCertificateGrantServiceTest extends BaseDbUnitTest {
     private DccRegistrationCertificateFileMapper fileMapper;
 
     @Test
-    void approvedOldViewRequestCreatesTwentyFourHourViewGrantAndReplays() {
+    void approvedOldViewRequestCreatesLongTermViewGrantAndReplays() {
         FormalFixture fixture = seedFormal("EXPIRED_UNRENEWED", "OLD", "BOUND");
         Long requestId = seedRequest(fixture.certificateId(), "VIEW_OLD_CERTIFICATE", "APPROVED", null);
         LocalDateTime approvedAt = LocalDateTime.of(2026, 8, 19, 9, 0);
@@ -62,13 +62,13 @@ class DccRegistrationCertificateGrantServiceTest extends BaseDbUnitTest {
         DccRegistrationCertificateGrantDO grant = first.get(0);
         assertEquals("VIEW_OLD_CERTIFICATE", grant.getGrantType());
         assertEquals("ACTIVE", grant.getStatus());
-        assertEquals(approvedAt.plusHours(24), grant.getExpiresAt());
+        org.junit.jupiter.api.Assertions.assertNull(grant.getExpiresAt());
         assertEquals(null, grant.getRequestFileId());
         assertEquals(1, grantMapper.selectByRequest(1L, requestId).size());
     }
 
     @Test
-    void approvedDownloadRequestCreatesTwentyFourHourFileScopedGrantsAndMarksRequestFilesGranted() {
+    void approvedDownloadRequestCreatesLongTermFileScopedGrantsAndMarksRequestFilesGranted() {
         FormalFixture fixture = seedFormal("ACTIVE", "CURRENT", "BOUND");
         Long requestId = seedRequest(fixture.certificateId(), "DOWNLOAD_FILE", "APPROVED", 40L);
         Long requestFileId = seedRequestFile(requestId, fixture.fileId(), true, "APPROVED");
@@ -82,7 +82,7 @@ class DccRegistrationCertificateGrantServiceTest extends BaseDbUnitTest {
         assertEquals("DOWNLOAD", grant.getGrantType());
         assertEquals(requestFileId, grant.getRequestFileId());
         assertEquals(fixture.fileId(), grant.getBusinessFileId());
-        assertEquals(approvedAt.plusHours(24), grant.getExpiresAt());
+        org.junit.jupiter.api.Assertions.assertNull(grant.getExpiresAt());
         assertEquals("GRANTED", requestFileMapper.selectById(requestFileId).getStatus());
     }
 

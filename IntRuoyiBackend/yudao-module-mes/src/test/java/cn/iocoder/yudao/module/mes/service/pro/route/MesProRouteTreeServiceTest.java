@@ -1,9 +1,12 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteCreateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.*;
 import cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 import java.util.*;
@@ -12,6 +15,77 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class MesProRouteTreeServiceTest {
+    @Test void treeKeepsPublishedFlowsUnderNestedDirectoriesWithoutTemplates() {
+        var root = node(1, "GROUP", null);
+        var nested = node(2, "GROUP", 1L);
+        var flow = node(3, "FLOW", 2L);
+        when(routes.selectList()).thenReturn(List.of(flow, nested, root));
+        when(versions.selectActiveByRouteId(3L)).thenReturn(namedVersion(3L, "组装", "检验"));
+        when(routeService.getProductCodesByRouteIds(List.of(3L))).thenReturn(Map.of(3L, "P001"));
+
+        var rows = service.tree();
+        assertEquals(3, rows.size());
+        assertEquals(2L, rows.get(0).get("parentId"));
+        assertEquals(1L, rows.get(1).get("parentId"));
+        assertEquals(30L, rows.get(0).get("activeRouteVersionId"));
+        assertEquals(List.of(101L, 102L), rows.get(0).get("processIds"));
+        assertEquals("P001", rows.get(0).get("productCodes"));
+        assertEquals(false, rows.get(0).get("missingTemplate"));
+        assertEquals(true, rows.get(1).get("missingTemplate"));
+        assertEquals(true, rows.get(2).get("missingTemplate"));
+        rows.forEach(row -> assertNull(row.get("different")));
+        verify(versions, never()).insert(any(MesProRouteVersionDO.class));
+    }
+
+    @Test void treeComparesOnlyPublishedStructuresAndExemptsUnassignedDirectory() {
+        var group = node(1, "GROUP", null);
+        var unassigned = node(2, "GROUP", null);
+        unassigned.setCode(MesProRouteTreeService.UNASSIGNED_CODE);
+        var nodes = List.of(node(3, "FLOW", 1L), node(4, "FLOW", 1L),
+                node(5, "FLOW", 2L), node(6, "FLOW", 1L), group, unassigned);
+        when(routes.selectList()).thenReturn(nodes);
+        for (long id : List.of(1L, 3L, 5L))
+            when(versions.selectActiveByRouteId(id)).thenReturn(namedVersion(id, "组装", "检验"));
+        var changed = namedVersion(4L, "组装", "检验");
+        changed.setRouteSnapshotJson(changed.getRouteSnapshotJson().replace("102", "103"));
+        when(versions.selectActiveByRouteId(4L)).thenReturn(changed);
+
+        var rows = service.tree();
+        assertEquals(false, rows.get(0).get("different"));
+        assertEquals(true, rows.get(1).get("different"));
+        assertNull(rows.get(2).get("different"));
+        assertNull(rows.get(3).get("different"));
+        assertEquals(false, rows.get(4).get("missingTemplate"));
+        assertEquals(false, rows.get(5).get("missingTemplate"));
+        verify(versions, times(1)).selectActiveByRouteId(1L);
+    }
+
+    @Test void missingTemplateStillBlocksInheritanceSubgroupsAndMovingIntoDirectory() {
+        var group = node(1, "GROUP", null);
+        var flow = node(2, "FLOW", null);
+        when(routes.selectList()).thenReturn(List.of(group, flow));
+        when(versions.selectActiveByRouteId(2L)).thenReturn(namedVersion(2L, "组装", "检验"));
+        for (Executable action : List.<Executable>of(
+                () -> service.createInherited(1L, new MesProRouteCreateReqVO()),
+                () -> service.createGroup("子目录", 1L, 2L),
+                () -> service.movePreview(2L, 1L))) {
+            var error = assertThrows(ServiceException.class, action);
+            assertEquals("缺少已发布配置：1", error.getMessage());
+        }
+        verifyNoInteractions(routeService);
+        verify(routes, never()).insert(any(MesProRouteDO.class));
+    }
+
+    @Test void treeRejectsMissingOrNonGroupParent() {
+        var flow = node(1, "FLOW", 2L);
+        var parent = node(2, "FLOW", null);
+        when(routes.selectList()).thenReturn(List.of(flow)).thenReturn(List.of(flow, parent));
+        for (int i = 0; i < 2; i++) {
+            var error = assertThrows(ServiceException.class, service::tree);
+            assertTrue(error.getMessage().contains("上级工艺目录"));
+        }
+    }
+
     @Test void movePreviewUsesFrozenProductionNamesInGraphOrder() {
         node(1,"FLOW",null); node(2,"GROUP",null);
         when(versions.selectActiveByRouteId(1L)).thenReturn(namedVersion(1L, "组装", "检验"));
@@ -49,9 +123,9 @@ class MesProRouteTreeServiceTest {
     @Test void incompleteTemplateCannotCreateAnUneditableDirectory() {
         when(versions.selectActiveByRouteId(1L)).thenReturn(MesProRouteVersionDO.builder()
                 .id(10L).routeId(1L).routeSnapshotJson("{\"routeId\":1,\"routeCode\":\"R1\",\"routeName\":\"模板\",\"configSnapshots\":{\"flowGraph\":{\"nodes\":[]}}}").build());
-        RuntimeException error = assertThrows(RuntimeException.class,
+        ServiceException error = assertThrows(ServiceException.class,
                 () -> service.createGroup("新目录", null, 1L));
-        assertTrue(error.getMessage().contains("模板快照不完整"), error::toString);
+        assertTrue(error.getMessage().contains("初始工艺模板（流程 1）快照不完整"), error::toString);
         verify(routes, never()).insert(any(MesProRouteDO.class));
         verify(versions, never()).insert(any(MesProRouteVersionDO.class));
     }

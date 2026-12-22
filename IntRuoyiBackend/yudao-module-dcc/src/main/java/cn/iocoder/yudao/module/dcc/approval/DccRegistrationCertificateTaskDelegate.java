@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.approval;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
@@ -82,10 +83,16 @@ public class DccRegistrationCertificateTaskDelegate {
         DccRegistrationCertificateBpmBindingDO binding = bindings.selectByRequestId(row.getTenantId(), row.getId());
         Map<?, ?> detail = binding == null ? Map.of() : snapshot(binding.getDetailJson());
         String sourceId = row.getId().toString();
-        String label = requestTypeName(row, snapshot);
+        boolean filing = false;
+        if (snapshot.get("factsJson") instanceof String json && !json.isBlank()) {
+            Map<?, ?> facts = snapshot(json);
+            filing = DccRegistrationCertificateClassification.isFiling(
+                    text(facts.get("certificateType")), text(facts.get("classification")));
+        }
+        String label = requestTypeName(row, snapshot, filing);
         List<String> tags = new ArrayList<>();
         tags.add("申请类型：" + label.replace("审批", ""));
-        addTag(tags, "注册证编号", snapshot.get("certificateNo"));
+        addTag(tags, filing ? "备案编号" : "注册证编号", snapshot.get("certificateNo"));
         addTag(tags, "分类", snapshot.get("classification"));
         addTag(tags, "产品", snapshot.get("productName"));
         addTag(tags, "注册证名称", snapshot.get("certificateName"));
@@ -189,16 +196,16 @@ public class DccRegistrationCertificateTaskDelegate {
         if (content != null && !content.isBlank()) tags.add(label + "：" + content);
     }
 
-    private static String requestTypeName(DccRegistrationCertificateAccessRequestDO row, Map<?, ?> snapshot) {
+    private static String requestTypeName(DccRegistrationCertificateAccessRequestDO row, Map<?, ?> snapshot, boolean filing) {
         if (Boolean.TRUE.equals(snapshot.get("historicalApprovalDateSupplement"))) return "注册证批准日期补录审批";
         String type = "UPLOAD_CERTIFICATE".equals(row.getRequestType()) ? text(snapshot.get("operation")) : row.getRequestType();
         if (type == null) throw new IllegalStateException("DCC_REGISTRATION_CERTIFICATE_OPERATION_MISSING");
         return switch (type) {
-            case "UPLOAD_CERTIFICATE" -> "注册证上传审批";
+            case "UPLOAD_CERTIFICATE" -> filing ? "备案凭证新建审批" : "注册证上传审批";
             case "DOWNLOAD_FILE" -> "注册证下载审批";
-            case "CHANGE_CERTIFICATE" -> "注册证变更审批";
+            case "CHANGE_CERTIFICATE" -> filing ? "备案凭证变更审批" : "注册证变更审批";
             case "RENEWAL_CERTIFICATE" -> "注册证延续审批";
-            case "MODIFY_CERTIFICATE_ATTRIBUTES" -> "注册证属性修改审批";
+            case "MODIFY_CERTIFICATE_ATTRIBUTES" -> filing ? "备案凭证属性修改审批" : "注册证属性修改审批";
             case "VIEW_OLD_CERTIFICATE" -> "旧注册证查看审批";
             default -> throw new IllegalStateException("DCC_REGISTRATION_CERTIFICATE_OPERATION_INVALID: " + type);
         };

@@ -50,7 +50,7 @@ final class EdhrRowCopy implements EdhrRecipe.Ids {
                 && names.containsAll(table.clear()) && names.containsAll(table.custom()),"复制表结构不匹配："+name);
         if (name.equals("mes_pro_work_order")) {
             require(names.containsAll(List.of("output_accounting_status", "output_accounting_reason")),
-                    "工单表缺少产量核算字段，无法加入活跃订单及回写上市放行结果，请先执行 20261220_mes_pro_work_order_output_accounting 迁移");
+                    "工单表缺少历史产量字段，请先执行 20261220_mes_pro_work_order_output_accounting 迁移");
         }
         for (String col:names) {
             if (col.endsWith("_id") || col.endsWith("_ids") || col.endsWith("_by")) {

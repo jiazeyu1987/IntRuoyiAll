@@ -104,6 +104,21 @@ class DccRegistrationCertificateReminderServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void filingWithNullOrImportedExpiryNeverCreatesAnOccurrence() {
+        LocalDate due = LocalDate.of(2027, 4, 30);
+        insertActiveCertificate(1L, 101L, 201L, null, 301L, due);
+        insertActiveCertificate(1L, 102L, 202L, null, 302L, due);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=301",
+                "{\"certificateType\":\"DOMESTIC\",\"classification\":\"一类\"}");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=302",
+                "{\"certificateType\":\"DOMESTIC\",\"classification\":\"Ⅰ类\",\"expiryDate\":\"2027-04-30\"}");
+        service.generateOccurrences(1L, 9001L, due.minusMonths(8));
+        service.generateOccurrences(1L, 9002L, due.plusDays(1));
+        assertEquals(0, countOccurrences(101L));
+        assertEquals(0, countOccurrences(102L));
+    }
+
+    @Test
     void renewalCandidateSuppressesExpiryWithoutDelivery() {
         insertActiveCertificate(1L, 102L, 202L, 203L, 302L, LocalDate.of(2027, 4, 30));
 

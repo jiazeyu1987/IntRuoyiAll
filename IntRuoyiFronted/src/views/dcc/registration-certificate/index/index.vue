@@ -100,13 +100,13 @@
                       {{ formatRegistrationCertificateStatus(row.status, row.visualState) }}
                     </el-tag>
                     <el-tag
-                      v-else-if="column.key === 'reminder' && parseFacts(row.factsJson).certificateType !== 'FDA'"
+                      v-else-if="column.key === 'reminder' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA'"
                       :type="getRegistrationCertificateReminderTagType(row.reminderColor)"
                     >
                       {{ formatRegistrationCertificateReminder(row.visualState) }}
                     </el-tag>
                     <el-popover v-else-if="column.key==='ceCertificateNo' && cellValue(row,column.key)" trigger="hover" width="400"><template #reference><span>{{ cellValue(row,column.key) }}</span></template><div style="white-space:pre-wrap;overflow-wrap:anywhere">{{ cellValue(row,column.key) }}</div></el-popover>
-                    <span v-else>{{ cellValue(row,column.key) }}</span>
+                    <span v-else>{{ cellValue(row,column.key) || '—' }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column
@@ -129,7 +129,7 @@
                         详情
                       </el-button>
                       <el-button
-                        v-if="row.status === 'CURRENT' && parseFacts(row.factsJson).certificateType !== 'FDA' && canRenewRegistrationCertificate"
+                        v-if="row.status === 'CURRENT' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA' && canRenewRegistrationCertificate"
                         link
                         type="primary"
                         @click="openRenewalDialog(row)"
@@ -204,7 +204,7 @@
               >
                 <el-table-column
                   v-if="isOldColumnVisible('certificateNo')"
-                  label="注册证编号"
+                  label="注册证编号 / 备案编号"
                   prop="certificateNo"
                   :min-width="getOldColumnMinWidthString('certificateNo', 180)"
                   :width="getOldColumnWidthString('certificateNo')"
@@ -233,7 +233,9 @@
                   :min-width="getOldColumnMinWidthString('classification', 110)"
                   :width="getOldColumnWidthString('classification')"
                   v-bind="sortColumnAttrs('classification')"
-                />
+                >
+                  <template #default="{ row }">{{ classificationLabel(row.certificateType, row.classification) }}</template>
+                </el-table-column>
                 <el-table-column
                   v-if="isOldColumnVisible('versionNo')"
                   label="版本"
@@ -252,7 +254,9 @@
                 >
                   <template #default="{ row }">
                     <el-tag :type="getRegistrationCertificateStatusTagType(row.status, row.visualState, row.expiryDate)">
-                      {{ row.status === 'OLD' ? '已被替换，原有效期至 ' + formatRegistrationCertificateDate(row.expiryDate) : formatRegistrationCertificateStatus(row.status, row.visualState, row.expiryDate) }}
+                      {{ row.status === 'OLD'
+                        ? isFiling(row) ? '已被替换' : '已被替换，原有效期至 ' + formatRegistrationCertificateDate(row.expiryDate)
+                        : formatRegistrationCertificateStatus(row.status, row.visualState, row.expiryDate) }}
                     </el-tag>
                   </template>
                 </el-table-column>
@@ -264,7 +268,7 @@
                   v-bind="sortColumnAttrs('expiryDate')"
                 >
                   <template #default="{ row }">
-                    {{ row.certificateType === 'FDA' ? '不适用' : formatRegistrationCertificateDate(row.expiryDate) }}
+                    {{ isFiling(row) ? '—' : row.certificateType === 'FDA' ? '不适用' : formatRegistrationCertificateDate(row.expiryDate) }}
                   </template>
                 </el-table-column>
                 <el-table-column
@@ -358,9 +362,9 @@
 import type { ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 
-import { parseFacts } from '../shared/facts'
+import { isFiling, classificationLabel, parseFacts } from '../shared/facts'
 import ListFilters from './ListFilters.vue'
-import { cellValue, labels } from './listModel'
+import { cellValue, classificationFilterOptions, labels } from './listModel'
 import { useCurrentListColumns } from './useCurrentListColumns'
 import ModifyDialog from '../modify/ModifyDialog.vue'
 import MyApplications from '../upload/MyApplications.vue'
@@ -520,7 +524,7 @@ const OLD_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>([
 ])
 
 const oldColumnDefinitions: UserTableColumnDefinition[] = [
-  { key: 'certificateNo', label: '注册证编号', minWidth: 180, sortable: 'custom' },
+  { key: 'certificateNo', label: '注册证编号 / 备案编号', minWidth: 180, sortable: 'custom' },
   { key: 'ownerCompanyName', label: '所属公司', minWidth: 180, sortable: 'custom' },
   { key: 'productName', label: '产品', minWidth: 180, sortable: 'custom' },
   { key: 'classification', label: '分类', minWidth: 110, sortable: 'custom' },
@@ -549,10 +553,10 @@ const {
 const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
   {
     key: 'certificateNo',
-    label: '注册证编号',
+    label: '注册证编号 / 备案编号',
     type: 'text',
     queryParamKey: 'certificateNo',
-    placeholder: '输入注册证编号'
+    placeholder: '输入注册证编号或备案编号'
   },
   {
     key: 'ownerCompanyName',
@@ -571,9 +575,10 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
   {
     key: 'classification',
     label: '分类',
-    type: 'text',
+    type: 'select',
     queryParamKey: 'classification',
-    placeholder: '输入分类'
+    options: classificationFilterOptions(queryParams.certificateType),
+    placeholder: '请选择分类'
   },
   {
     key: 'registrantName',
@@ -673,10 +678,10 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
 const oldQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
   {
     key: 'certificateNo',
-    label: '注册证编号',
+    label: '注册证编号 / 备案编号',
     type: 'text',
     queryParamKey: 'certificateNo',
-    placeholder: '输入注册证编号'
+    placeholder: '输入注册证编号或备案编号'
   },
   {
     key: 'ownerCompanyName',
@@ -695,9 +700,10 @@ const oldQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
   {
     key: 'classification',
     label: '分类',
-    type: 'text',
+    type: 'select',
     queryParamKey: 'classification',
-    placeholder: '输入分类'
+    options: classificationFilterOptions(oldQueryParams.certificateType),
+    placeholder: '请选择分类'
   },
   {
     key: 'registrantName',
@@ -983,7 +989,7 @@ const requestOldAccess = async (certificateId: number | string) => {
   try {
     let purpose: string
     try {
-      const result = await ElMessageBox.prompt('请填写查看旧证的用途', '申请查看旧证', {
+      const result = await ElMessageBox.prompt('请填写查看旧证的用途。审批通过后可长期重复查看，直至授权撤销或不再满足访问条件。', '申请查看旧证', {
         inputValidator: (value) => !!value?.trim() || '请填写用途'
       })
       purpose = result.value.trim()
@@ -1017,6 +1023,7 @@ const openReminderConfig = () => {
 }
 
 const openRenewalDialog = (row: DccRegistrationCertificatePageItemVO) => {
+  if (isFiling(parseFacts(row.factsJson))) return
   if (row.hasPendingRenewal) {
     ElMessage.warning('该注册证已有待审批或待生效的延续，请勿重复提交')
     return
@@ -1117,6 +1124,12 @@ watch(
 
 
 const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() => [
+  {
+    key: 'classification',
+    label: '分类',
+    type: 'select',
+    options: classificationFilterOptions(oldQueryParams.certificateType)
+  },
   {
     key: 'status',
     label: '状态',

@@ -6,7 +6,9 @@ export interface RouteTreeNode extends ProRouteVO {
   nodeType: 'FLOW' | 'GROUP'
   processIds: MesRouteId[]
   pendingStatus?: string
-  different: boolean
+  missingTemplate: boolean
+  /** 仅在当前节点和父目录都有已发布配置时才有比较结果。 */
+  different?: boolean | null
   children?: RouteTreeNode[]
   flowCount?: number
 }

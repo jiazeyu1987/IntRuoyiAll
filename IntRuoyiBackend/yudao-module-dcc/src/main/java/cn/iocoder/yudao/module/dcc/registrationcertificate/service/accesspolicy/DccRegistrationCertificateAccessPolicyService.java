@@ -7,7 +7,6 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccReg
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateGrantDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateFileMapper;
-import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateDownloadConsumptionMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateGrantMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateVersionMapper;
@@ -19,7 +18,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
@@ -39,7 +37,6 @@ public class DccRegistrationCertificateAccessPolicyService {
     private final DccRegistrationCertificateVersionMapper versionMapper;
     private final DccRegistrationCertificateFileMapper fileMapper;
     private final DccRegistrationCertificateGrantMapper grantMapper;
-    private final DccRegistrationCertificateDownloadConsumptionMapper consumptionMapper;
     private final PermissionApi permissionApi;
     private final JdbcTemplate jdbcTemplate;
 
@@ -49,14 +46,12 @@ public class DccRegistrationCertificateAccessPolicyService {
             DccRegistrationCertificateFileMapper fileMapper,
             DccRegistrationCertificateGrantMapper grantMapper,
             PermissionApi permissionApi,
-            DccRegistrationCertificateDownloadConsumptionMapper consumptionMapper,
             JdbcTemplate jdbcTemplate) {
         this.certificateMapper = require(certificateMapper, "certificateMapper");
         this.versionMapper = require(versionMapper, "versionMapper");
         this.fileMapper = require(fileMapper, "fileMapper");
         this.grantMapper = require(grantMapper, "grantMapper");
         this.permissionApi = require(permissionApi, "permissionApi");
-        this.consumptionMapper = require(consumptionMapper, "consumptionMapper");
         this.jdbcTemplate = require(jdbcTemplate, "jdbcTemplate");
     }
 
@@ -114,8 +109,7 @@ public class DccRegistrationCertificateAccessPolicyService {
     public boolean hasOldViewAccess(Long tenantId, Long actorId, Long certificateId, LocalDateTime at) {
         return hasRegistrationManagerRole(actorId) || grantMapper.selectByCertificate(
                 tenantId, actorId, certificateId, GRANT_TYPE_VIEW_OLD_CERTIFICATE).stream()
-                .anyMatch(grant -> GRANT_STATUS_ACTIVE.equals(grant.getStatus()) && grant.getExpiresAt() != null
-                        && grant.getExpiresAt().isAfter(at));
+                .anyMatch(grant -> GRANT_STATUS_ACTIVE.equals(grant.getStatus()));
     }
 
     public void assertOldViewAllowed(Long tenantId, Long actorId, Long certificateId, LocalDateTime at) {
@@ -128,7 +122,7 @@ public class DccRegistrationCertificateAccessPolicyService {
                 tenantId, actorId, certificateId, GRANT_TYPE_VIEW_OLD_CERTIFICATE);
         DccRegistrationCertificateGrantDO grant;
         try {
-            grant = selectValidGrant(grants, at);
+            grant = selectValidGrant(grants);
         } catch (ServiceException ex) {
             throw new ServiceException(ex.getCode(),
                     "当前账号没有查看此旧版本的权限。请联系注册部确认申请条件并办理授权。");
@@ -183,16 +177,25 @@ public class DccRegistrationCertificateAccessPolicyService {
         }
         try {
             assertDownloadAllowed(tenantId, actorId, businessFileId, at);
-            if (!canUseManagerDownload(actorId)) {
-                var grant = requireDownloadGrant(tenantId, actorId, businessFileId, at);
-                return consumptionMapper.countSuccess(tenantId, grant.getId(), businessFileId) == 0;
-            }
             return true;
         } catch (ServiceException ex) {
             if (isMissingDownloadGrant(ex)) {
                 return false;
             }
             throw ex;
+        }
+    }
+
+    /** 申请不能突破下载时对过期材料的部门限制。 */
+    public boolean canRequestDownloadForVersion(Long tenantId, Long actorId,
+            DccRegistrationCertificateVersionDO version, LocalDateTime at) {
+        try {
+            assertFilePreviewAllowed(tenantId, actorId, version.getCertificateId(), version.getId(), at);
+            return canUseManagerDownload(actorId) || !isExpired(tenantId, version, at)
+                    || isRegistrationDepartment(tenantId, actorId);
+        } catch (ServiceException denied) {
+            if (isMissingDownloadGrant(denied)) return false;
+            throw denied;
         }
     }
 
@@ -223,17 +226,7 @@ public class DccRegistrationCertificateAccessPolicyService {
                                                                   LocalDateTime at) {
         List<DccRegistrationCertificateGrantDO> grants = grantMapper.selectByBusinessFile(
                 tenantId, actorId, businessFileId, GRANT_TYPE_DOWNLOAD);
-        DccRegistrationCertificateGrantDO grant = selectValidGrant(grants, at);
-        // Prefer an unused valid grant. Delivery checks consumption under its lock;
-        // retain the valid grant identity when exhausted for the rejection audit.
-        for (DccRegistrationCertificateGrantDO candidate : grants) {
-            if (GRANT_STATUS_ACTIVE.equals(candidate.getStatus()) && candidate.getExpiresAt() != null
-                    && candidate.getExpiresAt().isAfter(at)
-                    && consumptionMapper.countSuccess(tenantId, candidate.getId(), businessFileId) == 0) {
-                grant = candidate;
-                break;
-            }
-        }
+        DccRegistrationCertificateGrantDO grant = selectValidGrant(grants);
         DccRegistrationCertificateFileDO file = fileMapper.selectById(businessFileId);
         if (file == null || !Objects.equals(file.getTenantId(), tenantId)
                 || !FILE_STATUS_BOUND.equals(file.getStatus())
@@ -315,7 +308,7 @@ public class DccRegistrationCertificateAccessPolicyService {
     }
 
     private DccRegistrationCertificateGrantDO selectValidGrant(
-            List<DccRegistrationCertificateGrantDO> grants, LocalDateTime at) {
+            List<DccRegistrationCertificateGrantDO> grants) {
         ServiceException lastFailure = new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         for (DccRegistrationCertificateGrantDO grant : grants) {
             if (GRANT_STATUS_REVOKED.equals(grant.getStatus())) {
@@ -323,10 +316,6 @@ public class DccRegistrationCertificateAccessPolicyService {
                 continue;
             }
             if (!GRANT_STATUS_ACTIVE.equals(grant.getStatus())) {
-                continue;
-            }
-            if (grant.getExpiresAt() == null || !grant.getExpiresAt().isAfter(at)) {
-                lastFailure = new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED);
                 continue;
             }
             return grant;
@@ -337,7 +326,6 @@ public class DccRegistrationCertificateAccessPolicyService {
     private boolean isMissingDownloadGrant(ServiceException ex) {
         Integer code = ex.getCode();
         return Objects.equals(code, REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID.getCode())
-                || Objects.equals(code, REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED.getCode())
                 || Objects.equals(code, REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED.getCode());
     }
 

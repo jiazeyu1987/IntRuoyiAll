@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.job;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.quartz.core.handler.JobHandler;
@@ -45,6 +46,13 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
     private cn.iocoder.yudao.module.mdm.api.companyscope.MdmCompanyScopeApi companyScopeApi;
 
     private static final String DELIVERY_CREATOR = "registration-certificate-reminder-job";
+    // Skip retries created before filing records were exempt from expiry reminders.
+    private static final String EXCLUDE_FILING_OCCURRENCE = """
+            NOT EXISTS (SELECT 1 FROM dcc_registration_certificate c
+              JOIN dcc_registration_certificate_snapshot s ON s.id=c.current_snapshot_id AND s.tenant_id=c.tenant_id
+             WHERE c.tenant_id=o.tenant_id AND c.id=o.certificate_id AND %s)
+            """.formatted(DccRegistrationCertificateClassification.FILING_SQL);
+
     private static final int MANUAL_BUSINESS_RUN_HOUR = 9;
 
     private final TenantFrameworkService tenantFrameworkService;
@@ -212,11 +220,12 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
     private void ensureNoPendingOccurrences(Long tenantId, Long runId) {
         Integer pending = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
-                  FROM dcc_registration_certificate_reminder_occurrence
+                  FROM dcc_registration_certificate_reminder_occurrence o
                  WHERE tenant_id = ?
                    AND run_id = ?
                    AND status = 'PENDING_DELIVERY'
-                """, Integer.class, tenantId, runId);
+                   AND %s
+                """.formatted(EXCLUDE_FILING_OCCURRENCE), Integer.class, tenantId, runId);
         if (pending != null && pending > 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_DELIVERY_CONFLICT);
         }
@@ -241,8 +250,12 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                    AND c.pending_version_id IS NOT NULL
                    AND c.deleted = 0
                    AND v.effective_date <= ?
+                   AND NOT EXISTS (SELECT 1 FROM dcc_registration_certificate_snapshot s
+                         WHERE s.tenant_id=c.tenant_id AND s.deleted=0
+                           AND (s.id=c.current_snapshot_id OR s.version_id=c.pending_version_id)
+                           AND %s)
                  ORDER BY c.id
-                """, (rs, rowNum) -> new DueCandidate(
+                """.formatted(DccRegistrationCertificateClassification.FILING_SQL), (rs, rowNum) -> new DueCandidate(
                 rs.getLong("certificate_id"),
                 rs.getLong("current_version_id"),
                 rs.getLong("pending_version_id"),
@@ -287,12 +300,13 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                                  List<RecipientFailure> failures) {
         List<OccurrenceRow> occurrences = jdbcTemplate.query("""
                 SELECT id, owner_company_id, threshold_level
-                  FROM dcc_registration_certificate_reminder_occurrence
+                  FROM dcc_registration_certificate_reminder_occurrence o
                  WHERE tenant_id = ?
                    AND run_id = ?
                    AND status = 'PENDING_DELIVERY'
+                   AND %s
                  ORDER BY id
-        """, (rs, rowNum) -> new OccurrenceRow(
+        """.formatted(EXCLUDE_FILING_OCCURRENCE), (rs, rowNum) -> new OccurrenceRow(
                 rs.getLong("id"),
                 rs.getLong("owner_company_id"),
                 rs.getString("threshold_level")), tenantId, runId);
@@ -363,8 +377,9 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                  WHERE d.tenant_id = ?
                    AND o.run_id = ?
                    AND d.status IN ('PENDING', 'SENDING')
+                   AND %s
                  ORDER BY d.id
-                """, Long.class, tenantId, runId);
+                """.formatted(EXCLUDE_FILING_OCCURRENCE), Long.class, tenantId, runId);
         int sent = 0;
         for (Long deliveryId : deliveryIds) {
             DccRegistrationCertificateThresholdDeliveryResult result =

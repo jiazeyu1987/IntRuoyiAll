@@ -4,23 +4,28 @@ import {
   saveUserTableColumnConfig
 } from '@/api/system/userTableColumnConfig'
 import type { UserTableColumnState } from '@/hooks/web/useUserTableColumns'
-import { defaultKeys, fieldLabel, selectedTypes } from './listModel'
+import { listScope, defaultKeys, fieldLabel, selectedTypes } from './listModel'
 export const useCurrentListColumns = (applied: any) => {
   const configs = reactive<Record<string, UserTableColumnState[]>>({})
   const saving = ref(false)
   const types = computed(() => selectedTypes(applied.value.combinedFilters))
-  const mode = computed(() => types.value.join('-'))
+  const scope = computed(() => listScope(applied.value.combinedFilters))
+  const mode = computed(() => {
+    if (scope.value === 'filing') return 'DOMESTIC-FILING'
+    if (scope.value === 'domesticRegistration') return 'DOMESTIC-REGISTRATION'
+    return types.value.join('-')
+  })
   const tableKey = computed(() => `dcc.registrationCertificate.current.listV3.${mode.value}`)
   const defaults = () => {
-    const base = defaultKeys(types.value)
+    const base = defaultKeys(types.value, scope.value)
     const extras = [
       'ownerCompanyName',
-      ...(types.value.some((t) => t !== 'FDA') ? ['reminder'] : []),
-      ...(types.value.includes('DOMESTIC') ? ['firstObtainedDate'] : [])
+      ...(scope.value !== 'filing' && types.value.some((t) => t !== 'FDA') ? ['reminder'] : []),
+      ...(scope.value !== 'filing' && types.value.includes('DOMESTIC') ? ['firstObtainedDate'] : [])
     ]
     return [...base, ...extras, 'actions'].map((key) => ({
       key,
-      label: key === 'actions' ? '操作' : fieldLabel(key, types.value),
+      label: key === 'actions' ? '操作' : fieldLabel(key, types.value, scope.value),
       visible: base.includes(key) || key === 'actions',
       minWidth: 160,
       sortable: key === 'actions' ? false : 'custom',
@@ -39,7 +44,7 @@ export const useCurrentListColumns = (applied: any) => {
       const saved = await getUserTableColumnConfig(key)
       if (current !== generation) return
       let legacy: any[] = []
-      if (!saved?.columns?.length)
+      if (!saved?.columns?.length && scope.value !== 'filing')
         legacy =
           (
             await getUserTableColumnConfig(

@@ -203,7 +203,6 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             progress.setOrderExceptions(List.copyOf(issues));
             progress.setProductionBlockers(backfillPort.previewProductionBlockers(
                     activeOrder, snapshots, allocations, completions, progress, loss));
-            progress.setOutputCandidates(MesFinishedOutputCalculator.candidates(activeOrder, productId, snapshots));
         } else {
             progress.setOrderExceptions(List.copyOf(issues));
         }

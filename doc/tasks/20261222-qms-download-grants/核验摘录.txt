@@ -1,0 +1,86 @@
+2026-12-22  本地隔离环境 · 12月测试
+以下为自动化输出摘录，已删除身份、令牌、主机路径和请求参数。
+
+tests1.log
+[ERROR] Tests run: 153, Failures: 0, Errors: 1, Skipped: 0
+[INFO] BUILD FAILURE
+
+scope2.log
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+added.log
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+recheck.log
+[INFO] Tests run: 33, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+package.log
+[INFO] BUILD SUCCESS
+
+front.log
+ℹ tests 29
+ℹ pass 29
+ℹ fail 0
+ℹ skipped 0
+
+department.log
+ℹ tests 8
+ℹ pass 8
+ℹ fail 0
+ℹ skipped 0
+
+Playwright UI
+部门 0 · 个人 0 · 去重覆盖 0 人 +0 / −0
+部门 0 · 个人 1 · 去重覆盖 1 人 +1 / −0（未保存）
+部门 0 · 个人 2 · 去重覆盖 2 人 +2 / −0（未保存）
+部门 0 · 个人 2 · 去重覆盖 2 人 +0 / −0
+部门 1 · 个人 2 · 去重覆盖 5 人 +3 / −0（未保存）
+部门 1 · 个人 2 · 去重覆盖 5 人 +0 / −0
+部门 0 · 个人 2 · 去重覆盖 2 人 +0 / −3（未保存）
+部门 1 · 个人 2 · 去重覆盖 7 人 +5 / −0（未保存）
+actions [ [ '浏览', false ] ]
+actions [ [ '下载原件', false ], [ '浏览', false ] ]
+inherited bytes identical 17248
+部门 0 · 个人 2 · 去重覆盖 2 人 +0 / −5（未保存）
+stale-revoked no download
+部门 0 · 个人 1 · 去重覆盖 3 人 +1 / −0（未保存）
+personal bytes identical 17248
+部门 2 · 个人 2 · 去重覆盖 10 人 +3 / −0（未保存）
+conflict [ '授权、组织或目录已变化，请重新核对后再保存 \n重试\n重新核对草稿' ] 4
+retained bytes identical 17248
+部门 0 · 个人 0 · 去重覆盖 6 人 +0 / −0（未保存）
+newdept bytes identical 17248
+部门 1 · 个人 2 · 去重覆盖 6 人 +0 / −0
+moved no download
+部门 0 · 个人 1 · 去重覆盖 6 人 +1 / −0（未保存）
+部门 1 · 个人 9 · 去重覆盖 12 人 +7 / −0（未保存）
+部门 1 · 个人 32 · 去重覆盖 35 人 +30 / −0（未保存）
+部门 2 · 个人 2 · 去重覆盖 10 人 +5 / −0（未保存）
+closed 0
+restored bytes identical 17248
+disabled download 200 application/json;charset=UTF-8 401
+disabled2 no download
+ungranted total 共 1077 条
+supervisor match true 8
+部门 0 · 个人 1 · 去重覆盖 5 人 +0 / −0
+duplicates 3 3
+部门 0 · 个人 2 · 去重覆盖 6 人 +1 / −0（未保存）
+部门 0 · 个人 3 · 去重覆盖 7 人 +2 / −0（未保存）
+child history 3
+actor history 3
+parent history 8
+
+服务端原件下载拒绝记录（北京时间）
+2026-12-22 15:19:30.541  accessDeniedExceptionHandler  /download/original
+2026-12-22 15:23:02.489  accessDeniedExceptionHandler  /download/original
+
+本地文件的字节数和 SHA-256
+inherited.pdf  17248  f23fa74aa9ba31c329311afe59b7c7a5248d4187f4e6042928104a6e01e2e85e
+newdept.pdf  17248  f23fa74aa9ba31c329311afe59b7c7a5248d4187f4e6042928104a6e01e2e85e
+personal.pdf  17248  f23fa74aa9ba31c329311afe59b7c7a5248d4187f4e6042928104a6e01e2e85e
+QMSG1222.pdf  17248  f23fa74aa9ba31c329311afe59b7c7a5248d4187f4e6042928104a6e01e2e85e
+restored.pdf  17248  f23fa74aa9ba31c329311afe59b7c7a5248d4187f4e6042928104a6e01e2e85e
+retained.pdf  17248  f23fa74aa9ba31c329311afe59b7c7a5248d4187f4e6042928104a6e01e2e85e

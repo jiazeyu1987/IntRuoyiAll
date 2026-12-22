@@ -32,7 +32,7 @@ class RegistrationCertificateOptionalProjectTest {
             when(projects.getProjectCode(41L,31L)).thenReturn(project);
         }
         var facts=new DccRegistrationCertificateFacts();
-        facts.setCertificateType(type);facts.setOwnProduct(true);facts.setClassification("II");
+        facts.setCertificateType(type);facts.setOwnProduct(true);facts.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");
         facts.setProjectCodeIds(selected?List.of(31L):List.of());
         if("FDA".equals(type)){
             facts.setSubmissionType("EXEMPT");facts.setCustomerHeld(false);

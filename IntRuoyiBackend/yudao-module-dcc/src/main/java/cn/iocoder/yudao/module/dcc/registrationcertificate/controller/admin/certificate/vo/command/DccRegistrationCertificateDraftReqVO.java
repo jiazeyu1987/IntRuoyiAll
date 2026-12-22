@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.certificate.vo.command;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateDraftData;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -51,6 +52,7 @@ public class DccRegistrationCertificateDraftReqVO {
     private String remark;
 
     public DccRegistrationCertificateDraftData toDraftData() {
+        DccRegistrationCertificateClassification.requireStandard("DOMESTIC", classification);
         return new DccRegistrationCertificateDraftData(
                 ownerCompanyId, productMasterId, productName, projectCodeId, firstObtainedDate,
                 certificateNo, approvalDate, effectiveDate, expiryDate, classification,

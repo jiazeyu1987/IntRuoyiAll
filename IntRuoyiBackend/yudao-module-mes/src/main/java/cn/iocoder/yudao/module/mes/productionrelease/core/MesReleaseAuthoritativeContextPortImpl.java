@@ -1,7 +1,5 @@
 package cn.iocoder.yudao.module.mes.productionrelease.core;
 
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFinishedOutputFact;
-
 import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentVersions;
@@ -228,11 +226,6 @@ public class MesReleaseAuthoritativeContextPortImpl implements MesReleaseAuthori
                         resolvePickListSources(origin, bindings, trace, application, tenantId));
             }
             evidence.setCompletionBackfillReceipt(completion);
-            var output = MesFinishedOutputFact.fromVerifiedReceipt(flow6Receipt);
-            if (completion.getVerifiedSources().productionEmpty() && output != null && output.quantity() != null) {
-                throw blocker(application, "finished output cannot be recorded without frozen production events");
-            }
-            evidence.setFinishedOutput(output);
             ApprovalReviewDiagnostics.checkpoint("BIND_COMMAND_TO_RECEIPT");
             hydrate(command, application, transaction, origin, activeOrder, completion, gateReceipt);
         } else {

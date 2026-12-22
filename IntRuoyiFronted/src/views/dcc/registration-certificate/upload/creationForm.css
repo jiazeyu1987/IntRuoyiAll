@@ -98,15 +98,6 @@
 .certificate-creation-dialog .certificate-revision-table .certificate-revision-empty { padding: 28px; color: #94a3b8; text-align: center; font-size: 12px; }
 .certificate-creation-dialog .certificate-delete-revision { padding: 4px 8px; border: 0; border-radius: 4px; color: #ef4444; background: transparent; font-size: 12px; }
 .certificate-creation-dialog .certificate-delete-revision:hover { background: #fef2f2; }
-.certificate-creation-dialog .upload-material-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.certificate-creation-dialog .upload-material-grid.is-fda { grid-template-columns: minmax(0, 1fr); }
-.certificate-creation-dialog .upload-material-grid.is-domestic { grid-template-columns: minmax(0, 1fr); }
-.certificate-creation-dialog .upload-category { min-width: 0; grid-column: 1 / -1; }
-.certificate-creation-dialog .upload-category__heading { margin: 2px 0 7px; color: #334155; font-size: 12px; }
-.certificate-creation-dialog .upload-category__rows { padding: 0 16px; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
-.certificate-creation-dialog .upload-category__rows.is-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0; }
-.certificate-creation-dialog .upload-category__rows.is-columns > :last-child { border-right: 0; }
-.certificate-creation-dialog .upload-category__hint { margin-left: 10px; color: #94a3b8; font-size: 11px; }
 .certificate-creation-dialog .certificate-retained-files { margin-top: 14px; }
 .certificate-creation-dialog .certificate-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .certificate-creation-dialog .certificate-completion { display: flex; align-items: center; gap: 8px; color: #475569; font-size: 12px; white-space: nowrap; }
@@ -125,10 +116,6 @@
 @media (min-width: 640px) { .certificate-creation-dialog .columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 768px) { .certificate-creation-dialog .columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
- .certificate-creation-dialog .upload-material-grid.is-fda { grid-template-columns: minmax(0, 1fr); }
- .certificate-creation-dialog .upload-category__rows.is-columns { grid-template-columns: minmax(0, 1fr); }
- .certificate-creation-dialog .upload-category__rows.is-columns > * { border-right: 0; border-bottom: 1px solid #e2e8f0; }
- .certificate-creation-dialog .upload-category__rows.is-columns > :last-child { border-bottom: 0; }
  .certificate-creation-dialog .certificate-section-subtitle { display: none; }
  .certificate-creation-dialog .certificate-progress-badge { display: none; }
  .certificate-creation-dialog .certificate-progress-track { width: 80px; }
@@ -147,7 +134,6 @@
  .certificate-creation-dialog .certificate-product-readout { align-items: stretch; flex-direction: column; gap: 12px; }
  .certificate-creation-dialog .certificate-product-name { flex-direction: column; align-items: stretch; gap: 6px; }
  .certificate-creation-dialog .certificate-fda-panel-heading > span { display: none; }
- .certificate-creation-dialog .upload-material-grid { grid-template-columns: minmax(0, 1fr); }
  .certificate-creation-dialog .certificate-footer { align-items: stretch; flex-direction: column; }
  .certificate-creation-dialog .certificate-progress-track { width: 112px; }
 }

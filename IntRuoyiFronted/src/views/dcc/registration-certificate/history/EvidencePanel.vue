@@ -33,6 +33,7 @@
       <div><dt>提交时间</dt><dd>{{ formatRegistrationCertificateDateTime(selected?.requestedAt) }}</dd></div>
       <div><dt>审批人</dt><dd>{{ selected?.reviewerName || approval.reviewerName || (approval.reviewerUserId ? '未记录审核人姓名' : '见原审批流程记录') }}</dd></div>
       <div><dt>审核时间</dt><dd>{{ formatRegistrationCertificateDateTime(selected?.completedAt) }}</dd></div>
+      <div v-if="isFiling(submissionFacts) && approval.reviewComment && approval.reviewComment !== selected?.rejectReason" class="wide"><dt>审批意见</dt><dd>{{ approval.reviewComment }}</dd></div>
       <div v-if="hasFactValue(selected?.rejectReason)" class="wide"><dt>驳回原因</dt><dd>{{ selected.rejectReason }}</dd></div>
      </dl>
     </section>
@@ -42,15 +43,20 @@
     </section>
     <section class="submission-section">
      <header class="panel-head"><h3>当次申请字段</h3><span>留档内容，不代表当前证件信息</span></header>
-     <dl v-if="submissionFacts" class="snapshot-fields submission-fields"><div v-for="field in snapshotFields({ ...(submissionDraft ?? {}), factsJson: JSON.stringify(submissionFacts) })" :key="field.key" :class="{ wide: ['remark','changeDescription','otherContentDescription','historicalValues','ceCertificates','projectProducts','structureComposition','intendedUse','technicalRequirements'].includes(field.key) }"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div></dl>
+     <dl v-if="submissionFacts" class="snapshot-fields submission-fields"><div v-for="field in isFiling(submissionFacts) ? filingSubmissionFields(submissionFacts, submission) : snapshotFields({ ...(submissionDraft ?? {}), factsJson: JSON.stringify(submissionFacts) })" :key="field.key" :class="{ wide: ['remark','changeDescription','otherContentDescription','historicalValues','ceCertificates','projectProducts','structureComposition','intendedUse','technicalRequirements'].includes(field.key) }"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div></dl>
      <template v-else><el-alert title="该历史申请未保存完整字段，按当次变更明细和原文件留档展示。" type="warning" :closable="false"/><dl v-if="submissionDraft" class="snapshot-fields submission-fields"><div v-for="field in supplemental.filter(field => hasFactValue(submissionDraft[field.key]))" :key="field.key"><dt>{{field.label}}</dt><dd>{{display(submissionDraft[field.key])}}</dd></div></dl></template>
      <dl v-if="hasFactValue(submission.otherDescription) || (showSubmissionApprovalDate)" class="submission-summary"><div v-if="showSubmissionApprovalDate"><dt>{{ operationOf(selected) === 'RENEWAL_CERTIFICATE' ? '\u6279\u51c6\u65e5\u671f' : operationOf(selected) === 'CHANGE_CERTIFICATE' ? '\u53d8\u66f4\u6279\u4ef6\u6279\u51c6\u65e5\u671f' : '\u6279\u51c6\u65e5\u671f' }}</dt><dd>{{submission.approvalDate}}</dd></div><div v-if="hasFactValue(submission.otherDescription)" class="wide"><dt>其他变更说明</dt><dd>{{submission.otherDescription}}</dd></div></dl>
     </section>
+    <section v-if="submissionFacts && isFiling(submissionFacts) && submission.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" class="submission-section">
+      <header class="panel-head"><h3>修改前后对照</h3></header>
+      <p>修改原因：{{ submission.input.reason }}</p>
+      <AttributeComparison :before="submission.before" :after="submission.after" :filing-facts="submissionFacts" :submission="submission" />
+    </section>
     <section v-if="selected?.changes?.length" class="submission-section">
      <header class="panel-head"><h3>本次变更内容</h3></header>
-     <el-table :data="selected.changes" size="small"><el-table-column label="变更项目" width="135"><template #default="{row}">{{formatRegistrationCertificateChangeType(row.itemType)}}</template></el-table-column><el-table-column label="变更前" min-width="220"><template #default="{row}"><div class="whitespace-pre-wrap">{{formatRegistrationCertificateChangeValue(row.itemType,row.beforeValueJson)}}</div></template></el-table-column><el-table-column label="申请变更后" min-width="220"><template #default="{row}"><div class="whitespace-pre-wrap">{{formatRegistrationCertificateChangeValue(row.itemType,row.afterValueJson)}}</div></template></el-table-column></el-table>
+     <el-table :data="selected.changes" size="small"><el-table-column label="变更项目" width="135"><template #default="{row}">{{isFiling(submissionFacts) && row.itemType === 'CERTIFICATE_INFORMATION' ? '备案凭证信息' : isFiling(submissionFacts) && row.itemType === 'PRODUCTION_RELATION' ? '生产方式' : formatRegistrationCertificateChangeType(row.itemType)}}</template></el-table-column><el-table-column label="变更前" min-width="220"><template #default="{row}"><div class="whitespace-pre-wrap">{{formatRegistrationCertificateChangeValue(row.itemType,row.beforeValueJson)}}</div></template></el-table-column><el-table-column label="申请变更后" min-width="220"><template #default="{row}"><div class="whitespace-pre-wrap">{{formatRegistrationCertificateChangeValue(row.itemType,row.afterValueJson)}}</div></template></el-table-column></el-table>
     </section>
-    <section v-if="selected?.files?.length || selected?.bpmProcessInstanceId" class="submission-section">
+    <section v-if="selected?.files?.length || (!isFiling(submissionFacts) && selected?.bpmProcessInstanceId)" class="submission-section">
      <header class="panel-head"><h3>本次提交材料 <span v-if="selected?.files?.length">（{{ selected.files.length }}）</span></h3><el-button v-if="selected?.bpmProcessInstanceId" link type="primary" @click="showMaterials=true">查看本次审批材料</el-button></header>
      <el-table v-if="selected?.files?.length" :data="selected.files" size="small"><el-table-column label="文件名称" min-width="210"><template #default="{row}"><RegistrationFileIcon :file-name="row.originalName"/> {{row.originalName}}</template></el-table-column><el-table-column label="材料类型" min-width="150"><template #default="{row}">{{row.materialLabel || (row.fileKind==='REGISTRATION_CERTIFICATE' && submissionFacts ? submissionFacts.certificateType==='FDA'?'批准信函':submissionFacts.certificateType==='CE'?'CE证书':'注册证文件':fileLabel(row.fileKind))}}</template></el-table-column><el-table-column label="审核结果" width="105"><template #default="{row}">{{statusLabel(row.status)}}</template></el-table-column><el-table-column label="操作" width="130"><template #default="{row}"><el-button v-if="isAvailable(row)" link type="primary" @click="previewSubmissionFile(row)">在线查看</el-button><span v-if="isAvailable(row)"><el-button v-if="canDownload && authorizedFileIds.has(String(row.id))" link type="primary" :disabled="!!downloadingFileId" :loading="downloadingFileId===String(row.id)" @click="emit('download',row.id)">下载</el-button></span></template></el-table-column></el-table>
     </section>
@@ -68,25 +74,34 @@ import {registrationCertificateDateTimeFormatter,formatRegistrationCertificateDa
 import {getRegistrationCertificateEvidence} from '@/api/dcc/registrationCertificate'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
 import {formatRegistrationCertificateChangeType,formatRegistrationCertificateChangeValue} from '../shared/changeDisplay'
-import {parseFacts,hasFactValue,factLabels,factOptions,fieldsFor,type CertificateFacts} from '../shared/facts'
+import AttributeComparison from '../modify/AttributeComparison.vue'
+import { filingSubmissionFields } from '../approval/fields'
+import {isFiling,parseFacts,hasFactValue,factLabels,factOptions,fieldsFor,type CertificateFacts} from '../shared/facts'
 const props=defineProps<{certificateId:number|string;versionId:number|string;authorizedFileIds:Set<string>;canDownload:boolean;downloadingFileId?:string
   archive?: { files: any[]; snapshots: any[]; applications: any[] }
 }>()
 const emit=defineEmits<{preview:[number|string,string];download:[number|string];filesLoaded:[Array<number|string>];filesChanged:[Array<{id:number|string;originalName:string;fileKind:string;materialLabel:string}>];loadError:[string];applicationsLoaded:[number];historyLoaded:[number]}>()
 const evidence=ref<any>({files:[],snapshots:[],applications:[]}),error=ref(''),showSubmission=ref(false),showMaterials=ref(false),submissionFacts=ref<CertificateFacts>(),submissionDraft=ref<any>(),submission=ref<any>({}),selected=ref<any>(),approval=ref<any>({})
 const supplemental=[{key:'productName',label:'产品名称'},{key:'registrantName',label:'注册人'},{key:'modelSpecification',label:'型号规格'},{key:'structureComposition',label:'结构组成'},{key:'intendedUse',label:'适用范围'},{key:'technicalRequirements',label:'技术要求'},{key:'residenceAddress',label:'住所'},{key:'productionAddress',label:'生产地址'},{key:'entrustedProduction',label:'是否委托生产'},{key:'selfProduction',label:'是否自行生产'},{key:'entrustedEnterprisesJson',label:'受托企业'}]
-const showSubmissionApprovalDate = computed(() => submissionFacts.value?.certificateType !== 'FDA' && hasFactValue(submission.value.approvalDate) && submissionFacts.value?.approvalDate !== submission.value.approvalDate)
+const showSubmissionApprovalDate = computed(() => !isFiling(submissionFacts.value) && submissionFacts.value?.certificateType !== 'FDA' && hasFactValue(submission.value.approvalDate) && submissionFacts.value?.approvalDate !== submission.value.approvalDate)
 const operationOf = (row: any): string => {
  return row ? String(parseHistoryDetail(row.detailJson, '历史申请记录')?.operation ?? '') : ''
 }
 const requestTypeLabel = (row: any) => {
- if (row?.operationLabel) return row.operationLabel
  const operation = operationOf(row)
+ const submitted = row?.detailJson && parseHistoryDetail(row.detailJson, '历史申请记录')
+ if (submitted?.factsJson && isFiling(parseFacts(submitted.factsJson))) {
+   if (operation === 'UPLOAD_CERTIFICATE') return '备案凭证新建申请'
+   if (operation === 'CHANGE_CERTIFICATE') return '备案凭证变更申请'
+   if (operation === 'MODIFY_CERTIFICATE_ATTRIBUTES') return '备案凭证修改申请'
+ }
+ if (row?.operationLabel) return row.operationLabel
  const operationLabels: Record<string,string> = { UPLOAD_CERTIFICATE: '\u6ce8\u518c\u8bc1\u4e0a\u4f20\u7533\u8bf7', CHANGE_CERTIFICATE: '\u6ce8\u518c\u8bc1\u53d8\u66f4\u7533\u8bf7', RENEWAL_CERTIFICATE: '\u6ce8\u518c\u8bc1\u5ef6\u7eed\u7533\u8bf7', MODIFY_CERTIFICATE_ATTRIBUTES: '\u6ce8\u518c\u8bc1\u5c5e\u6027\u4fee\u6539\u7533\u8bf7' }
  return operationLabels[operation] || (row?.requestType === 'UPLOAD_CERTIFICATE' ? '\u6ce8\u518c\u8bc1\u7533\u8bf7' : row?.requestType) || '\u4e1a\u52a1\u7c7b\u578b\u672a\u8bb0\u5f55'
 }
 const snapshotFields = (snapshot: any) => {
  const facts = parseFacts(snapshot.factsJson)
+ if (isFiling(facts)) return filingSubmissionFields(facts, { ...snapshot, draft: snapshot })
  const labels: Record<string,string> = { ...factLabels, projectProducts:'关联产品', modelSpecifications:'型号规格', ceCertificates:'证书Rev.记录', historicalValues:'历史原始字段' }
  const internalKeys = new Set(['versionNo','revisionNo','snapshotRevision','rowVersion'])
  const render = (value: any): string => {

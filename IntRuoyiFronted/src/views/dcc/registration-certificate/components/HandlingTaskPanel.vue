@@ -3,6 +3,7 @@
   <div class="mb-12px font-600">注册证办理任务</div>
   <el-alert v-if="error" :title="error" type="error" :closable="false" />
   <template v-if="detail">
+   <el-alert v-if="detail.filingRenewal" title="第一类备案凭证无需延续。此处仅保留原办理记录。" type="info" :closable="false" />
    <el-descriptions :column="2" border>
     <el-descriptions-item label="任务" :span="2">{{detail.task.title}}</el-descriptions-item>
     <el-descriptions-item label="原负责人">{{detail.task.responsibleName}}</el-descriptions-item>
@@ -32,7 +33,7 @@
    </el-table>
   </template>
   <UploadDialog v-model="uploadVisible" :handling-task-id="taskId" :task-project="detail?.project" :request-id="detail?.restartRequestId" @saved="load" />
-  <RenewalDialog v-model="renewalVisible" :certificate="detail?.certificate" @saved="load" />
+  <RenewalDialog v-if="!detail?.filingRenewal" v-model="renewalVisible" :certificate="detail?.certificate" @saved="load" />
  </ContentWrap>
 </template>
 <script setup lang="ts">

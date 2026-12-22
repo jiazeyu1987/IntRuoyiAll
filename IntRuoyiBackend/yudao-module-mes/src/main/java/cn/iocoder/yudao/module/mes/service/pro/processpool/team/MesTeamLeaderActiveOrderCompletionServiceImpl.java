@@ -100,14 +100,13 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrderId);
             }
             return new MesOrderExceptionView(MesOrderException.fromSnapshot(receipt.getFormalSourceSnapshotJson()),
-                    receipt.getCompletedAt(), receipt.getCompletedBy(), List.of(), order.getReworkSourceActiveOrderId() != null,
+                    receipt.getCompletedAt(), receipt.getCompletedBy(),
                     List.of(), List.of(), null);
         }
         requireOpenOrder(order);
         var progress = progressPort.preview(leaderUserId, order);
         return new MesOrderExceptionView(collectExceptions(progress,
                 pickListCompletionSourceService.previewForCompletion(order)), null, null,
-                progress.getOutputCandidates(), order.getReworkSourceActiveOrderId() != null,
                 progress.getProductionBlockers(), progress.getLossBlockers(), progress.getSimulationLossReviewKey());
     }
 
@@ -165,16 +164,11 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             }
             Boolean recordedConfirmation = confirmNoReplenishmentInfo;
             String recordedSimulationReview = null;
-            Long recordedOutputSnapshotId = null;
-            boolean recordedWholeOrderRework = false;
             if (existing.getFormalSourceSnapshotJson() != null && !existing.getFormalSourceSnapshotJson().isBlank()) {
                 var original = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
                         .parseExact(existing.getFormalSourceSnapshotJson());
                 confirmIncompleteProgress = original.path("confirmIncompleteProgress").asBoolean(false);
                 recordedSimulationReview = original.path("simulationLossReviewKey").asText(null);
-                var output = original.path("finishedOutput");
-                if (output.hasNonNull("snapshotId")) recordedOutputSnapshotId = output.get("snapshotId").asLong();
-                recordedWholeOrderRework = output.path("wholeOrderRework").asBoolean(false);
                 if (original.path("confirmNoReplenishmentInfo").asBoolean(false)) {
                     recordedConfirmation = true;
                 }
@@ -190,8 +184,6 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                     .setConfirmIncompleteProgress(confirmIncompleteProgress)
                     .setConfirmNoReplenishmentInfo(recordedConfirmation)
                     .setSimulationLossReviewKey(recordedSimulationReview)
-                    .setOutputSnapshotId(recordedOutputSnapshotId)
-                    .setWholeOrderRework(recordedWholeOrderRework)
                     .setActiveOrderId(activeOrder.getId())
                     .setExpectedVersion(existing.getExpectedVersion())
                     .setIdempotencyKey(existing.getRequestIdempotencyKey()));
@@ -204,8 +196,6 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 .setConfirmIncompleteProgress(confirmIncompleteProgress)
                 .setConfirmNoReplenishmentInfo(confirmNoReplenishmentInfo)
                 .setSimulationLossReviewKey(request.getSimulationLossReviewKey())
-                .setOutputSnapshotId(request.getOutputSnapshotId())
-                .setWholeOrderRework(request.getWholeOrderRework())
                 .setActiveOrderId(activeOrder.getId())
                 .setExpectedVersion(activeOrder.getVersion())
                 .setIdempotencyKey(RELEASE_COMPLETION_KEY_PREFIX
@@ -232,15 +222,13 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         if (!(java.util.Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder))) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_NOT_OWNED, activeOrder.getId());
         }
+        MesProcessPoolActiveOrderCompletionReceiptDO existingByOrder = readCompletionReceipt(activeOrder);
         String requestPayloadHash = sha256(activeOrder.getId() + "|" + command.getExpectedVersion()
                 + "|" + command.getIdempotencyKey()
                 + (Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()) ? "|true" : "")
                 + (Boolean.TRUE.equals(command.getConfirmIncompleteProgress()) ? "|confirmIncompleteProgress" : "")
                 + (command.getSimulationLossReviewKey() == null ? "" : "|simulationLossReviewKey=" + command.getSimulationLossReviewKey())
-                + (command.getOutputSnapshotId() == null ? "" : "|outputSnapshotId=" + command.getOutputSnapshotId())
-                + (Boolean.TRUE.equals(command.getWholeOrderRework()) ? "|wholeOrderRework" : ""));
-        MesProcessPoolActiveOrderCompletionReceiptDO existingByOrder =
-                readCompletionReceipt(activeOrder);
+                + historicalRequestSuffix(existingByOrder));
         MesProcessPoolActiveOrderCompletionReceiptDO existingByKey =
                 receiptMapper.selectByIdempotencyKey(command.getIdempotencyKey());
         if (existingByOrder != null || existingByKey != null) {
@@ -376,6 +364,16 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         return toResult(receipt);
     }
 
+    // 旧回执的请求摘要已包含当时的选择。只从原回执恢复摘要输入，不接受客户端传入。
+    private static String historicalRequestSuffix(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        if (receipt == null || receipt.getFormalSourceSnapshotJson() == null
+                || receipt.getFormalSourceSnapshotJson().isBlank()) return "";
+        var previous = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(receipt.getFormalSourceSnapshotJson()).path("finishedOutput");
+        return (previous.hasNonNull("snapshotId") ? "|outputSnapshotId=" + previous.get("snapshotId").asLong() : "")
+                + (previous.path("wholeOrderRework").asBoolean(false) ? "|wholeOrderRework" : "");
+    }
+
     private MesProcessPoolActiveOrderCompletionReceiptDO readCompletionReceipt(MesProcessPoolActiveOrderDO order) {
         // The order row is already locked. A completed order has a receipt committed in
         // the same transaction; use a current read for retries even under an outer RR snapshot.
@@ -405,7 +403,6 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         after.put("completionReceiptId", receipt.getId());
         after.put("completionStatus", receipt.getCompletionStatus());
         after.put("confirmIncompleteProgress", Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
-        // 计量选择、整单返工确认和异常均由正式回执的 sourceSnapshotHash 绑定，不能扩展主审计固定字段。
         after.put("productionProgressPercent", progress.getProductionProgressPercent());
         after.put("inspectionProgressPercent", progress.getInspectionProgressPercent());
         after.put("batchRecordStatus", receipt.getBatchRecordStatus());

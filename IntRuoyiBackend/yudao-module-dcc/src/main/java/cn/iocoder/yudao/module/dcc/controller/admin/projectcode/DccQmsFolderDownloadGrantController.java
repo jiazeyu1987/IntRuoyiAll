@@ -13,9 +13,16 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class DccQmsFolderDownloadGrantController {
     @Resource private DccQmsFolderDownloadGrantService service;
 
-    @GetMapping("/options")
-    public CommonResult<Options> options() {
-        return success(service.options());
+    @PostMapping("/{folderId}/options")
+    public CommonResult<Options> options(@PathVariable Long folderId, @RequestBody Filter filter) {
+        return success(service.options(folderId, filter));
+    }
+
+    @GetMapping("/{folderId}/history")
+    public CommonResult<Page<History>> history(@PathVariable Long folderId,
+            @RequestParam(defaultValue = "") String actor, @RequestParam(defaultValue = "") String target,
+            @RequestParam int page, @RequestParam int size) {
+        return success(service.history(folderId, actor, target, page, size));
     }
 
     @GetMapping("/{folderId}")
@@ -25,7 +32,7 @@ public class DccQmsFolderDownloadGrantController {
 
     @PutMapping("/{folderId}")
     public CommonResult<Boolean> save(@PathVariable Long folderId, @RequestBody Save req) {
-        service.save(folderId, req.deptIds(), req.userIds());
+        service.save(folderId, req);
         return success(true);
     }
 }

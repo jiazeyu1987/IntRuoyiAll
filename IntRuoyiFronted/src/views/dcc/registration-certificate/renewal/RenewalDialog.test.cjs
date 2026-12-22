@@ -5,15 +5,18 @@ const vm = require('node:vm')
 const ts = require('typescript')
 const source = fs.readFileSync(__dirname + '/RenewalDialog.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const script = ts.transpileModule(source.replace(/^import[\s\S]*?from '[^']+'\r?$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
+const facts = {}
+new Function('exports', ts.transpileModule(fs.readFileSync(__dirname + '/../shared/facts.ts', 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(facts)
 function load(type, valid = true, historyResult = Promise.resolve([])) {
   const calls = [], messages = []
-  const props = { modelValue: true, certificate: { factsJson: JSON.stringify({ certificateType: type, ceCertificates: [{ revision: "R04", certificateNo: "CE-CURRENT" }] }), certificateId: 1, rowVersion: 2, versionId: 3 } }
+  const props = { modelValue: true, certificate: { factsJson: JSON.stringify({ certificateType: type, classification: type === 'CE' ? 'IIb' : '二类', ceCertificates: [{ revision: "R04", certificateNo: "CE-CURRENT" }] }), certificateId: 1, rowVersion: 2, versionId: 3 } }
   const context = {
     defineOptions() {}, defineProps: () => props, defineEmits: () => () => {},
     useMessage: () => ({ error: value => messages.push(['error', value]), success: value => messages.push(['success', value]) }), ref: value => ({ value }), reactive: value => value,
     computed: getter => typeof getter === 'function' ? { get value() { return getter() } } : { get value() { return getter.get() }, set value(v) { getter.set(v) } },
     watch: (_source, callback) => callback(),
-    parseFacts: JSON.parse, formatRegistrationCertificateChangeType: type => ({MODEL_SPECIFICATION: '型号规格'})[type] || '未识别变更项目', FormData, Date, generateUUID: () => 'uuid',
+    ...facts, formatRegistrationCertificateChangeType: type => ({MODEL_SPECIFICATION: '型号规格'})[type] || '未识别变更项目', FormData, Date, generateUUID: () => 'uuid',
     createSubmissionKey: () => { let key; return { get: () => key ??= 'uuid', clear: () => { key = undefined } } },
     formatRegistrationCertificateDate: String, resolveRegistrationCertificateUserMessage: error => error.message,
     submitRegistrationCertificateRenewal: async (...args) => calls.push(args),
@@ -28,25 +31,41 @@ function load(type, valid = true, historyResult = Promise.resolve([])) {
   return { e, calls, context, messages }
 }
 const settleHistory = async () => { await Promise.resolve(); await Promise.resolve() }
-test('CE factsJson selects the CE form and submits only its three editable fields', async () => {
+test('CE renewal preselects historical classification and submits the changed standard value', async () => {
   const { e, calls } = load('CE')
   assert.equal(e.isCeRenewal.value, true)
+  assert.equal(e.form.classification, 'Class IIb')
+  e.form.classification = 'Class Im'
   await e.submit()
   assert.equal(calls.length, 1)
   const payload = calls[0][1]
   assert.equal(payload.get('approvalDate'), '2020-01-01')
   assert.equal(payload.get('expiryDate'), '2030-01-01')
   assert.equal(payload.get('certificateNo'), 'CE-NEW')
-  for (const field of ['effectiveDate', 'categoryChanged', 'classification']) assert.equal(payload.has(field), false)
+  assert.equal(payload.get('classification'), 'Class Im')
+  for (const field of ['effectiveDate', 'categoryChanged']) assert.equal(payload.has(field), false)
 })
 test('domestic renewal keeps three dates and category decision', async () => {
   const { e, calls } = load('DOMESTIC')
   await settleHistory()
   assert.equal(e.isCeRenewal.value, false)
+  assert.equal(e.form.classification, '第二类')
   await e.submit()
   assert.equal(calls.length, 1)
   const payload = calls[0][1]
+  assert.equal(payload.has('classification'), false)
   for (const field of ['approvalDate', 'effectiveDate', 'expiryDate', 'categoryChanged']) assert.equal(payload.has(field), true)
+})
+test('domestic renewal supports a new standard category and rejects foreign options', async () => {
+  const { e, calls } = load('DOMESTIC')
+  await settleHistory()
+  e.form.categoryChanged = true
+  e.rules.classification[0].validator({}, 'Class III', error => assert.match(error.message, /请选择产品分类/))
+  e.form.classification = '第三类'
+  e.form.certificateNo = 'CN-NEW'
+  await e.submit()
+  assert.equal(calls[0][1].get('classification'), '第三类')
+  assert.equal(calls[0][1].get('certificateNo'), 'CN-NEW')
 })
 test('normal form validation failure returns without submission or rejected promise', async () => {
   const { e, calls } = load('CE', false)

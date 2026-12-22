@@ -14,20 +14,62 @@ function setup(cache = new Map(), userId = 1) {
   const exports = {}
   const errors = []
   const scope = vue.effectScope()
-  const code = descriptor.scriptSetup.content + '\nObject.assign(exports, { rows, tree, expandedTreeNodeKeys, saveNodeExpansion, toggleAllExpansion, treeRef })'
+  const hooks = {}
+  const state = { calls: 0, rows: [] }
+  const code = descriptor.scriptSetup.content + '\nObject.assign(exports, { rows, tree, comparisonLabel, searchEmptyText, expandedTreeNodeKeys, saveNodeExpansion, toggleAllExpansion, treeRef })'
   scope.run(() => vm.runInNewContext(ts.transpileModule(code, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
   } }).outputText, {
-    ...vue, exports, setTimeout, clearTimeout, onMounted() {}, onActivated() {}, defineExpose() {}, defineEmits: () => () => {},
+    ...vue, exports, setTimeout, clearTimeout, onMounted(fn) { hooks.mount = fn }, onActivated(fn) { hooks.activate = fn }, defineExpose() {}, defineEmits: () => () => {},
     useMessage: () => ({ error: value => errors.push(value) }),
     localStorage: { getItem: key => cache.get(key) ?? null, setItem: (key, value) => cache.set(key, value) },
     require: name => name === '@/utils/auth'
       ? { authContextRevision: vue.ref(0), getTenantId: () => 1, getVisitTenantId: () => undefined }
       : name === '@/store/modules/user' ? { useUserStore: () => ({ getUser: { id: userId } }) }
+      : name === '@/api/mes/pro/route/tree' ? { RouteTreeApi: { list: async () => {
+        state.calls++
+        if (state.failure) throw state.failure
+        return state.rows
+      } } }
       : name === './routeError' ? { resolveRouteOperationErrorMessage: error => error.message } : {}
   }))
-  return { ...exports, errors, stop: () => scope.stop() }
+  return { ...exports, errors, hooks, state, stop: () => scope.stop() }
 }
+test('nested groups without templates keep their flows and never imply a matching structure', async () => {
+  const h = setup()
+  try {
+    h.state.rows = [
+      { id: '2123251871393554457', parentId: '2123251871393554458', nodeType: 'FLOW', activeRouteVersionId: '11', different: null },
+      { id: '2123251871393554458', parentId: '2123251871393554456', nodeType: 'GROUP', missingTemplate: true },
+      { id: '2123251871393554456', nodeType: 'GROUP', missingTemplate: true }
+    ]
+    const initial = h.hooks.mount()
+    h.hooks.activate()
+    await initial
+    assert.equal(h.state.calls, 1)
+    const root = h.tree.value[0]
+    assert.equal(root.flowCount, 1)
+    assert.equal(root.missingTemplate, true)
+    const nested = root.children[0]
+    assert.equal(nested.missingTemplate, true)
+    assert.equal(nested.children[0].activeRouteVersionId, '11')
+    assert.equal(h.comparisonLabel(nested), '未比较')
+    assert.equal(h.comparisonLabel(nested.children[0]), '未比较')
+    assert.equal(h.comparisonLabel({ different: false }), '与父级一致')
+    assert.equal(h.comparisonLabel({ different: true }), '有差异')
+    await h.hooks.activate()
+    assert.equal(h.state.calls, 2)
+  } finally { h.stop() }
+})
+
+test('a failed tree request does not invite the user to recreate existing flows', async () => {
+  const h = setup()
+  try {
+    h.state.failure = new Error('上级工艺目录不存在')
+    await h.hooks.mount()
+    assert.equal(h.searchEmptyText.value, '工艺树加载失败')
+  } finally { h.stop() }
+})
 async function createTree(h) {
   const { default: TreeStore } = await import('element-plus/es/components/tree/src/model/tree-store.mjs')
   const store = new TreeStore({ key: 'id', data: h.tree.value, props: { label: 'name', children: 'children' },

@@ -34,7 +34,9 @@ test('PQC fill page has one initial inspection set and no date, round or append 
   const content = parsed.descriptor.template.content
   const toolbar = content.match(/<header[^>]*data-pqc-page-toolbar[\s\S]*?<\/header>/)[0]
   assert.match(toolbar, /data-pqc-order-summary-card[\s\S]*data-pqc-production-order-quantity[\s\S]*data-pqc-batch-pass[\s\S]*data-pqc-batch-signature-submit/)
-  assert.doesNotMatch(toolbar, /任务日期|巡检轮次|追加检验|<el-select/)
+  assert.doesNotMatch(toolbar, /任务日期|巡检轮次|追加检验/)
+  assert.equal(toolbar.match(/<el-select\b/g)?.length, 1)
+  assert.match(toolbar, /<el-select v-model="selectedPqcRange"[^>]*>\s*<el-option label="全部" :value="ALL_PQC_RANGES"/)
   assert.doesNotMatch(content, /pqcAppendDialog|data-pqc-confirm-append|data-pqc-append-inspection/)
   assert.doesNotMatch(content, /@(?:click|change)="createPqc|<FrontlinePqcCompletionSummary/)
   assert.match(content, /data-pqc-row-inspection-quantity/)

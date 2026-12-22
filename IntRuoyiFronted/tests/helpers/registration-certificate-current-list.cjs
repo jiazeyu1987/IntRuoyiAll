@@ -116,7 +116,7 @@ async function verifyProjectCodes() {
     const columns = single.columns.filter(column => column.prop === 'projectCode')
     assert.equal(columns.length, certificateType === 'FDA' ? 0 : 1)
     if (certificateType === 'FDA') {
-      assert.equal(grouped.html, '<div><span></span></div>')
+      assert.equal(grouped.html, '<div><span>—</span></div>')
       continue
     }
     assert.equal(columns[0].label, '项目代码')
@@ -124,7 +124,7 @@ async function verifyProjectCodes() {
     assert.equal(single.html, '<div><span>PR-17、PR-42</span></div>', 'query results must expose actual project code')
     assert.equal(grouped.html, single.html)
     const missing = await renderCurrentList({ row: { ...row, projectCode: null }, cell: 'projectCode' })
-    assert.equal(missing.html, '<div><span></span></div>', 'neither an ID nor a presence marker is a code')
+    assert.equal(missing.html, '<div><span>—</span></div>', 'neither an ID nor a presence marker is a code')
   }
 }
 

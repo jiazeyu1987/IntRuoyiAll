@@ -27,7 +27,7 @@
           </div>
         </section>
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>主体与产品属性</h2><span class="certificate-section-subtitle">{{ facts.certificateType === 'DOMESTIC' ? '持证主体与生产模式' : facts.certificateType === 'CE' ? '英文名称、商品名及生产模式' : '英文名称、Product Code 与持证关系' }}</span></div></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '产品分类与生产方式' : '主体与产品属性' }}</h2><span v-if="!filing" class="certificate-section-subtitle">{{ facts.certificateType === 'DOMESTIC' ? '持证主体与生产模式' : facts.certificateType === 'CE' ? '英文名称、商品名及生产模式' : '英文名称、Product Code 与持证关系' }}</span></div></div>
           <CreationFactsFields v-model="facts" section="attributes"/>
           <div v-if="facts.certificateType !== 'FDA'" class="certificate-field-grid columns-2 certificate-production-row">
             <div class="field-wrap"><label><span class="required-mark">*</span>是否委托生产</label><div class="certificate-pill-group" role="radiogroup" aria-label="是否委托生产"><button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="entrustedProduction === value" :class="{ 'is-selected': entrustedProduction === value }" @click="entrustedProduction=value;onProductionChange()"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button></div></div>
@@ -36,15 +36,15 @@
           <div v-if="entrustedProduction && facts.certificateType !== 'FDA'" class="field-wrap certificate-entrusted-enterprise"><label for="creation-enterprise"><span class="required-mark">*</span>受托企业名称</label><el-select id="creation-enterprise" v-model="entrustedEnterpriseIds" multiple filterable remote :remote-method="searchEnterprises"><el-option v-for="item in enterprises" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
         </section>
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ facts.certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2><span v-if="facts.certificateType !== 'FDA'" class="certificate-section-subtitle">{{ facts.certificateType === 'DOMESTIC' ? '注册证编号、状态与有效期' : '公告机构、有效期与版本修订记录' }}</span></div></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '备案凭证信息' : facts.certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2><span v-if="!filing && facts.certificateType !== 'FDA'" class="certificate-section-subtitle">{{ facts.certificateType === 'DOMESTIC' ? '注册证编号、状态与有效期' : '公告机构、有效期与版本修订记录' }}</span></div></div>
           <CreationFactsFields v-model="facts" section="certificate"/>
         </section>
-        <section class="certificate-section">
+        <section v-if="!filing" class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
           <div :key="facts.certificateType" class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
             <template v-if="facts.certificateType === 'FDA'">
               <UploadMaterialSlot v-model="files" prototype :title="is510k(facts) ? 'Substantially Equivalent (SE) Letter' : '批准信函'" required hint="选择文件" :error-message="primaryMaterialError"/>
-              <div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows">
+              <div class="upload-category"><div class="upload-category__heading">产品描述文件 <span class="upload-category__hint">支持多选或拖拽</span></div><div class="upload-category__rows">
                 <UploadMaterialSlot v-model="fdaSummaryFiles" prototype grouped :title="is510k(facts) ? '510(k) Summary' : 'Summary'" required hint="选择文件" :error-message="summaryMaterialError"/>
                 <UploadMaterialSlot v-if="is510k(facts)" v-model="fdaIndicationsFiles" prototype grouped title="Indications for Use" required hint="选择文件" :error-message="indicationsMaterialError"/>
                 <UploadMaterialSlot v-else v-model="fdaLabelingFiles" prototype grouped title="Labeling" required hint="选择文件" :error-message="labelingMaterialError"/>
@@ -58,16 +58,20 @@
             </template>
             <template v-else>
               <UploadMaterialSlot v-model="files" prototype title="注册证" required hint="选择文件" :error-message="primaryMaterialError"/>
-              <div><UploadMaterialSlot v-model="domesticModelFiles" title="型号规格表"/>
-                <UploadMaterialSlot v-model="domesticTechnicalFiles" title="技术要求" required :error-message="domesticTechnicalError"/>
-                <UploadMaterialSlot v-model="domesticInstructionFiles" title="说明书" required :error-message="domesticInstructionError"/>
-                <UploadMaterialSlot v-model="domesticOtherFiles" title="其他"/>
+              <div class="upload-category">
+                <div class="upload-category__heading">补充材料 <span class="upload-category__hint">支持多选或拖拽</span></div>
+                <div class="upload-category__rows">
+                  <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表"/>
+                  <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" required :error-message="domesticTechnicalError"/>
+                  <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书" required :error-message="domesticInstructionError"/>
+                  <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他"/>
+                </div>
               </div>
             </template>
           </div>
           <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
         </section>
-        <section class="certificate-section">
+        <section v-if="!filing" class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/>
         </section>
         <el-alert v-if="error" :title="error" type="error" :closable="false"/>
@@ -91,7 +95,7 @@ const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
-import { emptyFacts, validateCreationFacts, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
+import { isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
 const props = defineProps<{modelValue:boolean;requestId?:number|string;handlingTaskId?:number|string;taskProject?:{id:string;projectCode:string;projectName:string}}>()
 const emit = defineEmits<{'update:modelValue':[boolean]; saved:[]}>()
 let submitted = false
@@ -111,6 +115,7 @@ const restoreRetainedFiles = () => {
  if (originalMaterials) retainedFiles.value = originalMaterials.scope === materialScope(facts.value) ? originalMaterials.files : []
 }
 const facts=ref(emptyFacts()), productName=ref(''), companyId=ref<number|string>(), projectCodeIds=ref<Array<number|string>>([])
+const filing = computed(() => isFiling(facts.value))
 const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrustedEnterpriseIds=ref<Array<number|string>>([])
 const companies=ref<DccRegistrationCertificateUploadCompanyRespVO[]>([]),projects=ref<DccRegistrationCertificateUploadProjectCodeRespVO[]>([]),enterprises=ref<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>([])
 const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),error=ref('')
@@ -129,6 +134,7 @@ const domesticTechnicalError=computed(()=>materialValidationAttempted.value&&fac
 const domesticInstructionError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='DOMESTIC'&&!domesticInstructionFiles.value.length&&!hasRetained('DOMESTIC_INSTRUCTIONS')?'请上传说明书':'')
 const indicationsMaterialError=computed(()=>materialValidationAttempted.value&&is510k(facts.value)&&!fdaIndicationsFiles.value.length&&!hasRetained('FDA_INDICATIONS_FOR_USE')?'请上传Indications for Use':'')
 const missingMaterial = computed(() => {
+  if (filing.value) return ''
   const missing = primaryMaterialError.value || domesticTechnicalError.value ||
     domesticInstructionError.value || indicationsMaterialError.value
   if (missing) return missing
@@ -142,17 +148,17 @@ watch(missingMaterial, (message, previous) => {
 })
 const completion = computed(() => {
  const present = (value: unknown) => value !== undefined && value !== null && (typeof value === 'string' ? !!value.trim() : true)
- const checks = [present(companyId.value), !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType).map(field => present(facts.value[field]))]
+ const checks = [present(companyId.value), !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType, facts.value.classification).map(field => present(facts.value[field]))]
  if (requiresKpNumber(facts.value)) checks.push(!!facts.value.kpNumber?.trim())
  if (facts.value.certificateType !== 'FDA') {
   checks.push(present(entrustedProduction.value), present(selfProduction.value))
   if (entrustedProduction.value) checks.push(!!entrustedEnterpriseIds.value.length)
  }
- checks.push(!!files.value.length || retainedFiles.value.some(file => file.retained && file.fileKind === 'REGISTRATION_CERTIFICATE'))
+ if (!filing.value) checks.push(!!files.value.length || retainedFiles.value.some(file => file.retained && file.fileKind === 'REGISTRATION_CERTIFICATE'))
  if (facts.value.certificateType === 'FDA') checks.push(!!fdaSummaryFiles.value.length || hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY'), is510k(facts.value) ? !!fdaIndicationsFiles.value.length || hasRetained('FDA_INDICATIONS_FOR_USE') : !!fdaLabelingFiles.value.length || hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING'))
  if(facts.value.certificateType==='FDA'&&facts.value.submissionType!=='EXEMPT')checks.push(present(facts.value.approvalLetterStatus))
  if(facts.value.certificateType==='FDA'&&facts.value.customerHeld===true)checks.push(present(facts.value.customerName))
- if(facts.value.certificateType==='DOMESTIC')checks.push(!!domesticTechnicalFiles.value.length||hasRetained('DOMESTIC_TECHNICAL_REQUIREMENTS'),!!domesticInstructionFiles.value.length||hasRetained('DOMESTIC_INSTRUCTIONS'))
+ if(!filing.value&&facts.value.certificateType==='DOMESTIC')checks.push(!!domesticTechnicalFiles.value.length||hasRetained('DOMESTIC_TECHNICAL_REQUIREMENTS'),!!domesticInstructionFiles.value.length||hasRetained('DOMESTIC_INSTRUCTIONS'))
  return { completed: checks.filter(Boolean).length, total: checks.length }
 })
 
@@ -190,6 +196,13 @@ const searchEnterprises = async (keyword = '') => {
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
 const resetForm=()=>{submissionKey.clear();originalMaterials=undefined;companies.value=[];enterprises.value=[];companyLoading.value=false;originalTaskProjectId.value=undefined;++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[];error.value=''}
 const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(const file of list){if(!file.raw)throw new Error('上传文件内容丢失，请重新选择');payload.append(key,file.raw)}}
+// A corrected field clears a local form error only. Errors from approval submission must stay visible.
+const localValidationError = ref('')
+watch([companyId, productName, () => facts.value.certificateNo, () => facts.value.approvalDate,
+  () => facts.value.ownProduct, entrustedProduction, selfProduction, () => entrustedEnterpriseIds.value.join(',')], () => {
+  if (filing.value && localValidationError.value && error.value === localValidationError.value) error.value = ''
+  localValidationError.value = ''
+}, { flush: 'sync' })
 const submit=async()=>{
  if(saving.value)return
  if(hydrating.value){error.value='申请内容正在加载，请等待加载完成后提交。';return}
@@ -205,13 +218,13 @@ const submit=async()=>{
     if (index < 0) throw new Error('必须保留任务所属项目')
     if (index > 0) selectedProjects.unshift(...selectedProjects.splice(index, 1))
   }
-  if(productName.value.length>255)throw new Error('关联产品名称总长度不能超过255个字符')
+  if(productName.value.trim().length>255)throw new Error('关联产品名称总长度不能超过255个字符')
   if(!companyId.value||!productName.value.trim())throw new Error('请填写数据所属公司和产品中文名称')
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined))throw new Error('请选择是否委托生产和是否自行生产')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
   if (missingMaterial.value) throw new Error(missingMaterial.value)
-  const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());if(selectedProjects.length)payload.append('projectCodeId',String(selectedProjects[0]))
-  const submittedFacts: CertificateFacts = { ...facts.value, projectCodeIds: selectedProjects }
+  const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));if(!filing.value)retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());if(selectedProjects.length)payload.append('projectCodeId',String(selectedProjects[0]))
+  const submittedFacts: CertificateFacts = { ...(filing.value ? filingFacts(facts.value) : facts.value), projectCodeIds: selectedProjects }
   delete submittedFacts.projectProduct
   delete submittedFacts.projectProducts
   delete submittedFacts.projectCode
@@ -219,14 +232,33 @@ const submit=async()=>{
     delete submittedFacts.certificateStatus
   }
   payload.append('factsJson',JSON.stringify(submittedFacts));payload.append('classification',facts.value.classification)
-  for(const field of ['certificateNo','firstObtainedDate','effectiveDate','expiryDate','remark'])if(facts.value[field])payload.append(field,facts.value[field])
+  for (const field of ['certificateNo','firstObtainedDate','effectiveDate','expiryDate','remark']) if (submittedFacts[field]) payload.append(field, submittedFacts[field])
   payload.append('entrustedProduction',String(facts.value.certificateType==='FDA'?false:entrustedProduction.value));payload.append('selfProduction',String(facts.value.certificateType==='FDA'?false:selfProduction.value))
   if(facts.value.certificateType!=='FDA')entrustedEnterpriseIds.value.forEach(id=>payload.append('entrustedEnterpriseIds',String(id)))
-  for(const [key,list] of [['domesticModelFiles',domesticModelFiles.value],['domesticTechnicalFiles',domesticTechnicalFiles.value],['domesticInstructionFiles',domesticInstructionFiles.value],['domesticOtherFiles',domesticOtherFiles.value],['fdaIndicationsFiles',fdaIndicationsFiles.value]] as const)appendFiles(payload,key,list)
-  appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='CE'){appendFiles(payload,'ceProductProofFiles',ceProductProofFiles.value);appendFiles(payload,'ceDocFiles',ceDocFiles.value);appendFiles(payload,'ceIfuFiles',ceIfuFiles.value);appendFiles(payload,'ceOtherFiles',ceOtherFiles.value)}if(facts.value.certificateType==='FDA'){appendFiles(payload,'fdaSummaryFiles',fdaSummaryFiles.value);appendFiles(payload,'fdaLabelingFiles',fdaLabelingFiles.value);appendFiles(payload,'fdaOtherFiles',fdaOtherFiles.value)}
+  if (!filing.value) {
+      for(const [key,list] of [['domesticModelFiles',domesticModelFiles.value],['domesticTechnicalFiles',domesticTechnicalFiles.value],['domesticInstructionFiles',domesticInstructionFiles.value],['domesticOtherFiles',domesticOtherFiles.value],['fdaIndicationsFiles',fdaIndicationsFiles.value]] as const)appendFiles(payload,key,list)
+      appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='CE'){appendFiles(payload,'ceProductProofFiles',ceProductProofFiles.value);appendFiles(payload,'ceDocFiles',ceDocFiles.value);appendFiles(payload,'ceIfuFiles',ceIfuFiles.value);appendFiles(payload,'ceOtherFiles',ceOtherFiles.value)}if(facts.value.certificateType==='FDA'){appendFiles(payload,'fdaSummaryFiles',fdaSummaryFiles.value);appendFiles(payload,'fdaLabelingFiles',fdaLabelingFiles.value);appendFiles(payload,'fdaOtherFiles',fdaOtherFiles.value)}
+  }
   saving.value=true;await submitRegistrationCertificateUpload(payload,submissionKey.get());submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
- }catch(e){error.value=e instanceof Error?e.message:String(e);message.error(error.value)}finally{saving.value=false}
+ }catch(e){
+   error.value=e instanceof Error?e.message:String(e)
+   localValidationError.value = filing.value && !saving.value ? error.value : ''
+   message.error(error.value)
+ }finally{saving.value=false}
 }
+watch(filing, (current, previous) => {
+  if (hydrating.value || current === previous || facts.value.certificateType !== 'DOMESTIC') return
+  const { certificateType, ownProduct, classification } = facts.value
+  facts.value = { certificateType, ownProduct, classification }
+  for (const group of [files, attachments, domesticModelFiles, domesticTechnicalFiles, domesticInstructionFiles, domesticOtherFiles]) {
+    group.value = []
+  }
+  retainedFiles.value = []
+  originalMaterials = undefined
+  submissionKey.clear()
+  materialValidationAttempted.value = false
+  error.value = ''
+})
 watch(()=>facts.value.submissionType,(type,previous)=>{if(!previous||type===previous||hydrating.value)return;restoreRetainedFiles();files.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaIndicationsFiles.value=[];fdaOtherFiles.value=[];materialValidationAttempted.value=false;error.value=''})
 watch(()=>facts.value.certificateType,(type,previous)=>{
  if(!previous||type===previous||hydrating.value)return
@@ -234,7 +266,7 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  materialValidationAttempted.value=false
  error.value=''
  const old=facts.value
-facts.value={certificateType:type,ownProduct:old.ownProduct,classification:old.classification,certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
+facts.value={certificateType:type,ownProduct:old.ownProduct,classification:'',certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
  projectCodeIds.value=taskProjectId.value != null ? [String(taskProjectId.value)] : [];productName.value=''
  entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[]
 })
@@ -261,8 +293,8 @@ watch([() => props.modelValue, () => props.requestId], async ([visible, requestI
   if (current !== generation) return
   let frozen;try{frozen=JSON.parse(result.request.detailJson)}catch(cause){console.error('注册证重提内容解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请内容格式有误，无法重提，请联系管理员核对。')}const draft=frozen.draft
  if(!draft||!frozen.factsJson)throw new Error('该申请未保留完整提交内容，不能自动回填，请联系注册部核对')
- try{facts.value=JSON.parse(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};
- if(facts.value.certificateType==='DOMESTIC')delete facts.value.approvalDate
+ try{facts.value=parseFacts(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};
+ if(!filing.value && facts.value.certificateType==='DOMESTIC')delete facts.value.approvalDate
  if (frozen.handlingTaskId != null) {
   if (draft.projectCodeId == null || (props.taskProject && String(props.taskProject.id) !== String(draft.projectCodeId))) {
    throw new Error('原申请办理任务与项目不一致，请联系注册部核对')
@@ -283,7 +315,7 @@ watch([() => props.modelValue, () => props.requestId], async ([visible, requestI
   await searchEnterprises()
   if (current !== generation) return
  }
- retainedFiles.value = result.files.map(file => ({ ...file, retained: true }))
+ retainedFiles.value = filing.value ? [] : result.files.map(file => ({ ...file, retained: true }))
  originalMaterials = { scope: materialScope(facts.value), files: retainedFiles.value }
  } catch (e) {
   if (current !== generation) return

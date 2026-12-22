@@ -38,3 +38,31 @@ test('repeated active arrows keep status ordering and restore the visual arrow',
   }
   assert.equal(h.calls, 8)
 })
+
+test('only a new assignment to the current user returns project maintenance to page one', async () => {
+  const owner = source.slice(source.indexOf('const isMyProject ='), source.indexOf('const isProjectAdministrator ='))
+  const saved = source.match(/const projectAttributesSaved = [\s\S]*?\n\}/)[0]
+  const h = {
+    userStore: { getUser: { id: '99' } },
+    queryParams: { pageNo: 3, pageSize: 10, category: '球囊类' },
+    list: { value: [{ id: 7, projectLeaderUserId: 88 }] },
+    selectedProjectCode: { value: null }, projectAccessRuleProject: { value: null },
+    formVisible: { value: false },
+    getProjectCode: async () => ({ id: 7, projectLeaderUserId: 99 }),
+    pages: [],
+    getList: async () => h.pages.push(h.queryParams.pageNo)
+  }
+  vm.createContext(h)
+  vm.runInContext(ts.transpile(owner + saved + '\nglobalThis.api = { isMyProject, projectAttributesSaved }'), h)
+  assert.equal(h.api.isMyProject({ projectLeaderUserId: null }), false)
+  assert.equal(h.api.isMyProject(h.list.value[0]), false)
+  assert.equal(h.api.isMyProject(await h.getProjectCode()), true)
+  await h.api.projectAttributesSaved('7')
+  assert.deepEqual(h.queryParams, { pageNo: 1, pageSize: 10, category: '球囊类' })
+  h.queryParams.pageNo = 3
+  h.list.value = [await h.getProjectCode()]
+  await h.api.projectAttributesSaved(7)
+  h.getProjectCode = async () => ({ id: 7, projectLeaderUserId: 88 })
+  await h.api.projectAttributesSaved(7)
+  assert.deepEqual(h.pages, [1, 3, 3])
+})

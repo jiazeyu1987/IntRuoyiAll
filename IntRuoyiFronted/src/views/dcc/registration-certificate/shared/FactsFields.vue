@@ -1,5 +1,5 @@
 <template>
-  <el-collapse v-if="readonly && !approvalReadonly && model.historicalSheet">
+  <el-collapse v-if="readonly && !approvalReadonly && !isFiling(model) && model.historicalSheet">
     <el-collapse-item :title="'历史导入 · ' + model.historicalSheet + ' 第 ' + model.historicalRow + ' 行'">
       <el-descriptions :column="2" border>
         <el-descriptions-item v-for="(value, label) in model.historicalValues" :key="label" :label="String(label)"><span style="white-space: pre-wrap">{{ value }}</span></el-descriptions-item>
@@ -7,11 +7,11 @@
     </el-collapse-item>
   </el-collapse>
   <el-row :gutter="24" class="certificate-facts-fields">
-    <el-col v-if="!approvalReadonly && (!hideEmpty || !readonly || hasFactValue(model.projectCode)) && (!creation || change) && model.ownProduct === false && (!creationSection || creationSection === 'attributes')" :span="12" :xs="24" :md="creationSection ? 8 : 12"><el-form-item label="实际项目代码"><el-input v-model="model.projectCode" :readonly="readonly || lockedFields?.includes('projectCode')" placeholder="填写证件对应的实际项目代码" maxlength="128"/></el-form-item></el-col>
-    <el-col v-if="!creationSection" :span="12"><el-form-item label="注册证类型" required><span v-if="approvalReadonly">{{ model.certificateType === 'DOMESTIC' ? '国内' : model.certificateType }}</span><el-select v-else v-model="model.certificateType" :disabled="readonly || lockType || lockedFields?.includes('certificateType')"><el-option label="国内" value="DOMESTIC"/><el-option label="CE" value="CE"/><el-option label="FDA" value="FDA"/></el-select></el-form-item></el-col>
+    <el-col v-if="!isFiling(model) && !approvalReadonly && (!hideEmpty || !readonly || hasFactValue(model.projectCode)) && (!creation || change) && model.ownProduct === false && (!creationSection || creationSection === 'attributes')" :span="12" :xs="24" :md="creationSection ? 8 : 12"><el-form-item label="实际项目代码"><el-input v-model="model.projectCode" :readonly="readonly || lockedFields?.includes('projectCode')" placeholder="填写证件对应的实际项目代码" maxlength="128"/></el-form-item></el-col>
+    <el-col v-if="!creationSection" :span="12"><el-form-item label="注册证类型" required><span v-if="approvalReadonly">{{ model.certificateType === 'DOMESTIC' ? '国内' : model.certificateType }}</span><el-select v-else v-model="model.certificateType" @change="model.classification = ''" :disabled="readonly || lockType || lockedFields?.includes('certificateType')"><el-option label="国内" value="DOMESTIC"/><el-option label="CE" value="CE"/><el-option label="FDA" value="FDA"/></el-select></el-form-item></el-col>
     <el-col v-if="!creationSection && (!hideEmpty || !readonly || hasFactValue(model.ownProduct))" :span="12"><el-form-item label="产品归属" required><span v-if="approvalReadonly">{{ model.ownProduct == null ? '未填写' : model.ownProduct ? '瑛泰产品（关联系统产品）' : '其他（不关联系统产品）' }}</span><el-select v-else v-model="model.ownProduct" :disabled="readonly || lockType || lockedFields?.includes('ownProduct')"><el-option label="瑛泰产品（关联系统产品）" :value="true"/><el-option label="其他（不关联系统产品）" :value="false"/></el-select></el-form-item></el-col>
     <el-col v-for="field in visibleFields" :key="field" :span="['remark','changeDescription','registrationLink'].includes(field) ? 24 : 12" :xs="creationSection ? 24 : undefined" :sm="['remark','changeDescription','registrationLink'].includes(field) ? 24 : 12" :md="['remark','changeDescription','registrationLink'].includes(field) ? 24 : creationSection ? 8 : 12">
-      <el-form-item :required="(field === 'customerName' && model.customerHeld === true) || (field === 'kpNumber' && requiresKpNumber(model))  || (!!creationSection && requiredCreationFields.includes(field))" :label="historicalRecord && field === 'certificateStatus' ? '证载状态（历史记录）' : readonly && field === 'certificateStatus' ? '证载状态（原记录）' : historicalRecord && field === 'expiryDate' ? '原有效期至' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field]">
+      <el-form-item :required="(field === 'customerName' && model.customerHeld === true) || (field === 'kpNumber' && requiresKpNumber(model))  || (!!creationSection && requiredCreationFields.includes(field))" :label="field === 'certificateNo' && isFiling(model) ? '备案编号' : historicalRecord && field === 'certificateStatus' ? '证载状态（历史记录）' : readonly && field === 'certificateStatus' ? '证载状态（原记录）' : historicalRecord && field === 'expiryDate' ? '原有效期至' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field]">
         <span v-if="approvalReadonly" class="approval-value">{{ approvalDisplay(field) }}</span>
         <span v-else-if="readonly && field === 'certificateStatus'">{{ visualState === 'EXPIRED' ? `已过期（原记录：${certificateStatusLabel(model[field])}）` : certificateStatusLabel(model[field]) }}</span>
         <a v-else-if="readonly && field === 'registrationLink' && model[field]" :href="model[field]" target="_blank" rel="noopener noreferrer">{{ model[field] }}</a>
@@ -48,12 +48,12 @@
 import { computed } from 'vue'
 import { approvalFactFields } from '../approval/fields'
 import type { CertificateFacts } from './facts'
-import { fieldsFor, creationFieldsFor, factLabels, factOptions, requiresKpNumber, hasFactValue } from './facts'
+import { isFiling, fieldsFor, creationFieldsFor, factLabels, factOptions, requiresKpNumber, hasFactValue } from './facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ approvalReadonly?: boolean; approvalOperation?: string; creationSection?: 'attributes' | 'certificate' | 'supplement'; readonly?: boolean; lockType?: boolean; lockedFields?: string[]; historicalRecord?: boolean; creation?: boolean; change?: boolean; visualState?: string; hideCeModels?: boolean; hideNotes?: boolean; hiddenFields?: string[]; hideEmpty?: boolean }>()
 const attributeFields = ['certificateHolder', 'classification', 'productNameEn', 'tradeName', 'productCode', 'customerHeld', 'customerName']
 const visibleFields = computed(() => {
-  if (props.approvalReadonly) return approvalFactFields(model.value, props.approvalOperation ?? '')
+  if (props.approvalReadonly || isFiling(model.value)) return approvalFactFields(model.value, props.approvalOperation ?? '')
   const fields = [...(props.creation ? creationFieldsFor(model.value.certificateType) : fieldsFor(model.value.certificateType)), ...(model.value.certificateType === 'FDA' && model.value.customerHeld === true ? ['customerName'] : [])].filter(field => !props.change || (field !== 'otherContentDescription' && !(field === 'approvalDate' && model.value.certificateType !== 'FDA')))
   const displayedFields = fields.filter(field => !props.hiddenFields?.includes(field) && !(props.hideEmpty && props.readonly && !hasFactValue(model.value[field])) && !(props.hideNotes && ['remark', 'changeDescription', 'otherContentDescription'].includes(field)))
   if (!props.creationSection) return displayedFields

@@ -32,6 +32,7 @@ function mount(api, initialId, access={roles:['dcc_registration_certificate_appr
   const exports = {}
   new Function('exports', 'require', 'useMessage', 'window', transpile(script.content))(exports, id => {
     if (id === '@/api/common/filePreview') return {buildDccRegistrationCertificatePreviewSource:id=>({businessFileId:id})}
+    if (id === '@/api/dcc/registrationCertificate/archive' || id === '@/utils/filt') return api
     if (id === './materials') return materials
     if (id === 'vue') return vue
     if (id === '@/store/modules/user') return {useUserStore:()=>({getRoles:access.roles})}
@@ -80,8 +81,8 @@ test('CE detail renders the initial issue separately from approval and leaves mi
       render
     }))
     assert.match(await html(), /<div class="label">首次批准日期<\/div>\s*<strong>\s*2021-02-03<\/strong>/)
-    assert.ok(c.state.summaryFactFields.includes('firstObtainedDate'))
-    assert.ok(!c.state.summaryFactFields.includes('approvalDate'))
+    assert.equal(c.state.certificateFacts.firstObtainedDate, '2021-02-03')
+    assert.doesNotMatch(await html(), /2025-06-07|2025-06-08/)
     assert.equal(c.state.certificateFacts.approvalDate, '2025-06-07')
     for (const firstObtainedDate of [null, undefined, '']) {
       c.state.detail.factsJson = JSON.stringify({ ...facts, firstObtainedDate })
@@ -144,7 +145,7 @@ test('manager role without permission cannot download',async()=>{
  try{await drain();await c.state.downloadAttachment(12);assert.equal(downloads,0);assert.equal(c.state.canDirectDownload(12),false)}finally{c.app.unmount()}
 })
 
-test('consumed or revoked file authorization removes the download action after refresh', async () => {
+test('revoked file authorization removes the download action after refresh', async () => {
  let allowed=true
  const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:allowed}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
  try {await drain();await c.state.handleEvidenceFilesLoaded([12]);await drain();assert.equal(c.state.canDirectDownload(12),true);allowed=false;await c.state.handleEvidenceFilesLoaded([12]);await drain();assert.equal(c.state.canDirectDownload(12),false);assert.equal(c.state.canRequestFileDownload,true)} finally {c.app.unmount()}
@@ -242,4 +243,33 @@ test('material filtering preserves records, distinguishes selected-version evide
   assert.equal(c.state.previewItems.length,1)
   c.route.params.id='23';await drain();assert.equal(c.state.previewItems.length,0);assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.previewId,'')
  }finally{c.app.unmount()}
+})
+
+test('select all targets authorized ids only, leaving requests separate across material tabs', async () => {
+  const calls = [], saves = []
+  const c = mount({
+    downloadRegistrationZip: async (...args) => { calls.push(args); return {blob:'bytes',fileName:'材料.zip'} },
+    downloadByData: (...args) => saves.push(args),
+    getRegistrationCertificateDetail: async id => ({certificateId:id, versionId:20, factsJson:'{"certificateType":"CE"}'}),
+    getRegistrationCertificateFileDownloadGrantStatuses: async () =>
+      [11,12,13,14].map(id=>({businessFileId:id,canDownload:id<=12}))
+  }, '19', {roles:['dcc_registration_certificate_visitor'],allowed:true})
+  try {
+    await drain()
+    await c.state.handleEvidenceFilesLoaded([11,12,13,14])
+    c.state.selectable = new Map([['13',''],['14','审批中']])
+    c.state.checkedIds.add('13')
+    c.state.toggleAllAuthorized(true)
+    assert.deepEqual(c.state.selectedDownloads, ['11','12'])
+    assert.deepEqual(c.state.selectedRequests, ['13'])
+    await c.state.downloadSelection(ids => ids.map(id => id === '11'
+      ? {id,versionId:20} : {id,versionId:18,source:{sourceSnapshotId:35}}))
+    assert.deepEqual(calls, [['19',[
+      {businessFileId:'11',versionId:20,sourceSnapshotId:undefined},
+      {businessFileId:'12',versionId:18,sourceSnapshotId:35}
+    ]]])
+    assert.deepEqual(saves, [['bytes','材料.zip','application/zip']])
+    c.state.toggleAllAuthorized(false)
+    assert.deepEqual([...c.state.checkedIds], ['13'])
+  } finally {c.app.unmount()}
 })
