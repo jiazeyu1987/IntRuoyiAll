@@ -27,7 +27,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
   const { descriptor } = parse(source)
   const ast = ts.createSourceFile('page.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = new Set(['loading', 'loadError', 'list', 'total', 'activeView', 'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult', 'releaseOutcomeUncertain', 'releaseIdempotencyKeys', 'listRequestSequence', 'queryParams', 'releaseForm', 'resolveErrorMessage', 'getList', 'releaseDialogGeneration', 'openReleaseDialog', 'resetReleaseDialog', 'readPqcReleaseRouteContext', 'openPqcReleaseFromRoute', 'pqcReleaseRouteGeneration', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId', 'detailReadOnly', 'orderDetail', 'detailRequestSequence', 'clearOrderDetail', 'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'requireCompletedPqcReleaseDetail', 'openCompletedPqcReleaseDetail', 'hasActiveOrderDetail', 'openActiveOrderDetail', 'retryOrderDetail', 'invalidatePqcReleasePage', 'navigatePqcReleaseSelection', 'selectionNavigationGeneration', 'selectionNavigationPending', 'loadActiveOrderDetail'])
-  for (const name of ['handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState']) names.add(name)
+  for (const name of ['handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState', 'pendingCount', 'selectReleaseForApproval']) names.add(name)
   const statements = ast.statements.filter(statement => ts.isVariableStatement(statement)
     ? statement.declarationList.declarations.some(declaration => names.has(declaration.name.getText(ast)) || ['releaseRequestStates', 'releaseRequestScopeKey'].includes(declaration.name.getText(ast)))
     : ts.isExpressionStatement(statement) && /^(onMounted|watch|onBeforeUnmount|onDeactivated)\(/.test(statement.getText(ast)))
@@ -37,6 +37,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
     releaseRequestOwner: { pqcReleaseRequests: { keys: new Map(), states: new Map(), requests: new Map() } },
     router: { replace: async ({ query }) => { route.query = query } },
     route, ...vue, approvalInvalidation: { syncSession: () => ({ key: 'test-tenant-session' }) },
+    preferredOption: (_key, _options, initial) => initial,
     toChineseErrorMessage: value => String(value),
     userStore: { permissions: new Set(['mes:pro-production-release:query', 'mes:pro-production-release:pqc-approve']) },
     getPqcProductionRelease: async applicationId => { authorityReads.push(applicationId); return { applicationId, pqcReleaseWorkTaskId: route.query.workTaskId, status: 'PQC_RELEASE_PENDING' } },
@@ -48,7 +49,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
     onMounted: fn => mounted.push(fn), onBeforeUnmount: fn => unmounted.push(fn), onDeactivated() {}, ...overrides
   }
   const code = ts.transpileModule(statements.map(statement => statement.getText(ast)).join('\n'), { compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 } }).outputText
-  const page = Function(...Object.keys(context), `${code}; return { loading, loadError, list, total, selectedRow, releaseDialogVisible, releaseForm, getList, activeView, queryParams, handleTabChange, handleQuery, resetQuery, handleDetailBack, detailVisible, detailLoading, detailError, detailApplicationId, detailReadOnly, rejectedDecision, orderDetail, openPqcReleaseFromRoute, openReleaseDialog, openActiveOrderDetail, retryOrderDetail };`)(...Object.values(context))
+  const page = Function(...Object.keys(context), `${code}; return { loading, loadError, list, total, selectedRow, releaseDialogVisible, releaseForm, getList, activeView, queryParams, handleTabChange, handleQuery, resetQuery, handleDetailBack, detailVisible, detailLoading, detailError, detailApplicationId, detailReadOnly, rejectedDecision, orderDetail, openPqcReleaseFromRoute, selectReleaseForApproval, openActiveOrderDetail, retryOrderDetail };`)(...Object.values(context))
   return { page, route, reads, authorityReads, detailReads, writes, mount: async () => { for (const fn of mounted) await fn(); await tick() }, unmount: () => unmounted.forEach(fn => fn()) }
 }
 
@@ -88,11 +89,14 @@ test('PQC completed detail return restores the original page, size and filters',
   await tick()
   await h.page.handleDetailBack()
   await tick()
-  assert.equal(h.reads.at(-1).pageNo, 2)
-  assert.equal(h.reads.at(-1).pageSize, 50)
-  assert.equal(h.reads.at(-1).viewStatus, 'COMPLETED')
-  assert.equal(h.reads.at(-1).workOrderCode, 'WO-RETURN')
-  assert.equal(h.reads.at(-1).batchCode, 'BATCH-RETURN')
+  const [restored, pendingCount] = h.reads.slice(-2)
+  assert.equal(restored.pageNo, 2)
+  assert.equal(restored.pageSize, 50)
+  assert.equal(restored.viewStatus, 'COMPLETED')
+  assert.equal(restored.workOrderCode, 'WO-RETURN')
+  assert.equal(restored.batchCode, 'BATCH-RETURN')
+  assert.equal(pendingCount.viewStatus, 'PENDING')
+  assert.equal(pendingCount.pageSize, 1)
   assert.equal(h.writes.length, 0)
 })
 
@@ -765,7 +769,7 @@ test('approval selection replaces both exact IDs and refresh reopens only select
   const row = formalRow({ applicationId: '225', pqcReleaseWorkTaskId: '2736' })
   const h = pageHarness({ getPqcProductionReleasePage: async q => ({ list: [q.applicationId === '225' ? row : formalRow()], total: 1 }) })
   await h.mount()
-  h.page.openReleaseDialog(row)
+  h.page.selectReleaseForApproval(row)
   await tick()
   assert.equal(h.route.query.applicationId, '225')
   assert.equal(h.route.query.workTaskId, '2736')
@@ -794,8 +798,9 @@ test('returning to current selection reopens its closed view while cancelling a 
     h.page.detailVisible.value = false
     const other = formalRow({ applicationId: '225', pqcReleaseWorkTaskId: '2736' })
     if (mode === 'approval') {
-      h.page.openReleaseDialog(other)
-      h.page.openReleaseDialog(formalRow())
+      h.page.selectReleaseForApproval(other)
+      h.page.selectReleaseForApproval(formalRow())
+      await tick()
       assert.equal(h.page.releaseDialogVisible.value, true)
       assert.equal(h.page.selectedRow.value.applicationId, '224')
     } else {
@@ -812,7 +817,7 @@ test('unmounted selection navigation failure cannot report into another page', a
   const pending = deferred(), errors = []
   const h = pageHarness({ router: { replace: () => pending.promise }, message: { error: value => errors.push(value) } })
   await h.mount()
-  h.page.openReleaseDialog(formalRow({ applicationId: '225', pqcReleaseWorkTaskId: '2736' }))
+  h.page.selectReleaseForApproval(formalRow({ applicationId: '225', pqcReleaseWorkTaskId: '2736' }))
   h.unmount()
   pending.reject(Error('late navigation failure'))
   await tick()

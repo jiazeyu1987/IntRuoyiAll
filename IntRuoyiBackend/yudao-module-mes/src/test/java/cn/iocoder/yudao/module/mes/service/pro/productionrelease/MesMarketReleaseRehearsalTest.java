@@ -43,6 +43,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.Stage.*;
@@ -252,6 +253,7 @@ class MesMarketReleaseRehearsalTest {
     @Test void historyRejectsAnotherTaskAndExcludesOtherTenants() {
         tenant("其他");
         assertTrue(service.completedFlows().isEmpty());
+        assertTrue(service.completedActiveOrderIds().isEmpty());
         verifyNoInteractions(applications, signatures);
         tenant("测试A");
         when(applications.selectList(any())).thenReturn(List.of(app.setPqcReleaseWorkTaskId(855L)));
@@ -322,8 +324,15 @@ class MesMarketReleaseRehearsalTest {
             service.sign(8L, PQC, id, 2, taskId, id, "unit-only", "核对");
         }
         assertTrue(service.completedFlows().isEmpty());
+        when(applications.selectLatestByActiveOrderIds(List.of(33L))).thenReturn(List.of(app));
+        assertTrue(service.completedActiveOrderIds().isEmpty());
         assertEquals("101", service.list(8L, MARKET).get(0).productionSignatureId());
         service.sign(8L, MARKET, id, 2, taskId, id, "unit-only", "核对");
+        assertEquals(code, service.completedFlows().get(id).workOrderCode());
+        assertEquals(Set.of(33L), service.completedActiveOrderIds());
+        var newRound = new MesProcessPoolActiveOrderReleaseApplicationDO().setId(91L).setActiveOrderId(33L);
+        when(applications.selectLatestByActiveOrderIds(List.of(33L))).thenReturn(List.of(newRound, app));
+        assertTrue(service.completedActiveOrderIds().isEmpty());
         assertEquals(code, service.completedFlows().get(id).workOrderCode());
         assertEquals("PQC_RELEASE_PENDING", app.getApplicationStatus());
         assertNull(app.getReleaseTransactionId());

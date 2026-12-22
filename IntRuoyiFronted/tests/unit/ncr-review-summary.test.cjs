@@ -15,10 +15,12 @@ vm.runInNewContext(ts.transpileModule(compiler.compileScript(descriptor, { id: '
 async function render(summary) {
   return renderToString(vue.createSSRApp(output.default, { summary, statusLabel: '已关闭', dispositionLabel: '返工' }))
 }
-test('read-only summary retains exact task ID, assigned QA and actual actor separately', async () => {
-  const html = await render({ review: { reviewCode: 'NCR-1', nonconformanceReason: '<script>原因</script>', reviewOpinion: '返工意见' },
+test('评审摘要页签保留已关闭评审的指定责任人、实际处置人和任务状态，隐藏内部任务编号', async () => {
+  const html = await render({ review: { reviewCode: 'NCR-1', reviewStatus: 'closed', disposition: 'rework',
+    nonconformanceReason: '<script>原因</script>', reviewOpinion: '返工意见' },
     qaReviewerName: '指定QA甲', qaUserName: '处置QA乙', qaTaskId: '2124588436506107904', qaTaskStatus: 'DONE' })
-  for (const text of ['NCR-1', '指定QA甲', '处置QA乙', '2124588436506107904', '已完成', '返工意见', '&lt;script&gt;']) assert(html.includes(text))
+  for (const text of ['NCR-1', '指定QA甲', '处置QA乙', '已完成', '返工意见', '&lt;script&gt;', '“操作记录”页签']) assert(html.includes(text), text)
+  assert.doesNotMatch(html, /2124588436506107904/)
   assert(!/<button|<input|<form|<script>/.test(html))
 })
 test('unassigned and canceled tasks are shown explicitly', async () => {

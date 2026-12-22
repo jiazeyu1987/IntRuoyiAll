@@ -394,7 +394,7 @@ public class MesProRouteSnapshotCanonicalizer {
         }
     }
 
-    private boolean isRouteProcessReferenceKey(String key) {
+    public static boolean isRouteProcessReferenceKey(String key) {
         return "routeProcessId".equals(key)
                 || (key != null && key.endsWith("RouteProcessId")
                 && !"clientRouteProcessId".equals(key));

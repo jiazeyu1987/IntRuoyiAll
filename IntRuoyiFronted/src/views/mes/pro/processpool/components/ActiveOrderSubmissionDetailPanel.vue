@@ -25,10 +25,6 @@
       </template>
     </el-alert>
     <template v-else-if="detail">
-      <el-alert v-if="detail.reworkSource" type="info" :closable="false" show-icon
-        :title="`当前为返工周期；原活跃订单 ${detail.reworkSource.sourceActiveOrderId}，不合格评审 ${detail.reworkSource.reviewCode}`" />
-      <el-alert v-else-if="detail.activeOrderStatus?.status === 'NONCONFORMANCE_REWORK'" type="warning" :closable="false"
-        title="当前为已转返工的原周期记录，请在返工活跃订单中查看后续执行记录。" />
       <div
         class="team-leader-workbench__active-order-detail-summary"
         :class="{
@@ -310,6 +306,7 @@
           name="orderExceptions"
           lazy
         >
+          <el-alert v-if="orderExceptionsError" :title="orderExceptionsError" type="error" :closable="false" show-icon />
           <el-alert
             v-for="message in conditionalTabErrors"
             :key="message"
@@ -1450,16 +1447,28 @@
           <DeviationTracePane v-if="props.detail?.activeOrderId && activeTab === 'deviation'" :active-order-id="props.detail.activeOrderId" />
           <el-empty v-else-if="!props.detail?.activeOrderId" description="缺少活跃订单编号，无法查看偏差" />
         </el-tab-pane>
+        <el-tab-pane v-if="$slots['review-summary']" label="评审摘要" name="reviewSummary" lazy>
+          <slot name="review-summary" />
+        </el-tab-pane>
+        <el-tab-pane v-if="$slots['void-source']" label="作废来源" name="voidSource" lazy>
+          <slot name="void-source" />
+        </el-tab-pane>
         <el-tab-pane
-          v-if="detail.reworkSource"
+          v-if="detail.reworkSource || detail.activeOrderStatus?.status === 'NONCONFORMANCE_REWORK'"
           label="返工"
           name="rework"
           data-active-order-rework-tab
         >
-          <ActiveOrderReworkSourcePanel
-            :active-order-id="detail.activeOrderId"
-            :source="detail.reworkSource"
-          />
+          <template v-if="detail.reworkSource">
+            <el-alert type="info" :closable="false" show-icon
+              :title="`当前为返工周期；原活跃订单 ${detail.reworkSource.sourceActiveOrderId}，不合格评审 ${detail.reworkSource.reviewCode}`" />
+            <ActiveOrderReworkSourcePanel
+              :active-order-id="detail.activeOrderId"
+              :source="detail.reworkSource"
+            />
+          </template>
+          <el-alert v-else type="warning" :closable="false"
+            title="当前为已转返工的原周期记录，请在返工活跃订单中查看后续执行记录。" />
         </el-tab-pane>
         <el-tab-pane
           v-if="showSummaryTab && pqcLossReportRows.length > 0"
@@ -2335,6 +2344,7 @@ import { getReleasedCorrections, getReleasedAttachmentVersions } from '@/api/mes
 const props = defineProps<{
   hideOrderSummary?: boolean
   orderExceptions?: ReleaseOrderException[]
+  orderExceptionsError?: string
   detail?: TeamLeaderActiveOrderDetailRespVO
   sourceWorkOrder?: ProWorkOrderVO
   productionMaterialLists?: ErpProductionMaterialListVO[]
@@ -2531,7 +2541,12 @@ const hasDeviations = ref(false)
 const hasCorrections = ref(false)
 const hasReleasedCorrections = ref(false)
 const conditionalTabErrors = ref<string[]>([])
-const exceptionCount = computed(() => (props.orderExceptions?.length ?? 0) + conditionalTabErrors.value.length)
+const exceptionCount = computed(() =>
+  (props.orderExceptions?.length ?? 0) + conditionalTabErrors.value.length + (props.orderExceptionsError ? 1 : 0)
+)
+watch(exceptionCount, count => {
+  if (!count && activeTab.value === 'orderExceptions') void resetTabs()
+})
 let conditionalTabGeneration = 0
 const loadConditionalTabs = async () => {
   const generation = ++conditionalTabGeneration

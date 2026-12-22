@@ -34,6 +34,8 @@ class EdhrFormalCopyTest {
         db.execute("CREATE TABLE "+name+"(id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT DEFAULT 7, deleted INT DEFAULT 0,"+fields+")");
     }
     private void setup() {
+        table(EdhrForms.STEP,"route_id bigint,process_id bigint");
+        db.update("INSERT INTO "+EdhrForms.STEP+"(id,route_id,process_id) VALUES(12,11,5)");
         table(EdhrForms.BINDING,"""
                 route_id bigint default 11,route_process_id bigint default 12,route_flow_process_config_id bigint default 13,
                 use_type varchar default 'BATCH',instance_scope varchar default 'PROCESS',recordbook_enabled boolean default true,
@@ -77,6 +79,7 @@ class EdhrFormalCopyTest {
     private void collect(String json,Set<Long> steps,Set<Long> routes) {
         forms.read(parse(json));
         forms.collect(source,reports,11,List.of(Map.of("id",13L,"use_type","BATCH","route_process_id",12L)),steps,routes);
+        forms.validateHistoricalScopes(source.find(EdhrForms.BINDING,"route_flow_process_config_id=13"));
         forms.collectPolicies(source,19);
         var dependencies=new HashMap<String,Set<Long>>();
         for (var table:source.tables) dependencies.put(table.name(),EdhrSourceGraph.refs(table.rows(),"id"));
@@ -312,6 +315,48 @@ class EdhrFormalCopyTest {
         db.update("INSERT INTO mes_pro_batch_record_repeat_row_group(batch_record_version_id) VALUES(22)");
         assertTrue(assertThrows(ErpOperationRejectedException.class,this::collect).getMessage().contains("重复行规则"));
     }
+    @Test void republishedStepRetainsOnlyItsFrozenPermission() {
+        setup();
+        db.update("INSERT INTO "+EdhrForms.STEP+"(id,route_id,process_id,deleted) VALUES(10,11,5,1)");
+        db.update("UPDATE "+EdhrForms.SCOPE+" SET object_id='10|abc-009'");
+        db.update("UPDATE "+EdhrForms.RULE+" SET decision='DENY'");
+        collect();
+        var ids=copy();
+        var target=new EdhrSourceTables(db,8);
+        assertEquals("112|"+reports.report("abc-009"),target.one(EdhrForms.SCOPE,"1=1").get("object_id"));
+        assertEquals("DENY",target.one(EdhrForms.RULE,"scope_id=?",ids.get(EdhrForms.SCOPE,31)).get("decision"));
+        assertEquals("10|abc-009",source.one(EdhrForms.SCOPE,"id=31").get("object_id"));
+    }
+    @Test void sharedReportUsesItsOriginalSelectedRouteNotTheFirstReferringRoute() {
+        setup();
+        db.update("INSERT INTO "+EdhrForms.STEP+"(id,route_id,process_id,deleted) VALUES(10,18,5,1),(14,18,5,0)");
+        db.update("UPDATE "+EdhrForms.SCOPE+" SET object_id='10|abc-009'");
+        forms.read(parse(BATCH));
+        forms.collect(source,reports,11,List.of(Map.of("id",13L,"use_type","BATCH","route_process_id",12L)),
+                Set.of(12L,14L),Set.of(11L,18L));
+        var bindings=source.find(EdhrForms.BINDING,"1=1");
+        assertThrows(ErpOperationRejectedException.class,() -> forms.validateHistoricalScopes(bindings));
+        bindings.add(Map.of("route_process_id",14L,"permission_scope_id",31L,"batch_record_report_id","abc-009"));
+        forms.validateHistoricalScopes(bindings);
+        copy();
+        assertEquals("114|"+reports.report("abc-009"),new EdhrSourceTables(db,8).one(EdhrForms.SCOPE,"1=1").get("object_id"));
+    }
+    @Test void rejectsUnprovenHistoricalScopeIdentity() {
+        setup();
+        db.update("INSERT INTO "+EdhrForms.STEP+"(id,tenant_id,route_id,process_id,deleted) VALUES"+
+                "(8,8,11,5,1),(9,7,18,5,1),(10,7,11,6,1),(14,7,11,6,0),(15,7,11,5,1),(16,7,11,5,0)");
+        for (String object:List.of("8|abc-009","9|abc-009","10|abc-009","15|abc-009","15|wrong")) {
+            db.update("UPDATE "+EdhrForms.SCOPE+" SET object_id=?",object);
+            var attempt=new EdhrForms();
+            attempt.read(parse(BATCH));
+            assertTrue(assertThrows(ErpOperationRejectedException.class,() -> {
+                attempt.collect(
+                    new EdhrSourceTables(db,7),new EdhrStaticReports(db,7),11,
+                    List.of(Map.of("id",13L,"use_type","BATCH","route_process_id",12L)),Set.of(12L,14L,16L),Set.of(11L));
+                attempt.validateHistoricalScopes(source.find(EdhrForms.BINDING,"1=1"));
+            }).getMessage().contains("权限范围"),object);
+        }
+    }
     @Test void rejectsDanglingAuthorityBeforeAnyInsert() {
         setup(); db.update("UPDATE "+EdhrForms.SCOPE+" SET object_id='999|abc-009'");
         assertTrue(assertThrows(ErpOperationRejectedException.class,this::collect).getMessage().contains("权限范围引用的工序或报表无法映射"));
@@ -391,7 +436,8 @@ class EdhrFormalCopyTest {
         assertEquals(104,parse(plan.identities(raw,DigestUtil.sha256Hex(raw),ids)).at("/104/deviceId").longValue());
         assertThrows(ErpOperationRejectedException.class,() -> plan.identities(raw,"stale",ids));
         assertThrows(ErpOperationRejectedException.class,() -> plan.identities("{}",DigestUtil.sha256Hex("{}"),ids));
-        plan.remapSteps(steps,ids);
+        remapProcessIdentities(steps,ids);
+        plan.remapResources(steps,ids);
         assertEquals("2125979368110449933",steps.at("/0/craftId").asText());
         assertEquals(104,steps.at("/0/parameterRules/0/deviceId").longValue());
         assertEquals(112,steps.at("/0/parameterRules/0/routeProcessId").longValue());

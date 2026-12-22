@@ -32,6 +32,28 @@ class EdhrTenantCloneTest {
         return new EdhrRecipe(canonical,11,route,canonical.sha256(route));
     }
 
+    @Test void nestedFormalReferencesUseTargetIdsExactlyOnceAndPreserveClientKeys() {
+        String snapshot=ROUTE.replace("\"creator\":\"16\"","\"creator\":\"16\",\"processId\":13")
+                .replace("\"formBindings\":[]","""
+                        "formBindings":[],"metadata":{"routeProcessId":12,"processId":13,
+                        "links":[{"nextRouteProcessId":12,"clientRouteProcessId":-99}]}
+                        """);
+        var result=parse(snapshot).publish((table,source) -> {
+            if (EdhrForms.STEP.equals(table)) assertEquals(12L,source);
+            if ("mes_pro_process".equals(table)) assertEquals(13L,source);
+            return source+100;
+        },122,Map.of(12L,117L));
+        var tree=EdhrRecipe.parse(result.json()).path("configSnapshots");
+        assertEquals(113,tree.at("/scheduleConfigs/112/processId").longValue());
+        assertEquals(117,tree.at("/scheduleConfigs/112/id").longValue());
+        var metadata=tree.at("/batchUseConfigs/0/metadata");
+        assertEquals(112,metadata.path("routeProcessId").longValue());
+        assertEquals(113,metadata.path("processId").longValue());
+        assertEquals(112,metadata.at("/links/0/nextRouteProcessId").longValue());
+        assertEquals(-99,metadata.at("/links/0/clientRouteProcessId").longValue());
+        assertTrue(canonical.validate(111L,result.json()).ready());
+    }
+
     @Test void bomUsesProjectedRowAndCompositeMaterialKey() {
         String bom="""
                 {"id":71,"processId":13,"productId":15,"itemId":18,"routeId":11,"quantity":0.123456789}

@@ -22,6 +22,8 @@ function setup(materials) {
   let unmount
   const deps = {
     ref, computed, defineOptions() {}, onMounted() {}, watch() {},
+    onActivated() {}, onDeactivated() {}, useWorkflowInteractionLog: () => ({}),
+    useMarketReleaseTraceExceptions: () => ({ orderExceptions: ref(), error: ref('') }),
     onBeforeUnmount(fn) { unmount = fn }, useRoute: () => route, useRouter: () => ({}),
     canReverseTrace: () => false,
     getEdhrBatchActiveOrderDetail: async () => ({ processes: [{}] }),

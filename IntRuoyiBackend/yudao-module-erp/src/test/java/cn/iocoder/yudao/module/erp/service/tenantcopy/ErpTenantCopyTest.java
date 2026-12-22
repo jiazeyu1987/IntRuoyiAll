@@ -234,11 +234,16 @@ class ErpTenantCopyTest {
         List<Object[]> units = new ArrayList<>();
         for (int i = 1; i <= 1203; i++) units.add(new Object[]{i, 2, "unit-" + i});
         jdbc.batchUpdate("INSERT INTO erp_product_unit(id,tenant_id,name) VALUES(?,?,?)", units);
-        jdbc.update("INSERT INTO erp_product(id,tenant_id,unit_id) VALUES(2000,2,1203)");
+        jdbc.update("INSERT INTO erp_product(id,tenant_id,name,unit_id) VALUES"+
+                "(2000,2,'unit-1203',1203),(2001,2,'unit-1',1),(2002,2,'unit-500',500),"+
+                "(2003,2,'unit-501',501),(2004,2,'unit-1000',1000),(2005,2,'unit-1001',1001)");
         service.copy(2, 3);
         assertEquals(1203L, count("erp_product_unit", 3));
-        assertEquals(jdbc.queryForObject("SELECT id FROM erp_product_unit WHERE tenant_id=3 AND name='unit-1203'", Long.class),
-            jdbc.queryForObject("SELECT unit_id FROM erp_product WHERE tenant_id=3", Long.class));
+        assertEquals(6L, jdbc.queryForObject("SELECT COUNT(*) FROM erp_product p JOIN erp_product_unit u "+
+                "ON u.id=p.unit_id AND u.tenant_id=p.tenant_id AND u.name=p.name WHERE p.tenant_id=3", Long.class));
+        // Three unit pages and one product page; not one database round trip per row.
+        verify(jdbc, times(4)).update(any(org.springframework.jdbc.core.PreparedStatementCreator.class),
+                any(org.springframework.jdbc.support.KeyHolder.class));
     }
 
     @Test void filteredOrderMembershipIsSelectedOnceAcrossPagesAndExcludesNativeDeletedAndOtherTenantRows() {
@@ -279,6 +284,30 @@ class ErpTenantCopyTest {
         assertNull(jdbc.queryForObject("SELECT release_decision_id FROM mes_pro_work_order WHERE tenant_id=3", Long.class));
         assertEquals(0L, jdbc.queryForObject("SELECT quantity_produced FROM mes_pro_work_order WHERE tenant_id=3", Long.class));
         assertEquals(1L, jdbc.queryForObject("SELECT status FROM mes_pro_work_order WHERE tenant_id=3", Long.class));
+    }
+
+    @Test void materialLinesFollowImportedOrdersButKeepUnboundSyncRows() {
+        jdbc.update("INSERT INTO mes_pro_work_order(id,tenant_id) VALUES(102,2),(202,2)");
+        jdbc.update("INSERT INTO mes_kingdee_production_order_sync_record(tenant_id,work_order_id,deleted) VALUES(2,102,0),(2,202,1),(4,202,0)");
+        jdbc.update("INSERT INTO mes_pro_work_order_bom(id,tenant_id,work_order_id) VALUES(104,2,102),(204,2,202)");
+        jdbc.update("INSERT INTO mes_kingdee_production_material_list(tenant_id,name,work_order_id,work_order_bom_id) VALUES"+
+                "(2,'erp',102,104),(2,'local',202,204),(2,'unbound',null,null),(2,'zero',0,null)");
+        assertEquals(3L,service.preview(2,3).tables().stream()
+                .filter(t -> t.table().equals("mes_kingdee_production_material_list")).findFirst().orElseThrow().count());
+        assertTrue(service.copy(2,3).copied());
+        assertEquals(List.of("erp","unbound","zero"), jdbc.queryForList(
+                "SELECT name FROM mes_kingdee_production_material_list WHERE tenant_id=3 ORDER BY name",String.class));
+        assertEquals(1L,count("mes_pro_work_order",3));
+        assertEquals(1L,count("mes_pro_work_order_bom",3));
+        assertEquals(id("mes_pro_work_order",3),jdbc.queryForObject(
+                "SELECT work_order_id FROM mes_kingdee_production_material_list WHERE tenant_id=3 AND name='erp'",Long.class));
+    }
+
+    @Test void materialWithMissingOrForeignOrderBlocksBeforeWrites() {
+        jdbc.update("INSERT INTO mes_pro_work_order(id,tenant_id) VALUES(102,4)");
+        jdbc.update("INSERT INTO mes_kingdee_production_material_list(tenant_id,work_order_id) VALUES(2,102)");
+        assertThrows(cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException.class,() -> service.preview(2,3));
+        assertEquals(0L,count("mes_kingdee_production_material_list",3));
     }
 
     @Test void selectiveCloneOnlyCopiesRequestedTablesAndChecksEmptyTableSchema() {

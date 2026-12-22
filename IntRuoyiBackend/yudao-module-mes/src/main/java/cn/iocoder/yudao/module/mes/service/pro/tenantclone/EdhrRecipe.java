@@ -146,12 +146,35 @@ final class EdhrRecipe {
         return url==null || url.isBlank() ? url : ids.file(url);
     }
 
+    // Match the validator's recursive definition, including identities in nested
+    // bindings, loss reasons, and schedule metadata. Never remap a target ID twice.
+    static void remapProcessIdentities(JsonNode node,Ids ids) {
+        if (node.isArray()) {
+            node.forEach(child -> remapProcessIdentities(child,ids));
+        } else if (node.isObject()) {
+            node.fields().forEachRemaining(entry -> {
+                String key=entry.getKey();
+                if (MesProRouteSnapshotCanonicalizer.isRouteProcessReferenceKey(key))
+                    remap(node,key,EdhrForms.STEP,ids);
+                else if ("processId".equals(key)) remap(node,key,"mes_pro_process",ids);
+                else remapProcessIdentities(entry.getValue(),ids);
+            });
+        }
+    }
+
     Published publish(Ids ids, long version, Map<Long,Long> schedules) {
         ObjectNode root = recipe.deepCopy();
         long route = ids.get("mes_pro_route", id(root,"routeId"));
         root.put("id",route).put("routeId",route).put("routeVersionId",version);
         if (root.hasNonNull("parentId") && !root.get("parentId").asText().equals("0")) remap(root,"parentId","mes_pro_route",ids);
         ObjectNode configs = (ObjectNode)root.get("configSnapshots");
+        // Schedule IDs are indexed by the source step, not by the new step.
+        for (var row : configs.path("scheduleConfigs")) {
+            long process = id(row,"routeProcessId");
+            require(schedules.containsKey(process),"工序缺少正式版排产参数");
+            ((ObjectNode)row).put("id",schedules.get(process)).put("routeVersionId",version).put("routeId",route);
+        }
+        remapProcessIdentities(root,ids);
         ObjectNode graph = (ObjectNode)configs.get("flowGraph");
         graph.put("routeId",route);
         if (configs.hasNonNull("sharedSourceSnapshots")) {
@@ -170,18 +193,13 @@ final class EdhrRecipe {
         for (var node : graph.path("nodes")) {
             if (node.hasNonNull("sopFileUrl"))
                 ((ObjectNode)node).put("sopFileUrl",sop(node.get("sopFileUrl").textValue(),ids));
-            remap(node,"processId","mes_pro_process",ids);
             remap(node,"workstationId","mes_md_workstation",ids);
             remap(node,"routeProcessWorkstationId","mes_md_workstation",ids);
         }
-        for (String group : List.of("nodes","layouts","boundaryEdges"))
-            for (var node : graph.path(group)) remap(node,"routeProcessId","mes_pro_route_process",ids);
         for (var layout:graph.path("layouts")) remap(layout,"id","mes_pro_route_process_flow_layout",ids);
         for (var edge:graph.path("boundaryEdges")) remap(edge,"id","mes_pro_route_process_flow_boundary_edge",ids);
         for (var edge : graph.path("edges")) {
             remap(edge,"id","mes_pro_route_process_flow_edge",ids);
-            remap(edge,"sourceRouteProcessId","mes_pro_route_process",ids);
-            remap(edge,"targetRouteProcessId","mes_pro_route_process",ids);
         }
         for (var owner:configs.path("batchRecordAttachmentOwners")) remapCandidates(owner,ids);
         for (var row : configs.path("routeStartProductionLeaders")) {
@@ -199,7 +217,6 @@ final class EdhrRecipe {
             ((ObjectNode)bom).remove(List.of("creator","updater","createTime","updateTime","tenantId"));
             remap(bom,"id",BOM,ids);
             remap(bom,"routeId","mes_pro_route",ids);
-            remap(bom,"processId","mes_pro_process",ids);
             remap(bom,"productId","mes_md_item",ids);
             remap(bom,"itemId","mes_md_item",ids);
             String key=bomKey(bom);
@@ -208,11 +225,7 @@ final class EdhrRecipe {
         }
         if (configs.path("productBoms").isObject()) configs.set("productBoms",bomKeys);
         for (var row : configs.path("scheduleConfigs")) {
-            long process = id(row,"routeProcessId");
-            require(schedules.containsKey(process),"工序缺少正式版排产参数");
             ((ObjectNode)row).remove("copiedFromConfigId");
-            ((ObjectNode)row).put("id",schedules.get(process)).put("routeVersionId",version).put("routeId",route);
-            remap(row,"routeProcessId","mes_pro_route_process",ids);
             remap(row,"itemId","mes_md_item",ids);
             remap(row,"calendarRuleId","mes_pro_schedule_calendar_rule",ids);
             for (var field : List.of("creator","updater")) if(row.hasNonNull(field))
@@ -222,16 +235,19 @@ final class EdhrRecipe {
         for (var group : List.of("batchUseConfigs","scheduleUseConfigs")) {
             for (var row : configs.path(group)) {
                 forms.remapConfig(row,ids);
-                remap(row,"routeProcessId","mes_pro_route_process",ids);
-                remap(row,"processId","mes_pro_process",ids);
                 for (var field : List.of("inputMaterialIds","outputMaterialIds"))
                     array(row,field,old -> ids.get("mes_md_item",old));
                 keys((ObjectNode)row,"outputMaterialQuantityFactors",old -> ids.get("mes_md_item",old));
             }
         }
-        production.remapSteps(configs.path("productionProcessConfigs"),ids);
+        production.remapResources(configs.path("productionProcessConfigs"),ids);
         String json = canonical.canonicalize(root.toString());
-        require(canonical.validate(route,json).ready(),"目标路线正式版本校验失败");
+        var validation=canonical.validate(route,json);
+        if (!validation.ready()) {
+            var first=validation.blockers().get(0);
+            throw new ErpOperationRejectedException("目标路线正式版本校验失败，来源路线 "+id(recipe,"routeId")
+                    +"："+first.reasonCode()+" "+first.detail());
+        }
         return new Published(json,canonical.sha256(json));
     }
 

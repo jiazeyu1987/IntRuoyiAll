@@ -40,3 +40,13 @@ test('management role rollback preserves its actionable instruction', () => {
   const value = error(); value.details.blockers = [{ blockerType: 'MANAGEMENT_REPRESENTATIVE_ROLE_REQUIRED', reason: '未配置管理者代表' }]
   assert.match(context.readRejection(value, request), /为管理者代表角色分配启用账号/)
 })
+test('only a matching lock rollback tells the signer to check pending status and sign again', () => {
+  const value = error()
+  value.details.blockers = [{ blockerType: 'PQC_RELEASE_LOCK_CONFLICT', reason: '其他操作正在占用生产放行所需的数据' }]
+  const message = context.readRejection(value, request)
+  assert.match(message, /占用.*已回滚.*刷新列表.*仍待放行.*重新签名/)
+  assert.doesNotMatch(message, /请更正/)
+  assert.equal(context.readRejection(value, { ...request, idempotencyKey: 'another' }), undefined)
+  value.details.rejectedDecision.outcome = 'NOT_STARTED'
+  assert.equal(context.readRejection(value, request), undefined)
+})

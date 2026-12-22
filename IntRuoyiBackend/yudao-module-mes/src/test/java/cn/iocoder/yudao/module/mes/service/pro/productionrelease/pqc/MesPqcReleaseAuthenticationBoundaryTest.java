@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerT
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowIdempotency;
 import org.junit.jupiter.api.*;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.support.*;
@@ -57,6 +58,38 @@ class MesPqcReleaseAuthenticationBoundaryTest {
         var order=inOrder(f.authentication,f.ledger,f.authority);
         order.verify(f.authentication).authenticate(any());order.verify(f.ledger).acquireLedgerLock();
         order.verify(f.authority).lockTenantApprovalAuthority(71L);order.verify(f.authentication).lockAndRevalidate(any(),any());
+    }
+    @Test void lockConflictReturnsBoundReceiptOnlyAfterDecisionRollback() {
+        var f = new Fixture(true);
+        var command = f.command().setApprovalOpinion(" 核对通过 ");
+        var conflict = new CannotAcquireLockException("locked production task");
+        doAnswer(call -> {
+            f.db.update("UPDATE auth SET attempts=attempts+10");
+            throw conflict;
+        }).when(f.ledger).acquireLedgerLock();
+
+        var failure = assertThrows(MesReleaseFlowBlockerException.class, () -> f.proxy.approve(2L, command));
+        assertSame(conflict, failure.getCause());
+        assertEquals(1, f.db.queryForObject("SELECT attempts FROM auth", Integer.class));
+        verify(f.ledger, times(1)).acquireLedgerLock();
+        assertEquals(MesReleaseFlowBlockerType.PQC_RELEASE_LOCK_CONFLICT,
+                failure.getFailure().getBlockers().get(0).getBlockerType());
+        var receipt = failure.getFailure().getRejectedDecision();
+        assertEquals("ROLLED_BACK", receipt.getOutcome());
+        assertEquals("3", receipt.getApplicationId());
+        assertEquals("4", receipt.getWorkTaskId());
+        assertEquals("2", receipt.getActorId());
+        assertEquals(1, receipt.getExpectedVersion());
+        assertEquals("approve", receipt.getIdempotencyKey());
+        assertEquals(MesReleaseFlowIdempotency.payloadHash("APPROVE", "3", "4", "1", "2", "核对通过"),
+                receipt.getPayloadHash());
+    }
+    @Test void lockFailureOutsideDecisionCannotAuthorizeResubmission() {
+        var f = new Fixture(true);
+        var conflict = new CannotAcquireLockException("authentication outcome unknown");
+        doThrow(conflict).when(f.authentication).authenticate(any());
+        assertSame(conflict, assertThrows(CannotAcquireLockException.class, () -> f.proxy.approve(2L, f.command())));
+        verifyNoInteractions(f.ledger, f.authority);
     }
     static class Fixture {
         final SystemSignatureAuthenticationService authentication=mock(SystemSignatureAuthenticationService.class);

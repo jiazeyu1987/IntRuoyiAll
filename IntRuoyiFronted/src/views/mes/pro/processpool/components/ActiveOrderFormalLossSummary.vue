@@ -1,79 +1,58 @@
 <template>
-  <section class="formal-loss" :class="{ 'is-warning': totalIssue }" :role="totalIssue ? 'alert' : undefined">
-    <strong>正式生产损耗合计：{{ totalIssue ?? summary?.lossQuantity }}</strong>
-    <template v-if="summary">
-      <span v-if="summary.determinationMode === 'STAGE1_SIMULATION_ZERO_REVIEW'">（模拟记录，不代表正式生产签名）</span>
-      <span v-else-if="summary.status === 'HISTORICAL_FROZEN'">（历史完工回执）</span>
-      <span v-if="summary.blockers.length">（{{ summary.blockers.length }} 项异常）</span>
-      <ul v-if="summary.blockers.length">
-        <li v-for="(item, index) in summary.blockers" :key="index">
-          <strong>{{ processLabel(item) }}：</strong>
-          {{ item.reason }}<span v-if="item.blockerType === 'LOSS_SOURCE_NOT_FORMED'">，损耗待核实</span>
-          <span v-else-if="item.suggestion">。{{ item.suggestion }}</span>
-        </li>
-      </ul>
-      <div v-else-if="summary.status === 'PENDING'">未返回待核实的工序明细。</div>
-      <details v-if="summary.sources.length">
-        <summary>已有损耗记录（{{ summary.sources.length }} 条）</summary>
-        <ul>
-          <li v-for="source in summary.sources" :key="source.eventId">
-            {{ processLabel(source) }}：损耗 {{ source.lossQuantity }}（报工事件 #{{ source.eventId }}）
-            <span v-for="item in source.lossDetails" :key="item.reasonId"> · {{ item.reasonName }} {{ item.quantity }}</span>
-          </li>
-        </ul>
-      </details>
+  <UnifiedListTemplate
+    table-key="mes.pro.activeOrder.formalLossSummary"
+    :show-query-form="false"
+    :show-column-settings="false"
+  >
+    <template #table>
+      <el-table :data="lossRows" :empty-text="emptyText" data-user-table-column-explicit border stripe>
+        <el-table-column label="工序" prop="processName" min-width="150" />
+        <el-table-column label="损耗类型" prop="reasonName" min-width="140" />
+        <el-table-column label="损耗个数" prop="quantity" min-width="100" />
+        <el-table-column label="填写人" prop="submitterName" min-width="110" />
+        <el-table-column label="审核人" prop="reviewerName" min-width="110" />
+      </el-table>
     </template>
-  </section>
+  </UnifiedListTemplate>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { FormalProductionLossSummary, TeamLeaderActiveOrderProcessDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
+import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
+import type {
+  FormalProductionLossSummary,
+  TeamLeaderActiveOrderProcessDetailRespVO
+} from '@/api/mes/pro/processpool/teamLeader'
 
 const props = defineProps<{
   summary?: FormalProductionLossSummary
   processes: TeamLeaderActiveOrderProcessDetailRespVO[]
 }>()
 
-// 只展示服务端核实的总量，已有证据可能只覆盖部分工序。
-const totalIssue = computed(() => {
-  const summary = props.summary
-  if (!summary) return '未返回损耗汇总，待核实'
-  if (summary.status === 'INVALID') return '来源无效，请核实'
-  if (summary.status === 'PENDING') return '待核实'
-  if (!['VERIFIED', 'FROZEN', 'HISTORICAL_FROZEN'].includes(summary.status) || summary.blockers.length ||
-      summary.lossQuantity == null || !String(summary.lossQuantity).trim()) return '汇总异常，待核实'
-  return undefined
+const lossRows = computed(() => {
+  if (!props.summary) return []
+  return props.summary.sources.flatMap((source) => {
+    const process = props.processes.find(
+      (row) =>
+        String(row.routeProcessId) === String(source.routeProcessId) &&
+        String(row.processId) === String(source.processId)
+    )
+    // 同一道工序可能多次报工，人员只取这条正式损耗对应的报工记录。
+    const submission = process?.submissions.find((row) => String(row.eventId) === source.eventId)
+    return source.lossDetails.map((item) => ({
+      processName: process?.processName ?? '未匹配工序',
+      reasonName: item.reasonName,
+      quantity: item.quantity,
+      submitterName: submission?.submitterName ?? '未记录',
+      reviewerName: submission?.reviewerName ?? '未记录'
+    }))
+  })
 })
 
-const processLabel = (item: { routeProcessId?: number | string; processId?: number | string }) => {
-  const process = props.processes.find(row => String(row.routeProcessId) === String(item.routeProcessId) &&
-    String(row.processId) === String(item.processId))
-  if (process?.processName) return process.processName
-  return item.routeProcessId != null ? `路线工序 #${item.routeProcessId}` : '工序未标明'
-}
+const emptyText = computed(() => {
+  if (!props.summary) return '未返回损耗汇总'
+  if (props.summary.status === 'INVALID') return '损耗来源无效'
+  if (props.summary.status === 'PENDING') return '损耗待核实'
+  return '暂无损耗明细'
+})
 </script>
-
-<style scoped>
-.formal-loss {
-  margin: 8px 0;
-  padding: 8px 12px;
-  background: var(--el-fill-color-light);
-  overflow-wrap: anywhere;
-}
-.is-warning {
-  border-left: 3px solid var(--el-color-warning);
-  background: var(--el-color-warning-light-9);
-}
-.is-warning > strong {
-  color: var(--el-color-danger);
-}
-.formal-loss ul {
-  max-height: 22vh;
-  margin: 4px 0;
-  overflow-y: auto;
-}
-.formal-loss summary {
-  cursor: pointer;
-}
-</style>

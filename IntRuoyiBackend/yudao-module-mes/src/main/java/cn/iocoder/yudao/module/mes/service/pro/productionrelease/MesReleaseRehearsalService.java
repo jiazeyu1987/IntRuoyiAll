@@ -139,30 +139,57 @@ public class MesReleaseRehearsalService {
     public record Completion(String workOrderCode, String batchCode, LocalDateTime productionAt,
                              LocalDateTime marketAt, Long marketSignerId) {}
 
-    // 历史只认同轮两份已验证的签名；关闭入口后仍可追溯。不生成正式放行事务、许可或出货记录。
-    public Map<Long, Completion> completedFlows() {
+    private List<MesProcessPoolActiveOrderReleaseApplicationDO> completionCandidates() {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         var tenant = tenants.getTenant(tenantId);
         if (tenant == null) throw invalidParamException("无法核对当前租户");
-        if (!"测试A".equals(tenant.getName())) return Map.of();
-        Map<Long, Completion> result = new HashMap<>();
-        for (var app : scopedApplications()) {
-            var market = verifiedRecord(app, Stage.MARKET);
-            if (market == null) continue;
-            var production = verifiedRecord(app, Stage.PQC);
-            if (production == null || market.getActorId() == null || production.getSignedAt() == null || market.getSignedAt() == null
-                    || market.getSignedAt().isBefore(production.getSignedAt())
-                    || !production.getId().toString().equals(JsonUtils.parseTree(market.getCanonicalContentJson())
-                            .path("application").path("productionSignatureId").asText())) {
-                throw new IllegalStateException("两阶段签名记录不一致");
+        return "测试A".equals(tenant.getName()) ? scopedApplications() : List.of();
+    }
+
+    // 只从组长的活跃视图移除本轮双签已结束的订单；同一订单有新申请时不能沿用旧签名。
+    public Set<Long> completedActiveOrderIds() {
+        var scoped = completionCandidates();
+        if (scoped.isEmpty()) return Set.of();
+        var orderIds = scoped.stream().map(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, Long> latest = new HashMap<>();
+        for (var row : applications.selectLatestByActiveOrderIds(orderIds)) {
+            latest.merge(row.getActiveOrderId(), row.getId(), Long::max);
+        }
+        Set<Long> completed = new HashSet<>();
+        for (var app : scoped) {
+            if (app.getId().equals(latest.get(app.getActiveOrderId())) && verifiedCompletion(app) != null) {
+                completed.add(app.getActiveOrderId());
             }
-            var completion = new Completion(app.getWorkOrderCode(), app.getBatchCode(),
-                    production.getSignedAt(), market.getSignedAt(), market.getActorId());
+        }
+        return completed;
+    }
+
+    // 历史只认同轮两份已验证的签名；关闭入口后仍可追溯。不生成正式放行事务、许可或出货记录。
+    public Map<Long, Completion> completedFlows() {
+        Map<Long, Completion> result = new HashMap<>();
+        for (var app : completionCandidates()) {
+            var completion = verifiedCompletion(app);
+            if (completion == null) continue;
             if (result.putIfAbsent(app.getBatchExecutionId(), completion) != null) {
                 throw new IllegalStateException("同一批次存在多份签名流程");
             }
         }
         return result;
+    }
+
+    private Completion verifiedCompletion(MesProcessPoolActiveOrderReleaseApplicationDO app) {
+        var market = verifiedRecord(app, Stage.MARKET);
+        if (market == null) return null;
+        var production = verifiedRecord(app, Stage.PQC);
+        if (production == null || market.getActorId() == null || production.getSignedAt() == null || market.getSignedAt() == null
+                || market.getSignedAt().isBefore(production.getSignedAt())
+                || !production.getId().toString().equals(JsonUtils.parseTree(market.getCanonicalContentJson())
+                        .path("application").path("productionSignatureId").asText())) {
+            throw new IllegalStateException("两阶段签名记录不一致");
+        }
+        return new Completion(app.getWorkOrderCode(), app.getBatchCode(),
+                production.getSignedAt(), market.getSignedAt(), market.getActorId());
     }
 
     public static boolean eligible(MesProcessPoolActiveOrderReleaseApplicationDO app) {

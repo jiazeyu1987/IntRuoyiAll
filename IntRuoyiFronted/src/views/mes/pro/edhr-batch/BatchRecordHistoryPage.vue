@@ -67,10 +67,6 @@
                     data-edhr-history-reverse-trace
                     @click="openReverseTrace(row)"
                   >反查</el-button>
-                  <MarketReleaseReceipt
-                    v-if="row.releaseTransactionId && hasPermission(['bpm:task:query']) && hasPermission(['mes:pro-edhr-release:query'])"
-                    :release-transaction-id="row.releaseTransactionId"
-                  />
                 </template>
                 <el-tag v-else-if="column.key === 'statusLabel'" :type="row.statusLabel === '已作废' ? 'danger' : 'primary'" data-edhr-history-batch-status>{{
                   row.statusLabel
@@ -130,7 +126,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog = useWorkflowInteractionLog('MARKET_RELEASE')
 import BatchReverseTracePanel from './components/BatchReverseTracePanel.vue'
-import MarketReleaseReceipt from './components/MarketReleaseReceipt.vue'
 import { canReverseTrace, readReverseTraceState } from './reverseTraceState'
 import { hasPermission } from '@/directives/permission/hasPermi'
 import { loadHistoryPage } from './historyPagination'

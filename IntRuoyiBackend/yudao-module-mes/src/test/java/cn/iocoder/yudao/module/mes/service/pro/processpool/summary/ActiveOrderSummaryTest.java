@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ import static org.mockito.Mockito.*;
 
 class ActiveOrderSummaryTest {
     private final MesPackagingLeaderAccess access = mock(MesPackagingLeaderAccess.class);
+    private final MesReleaseRehearsalService signatureFlows = mock(MesReleaseRehearsalService.class);
     private EmbeddedDatabase db;
     private JdbcTemplate sql;
     private ActiveOrderSummaryReader reader;
@@ -57,7 +59,7 @@ class ActiveOrderSummaryTest {
                     production_visible INT,pqc_visible INT,leader_payload VARCHAR, production_payload VARCHAR,
                     pqc_payload VARCHAR, stage1_source_id BIGINT,revision BIGINT)
                 """);
-        reader = new ActiveOrderSummaryReader(new NamedParameterJdbcTemplate(db), access);
+        reader = new ActiveOrderSummaryReader(new NamedParameterJdbcTemplate(db), access, signatureFlows);
         add(1, 101, 11, 2, 1, 1, 1);
         add(1, 102, 11, 1, 1, 0, 1);
         add(1, 103, 12, 3, 1, 1, 0);
@@ -188,6 +190,23 @@ class ActiveOrderSummaryTest {
                 "SELECT active_order_id FROM mes_pro_active_order_dirty ORDER BY active_order_id", Long.class));
         TenantContextHolder.setTenantId(2L);
         assertEquals(List.of(105L), reader.pqc().stream().map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
+    }
+
+    @Test
+    void completedSignaturesLeaveLeaderPoolBeforeCountPagingFilteringAndLinking() {
+        sql.update("UPDATE mes_pro_active_order_summary SET stage1_source_id=101 WHERE active_order_id=102");
+        var page = new PageParam();
+        page.setPageSize(1);
+        assertEquals(2L, reader.leaderPage(11L, page, null).getTotal());
+        when(signatureFlows.completedActiveOrderIds()).thenReturn(Set.of(102L));
+        var result = reader.leaderPage(11L, page, null);
+        assertEquals(1L, result.getTotal());
+        assertEquals(101L, result.getList().get(0).getId());
+        assertNull(result.getList().get(0).getStage1GeneratedActiveOrderId());
+        assertEquals(0L, reader.leaderPage(11L, page, 102L).getTotal());
+        assertEquals(List.of(101L), reader.leaderList(11L).stream().map(MesTeamLeaderActiveOrderRow::getId).toList());
+        when(access.isPackagingLeader(12L)).thenReturn(true);
+        assertEquals(List.of(101L, 103L), reader.leaderList(12L).stream().map(MesTeamLeaderActiveOrderRow::getId).toList());
     }
 
     @Test

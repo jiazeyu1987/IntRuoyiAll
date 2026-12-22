@@ -46,6 +46,7 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
 import jakarta.annotation.Resource;
 import com.alibaba.fastjson.JSON;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -179,6 +180,13 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 MesWorkflowDiagnostics.stage("PQC_RELEASE_TRANSACTION");
                 try {
                     return approveAuthenticated(actorUserId, command, outcome.signer());
+                } catch (CannotAcquireLockException exception) {
+                    var conflict = blocker(MesReleaseFlowBlockerType.PQC_RELEASE_LOCK_CONFLICT,
+                            null, "RELEASE_APPLICATION", String.valueOf(command.getApplicationId()),
+                            "其他操作正在占用生产放行所需的数据", "请刷新列表，确认仍待放行后重新签名");
+                    conflict.initCause(exception);
+                    decisionFailure.set(conflict);
+                    throw conflict;
                 } catch (MesProductionReleaseRoleResolutionException exception) {
                     roleFailure.set(exception);
                     throw exception;

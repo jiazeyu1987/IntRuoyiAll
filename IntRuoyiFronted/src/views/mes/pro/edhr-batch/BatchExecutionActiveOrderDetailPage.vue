@@ -13,16 +13,10 @@
             <Icon icon="ep:back" :size="18" />
           </el-button>
         </el-tooltip>
-        <MarketReleaseTraceExceptions
-          v-if="detail && hasBatchExecutionId && typeof route.query.releaseTransactionId === 'string' && hasPermission(['mes:pro-edhr-release:query'])"
-          class="edhr-batch-order-exceptions"
-          :release-transaction-id="route.query.releaseTransactionId"
-          :batch-execution-id="batchExecutionId"
-          :active-order-id="detail.activeOrderId"
-        />
-        <div class="market-release-readonly">
         <ActiveOrderSubmissionDetailPanel
           :detail="detail"
+          :order-exceptions="orderExceptions"
+          :order-exceptions-error="orderExceptionsError"
           :production-material-lists="productionMaterialLists"
           :production-material-list-loading="productionMaterialListLoading"
           :production-material-list-error="productionMaterialListError"
@@ -36,7 +30,6 @@
           record-scope="FORMAL_BATCH_SOURCE_DETAIL"
           @retry="loadDetail"
         />
-        </div>
         <BatchReverseTracePanel
           @operation-blocked="workflowLog.blocked"
           v-model:visible="reverseTraceVisible"
@@ -63,7 +56,7 @@ import { getEdhrBatchActiveOrderDetail, getEdhrBatchActiveOrderProductionMateria
 import type { ErpProductionMaterialListVO } from '@/api/erp/production/material-list'
 import type { TeamLeaderActiveOrderDetailRespVO } from '@/api/mes/pro/processpool/teamLeader'
 import { hasPermission } from '@/directives/permission/hasPermi'
-import MarketReleaseTraceExceptions from '../production-release/components/MarketReleaseTraceExceptions.vue'
+import { useMarketReleaseTraceExceptions } from '../production-release/useMarketReleaseTraceExceptions'
 
 defineOptions({ name: 'MesProEdhrBatchExecutionActiveOrderDetail' })
 
@@ -225,6 +218,13 @@ watch(
   }
 )
 
+const { orderExceptions, error: orderExceptionsError } = useMarketReleaseTraceExceptions(() => {
+  const { releaseTransactionId } = route.query
+  if (!isDetailPage() || !detail.value || !hasBatchExecutionId.value ||
+      typeof releaseTransactionId !== 'string' || !hasPermission(['mes:pro-edhr-release:query'])) return
+  return { releaseTransactionId, batchExecutionId: batchExecutionId.value, activeOrderId: detail.value.activeOrderId }
+})
+
 const marketReleaseReadOnly = ref(true)
 let accessTimer: ReturnType<typeof setInterval> | undefined
 let accessGeneration = 0
@@ -281,19 +281,7 @@ watch(
   right: 0;
   z-index: 2;
 }
-.edhr-batch-order-exceptions {
-  max-width: calc(100% - 44px);
-}
-.edhr-batch-active-order-detail__actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-right: 44px;
-}
 .edhr-batch-active-order-detail :deep(.team-leader-workbench__active-order-detail-summary) {
   margin-right: 44px;
 }
-</style>
-
-<style scoped>
-.market-release-readonly { border: 0; margin: 0; padding: 0; min-width: 0; }
 </style>

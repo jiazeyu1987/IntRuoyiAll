@@ -85,16 +85,16 @@ test('确认生产放行只显示中文说明和工序名，不显示编号、�
 test('生产放行详情仅在有异常时显示带数量的页签，标准列表保留同码异常并使用分页行', async () => {
   const panel = page('processpool/components/ActiveOrderSubmissionDetailPanel.vue')
   const pane = panel.template.content.match(/<el-tab-pane\s+[^>]*name="orderExceptions"[\s\S]*?<\/el-tab-pane>/)[0]
-  const countExpression = panel.scriptSetup.content.match(/const exceptionCount = (.*)/)[1]
+  const countExpression = panel.scriptSetup.content.match(/const exceptionCount = ([\s\S]*?)\nwatch\(exceptionCount/)[1]
   const count = Function('computed', 'props', 'conditionalTabErrors', `return ${countExpression}`)
   const component = exceptionComponent(({ rows, columns }, { slots }) => {
     assert.deepEqual(columns.map(c => c.key), ['message'])
     assert.deepEqual(rows.map(row => row.index), [1, 2])
     return slots.table({ rows: rows.slice(1) })
   })
-  const render = (orderExceptions, conditionalTabErrors = []) => renderToString(vue.createSSRApp({
-    template: pane, setup: () => ({ orderExceptions, conditionalTabErrors,
-      exceptionCount: count(vue.computed, { orderExceptions }, vue.ref(conditionalTabErrors)) }),
+  const render = (orderExceptions, conditionalTabErrors = [], orderExceptionsError = '') => renderToString(vue.createSSRApp({
+    template: pane, setup: () => ({ orderExceptions, conditionalTabErrors, orderExceptionsError,
+      exceptionCount: count(vue.computed, { orderExceptions, orderExceptionsError }, vue.ref(conditionalTabErrors)) }),
     components: {
       ElAlert,
       ReleaseOrderExceptions: component,
@@ -111,6 +111,9 @@ test('生产放行详情仅在有异常时显示带数量的页签，标准列�
   const onlyErrors = await render(undefined, failures)
   assert.match(onlyErrors, /异常（3）.*偏差查询失败：无权限.*补正历史查询失败：超时.*更正记录查询失败：超时/s)
   assert.doesNotMatch(onlyErrors, /重新加载|随单|完工异常清单/)
+  const traceError = '完工异常清单读取失败：放行事务与当前批次或活跃订单不一致。'
+  assert.match(await render(undefined, [], traceError), /异常（1）.*完工异常清单读取失败/s)
+  assert.match(await render(undefined, failures, traceError), /异常（4）.*完工异常清单读取失败.*更正记录查询失败/s)
   const loss = { code: 'LOSS_SOURCE_NOT_FORMED', message: '精洗工序（ROUTE_PROCESS #2123251871435498162）：待核实（缺少反馈）' }
   const mixed = await render([issues[0], loss], failures)
   assert.match(mixed, /异常（5）.*精洗工序：缺少已复核的报工记录，损耗待核实/s)
@@ -121,13 +124,14 @@ test('生产放行详情仅在有异常时显示带数量的页签，标准列�
 test('生产与上市放行的订单详情、签批及追溯共用清单，保留人工签名和负向处置', () => {
   const negative = page('production-release/components/MarketReleaseNegativeDecision.vue')
   assert.match(pqc.template.content, /<ActiveOrderSubmissionDetailPanel[^>]*:order-exceptions="orderDetail\?\.orderExceptions"/)
-  assert.match(pqc.template.content, /<ReleaseOrderExceptions v-if="rejectedDecision" :order-exceptions="rejectedDecision\.orderExceptions"/)
+  assert.match(pqc.template.content, /<el-tab-pane\s+v-if="rejectedDecision.orderExceptions\?\.length"[^>]*>\s*<ReleaseOrderExceptions list :order-exceptions="rejectedDecision\.orderExceptions"/)
   for (const [view, field] of [
-    [pqc, 'selectedRow.orderExceptions'], [market, 'marketRehearsal ? marketRehearsal.exceptions : releaseContext?.orderExceptions'],
+    [pqc, 'selectedRow.orderExceptions'], [market, 'releaseContext?.orderExceptions'],
     [trace, 'signedRelease?.orderExceptions'], [negative, 'receipt?.orderExceptions']]) {
     assert.ok(view.template.content.includes(`:order-exceptions="${field}"`))
   }
-  for (const view of [history, trace]) assert.match(view.template.content, /<MarketReleaseTraceExceptions/)
+  assert.match(history.template.content, /<ActiveOrderSubmissionDetailPanel[^>]*:order-exceptions="orderExceptions"[^>]*:order-exceptions-error="orderExceptionsError"/)
+  assert.match(trace.template.content, /<ReleaseOrderExceptions v-else :order-exceptions="checkExceptions"/)
   assert.match(page('edhr-batch/BatchRecordHistoryPage.vue').scriptSetup.content, /releaseTransactionId: batch.releaseTransactionId/)
   for (const view of [pqc, market]) {
     assert.match(view.template.content, /<ReleaseOrderExceptions[^>]*>[\s\S]*<SignatureCredentialInput[\s\S]*@click="submitRelease"/)
@@ -177,6 +181,23 @@ test('PQC 已处理页显示待放行总数，不把待放行订单混入列表'
   assert.equal(h.pendingCount.value, 17)
   assert.equal(h.total.value, 0)
   assert.deepEqual(h.list.value, [])
+})
+
+test('生产放行弹窗：流程签名隐藏清单和标题后缀，正式放行仍显示异常', async () => {
+  const dialog = pqc.template.content.match(/<Dialog\b[^>]*data-pqc-production-release-dialog[\s\S]*?<\/Dialog>/)[0]
+  assert.match(dialog, /\stitle="确认生产放行"/)
+  assert.doesNotMatch(dialog, /仅流程签署/)
+  const exceptions = dialog.match(/<ReleaseOrderExceptions\b[^>]*\/>/)[0]
+  const action = dialog.match(/data-pqc-production-release-confirm[^>]*>([\s\S]*?)<\/el-button>/)[1]
+  const render = signatureFlow => renderToString(vue.createSSRApp({
+    template: exceptions + '<button>' + action + '</button>',
+    components: { ReleaseOrderExceptions: exceptionComponent() },
+    setup: () => ({ selectedRow: { signatureFlow, orderExceptions: issues } })
+  }))
+  const signing = await render({ exceptions: issues })
+  assert.doesNotMatch(signing, /完工异常清单|data-release-order-exceptions|确认放行/)
+  assert.match(signing, /确认流程签名/)
+  assert.match(await render(undefined), /完工异常清单[\s\S]*确认放行/)
 })
 
 test('PQC 清单来自已核对的申请和任务，不从分页推测；重开同一申请刷新清单，不自动签名', async () => {
@@ -232,6 +253,22 @@ function marketDialog(read, signing = {}) {
     getApprovalReviewPreview: async () => require('../helpers/market-release-preview.cjs')(context, 'p')
   })
 }
+
+test('上市放行弹窗：流程签名隐藏标题后缀和异常清单，正式放行仍显示异常', async () => {
+  const dialog = market.template.content.match(/<Dialog\b[^>]*title="上市放行确认"[\s\S]*?<\/Dialog>/)[0]
+  const title = dialog.match(/<h2>.*?<\/h2>/)[0]
+  const exceptions = dialog.match(/<ReleaseOrderExceptions\b[^>]*\/>/)[0]
+  const action = dialog.match(/@click="submitRelease"[^>]*>([\s\S]*?)<\/el-button>/)[1]
+  const render = marketRehearsal => renderToString(vue.createSSRApp({
+    template: title + exceptions + '<button>' + action + '</button>',
+    components: { ReleaseOrderExceptions: exceptionComponent() },
+    setup: () => ({ marketRehearsal, releaseContext: { orderExceptions: issues } })
+  }))
+  const signing = await render({ exceptions: issues })
+  assert.match(signing, /<h2>上市放行确认<\/h2>.*确认流程签名/s)
+  assert.doesNotMatch(signing, /不可出货|完工异常清单|data-release-order-exceptions|确认上市放行/)
+  assert.match(await render(undefined), /完工异常清单[\s\S]*确认上市放行/)
+})
 
 test('上市放行确认弹框逐项展示中文异常，保留工序名称，不显示系统标识和数字', async () => {
   const orderExceptions = [
@@ -289,17 +326,21 @@ test('上市放行事务、批次或任务与列表不符时，不展示错误�
 })
 
 test('追溯只读当前放行事务，切换批次丢弃旧响应，身份错误明确提示', async () => {
-  const descriptor = page('production-release/components/MarketReleaseTraceExceptions.vue')
-  const ast = ts.createSourceFile('trace.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-  const code = transpile(ast.statements.filter(s => !ts.isImportDeclaration(s)).map(s => s.getText(ast)).join('\n'))
+  const file = path.resolve(__dirname, '../../src/views/mes/pro/production-release/useMarketReleaseTraceExceptions.ts')
+  const api = {}
   const first = Promise.withResolvers()
   const props = vue.reactive({ releaseTransactionId: '41', batchExecutionId: '1', activeOrderId: 10 })
   const read = async id => id === '41' ? first.promise : {
     releaseTransactionId: id, batchExecutionId: '2', activeOrderId: '20', orderExceptions: issues
   }
+  Function('exports', 'require', transpile(fs.readFileSync(file, 'utf8')))(api, name => {
+    if (name === '@/api/mes/pro/edhr/release') return { getEdhrRelease: read }
+    if (name === '@/utils/errorMessage') return { toChineseErrorMessage: text => text }
+    return require(name)
+  })
   const scope = vue.effectScope()
-  const state = scope.run(() => Function('ref', 'watch', 'defineProps', 'getEdhrRelease', 'toChineseErrorMessage',
-    `${code}; return { orderExceptions, error }`)(vue.ref, vue.watch, () => props, read, text => text))
+  const enabled = vue.ref(true)
+  const state = scope.run(() => api.useMarketReleaseTraceExceptions(() => enabled.value ? { ...props } : undefined))
   Object.assign(props, { releaseTransactionId: '42', batchExecutionId: '2', activeOrderId: 20 })
   await vue.nextTick()
   first.resolve({ releaseTransactionId: '41', batchExecutionId: '1', activeOrderId: 10 })
@@ -309,6 +350,10 @@ test('追溯只读当前放行事务，切换批次丢弃旧响应，身份错�
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(state.orderExceptions.value, undefined)
   assert.match(state.error.value, /不一致/)
+  enabled.value = false
+  await vue.nextTick()
+  assert.equal(state.error.value, '')
+  assert.equal(state.orderExceptions.value, undefined)
   scope.stop()
 })
 

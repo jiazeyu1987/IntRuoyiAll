@@ -24,6 +24,7 @@ final class EdhrForms {
     private final Map<Long,Map<String,Object>> rows=new HashMap<>();
     private final Map<Long,Long> templates=new TreeMap<>();
     private final Map<Long,Map<String,Object>> scopeOwners=new HashMap<>();
+    private final Map<Long,Long> historicalScopes=new TreeMap<>();
     private EdhrStaticReports reports;
 
     void read(JsonNode config) {
@@ -117,7 +118,7 @@ final class EdhrForms {
             }
         }
         collectReports(graph,bindings,selectedRoutes);
-        collectScopes(graph,route,steps);
+        collectScopes(graph,route,steps,selectedRoutes);
         var versions=graph.find(TEMPLATE,"id IN "+in(new TreeSet<>(templates.values())));
         require(versions.size()==templates.size(),"缺少槽位已发布版本");
         for (var version:versions) {
@@ -191,7 +192,7 @@ final class EdhrForms {
                 (row,ids) -> reports.mapped(row)));
     }
 
-    private void collectScopes(EdhrSourceTables graph,long route,Set<Long> steps) {
+    private void collectScopes(EdhrSourceTables graph,long route,Set<Long> steps,Set<Long> selectedRoutes) {
         var scopes=graph.find(SCOPE,"(id IN "+in(scopeOwners.keySet())+" OR (object_type='ROUTE' AND object_id=?))",Long.toString(route));
         require(refs(scopes,"id").containsAll(scopeOwners.keySet()),"正式报表权限范围缺失");
         var rules=graph.find(RULE,"scope_id IN "+in(refs(scopes,"id")));
@@ -203,10 +204,18 @@ final class EdhrForms {
             if (binding==null) continue;
             // Preserve the scope's own object. Replacing its step with the binding's step could grant new access.
             String object=Objects.toString(scope.get("object_id"),"");
-            var step=steps.stream().filter(id -> object.equals(id+"|"+binding.get("batch_record_report_id"))).findFirst();
-            require("ROUTE_PROCESS_BATCH_RECORD".equals(scope.get("object_type")) && step.isPresent(),
-                    "权限范围引用的工序或报表无法映射："+key+"，原对象："+object);
-            scopeSteps.put(key,step.orElseThrow());
+            String error="权限范围引用的工序或报表无法映射："+key+"，原对象："+object;
+            int separator=object.indexOf('|');
+            require("ROUTE_PROCESS_BATCH_RECORD".equals(scope.get("object_type")) && separator>0
+                    && object.substring(separator+1).equals(binding.get("batch_record_report_id")),error);
+            String raw=object.substring(0,separator);
+            require(raw.matches("[1-9][0-9]{0,18}") && (raw.length()<19 || raw.compareTo(Long.toString(Long.MAX_VALUE))<=0),error);
+            long step=Long.parseLong(raw);
+            if (!steps.contains(step)) {
+                step=historicalScopeStep(graph,selectedRoutes,steps,step,error);
+                historicalScopes.put(key,step);
+            }
+            scopeSteps.put(key,step);
         }
         graph.add(new Table(SCOPE,scopes,Map.of("create_user_id",USER,"update_user_id",USER),Set.of("parent_scope_id"),Set.of("object_id"),
                 (row,ids) -> {
@@ -221,6 +230,31 @@ final class EdhrForms {
                     require(Set.of("USER","ROLE").contains(type),"权限规则主体不是人员或业务角色");
                     return Map.of("subject_id",ids.get(type.equals("USER")?USER:"system_role",number(row,"subject_id")));
                 }));
+    }
+
+    // Republishing can replace the route-process row while retaining the frozen scope ID.
+    // The deleted row proves identity only; it must never be inserted into the new route.
+    private long historicalScopeStep(EdhrSourceTables graph,Set<Long> selectedRoutes,Set<Long> steps,long oldStep,String error) {
+        var matches=graph.db.queryForList("""
+                SELECT live.id FROM mes_pro_route_process prev
+                JOIN mes_pro_route_process live ON live.tenant_id=prev.tenant_id AND live.route_id=prev.route_id
+                    AND live.process_id=prev.process_id AND live.deleted=0
+                WHERE prev.tenant_id=? AND prev.id=? AND prev.deleted=1 AND prev.process_id>0 AND prev.route_id IN
+                """+in(selectedRoutes),Long.class,graph.source,oldStep);
+        require(matches.size()==1 && steps.contains(matches.get(0)),error+"，同路线同工序的有效记录数："+matches.size());
+        return matches.get(0);
+    }
+
+    // A reused report may be referenced by several routes. Only its original route's
+    // published binding can prove ownership, regardless of which graph was collected first.
+    Map<Long,Long> historicalScopes() { return Map.copyOf(historicalScopes); }
+
+    void validateHistoricalScopes(List<Map<String,Object>> bindings) {
+        historicalScopes.forEach((scope,step) -> require(bindings.stream().anyMatch(row ->
+                row.get("permission_scope_id")!=null && number(row,"permission_scope_id")==scope
+                && number(row,"route_process_id")==step && Objects.equals(row.get("batch_record_report_id"),
+                scopeOwners.get(scope).get("batch_record_report_id"))),
+                "历史权限范围在对应工序没有正式报表绑定："+scope+"，工序："+step));
     }
 
     // Published MES slots are matched by the route VERSION and binding key, not by the route ID.

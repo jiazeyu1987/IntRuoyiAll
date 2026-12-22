@@ -10,7 +10,7 @@
       <div class="ncr-summary__wide"><dt>不合格原因</dt><dd>{{ summary.review.nonconformanceReason || '未记录' }}</dd></div>
       <div class="ncr-summary__wide"><dt>评审意见</dt><dd>{{ summary.review.reviewOpinion || '尚未填写' }}</dd></div>
     </dl>
-    <p>材料、签名和操作过程请查看下方“操作记录”。</p>
+    <p>材料、签名和操作过程请查看“操作记录”页签。</p>
   </section>
 </template>
 <script setup lang="ts">
