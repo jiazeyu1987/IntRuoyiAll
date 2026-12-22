@@ -907,7 +907,7 @@ public class DccRegistrationCertificateRenewalService {
         if (file == null || file.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         }
-        String originalName = normalize(file.getOriginalFilename());
+        String originalName = file.getOriginalFilename();
         String mimeType = normalize(file.getContentType());
         if (isBlank(originalName) || isBlank(mimeType) || file.getSize() <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);

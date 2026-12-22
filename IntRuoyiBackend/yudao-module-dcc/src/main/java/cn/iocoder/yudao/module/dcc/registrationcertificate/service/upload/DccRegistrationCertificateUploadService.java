@@ -811,7 +811,7 @@ public class DccRegistrationCertificateUploadService {
         if (file == null || file.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         }
-        String originalName = trim(file.getOriginalFilename());
+        String originalName = file.getOriginalFilename();
         String mimeType = trim(file.getContentType());
         if (isBlank(originalName) || isBlank(mimeType) || file.getSize() <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);

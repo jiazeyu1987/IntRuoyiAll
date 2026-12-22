@@ -31,7 +31,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateFileDeliveryService.ZipItem;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.zip.ZipInputStream;
 import java.util.List;
 import java.util.Map;
 
@@ -238,7 +241,45 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
     }
 
     @Test
-    void historicalSingleDownloadUsesItsOwnProductAndAuditsSourceWithoutChangingCurrentNaming() throws Exception {
+    void zipRequiresEveryGrantAndPreservesTheSelectedFilesAcrossRepeatedDownloads() throws Exception {
+        initial("TRADITIONAL_510K");
+        grant(1);
+        var context = new DccRequestAuditContext("127.0.0.1", "unit-test", "zip");
+        var first = new ZipItem(1L, detail, null);
+        var items = List.of(first, new ZipItem(3L, detail, 701L));
+        assertThrows(ServiceException.class, () -> delivery.downloadZip(1L, 99L, items, "denied", context));
+        assertThrows(ServiceException.class, () -> delivery.downloadZip(1L, 99L, List.of(first, first), "duplicate", context));
+        verifyNoInteractions(fileService);
+        grant(3);
+        for (int n = 0; n < 2; n++) {
+            var bytes = delivery.downloadZip(1L, 99L, items, "zip-" + n, context);
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+                assertEquals("original-1/same.PDF", zip.getNextEntry().getName());
+                assertArrayEquals(fileService.getFileContent(33L, "local-1"), zip.readAllBytes());
+                assertEquals("original-2/same.PDF", zip.getNextEntry().getName());
+                assertArrayEquals(fileService.getFileContent(33L, "local-3"), zip.readAllBytes());
+                assertNull(zip.getNextEntry());
+            }
+        }
+        assertEquals(4, count("access_audit", "result='SUCCESS'"));
+        assertEquals(2, count("access_audit", "result='SUCCESS' AND business_file_id=3"));
+        assertEquals(0, count("download_consumption", "result='SUCCESS'"));
+        verify(fileService, never()).getFile(1002L);
+    }
+
+    @Test
+    void zipWithInvalidSourceDoesNotRecordAnySuccess() throws Exception {
+        initial("TRADITIONAL_510K");
+        manager();
+        var context = new DccRequestAuditContext("127.0.0.1", "unit-test", "wrong");
+        var items = List.of(new ZipItem(1L, detail, null), new ZipItem(2L, detail, 702L));
+        assertThrows(ServiceException.class, () -> delivery.downloadZip(1L, 99L, items, "wrong", context));
+        assertEquals(0, count("access_audit", "result='SUCCESS'"));
+        assertEquals(2, count("access_audit", "result='FAILURE'"));
+    }
+
+    @Test
+    void historicalSingleDownloadPreservesOriginalNameAndAuditsSource() throws Exception {
         manager();
         initial("TRADITIONAL_510K");
         snapshot(702,"TRADITIONAL_510K","K123456",List.of(1L,4L,3L));
@@ -251,13 +292,13 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         assertThrows(ServiceException.class, () -> delivery.downloadAtSource(1L,99L,4L,detail,701L,"bad-change",context));
         verifyNoInteractions(fileService);
         var initial = delivery.downloadAtSource(1L,99L,2L,detail,701L,"initial",context);
-        assertEquals("Device_same.pdf",initial.fileName());
+        assertEquals("same.PDF",initial.fileName());
         assertEquals(List.of("K123456-B1-1"),pages(initial.bytes(),1));
         assertEquals(1,count("access_audit","result='SUCCESS' AND detail_json LIKE '%sourceSnapshotId%701%'"));
         var changed = delivery.downloadAtSource(1L,99L,4L,detail,702L,"changed",context);
         assertEquals(List.of("B2-1","B2-2"),pages(changed.bytes(),2));
         assertEquals(delivery.download(1L,99L,2L,"latest",context).fileName(),changed.fileName());
-        assertNotEquals(initial.fileName(),changed.fileName());
+        assertEquals(initial.fileName(),changed.fileName());
     }
 
     @Test
@@ -362,8 +403,8 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         var context = new DccRequestAuditContext("127.0.0.1","unit-test","ce");
         var old = delivery.downloadAtSource(1L,99L,1L,detail,701L,"ce-old",context);
         var active = delivery.downloadAtSource(1L,99L,2L,detail,702L,"ce-new",context);
-        assertTrue(old.fileName().contains("20240619_CE-OLD"));
-        assertTrue(active.fileName().contains("20250409_CE-NEW"));
+        assertEquals("same.PDF", old.fileName());
+        assertEquals("same.PDF", active.fileName());
         assertEquals(List.of("CE-OLD-1"),pages(old.bytes(),1));
         assertEquals(List.of("CE-NEW-1"),pages(active.bytes(),1));
         assertThrows(ServiceException.class, () -> delivery.downloadAtSource(1L,99L,1L,detail,702L,"ce-cross",context));

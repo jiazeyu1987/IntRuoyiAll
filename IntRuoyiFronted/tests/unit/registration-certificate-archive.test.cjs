@@ -396,6 +396,13 @@ test('download calls carry only record identifiers, enforce server filename and 
     const source=fs.readFileSync('src/api/dcc/registrationCertificate/'+name+'.ts','utf8')
     new Function('exports','require',transform(source))(mod,local)
   }
+  const original = '自测  + 50%; 资料.V1.PdF'
+  for (const value of ['attachment; filename="' + original + '"', "attachment; filename*=UTF-8''" + encodeURIComponent(original)]) {
+    const blob = new Blob([new Uint8Array([0, 10, 255])])
+    const result = api.registrationCertificateDownloadResult({headers:{'content-disposition':value},data:blob})
+    strict.equal(result.fileName,original)
+    strict.equal(result.blob,blob)
+  }
   const params={certificateId:'501',versionId:'601',snapshotId:'701',historical:true}
   const headers={'content-disposition':"attachment; filename*=UTF-8''"+encodeURIComponent('K123456_归档.pdf')}
   response={headers,data:new Blob(['%PDF-1.7'],{type:'application/pdf'})}
@@ -409,6 +416,16 @@ test('download calls carry only record identifiers, enforce server filename and 
   strict.deepEqual(requests[1].params,source)
   strict.match(requests[1].url,/987654321012345678\/source-download$/)
   strict.notEqual(requests[0].headers['X-DCC-Download-Attempt-Key'],requests[1].headers['X-DCC-Download-Attempt-Key'])
+  const selected=[{businessFileId:'11',versionId:'601'},{businessFileId:'12',versionId:'600',sourceSnapshotId:'690'}]
+  response={headers:{'content-disposition':'attachment; filename="files.zip"'},data:new Blob(['PK\x03\x04'],{type:'application/zip'})}
+  const zipped=await files.downloadRegistrationZip('501',selected)
+  strict.equal(zipped.fileName,'files.zip')
+  strict.equal(requests.length,3)
+  strict.equal(requests[2].method,'POST')
+  strict.equal(requests[2].url,'/dcc/registration-certificates/files/download-zip')
+  strict.deepEqual(requests[2].data,{certificateId:'501',files:selected})
+  response={headers,data:new Blob(['错误信息'],{type:'application/zip'})}
+  await strict.rejects(files.downloadRegistrationZip('501',selected),/有效的 ZIP/)
   response={headers,data:new Blob(['错误信息'],{type:'application/pdf'})}
   await strict.rejects(files.downloadFdaMergedPdf(params),/有效的 PDF/)
   response={headers:{},data:new Blob(['%PDF-'],{type:'application/pdf'})}

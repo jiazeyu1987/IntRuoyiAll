@@ -60,12 +60,25 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
         <template #supplement>
           <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
         </template>
-        <template #access="{ requestedId, versionId, archives }">
+        <template #access="{ requestedId, versionId, archives, selectedFiles }">
+          <template v-if="requestPicker && authorizedIds.length">
+            <el-checkbox
+              class="mr-12px" :disabled="!!downloadingBusinessFileId"
+              :model-value="selectedDownloads.length === authorizedIds.length"
+              :indeterminate="selectedDownloads.length > 0 && selectedDownloads.length < authorizedIds.length"
+              @change="toggleAllAuthorized($event === true)"
+            >全选已授权（含历史材料 {{ authorizedIds.length }} 份）</el-checkbox>
+            <el-button
+              type="primary" :disabled="!selectedDownloads.length || !!downloadingBusinessFileId"
+              :loading="downloadingBusinessFileId === 'zip'"
+              @click="downloadSelection(selectedFiles)"
+            >{{ selectedDownloads.length > 1 ? '下载 ZIP' : '下载原件' }}（{{ selectedDownloads.length }}）</el-button>
+          </template>
           <el-button
             v-if="canRequestFileDownload && (!accessLink || closedTarget)"
             type="primary" plain class="mt-12px" :aria-expanded="accessExpanded"
             @click="accessExpanded ? closeDownload(false) : openDownload()"
-          >{{ accessExpanded ? '收起申请' : '下载申请' }}</el-button>
+          >{{ accessExpanded ? '收起申请' : '下载申请' }}{{ selectedRequests.length ? '（' + selectedRequests.length + '）' : '' }}</el-button>
           <span v-if="checkedIds.size" class="ml-12px">已选 {{ checkedIds.size }} 份
             <el-button link type="primary" @click="checkedIds.clear()">清空选择</el-button>
           </span>
@@ -79,7 +92,7 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
               v-if="viewMode === 'access-request'"
               initial-action="access" read-only :certificate-id="detail.certificateId"
               :key="[detail.certificateId, versionId, requestedId, accessExpanded].join('/')"
-              :archives="archives" :checked-ids="[...checkedIds]" @close-download="closeDownload"
+              :archives="archives" :checked-ids="selectedRequests" @close-download="closeDownload"
               :version-id="versionId" :project-code-id="detail.projectCodeId"
               :business-file-id="requestedId"
               :downloadable-files="downloadableFiles"
@@ -101,7 +114,7 @@ import HistoricalApprovalDateSupplement from './HistoricalApprovalDateSupplement
 
 import ArchiveWorkspace from './ArchiveWorkspace.vue'
 import type { Material } from './materials'
-import { downloadFdaMergedPdf, downloadRegistrationSource, type FileSource, type Id } from '@/api/dcc/registrationCertificate/archive'
+import { downloadFdaMergedPdf, downloadRegistrationSource, downloadRegistrationZip, type FileSource, type Id } from '@/api/dcc/registrationCertificate/archive'
 import router from '@/router'
 import { parseFacts, hasFactValue } from '../shared/facts'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'
@@ -186,7 +199,7 @@ const closeDownload = (submitted: boolean) => {
     void loadDetail()
   }
 }
-const requestPicker = computed(() => canRequestFileDownload.value && (!accessLink.value || closedTarget.value)
+const requestPicker = computed(() => canDownloadRegistrationFiles.value && (!accessLink.value || closedTarget.value)
   ? { checked: checkedIds.value, states: selectable.value, open: openDownload } : undefined)
 const viewMode = computed(() => {
   if (closedTarget.value && !accessExpanded.value) return 'current'
@@ -317,6 +330,16 @@ const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
 }
 const canDirectDownload = (businessFileId: number | string) =>
   canDownloadRegistrationFiles.value && downloadAuthorizedFileIds.value.has(String(businessFileId))
+const authorizedIds = computed(() => [...new Set(evidenceFileIds.value.map(String))].filter(canDirectDownload))
+const selectedDownloads = computed(() => authorizedIds.value.filter(id => checkedIds.value.has(id)))
+const selectedRequests = computed(() => [...checkedIds.value].filter(id =>
+  !downloadAuthorizedFileIds.value.has(id) && selectable.value.get(id) === ''))
+const toggleAllAuthorized = (checked: boolean) => {
+  for (const id of authorizedIds.value) {
+    if (checked) checkedIds.value.add(id)
+    else checkedIds.value.delete(id)
+  }
+}
 const attachmentActionError = ref('')
 const isHistoryItemForCurrentDetailVersion = (item: DccRegistrationCertificateHistoryItemVO) =>
   !isOldRegistrationCertificateDetail.value
@@ -467,6 +490,36 @@ const resolveAttachmentDownloadError = (error: unknown) => resolveRegistrationCe
   error,
   '注册证附件下载失败，请检查文件授权和文件状态后重试。'
 )
+
+type DownloadTarget = { id: Id; versionId: Id; source?: FileSource }
+const downloadSelection = async (resolve: (ids: string[]) => DownloadTarget[]) => {
+  if (!detail.value || downloadingBusinessFileId.value || !selectedDownloads.value.length) return
+  const generation = detailLoadVersion
+  attachmentActionError.value = ''
+  try {
+    const targets = resolve(selectedDownloads.value)
+    if (targets.length === 1) return await downloadAttachment(targets[0].id, targets[0].source)
+    downloadingBusinessFileId.value = 'zip'
+    const result = await downloadRegistrationZip(detail.value.certificateId, targets.map(({ id, versionId, source }) => ({
+      businessFileId: id, versionId, sourceSnapshotId: source?.sourceSnapshotId
+    })))
+    if (generation !== detailLoadVersion) return
+    downloadByData(result.blob, result.fileName, 'application/zip')
+  } catch (error) {
+    if (generation === detailLoadVersion)
+      attachmentActionError.value = '未生成下载包。' + resolveAttachmentDownloadError(error)
+  } finally {
+    if (generation === detailLoadVersion && downloadingBusinessFileId.value === 'zip') {
+      downloadingBusinessFileId.value = ''
+      try {
+        await loadDownloadGrantStatuses(generation)
+      } catch (error) {
+        if (generation === detailLoadVersion)
+          attachmentActionError.value += '下载授权状态刷新失败。' + resolveAttachmentDownloadError(error)
+      }
+    }
+  }
+}
 
 const downloadAttachment = async (businessFileId: number | string, source?: FileSource) => {
   if (!canDownloadRegistrationFiles.value) {

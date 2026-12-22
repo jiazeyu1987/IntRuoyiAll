@@ -658,12 +658,12 @@ export const registrationCertificateDownloadResult = (response: { headers: Recor
     throw new Error('下载响应缺少服务端文件名，已拒绝保存文件。')
   }
   const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
-  const plainName = /filename="?([^";]+)"?/i.exec(disposition)?.[1]
+  const plainName = /filename="([^"]+)"/i.exec(disposition)?.[1] ?? /filename=([^;]+)/i.exec(disposition)?.[1]
   const fileName = encodedName ? decodeURIComponent(encodedName) : plainName
   if (!fileName || !fileName.trim()) {
     throw new Error('下载响应文件名无效，已拒绝保存文件。')
   }
-  return { blob: response.data, fileName: fileName.trim() }
+  return { blob: response.data, fileName }
 }
 
 export const getRegistrationCertificateFileDownloadGrantStatuses = async (

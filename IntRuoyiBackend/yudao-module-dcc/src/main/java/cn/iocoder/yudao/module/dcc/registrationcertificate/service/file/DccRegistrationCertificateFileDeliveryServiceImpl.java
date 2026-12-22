@@ -32,10 +32,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -53,12 +53,7 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
     private static final String RESULT_FAILURE = "FAILURE";
     private static final String EVENT_TYPE_DOWNLOAD = "DOWNLOAD";
     private static final String GRANT_SOURCE_REGISTRATION_MANAGER_ROLE = "REGISTRATION_MANAGER_ROLE";
-    private static final DateTimeFormatter APPROVAL_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
-
-    private record DeliveryFileName(String value, boolean originalNameFallback, Long mergedSnapshotId, Long sourceSnapshotId) {
-        DeliveryFileName(String value, boolean originalNameFallback) { this(value, originalNameFallback, null, null); }
-    }
-
+    private record DeliveryFileName(String value, Long mergedSnapshotId, Long sourceSnapshotId) {}
 
     private final DccRegistrationCertificateAccessPolicyService accessPolicyService;
     private final DccRegistrationCertificateMapper certificateMapper;
@@ -102,20 +97,61 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
     public DccRegistrationCertificateFileDownloadResult download(Long tenantId, Long userId, Long businessFileId,
                                                                  String attemptKey,
                                                                  DccRequestAuditContext auditContext) {
-        return deliver(tenantId, userId, businessFileId, null, null, attemptKey, auditContext);
+        return readOriginal(tenantId, userId, businessFileId, null, null, attemptKey, auditContext, null);
     }
 
     @Override
     public DccRegistrationCertificateFileDownloadResult downloadAtSource(Long tenantId, Long userId, Long businessFileId,
             DccRegistrationCertificateDetail detail, Long sourceSnapshotId, String attemptKey,
             DccRequestAuditContext auditContext) {
-        return deliver(tenantId, userId, businessFileId, require(detail, "detail"),
-                require(sourceSnapshotId, "sourceSnapshotId"), attemptKey, auditContext);
+        return readOriginal(tenantId, userId, businessFileId, require(detail, "detail"),
+                require(sourceSnapshotId, "sourceSnapshotId"), attemptKey, auditContext, null);
     }
 
-    private DccRegistrationCertificateFileDownloadResult deliver(Long tenantId, Long userId, Long businessFileId,
+    @Override
+    public byte[] downloadZip(Long tenantId, Long userId, List<ZipItem> items,
+                              String attemptKey, DccRequestAuditContext context) {
+        String attempt = requireText(attemptKey, "下载尝试标识");
+        context.requireRequestId("注册证批量下载");
+        if (attempt.length() > 190) throw invalidParamException("下载尝试标识过长");
+        if (items.size() < 2 || items.stream().map(ZipItem::businessFileId).distinct().count() != items.size()
+                || items.stream().map(item -> item.detail().getCertificateId()).distinct().count() != 1) {
+            throw invalidParamException("请选择同一注册证的至少两份不同材料");
+        }
+        // Check every selected grant before storage I/O. Recheck under the grant locks before recording success.
+        for (ZipItem item : items) {
+            try {
+                accessPolicyService.assertDownloadAllowed(tenantId, userId, item.businessFileId(), businessClock.now());
+            } catch (RuntimeException ex) {
+                recordFailureAuditIfPossible(tenantId, userId, null, item.businessFileId(),
+                        attempt + ":ZIP:" + item.businessFileId(), context, failureMessage(ex));
+                throw ex;
+            }
+        }
+        var originals = new ArrayList<DccRegistrationCertificateFileDownloadResult>();
+        var audits = new TreeMap<Long, PendingAudit>();
+        try {
+            for (ZipItem item : items) {
+                Long id = item.businessFileId();
+                originals.add(readOriginal(tenantId, userId, id, item.detail(), item.sourceSnapshotId(),
+                        attempt + ":ZIP:" + id, context, audits));
+            }
+            byte[] zip = RegistrationOriginalZip.build(originals);
+            transactionTemplate.executeWithoutResult(status ->
+                    audits.values().forEach(audit -> audit.onSuccess().run()));
+            return zip;
+        } catch (RuntimeException ex) {
+            audits.forEach((id, audit) -> recordFailureAuditIfPossible(tenantId, userId, audit.grant(),
+                    id, attempt + ":ZIP:" + id, context, failureMessage(ex)));
+            throw ex;
+        }
+    }
+
+    private record PendingAudit(DccRegistrationCertificateGrantDO grant, Runnable onSuccess) {}
+
+    private DccRegistrationCertificateFileDownloadResult readOriginal(Long tenantId, Long userId, Long businessFileId,
             DccRegistrationCertificateDetail detail, Long sourceSnapshotId, String attemptKey,
-            DccRequestAuditContext auditContext) {
+            DccRequestAuditContext auditContext, Map<Long, PendingAudit> batchAudits) {
         String normalizedAttemptKey = requireText(attemptKey, "下载尝试标识");
         DccRequestAuditContext checkedAuditContext = require(auditContext, "auditContext");
         checkedAuditContext.requireRequestId("注册证文件下载");
@@ -130,10 +166,10 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             businessFile = requireBusinessFile(tenantId, businessFileId);
             DccRegistrationCertificateVersionDO version = requireVersion(tenantId, businessFile);
             DccRegistrationCertificateDO certificate = requireCertificate(tenantId, version.getCertificateId());
-            boolean pinned = detail != null;
-            if (pinned) {
+            boolean pinned = sourceSnapshotId != null;
+            if (detail != null) {
                 if (!certificate.getId().equals(detail.getCertificateId()) || !version.getId().equals(detail.getVersionId())
-                        || "SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType())) {
+                        || (pinned && "SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType()))) {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
                 }
                 accessPolicyService.assertFilePreviewAllowed(tenantId, userId, certificate.getId(), version.getId(), now);
@@ -144,12 +180,20 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             }
             var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
                     .parse(snapshot.getFactsJson());
-            // Only domestic filenames contain a project code. CE/FDA delivery uses its own formal facts.
-            DccProjectCodeDO projectCode = "DOMESTIC".equals(facts.getCertificateType())
-                    ? resolveLiveProjectCode(certificate.getProjectCodeId(), certificate.getProductMasterId())
-                    : null;
-            var name = buildFileName(pinned ? null : projectCode, certificate, version, snapshot, businessFile, pinned);
-            var fileName = pinned ? new DeliveryFileName(name.value(), name.originalNameFallback(), null, sourceSnapshotId) : name;
+            if ("DOMESTIC".equals(facts.getCertificateType())) {
+                validateLiveProjectCode(certificate.getProjectCodeId(), certificate.getProductMasterId());
+                if (!pinned && "CHANGE".equals(businessFile.getOwnerType())
+                        && Objects.equals(certificate.getCurrentVersionId(), version.getId())) {
+                    var current = certificate.getCurrentSnapshotId() == null ? null
+                            : snapshotMapper.selectById(certificate.getCurrentSnapshotId());
+                    if (current == null || !Objects.equals(current.getTenantId(), tenantId)
+                            || !Objects.equals(current.getVersionId(), version.getId())) {
+                        throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+                    }
+                }
+            }
+            var fileName = new DeliveryFileName(requireOriginalDownloadName(businessFile.getOriginalName()),
+                    null, sourceSnapshotId);
             FileDO infraFile = requireInfraFile(businessFile);
             log.debug("[dcc-cert-delivery-mapping] tenantId={} userId={} requestId={} grantId={} certificateId={} versionId={} snapshotId={} businessFileId={} infraFileId={} ownerType={} ownerId={} fileKind={} status={}",
                     tenantId, userId, grant == null ? null : grant.getRequestId(), grant == null ? null : grant.getId(),
@@ -161,15 +205,22 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             } catch (Exception ex) {
                 throw propagate(ex);
             }
-            if (grant == null) {
-                recordSuccessfulRegistrationManagerDelivery(tenantId, userId, businessFileId,
-                        normalizedAttemptKey, checkedAuditContext, fileName);
+            var checkedGrant = grant;
+            Runnable audit = () -> {
+                if (checkedGrant == null) {
+                    accessPolicyService.assertRegistrationManagerDownloadRole(userId);
+                    recordSuccessfulRegistrationManagerDelivery(tenantId, userId, businessFileId,
+                            normalizedAttemptKey, checkedAuditContext, fileName);
+                } else {
+                    recordSuccessfulGrantDelivery(tenantId, userId, businessFileId, checkedGrant,
+                            normalizedAttemptKey, checkedAuditContext, fileName);
+                }
+            };
+            if (batchAudits == null) {
+                audit.run();
             } else {
-                recordSuccessfulGrantDelivery(tenantId, userId, businessFileId, grant,
-                        normalizedAttemptKey, checkedAuditContext, fileName);
+                batchAudits.put(businessFileId, new PendingAudit(grant, audit));
             }
-            log.debug("[dcc-cert-delivery-complete] tenantId={} userId={} businessFileId={} grantId={} managerBranch={}",
-                    tenantId, userId, businessFileId, grant == null ? null : grant.getId(), grant == null);
             return new DccRegistrationCertificateFileDownloadResult(fileName.value(),
                     firstNotBlank(businessFile.getMimeType(), infraFile.getType()), content, grant == null ? null : grant.getId(), businessFileId);
         } catch (ServiceException ex) {
@@ -198,7 +249,7 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         String attempt = requireText(attemptKey, "下载尝试标识");
         require(context, "auditContext").requireRequestId("注册证合并下载");
         if (attempt.length() > 190) throw invalidParamException("下载尝试标识过长");
-        var name = new DeliveryFileName(safeSegment(selection.kpNumber()) + "_510k.pdf", false, selection.snapshotId(), null);
+        var name = new DeliveryFileName(safeSegment(selection.kpNumber()) + "_510k.pdf", selection.snapshotId(), null);
         Map<Long, PdfSource> sources = new LinkedHashMap<>();
         Part checking = null;
         try {
@@ -360,9 +411,9 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         return snapshot;
     }
 
-    private DccProjectCodeDO resolveLiveProjectCode(Long projectCodeId, Long productMasterId) {
+    private void validateLiveProjectCode(Long projectCodeId, Long productMasterId) {
         if (projectCodeId == null) {
-            return null;
+            return;
         }
         DccProjectCodeDO projectCode = projectCodeService.getProjectCode(projectCodeId);
         if (projectCode == null || !DccProjectCodeStatusConstants.ENABLE.equals(projectCode.getStatus())
@@ -370,7 +421,6 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                 || StrUtil.isBlank(projectCode.getProjectCode())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID);
         }
-        return projectCode;
     }
 
     private boolean hasConflictingProductBinding(Long certificateProductMasterId, Long projectProductMasterId) {
@@ -446,72 +496,14 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         }
     }
 
-    private DeliveryFileName buildFileName(DccProjectCodeDO projectCode, DccRegistrationCertificateDO certificate,
-                                 DccRegistrationCertificateVersionDO version,
-                                 DccRegistrationCertificateSnapshotDO snapshot,
-                                 DccRegistrationCertificateFileDO businessFile, boolean pinned) {
-        String extension = extensionOf(businessFile.getOriginalName());
-        if ("SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType())) {
-            String type = switch (businessFile.getFileKind()) {
-                case "RENEWAL_ACCEPTANCE_RECEIPT" -> "延续受理单";
-                case "RENEWAL_SUPPLEMENT_NOTICE" -> "立卷发补单";
-                default -> throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
-            };
-            String original = businessFile.getOriginalName();
-            return new DeliveryFileName(type + "_" + safeSegment(original.substring(0, original.lastIndexOf('.'))) + extension, false);
-        }
-        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
-        boolean changed = "CHANGE".equals(businessFile.getOwnerType());
-        boolean expired = "OLD".equals(version.getStatus()) || facts.isExpired(businessClock.businessDate());
-        String productName = snapshot.getProductName();
-        // Only current domestic change deliveries use the latest formal product name.
-        // Dates and certificate numbers still belong to the selected historical document.
-        if (!pinned && changed && "DOMESTIC".equals(facts.getCertificateType())
-                && Objects.equals(certificate.getCurrentVersionId(), version.getId())) {
-            var currentSnapshot = certificate.getCurrentSnapshotId() == null ? null
-                    : snapshotMapper.selectById(certificate.getCurrentSnapshotId());
-            if (currentSnapshot == null || !Objects.equals(currentSnapshot.getTenantId(), certificate.getTenantId())
-                    || !Objects.equals(currentSnapshot.getVersionId(), version.getId())) {
-                throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
-            }
-            productName = currentSnapshot.getProductName();
-        }
-        LocalDate date = facts.getApprovalDate();
-        String number = facts.getCertificateNo();
-        if (changed) date = jdbcTemplate.query("SELECT approval_date FROM dcc_registration_certificate_change WHERE tenant_id=? AND id=? AND status='APPLIED' AND deleted=0",
-                rs -> rs.next() ? rs.getObject(1, LocalDate.class) : null, businessFile.getTenantId(), businessFile.getOwnerId());
-        if (date == null && ("DOMESTIC".equals(facts.getCertificateType()) || "CE".equals(facts.getCertificateType()))) {
-            // User-authorized fallback: absent approval dates use the original upload name, never an inferred date.
-            return new DeliveryFileName(requireOriginalDownloadName(businessFile.getOriginalName()), true);
-        }
-        if ("CE".equals(facts.getCertificateType())) {
-            var records = facts.getCeCertificates();
-            if (records != null && !records.isEmpty()) {
-                var latest = records.get(records.size()-1); number = latest.getCertificateNo();
-
-            }
-            java.util.List<String> parts=new java.util.ArrayList<>();parts.add(safeSegment(requireText(snapshot.getProductName(), "CE下载文件名产品名称")));
-            if(date!=null)parts.add(date.format(APPROVAL_DATE_FORMAT));
-            parts.add(safeSegment(requireText(number, "CE下载文件名CE号")));
-            if(changed)parts.add("变更文件");if(expired)parts.add("已失效");
-            return new DeliveryFileName(String.join("_",parts)+extension, false);
-        }
-        if ("FDA".equals(facts.getCertificateType())) return new DeliveryFileName(safeSegment(snapshot.getProductName()) + "_"
-                + safeSegment(businessFile.getOriginalName().substring(0, businessFile.getOriginalName().lastIndexOf('.'))) + extension, false);
-        if (date == null) throw invalidParamException("对应国内证件或批件批准日期缺失，无法生成下载文件名");
-        String actualProjectCode = projectCode == null ? facts.getProjectCode() : projectCode.getProjectCode();
-        String projectPrefix = actualProjectCode == null || actualProjectCode.isBlank() ? "" : safeSegment(actualProjectCode) + "_";
-        return new DeliveryFileName(projectPrefix + date.format(APPROVAL_DATE_FORMAT) + "_"
-                + safeSegment(productName) + (changed ? "变更文件" : "") + "_"
-                + safeSegment(number) + (expired ? "_已失效" : "") + extension, false);
-    }
-
     private static String requireOriginalDownloadName(String originalName) {
-        String name = requireText(originalName, "注册证原始文件名");
-        if (name.codePoints().anyMatch(value -> Character.isISOControl(value) || "\\/:*?\"<>|".indexOf(value) >= 0)) {
+        if (StrUtil.isBlank(originalName)) {
+            throw invalidParamException("注册证原始文件名不能为空");
+        }
+        if (".".equals(originalName) || "..".equals(originalName) || originalName.codePoints().anyMatch(value -> Character.isISOControl(value) || "\\/:*?\"<>|".indexOf(value) >= 0)) {
             throw invalidParamException("注册证原始文件名包含非法字符，无法下载");
         }
-        return name;
+        return originalName;
     }
 
     private static String extensionOf(String originalName) {
@@ -558,8 +550,8 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             if (fileName.sourceSnapshotId() != null) {
                 detail.put("sourceSnapshotId", fileName.sourceSnapshotId().toString());
             }
-            detail.put("fileNameSource", fileName.originalNameFallback()
-                    ? "ORIGINAL_NAME_MISSING_APPROVAL_DATE" : "BUSINESS_FILE_NAME_RULE");
+            detail.put("fileNameSource", fileName.mergedSnapshotId() == null
+                    ? "ORIGINAL_UPLOAD_NAME" : "BUSINESS_FILE_NAME_RULE");
         }
         return JsonUtils.toJsonString(detail);
     }

@@ -110,7 +110,7 @@
             :historical="historical" v-bind="rowProps" @focus="goToFiles" @clear="goToFiles('')" @select="select"
             @preview="preview" @download="download" @merge="merge" @reset-preview="emit('resetPreview')"
           >
-            <template #access><slot name="access" :archives="archives" :requested-id="requestedId" :version-id="archive.version.id"></slot></template>
+            <template #access><slot name="access" :selected-files="selectedFiles" :archives="archives" :requested-id="requestedId" :version-id="archive.version.id"></slot></template>
           </MaterialPanel>
         </div>
         <div class="left" :hidden="tab !== 'changes'">
@@ -396,16 +396,29 @@ const copy = async (value: string) => {
   }
 }
 const preview = (row: Material, rows: Material[]) => emit('preview', row, rows)
-const download = (id: Id) => {
-  const file = view.value?.all.find(f => same(f.id, id))
-  if (!file) { message.error('此文件不属于当前可查看的材料。'); return }
+const downloadTarget = (file: Material): { id: Id; versionId: Id; source?: FileSource } => {
   const source = file.source
   const pinned = historical.value || !file.applicable || source.archive.version.status === 'OLD' ||
     focus.value || tab.value === 'changes' || tab.value === 'approvals'
   if (pinned && source.operation !== 'support') {
-    emit('download', file.id, { certificateId: props.detail.certificateId, versionId: source.archive.version.id,
-      sourceSnapshotId: source.snapshot.id })
-  } else emit('download', file.id)
+    return { id: file.id, versionId: source.archive.version.id, source: { certificateId: props.detail.certificateId, versionId: source.archive.version.id,
+      sourceSnapshotId: source.snapshot.id } }
+  }
+  return { id: file.id, versionId: source.archive.version.id }
+}
+const selectedFiles = (ids: string[]) => {
+  const files = new Map(view.value?.all.map(file => [String(file.id), file]))
+  return ids.map(id => {
+    const file = files.get(id)
+    if (!file) throw new Error('所选材料已变更，请刷新后重新选择。')
+    return downloadTarget(file)
+  })
+}
+const download = (id: Id) => {
+  const file = view.value?.all.find(f => same(f.id, id))
+  if (!file) { message.error('此文件不属于当前可查看的材料。'); return }
+  const target = downloadTarget(file)
+  emit('download', target.id, target.source)
 }
 const approvalPreview = (id: Id) => {
   const list = view.value?.all ?? []

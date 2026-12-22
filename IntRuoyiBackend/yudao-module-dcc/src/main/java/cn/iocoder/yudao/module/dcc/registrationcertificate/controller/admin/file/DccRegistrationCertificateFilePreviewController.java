@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegis
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateFileDownloadResult;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateArchiveService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateQueryService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateDetail;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +28,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -178,6 +185,35 @@ public class DccRegistrationCertificateFilePreviewController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDispositionAttachment(binary.fileName()))
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
                 .body(binary.bytes());
+    }
+
+    public record ZipFile(@NotNull @Positive Long businessFileId, @NotNull @Positive Long versionId,
+                          @Positive Long sourceSnapshotId) {}
+    public record ZipRequest(@NotNull @Positive Long certificateId,
+                             @NotNull @Size(min = 2) List<@NotNull @Valid ZipFile> files) {}
+
+    @PostMapping("/download-zip")
+    @Operation(summary = "打包下载所选注册证原件")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current') and "
+            + "@ss.hasAnyPermissions('dcc:registration-certificate:access-request:create', "
+            + "'dcc:registration-certificate:access-request:approve')")
+    public ResponseEntity<byte[]> downloadZip(@Valid @RequestBody ZipRequest selection,
+            @RequestHeader(DOWNLOAD_ATTEMPT_KEY_HEADER) String attemptKey, HttpServletRequest request) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        Long userId = getLoginUserId();
+        var context = DccRequestAuditContext.from(request, attemptKey);
+        var details = new java.util.HashMap<Long, DccRegistrationCertificateDetail>();
+        var items = selection.files().stream().map(file -> {
+            var detail = details.computeIfAbsent(file.versionId(), version -> queryService.getDetail(
+                    tenantId, userId, selection.certificateId(), version, context.withRequestId(attemptKey + ":" + version)));
+            return new DccRegistrationCertificateFileDeliveryService.ZipItem(
+                    file.businessFileId(), detail, file.sourceSnapshotId());
+        }).toList();
+        byte[] zip = deliveryService.downloadZip(tenantId, userId, items, attemptKey, context);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/zip"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDispositionAttachment("注册证材料.zip"))
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
+                .body(zip);
     }
 
     @GetMapping("/fda-510k/merged-pdf")

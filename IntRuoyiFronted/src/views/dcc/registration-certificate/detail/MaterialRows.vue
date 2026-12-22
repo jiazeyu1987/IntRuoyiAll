@@ -21,10 +21,10 @@ v-for="row in group.rows" :key="row.id" :class="compact ? 'file' : 'mrow'"
       </template>
       <template v-else>
         <strong>
-          <input v-if="requestPicker && !authorized.has(String(row.id))"
+          <input v-if="requestPicker"
             type="checkbox" :aria-label="'选择下载 ' + row.originalName"
             :checked="requestPicker.checked.has(String(row.id))"
-            :disabled="requestPicker.states.get(String(row.id)) !== ''"
+            :disabled="!!busy || (!authorized.has(String(row.id)) && requestPicker.states.get(String(row.id)) !== '')"
             @change="toggleRequest(row.id)" />
           {{ row.label }}
         </strong>
@@ -61,7 +61,7 @@ const emit = defineEmits<{ preview: [Material]; download: [Id] }>()
 const toggleRequest = (id: Id) => {
   const key = String(id)
   const picker = props.requestPicker
-  if (!picker || picker.states.get(key) !== '') return
+  if (!picker || (!props.authorized.has(key) && picker.states.get(key) !== '')) return
   if (picker.checked.has(key)) picker.checked.delete(key)
   else picker.checked.add(key)
 }
