@@ -1187,7 +1187,7 @@ public class DccControlledFileController {
 
     @GetMapping("/{id:\\d+}/download/editable")
     @Operation(summary = "Download the editable controlled file version")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:edit','dcc:controlled-file:download-editable') or @dccControlledFileQueryServiceImpl.canDownloadLibraryOriginal(#id)")
+    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:edit','dcc:controlled-file:download-editable') or @dccControlledFileQueryServiceImpl.canDownloadLibraryEditable(#id)")
     public ResponseEntity<byte[]> downloadEditableControlledFile(@PathVariable("id") Long id,
                                                                   @RequestParam("nonControlledWarningConfirmed") Boolean confirmed,
                                                                   @RequestParam("downloadRequestId") String requestId,

@@ -880,6 +880,8 @@ export const getControlledFileRelationPermissions = async (
 interface ProjectBrowserRow extends Omit<SelectorRow, 'latestControlledFileId' | 'currentActiveControlledFileId'> {
   referenceProjection?: unknown
   canEditFile?: boolean
+  canDownloadOriginal?: boolean
+  folderGrantOnly?: boolean
   latestControlledFileId?: Identity | null
   currentActiveControlledFileId?: Identity | null
   fileName: string
@@ -958,7 +960,8 @@ export const loadDccProjectBrowserPage = async (
       folderName: row.projectFolderName || '未记录',
       fileName: row.fileName, fileNumber: row.fileNumber, versionNo: row.versionNo,
       status: row.status, controlled: row.controlled, pendingEffect: row.pendingEffect,
-      executable: row.executable, canPreview: row.canPreview, canEditFile: row.canEditFile
+      executable: row.executable, canPreview: row.canPreview, canEditFile: row.canEditFile,
+      canDownloadOriginal: row.canDownloadOriginal, folderGrantOnly: row.folderGrantOnly
     }
   })
   return { list, total: response.total, referenceRows }

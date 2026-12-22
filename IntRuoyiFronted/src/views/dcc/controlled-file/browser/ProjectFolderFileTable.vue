@@ -114,7 +114,7 @@
             >
           </template>
           <template v-else>
-            <el-button v-if="canDownload" link @click="emit('download', row.file)"
+            <el-button v-if="typeof canDownload === 'function' ? canDownload(row.file) : canDownload" link @click="emit('download', row.file)"
               >下载原件</el-button
             >
             <el-button
@@ -147,7 +147,7 @@
               >修改</el-button
             >
             <el-button
-              v-if="canDelete"
+              v-if="canDelete && !row.file.folderGrantOnly"
               link
               type="danger"
               data-testid="dcc-controlled-file-delete"
@@ -171,7 +171,7 @@ import type { ReferenceRow } from '../relations/project-reference-contract'
 import { buildFolderFileRows, type FolderFileRow } from './folder-file-list'
 import { getDccControlledFileStatusLabel, type DccControlledFileStatus } from '../shared/lifecycle'
 const props = defineProps<{
-  canDownload?: boolean
+  canDownload?: boolean | ((file: FileCandidate) => boolean)
   canModifyIdentity?: (file: FileCandidate) => boolean
   readOnly?: boolean
   canManage?: (file: FileCandidate) => boolean

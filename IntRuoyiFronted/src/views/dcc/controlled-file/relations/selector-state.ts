@@ -6,6 +6,8 @@ export interface FileCandidate {
   controlled: boolean; pendingEffect: boolean; executable: boolean; canPreview: boolean
   currentActiveControlledFileId?: string | null
   canEditFile?: boolean
+  canDownloadOriginal?: boolean
+  folderGrantOnly?: boolean
 }
 export interface SelectorContext { contextKey: string; tenantId: string; masterId?: string; relationProjectId?: string; selectionMode?: 'multiple' | 'single'; forbidSelfRelation?: boolean; allowEmptySelection?: boolean; lockedMasterIds?: string[]; requirePreview?: boolean }
 export interface SelectorQuery { projectId?: string; folderId?: string; keyword: string; pageNo: number; pageSize: number }

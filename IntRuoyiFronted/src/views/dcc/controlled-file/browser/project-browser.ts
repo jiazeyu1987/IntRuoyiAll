@@ -67,6 +67,7 @@ export class ProjectBrowserState {
   loading = false
   error = ''
   usage: Record<string, { referenceProjectCount: number; referenced: boolean }> = {}
+  private libraryMode = false
   private projectsSequence = 0
   private projectSequence = 0
   private filesSequence = 0
@@ -105,6 +106,7 @@ export class ProjectBrowserState {
     this.filesSequence++; this.loading = false; this.rows = []; this.references = []; this.total = 0; this.usage = {}; this.error = ''
   }
   async selectProject(id: string) {
+    this.libraryMode = false
     const token = ++this.projectSequence
     this.project = undefined; this.folder = undefined; this.directories = []; this.folderError = ''; this.folderLoading = true
     this.scope = 'directory'; this.invalidateFiles()
@@ -118,6 +120,7 @@ export class ProjectBrowserState {
     finally { if (token === this.projectSequence) this.folderLoading = false }
   }
   async selectLibrary(project: DccDiscoveredProject) {
+    this.libraryMode = true
     this.project = project; this.folder = undefined; this.directories = []; this.scope = 'project'; this.invalidateFiles()
     this.folderLoading = true; this.folderError = ''
     try {
@@ -152,9 +155,9 @@ export class ProjectBrowserState {
         ...(this.scope === 'project' || this.scope === 'directory' ? { projectId: this.project!.id } : {}),
         ...(this.scope === 'directory' ? { folderId: this.folder!.folderId } : {}) }, { ...browserVersionOptions(this.versionView), listFilters: this.listFilters })
       if (token !== this.filesSequence) return false
-      const references = this.scope === 'directory' ? await this.mapReferences(page.referenceRows, this.project!.id, this.folder!.folderId!) : []
+      const references = !this.libraryMode && this.scope === 'directory' ? await this.mapReferences(page.referenceRows, this.project!.id, this.folder!.folderId!) : []
       if (token !== this.filesSequence) return false
-      const usage = await this.readUsage(page.list)
+      const usage = this.libraryMode ? {} : await this.readUsage(page.list)
       if (token !== this.filesSequence) return false
       this.rows = page.list; this.references = references; this.total = page.total; this.appliedKeyword = queryKeyword; this.usage = usage
     } catch (error) { if (token === this.filesSequence) { this.error = errorText(error); throw error }; return false }
@@ -162,6 +165,7 @@ export class ProjectBrowserState {
   }
   loadPage(query: SelectorQuery) { return loadSelectorBrowserPage(this.tenantId, query) }
   async refreshUsage(token = this.filesSequence) {
+    if (this.libraryMode) return
     const usage = await this.readUsage([...this.rows])
     if (token === this.filesSequence) this.usage = usage
   }

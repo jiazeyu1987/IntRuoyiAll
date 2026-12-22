@@ -18,6 +18,7 @@ import java.util.List;
 
 public interface DccControlledFileQueryService {
     boolean canDownloadLibraryOriginal(Long id);
+    boolean canDownloadLibraryEditable(Long id);
 
     DccDownloadFileBinary readCheckoutDownloadFile(Long userId, Long id, Long attachmentId,
             Boolean confirmed, String requestId, DccRequestAuditContext audit);

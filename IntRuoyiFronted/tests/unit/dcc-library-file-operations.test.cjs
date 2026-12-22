@@ -99,7 +99,7 @@ test('library original download requests the original variant and preserves down
   const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const declaration = ast.statements.find(n => n.declarationList?.declarations.some(d => d.name.text === 'downloadLibraryFile'))
   const calls = [], state = { error: '' }
-  const context = { exports: {}, state, triggerControlledFileVariantDownload: async (...args) => calls.push(args) }
+  const context = { exports: {}, state, canDownloadLibraryFile: () => true, triggerControlledFileVariantDownload: async (...args) => calls.push(args) }
   vm.runInNewContext(transpile(declaration.getText(ast) + '\nexports.download=downloadLibraryFile'), context)
   await context.exports.download({ controlledFileId: '9223372036854775000' })
   assert.equal(calls[0][0], '9223372036854775000')
