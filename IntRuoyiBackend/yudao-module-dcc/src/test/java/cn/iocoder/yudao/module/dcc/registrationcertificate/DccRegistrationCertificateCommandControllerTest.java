@@ -54,7 +54,8 @@ class DccRegistrationCertificateCommandControllerTest {
         Method deleteCertificate = DccRegistrationCertificateCommandController.class.getDeclaredMethod(
                 "deleteCertificate", Long.class, String.class, Integer.class, jakarta.servlet.http.HttpServletRequest.class);
         assertEquals("/{id}", deleteCertificate.getAnnotation(DeleteMapping.class).value()[0]);
-        assertPermission(deleteCertificate, "dcc:registration-certificate:delete");
+        assertEquals("@ss.hasAnyRoles('super_admin', 'tenant_admin')",
+                deleteCertificate.getAnnotation(PreAuthorize.class).value());
         assertIdempotencyHeader(deleteCertificate, 1);
 
         Method formalize = DccRegistrationCertificateCommandController.class.getDeclaredMethod(
