@@ -197,12 +197,17 @@ test('DCC summary matcher accepts labeled fields with real newlines and formal A
     'A/2'
   )
 })
-test('public pages expose official workbench and permitted taxonomy maintenance components', () => {
-  const browser = fs.readFileSync(
-    path.join(root, 'src/views/dcc/controlled-file/browser/index.vue'),
-    'utf8'
-  )
-  assert.ok(browser.includes('<ControlledFileWorkbenchEntry'))
+test('workbench shortcut stays on categories but is absent from controlled browsing and upload', () => {
+  const pageTemplate = (page) => {
+    const file = path.join(root, 'src/views/dcc/controlled-file', page, 'index.vue')
+    return parse(fs.readFileSync(file, 'utf8')).descriptor.template.content
+  }
+  for (const page of ['browser', 'controlled-upload']) {
+    assert.doesNotMatch(pageTemplate(page), /ControlledFileWorkbenchEntry|DCC\s*工作台/, page)
+  }
+  assert.match(pageTemplate('categories'), /<ControlledFileWorkbenchEntry\b/)
+})
+test('categories expose permitted taxonomy maintenance components', () => {
   const categories = fs.readFileSync(
     path.join(root, 'src/views/dcc/controlled-file/categories/index.vue'),
     'utf8'
