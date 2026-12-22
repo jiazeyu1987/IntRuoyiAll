@@ -186,6 +186,19 @@ public class DccRegistrationCertificateAccessPolicyService {
         }
     }
 
+    /** 申请不能突破下载时对过期材料的部门限制。 */
+    public boolean canRequestDownloadForVersion(Long tenantId, Long actorId,
+            DccRegistrationCertificateVersionDO version, LocalDateTime at) {
+        try {
+            assertFilePreviewAllowed(tenantId, actorId, version.getCertificateId(), version.getId(), at);
+            return canUseManagerDownload(actorId) || !isExpired(tenantId, version, at)
+                    || isRegistrationDepartment(tenantId, actorId);
+        } catch (ServiceException denied) {
+            if (isMissingDownloadGrant(denied)) return false;
+            throw denied;
+        }
+    }
+
     public Long findPendingDownloadRequestId(Long tenantId, Long actorId, Long businessFileId) {
         if (tenantId == null || actorId == null || businessFileId == null || businessFileId <= 0) {
             return null;

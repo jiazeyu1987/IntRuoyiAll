@@ -9,6 +9,7 @@
     <select id="cat" v-model="category" aria-label="材料分类"><option value="">全部材料分类</option><option v-for="n in labels" :key="n">{{ n }}</option></select>
     <button type="button" class="link" @click="clearFilters">重置</button>
   </div>
+  <div v-if="requestPicker" class="mb-12px"><slot name="access"></slot></div>
   <div class="scroll material-scroll" data-testid="registration-certificate-material-scroll">
     <div v-if="mergeSelection" class="note row merge">
       <strong>K 号 {{ mergeSelection.kpNumber || '—' }}</strong>
@@ -41,10 +42,11 @@ v-bind="rowProps" :rows="currentRows" :historical="historical"
         </details>
       </section>
     </template>
-    <slot name="access"></slot>
+    <slot v-if="!requestPicker" name="access"></slot>
   </div>
 </template>
 <script setup lang="ts">
+import type { RequestPicker } from '../download/types'
 import { computed, ref, watch } from 'vue'
 import type { ArchiveSnapshot, Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { is510k, type CertificateFacts } from '../shared/facts'
@@ -52,6 +54,7 @@ import { beforeActivation, materialCountText, filterGroups, operationLabel, same
 import MaterialRows from './MaterialRows.vue'
 
 const props = defineProps<{
+  requestPicker?: RequestPicker
   view: MaterialView; archive: RegistrationArchive; snapshot: ArchiveSnapshot; facts: CertificateFacts
   focus: string; sourceAvailable: boolean; historical: boolean; busy: string; authorized: Set<string>
 }>()
@@ -64,7 +67,7 @@ const keyword = ref('')
 const kpNumber = ref('')
 const category = ref('')
 const pending = computed(() => beforeActivation(props.archive, props.snapshot))
-const rowProps = computed(() => ({ busy: props.busy, authorized: props.authorized }))
+const rowProps = computed(() => ({ busy: props.busy, authorized: props.authorized, requestPicker: props.requestPicker }))
 const focused = computed(() => props.view.groups.find(g => g.entry.key === props.focus)?.entry)
 const mergeArchive = computed(() => focused.value?.archive ?? props.archive)
 const mergeSnapshot = computed(() => focused.value?.snapshot ?? props.snapshot)

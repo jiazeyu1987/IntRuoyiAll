@@ -37,7 +37,7 @@ v-if="attachmentActionError" type="error" show-icon :closable="false"
 v-model:active-tab="activeTab" :detail="detail" :historical-record="detail.status === 'OLD'"
         :previewing="!!selectedPreviewSource" :expanded="expanded"
         :authorized="downloadAuthorizedFileIds" :requested-id="routeDownloadFileId"
-        :can-download="canDownloadRegistrationFiles" :busy="downloadingBusinessFileId"
+        :request-picker="requestPicker" :can-download="canDownloadRegistrationFiles" :busy="downloadingBusinessFileId"
         @archive="handleArchive" @load-error="handleEvidenceError" @saved="loadDetail" @current="returnCurrent"
         @preview="openMaterial" @reset-preview="closePreview" @download="downloadAttachment" @merge="downloadMerged">
         <template #summary="{ certificateFacts: facts, primary }">
@@ -60,12 +60,15 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
         <template #supplement>
           <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
         </template>
-        <template #access="{ requestedId, versionId }">
+        <template #access="{ requestedId, versionId, archives }">
           <el-button
-            v-if="canRequestFileDownload && !accessLink"
+            v-if="canRequestFileDownload && (!accessLink || closedTarget)"
             type="primary" plain class="mt-12px" :aria-expanded="accessExpanded"
-            @click="accessExpanded = !accessExpanded"
+            @click="accessExpanded ? closeDownload(false) : openDownload()"
           >{{ accessExpanded ? '收起申请' : '下载申请' }}</el-button>
+          <span v-if="checkedIds.size" class="ml-12px">已选 {{ checkedIds.size }} 份
+            <el-button link type="primary" @click="checkedIds.clear()">清空选择</el-button>
+          </span>
           <el-alert
             v-if="accessRequestError"
             type="warning" :closable="false" class="mt-12px"
@@ -75,12 +78,13 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
             <RegistrationCertificateActionPanel
               v-if="viewMode === 'access-request'"
               initial-action="access" read-only :certificate-id="detail.certificateId"
-              :key="[detail.certificateId, versionId, requestedId].join('/')"
+              :key="[detail.certificateId, versionId, requestedId, accessExpanded].join('/')"
+              :archives="archives" :checked-ids="[...checkedIds]" @close-download="closeDownload"
               :version-id="versionId" :project-code-id="detail.projectCodeId"
               :business-file-id="requestedId"
               :downloadable-files="downloadableFiles"
               :initial-access-request-type="requestedId || accessExpanded ? 'DOWNLOAD_FILE' : undefined"
-              :initial-download-business-file-id="requestedId"
+              :initial-download-business-file-id="closedTarget ? undefined : requestedId"
             />
           </template>
         </template>
@@ -107,6 +111,7 @@ import { useRoute } from 'vue-router'
 import {
   downloadRegistrationCertificateFile,
   getRegistrationCertificateFileDownloadGrantStatuses,
+  getRegistrationDownloadOptions,
   getRegistrationCertificateAccessRequestStatus,
   getRegistrationCertificateDetail,
   getRegistrationCertificateHistory,
@@ -166,7 +171,25 @@ const routeDownloadFileId = computed(() => parsePositiveRouteQueryId(route.query
 const hasFileTarget = computed(() => route.query.downloadFileId !== undefined)
 const accessLink = computed(() => route.query.mode === 'access-request' || hasFileTarget.value)
 const accessExpanded = ref(false)
+const closedTarget = ref(false)
+const checkedIds = ref(new Set<string>())
+const selectable = ref(new Map<string, string>())
+const openDownload = (id?: Id) => {
+  if (id != null) checkedIds.value.add(String(id))
+  accessExpanded.value = true
+}
+const closeDownload = (submitted: boolean) => {
+  accessExpanded.value = false
+  if (hasFileTarget.value) closedTarget.value = true
+  if (submitted) {
+    checkedIds.value.clear()
+    void loadDetail()
+  }
+}
+const requestPicker = computed(() => canRequestFileDownload.value && (!accessLink.value || closedTarget.value)
+  ? { checked: checkedIds.value, states: selectable.value, open: openDownload } : undefined)
 const viewMode = computed(() => {
+  if (closedTarget.value && !accessExpanded.value) return 'current'
   if (route.query.mode === 'access-request') return 'access-request'
   if (canRequestFileDownload.value && (accessExpanded.value || hasFileTarget.value)) return 'access-request'
   if (route.query.mode === 'old-detail') return 'old-detail'
@@ -185,19 +208,6 @@ const selectedPreviewTitle = ref('')
 const downloadingBusinessFileId = ref('')
 const downloadAuthorizedFileIds = ref<Set<string>>(new Set())
 const evidenceFileIds = ref<Array<number | string>>([])
-const summaryFactFields = computed(() => {
-  if (!detail.value) return []
-  const type = parseFacts(detail.value.factsJson).certificateType
-  return [
-    'classification',
-    'expiryDate',
-    ...(type === 'DOMESTIC'
-      ? ['firstObtainedDate', 'effectiveDate']
-      : type === 'CE'
-        ? ['firstObtainedDate']
-        : ['approvalDate'])
-  ]
-})
 type EvidenceAttachment = {
   id: number | string
   originalName: string
@@ -268,6 +278,8 @@ watch(
   [routeCertificateId, accessRequestId, detailVersionId, () => route.query.mode, () => route.query.downloadFileId],
   () => {
     accessExpanded.value = false
+    closedTarget.value = false
+    checkedIds.value.clear()
     activeBasicTab.value = 'certificate'
     activeTab.value = accessLink.value ? 'files' : 'basic'
   },
@@ -276,6 +288,23 @@ watch(
 watch([activeTab, canRequestFileDownload, detail], ([tab, eligible, certificate]) => {
   if (tab !== 'files' || !eligible || !certificate) accessExpanded.value = false
 })
+watch([activeTab, evidenceFileIds, canRequestFileDownload], async ([tab, ids, allowed], _, invalidate) => {
+  selectable.value = new Map()
+  if (!allowed || tab !== 'files' || !detail.value || !ids.length) return
+  let stale = false
+  invalidate(() => { stale = true })
+  try {
+    const options = await getRegistrationDownloadOptions(detail.value.certificateId, ids)
+    if (stale) return
+    const states = new Map(ids.map(id => [String(id), '不可申请']))
+    for (const option of options) {
+      states.set(String(option.businessFileId), option.revision ? '' : option.status === 'PENDING' ? '审批中' : '已授权')
+    }
+    selectable.value = states
+  } catch (error) {
+    if (!stale) attachmentActionError.value = resolveRegistrationCertificateUserMessage(error, '下载申请状态读取失败')
+  }
+}, { immediate: true })
 const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
   evidenceFileIds.value = ids
   const generation = detailLoadVersion
@@ -548,8 +577,8 @@ const accessRequestError = computed(() => {
       !checkPermi(['dcc:registration-certificate:access-request:create'])) {
     return '当前账号没有注册证访问申请权限。'
   }
-  if (!hasFileTarget.value) return ''
-  // The shared picker defaults to its first option. Never substitute it for a specific link target.
+  if (!hasFileTarget.value || closedTarget.value) return ''
+  // A direct link must identify exactly one visible material.
   const raw = route.query.downloadFileId
   const id = routeDownloadFileId.value
   if (!id || (Array.isArray(raw) && raw.length !== 1) ||

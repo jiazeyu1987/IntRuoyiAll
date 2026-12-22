@@ -54,7 +54,7 @@ function frozenNames(a: RegistrationArchive, s: ArchiveSnapshot, f: CertificateF
       ? selection.projectCodes?.join('、') || selection.projectCode : undefined)
   }
 }
-export function ceRecords(a: RegistrationArchive, s: ArchiveSnapshot, f: CertificateFacts) {
+export function ceRecords(a: RegistrationArchive, f: CertificateFacts) {
   if (f.certificateType !== 'CE') return []
   if (a.version.versionType === 'RENEWAL_CERTIFICATE') {
     const initial = parseFacts(versionSnapshot(a).factsJson)
@@ -71,7 +71,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const ce = type === 'CE'
   const fda = type === 'FDA'
   const exempt = fda && facts.submissionType === 'EXEMPT'
-  const revisionRows = ceRecords(a, s, facts)
+  const revisionRows = ceRecords(a, facts)
   const number = fda ? exempt ? undefined : facts.kpNumber
     : ce && revisionRows.length ? revisionRows[revisionRows.length - 1].certificateNo : facts.certificateNo
   const title = type === 'DOMESTIC' ? s.productName : facts.productNameEn || s.productName

@@ -443,7 +443,7 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
   new Function('exports','require',transform(fs.readFileSync('src/api/common/filePreview.ts','utf8')))(preview,()=>({}))
   function component(name) {
     if (components[name]) return components[name]
-    const filename = path.join(root,name==='ActionPanel'?'workflow':'detail',name+'.vue')
+    const filename = path.join(root,name==='ActionPanel'?'workflow':name.startsWith('Download')?'download':'detail',name+'.vue')
     const { descriptor } = parse(fs.readFileSync(filename,'utf8'), { filename })
     for (const m of descriptor.template.content.matchAll(/<(el-[a-z-]+)/g)) tags.add(m[1])
     const script = compileScript(descriptor,{id:name})
@@ -451,6 +451,18 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
       compilerOptions:{bindingMetadata:script.bindings}})
     const result = {}
     const local = id => {
+      if (access.transport && (id==='@/api/dcc/registrationCertificate' || id==='./submit')) {
+        const output={}
+        const source=id==='./submit'?path.join(root,'download/submit.ts'):'src/api/dcc/registrationCertificate/index.ts'
+        new Function('exports','require',transform(fs.readFileSync(source,'utf8')))(output,dep=>{
+          if(dep==='@/config/axios')return {default:access.transport}
+          if(dep==='@/utils')return {generateUUID:()=> 'key'}
+          if(dep==='qs')return {default:require('qs')}
+          return local(dep)
+        })
+        return output
+      }
+      if (access.transport && id.endsWith('/DownloadRequest.vue')) return {default:component('DownloadRequest')}
       if (id==='vue') return vue
       if (id==='vue-router') return {useRoute:()=>route}
       if (id==='@/router' || id==='@/utils/filt') return {}
@@ -462,6 +474,7 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
       if (id==='@/api/dcc/registrationCertificate') return {
         getRegistrationCertificateDetail:async id=>({...detail,certificateId:id}),
         getRegistrationCertificateHistory:readHistory,
+        getRegistrationDownloadOptions: async (_,ids)=>ids.map(businessFileId=>({businessFileId,status:'AVAILABLE',revision:'v1'})),
         getRegistrationCertificateFileDownloadGrantStatuses:async ids=>ids.map(businessFileId=>({businessFileId,canDownload:true}))
       }
       if (id==='@/api/dcc/registrationCertificate/archive') return api
@@ -511,7 +524,7 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
   },{summary:values=>{summary=values;return vue.h('div')}})})
   tags.add('ContentWrap')
   for(const tag of tags) app.component(tag,{inheritAttrs:false,setup(_,ctx){
-    return ()=>vue.h(tag,ctx.attrs,tag==='el-table-column'?[]:[ctx.slots.header?.(),ctx.slots.default?.()])
+    return ()=>vue.h(tag,ctx.attrs,tag==='el-table-column'?[]:[ctx.slots.header?.({titleId:'title'}),ctx.slots.default?.()])
   }})
   app.onUnmount(()=>{if(!previousDocument) delete global.document})
   app.mount(host)
@@ -923,7 +936,7 @@ test('real material rows expose independent preview and download actions for cre
   }finally{c.app.unmount()}
 })
 
-test('eligible employee has no inline request on ungranted rows and the central access link keeps its file id',async()=>{
+test('basic detail keeps direct download guarded and the central access link keeps its file id',async()=>{
   const a=archive('DOMESTIC')
   addFiles(a,[initial,'DOMESTIC_INSTRUCTIONS'])
   const c=await mountWorkspace(a,[],undefined,true)
@@ -978,7 +991,8 @@ test('normal detail keeps workflow unmounted until an eligible employee opens th
     strict.deepEqual(c.instances.ActionPanel.downloadFileOptions.map(f=>f.businessFileId),[1000,1001])
     strict.deepEqual(c.nodes('button').filter(n=>n.props.role==='tab').map(n=>n.props['data-tab']),['basic','files','changes','approvals'])
     strict.ok(c.nodes('div').some(n=>n.props.class==='left' && !n.props.hidden && c.walk(n).includes(c.nodes('access-panel')[0])))
-    strict.equal(c.buttons('提交访问申请').length,1)
+    strict.equal(c.buttons('提交访问申请').length,0)
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[])
     await c.click('收起申请')
     strict.equal(page.viewMode,'current')
     strict.equal(page.activeTab,'files')
@@ -1074,15 +1088,15 @@ test('access links bind only the specified formal file, never substitute the fir
     await c.flush()
     strict.equal(c.instances.index.activeTab,'files')
     strict.equal(c.nodes('access-panel').length,1)
-    strict.equal(c.instances.ActionPanel.selectedDownloadBusinessFileId,1001)
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[1001])
     c.route.query.downloadFileId='1000'
     await c.flush()
-    strict.equal(c.instances.ActionPanel.selectedDownloadBusinessFileId,1000)
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[1000])
     c.route.query.mode='access-request'
     c.route.query.downloadFileId=['1001']
     await c.flush()
     strict.equal(c.nodes('access-panel').length,1)
-    strict.equal(c.instances.ActionPanel.selectedDownloadBusinessFileId,1001)
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[1001])
     for(const id of ['9999','-1','',null,['1000','1001']]){
       c.route.query.downloadFileId=id
       await c.flush()
@@ -1092,13 +1106,13 @@ test('access links bind only the specified formal file, never substitute the fir
     }
     c.route.query.downloadFileId='1001'
     await c.flush()
-    strict.equal(c.instances.ActionPanel.selectedDownloadBusinessFileId,1001)
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[1001])
     strict.equal(c.instances.ActionPanel.accessRequestType,'DOWNLOAD_FILE')
     delete c.route.query.downloadFileId
     await c.flush()
     strict.equal(c.nodes('access-panel').length,1)
     strict.equal(c.instances.ActionPanel.accessRequestType,'VIEW_OLD_CERTIFICATE')
-    strict.equal(c.instances.ActionPanel.selectedDownloadBusinessFileId,1000)
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[])
     delete c.route.query.mode
     await c.flush()
     strict.equal(c.nodes('access-panel').length,0)
@@ -1227,4 +1241,135 @@ test('换号只留新 Summary 时逐项列缺件，不能合并，原号三份�
     await c.flush()
     strict.deepEqual(c.panel.currentRows.slice(0,3).map(r=>r.id),[1000,1001,1002])
   } finally { c.app.unmount() }
+})
+
+const { downloadCatalog, applyOptions } = load('download/catalog')
+test('国内沿用批件保留原始编号，旧证不在可见档案时不返回原件',()=>{
+  const old=archive('DOMESTIC',{certificateNo:'国内原证'},9)
+  old.version.status='OLD'
+  addFiles(old,[initial])
+  addChange(old,21,['CHANGE_APPROVAL'])
+  const current=archive('DOMESTIC',{certificateNo:'国内新证',domesticChangeIds:[21]})
+  addFiles(current,[initial])
+  const list=downloadCatalog([old,current])
+  strict.equal(list.certificateNo,'国内新证')
+  strict.equal(list.files.find(f=>f.id===2100).historical,false)
+  strict.match(list.files.find(f=>f.id===2100).source,/沿用.*国内原证/)
+  strict.match(list.files.find(f=>f.id===900).groupName,/历史材料.*国内原证/)
+  strict.deepEqual(downloadCatalog([current]).files.map(f=>f.id),[1000])
+})
+test('CE 同名文件与旧版本编号按源快照保留，禁选与授权独立于适用性',()=>{
+  const old=archive('CE',{ceCertificates:[{certificateNo:'原CE'}]},9)
+  old.version.status='OLD'
+  addFiles(old,[initial])
+  const current=archive('CE',{ceCertificates:[{certificateNo:'新CE'}]})
+  addFiles(current,[initial,'CE_DOC','CE_IFU','CE_OTHER_FILE'])
+  current.files.push({...current.files[1]})
+  const list=downloadCatalog([current,old])
+  strict.equal(list.files.length,5)
+  strict.equal(list.files.filter(f=>!f.historical).length,4)
+  strict.match(list.files[4].groupName,/原CE/)
+  const {files,revisions}=applyOptions(list.files,[
+    {businessFileId:'1000',status:'PENDING'}, {businessFileId:1001,status:'AUTHORIZED'},
+    {businessFileId:1002,status:'REJECTED',rejectReason:'用途',revision:'3'},
+    {businessFileId:900,status:'WITHDRAWN',revision:'4'}
+  ])
+  strict.deepEqual(files.map(f=>f.status),['PENDING','AUTHORIZED','REJECTED','BLOCKED','WITHDRAWN'])
+  strict.equal(files[2].rejectReason,'用途')
+  strict.deepEqual([...revisions.keys()],['1002','900'])
+  old.snapshots[0].factsJson=JSON.stringify({certificateType:'CE'})
+  strict.match(downloadCatalog([current,old]).files[4].groupName,/未记录/)
+})
+test('FDA 三件套只通过当前快照的文件引用勾选，历史 K 号单列',()=>{
+  const a=fda('TRADITIONAL_510K')
+  addChange(a,23,kinds,{kpNumber:'K2'})
+  const next=selection(101,'K2',[2300,2301,2302])
+  next.parts.forEach(p=>p.sourceSnapshotId=101)
+  a.fdaSelections.push(next)
+  const {files}=downloadCatalog([a])
+  strict.deepEqual(files.filter(f=>f.currentFdaTrio).map(f=>f.id),[2300,2301,2302])
+  strict.ok(files.filter(f=>f.id<2300).every(f=>f.historical && f.groupName.includes('K1')))
+})
+
+test('材料页已勾选的文件与单份入口一起带入，返回后刷新在审状态',async()=>{
+  const a=archive('DOMESTIC')
+  addFiles(a,[initial,'DOMESTIC_INSTRUCTIONS'])
+  const c=await mountWorkspace(a,[],undefined,true)
+  try {
+    const page=c.instances.index
+    await c.click('查看全部材料 ›')
+    page.downloadAuthorizedFileIds.clear()
+    await c.flush()
+    const row=id=>c.nodes('div').find(n=>String(n.props['data-business-file-id'])===id &&
+      c.walk(n).some(child=>child.type==='input' && child.props.type==='checkbox'))
+    const box=id=>c.walk(row(id)).find(n=>n.type==='input')
+    box('1000').props.onChange()
+    await c.flush()
+    strict.equal(box('1000').props.checked,true)
+    c.walk(row('1001')).find(n=>n.type==='button' && c.label(n)==='申请下载').props.onClick()
+    await c.flush()
+    strict.deepEqual(c.instances.ActionPanel.selectedDownloadBusinessFileIds,[1000,1001])
+    c.instances.ActionPanel.closeRequest(true)
+    await c.flush()
+    strict.equal(page.checkedIds.size,0)
+    strict.equal(page.activeTab,'files')
+    strict.equal(c.nodes('access-panel').length,0)
+    page.downloadAuthorizedFileIds.clear()
+    page.selectable.set('1000','审批中')
+    await c.flush()
+    strict.equal(box('1000').props.disabled,true)
+    strict.match(c.label(row('1000')),/审批中/)
+  } finally {c.app.unmount()}
+})
+
+test('从材料页打开真实申请弹窗，混合提交一单并读取真实接口格式的回执',async()=>{
+  const current=archive('CE',{certificateNo:'CE2'})
+  const old=archive('CE',{certificateNo:'CE1'},9)
+  old.version.status='OLD'
+  current.relatedVersionIds=[9]
+  addFiles(current,[initial,'CE_DOC','CE_IFU','CE_OTHER_FILE'])
+  addFiles(old,[initial])
+  const sent=[]
+  const transport={
+    get:async ({url,params,headers})=>{
+      if(url.endsWith('/download-grants'))return params.businessFileIds.split(',').map(businessFileId=>({businessFileId,canDownload:false}))
+      if(url.endsWith('/download-submission')){
+        strict.equal(headers['Idempotency-Key'],'key')
+        return {requestId:'777',status:'BPM_BOUND'}
+      }
+      if(url.includes('/501') && !url.includes('history'))return {certificateId:501,versionId:10,snapshotId:100,status:'CURRENT',factsJson:current.snapshots[0].factsJson}
+      throw Error('unexpected read '+url)
+    },
+    post:async ({url,params,data,headers})=>{
+      if(url.endsWith('/download-options')){
+        strict.equal(params.certificateId,501)
+        return data.map(businessFileId=>({businessFileId,status:'AVAILABLE',revision:'snapshot-'+businessFileId}))
+      }
+      strict.equal(url,'/dcc/registration-certificates/access-requests')
+      strict.equal(headers['Idempotency-Key'],'key')
+      sent.push(data)
+      return '777'
+    }
+  }
+  const c=await mountWorkspace(current,[old],undefined,true,undefined,{transport})
+  try {
+    await c.click('查看全部材料 ›')
+    await c.click('下载申请')
+    const dialog=c.instances.DownloadDialog
+    strict.equal(dialog.groups.length,2)
+    for(const group of dialog.groups)dialog.setPicked(group.can,true)
+    await c.flush()
+    await c.click('下一步，填写用途')
+    dialog.purpose='  客户核查  '
+    await c.flush()
+    await c.click('提交下载申请（5 份）')
+    strict.equal(sent.length,1)
+    strict.deepEqual(sent[0].businessFileIds,[1000,1001,1002,1003,900])
+    strict.equal(sent[0].fileRevisions[900],'snapshot-900')
+    strict.equal(sent[0].purpose,'客户核查')
+    strict.equal(dialog.receipt.requestId,'777')
+    strict.equal(dialog.receipt.status,'审批中')
+    await c.click('返回材料列表')
+    strict.equal(c.nodes('access-panel').length,0)
+  } finally {c.app.unmount()}
 })
