@@ -3,7 +3,7 @@
     <el-collapse-item name="filters" title="分类组合筛选与日期范围">
       <el-form class="filter-form" label-width="var(--filter-label-width)" @submit.prevent="apply">
         <div class="fields">
-          <el-form-item v-for="key in visibleFields" :key="key" :label="fieldLabel(key, types)">
+          <el-form-item v-for="key in visibleFields" :key="key" :label="fieldLabel(key, types, scope)">
             <el-popover
               v-if="key === 'ownerCompanyId'"
               v-model:visible="companyOpen"
@@ -49,6 +49,7 @@
             </el-popover>
             <el-select
               v-else-if="key === 'classification'"
+              @change="clearInapplicable"
               v-model="filters[key]"
               multiple
               clearable
@@ -114,7 +115,7 @@
               v-for="key in sortKeys"
               :key="key"
               :value="key"
-              :label="fieldLabel(key, types)" /></el-select
+              :label="fieldLabel(key, types, scope)" /></el-select
           ><el-select v-model="query.sortOrder" :disabled="!query.sortField"
             ><el-option label="升序" value="asc" /><el-option
               label="降序"
@@ -134,10 +135,10 @@
     ><span
       >{{
         applied.sortField
-          ? `${labels[applied.sortField]}${applied.sortOrder === 'asc' ? '升序' : '降序'}`
+          ? `${fieldLabel(applied.sortField, selectedTypes(applied.combinedFilters), listScope(applied.combinedFilters))}${applied.sortOrder === 'asc' ? '升序' : '降序'}`
           : '创建时间倒序'
       }}
-      · 过期置底</span
+      <template v-if="listScope(applied.combinedFilters) !== 'filing'"> · 过期置底</template></span
     ></div
   >
 </template>
@@ -150,6 +151,7 @@ import {
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS
 } from '../shared/state'
 import {
+  listScope,
   applicable,
   dateFields,
   defaultKeys,
@@ -170,12 +172,13 @@ watchSyncEffect(() => {
 })
 const filters = computed<Record<string, string[]>>(() => query.value.combinedFilters)
 const types = computed(() => selectedTypes(filters.value))
-const visibleFields = computed(() => filterFields.filter((key) => applicable(key, types.value)))
-const visibleDates = computed(() => dateFields.filter((key) => applicable(key, types.value)))
+const scope = computed(() => listScope(filters.value))
+const visibleFields = computed(() => filterFields.filter((key) => applicable(key, types.value, scope.value)))
+const visibleDates = computed(() => dateFields.filter((key) => applicable(key, types.value, scope.value)))
 const sortKeys = computed(() => [
-  ...defaultKeys(types.value),
+  ...defaultKeys(types.value, scope.value),
   ...['ownerCompanyName', 'reminder', 'firstObtainedDate'].filter((key) =>
-    applicable(key, types.value)
+    applicable(key, types.value, scope.value)
   )
 ])
 const options = (key: string) =>
@@ -193,8 +196,11 @@ const syncDirection = () => {
 }
 const changeTypes = () => {
   delete filters.value.classification
+  clearInapplicable()
+}
+const clearInapplicable = () => {
   for (const key of Object.keys(filters.value)) {
-    if (!applicable(key.replace(/(Start|End)$/, ''), types.value)) delete filters.value[key]
+    if (!applicable(key.replace(/(Start|End)$/, ''), types.value, scope.value)) delete filters.value[key]
   }
   if (query.value.sortField && !sortKeys.value.includes(query.value.sortField)) {
     query.value.sortField = undefined
@@ -235,7 +241,7 @@ const appliedTags = computed(() =>
       const base = key.replace(/(Start|End)$/, '')
       return {
         key,
-        text: `${labels[base]}${key.endsWith('Start') ? '起始' : key.endsWith('End') ? '截止' : ''}：${key === 'ownerCompanyId' ? `已选 ${values.length} 家` : values.map((value) => (key === 'classification' ? value.replace('|', ' · ') : (options(key).find((o) => String(o.value) === value)?.label ?? value))).join('、')}`
+        text: `${fieldLabel(base, selectedTypes(props.applied.combinedFilters), listScope(props.applied.combinedFilters))}${key.endsWith('Start') ? '起始' : key.endsWith('End') ? '截止' : ''}：${key === 'ownerCompanyId' ? `已选 ${values.length} 家` : values.map((value) => (key === 'classification' ? value.replace('|', ' · ') : (options(key).find((o) => String(o.value) === value)?.label ?? value))).join('、')}`
       }
     })
 )

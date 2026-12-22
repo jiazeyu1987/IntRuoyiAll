@@ -27,7 +27,7 @@ v-bind="rowProps" :rows="currentRows" :historical="historical"
       <div v-else class="empty">没有符合条件的适用材料。</div>
     </template>
     <template v-else>
-      <div v-if="!focus && scope === 'history' && !sourceAvailable" class="note warning">当前档案未返回可查看的延续原证。旧证材料需有对应的查看权限。</div>
+      <div v-if="!isFiling(facts) && !focus && scope === 'history' && !sourceAvailable" class="note warning">当前档案未返回可查看的延续原证。旧证材料需有对应的查看权限。</div>
       <div v-if="!groups.length" class="empty">{{ keyword || category || kpNumber ? '没有符合筛选条件的材料' : scope === 'history' && !focus ? '当前可见范围内暂无历史材料' : '本次没有符合条件的材料' }}</div>
       <section v-for="group in groups" :key="group.entry.key" class="panel">
         <div class="panelhead"><strong>{{ entryTitle(group.entry) }}</strong><span>{{ materialCountText(group.rows) }}</span><template v-if="group.entry.archive.version.status === 'PENDING_EFFECTIVE'"><span class="mtag">待生效</span></template>
@@ -49,7 +49,7 @@ v-bind="rowProps" :rows="currentRows" :historical="historical"
 import type { RequestPicker } from '../download/types'
 import { computed, ref, watch } from 'vue'
 import type { ArchiveSnapshot, Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
-import { is510k, type CertificateFacts } from '../shared/facts'
+import { isFiling, is510k, type CertificateFacts } from '../shared/facts'
 import { beforeActivation, materialCountText, filterGroups, operationLabel, same, selectionFor, selectionProblems, sharedSnapshot, type Entry, type Material, type MaterialView, type Scope } from './materials'
 import MaterialRows from './MaterialRows.vue'
 
@@ -103,7 +103,7 @@ const scopes = computed<{ value: Scope; label: string }[]>(() => {
     { value: 'initial', label: '新建' },
     { value: 'change', label: '变更' }
   ]
-  if (props.facts.certificateType !== 'FDA') items.push({ value: 'renewal', label: '延续' })
+  if (!isFiling(props.facts) && props.facts.certificateType !== 'FDA') items.push({ value: 'renewal', label: '延续' })
   return [...items, { value: 'history', label: '历史材料' }]
 })
 const numbers = computed(() => [...new Set(filterGroups(props.view, scope.value, '', '', '')

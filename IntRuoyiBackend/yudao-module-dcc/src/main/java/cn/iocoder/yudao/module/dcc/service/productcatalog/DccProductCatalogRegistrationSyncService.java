@@ -72,8 +72,8 @@ public class DccProductCatalogRegistrationSyncService {
         row.setRegistrationCertificateNumber(certificateNumber(facts));
         row.setCertificateHolder(facts.getCertificateHolder());
         row.setRegistrationPlace(snapshot.getResidenceAddress());
-        row.setEffectiveDate(formatDate(facts.getEffectiveDate()));
-        row.setExpiryDate(formatDate(facts.getExpiryDate()));
+        row.setEffectiveDate(facts.isFiling() ? null : formatDate(facts.getEffectiveDate()));
+        row.setExpiryDate(facts.isFiling() ? null : formatDate(facts.getExpiryDate()));
         row.setClassification(facts.getClassification());
         row.setRegistrationInfoLink(facts.getRegistrationLink());
     }
@@ -124,8 +124,8 @@ public class DccProductCatalogRegistrationSyncService {
                 .set(DccProductCatalogDO::getCertificateHolder, facts.getCertificateHolder())
                 .set(DccProductCatalogDO::getRegistrationInfoLink, facts.getRegistrationLink())
                 .set(DccProductCatalogDO::getRegistrationPlace, projection.snapshot().getResidenceAddress())
-                .set(DccProductCatalogDO::getEffectiveDate, formatDate(facts.getEffectiveDate()))
-                .set(DccProductCatalogDO::getExpiryDate, formatDate(facts.getExpiryDate()))
+                .set(DccProductCatalogDO::getEffectiveDate, facts.isFiling() ? null : formatDate(facts.getEffectiveDate()))
+                .set(DccProductCatalogDO::getExpiryDate, facts.isFiling() ? null : formatDate(facts.getExpiryDate()))
                 .set(DccProductCatalogDO::getClassification, facts.getClassification()));
     }
 

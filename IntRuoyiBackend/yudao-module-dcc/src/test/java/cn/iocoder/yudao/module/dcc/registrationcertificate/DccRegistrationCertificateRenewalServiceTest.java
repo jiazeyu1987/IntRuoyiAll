@@ -192,6 +192,28 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         verify(registrationHandlingTasks).recordDecision(1L, 100L, submitted.requestId(), false, "资料不合格");
     }
     @Test
+    void filingCannotBeTheSourceOrTargetOfRenewal() {
+        CurrentFixture current = seedCurrentCertificate();
+        var target = new DccRegistrationCertificateRenewalCommand(
+                1L, 99L, "target-filing", "target-trace", current.certificateId(), 1,
+                current.currentVersionId(), current.stagedFileId(),
+                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2031, 9, 1),
+                true, "备案-01", "第一类");
+        var targetError = assertThrows(ServiceException.class, () -> service.uploadRenewalCandidate(target));
+        assertEquals("第一类备案凭证不能作为延续的原证或目标证", targetError.getMessage());
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                "{\"certificateType\":\"DOMESTIC\",\"classification\":\"Ⅰ类\",\"expiryDate\":\"2020-01-01\"}",
+                current.currentSnapshotId());
+        var sourceError = assertThrows(ServiceException.class, () -> service.submitRenewalForApproval(
+                new DccRegistrationCertificateRenewalSubmitCommand(1L, 99L, "filing-no-renewal", "filing-trace",
+                        current.certificateId(), 1, current.currentVersionId(), LocalDate.of(2026, 8, 1),
+                        null, null, false, null, null, renewalApprovalFile())));
+        assertEquals("第一类备案凭证不办理延续", sourceError.getMessage());
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request WHERE certificate_id=?", current.certificateId()));
+        assertNull(certificateMapper.selectById(current.certificateId()).getPendingVersionId());
+    }
+
+    @Test
     void fdaRejectsExpiryRenewalBeforeCreatingApproval() {
         CurrentFixture current = seedCurrentCertificate();
         var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();

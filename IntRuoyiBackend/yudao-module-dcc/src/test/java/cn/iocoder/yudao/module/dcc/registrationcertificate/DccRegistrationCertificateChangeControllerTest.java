@@ -91,6 +91,33 @@ class DccRegistrationCertificateChangeControllerTest {
     }
 
     @Test
+    void filingChangeAcceptsNameOnlyWithoutApprovalDocumentOrEventDate() throws Exception {
+        var service = mock(DccRegistrationCertificateChangeService.class);
+        var approval = mock(DccRegistrationCertificateApprovalService.class);
+        var controller = new DccRegistrationCertificateChangeController(service, approval);
+        when(service.submitChangeForApproval(any(DccRegistrationCertificateChangeCommand.class))).thenReturn(66L);
+        TenantContextHolder.setTenantId(11L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(22L);
+            MockMvcBuilders.standaloneSetup(controller).build()
+                    .perform(multipart("/dcc/registration-certificates/99/changes")
+                            .header("Idempotency-Key", "FILING-CHANGE-HTTP")
+                            .header("User-Agent", "JUnit filing multipart")
+                            .param("expectedRowVersion", "7").param("changeTypes", "PRODUCT_NAME")
+                            .param("structuredValues[PRODUCT_NAME]", "新备案名称"))
+                    .andExpect(status().isOk());
+        }
+        var command = ArgumentCaptor.forClass(DccRegistrationCertificateChangeCommand.class);
+        verify(service).submitChangeForApproval(command.capture());
+        assertEquals(List.of("PRODUCT_NAME"), command.getValue().changeTypes());
+        assertEquals("新备案名称", command.getValue().structuredValues().get("PRODUCT_NAME"));
+        org.junit.jupiter.api.Assertions.assertNull(command.getValue().file());
+        org.junit.jupiter.api.Assertions.assertNull(command.getValue().approvalDate());
+        verify(approval).startNativeApproval(org.mockito.ArgumentMatchers.eq(11L),
+                org.mockito.ArgumentMatchers.eq(22L), any(DccRegistrationCertificateApprovalStartCommand.class));
+    }
+
+    @Test
     void applyChangeBindsMultipartFormDataWithMultipleStructuredValues() throws Exception {
         DccRegistrationCertificateChangeService changeService =
                 mock(DccRegistrationCertificateChangeService.class);

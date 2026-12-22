@@ -45,6 +45,17 @@ public final class DccRegistrationCertificateClassification {
         return LABELS.getOrDefault(type + "|" + key, value.trim());
     }
 
+    /** Matches label() for domestic filing records in queries using snapshot alias s. */
+    public static final String FILING_SQL = """
+            COALESCE(CONCAT(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')), '|',
+              REPLACE(REPLACE(UPPER(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification'))),
+                  ' ', ''), 'Ⅰ', 'I')), '') IN ('DOMESTIC|第一类','DOMESTIC|一类','DOMESTIC|I类','DOMESTIC|I')
+            """.trim();
+
+    public static boolean isFiling(String type, String value) {
+        return "DOMESTIC".equals(type) && "第一类".equals(label(type, value));
+    }
+
     public static String requireStandard(String type, String value) {
         if (value == null || !value.equals(LABELS.get(type + "|" + value.replace(" ", "").toUpperCase(Locale.ROOT)))) {
             throw invalidParamException("请选择当前注册证类型对应的产品分类");

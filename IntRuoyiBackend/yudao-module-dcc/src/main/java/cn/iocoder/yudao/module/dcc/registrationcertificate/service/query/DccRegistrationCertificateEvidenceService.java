@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.query;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import java.util.Map;
@@ -68,6 +69,12 @@ public class DccRegistrationCertificateEvidenceService {
                AND (EXISTS (SELECT 1 FROM dcc_registration_certificate_change ch
                       WHERE ch.tenant_id=r.tenant_id AND ch.certificate_id=r.certificate_id AND ch.deleted=0
                         AND ch.source_version_id=? AND ch.approval_request_id=r.id)
+                 OR (JSON_UNQUOTE(JSON_EXTRACT(r.detail_json,'$.operation'))='UPLOAD_CERTIFICATE'
+                     AND EXISTS (SELECT 1 FROM dcc_registration_certificate_version v
+                         JOIN dcc_registration_certificate_snapshot s ON s.tenant_id=v.tenant_id
+                          AND s.version_id=v.id AND s.deleted=0
+                        WHERE v.tenant_id=r.tenant_id AND v.certificate_id=r.certificate_id AND v.id=?
+                          AND v.version_type='INITIAL_CERTIFICATE' AND v.deleted=0 AND %s))
                  OR (JSON_UNQUOTE(JSON_EXTRACT(r.detail_json,'$.operation'))='MODIFY_CERTIFICATE_ATTRIBUTES'
                      AND EXISTS (SELECT 1 FROM dcc_registration_certificate_snapshot s
                        WHERE s.tenant_id=r.tenant_id AND s.version_id=? AND s.deleted=0
@@ -79,7 +86,8 @@ public class DccRegistrationCertificateEvidenceService {
                   (bf.owner_type='CHANGE' AND EXISTS(SELECT 1 FROM dcc_registration_certificate_change ch
                    WHERE ch.tenant_id=bf.tenant_id AND ch.id=bf.owner_id AND ch.source_version_id=? AND ch.certificate_id=r.certificate_id AND ch.deleted=0)))))
              ORDER BY r.requested_at DESC,r.id DESC
-            """,tenantId,certificateId,versionId,versionId,versionId,versionId);
+            """.formatted(DccRegistrationCertificateClassification.FILING_SQL),
+                tenantId,certificateId,versionId,versionId,versionId,versionId,versionId);
         for (var application : applications) {
             // Task-local opinions are the authoritative audit trail for both existing and new applications.
             Object processId = application.get("bpmProcessInstanceId");

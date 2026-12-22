@@ -99,7 +99,7 @@
               data-testid="registration-certificate-renewal-classification"
             >
               <el-option
-                v-for="option in classificationOptions(currentFacts?.certificateType)"
+                v-for="option in classificationOptions(currentFacts?.certificateType).filter(item => item !== '第一类')"
                 :key="option"
                 :label="option"
                 :value="option"
@@ -174,7 +174,7 @@ import {
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
-import { parseFacts, classificationOptions, isStandardClassification } from '../shared/facts'
+import { isFiling, parseFacts, classificationOptions, isStandardClassification } from '../shared/facts'
 import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
@@ -383,7 +383,7 @@ const rules = reactive<FormRules>({
   classification: [
     {
       validator: (_rule, value: string, callback) => {
-        if (!isStandardClassification(currentFacts.value?.certificateType, value)) {
+        if (value === '第一类' || !isStandardClassification(currentFacts.value?.certificateType, value)) {
           callback(new Error(!isCeRenewal.value && !form.categoryChanged ? '原分类不符合标准，请选择分类变更并重新选择产品分类' : '请选择产品分类'))
           return
         }
@@ -455,6 +455,10 @@ const submit = async () => {
 const submitRenewal = async (request: number) => {
   if (!isCeRenewal.value && (historyLoading.value || historyError.value)) return
   submitError.value = ''
+  if (isFiling(currentFacts.value) || form.classification === '第一类') {
+    submitError.value = '备案凭证不办理延续'
+    return
+  }
   if (props.certificate && parseFacts(props.certificate.factsJson).certificateType === 'FDA') {
     submitError.value = 'FDA不适用到期延续，请通过变更办理批准信函或产品资料更新'
     return

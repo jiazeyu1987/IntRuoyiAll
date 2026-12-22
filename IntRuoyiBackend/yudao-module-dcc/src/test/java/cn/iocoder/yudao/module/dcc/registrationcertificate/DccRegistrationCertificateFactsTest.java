@@ -6,6 +6,38 @@ import java.time.LocalDate;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 class DccRegistrationCertificateFactsTest {
+ @Test void filingOnlyUsesDomesticAliasesAndRejectsHiddenFactsOrMissingValues() {
+  var facts=new DccRegistrationCertificateFacts();
+  facts.setCertificateType("DOMESTIC");
+  facts.setOwnProduct(false);
+  facts.setClassification("第一类");
+  assertThrows(ServiceException.class, facts::validateCreation);
+  facts.setCertificateNo("  " + "备".repeat(128) + "  ");
+  assertThrows(ServiceException.class, facts::validateCreation);
+  facts.setApprovalDate(LocalDate.of(2026, 1, 1));
+  assertDoesNotThrow(facts::validateCreation);
+  assertEquals("备".repeat(128),facts.getCertificateNo());
+  facts.setCertificateNo("备".repeat(129));
+  assertThrows(ServiceException.class, facts::validateCreation);
+  facts.setCertificateNo("备-001");
+  facts.setExpiryDate(LocalDate.of(2020, 1, 1));
+  assertThrows(ServiceException.class, facts::validateCreation);
+  for (String classification : List.of("第一类", "一类", "I类", "Ⅰ类", "I", "Ⅰ", "i 类")) {
+   facts.setClassification(classification);
+   assertTrue(facts.isFiling());
+   assertFalse(facts.isExpired(LocalDate.of(2026, 1, 1)));
+  }
+  for (String classification : List.of("第三类", "II类", "3112", "Class I")) {
+   facts.setClassification(classification);
+   assertFalse(facts.isFiling());
+  }
+  for (String type : List.of("FDA", "CE")) {
+   facts.setCertificateType(type);
+   facts.setClassification("I");
+   assertFalse(facts.isFiling());
+  }
+ }
+
  @Test void classificationMustMatchTheSelectedTypeEvenWhenNamesOverlap() {
   var options = java.util.Map.of(
     "DOMESTIC", List.of("第一类", "第二类", "第三类"),
@@ -24,6 +56,13 @@ class DccRegistrationCertificateFactsTest {
     facts.setEffectiveDate(LocalDate.of(2026,1,1));
    }
    for (String value : values) {
+    if ("DOMESTIC".equals(type)) {
+     boolean filing = "第一类".equals(value);
+     facts.setApprovalDate(filing ? LocalDate.of(2026,1,1) : null);
+     facts.setFirstObtainedDate(filing ? null : LocalDate.of(2025,1,1));
+     facts.setEffectiveDate(filing ? null : LocalDate.of(2026,1,1));
+     facts.setExpiryDate(filing ? null : LocalDate.of(2030,1,1));
+    }
     facts.setClassification(value);
     if (allowed.contains(value)) assertDoesNotThrow(facts::validateCreation);
     else assertThrows(ServiceException.class, facts::validateCreation, type + " " + value);

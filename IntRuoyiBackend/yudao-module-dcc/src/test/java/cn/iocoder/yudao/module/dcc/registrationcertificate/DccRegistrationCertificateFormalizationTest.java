@@ -191,6 +191,25 @@ class DccRegistrationCertificateFormalizationTest {
         assertSame(drift, error.getCause());
     }
 
+    @Test
+    void filingRegistersActiveWithoutAStagedFileOrBinding() {
+        var state = draftState(null);
+        state.snapshot().setFactsJson("""
+                {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":true,
+                 "certificateNo":"备案-01","approvalDate":"2026-08-16"}
+                """);
+        when(versionMapper.update(any(), any())).thenReturn(1);
+        when(certificateMapper.update(any(), any())).thenReturn(1);
+
+        var result = service.formalize(state, matchingResolvedDraft(), 1L, 99L, 1, null);
+
+        assertEquals(3001L, result.snapshotId());
+        assertNull(result.businessFileId());
+        verify(projectionService).registerActive(any(), any(), any(),
+                eq(1001L), eq(2001L), eq("1"), eq("CURRENT"), eq(99L), anyString());
+        org.mockito.Mockito.verifyNoInteractions(fileMapper);
+    }
+
     private void allowFormalWrites() {
         when(versionMapper.update(any(), any())).thenReturn(1);
         when(certificateMapper.update(any(), any())).thenReturn(1);
@@ -207,6 +226,7 @@ class DccRegistrationCertificateFormalizationTest {
         version.setTenantId(1L);
         DccRegistrationCertificateSnapshotDO snapshot = DccRegistrationCertificateSnapshotDO.builder()
                 .id(3001L).versionId(2001L).revisionNo(1).productName("Product A")
+                .factsJson("{\"certificateType\":\"DOMESTIC\",\"classification\":\"第二类\"}")
                 .entrustedProduction(true).selfProduction(false).build();
         snapshot.setTenantId(1L);
         DccRegistrationCertificateSnapshotEntrustedDO entrusted =

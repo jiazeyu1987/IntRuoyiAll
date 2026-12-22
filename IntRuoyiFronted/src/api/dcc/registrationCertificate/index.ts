@@ -96,6 +96,7 @@ export interface DccRegistrationCertificatePageReqVO extends PageParam {
 
 export interface DccRegistrationCertificatePageItemVO {
   entrustedProduction?: boolean
+  selfProduction?: boolean
   historicalImport?: boolean
   factsJson?: string
   certificateId: number | string

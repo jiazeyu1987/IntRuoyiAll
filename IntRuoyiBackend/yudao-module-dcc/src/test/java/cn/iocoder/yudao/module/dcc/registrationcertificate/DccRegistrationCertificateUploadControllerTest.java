@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate;
 
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -126,6 +129,41 @@ class DccRegistrationCertificateUploadControllerTest {
     @AfterEach
     void tearDown() {
         TenantContextHolder.clear();
+    }
+
+    @Test
+    void filingMultipartStartsApprovalWithNoProjectNoFileAndOnlyTheRecordedDate() throws Exception {
+        var service = mock(DccRegistrationCertificateUploadService.class);
+        var approval = mock(DccRegistrationCertificateApprovalService.class);
+        var controller = new DccRegistrationCertificateUploadController(service, approval, mock(DccProjectCodeService.class));
+        when(service.submitUploadForApproval(eq(11L), eq(22L), eq("FILING-HTTP"), any(String.class),
+                any(DccRegistrationCertificateUploadCommand.class)))
+                .thenReturn(new DccRegistrationCertificateUploadSubmitResult(33L, 44L, null));
+        TenantContextHolder.setTenantId(11L);
+        String facts = """
+                {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":true,
+                 "certificateNo":"备-01","approvalDate":"2026-01-02","projectCodeIds":[]}
+                """;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(22L);
+            MockMvcBuilders.standaloneSetup(controller).build()
+                    .perform(multipart("/dcc/registration-certificates/uploads")
+                            .header("Idempotency-Key", "FILING-HTTP")
+                            .header("User-Agent", "JUnit filing multipart")
+                            .param("companyId", "501").param("productName", "备案产品")
+                            .param("classification", "第一类").param("certificateNo", "备-01")
+                            .param("factsJson", facts).param("entrustedProduction", "true")
+                            .param("selfProduction", "false").param("entrustedEnterpriseIds", "301"))
+                    .andExpect(status().isOk());
+        }
+        var command = ArgumentCaptor.forClass(DccRegistrationCertificateUploadCommand.class);
+        verify(service).submitUploadForApproval(eq(11L), eq(22L), eq("FILING-HTTP"), any(String.class), command.capture());
+        var input = command.getValue();
+        assertEquals(501L, input.companyId());
+        assertEquals(List.of(301L), input.entrustedEnterpriseIds());
+        assertEquals(facts, input.factsJson());
+        assertTrue(input.projectCodeId() == null && input.file() == null && input.expiryDate() == null && input.effectiveDate() == null);
+        verify(approval).startNativeApproval(eq(11L), eq(22L), eq(new DccRegistrationCertificateApprovalStartCommand(33L)));
     }
 
     @Test

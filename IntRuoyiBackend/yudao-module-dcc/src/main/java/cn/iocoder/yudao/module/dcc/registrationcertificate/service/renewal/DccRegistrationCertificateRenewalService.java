@@ -507,6 +507,9 @@ public class DccRegistrationCertificateRenewalService {
         if (certificate.getPendingVersionId() != null) {
             return false;
         }
+        if (certificate.getCurrentVersionId() != null && cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                .parse(requireSnapshot(certificate.getCurrentSnapshotId(), certificate.getCurrentVersionId()).getFactsJson()).isFiling())
+            return false;
         Integer stagedApprovalCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
                   FROM dcc_registration_certificate_access_request r
@@ -617,6 +620,7 @@ public class DccRegistrationCertificateRenewalService {
     private boolean isCeRenewal(DccRegistrationCertificateDO certificate, DccRegistrationCertificateVersionDO version) {
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 requireSnapshot(certificate.getCurrentSnapshotId(), version.getId()).getFactsJson());
+        if (facts.isFiling()) throw new ServiceException(400, "第一类备案凭证不办理延续");
         if (facts.isFda()) throw new ServiceException(400, "FDA不适用到期延续，请通过变更办理批准信函或产品资料更新");
         return "CE".equals(facts.getCertificateType());
     }
@@ -1153,6 +1157,8 @@ public class DccRegistrationCertificateRenewalService {
     private static String resolveRenewalClassification(boolean ceRenewal, Boolean categoryChangedValue, String classification,
                                                        cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts currentFacts) {
         String type = currentFacts.getCertificateType();
+        if (currentFacts.isFiling() || DccRegistrationCertificateClassification.isFiling(type, classification))
+            throw new ServiceException(400, "第一类备案凭证不能作为延续的原证或目标证");
         if (ceRenewal && classification != null) {
             return DccRegistrationCertificateClassification.requireStandard(type, classification);
         }

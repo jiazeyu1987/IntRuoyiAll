@@ -895,6 +895,49 @@ test('snapshot summary keeps historical labels, recorded status, formatted dates
   }finally{c.app.unmount()}
 })
 
+test('fileless domestic filing retains its unique approved request and hides file sections and legacy dates',async()=>{
+  const a=archive('DOMESTIC',{classification:'Ⅰ类',expiryDate:'2020-01-01',certificateNo:'旧备案号'})
+  addFiles(a,[])
+  a.applications.unshift({...a.applications[0],status:'REJECTED',id:2})
+  const c=await mountWorkspace(a)
+  try{
+    strict.equal(entriesFor(a)[0].request.id,10000)
+    strict.equal(c.state.showFileTab,false)
+    strict.equal(c.state.showSidePanel,false)
+    strict.equal(fields(a).numberLabel,'备案编号')
+    strict.equal(flat(fields(a)).expiryDate,undefined)
+    strict.equal(flat(fields(a)).effectiveDate,undefined)
+    strict.equal(c.nodes('button').filter(b=>b.props['data-tab']==='files').length,0)
+    strict.equal(fields(a,true).groups.flatMap(g=>g.fields).find(f=>f.key==='ownerCompanyName').text,'历史公司')
+    a.applications.push({...a.applications[1],id:3})
+    strict.throws(()=>entriesFor(a),/多次正式建档/)
+  } finally {c.app.unmount()}
+})
+
+test('legacy domestic filing preserves authorized material and hides downloads after a grant is removed',async()=>{
+  const a=archive('DOMESTIC',{classification:'第一类',expiryDate:'2020-01-01'})
+  addFiles(a,[initial,'CERTIFICATE_ATTACHMENT'])
+  const c=await mountWorkspace(a)
+  try{
+    strict.equal(c.state.showFileTab,true)
+    await c.click('查看全部材料 ›')
+    c.panel.scope='history'
+    await c.flush()
+    strict.deepEqual(c.panel.groups.flatMap(g=>g.rows.map(f=>f.id)),[1001])
+    const fileRows=()=>c.nodes('div').filter(n=>String(n.props['data-business-file-id'])==='1001')
+    const buttons=row=>c.walk(row).filter(el=>el.type==='button' && el.props['data-testid'])
+    strict.ok(fileRows().length)
+    for(const row of fileRows()) strict.deepEqual(buttons(row).map(c.label),['预览','单独下载'])
+    c.authorized.value.delete('1001')
+    await c.flush()
+    strict.ok(fileRows().length)
+    for(const row of fileRows()){
+      strict.deepEqual(buttons(row).map(c.label),['预览'])
+      strict.match(c.label(row),/未获下载授权/)
+    }
+  } finally {c.app.unmount()}
+})
+
 test('real material rows expose independent preview and download actions for creation, renewal and change',async()=>{
   const a=archive('DOMESTIC'), pending=archive('DOMESTIC',{},11,true)
   addFiles(a,[initial,'DOMESTIC_INSTRUCTIONS'])

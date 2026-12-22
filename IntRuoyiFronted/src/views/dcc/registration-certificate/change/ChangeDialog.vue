@@ -1,8 +1,8 @@
 <template>
-  <el-dialog v-model="visible" data-testid="registration-certificate-change-dialog" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '变更驳回修改重提' : '注册证变更'" width="980px">
+  <el-dialog v-model="visible" data-testid="registration-certificate-change-dialog" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '变更驳回修改重提' : filing ? '备案凭证变更' : '注册证变更'" width="980px">
     <template #header>
       <div class="certificate-creation-heading">
-        <div class="certificate-creation-title"><h1>{{ requestId ? '变更驳回修改重提' : '注册证变更' }}</h1><span class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
+        <div class="certificate-creation-title"><h1>{{ requestId ? '变更驳回修改重提' : filing ? '备案凭证变更' : '注册证变更' }}</h1><span class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
         <button type="button" class="certificate-close" aria-label="关闭" :disabled="saving" @click="visible=false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
       </div>
       <div class="certificate-type-bar"><span class="certificate-type-label"><span class="required-mark">*</span>注册证类型</span>
@@ -21,40 +21,42 @@
           <div class="certificate-field-grid columns-3">
             <div class="field-wrap"><label for="change-ownership">产品归属</label><select id="change-ownership" class="form-control" v-model="facts.ownProduct" :disabled="!ownershipMissing || saving"><option v-if="ownershipMissing" :value="null" disabled>请选择产品归属</option><option :value="true">瑛泰产品</option><option :value="false">其他</option></select><small v-if="ownershipMissing">原记录缺少产品归属，请按证件实际情况补选；审批通过后生效。</small></div>
             <div class="field-wrap"><label>数据所属公司</label><input class="form-control" :value="detail.ownerCompanyName" readonly/></div>
-            <div v-if="facts.ownProduct" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="detail.projectCode" readonly/></div>
+            <div v-if="filing || facts.ownProduct" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="detail.projectCode" readonly/></div>
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
-            <div v-if="facts.ownProduct" class="certificate-product-code"><span>DCC产品编码</span><strong>{{ (facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])).map(p=>p.productCode).join('、') }}</strong></div>
+            <div v-if="!filing && facts.ownProduct" class="certificate-product-code"><span>DCC产品编码</span><strong>{{ (facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])).map(p=>p.productCode).join('、') }}</strong></div>
             <div class="certificate-product-name"><label for="change-product-name"><span class="required-mark">*</span>产品中文名称</label><input id="change-product-name" v-model="values.PRODUCT_NAME" maxlength="255" class="form-control"/></div>
           </div>
         </section>
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>主体与产品属性</h2></div></div>
-          <CreationFactsFields v-model="facts" section="attributes" :locked-fields="lockedFields"/>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '产品分类与生产方式' : '主体与产品属性' }}</h2></div></div>
+          <CreationFactsFields v-model="facts" section="attributes" approved :locked-fields="lockedFields"/>
           <div v-if="facts.certificateType !== 'FDA'" class="certificate-field-grid columns-2 certificate-production-row">
-            <div class="field-wrap"><label><span class="required-mark">*</span>是否委托生产</label><div class="certificate-pill-group" role="radiogroup" aria-label="是否委托生产"><button v-for="value in [true,false]" :key="String(value)" type="button" role="radio" :aria-checked="entrusted === value" :class="{ 'is-selected': entrusted === value }" @click="entrusted=value"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button></div></div>
+            <div class="field-wrap"><label><span class="required-mark">*</span>是否委托生产</label><div class="certificate-pill-group" role="radiogroup" aria-label="是否委托生产"><button v-for="value in [true,false]" :key="String(value)" type="button" role="radio" :aria-checked="entrusted === value" :class="{ 'is-selected': entrusted === value }" @click="entrusted=value; if (filing && !value) enterpriseIds=[]"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button></div></div>
             <div class="field-wrap"><label><span class="required-mark">*</span>是否自行生产</label><div class="certificate-pill-group" role="radiogroup" aria-label="是否自行生产"><button v-for="value in [true,false]" :key="String(value)" type="button" role="radio" :aria-checked="self === value" :class="{ 'is-selected': self === value }" @click="self=value"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button></div></div>
           </div>
           <div v-if="entrusted && facts.certificateType !== 'FDA'" class="field-wrap certificate-entrusted-enterprise"><label><span class="required-mark">*</span>受托企业名称</label><textarea v-if="facts.certificateType==='CE'" v-model="enterpriseNames" class="form-control" placeholder="每行一个受托企业"></textarea><el-select v-else v-model="enterpriseIds" multiple filterable remote :remote-method="searchEnterprises"><el-option v-for="item in enterprises" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
         </section>
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ facts.certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2></div></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '备案凭证信息' : facts.certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2></div></div>
           <CreationFactsFields v-model="facts" section="certificate"/>
         </section>
-   <section class="certificate-section">
+   <section v-if="!filing" class="certificate-section">
     <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ newKNumber ? '新 K 号材料要求' : '当前已批准材料' }}</h2></div></div>
     <template v-if="is510k(facts)">
-      <el-alert v-if="newKNumber" type="warning" :closable="false" show-icon
+      <el-alert
+v-if="newKNumber" type="warning" :closable="false" show-icon
         title="更换 K 号后，原材料仅留作历史查询。新 K 号须重新上传 SE Letter、510(k) Summary 和 Indications for Use。"
         :description="kFileError ? kFileError + '。可先保存本机草稿。' : '三类材料已选齐，可提交审核。'" />
-      <el-alert v-else-if="missingApprovedKinds.length" type="warning" :closable="false" show-icon
+      <el-alert
+v-else-if="missingApprovedKinds.length" type="warning" :closable="false" show-icon
         :title="'当前 K 号无可沿用的材料：' + missingApprovedKinds.map(kind => fileLabels[kind]).join('、')"
         description="同号变更可仅上传有变化的材料。三类材料不完整时无法合并下载。" />
       <p v-else class="k-note">同一 K 号仅需上传发生变化的材料。移除替换文件后沿用原件。</p>
     </template>
    <el-form-item v-if="!newKNumber"><el-table :data="currentFiles" border empty-text="当前版本没有材料"><el-table-column label="材料类型" width="160"><template #default="{row}"><span :title="changeAttachmentLabels[row.fileKind]">{{ materialName(row.fileKind) }}</span></template></el-table-column><el-table-column prop="originalName" label="文件名"/><el-table-column label="查看" width="100"><template #default="{row}"><el-button link type="primary" @click="previewFile(row.id)">在线查看</el-button></template></el-table-column></el-table></el-form-item>
    </section>
-   <section class="certificate-section">
+   <section v-if="!filing" class="certificate-section">
     <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
    <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA', 'is-domestic': facts.certificateType === 'DOMESTIC' }">
     <UploadMaterialSlot data-testid="registration-certificate-change-approval-file" prototype v-model="files" :title="is510k(facts) ? 'Substantially Equivalent (SE) Letter' : facts.certificateType==='DOMESTIC'?'变更批件':facts.certificateType==='CE'?'证书':'变更批件文件'" :required="!is510k(facts) || newKNumber" :hint="is510k(facts) ? kHint('FDA_SE_LETTER') : '选择文件'" :error-message="primaryMaterialError || kSlotError('FDA_SE_LETTER')" />
@@ -67,8 +69,8 @@
    <el-form-item v-if="reusableFiles.length" label="原申请文件"><div><div v-for="file in reusableFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{changeAttachmentLabels[file.fileKind] || materialName(file.fileKind)}}）</el-checkbox></div></div></el-form-item>
 
    </section>
-<section class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/></section>
-<section class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>本次变更补充信息</h2></div></div>    <div v-if="facts.certificateType !== 'FDA'" class="field-wrap mb-16px"><label><span class="required-mark">*</span>本次批准日期</label><el-config-provider :locale="zhCn"><el-date-picker v-model="approvalDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD"/></el-config-provider></div>
+<section v-if="!filing" class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/></section>
+<section v-if="!filing" class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>本次变更补充信息</h2></div></div>    <div v-if="facts.certificateType !== 'FDA'" class="field-wrap mb-16px"><label><span class="required-mark">*</span>本次批准日期</label><el-config-provider :locale="zhCn"><el-date-picker v-model="approvalDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD"/></el-config-provider></div>
    <div v-if="facts.certificateType==='CE'" class="ce-model-change">
     <div class="field-wrap"><label>型号规格</label></div>
     <div v-for="(_model,index) in facts.modelSpecifications" :key="index" class="ce-model-change-row"><input class="form-control" v-model="facts.modelSpecifications![index]" :placeholder="`型号规格 ${index+1}`"/><el-button type="danger" plain @click="facts.modelSpecifications?.splice(index,1)">删除</el-button></div>
@@ -86,10 +88,11 @@
     <template #footer>
       <el-alert v-if="error" data-testid="registration-certificate-change-action-error" :title="error" type="error" :closable="false" class="mb-12px"/>
       <div class="certificate-footer">
-        <FdaChangeDraftBar v-if="detail && is510k(facts)" ref="draftBar"
+        <FdaChangeDraftBar
+v-if="detail && is510k(facts)" ref="draftBar"
           :detail="detail" :request-id="requestId" :disabled="saving || loading"
           :collect="collectDraft" :apply="restoreDraft" @busy="draftBusy = $event" />
-        <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息及材料后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="visible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
+        <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息{{ filing ? '' : '及材料' }}后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="visible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
     </template>
   </el-dialog>
 </template>
@@ -117,16 +120,17 @@ import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificatePreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 const previewOpen=ref(false),previewSource=ref<OnlineFilePreviewSource>()
 const previewFile=(id:number|string)=>{previewSource.value=buildDccRegistrationCertificatePreviewSource(id);previewOpen.value=true}
-import { emptyFacts, classificationLabel, parseFacts, validateChangeFacts, is510k } from '../shared/facts'
+import { filingFacts, isFiling, emptyFacts, classificationLabel, parseFacts, validateChangeFacts, is510k } from '../shared/facts'
 const props=defineProps<{modelValue:boolean;certificate?:DccRegistrationCertificatePageItemVO;requestId?:number|string}>()
 const emit=defineEmits<{'update:modelValue':[boolean];saved:[]}>()
 const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:modelValue',v)})
 const detail=ref<DccRegistrationCertificateDetailVO>(),facts=ref(emptyFacts()),loading=ref(false),saving=ref(false),error=ref('')
+const filing = computed(() => isFiling(facts.value))
 const domesticFields=[{key:'PRODUCT_NAME',prop:'productName',label:'产品中文名称'},{key:'MODEL_SPECIFICATION',prop:'modelSpecification',label:'型号规格'},{key:'STRUCTURE_COMPOSITION',prop:'structureComposition',label:'结构组成'},{key:'INTENDED_USE',prop:'intendedUse',label:'适用范围'},{key:'TECHNICAL_REQUIREMENTS',prop:'technicalRequirements',label:'产品技术要求'},{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}]
 const fields=computed(()=>facts.value.certificateType==='FDA'?[domesticFields[0]]:facts.value.certificateType==='CE'?[domesticFields[0],{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
 const registrantField={key:'REGISTRANT_NAME',prop:'registrantName',label:'注册人名称'}
-const changeFields=computed(()=>facts.value.certificateType==='FDA'?fields.value:[...fields.value,registrantField])
-const lockedFields=computed(()=>['certificateType','ownProduct','projectProduct','projectCode'])
+const changeFields=computed(()=>filing.value?[domesticFields[0]]:facts.value.certificateType==='FDA'?fields.value:[...fields.value,registrantField])
+const lockedFields=computed(()=>[...(filing.value ? ['classification'] : []),'certificateType','ownProduct','projectProduct','projectCode'])
 const values=reactive<Record<string,string>>({}),entrusted=ref<boolean>(),self=ref<boolean>(),enterpriseNames=ref(''),approvalDate=ref(''),other=ref(''),files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),modelSpecificationFiles=ref<UploadUserFile[]>([]),technicalRequirementFiles=ref<UploadUserFile[]>([]),otherChangeFiles=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const retainedFiles=ref<Array<{id:number|string;fileKind:string;originalName:string;retained:boolean}>>([])
 const approvedFiles=ref<Array<{id:number|string;fileKind:string;originalName:string}>>([])
@@ -167,7 +171,7 @@ const kSlotError = (kind: KMaterialKind) =>
   materialValidationAttempted.value && missingKFiles.value.includes(kind) ? '请上传' + fileLabels[kind] : ''
 const materialValidationAttempted=ref(false)
 const primaryMaterialError = computed(() => {
-  if (!materialValidationAttempted.value || is510k(facts.value) || files.value[0]?.raw) return ''
+  if (filing.value || !materialValidationAttempted.value || is510k(facts.value) || files.value[0]?.raw) return ''
   const ce = facts.value.certificateType === 'CE'
   const retained = retainedFiles.value.some(file => file.retained &&
     (file.fileKind === 'CHANGE_APPROVAL' || (ce && file.fileKind === 'REGISTRATION_CERTIFICATE')))
@@ -234,11 +238,13 @@ const searchEnterprises = async (keyword = '') => {
   enterprises.value = [...new Map([...selectedOptions, ...results].map(item => [String(item.id), item])).values()]
 }
 const enterpriseOptionsFromSnapshot=(rows:Array<{enterpriseId:number|string;enterpriseName:string}>)=>{enterprises.value=rows.filter(item=>item.enterpriseId!=null).map(item=>({id:item.enterpriseId,name:item.enterpriseName}))}
-const enterpriseRows=()=>facts.value.certificateType==='CE'?enterpriseNames.value.split(/\r?\n/).map(name=>name.trim()).filter(Boolean).map(enterpriseName=>({enterpriseName})):enterpriseIds.value.map(id=>{const item=enterprises.value.find(e=>String(e.id)===String(id));if(!item)throw new Error('受托企业不在有效企业清单中，请重新选择');return {enterpriseId:Number(id),enterpriseName:item.name}})
+const enterpriseRows=()=>facts.value.certificateType==='CE'?enterpriseNames.value.split(/\r?\n/).map(name=>name.trim()).filter(Boolean).map(enterpriseName=>({enterpriseName})):enterpriseIds.value.map(id=>{const item=enterprises.value.find(e=>String(e.id)===String(id));if(!item)throw new Error('受托企业不在有效企业清单中，请重新选择');return {enterpriseId:filing.value ? String(id) : Number(id),enterpriseName:item.name}})
 let initialFacts='',initialRelation=''
 const ownershipMissing=computed(()=>detail.value != null && JSON.parse(initialFacts).ownProduct == null)
 let generation=0
-const relation=()=>JSON.stringify([entrusted.value,self.value,enterpriseIds.value,enterpriseNames.value])
+const relation=()=>filing.value
+  ? JSON.stringify([entrusted.value, self.value, entrusted.value ? enterpriseIds.value.map(String).sort() : []])
+  : JSON.stringify([entrusted.value,self.value,enterpriseIds.value,enterpriseNames.value])
 watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();draftBusy.value=false;detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;approvedFiles.value=[];approvedFacts.value=emptyFacts();rejectedK.value=undefined;files.value=[];attachments.value=[];modelSpecificationFiles.value=[];technicalRequirementFiles.value=[];otherChangeFiles.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
  const source=props.requestId?await getMyRegistrationCertificateUpload(props.requestId):undefined
  if(current!==generation)return
@@ -276,14 +282,14 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
   entrusted.value=frozen.draft.entrustedProduction;self.value=frozen.draft.selfProduction
   const names=parseChangeData(frozen.draft.entrustedEnterprisesJson, '原申请受托企业信息');if(!Array.isArray(names))throw new Error('原申请受托企业数据无效');enterpriseIds.value=names.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(names);enterpriseNames.value=names.map(item=>item.enterpriseName).join('\n')
   approvalDate.value=frozen.approvalDate||'';other.value=frozen.otherDescription||''
-  retainedFiles.value=source.files.map(file=>({...file,retained:true}))
+  retainedFiles.value=filing.value ? [] : source.files.map(file=>({...file,retained:true}))
  }
  const approved = approvedFacts.value
  if (is510k(approved)) {
    const archive = await getRegistrationArchive(certificateId, data.versionId)
    if (current !== generation) return
    approvedFiles.value = approvedKFiles(archive, data, approved)
- } else {
+ } else if (!isFiling(approved)) {
    const evidence = await getRegistrationCertificateEvidence(certificateId, data.versionId)
    if (current !== generation) return
    approvedFiles.value = evidence.files
@@ -340,6 +346,12 @@ const validateChangeTextValues = (changes: Record<string, string>) => {
   if (changes[field]?.trim().length > 255) throw new Error(`${label}长度不能超过255个字符`)
  }
 }
+const localValidationError = ref('')
+watch([() => values.PRODUCT_NAME, () => facts.value.certificateNo, () => facts.value.approvalDate,
+  entrusted, self, () => enterpriseIds.value.join(',')], () => {
+  if (filing.value && localValidationError.value && error.value === localValidationError.value) error.value = ''
+  localValidationError.value = ''
+}, { flush: 'sync' })
 const submit=async()=>{
  if (saving.value || draftBusy.value) return
  const current = generation
@@ -350,6 +362,12 @@ const submit=async()=>{
    || ['FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING',
      'FDA_PRODUCT_DESCRIPTION_OTHER','FDA_INDICATIONS_FOR_USE'].some(kind=>retainedKinds.has(kind))
  validateChangeFacts(facts.value,JSON.parse(initialFacts),hasDescriptionFiles)
+ if (filing.value) {
+   values.PRODUCT_NAME = values.PRODUCT_NAME?.trim()
+   if (!values.PRODUCT_NAME) throw new Error('请填写产品中文名称')
+   if (entrusted.value == null || self.value == null) throw new Error('请选择是否委托生产和是否自行生产')
+   if (entrusted.value && !enterpriseIds.value.length) throw new Error('委托生产为是时必须填写受托企业')
+ }
  validateChangeTextValues(values)
  if (kFileError.value) throw new Error(kFileError.value)
  if (missingDescription.value) throw new Error(missingDescription.value)
@@ -358,18 +376,18 @@ const submit=async()=>{
  if(facts.value.certificateType==='CE'&&facts.value.notifiedBodyCode!==JSON.parse(initialFacts).notifiedBodyCode&&!facts.value.notifiedBodyCode?.trim())throw new Error('请填写公告机构代码')
  if(facts.value.certificateType==='CE'&&JSON.stringify(facts.value.modelSpecifications)!==JSON.stringify(JSON.parse(initialFacts).modelSpecifications)&&Array.isArray(facts.value.modelSpecifications)){const models=facts.value.modelSpecifications;if(!Array.isArray(models)||!models.length||models.some(m=>!m.trim())||new Set(models.map(m=>m.trim())).size!==models.length)throw new Error('型号必须非空且不能重复');facts.value.modelSpecifications=models.map(m=>m.trim())}
  const data=new FormData(),changes:Record<string,string>={}
- const originalFacts=JSON.parse(initialFacts)
- const submittedFacts=JSON.parse(JSON.stringify(facts.value))
+ const originalFacts = filing.value ? filingFacts(approvedFacts.value) : JSON.parse(initialFacts)
+ const submittedFacts = filing.value ? filingFacts(facts.value) : JSON.parse(JSON.stringify(facts.value))
  // 当前有效性来自详情查询，过期或跨日不构成人工变更。
  for (const row of [originalFacts, submittedFacts]) {
    if (row.certificateType !== 'FDA' && ['VALID', 'EXPIRED'].includes(row.certificateStatus)) delete row.certificateStatus
  }
- const otherChanged=other.value.trim()!==(originalFacts.otherContentDescription??'').trim()
+ const otherChanged=!filing.value && other.value.trim()!==(originalFacts.otherContentDescription??'').trim()
  if(otherChanged)submittedFacts.otherContentDescription=other.value.trim()
 
  if(JSON.stringify(originalFacts)!==JSON.stringify(submittedFacts))changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)
  for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')){if(!values[field.key].trim())throw new Error(`${field.label}变更值不能为空`);changes[field.key]=values[field.key].trim()}
- if(facts.value.certificateType!=='FDA'&&relation()!==initialRelation){if(entrusted.value===undefined||self.value===undefined)throw new Error('请选择是否委托生产和是否自行生产');const names=enterpriseRows();if(entrusted.value&&!names.length)throw new Error('请填写受托企业');changes.PRODUCTION_RELATION='生产关系';data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?names:[]))}
+ if(facts.value.certificateType!=='FDA'&&relation()!==initialRelation){if(entrusted.value===undefined||self.value===undefined)throw new Error('请选择是否委托生产和是否自行生产');const names=entrusted.value ? enterpriseRows() : [];if(entrusted.value&&!names.length)throw new Error('请填写受托企业');changes.PRODUCTION_RELATION='生产关系';data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?names:[]))}
  const hasSupportingFiles = hasDescriptionFiles
    || (is510k(facts.value) && (files.value.length > 0 || retainedKinds.has('FDA_SE_LETTER')))
    || [attachments,modelSpecificationFiles,technicalRequirementFiles,otherChangeFiles,
@@ -383,7 +401,7 @@ const submit=async()=>{
  for(const [key,value]of Object.entries(changes)){data.append('changeTypes',key);data.append(`structuredValues[${key}]`,value)}
  if(otherChanged&&other.value.trim()){data.append('changeTypes','OTHER_CONTENT');data.append('otherDescription',other.value.trim())}
  data.append('expectedRowVersion',String(detail.value.rowVersion))
- if(facts.value.certificateType !== 'FDA'){
+ if(!filing.value && facts.value.certificateType !== 'FDA'){
   if(!approvalDate.value)throw new Error('请填写变更批件批准日期')
   data.append('approvalDate',approvalDate.value)
  }
@@ -401,7 +419,10 @@ const submit=async()=>{
  if (current !== generation) return
  submissionKey.clear();useMessage().success('变更已提交审核');visible.value=false;emit('saved')
  } catch (e) {
-   if (current === generation) error.value = e instanceof Error ? e.message : String(e)
+   if (current === generation) {
+     error.value = e instanceof Error ? e.message : String(e)
+     localValidationError.value = filing.value && !saving.value ? error.value : ''
+   }
  } finally {
    saving.value = false
  }

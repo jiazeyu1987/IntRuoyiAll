@@ -26,7 +26,8 @@
 
       <el-alert
         v-if="detail.status === 'OLD'"
-        title="已被替换的旧版本，已停止使用。原有效期至仅为证载日期，以下证载状态为历史记录。"
+        title="已被替换的旧版本，已停止使用。"
+        :description="isFiling(certificateFacts) ? undefined : '原有效期至仅为证载日期，以下证载状态为历史记录。'"
         type="info" :closable="false" class="mb-16px"
       />
       <el-alert
@@ -58,7 +59,7 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
             @close="closePreview" @expand="expanded = !expanded" @switch="switchPreview" @download="download" />
         </template>
         <template #supplement>
-          <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
+          <HistoricalApprovalDateSupplement v-if="!isFiling(certificateFacts)" :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
         </template>
         <template #access="{ requestedId, versionId, archives, selectedFiles }">
           <template v-if="requestPicker && authorizedIds.length">
@@ -116,7 +117,7 @@ import ArchiveWorkspace from './ArchiveWorkspace.vue'
 import type { Material } from './materials'
 import { downloadFdaMergedPdf, downloadRegistrationSource, downloadRegistrationZip, type FileSource, type Id } from '@/api/dcc/registrationCertificate/archive'
 import router from '@/router'
-import { parseFacts, hasFactValue } from '../shared/facts'
+import { isFiling, parseFacts, hasFactValue } from '../shared/facts'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
@@ -372,12 +373,13 @@ const changeHistory = computed(() => {
 
 const archiveReady = ref(false)
 const visibleMainTabs = computed(() => {
-  if (archiveReady.value) return ['basic', 'files', 'changes', 'approvals']
+  if (archiveReady.value) return isFiling(certificateFacts.value) && !evidenceAttachments.value.length
+    ? ['basic', 'changes', 'approvals'] : ['basic', 'files', 'changes', 'approvals']
   const tabs = ['basic']
-  const canUpload = detail.value?.status === 'CURRENT' && certificateFacts.value && ['DOMESTIC', 'CE'].includes(certificateFacts.value.certificateType) && checkPermi(['dcc:registration-certificate:renewal:upload'])
+  const canUpload = !isFiling(certificateFacts.value) && detail.value?.status === 'CURRENT' && certificateFacts.value && ['DOMESTIC', 'CE'].includes(certificateFacts.value.certificateType) && checkPermi(['dcc:registration-certificate:renewal:upload'])
   if (attachmentCount.value || !evidenceLoaded.value || evidenceError.value || canUpload || viewMode.value === 'access-request') tabs.push('files')
   if (!evidenceLoaded.value || evidenceError.value || approvalCount.value || snapshotCount.value) tabs.push('approvals')
-  if (certificateFacts.value?.certificateType !== 'FDA' && renewalHistory.value.length) tabs.push('renewals')
+  if (!isFiling(certificateFacts.value) && certificateFacts.value?.certificateType !== 'FDA' && renewalHistory.value.length) tabs.push('renewals')
   if (changeHistory.value.length || confirmationState.value.loading || confirmationState.value.error || confirmationState.value.count) tabs.push('changes')
   return tabs
 })

@@ -204,6 +204,13 @@ class DccRegistrationHandlingTaskDatabaseTest {
             String facts=id==1?"{\"certificateType\":\"DOMESTIC\",\"certificateStatus\":\"VALID\",\"expiryDate\":\"2026-10-29\"}":id==2?"{\"certificateType\":\"DOMESTIC\",\"certificateStatus\":\"VALID\",\"expiryDate\":\"2026-10-30\"}":id==3?"{\"certificateType\":\"FDA\",\"certificateStatus\":\"EXPIRED\"}":"{\"certificateType\":\"CE\",\"certificateStatus\":\"REVOKED\",\"expiryDate\":\"2020-01-01\"}";
             jdbc.update("INSERT INTO dcc_registration_certificate_snapshot VALUES(?,1,?,'测试产品',?,0)",200+id,100+id,facts);
         }
+        for (long id : new long[]{8L, 9L}) {
+            jdbc.update("INSERT INTO dcc_registration_certificate VALUES(?,1,100,?,?,NULL,'ACTIVE',0)",id,100+id,200+id);
+            jdbc.update("INSERT INTO dcc_registration_certificate_version VALUES(?,1,?,'CURRENT',0)",100+id,id);
+            String filing = id == 8 ? "{\"certificateType\":\"DOMESTIC\",\"classification\":\"第一类\"}"
+                    : "{\"certificateType\":\"DOMESTIC\",\"classification\":\"Ⅰ类\",\"expiryDate\":\"2020-01-01\",\"certificateStatus\":\"EXPIRED\"}";
+            jdbc.update("INSERT INTO dcc_registration_certificate_snapshot VALUES(?,1,?,'备案产品',?,0)",200+id,100+id,filing);
+        }
         for(long id=5;id<=7;id++){
             jdbc.update("INSERT INTO dcc_registration_certificate VALUES(?,1,100,?,?,NULL,'ACTIVE',0)",id,100+id,200+id);
             jdbc.update("INSERT INTO dcc_registration_certificate_version VALUES(?,1,?,'CURRENT',0)",100+id,id==7?999:id);

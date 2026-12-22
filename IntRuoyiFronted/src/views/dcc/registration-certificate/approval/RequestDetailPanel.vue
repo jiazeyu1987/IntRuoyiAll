@@ -1,6 +1,6 @@
 <template>
   <el-card shadow="never" v-loading="loading" data-testid="registration-approval-submission">
-    <template #header>本次注册证申请材料</template>
+    <template #header>{{ isFiling(facts) ? '本次备案凭证申请' : '本次注册证申请材料' }}</template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
     <template v-else-if="detail">
       <el-alert v-if="detail.submission?.historicalApprovalDateSupplement === true" type="warning" :closable="false" title="旧版本批准日期补录：审批只补充该旧版本的缺失日期，旧版仍停用。下方材料为该版原始证件依据。" />
@@ -13,13 +13,13 @@
       <el-descriptions :column="2" border>
         <el-descriptions-item label="申请状态">{{ statusLabels[detail.status] || detail.status }}</el-descriptions-item>
         <el-descriptions-item label="申请时间（北京时间）">{{ formatRegistrationCertificateDateTime(detail.requestedAt) }}</el-descriptions-item>
-        <el-descriptions-item label="所属公司">{{ detail.submission?.ownerCompanyName || '未填写' }}</el-descriptions-item>
+        <el-descriptions-item v-if="!isFiling(facts)" label="所属公司">{{ detail.submission?.ownerCompanyName || '未填写' }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.requestType === 'DOWNLOAD_FILE'" label="注册证名称">{{ detail.submission?.certificateName }}</el-descriptions-item>
         <el-descriptions-item label="申请说明">{{ detail.purpose || '未填写' }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.rejectReason" label="驳回原因">{{ detail.rejectReason }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.withdrawReason" label="撤回原因">{{ detail.withdrawReason }}</el-descriptions-item>
       </el-descriptions>
-      <el-descriptions v-if="detail.submission?.historicalApprovalDateSupplement !== true && detail.submission?.operation === 'CHANGE_CERTIFICATE' && facts?.certificateType !== 'FDA'" :column="2" border class="mt-16px">
+      <el-descriptions v-if="!isFiling(facts) && detail.submission?.historicalApprovalDateSupplement !== true && detail.submission?.operation === 'CHANGE_CERTIFICATE' && facts?.certificateType !== 'FDA'" :column="2" border class="mt-16px">
         <el-descriptions-item label="本次变更批件批准日">{{ detail.submission?.approvalDate || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="原主证批准日">{{ detail.originalApprovalDate || '未记录' }}</el-descriptions-item>
       </el-descriptions>
@@ -34,22 +34,28 @@
         <el-table-column label="修改前"><template #default="{row}">{{ display(row.before, row.field) }}</template></el-table-column>
         <el-table-column label="修改后"><template #default="{row}">{{ display(row.after, row.field) }}</template></el-table-column>
       </el-table>
-      <el-form v-if="facts" class="mt-16px approval-readonly-fields" label-width="140px" inert><FactsFields :model-value="facts" readonly approval-readonly :approval-operation="detail.submission?.operation" /></el-form>
-      <el-descriptions v-if="draft" :column="2" border>
+      <el-descriptions v-if="facts && isFiling(facts)" :column="2" border class="mt-16px">
+        <el-descriptions-item v-for="field in filingSubmissionFields(facts, detail.submission)" :key="field.key" :label="field.label">
+          {{ field.value || '—' }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <el-form v-else-if="facts" class="mt-16px approval-readonly-fields" label-width="140px" inert><FactsFields :model-value="facts" readonly approval-readonly :approval-operation="detail.submission?.operation" /></el-form>
+      <el-descriptions v-if="draft && !isFiling(facts)" :column="2" border>
         <el-descriptions-item v-for="(label, key) in visibleDraftLabels" :key="key" :label="label">{{ display(draft[key], key) }}</el-descriptions-item>
       </el-descriptions>
       <el-table v-if="detail.changes.length" :data="detail.changes" border class="mt-16px">
-        <el-table-column label="变更事项" width="130"><template #default="{row}">{{ formatRegistrationCertificateChangeType(row.itemType) }}</template></el-table-column>
+        <el-table-column label="变更事项" width="130"><template #default="{row}">{{ isFiling(facts) && row.itemType === 'CERTIFICATE_INFORMATION' ? '备案凭证信息' : isFiling(facts) && row.itemType === 'PRODUCTION_RELATION' ? '生产方式' : formatRegistrationCertificateChangeType(row.itemType) }}</template></el-table-column>
         <el-table-column label="变更前"><template #default="{row}"><div class="value-text">{{ formatRegistrationCertificateChangeValue(row.itemType,row.beforeValueJson) }}</div></template></el-table-column>
         <el-table-column label="变更后"><template #default="{row}"><div class="value-text">{{ formatRegistrationCertificateChangeValue(row.itemType,row.afterValueJson) }}</div></template></el-table-column>
       </el-table>
-      <el-table :data="detail.files" border class="mt-16px" empty-text="本次申请没有文件材料">
+      <el-table v-if="!isFiling(facts) || detail.files.length" :data="detail.files" border class="mt-16px" empty-text="本次申请没有文件材料">
         <el-table-column label="材料类型" width="160"><template #default="{row}">{{ fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
         <el-table-column prop="originalName" label="文件名" />
         <el-table-column label="操作" width="160">
           <template #default="{ row }">
             <el-button link type="primary" @click="preview(row)">在线查看</el-button>
-            <el-button v-if="authorized.has(String(row.id))" link type="primary"
+            <el-button
+v-if="authorized.has(String(row.id))" link type="primary"
               :disabled="!!busy" :loading="busy === String(row.id)" @click="download(row.id)">下载</el-button>
           </template>
         </el-table-column>
@@ -66,8 +72,8 @@ import { onActivated, onDeactivated } from 'vue'
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
-import { approvalSnapshotFields } from './fields'
-import { parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'
+import { approvalSnapshotFields, filingSubmissionFields } from './fields'
+import { isFiling, parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, resolveRegistrationCertificateUserMessage } from '../shared/state'
 import { checkPermi } from '@/utils/permission'
@@ -93,14 +99,14 @@ const modifiedFactRows = computed(() => {
   if (!Object.keys(changes).length) return []
   let before: Record<string, any> = {}
   try { before = parseFacts(submission.factsJson) } catch { return [] }
-  return Object.entries(changes).map(([field, after]) => ({ field, label: factLabels[field] || field, before: before[field], after }))
+  return Object.entries(changes).map(([field, after]) => ({ field, label: isFiling(before) && field === 'certificateNo' ? '备案编号' : factLabels[field] || field, before: before[field], after }))
 })
 const modifiedSnapshotRows = computed(() => {
   const submission = detail.value?.submission
   if (submission?.operation !== 'MODIFY_CERTIFICATE_ATTRIBUTES') return []
   const changes = submission.input?.snapshotChanges ?? {}
   return Object.entries(changes).map(([field, after]) => ({
-    field, label: draftLabels[field] || field, before: submission.snapshotBefore?.[field], after
+    field, label: isFiling(facts.value) && field === 'productName' ? '产品名称' : draftLabels[field] || field, before: submission.snapshotBefore?.[field], after
   }))
 })
 const statusLabels: Record<string,string> = {SUBMITTED:'已提交',BPM_BOUND:'审批中',APPROVED:'已批准',REJECTED:'已驳回',WITHDRAWN:'已撤回'}

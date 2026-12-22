@@ -65,6 +65,34 @@ class DccProductCatalogRegistrationSyncServiceTest extends BaseMockitoUnitTest {
         verifyNoInteractions(productCatalogMapper);
     }
 
+    @Test
+    void filingCatalogProjectionUsesSnapshotNumberAndNeverPublishesLegacyExpiry() {
+        var row = new cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO();
+        row.setProjectCodeId(22L);row.setId(11L);
+        var certificate = cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO.builder()
+                .id(33L).projectCodeId(22L).status("ACTIVE").currentVersionId(44L).currentSnapshotId(55L).build();
+        when(productBindings.currentCertificateIds(1L,11L)).thenReturn(java.util.List.of(33L));
+        when(productBindings.containsProduct(1L,33L,11L)).thenReturn(true);
+        certificate.setTenantId(1L);
+        when(certificateMapper.selectById(33L)).thenReturn(certificate);
+        var version=cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO.builder().id(44L).certificateId(33L).status("CURRENT").build();version.setTenantId(1L);
+        when(versionMapper.selectById(44L)).thenReturn(version);
+        var snapshot=cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO.builder()
+                .id(55L).versionId(44L).productName("备案产品")
+                .factsJson("""
+                        {"certificateType":"DOMESTIC","classification":"I类","certificateNo":"备案新号",
+                         "approvalDate":"2026-01-01","effectiveDate":"2021-01-01","expiryDate":"2022-01-01"}
+                        """).build();
+        snapshot.setTenantId(1L);
+        when(snapshotMapper.selectById(55L)).thenReturn(snapshot);
+        service.enrichCurrentCertificate(row);
+        org.junit.jupiter.api.Assertions.assertEquals("备案新号",row.getRegistrationCertificateNumber());
+        org.junit.jupiter.api.Assertions.assertEquals("备案新号",row.getRegistrationCertificates().get(0).certificateNumber());
+        org.junit.jupiter.api.Assertions.assertNull(row.getEffectiveDate());
+        org.junit.jupiter.api.Assertions.assertNull(row.getExpiryDate());
+        verifyNoInteractions(productCatalogMapper);
+    }
+
     @Test void pendingProductDoesNotExposeAnUnapprovedCertificate() {
         var row = new cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO();
         row.setProjectCodeId(22L);row.setId(11L);

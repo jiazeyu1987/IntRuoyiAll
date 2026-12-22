@@ -230,7 +230,8 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         assertEquals("CERT-001", detail.get("certificateNo"));
         assertEquals("第二类", detail.get("classification"));
         assertEquals("Product A", detail.get("productName"));
-        assertEquals("Owner A", detail.get("ownerCompanyName"));
+        assertEquals(text("SELECT name FROM mdm_enterprise WHERE tenant_id=1 AND id=10"),
+                detail.get("ownerCompanyName"));
     }
 
     @Test
@@ -1321,6 +1322,72 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         infra.setId(9001L); infra.setConfigId(1L); infra.setPath("original.pdf");
         when(fileService.getFile(9001L)).thenReturn(infra);
         when(fileService.getFileContent(1L, "original.pdf")).thenReturn(bytes);
+    }
+
+    private String filingFacts(String number, String date) {
+        return JsonUtils.toJsonString(Map.of("certificateType", "DOMESTIC", "classification", "第一类",
+                "ownProduct", true, "certificateNo", number, "approvalDate", date));
+    }
+
+    private DccRegistrationCertificateChangeCommand filingChange(String key, Map<String, String> changes) {
+        int version = count("SELECT row_version FROM dcc_registration_certificate WHERE id=1001");
+        boolean production = changes.containsKey("PRODUCTION_RELATION");
+        return new DccRegistrationCertificateChangeCommand(1L, 99L, key, "trace-" + key, 1001L, version,
+                null, changes, null, production ? true : null, production ? false : null,
+                production ? "[{\"enterpriseId\":\"30\",\"enterpriseName\":\"Entrusted B\"}]" : null, null, null);
+    }
+
+    private Long approveFilingChange(String key, Map<String, String> changes) {
+        String current = "SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001";
+        Long previous = longValue(current);
+        Long request = service.submitChangeForApproval(filingChange(key, changes));
+        assertEquals(previous, longValue(current));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=?", request));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        Long result = service.approveChangeRequest(1L, 55L, request, key + "-approved").resultingSnapshotId();
+        assertTrue(!previous.equals(result));
+        assertEquals(result, longValue(current));
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_change WHERE approval_request_id=? AND approval_date IS NULL", request));
+        return result;
+    }
+
+    @Test
+    void filingUsesFourIndependentSnapshotChangesWithoutMutatingTheVersionOrLosingEnterprises() {
+        seedCurrentCertificate();
+        Map<String, Object> imported = new java.util.LinkedHashMap<>(
+                JsonUtils.parseObject(filingFacts("备案-01", "2021-01-01"), Map.class));
+        imported.put("classification", "Ⅰ类");
+        imported.put("expiryDate", "2021-02-01");
+        jdbcTemplate.update("""
+                INSERT INTO dcc_project_code (id, product_master_id, project_name, project_code, status, tenant_id, deleted)
+                VALUES (40, 20, 'Project 40', 'DCC-PROJ-40', 'ENABLED', 1, 0)
+                """);
+        imported.put("projectCodeIds", List.of(40L));
+        String original = JsonUtils.toJsonString(imported);
+        String snapshotSql = "SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?";
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", original);
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(
+                filingChange("filing-noop", Map.of("PRODUCT_NAME", "Product A"))));
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(
+                filingChange("filing-hidden", Map.of("PRODUCTION_ADDRESS", "Another address"))));
+        Long named = approveFilingChange("filing-name", Map.of("PRODUCT_NAME", "备案产品"));
+        assertEquals("备案产品", text("SELECT product_name FROM dcc_registration_certificate_snapshot WHERE id=?", named));
+        Long relation = approveFilingChange("filing-mode", Map.of("PRODUCTION_RELATION", "生产关系"));
+        Long numbered = approveFilingChange("filing-number", Map.of("CERTIFICATE_INFORMATION", filingFacts("  备案-02  ", "2021-01-01")));
+        Long dated = approveFilingChange("filing-date", Map.of("CERTIFICATE_INFORMATION", filingFacts("备案-02", "2021-01-02")));
+        for (var id : List.of(relation, numbered, dated)) {
+            assertEquals("Entrusted B", text("SELECT enterprise_name_snapshot FROM dcc_registration_certificate_snapshot_entrusted WHERE snapshot_id=? AND enterprise_id=30", id));
+        }
+        assertEquals("2021-01-01", JsonUtils.parseObject(text(snapshotSql, numbered), Map.class).get("approvalDate"));
+        var latest = JsonUtils.parseObject(text(snapshotSql, dated), Map.class);
+        assertEquals("2021-01-02", latest.get("approvalDate"));
+        assertEquals("备案-02", latest.get("certificateNo"));
+        assertEquals("[40]", latest.get("projectCodeIds").toString());
+        assertEquals("第一类", latest.get("classification"));
+        assertEquals(original, text(snapshotSql, 3001L));
+        assertEquals("CERT-001", text("SELECT certificate_no FROM dcc_registration_certificate_version WHERE id=2001"));
+        assertEquals(5, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE version_id=2001"));
+        assertEquals(4, count("SELECT COUNT(*) FROM dcc_registration_certificate_change WHERE certificate_id=1001"));
     }
 
     private void seedCurrentCertificate() {

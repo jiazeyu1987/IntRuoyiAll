@@ -11,8 +11,8 @@ const dateTimeModule={};new Function('exports','require',transpile(fs.readFileSy
 const changeModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/changeDisplay.ts','utf8')))(changeModule,id=>{if(id==='./facts')return factsModule;throw Error('unexpected display import '+id)})
 const stageNameModule={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/controlled-file/shared/stage-name.ts','utf8')))(stageNameModule)
 const processDisplayModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/bpm/processInstance/detail/display-name.ts','utf8')))(processDisplayModule,id=>{assert.equal(id,'@/views/dcc/controlled-file/shared/stage-name');return stageNameModule})
-const approvalFieldsModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/dcc/registration-certificate/approval/fields.ts','utf8')))(approvalFieldsModule,id=>{assert.equal(id,'../shared/facts');return factsModule})
 const stateModule={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(stateModule)
+const approvalFieldsModule={};new Function('exports','require',transpile(fs.readFileSync('src/views/dcc/registration-certificate/approval/fields.ts','utf8')))(approvalFieldsModule,id=>{if(id==='../shared/state')return stateModule;assert.equal(id,'../shared/facts');return factsModule})
 const drain=async()=>{for(let i=0;i<30;i++)await Promise.resolve();await vue.nextTick()}
 function mount(path,props,api={}){
  const source=fs.readFileSync('src/views/dcc/registration-certificate/'+path,'utf8')

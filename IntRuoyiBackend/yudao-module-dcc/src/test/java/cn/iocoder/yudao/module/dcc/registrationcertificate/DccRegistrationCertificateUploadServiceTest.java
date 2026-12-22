@@ -273,9 +273,49 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
+    void filingWithoutProjectOrFilesReplaysTheSameDraftAndApproval() {
+        mockOwnedCompany();
+        String json = """
+                {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":false,
+                 "certificateNo":"备案-001","approvalDate":"2026-08-20"}
+                """;
+        var command = new DccRegistrationCertificateUploadCommand(null, 501L, " 备案产品 ", "备案-001",
+                null, null, null, "第一类", false, true, List.of(), null, null,
+                json, List.of(), List.of(), null, List.of(), null);
+        var draft = ArgumentCaptor.forClass(DccRegistrationCertificateDraftData.class);
+        when(commandService.createDraft(eq(TENANT_ID), eq(ACTOR_ID), eq("filing"), eq("trace"), draft.capture())).thenReturn(9002L);
+        var version = DccRegistrationCertificateVersionDO.builder().id(9102L).certificateId(9002L).status("DRAFT").build();
+        version.setTenantId(TENANT_ID);
+        when(versionMapper.selectList(any())).thenReturn(List.of(version));
+        var snapshot = DccRegistrationCertificateSnapshotDO.builder().id(9202L).versionId(9102L)
+                .productName("备案产品").factsJson(json).entrustedEnterprisesJson("[]").build();
+        snapshot.setTenantId(TENANT_ID);
+        when(snapshotMapper.selectListByVersionId(9102L)).thenReturn(List.of(snapshot));
+        var request = ArgumentCaptor.forClass(DccRegistrationCertificateAccessRequestDO.class);
+        doAnswer(invocation -> {
+            DccRegistrationCertificateAccessRequestDO inserted = invocation.getArgument(0);
+            inserted.setId(9402L);
+            return 1;
+        }).when(requestMapper).insert(request.capture());
+        when(businessClock.now()).thenReturn(LocalDateTime.of(2026, 8, 29, 10, 0));
+        var submitted = uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "filing", "trace", command);
+        assertEquals(9402L, submitted.requestId());
+        assertNull(submitted.businessFileId());
+        assertEquals("备案产品", draft.getValue().productName());
+        assertNull(draft.getValue().effectiveDate());
+        assertNull(draft.getValue().expiryDate());
+        assertEquals(LocalDate.of(2026, 8, 20), draft.getValue().approvalDate());
+        when(requestMapper.selectByTenantAndRequestKey(TENANT_ID, "filing")).thenReturn(request.getValue());
+        assertEquals(submitted, uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "filing", "trace2", command));
+        verify(commandService).createDraft(any(), any(), any(), any(), any());
+        verify(requestMapper).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+        verify(requestFileMapper, never()).insert(any(DccRegistrationCertificateAccessRequestFileDO.class));
+        org.mockito.Mockito.verifyNoInteractions(fileService, fileMapper);
+    }
+
+    @Test
     void unsupportedDomesticApprovalDateDoesNotCreateDraftOrApproval() {
         mockOwnedCompany();
-        mockProjectCode();
         var command = uploadCommand(true, false, List.of(301L, 302L));
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
         facts.setApprovalDate(LocalDate.of(2025,1,1));

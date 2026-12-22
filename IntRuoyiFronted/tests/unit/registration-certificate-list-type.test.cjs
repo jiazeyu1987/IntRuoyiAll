@@ -14,7 +14,7 @@ function load(file) {
 const { formatListCertificateType } = load('src/views/dcc/registration-certificate/shared/listDisplay.ts')
 const source = fs.readFileSync('src/views/dcc/registration-certificate/index/index.vue', 'utf8')
 const { formatRegistrationCertificateDate } = load('src/views/dcc/registration-certificate/shared/state.ts')
-const { parseFacts } = load('src/views/dcc/registration-certificate/shared/facts.ts')
+const { parseFacts, isFiling } = load('src/views/dcc/registration-certificate/shared/facts.ts')
 
 test('old-index expiry cell renders the public DTO without private factsJson', () => {
   // Compile the actual scoped-slot body, so restoring the old parseFacts call fails this test.
@@ -30,14 +30,15 @@ test('old-index expiry cell renders the public DTO without private factsJson', (
     assert.equal(id, 'vue')
     return vue
   })
-  for (const [certificateType, expiryDate, expected] of [
+  for (const [certificateType, expiryDate, expected, classification] of [
+    ['DOMESTIC', '2010-03-01', '—', 'Ⅰ类'],
     ['DOMESTIC', '2031-09-01', '2031-09-01'],
     ['CE', [2032, 10, 2], '2032-10-02'],
     ['FDA', null, '不适用']
   ]) {
-    const row = { certificateId: 1, versionId: 2, certificateType, certificateNo: 'OLD-TEST', versionNo: 1, status: 'OLD', expiryDate }
+    const row = { certificateId: 1, versionId: 2, certificateType, classification, certificateNo: 'OLD-TEST', versionNo: 1, status: 'OLD', expiryDate }
     assert.equal(Object.hasOwn(row, 'factsJson'), false)
-    const node = out.render({ row, formatRegistrationCertificateDate, parseFacts }, [])
+    const node = out.render({ row, formatRegistrationCertificateDate, parseFacts, isFiling }, [])
     assert.equal(node.children.trim(), expected)
   }
 })
@@ -45,7 +46,7 @@ const legacyOrder = ['certificateType', 'certificateNo', 'productName', 'ownerCo
 const order = [
   'certificateType', 'status', 'productNameEn', 'productName', 'projectCode', 'submissionType',
   'certificateNo', 'ceCertificateNo', 'kpNumber', 'productCode', 'classification', 'firstApprovalDate',
-  'approvalDate', 'effectiveDate', 'expiryDate', 'entrustedProduction', 'notifiedBodyCode',
+  'approvalDate', 'effectiveDate', 'expiryDate', 'entrustedProduction', 'productionMode', 'notifiedBodyCode',
   'listingNumber', 'listingDate', 'customerHeld', 'customerName', 'factoryRegistrationStatus', 'actions'
 ]
 const legacyKey = 'dcc.registrationCertificate.current.attributeModificationV2'

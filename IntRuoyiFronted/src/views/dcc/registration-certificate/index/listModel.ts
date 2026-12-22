@@ -1,4 +1,4 @@
-import { classificationLabel, classificationOptions, factOptions, parseFacts } from '../shared/facts'
+import { isFiling, productionLabel, productionModes, classificationLabel, classificationOptions, factOptions, parseFacts } from '../shared/facts'
 import { formatRegistrationCertificateDate } from '../shared/state'
 export const certificateTypes = ['DOMESTIC', 'CE', 'FDA']
 export const classificationFilterOptions = (type?: string) =>
@@ -22,6 +22,7 @@ export const labels: Record<string, string> = {
   effectiveDate: '生效日期',
   expiryDate: '有效期至',
   entrustedProduction: '委托生产情况',
+  productionMode: '生产方式',
   notifiedBodyCode: '公告机构代码',
   listingNumber: '列名编号',
   listingDate: '列名日期',
@@ -39,6 +40,8 @@ export const typeColumns: Record<string, string[]> = {
     'projectCode',
     'certificateNo',
     'classification',
+    'productionMode',
+    'approvalDate',
     'effectiveDate',
     'expiryDate',
     'entrustedProduction'
@@ -77,15 +80,28 @@ export const selectedTypes = (filters?: Record<string, string[]>) =>
   filters?.certificateType?.length
     ? certificateTypes.filter((type) => filters.certificateType.includes(type))
     : certificateTypes
-export const defaultKeys = (types: string[]) =>
-  types.length === 1
+type ListScope = 'mixed' | 'filing' | 'domesticRegistration'
+export const listScope = (filters?: Record<string, string[]>): ListScope => {
+  const classes = filters?.classification
+  if (classes?.length === 1 && classes[0] === 'DOMESTIC|第一类') return 'filing'
+  if (classes?.length && classes.every(value => ['DOMESTIC|第二类', 'DOMESTIC|第三类'].includes(value)))
+    return 'domesticRegistration'
+  return 'mixed'
+}
+const registrationKeys = typeColumns.DOMESTIC.filter(key => !['productionMode', 'approvalDate'].includes(key))
+const filingKeys = ['certificateType', 'classification', 'productName', 'certificateNo', 'productionMode', 'approvalDate', 'projectCode', 'status']
+export const defaultKeys = (types: string[], scope: ListScope = 'mixed') =>
+  scope === 'filing' ? filingKeys : scope === 'domesticRegistration' ? [...registrationKeys, 'status'] : types.length === 1
     ? [...typeColumns[types[0]], 'status']
     : orderedColumns.filter(
         (key) =>
           ['certificateType', 'status'].includes(key) ||
           types.some((type) => typeColumns[type].includes(key))
       )
-export const applicable = (key: string, types: string[]) => {
+export const applicable = (key: string, types: string[], scope: ListScope = 'mixed') => {
+  if (scope === 'domesticRegistration')
+    return registrationKeys.includes(key) || ['certificateType', 'status', 'ownerCompanyId', 'ownerCompanyName', 'firstObtainedDate', 'reminder'].includes(key)
+  if (scope === 'filing') return filingKeys.includes(key) || ['ownerCompanyId', 'ownerCompanyName'].includes(key)
   if (
     [
       'certificateType',
@@ -101,15 +117,21 @@ export const applicable = (key: string, types: string[]) => {
   if (key === 'reminder') return types.some((type) => type !== 'FDA')
   return types.some((type) => typeColumns[type].includes(key))
 }
-export const fieldLabel = (key: string, types: string[]) =>
-  types.length === 1 && types[0] === 'DOMESTIC' && key === 'productName'
+export const fieldLabel = (key: string, types: string[], scope: ListScope = 'mixed') =>
+  key === 'certificateNo' && types.includes('DOMESTIC')
+    ? ({ filing: '备案编号', domesticRegistration: '注册证号', mixed: '注册证号 / 备案编号' })[scope]
+    : scope !== 'mixed' && key === 'productName' ? '产品名称'
+    : types.length === 1 && types[0] === 'DOMESTIC' && key === 'productName'
     ? '产品名称'
     : types.length === 1 && types[0] === 'FDA' && key === 'classification'
       ? '产品分类'
       : labels[key]
 export const cellValue = (row: any, key: string) => {
   const facts = parseFacts(row.factsJson)
-  if (!applicable(key, [facts.certificateType])) return ''
+  const filing = isFiling(facts)
+  if (!applicable(key, [facts.certificateType], filing ? 'filing' : 'mixed')) return ''
+  if (key === 'productionMode') return filing ? productionLabel(row.entrustedProduction, row.selfProduction) : ''
+  if (key === 'approvalDate' && facts.certificateType === 'DOMESTIC' && !filing) return ''
   if (key === 'certificateType') return typeNames[facts.certificateType]
   if (key === 'classification') return classificationLabel(facts.certificateType, row.classification)
   if (key === 'ceCertificateNo')
@@ -147,6 +169,7 @@ export const filterFields = [
   'ceCertificateNo',
   'kpNumber',
   'entrustedProduction',
+  'productionMode',
   'notifiedBodyCode',
   'submissionType',
   'productCode',
@@ -164,7 +187,7 @@ export const dateFields = [
   'listingDate'
 ]
 export const enumOptions = (key: string) =>
-  key === 'certificateType'
+  key === 'productionMode' ? productionModes : key === 'certificateType'
     ? certificateTypes.map((value) => ({ value, label: typeNames[value] }))
     : factOptions(key, key === 'notifiedBodyCode' ? 'CE' : 'FDA').map((item) => ({
         ...item,

@@ -24,6 +24,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id==='@/api/common/filePreview')return {buildDccRegistrationCertificatePreviewSource:businessFileId=>({type:'DCC_REGISTRATION_CERTIFICATE',businessFileId})}
   if(id==='@/utils')return {generateUUID:()=> 'test-key'}
   if(id==='@/utils/permission')return {checkPermi:requested=>requested.some(permission=>permissions.includes(permission))}
+  if(id==='../approval/fields')return loadTs('src/views/dcc/registration-certificate/approval/fields.ts')
   if(id.endsWith('/applicationDisplay'))return loadDisplayModule('src/views/dcc/registration-certificate/shared/applicationDisplay.ts')
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
@@ -488,4 +489,94 @@ test('application columns ignore Element Plus probe rows but validate real reque
    errors.length=0
   }
  }finally{console.error=originalError;c.app.unmount()}
+})
+
+const filingExample=()=>({certificateType:'DOMESTIC',classification:'第一类',ownProduct:false,certificateNo:'备-001',approvalDate:'2026-01-01'})
+test('filing predicates recognize only domestic aliases and never foreign class I or unknown numbers',()=>{
+  for (const classification of ['第一类','一类','Ⅰ类','I类','I','Ⅰ','i 类']) {
+    assert.equal(factsModule.isFiling({certificateType:'DOMESTIC',classification}),true,classification)
+  }
+  for (const certificateType of ['FDA','CE']) {
+    for (const classification of ['I','Class I','第一类']) assert.equal(factsModule.isFiling({certificateType,classification}),false)
+  }
+  for (const classification of ['第二类','第三类','3112','Class I','']) assert.equal(factsModule.isFiling({certificateType:'DOMESTIC',classification}),false)
+})
+test('filing keeps owner, projects and production while removing dates, files and validation errors in both directions',async()=>{
+  const submitted=[]
+  const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>submitted.push(data)}))
+  try {
+    c.props.modelValue=true;await drain()
+    const s=c.state
+    await fillUpload(s,domestic())
+    s.files=[raw('old.pdf')];s.attachments=[raw('other.pdf')];s.retainedFiles=[{id:21,retained:true}]
+    s.projectCodeIds=[91,92];s.error='隐藏错误'
+    for (const back of ['第二类','第三类']) {
+      s.facts.classification='第一类';await drain()
+      assert.equal(s.companyId,10);assert.equal(s.facts.ownProduct,false);assert.deepEqual(s.projectCodeIds,[91,92])
+      assert.equal(s.facts.expiryDate,undefined);assert.equal(s.facts.effectiveDate,undefined);assert.equal(s.facts.firstObtainedDate,undefined)
+      assert.equal(s.error,'')
+      for(const key of ['files','attachments','retainedFiles','domesticTechnicalFiles','domesticInstructionFiles'])assert.equal(s[key].length,0,key)
+      Object.assign(s.facts,filingExample())
+      s.facts.classification=back;await drain()
+      assert.equal(s.facts.approvalDate,undefined)
+      await s.submit();assert.ok(s.error);assert.equal(submitted.length,0)
+      Object.assign(s.facts,{...domestic(),classification:back});await s.submit();assert.match(s.error,/上传/);assert.equal(submitted.length,0)
+    }
+    s.facts.classification='第一类';await drain()
+    Object.assign(s.facts,{...filingExample(),certificateNo:'  备-001  ',expiryDate:'2020-01-01',remark:'隐藏内容'})
+    s.files=[raw('stale.pdf')];s.productName='  备案产品  '
+    await s.submit();assert.equal(s.error,'');assert.equal(submitted.length,1)
+    const payload=submitted[0]
+    assert.equal(payload.get('productName'),'备案产品');assert.equal(payload.get('companyId'),'10');assert.equal(payload.get('projectCodeId'),'91')
+    assert.deepEqual(JSON.parse(payload.get('factsJson')),{...filingExample(),projectCodeIds:[91,92]})
+    for(const key of ['file','attachments','retainedFileIds','remark','expiryDate','firstObtainedDate','effectiveDate'])assert.equal(payload.has(key),false,key)
+  } finally {c.app.unmount()}
+})
+test('filing requires four facts, owner and both production answers, accepts all existing combinations without files',async()=>{
+  for (const [entrusted,self] of [[false,true],[true,false],[true,true],[false,false]]) {
+    const submitted=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>submitted.push(data)}))
+    try {
+      c.props.modelValue=true;await drain()
+      const s=c.state
+      s.facts.classification='第一类';await drain();await fillUpload(s,filingExample())
+      for(const [target,key] of [[s.facts,'ownProduct'],[s,'companyId'],[s,'productName'],[s.facts,'certificateNo'],[s.facts,'approvalDate'],[s,'entrustedProduction'],[s,'selfProduction']]) {
+        const original=target[key];target[key]=key==='productName'?'  ':undefined
+        await s.submit();assert.ok(s.error,key);assert.equal(submitted.length,0,key);target[key]=original
+      }
+      s.entrustedProduction=entrusted;s.selfProduction=self
+      if(entrusted){await s.submit();assert.match(s.error,/受托企业/);assert.equal(submitted.length,0);s.entrustedEnterpriseIds=[123]}
+      await s.submit();assert.equal(s.error,'');assert.equal(submitted.length,1)
+      const data=submitted[0]
+      assert.equal(data.get('file'),null);assert.equal(data.get('projectCodeId'),null)
+      assert.equal(data.get('entrustedProduction'),String(entrusted));assert.equal(data.get('selfProduction'),String(self))
+      assert.deepEqual(data.getAll('entrustedEnterpriseIds'),entrusted?['123']:[])
+    } finally {c.app.unmount()}
+  }
+})
+test('filing changes prefill entrusted enterprises and send only the edited fact without a change file or event date',async()=>{
+  const original={...filingExample(),classification:'Ⅰ类',expiryDate:'2020-01-01',projectCodeIds:[91]}
+  for (const key of ['PRODUCT_NAME','certificateNo','approvalDate','PRODUCTION_RELATION']) {
+    const submitted=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{
+      getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original),entrustedProduction:true,selfProduction:false,
+        entrustedEnterprisesJson:JSON.stringify([{enterpriseId:'9007199254740993',enterpriseName:'受托工厂'}])}),
+      getRegistrationCertificateEvidence:async()=>({files:[]}),submitRegistrationCertificateChange:async(id,data)=>submitted.push(data)
+    })
+    try {
+      c.props.modelValue=true;await drain()
+      const s=c.state
+      assert.equal(s.error,'');assert.deepEqual(s.enterpriseIds,['9007199254740993'])
+      assert.equal(s.values.PRODUCT_NAME,current().productName);assert.equal(s.facts.approvalDate,original.approvalDate)
+      await s.submit();assert.match(s.error,/至少修改/);assert.equal(submitted.length,0)
+      if(key==='PRODUCT_NAME')s.values.PRODUCT_NAME='  备案新名称  '
+      else if(key==='PRODUCTION_RELATION')s.self=true
+      else s.facts[key]=key==='approvalDate'?'2026-01-02':'备-002'
+      await s.submit();assert.equal(s.error,'');assert.equal(submitted.length,1)
+      const data=submitted[0]
+      assert.equal(data.get('file'),null);assert.equal(data.get('approvalDate'),null)
+      assert.deepEqual(data.getAll('changeTypes'),[key.startsWith('PRODUCT')?key:'CERTIFICATE_INFORMATION'])
+      if(key==='PRODUCTION_RELATION')assert.deepEqual(JSON.parse(data.get('entrustedEnterprisesJson')),[{enterpriseId:'9007199254740993',enterpriseName:'受托工厂'}])
+      else assert.equal(data.has('entrustedEnterprisesJson'),false)
+      if(!key.startsWith('PRODUCT'))assert.deepEqual(JSON.parse(data.get('structuredValues[CERTIFICATE_INFORMATION]')),{...filingExample(),[key]:s.facts[key]})
+    } finally {c.app.unmount()}
+  }
 })

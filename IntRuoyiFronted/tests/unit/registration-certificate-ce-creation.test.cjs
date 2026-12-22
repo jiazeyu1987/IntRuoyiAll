@@ -12,6 +12,11 @@ const facts = {}
 new Function('exports', transpile(fs.readFileSync(root + 'facts.ts', 'utf8')))(facts)
 const approvalFields = {}
 new Function('exports', 'require', transpile(fs.readFileSync(root + '../approval/fields.ts', 'utf8')))(approvalFields, id => {
+  if (id === '../shared/state') {
+    const state = {}
+    new Function('exports', transpile(fs.readFileSync(root + 'state.ts', 'utf8')))(state)
+    return state
+  }
   assert.equal(id, '../shared/facts')
   return facts
 })
@@ -119,7 +124,7 @@ test('change certificate sections omit original domestic and CE approval dates b
 
 
 test('domestic creation does not require a legacy project code or system project', async () => {
-  const model = { certificateType: 'DOMESTIC', ownProduct: false, classification: '第一类', certificateStatus: 'VALID', certificateNo: 'CN-OTHER', firstObtainedDate: '2026-11-28', effectiveDate: '2026-11-28', expiryDate: '2028-11-28' }
+  const model = { certificateType: 'DOMESTIC', ownProduct: false, classification: '第二类', certificateStatus: 'VALID', certificateNo: 'CN-OTHER', firstObtainedDate: '2026-11-28', effectiveDate: '2026-11-28', expiryDate: '2028-11-28' }
   for (const projectCode of [undefined, '', '  ']) assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, projectCode }))
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, projectCode: 'CUSTOMER-CN' }))
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, ownProduct: true }))
