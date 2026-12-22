@@ -1,7 +1,7 @@
 <template>
   <el-collapse v-model="expanded" class="mb-12px">
     <el-collapse-item name="filters" title="分类组合筛选与日期范围">
-      <el-form label-width="108px" @submit.prevent="apply">
+      <el-form class="filter-form" label-width="var(--filter-label-width)" @submit.prevent="apply">
         <div class="fields">
           <el-form-item v-for="key in visibleFields" :key="key" :label="fieldLabel(key, types)">
             <el-popover
@@ -299,6 +299,18 @@ const confirmCompany = () => {
 }
 </script>
 <style scoped>
+.filter-form {
+  /* “产品名称（中文）”等八字标签需留出右侧间距。 */
+  --filter-label-width: 128px;
+
+  container: certificate-filters / inline-size;
+}
+
+.filter-form :deep(.el-form-item__label) {
+  min-width: max-content;
+  white-space: nowrap;
+}
+
 .fields,
 .ranges {
   display: grid;
@@ -306,27 +318,33 @@ const confirmCompany = () => {
   gap: 14px 22px;
   margin: 4px 0 16px;
 }
+
 .ranges {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding-top: 15px;
   border-top: 1px dashed #dfe5ea;
 }
+
 .fields :deep(.el-form-item),
 .ranges :deep(.el-form-item) {
-  margin: 0;
   min-width: 0;
+  margin: 0;
 }
+
 .fields :deep(.el-form-item__content),
 .ranges :deep(.el-form-item__content) {
   min-width: 0;
 }
+
 .fields .el-select,
 .company-button {
   width: 100%;
 }
+
 .company-button {
   justify-content: flex-start;
 }
+
 .range {
   display: flex;
   align-items: center;
@@ -334,27 +352,34 @@ const confirmCompany = () => {
   width: 100%;
   min-width: 0;
 }
+
 .range :deep(.el-date-editor) {
-  min-width: 0;
   width: 0;
+  min-width: 0;
   flex: 1;
 }
+
 .footer {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
+
 .footer > span {
-  width: 98px;
+  width: calc(var(--filter-label-width) - 10px);
   text-align: right;
+  white-space: nowrap;
 }
+
 .footer > .el-select {
   width: 180px;
 }
+
 .footer > .el-select:nth-of-type(2) {
   width: 100px;
 }
+
 .applied {
   display: flex;
   flex-wrap: wrap;
@@ -362,42 +387,67 @@ const confirmCompany = () => {
   align-items: center;
   margin-bottom: 10px;
 }
+
 .applied > span {
-  color: #84929f;
   font-size: 12px;
+  color: #84929f;
 }
+
 .companies {
   max-height: 230px;
-  overflow: auto;
   margin: 8px 0;
+  overflow: auto;
 }
+
 .companies .el-checkbox {
   display: flex;
   margin: 0;
 }
+
 .company-footer {
   display: flex;
   align-items: center;
   gap: 6px;
 }
+
 .company-footer > span {
   margin-right: auto;
 }
+
 .company-footer .el-button {
   margin: 0;
 }
-@media (max-width: 1120px) {
+
+@container certificate-filters (max-width: 1244px) {
+  .ranges {
+    /* 每组保留标签、两个完整日期和“至”的空间。 */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  }
+}
+
+@container certificate-filters (max-width: 1120px) {
   .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ranges {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container certificate-filters (max-width: 700px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 700px) {
-  .fields,
-  .ranges {
-    grid-template-columns: 1fr;
+
+@container certificate-filters (max-width: 400px) {
+  .ranges :deep(.el-form-item) {
+    flex-direction: column;
+  }
+
+  .ranges :deep(.el-form-item__label) {
+    justify-content: flex-start;
+  }
+
+  .range :deep(.el-input__wrapper) {
+    padding-inline: 6px;
   }
 }
 </style>
