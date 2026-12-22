@@ -11,6 +11,11 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 
 @Mapper
 public interface MesInProcessOrderMapper {
+    /** Apply before counting, offset paging and live keyset scanning alike. */
+    static void excludeCompleted(QueryWrapper<Object> filters, java.util.Set<Long> completedActiveOrderIds) {
+        if (!completedActiveOrderIds.isEmpty()) filters.notIn("a.id", completedActiveOrderIds);
+    }
+
     /** Only open tasks bound to this exact execution/application, never role membership guesses. */
     @Select("""
         <script>

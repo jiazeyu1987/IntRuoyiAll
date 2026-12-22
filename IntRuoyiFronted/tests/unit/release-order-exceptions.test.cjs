@@ -169,6 +169,28 @@ function pqcDialog(read, readPage = async () => ({ list: [row], total: 1 }), sig
   })
 }
 
+test('PQC 双签完成后打开旧任务只返回列表，不再弹签名框', async () => {
+  let returned = 0
+  const h = pqcDialog(async () => ({ ...row, status: row.applicationStatus }),
+    async () => ({ list: [{ ...row, viewStatus: 'SIGNATURE_FLOW_COMPLETED' }], total: 1 }),
+    { handleDetailBack: async () => { returned++ } })
+  await h.openPqcReleaseFromRoute()
+  assert.equal(returned, 1, h.loadError.value)
+  assert.equal(h.releaseDialogVisible.value, false)
+  assert.equal(h.list.value.length, 0)
+})
+
+test('PQC 已处理页在原状态列区分双签结束和正式放行', () => {
+  const { resolveStatusLabel } = setup(pqc, ['resolveStatusLabel'], {
+    PQC_RELEASE_VIEW_PENDING: 'PENDING', PQC_RELEASE_VIEW_RELEASED: 'RELEASED',
+    PQC_RELEASE_VIEW_VOIDED: 'VOIDED', PQC_RELEASE_VIEW_REWORKED: 'REWORKED',
+    PQC_RELEASE_VIEW_CONCESSION_RELEASED: 'CONCESSION_RELEASED'
+  })
+  assert.equal(resolveStatusLabel({ ...row, viewStatus: 'SIGNATURE_FLOW_COMPLETED' }), '流程结束')
+  assert.equal(resolveStatusLabel({ ...row, viewStatus: 'RELEASED' }), '已放行')
+  assert.equal(resolveStatusLabel(row), '待放行')
+})
+
 test('PQC 已处理页显示待放行总数，不把待放行订单混入列表', async () => {
   const calls = []
   const h = pqcDialog(assert.fail, async query => {

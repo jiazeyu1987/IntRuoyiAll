@@ -12,6 +12,7 @@ export interface ReverseTraceTargetScope {
   kind: 'RELEASED_HISTORY'
   releaseApprovedFrom?: string
   releaseApprovedTo?: string
+  joinedDateRange?: string[]
 }
 
 export interface ReverseTraceCondition {

@@ -146,8 +146,24 @@ public class MesReleaseRehearsalService {
         return "测试A".equals(tenant.getName()) ? scopedApplications() : List.of();
     }
 
-    // 只从组长的活跃视图移除本轮双签已结束的订单；同一订单有新申请时不能沿用旧签名。
     public Set<Long> completedActiveOrderIds() {
+        return completedIds(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId);
+    }
+
+    public Set<Long> completedPqcTaskIds() {
+        return completedIds(MesProcessPoolActiveOrderReleaseApplicationDO::getPqcReleaseWorkTaskId);
+    }
+
+    public Set<Long> completedBatchExecutionIds() {
+        return completedIds(MesProcessPoolActiveOrderReleaseApplicationDO::getBatchExecutionId);
+    }
+
+    public Set<Long> completedApplicationIds() {
+        return completedIds(MesProcessPoolActiveOrderReleaseApplicationDO::getId);
+    }
+
+    // 各待办只认当前轮次的双签，不随入口开关变化；同一订单的新申请不能沿用旧签名。
+    private Set<Long> completedIds(java.util.function.Function<MesProcessPoolActiveOrderReleaseApplicationDO, Long> key) {
         var scoped = completionCandidates();
         if (scoped.isEmpty()) return Set.of();
         var orderIds = scoped.stream().map(MesProcessPoolActiveOrderReleaseApplicationDO::getActiveOrderId)
@@ -158,8 +174,9 @@ public class MesReleaseRehearsalService {
         }
         Set<Long> completed = new HashSet<>();
         for (var app : scoped) {
-            if (app.getId().equals(latest.get(app.getActiveOrderId())) && verifiedCompletion(app) != null) {
-                completed.add(app.getActiveOrderId());
+            if (app.getActiveOrderId() != null && app.getId().equals(latest.get(app.getActiveOrderId()))
+                    && verifiedCompletion(app) != null) {
+                completed.add(key.apply(app));
             }
         }
         return completed;

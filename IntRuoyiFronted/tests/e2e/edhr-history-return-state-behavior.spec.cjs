@@ -9,7 +9,7 @@ const detail = fs.readFileSync(path.join(root, 'BatchExecutionActiveOrderDetailP
 const run = (source, context) => vm.runInNewContext(ts.transpile(source, { target: ts.ScriptTarget.ES2022 }), context)
 const plain = value => JSON.parse(JSON.stringify(value))
 ;(async () => {
-  const state = { pageNo: 4, pageSize: 50, workOrderCode: 'WO-001', productName: '产品', batchCode: '', releaseApprovedTime: ['2026-12-01', '2026-12-10'] }
+  const state = { pageNo: 4, pageSize: 50, workOrderCode: 'WO-001', productName: '产品', batchCode: '', releaseApprovedTime: ['2026-12-01', '2026-12-10'], joinedDateRange: ['2026-11-28', '2026-12-02'] }
   const calls = []
   const context = {
     queryParams: state,
@@ -37,7 +37,7 @@ const plain = value => JSON.parse(JSON.stringify(value))
   const restore = {
     route: { query: plain(backCalls[0].query) }, queryParams: restored,
     readReverseTraceState: () => undefined,
-    filterDefinitions: [{ key: 'workOrderCode', operators: ['contains'] }, { key: 'productName', operators: ['contains'] }, { key: 'releaseApprovedTime', operators: ['between'] }],
+    filterDefinitions: [{ key: 'workOrderCode', operators: ['contains'] }, { key: 'productName', operators: ['contains'] }, { key: 'releaseApprovedTime', operators: ['between'] }, { key: 'joinedDateRange', operators: ['between'] }],
     quickFilter: { updateState: value => { filterState = value } },
     loadError: { value: '' }, historyMounted: false,
     onMounted: callback => { mounted = callback }, getBatchList: () => { loaded++ }
@@ -47,6 +47,8 @@ const plain = value => JSON.parse(JSON.stringify(value))
   assert.deepEqual(plain(restored), state)
   assert.equal(loaded, 1)
   assert.equal(filterState.appliedConditions.find(item => item.key === 'workOrderCode').value, 'WO-001')
+  const joined = filterState.appliedConditions.find(item => item.key === 'joinedDateRange')
+  assert.deepEqual([joined.value, joined.valueEnd], state.joinedDateRange)
   assert.deepEqual(plain(filterState.conditions), plain(filterState.appliedConditions))
   restore.route.query.historyListState = '{broken'
   mounted()

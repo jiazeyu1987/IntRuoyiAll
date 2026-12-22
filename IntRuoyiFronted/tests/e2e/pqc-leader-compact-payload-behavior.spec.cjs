@@ -25,7 +25,7 @@ vm.runInContext(ts.transpileModule(helpers + resolver + quantities + inspectionT
 globalThis.resolveItems = resolvePqcItemSnapshotDetails
 globalThis.displayItems = resolvePqcInspectionItemItems
 globalThis.sampleSummary = resolvePqcSampleSummary
-Object.assign(globalThis, { submissionTableRows, pqcPageItemCount, submissionCellSpan, submissionTableRowKey,
+Object.assign(globalThis, { submissionTableRows, submissionCellSpan, submissionTableRowKey,
   resolveSubmissionCompletionQuantity, resolvePqcListJudgement, isSubmissionHead, submissionEvent, formatPqcQuantitySummary })
 `, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
@@ -104,7 +104,7 @@ const initial = task(1, 'FIRST', [13, 5, 13, 5, 5])
 const submissions = [patrol, initial]
 context.submissionList.value = submissions
 const rows = Array.from(context.submissionTableRows.value)
-assert.equal(context.pqcPageItemCount.value, 10)
+assert.equal(rows.length, 10)
 assert.equal(new Set(rows.map(context.submissionTableRowKey)).size, 10)
 assert.deepEqual(rows.map(r => r.pqcLine.item.displayItemName), [...projects, ...projects])
 assert.deepEqual(rows.map(context.resolveSubmissionCompletionQuantity),
@@ -140,7 +140,7 @@ assert.equal(context.resolveSubmissionCompletionQuantity(empty), '未取得样�
 assert.equal(context.resolvePqcListJudgement(empty), undefined)
 assert.equal(context.resolveSubmissionCompletionQuantity(noSamples), '未取得样本')
 assert.equal(context.resolveSubmissionCompletionQuantity(missing), '缺少检验项目明细')
-assert.equal(context.pqcPageItemCount.value, 2)
+assert.equal(context.submissionTableRows.value.filter(row => row.pqcLine?.item).length, 2)
 context.submissionList.value = submissions
 context.isPqcFormHistoryTab.value = true
 assert.equal(context.submissionTableRows.value, submissions)

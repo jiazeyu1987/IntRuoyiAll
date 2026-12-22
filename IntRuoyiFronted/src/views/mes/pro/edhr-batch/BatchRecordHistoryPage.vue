@@ -110,7 +110,7 @@ import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import '@/views/mes/pro/edhr-batch/record-viewport.css'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import {
   useTableQuickFilter,
@@ -159,6 +159,7 @@ const emptyHistoryQuery = (): HistoryFilters & { pageNo: number; pageSize: numbe
   exactMaterialLot: '',
   batchCode: '',
   releaseApprovedTime: undefined,
+  joinedDateRange: undefined,
   tracePerson: '',
   traceEquipment: '',
   traceMaterial: '',
@@ -253,6 +254,13 @@ const filterDefinitions: TableQuickFilterDefinition[] = [
     operators: ['contains']
   },
   {
+    key: 'joinedDateRange',
+    label: '加入活跃订单时间',
+    type: 'dateRange',
+    queryParamKey: 'joinedDateRange',
+    operators: ['between']
+  },
+  {
     key: 'releaseApprovedTime',
     label: '上市放行时间',
     type: 'dateRange',
@@ -299,7 +307,8 @@ const restoreHistoryFilterState = () => {
       id: `history-${definition.key}`,
       key: definition.key,
       operator: definition.operators![0],
-      value: Array.isArray(value) ? [...value] : value
+      value: Array.isArray(value) ? value[0] : value,
+      valueEnd: Array.isArray(value) ? value[1] : undefined
     }]
   })
   quickFilter.updateState({
@@ -396,7 +405,7 @@ onMounted(() => {
         for (const [key, value] of Object.entries(saved)) {
           if (key === 'pageNo' || key === 'pageSize') continue
           if (!(key in queryParams)) throw new Error('列表筛选状态无效。')
-          if (key === 'releaseApprovedTime') {
+          if (key === 'releaseApprovedTime' || key === 'joinedDateRange') {
             if (!Array.isArray(value) || (value.length !== 0 && value.length !== 2) || !value.every(item => typeof item === 'string')) throw new Error('日期筛选状态无效。')
           } else if (key === 'orderQuantity') {
             if (typeof value !== 'string' && typeof value !== 'number') throw new Error('数量筛选状态无效。')

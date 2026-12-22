@@ -18,10 +18,27 @@ function setup() {
     return { getEdhrBatchHistoryPage: async (request) => {
       requests.push(request)
       return { total: 1, list: [{ id: 1295, status: 40, batchExecutionCode: 'EDHRB-1295' }] }
+    }, getEdhrVoidedOrderHistoryPage: async (request) => {
+      requests.push(request)
+      return { total: 0, list: [] }
     } }
   }, module, module.exports)
   return { build: module.exports.buildHistorySources, requests }
 }
+
+test('joined dates reach both history sources without imposing a release requirement', async () => {
+  const e = setup()
+  const joinedDateRange = ['2026-12-20', '2026-12-22']
+  for (const source of e.build({ joinedDateRange }, () => true)) await source.load(1, 20)
+  assert.equal(e.requests.length, 2)
+  for (const request of e.requests) {
+    assert.deepEqual(request.joinedDateRange, joinedDateRange)
+    assert.equal(request.releasedOnly, undefined)
+  }
+  await e.build({ joinedDateRange, releaseApprovedTime: ['2026-12-22', '2026-12-22'] }, () => true)[0].load(1, 20)
+  assert.deepEqual(e.requests[2].joinedDateRange, joinedDateRange)
+  assert.equal(e.requests[2].releasedOnly, true)
+})
 
 test('calendar-day search sends complete backend LocalDateTime boundaries and trace filters', async () => {
   const e = setup()

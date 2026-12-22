@@ -13,6 +13,15 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MesInProcessOrderMapperTest {
+    @Test void completionExclusionUsesExactActiveOrderIdsAndEmptySetAddsNothing() {
+        var filters = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object>();
+        MesInProcessOrderMapper.excludeCompleted(filters, Set.of());
+        assertTrue(filters.isEmptyOfNormal());
+        MesInProcessOrderMapper.excludeCompleted(filters, Set.of(91L, 92L));
+        assertTrue(filters.getSqlSegment().contains("a.id NOT IN"));
+        assertEquals(Set.of(91L, 92L), new HashSet<>(filters.getParamNameValuePairs().values()));
+    }
+
     @Test void currentTenantOngoingCyclesAndCombinedFilters() throws Exception {
         try (var connection = DriverManager.getConnection("jdbc:h2:mem:inprocess;MODE=MySQL", "sa", "")) {
             var statement = connection.createStatement();

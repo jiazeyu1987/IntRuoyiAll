@@ -23,6 +23,18 @@ class MesProEdhrBatchHistoryVoidedOrderTest {
         }
     }
 
+    @Test void joinedDateRangeMatchesPreBatchVoidsWithoutRequiringRelease() throws Exception {
+        try (var c = database(); var statement = c.createStatement()) {
+            statement.execute("UPDATE mes_pro_process_pool_active_order SET joined_at='2026-12-20 23:59:59.999' WHERE id=1");
+            var request = new EdhrBatchExecutionPageReqVO();
+            var day = java.time.LocalDate.of(2026, 12, 20);
+            request.setJoinedDateRange(new java.time.LocalDate[]{day, day});
+            assertEquals(List.of(1L), query(c, request, 20L, true, 0, 1));
+            request.setReleaseApprovedTime(new java.time.LocalDateTime[]{day.atStartOfDay(), day.plusDays(1).atStartOfDay()});
+            assertEquals(List.of(), query(c, request, 20L, true, 0));
+        }
+    }
+
     @Test void permissionsAndFiltersApplyBeforePaging() throws Exception {
         try (var c = database()) {
             assertEquals(List.of(10L, 1L), query(c, new EdhrBatchExecutionPageReqVO(), 20L, false, 0));

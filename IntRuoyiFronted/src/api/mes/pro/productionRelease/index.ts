@@ -112,7 +112,7 @@ export interface MesPqcProductionReleasePageItemRespVO {
   applicationId: string
   pqcReleaseWorkTaskId: string
   version: number
-  viewStatus: MesPqcProductionReleaseViewStatus
+  viewStatus: MesPqcProductionReleaseViewStatus | 'SIGNATURE_FLOW_COMPLETED'
   applicationStatus: MesProductionReleaseApplicationStatus
   activeOrderId?: string
   workOrderId?: string

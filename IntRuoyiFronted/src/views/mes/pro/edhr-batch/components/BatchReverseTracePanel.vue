@@ -31,10 +31,24 @@
       <section class="batch-reverse-trace-panel__filters" aria-label="反查搜索设置">
       <div class="batch-reverse-trace-panel__scope">
         <div class="batch-reverse-trace-panel__scope-label">
-          <span class="batch-reverse-trace-panel__section-title">查询范围</span>
+          <span class="batch-reverse-trace-panel__section-title">加入活跃订单时间</span>
+        </div>
+        <el-date-picker
+          v-model="joinedDateRange"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          aria-label="加入活跃订单时间"
+          data-edhr-reverse-trace-joined-scope
+        />
+        <div class="batch-reverse-trace-panel__scope-label">
+          <span class="batch-reverse-trace-panel__section-title">上市放行时间</span>
         </div>
         <el-date-picker
           v-model="releaseApprovedTime"
+          aria-label="上市放行时间"
           type="datetimerange"
           value-format="YYYY-MM-DD HH:mm:ss"
           range-separator="至"
@@ -351,6 +365,7 @@ const setDateLayer = (conditionId: string, element: unknown) => {
 }
 const matchMode = ref<'SAME_BATCH' | 'SAME_OPERATION'>('SAME_BATCH')
 const releaseApprovedTime = ref<string[] | undefined>()
+const joinedDateRange = ref<string[] | undefined>()
 const queryResponse = ref<ReverseTraceQueryResponse>()
 const evidenceResponse = ref<ReverseTraceEvidenceResponse>()
 const evidenceOpen = ref<string[]>([])
@@ -377,6 +392,7 @@ const restoreScroll = () => { const body = drawerBody(); if (body) body.scrollTo
 
 const targetScope = computed<ReverseTraceTargetScope>(() => ({
   kind: 'RELEASED_HISTORY',
+  joinedDateRange: joinedDateRange.value?.length ? [...joinedDateRange.value] : undefined,
   releaseApprovedFrom: releaseApprovedTime.value?.[0],
   releaseApprovedTo: releaseApprovedTime.value?.[1]
 }))
@@ -606,6 +622,7 @@ const saveState = () => {
     catalogVersion: catalog.value?.catalogVersion || '',
     matchMode: matchMode.value,
     releaseApprovedTime: releaseApprovedTime.value,
+    joinedDateRange: joinedDateRange.value,
     activeCategory: activeCategory.value,
     conditions: conditions.value,
     queryResponse: queryResponse.value,
@@ -969,11 +986,12 @@ watch(() => [props.visible, props.anchorBatchExecutionId, props.restoreKey, reve
   settingConditions = true
   matchMode.value = saved?.anchorBatchExecutionId === props.anchorBatchExecutionId ? saved.matchMode || 'SAME_BATCH' : 'SAME_BATCH'
   releaseApprovedTime.value = saved?.anchorBatchExecutionId === props.anchorBatchExecutionId ? saved.releaseApprovedTime : undefined
+  joinedDateRange.value = saved?.anchorBatchExecutionId === props.anchorBatchExecutionId ? saved.joinedDateRange : undefined
   settingConditions = false
   void loadCatalog(saved, false)
 }, { immediate: true })
 
-watch(releaseApprovedTime, () => {
+watch([releaseApprovedTime, joinedDateRange], () => {
   if (settingConditions) return
   if (successfulQuery.value && queryResponse.value?.queryHash) revokeReverseTraceSnapshot(successfulQuery.value, queryResponse.value.queryHash)
   rememberedKey = undefined

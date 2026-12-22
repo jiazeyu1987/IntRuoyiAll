@@ -27,7 +27,10 @@ class MesPqcReleaseExactPageControllerTest {
         assertTrue(request.isWritableProperty("pqcReleaseWorkTaskId"), "HTTP contract must expose exact task identity");
         request.setPropertyValue("applicationId", 9007199254740993L);
         request.setPropertyValue("pqcReleaseWorkTaskId", 9007199254740995L);
-        new MesProductionReleaseController(service).getPqcReleasePage(req);
+        var controller = new MesProductionReleaseController(service);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "signatureFlows",
+                mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.class));
+        controller.getPqcReleasePage(req);
         var captor = ArgumentCaptor.forClass(MesPqcProductionReleasePageQuery.class);
         verify(service).getPqcReleasePage(nullable(Long.class), captor.capture());
         var forwarded = new BeanWrapperImpl(captor.getValue());

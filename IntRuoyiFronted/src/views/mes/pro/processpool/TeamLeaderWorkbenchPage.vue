@@ -605,9 +605,6 @@
       :column-filter-definitions="listColumnFilterDefinitions3"
     >
       <template #after-column-settings>
-        <span v-if="showPqcItemRows" class="text-12px text-secondary whitespace-nowrap">
-          本页 {{ pqcPageItemCount }} 项检验，按提交筛选、分页和复核
-        </span>
         <el-select v-if="showBatchApproval && pqcApprovalRanges.length" v-model="pqcApprovalRange"
           aria-label="本页检验范围" placeholder="选择订单和检验范围" style="width: 260px" filterable
           :disabled="loading || batchApprovalVisible" @change="rememberApprovalRange">
@@ -7831,7 +7828,6 @@ const showPqcItemRows = computed(() => activeLeaderTab.value === 'PQC' && !isPqc
 const submissionTableRows = computed<SubmissionTableRow[]>(() =>
   showPqcItemRows.value ? submissionList.value.flatMap(buildPqcItemRows) : submissionList.value
 )
-const pqcPageItemCount = computed(() => submissionTableRows.value.filter((row) => row.pqcLine?.item).length)
 
 const pqcDetailRows = computed(() => {
   const currentDetail = detail.value

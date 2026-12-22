@@ -393,6 +393,10 @@ const getList = async (
     )) {
       throw new Error('未查询到唯一匹配当前申请和工作任务的生产放行记录。')
     }
+    if (exactContext && data.list[0].viewStatus === 'SIGNATURE_FLOW_COMPLETED') {
+      await handleDetailBack()
+      return false
+    }
     list.value = data.list || []
     total.value = data.total || 0
     if (!exactContext && activeView.value === PQC_RELEASE_VIEW_COMPLETED) {
@@ -690,6 +694,7 @@ const resolveStatusLabel = (row: MesPqcProductionReleasePageItemRespVO) => {
     return '待让步签字'
   }
   return {
+    SIGNATURE_FLOW_COMPLETED: '流程结束',
     [PQC_RELEASE_VIEW_PENDING]: '待放行',
     [PQC_RELEASE_VIEW_RELEASED]: '已放行',
     [PQC_RELEASE_VIEW_VOIDED]: '已作废',

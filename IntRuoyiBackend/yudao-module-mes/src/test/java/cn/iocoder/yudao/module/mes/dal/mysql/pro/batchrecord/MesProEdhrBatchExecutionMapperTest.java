@@ -117,6 +117,46 @@ class MesProEdhrBatchExecutionMapperTest extends BaseDbUnitTest {
     }
 
     @Test
+    void joinedDateRangeUsesOnlyFormalCycleAndIncludesFullLastDayBeforePaging() {
+        var jdbc = new JdbcTemplate(dataSource);
+        assertEquals("H2", jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>)
+                connection -> connection.getMetaData().getDatabaseProductName()));
+        jdbc.execute("CREATE TABLE mes_pro_process_pool_active_order "
+                + "(id BIGINT PRIMARY KEY, tenant_id BIGINT, work_order_id BIGINT, joined_at TIMESTAMP(6))");
+        try {
+            var times = java.util.List.of("2026-12-19 23:59:59", "2026-12-20 00:00:00",
+                    "2026-12-20 23:59:59.999999", "2026-12-21 00:00:00", "2026-12-20 12:00:00");
+            var ids = new java.util.ArrayList<Long>();
+            for (int i = 0; i < times.size(); i++) {
+                var batch = insertBatchExecution("JOINED-" + i, 40);
+                ids.add(batch.getId());
+                jdbc.update("UPDATE mes_pro_edhr_batch_execution SET tenant_id=1 WHERE id=?", batch.getId());
+                jdbc.update("INSERT INTO mes_pro_process_pool_active_order VALUES(?,?,1001,?)",
+                        batch.getId(), i == 4 ? 2 : 1, times.get(i));
+                jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_origin "
+                        + "(tenant_id,batch_execution_id,entry_type,origin_key,active_order_id,work_order_id,"
+                        + "source_snapshot_hash,batch_provision_receipt_id,batch_provision_status,"
+                        + "source_bundle_hash,idempotency_key,relation_status,captured_at) "
+                        + "VALUES (1,?,'ACTIVE_ORDER_COMPLETION',?,?,1001,'source',1,'SUCCESS','bundle',?,'CURRENT',CURRENT_TIMESTAMP)",
+                        batch.getId(), "cycle-" + i, batch.getId(), "cycle-" + i);
+            }
+            insertBatchExecution("NO-ORIGIN", 40);
+            var request = new EdhrBatchExecutionPageReqVO();
+            var day = java.time.LocalDate.of(2026, 12, 20);
+            request.setCompletedTraceOnly(true);
+            request.setJoinedDateRange(new java.time.LocalDate[]{day, day});
+            request.setPageSize(1);
+            var result = batchExecutionMapper.selectPage(request);
+            assertEquals(2L, result.getTotal());
+            assertEquals(ids.get(2), result.getList().get(0).getId());
+            assertEquals(java.util.List.of(ids.get(1)), batchExecutionMapper.selectScanWindow(request, ids.get(2))
+                    .stream().map(MesProEdhrBatchExecutionDO::getId).toList());
+        } finally {
+            jdbc.execute("DROP TABLE mes_pro_process_pool_active_order");
+        }
+    }
+
+    @Test
     void releasedHistoryUsesReleaseTimeAndCurrentTenantTransactionForEveryCandidate() {
         var start = java.time.LocalDateTime.of(2026, 9, 1, 0, 0);
         var end = start.plusDays(1);

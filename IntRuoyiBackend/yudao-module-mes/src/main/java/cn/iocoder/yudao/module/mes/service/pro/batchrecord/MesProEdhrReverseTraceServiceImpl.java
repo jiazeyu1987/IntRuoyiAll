@@ -443,6 +443,9 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         append(canonical, "scope.kind", upper(scope == null ? null : scope.getKind()));
         append(canonical, "scope.from", time(scope == null ? null : scope.getReleaseApprovedFrom()));
         append(canonical, "scope.to", time(scope == null ? null : scope.getReleaseApprovedTo()));
+        if (scope != null && scope.getJoinedDateRange() != null) {
+            append(canonical, "scope.joinedDateRange", java.util.Arrays.toString(scope.getJoinedDateRange()));
+        }
         append(canonical, "logic", upper(request.getLogic()));
         append(canonical, "matchMode", upper(request.getMatchMode()));
         List<Condition> conditions = request.getConditions() == null ? List.of() : request.getConditions();
@@ -744,6 +747,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         EdhrBatchExecutionPageReqVO request = new EdhrBatchExecutionPageReqVO();
         request.setReleasedOnly(Boolean.TRUE);
         request.setReleaseApprovedTime(releaseTime(scope));
+        request.setJoinedDateRange(scope.getJoinedDateRange());
         request.setPageNo(1);
         request.setPageSize(1);
         PageResult<MesProEdhrBatchExecutionDO> count = batchExecutionMapper.selectPage(request);
@@ -1015,6 +1019,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                 .setMatchMode(upper(request.getMatchMode())).setCatalogVersion(trim(request.getCatalogVersion())).setSourceVersionDigest(trim(request.getSourceVersionDigest())).setLogic(upper(request.getLogic()))
                 .setPageNo(request.getPageNo()).setPageSize(request.getPageSize())
                 .setTargetScope(new TargetScope().setKind(upper(request.getTargetScope().getKind()))
+                        .setJoinedDateRange(request.getTargetScope().getJoinedDateRange())
                         .setReleaseApprovedFrom(request.getTargetScope().getReleaseApprovedFrom())
                         .setReleaseApprovedTo(request.getTargetScope().getReleaseApprovedTo()));
         result.setConditions(request.getConditions().stream().map(condition ->
@@ -1037,6 +1042,9 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
     private static void validateTargetScope(TargetScope scope) {
         if (scope == null || !RELEASED_HISTORY.equals(upper(scope.getKind()))) {
             throw new IllegalArgumentException("targetScope.kind must be RELEASED_HISTORY");
+        }
+        if (!EdhrBatchExecutionPageReqVO.validJoinedDateRange(scope.getJoinedDateRange())) {
+            throw new IllegalArgumentException("加入活跃订单时间必须包含起止日期，开始日期不得晚于结束日期");
         }
         if (scope.getReleaseApprovedFrom() != null && scope.getReleaseApprovedTo() != null
                 && scope.getReleaseApprovedFrom().isAfter(scope.getReleaseApprovedTo())) {

@@ -7,6 +7,7 @@ import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import org.springframework.format.annotation.DateTimeFormat;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -66,6 +67,20 @@ public class EdhrBatchExecutionPageReqVO extends PageParam {
 
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
     private LocalDateTime[] releaseApprovedTime;
+
+    /** 正式来源活跃订单的加入日期，含首尾两天。 */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate[] joinedDateRange;
+
+    @jakarta.validation.constraints.AssertTrue(message = "加入活跃订单时间必须包含起止日期，开始日期不得晚于结束日期")
+    public boolean isJoinedDateRangeValid() {
+        return validJoinedDateRange(joinedDateRange);
+    }
+
+    public static boolean validJoinedDateRange(LocalDate[] range) {
+        return range == null || (range.length == 2 && range[0] != null && range[1] != null
+                && !range[0].isAfter(range[1]));
+    }
 
     private String tracePerson;
     private String traceEquipment;

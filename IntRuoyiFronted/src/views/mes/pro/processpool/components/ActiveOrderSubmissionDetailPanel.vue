@@ -1448,10 +1448,10 @@
           <el-empty v-else-if="!props.detail?.activeOrderId" description="缺少活跃订单编号，无法查看偏差" />
         </el-tab-pane>
         <el-tab-pane v-if="$slots['review-summary']" label="评审摘要" name="reviewSummary" lazy>
-          <slot name="review-summary" />
+          <slot name="review-summary"></slot>
         </el-tab-pane>
         <el-tab-pane v-if="$slots['void-source']" label="作废来源" name="voidSource" lazy>
-          <slot name="void-source" />
+          <slot name="void-source"></slot>
         </el-tab-pane>
         <el-tab-pane
           v-if="detail.reworkSource || detail.activeOrderStatus?.status === 'NONCONFORMANCE_REWORK'"

@@ -36,6 +36,7 @@ export interface ReverseTraceSavedState {
   catalogVersion: string
   matchMode?: 'SAME_BATCH' | 'SAME_OPERATION'
   releaseApprovedTime?: string[]
+  joinedDateRange?: string[]
   activeCategory: ReverseTraceCategory
   conditions: ReverseTraceConditionRow[]
   successfulQuery?: ReverseTraceQueryRequest

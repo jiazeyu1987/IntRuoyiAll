@@ -90,6 +90,7 @@ export interface EdhrBatchExecutionPageReqVO extends PageParam {
   traceBusinessTime?: string[]
   createTime?: string[]
   releaseApprovedTime?: string[]
+  joinedDateRange?: string[]
   quickFilter?: TableQuickFilterValue
 }
 

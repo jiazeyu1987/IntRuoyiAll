@@ -33,6 +33,25 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     private static final String EXPORT = "cn.iocoder.yudao.module.mes.workbench.MesProjectionExportMapper.exportHandoff";
     private Configuration configuration;
 
+    @Test
+    void completedPqcTasksAreExcludedBeforeCountPaginationAndIdentity() {
+        for (String statement : List.of("countEdhr", "chunkEdhr", "identityEdhr")) {
+            var args = new HashMap<String, Object>();
+            args.put("q", query());
+            args.put("after", null);
+            args.put("fetchLimit", 101);
+            args.put("businessId", "8");
+            args.put("lockedBatchStatus", null);
+            args.put("completedPqcTaskIds", java.util.Set.of(8L));
+            String sql = configuration.getMappedStatement(NS + statement).getBoundSql(args).getSql();
+            assertTrue(sql.contains("mes_pro_edhr_work_task.task_type != 'PQC_PRODUCTION_RELEASE'"));
+            assertTrue(sql.contains("mes_pro_edhr_work_task.id NOT IN"));
+            args.put("completedPqcTaskIds", java.util.Set.of());
+            assertFalse(configuration.getMappedStatement(NS + statement).getBoundSql(args).getSql()
+                    .contains("mes_pro_edhr_work_task.id NOT IN"));
+        }
+    }
+
     @BeforeEach
     void parseCurrentMapperSources() throws Exception {
         configuration = new Configuration();
@@ -156,6 +175,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
         var permission = mock(PermissionApi.class);
         var source = new MesEdhrWorkbenchSource();
         ReflectionTestUtils.setField(source, "mapper", mapper);
+        ReflectionTestUtils.setField(source, "releaseRehearsalService", mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.class));
         ReflectionTestUtils.setField(source, "permissionApi", permission);
         when(permission.hasAnyPermissions(42L, "mes:pro-feedback:query", "mes:pro-edhr-work-task:query",
                 "mes:pro-edhr-batch-execution:query", "mes:pro-process-pool-team-leader:query",
@@ -173,8 +193,8 @@ public class MesEdhrWorkbenchSourcePermissionTest {
                     + "=1&handoffTaskId=13&roundId=1&handoffType=" + type
                     + (type.equals("PQC_RETURN") ? "&returnTaskId=13&rejectedReviewId=1" : ""));
             row.setStatusLabel("工单冻结，暂不可处理");
-            when(mapper.countEdhr(q)).thenReturn(1L);
-            when(mapper.chunkEdhr(q, null, 101)).thenReturn(List.of(row));
+            when(mapper.countEdhr(q, java.util.Set.of())).thenReturn(1L);
+            when(mapper.chunkEdhr(q, null, 101, java.util.Set.of())).thenReturn(List.of(row));
             when(mapper.identityHandoff(q, 13)).thenReturn(List.of(row));
             assertEquals(1L, source.count(q));
             var listed = source.readChunk(q, null, 100).rows().get(0);
@@ -190,11 +210,11 @@ public class MesEdhrWorkbenchSourcePermissionTest {
         when(mapper.identityHandoff(q, 13)).thenReturn(List.of());
         var failure = assertThrows(ServiceException.class, () -> source.resolveVisibilityIdentity(q, "handoff:13"));
         assertEquals(WorkbenchFailure.TASK_NOT_ELIGIBLE.exception().getCode(), failure.getCode());
-        when(mapper.countEdhr(q)).thenReturn(null);
+        when(mapper.countEdhr(q, java.util.Set.of())).thenReturn(null);
         assertThrows(ServiceException.class, () -> source.count(q));
-        when(mapper.chunkEdhr(q, null, 101)).thenThrow(new IllegalStateException("inspection source unavailable"));
+        when(mapper.chunkEdhr(q, null, 101, java.util.Set.of())).thenThrow(new IllegalStateException("inspection source unavailable"));
         assertThrows(IllegalStateException.class, () -> source.readChunk(q, null, 100));
-        verify(mapper, never()).identityEdhr(any(), anyString(), any());
+        verify(mapper, never()).identityEdhr(any(), anyString(), any(), anySet());
         verify(mapper, never()).lockEdhrIdentity(any(), anyLong());
     }
 

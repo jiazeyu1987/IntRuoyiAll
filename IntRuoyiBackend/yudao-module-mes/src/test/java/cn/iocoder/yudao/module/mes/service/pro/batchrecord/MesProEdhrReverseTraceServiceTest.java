@@ -28,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -468,7 +469,22 @@ class MesProEdhrReverseTraceServiceTest {
     }
 
     @Test
+    void joinedDateRangeChangesQueryIdentityAndRejectsIncompleteOrReversedDates() {
+        var day = LocalDate.of(2026, 12, 20);
+        var request = queryRequest();
+        String original = MesProEdhrReverseTraceServiceImpl.canonicalQueryHash(request);
+        request.getTargetScope().setJoinedDateRange(new LocalDate[]{day, day});
+        org.junit.jupiter.api.Assertions.assertNotEquals(original, MesProEdhrReverseTraceServiceImpl.canonicalQueryHash(request));
+        request.getTargetScope().setJoinedDateRange(new LocalDate[]{day});
+        assertThrows(IllegalArgumentException.class, () -> service.query(request));
+        request.getTargetScope().setJoinedDateRange(new LocalDate[]{day, day.minusDays(1)});
+        assertThrows(IllegalArgumentException.class, () -> service.query(request));
+        verifyNoMoreInteractions(batchExecutionMapper);
+    }
+
+    @Test
     void queryRequestCarriesReleasedTimeBoundariesAndStillBlocksWithoutAdapters() {
+        var joined = new LocalDate[]{LocalDate.of(2026, 8, 10), LocalDate.of(2026, 8, 20)};
         MesProEdhrBatchExecutionDO batch = releasedBatch();
         stubCompleteChainContext(batch);
         when(batchExecutionMapper.selectPage(any(EdhrBatchExecutionPageReqVO.class)))
@@ -477,14 +493,15 @@ class MesProEdhrReverseTraceServiceTest {
                 .setCatalogVersion("stale-client-version")
                 .setTargetScope(new MesProEdhrReverseTraceModels.TargetScope()
                         .setKind("RELEASED_HISTORY")
+                        .setJoinedDateRange(joined)
                         .setReleaseApprovedFrom(LocalDateTime.of(2026, 9, 1, 0, 0))
                         .setReleaseApprovedTo(LocalDateTime.of(2026, 9, 30, 23, 59))));
 
         assertEquals("CATALOG_STALE", response.getReasonCode());
         ArgumentCaptor<EdhrBatchExecutionPageReqVO> captor = ArgumentCaptor.forClass(EdhrBatchExecutionPageReqVO.class);
         verify(batchExecutionMapper, org.mockito.Mockito.atLeastOnce()).selectPage(captor.capture());
-        assertTrue(java.util.Arrays.stream(captor.getAllValues().toArray())
-                .anyMatch(value -> ((EdhrBatchExecutionPageReqVO) value).getReleaseApprovedTime() != null));
+        assertTrue(captor.getAllValues().stream().anyMatch(value -> value.getReleaseApprovedTime() != null
+                && java.util.Arrays.equals(joined, value.getJoinedDateRange())));
     }
 
     @Test
