@@ -86,6 +86,14 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
                 .orderByDesc(MesProRouteVersionDO::getId));
     }
 
+    default List<MesProRouteVersionDO> selectSopVersions(Collection<Long> routeIds, boolean history) {
+        if (routeIds.isEmpty()) return List.of();
+        return selectList(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .in(MesProRouteVersionDO::getRouteId, routeIds)
+                .eq(MesProRouteVersionDO::getLifecycleStatus, history ? "SUPERSEDED" : "ACTIVE")
+                .orderByDesc(MesProRouteVersionDO::getPublishedTime, MesProRouteVersionDO::getId));
+    }
+
     default MesProRouteVersionDO selectOpenCandidateByRouteId(Long routeId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .eq(MesProRouteVersionDO::getRouteId, routeId)

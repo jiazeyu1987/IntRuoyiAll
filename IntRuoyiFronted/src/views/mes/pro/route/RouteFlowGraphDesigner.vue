@@ -2483,13 +2483,20 @@ const canEditProcessSop = computed(() =>
 )
 const sopUploading = ref(false)
 const changedSopBindings = ref(new Map<string, string | null | undefined>())
-const setSelectedProcessSop = (url: string | null) => {
+const sopDeletionReasons = new Map<string, string>()
+const setSelectedProcessSop = (url: string | null, reason?: string) => {
   const node = selectedNode.value
   if (!canEditProcessSop.value || !node || saving.value || loading.value || props.submitting) return
   const key = String(node.routeProcessId)
   if (!changedSopBindings.value.has(key)) changedSopBindings.value.set(key, node.sopFileUrl)
+  if (url === null && node.sopFileUrl === changedSopBindings.value.get(key) && reason) {
+    sopDeletionReasons.set(key, reason)
+  }
   node.sopFileUrl = url
-  if (changedSopBindings.value.get(key) === url) changedSopBindings.value.delete(key)
+  if ((changedSopBindings.value.get(key) ?? null) === url) {
+    changedSopBindings.value.delete(key)
+    sopDeletionReasons.delete(key)
+  }
   markGraphDraftChanged()
 }
 const assertSopUploadComplete = () => {
@@ -7649,6 +7656,7 @@ const loadGraph = async () => {
     ])
     routeNodes.value = normalizeNodes(graph.nodes || [])
     changedSopBindings.value.clear()
+    sopDeletionReasons.clear()
     routeProcessRows.value = routeProcessList || []
     routeEdges.value = (graph.edges || []).map((edge) => ({
       ...edge,
@@ -8018,7 +8026,13 @@ const buildPayload = (): RouteFlowGraphSaveReqVO => ({
   productionProcessConfig: buildFlowProductionProcessConfig(),
   sopBindings: routeNodes.value.filter(isActiveRouteNode)
     .filter((node) => changedSopBindings.value.has(String(node.routeProcessId)))
-    .map((node) => ({ routeProcessId: node.routeProcessId, processId: node.processId, sopFileUrl: node.sopFileUrl ?? null })),
+    .map((node) => ({
+      routeProcessId: node.routeProcessId,
+      processId: node.processId,
+      sopFileUrl: node.sopFileUrl ?? null,
+      deletedSopFileUrl: changedSopBindings.value.get(String(node.routeProcessId)) ?? undefined,
+      deleteReason: sopDeletionReasons.get(String(node.routeProcessId))
+    })),
   edges: routeEdges.value.filter(isActiveRouteEdge).map((edge) => ({
     sourceRouteProcessId: edge.sourceRouteProcessId,
     targetRouteProcessId: edge.targetRouteProcessId,
@@ -8311,7 +8325,6 @@ const saveFromParent = async () => {
     await saveSelectedProcessAttributeDrafts()
     await lossCoefficientEditor.value?.save()
     markGraphSaveClean()
-    changedSopBindings.value.clear()
     emit('saved')
     return result
   } catch (error) {
@@ -8332,9 +8345,16 @@ const saveFromParent = async () => {
 }
 
 const persistRouteProcessDraftChanges = async () => {
-  return await ProRouteApi.saveRouteProcessFlowGraph(buildPayload(), {
+  assertSopUploadComplete()
+  const result = await ProRouteApi.saveRouteProcessFlowGraph(buildPayload(), {
     ignoreErrorMessage: true
   })
+  // 流程图已独立保存。后续其他设置保存失败时，重试不能再次删除同一个 SOP。
+  if (result.valid) {
+    changedSopBindings.value.clear()
+    sopDeletionReasons.clear()
+  }
+  return result
 }
 
 const fullFlowReadinessVisible = ref(false)
@@ -8395,6 +8415,7 @@ const discardWorkspaceDraftChanges = () => {
     if (changedSopBindings.value.has(key)) node.sopFileUrl = changedSopBindings.value.get(key)
   })
   changedSopBindings.value.clear()
+  sopDeletionReasons.clear()
   lossCoefficientEditor.value?.discard()
   graphDirty.value = false
   changedProcessOrderIds.value = new Set()
@@ -8946,7 +8967,7 @@ const handleRouteProcessAdd = async () => {
       processId: process.id,
       processCode: process.code,
       processName: process.name,
-      sopFileUrl: process.sopFileUrl ?? null,
+      sopFileUrl: null,
       sort: maxSort + 1,
       x: position.x,
       y: position.y,

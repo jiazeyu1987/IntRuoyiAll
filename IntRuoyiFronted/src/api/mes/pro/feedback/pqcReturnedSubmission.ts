@@ -33,7 +33,7 @@ export const restoreReturnedPqcProcesses = async (processes: FrontlinePqcProcess
 export const submitReturnedPqcInspection = async (returned: OwnReturnDetail, payload: FrontlinePqcInspectionSubmitReqVO,
   options?: Parameters<typeof resubmitOwnPqc>[1]) => {
   if (!Array.isArray(payload.itemResults)) throw new Error('退回检验重新提交必须包含检验项目结果。')
-  return resubmitOwnPqc({
+  const receipt = await resubmitOwnPqc({
     activeOrderId: returned.row.activeOrderId,
     rejectedReviewId: returned.row.rejectedReviewId,
     expectedRevisionId: returned.row.expectedRevisionId,
@@ -47,4 +47,10 @@ export const submitReturnedPqcInspection = async (returned: OwnReturnDetail, pay
       signaturePassword: payload.signaturePassword
     }
   }, options)
+  // 退回更正沿用原事件编号，只有新的修订编号才能证明这次重签已保存。
+  if (receipt?.eventId !== returned.row.eventId || !Number.isSafeInteger(receipt.revisionId) ||
+      receipt.revisionId <= returned.row.expectedRevisionId) {
+    throw Object.assign(new Error('未收到本次重签的有效修订回执。'), { code: 'INVALID_RECEIPT' })
+  }
+  return receipt
 }

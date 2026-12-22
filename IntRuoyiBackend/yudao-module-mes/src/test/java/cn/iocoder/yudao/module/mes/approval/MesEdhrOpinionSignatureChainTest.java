@@ -135,10 +135,13 @@ class MesEdhrOpinionSignatureChainTest {
         ReflectionTestUtils.setField(pqc, "gxpAuditService", audit);
         ReflectionTestUtils.setField(pqc, "approvalAuthority", mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class));
         var batches = mock(MesProEdhrBatchExecutionMapper.class);
-        var batch = new MesProEdhrBatchExecutionDO().setId(92L).setWorkOrderId(93L);
+        var batch = new MesProEdhrBatchExecutionDO().setId(92L).setWorkOrderId(93L).setProvisioningStatus("BATCH_READY");
         batch.setTenantId(1L);
         when(batches.selectByTenantIdAndIdForUpdate(1L, 92L)).thenReturn(batch);
         ReflectionTestUtils.setField(pqc, "contentBatchMapper", batches);
+        ReflectionTestUtils.setField(pqc, "attachmentUploads", mock(MesReleaseAttachmentUploadService.class));
+        ReflectionTestUtils.setField(pqc, "orderExceptionReader",
+                mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader.class));
         ReflectionTestUtils.setField(pqc, "lifecycleGuard", mock(MesEdhrBatchLifecycleGuard.class));
         var affected = mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class);
         when(affected.capture(any(), any(), any(), any(), anyBoolean())).thenReturn(java.util.Map.of("formal", "state"));
@@ -167,6 +170,8 @@ class MesEdhrOpinionSignatureChainTest {
     private void configureAuthenticatedPqcWriter(DccElectronicSignatureAuthorizationService authorization) {
         var authentication = mock(cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService.class);
         when(authentication.identityDomain()).thenReturn("SYSTEM_USER");
+        when(authentication.credentialType(188L)).thenReturn("PASSWORD");
+        ReflectionTestUtils.setField(kernel, "authenticationProviders", List.of(authentication));
         when(authentication.authenticate(any())).thenAnswer(call -> new cn.iocoder.yudao.module.system.api.signature.dto.SignatureAuthenticationOutcome(
                 new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(1L,"SYSTEM_USER",188L,188L,"00000000-0000-0000-0000-000000000001",1L,"request"),null));
         when(authentication.lockAndRevalidate(any(),any())).thenAnswer(call -> call.getArgument(0));
@@ -720,6 +725,15 @@ class MesEdhrOpinionSignatureChainTest {
         ReflectionTestUtils.setField(team, "marketReleaseAccess", mock(MesMarketReleaseAccess.class));
         ReflectionTestUtils.setField(team, "verifiedSignatureFacts", verifiedFacts);
         ReflectionTestUtils.setField(team, "batchExecutionMapper", batches);
+        ReflectionTestUtils.setField(team, "formalLossReceiptMapper", mock(MesProcessPoolActiveOrderCompletionReceiptMapper.class));
+        var lossReader = mock(MesTeamLeaderActiveOrderReleaseLossSourceReader.class);
+        when(lossReader.readOnly(any())).thenReturn(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult()
+                .setProcessSources(List.of()).setBlockers(List.of(new MesTeamLeaderActiveOrderReleaseBlocker()
+                        .setBlockerType("LOSS_SOURCE_NOT_FORMED"))));
+        ReflectionTestUtils.setField(team, "formalLossSourceReader", lossReader);
+        ReflectionTestUtils.setField(team, "businessReviewMapper", mock(MesProcessPoolSubmissionReviewMapper.class));
+        ReflectionTestUtils.setField(team, "concessionProgressResolver",
+                mock(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class));
         var materials = mock(cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesKingdeeProductionMaterialListQueryService.class);
         when(materials.getPage(any())).thenReturn(new cn.iocoder.yudao.framework.common.pojo.PageResult<>(List.of(), 0L));
         var pqcDetail = new MesPqcReleaseOrderDetailService(pqc, applications, orders, queries, directory, team, materials);

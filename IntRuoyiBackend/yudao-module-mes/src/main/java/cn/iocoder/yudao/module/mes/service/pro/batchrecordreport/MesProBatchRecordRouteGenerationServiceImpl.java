@@ -1122,7 +1122,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             process.put("processName", binding.processName());
             if (activeRouteProcess == null) {
                 process.put("clientRouteProcessId", -(long) (index + 1));
-                process.put("sopFileUrl", processDefinition.getSopFileUrl());
+                process.put("sopFileUrl", null);
                 process.put("keyFlag", false);
                 process.put("checkFlag", false);
             } else {
@@ -1556,7 +1556,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
             process.put("processId", routeProcess.getProcessId());
             process.put("sort", routeProcess.getSort());
             process.put("processName", binding.processName());
-            process.put("sopFileUrl", processes.get(index).getSopFileUrl());
+            process.put("sopFileUrl", null);
             processSnapshots.add(process);
             if (!bindBatchRecordReports || binding.report() == null) {
                 continue;

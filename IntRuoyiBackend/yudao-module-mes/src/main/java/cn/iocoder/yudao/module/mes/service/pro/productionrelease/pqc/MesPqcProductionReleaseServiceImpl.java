@@ -91,6 +91,9 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     private final Clock clock;
 
     @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcReleaseTraceRecovery traceRecovery;
+
+    @Resource
     private GxpAuditService gxpAuditService;
     @Resource
     private MesProductionReleaseRequiredCandidateResolver candidateResolver;
@@ -263,6 +266,12 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         }
         MesProEdhrWorkTaskDO workTask = requireProcessableTask(
                 application, command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId);
+        if (!cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchProvisioningStatus.BATCH_READY.name()
+                .equals(source.provisioningStatus())) {
+            throw blocker(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED, application,
+                    "BATCH_EXECUTION", String.valueOf(application.getBatchExecutionId()),
+                    "完工批次追溯尚未就绪，不能签署", "请重新打开该任务核对批次来源");
+        }
         nonconformanceReviewService.ensureWorkOrderNotFrozen(application.getWorkOrderId(), "PQC放行");
         MesWorkflowDiagnostics.stage("CHECK_NCR_DISPOSITION");
         ensureNoClosedNonconformanceOutcome(application);
@@ -465,7 +474,31 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     }
 
     @Override
+    public MesPqcProductionReleaseDecisionResult prepare(Long actorUserId, Long applicationId, Long workTaskId) {
+        var application = requireApplication(actorUserId, applicationId);
+        if (!Objects.equals(workTaskId, application.getPqcReleaseWorkTaskId()) || workTaskId == null) {
+            throw blocker(MesReleaseFlowBlockerType.WORK_TASK_NOT_PROCESSABLE, application,
+                    "WORK_TASK", String.valueOf(workTaskId), "任务与当前放行申请不一致", "请刷新放行列表");
+        }
+        if (!MesReleaseFlowStatus.PQC_RELEASE_PENDING.equals(application.getApplicationStatus())) {
+            return get(actorUserId, applicationId);
+        }
+        var task = requireProcessableTask(application, workTaskId, application.getVersion(), actorUserId);
+        requireExistingBatchExecutionId(application);
+        if (!traceRecovery.resumeIfMissing(application, actorUserId)) return readDecision(application, task);
+        // Re-read the committed graph and current decision, never build a receipt from a retry result.
+        return get(actorUserId, applicationId);
+    }
+
+    @Override
     public MesPqcProductionReleaseDecisionResult get(Long actorUserId, Long applicationId) {
+        var application = requireApplication(actorUserId, applicationId);
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(application.getPqcReleaseWorkTaskId());
+        requireFrozenPqcTask(application, workTask, actorUserId);
+        return readDecision(application, workTask);
+    }
+
+    private MesProcessPoolActiveOrderReleaseApplicationDO requireApplication(Long actorUserId, Long applicationId) {
         if (actorUserId == null || applicationId == null || applicationId <= 0) {
             throw blocker(MesReleaseFlowBlockerType.WORK_TASK_NOT_PROCESSABLE, null,
                     "RELEASE_APPLICATION", applicationId == null ? null : String.valueOf(applicationId),
@@ -477,8 +510,11 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                     "RELEASE_APPLICATION", String.valueOf(applicationId),
                     "production release application does not exist", "query an existing release application");
         }
-        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(application.getPqcReleaseWorkTaskId());
-        requireFrozenPqcTask(application, workTask, actorUserId);
+        return application;
+    }
+
+    private MesPqcProductionReleaseDecisionResult readDecision(MesProcessPoolActiveOrderReleaseApplicationDO application,
+                                                                MesProEdhrWorkTaskDO workTask) {
         MesPqcProductionReleaseDecisionResult stored = parseStoredDecision(application);
         var result = stored == null ? baseResult(application, workTask)
                 .setDecision(application.getPqcDecision())
@@ -489,8 +525,16 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 .setVersion(application.getVersion())
                 .setDecidedBy(application.getPqcDecidedBy())
                 .setDecidedAt(application.getPqcDecidedAt()) : stored;
-        return result.setOrderExceptions(orderExceptionReader.read(requireExistingBatchExecutionId(application),
-                application.getActiveOrderId(), application.getWorkOrderId()));
+        try {
+            return result.setOrderExceptions(orderExceptionReader.read(requireExistingBatchExecutionId(application),
+                    application.getActiveOrderId(), application.getWorkOrderId()));
+        } catch (MesReleaseOrderExceptionReader.MissingBatchOrigin missing) {
+            var failure = blocker(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED, application,
+                    "BATCH_EXECUTION", String.valueOf(application.getBatchExecutionId()),
+                    "该批次尚未关联完工来源，不能放行", "请从当前待办重新打开放行，仍失败请核对批次追溯记录");
+            failure.initCause(missing);
+            throw failure;
+        }
     }
 
     @Override
@@ -724,7 +768,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                     "RELEASE_APPLICATION", String.valueOf(applicationId),
                     "release application is missing", "query an existing release application");
         }
-        var batch = contentBatchMapper.selectByTenantIdAndIdForUpdate(TenantContextHolder.getRequiredTenantId(), source.getBatchExecutionId());
+        var batch = contentBatchMapper.selectByTenantIdAndIdForUpdate(TenantContextHolder.getRequiredTenantId(), requireExistingBatchExecutionId(source));
         if (batch == null || !Objects.equals(batch.getTenantId(), TenantContextHolder.getRequiredTenantId()))
             throw new IllegalStateException("PQC_RELEASE_BATCH_REQUIRED");
         MesProcessPoolActiveOrderDO activeOrder = requireActiveOrderForUpdate(source.getActiveOrderId());
@@ -745,13 +789,14 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         }
         MesProcessPoolActiveOrderReleaseApplicationDO application = requireApplicationForUpdate(applicationId);
         if (!Objects.equals(application.getActiveOrderId(), activeOrder.getId())
+                || !Objects.equals(requireExistingBatchExecutionId(application), batch.getId())
                 || !Objects.equals(application.getWorkOrderId(), workOrder.getId())) {
             throw blocker(MesReleaseFlowBlockerType.STATE_VERSION_CONFLICT, application,
                     "RELEASE_APPLICATION", String.valueOf(applicationId),
                     "release application source changed while acquiring its locks",
                     "reload the authoritative application source");
         }
-        return new LockedDecisionSource(application, activeOrder);
+        return new LockedDecisionSource(application, activeOrder, batch.getProvisioningStatus());
     }
 
     /** Administrative personnel handover; the caller owns document validation and its audit transaction. */
@@ -810,7 +855,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     }
 
     private record LockedDecisionSource(MesProcessPoolActiveOrderReleaseApplicationDO application,
-                                        MesProcessPoolActiveOrderDO activeOrder) {
+                                        MesProcessPoolActiveOrderDO activeOrder, String provisioningStatus) {
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO requireApplicationForUpdate(Long applicationId) {

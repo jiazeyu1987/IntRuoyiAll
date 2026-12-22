@@ -822,6 +822,11 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
       <div class="dcc-project-code-associated-heading">
         <span>关联文档</span>
         <div class="dcc-project-code-associated-heading-actions">
+          <RouteSopLibrary
+            v-if="detailDrawerVisible && canQueryAssociatedFiles && selectedProjectCode?.id"
+            :key="selectedProjectCode.id"
+            :project-id="selectedProjectCode.id"
+          />
           <el-checkbox v-model="showHiddenAssociatedFolders" @change="handleHiddenAssociatedFoldersChange">
             显示隐藏目录
           </el-checkbox>
@@ -1429,6 +1434,7 @@ import { buildControlledFileViewerPath } from '../../view/presentation'
 import { checkPermi, checkRole } from '@/utils/permission'
 import { useUserStore } from '@/store/modules/user'
 import download from '@/utils/download'
+import RouteSopLibrary from '@/views/mes/pro/route/components/RouteSopLibrary.vue'
 import type { FormRules } from 'element-plus'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { useUserTableColumns, type UserTableColumnDefinition } from '@/hooks/web/useUserTableColumns'
@@ -4177,6 +4183,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 
 .dcc-project-code-associated-heading-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

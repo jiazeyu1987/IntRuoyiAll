@@ -13,14 +13,12 @@
       :column-filter-definitions="statusColumnFilter"
       :column-saving="columnSaving || columnLoading"
       reorderable-columns
-      show-column-reset
       :total="total"
       v-model:page="queryParams.pageNo"
       v-model:limit="queryParams.pageSize"
       @update:quick-filter-state="updateQuickFilterState"
       @quick-filter-query="quickFilter.applyQuickFilter"
       @column-change="saveColumnConfig"
-      @column-reset="resetColumnConfig"
       @pagination="getList"
       server-filter
       :server-filter-query="getList"
@@ -201,8 +199,7 @@ const {
   isColumnVisible,
   getColumnWidthString,
   handleHeaderDragend,
-  saveConfig: saveColumnConfig,
-  resetConfig: resetColumnConfig
+  saveConfig: saveColumnConfig
 } = useUserTableColumns('mes.pro.in-process-order', defaultColumns, { reorderable: true })
 const visibleColumns = computed(() => columns.value.filter((column) => isColumnVisible(column.key)))
 const quickFilter = useTableQuickFilter(

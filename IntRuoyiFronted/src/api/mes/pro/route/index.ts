@@ -341,7 +341,7 @@ export interface RouteFlowGraphSaveReqVO {
   routeProcessCreates?: RouteFlowRouteProcessCreateReqVO[]
   routeProcessUpdates?: RouteFlowRouteProcessUpdateReqVO[]
   routeProcessDeletes?: MesRouteId[]
-  sopBindings?: Array<{ routeProcessId: MesRouteId; processId: number; sopFileUrl: string | null }>
+  sopBindings?: Array<{ routeProcessId: MesRouteId; processId: number; sopFileUrl: string | null; deletedSopFileUrl?: string; deleteReason?: string }>
 }
 
 export interface RouteFlowRouteProcessCreateReqVO {

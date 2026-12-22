@@ -5,13 +5,13 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const filename = path.resolve(__dirname, '../../src/api/mes/pro/feedback/pqcReturnedSubmission.ts')
 const source = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-function harness(rows, detail) {
+function harness(rows, detail, receipt = {eventId: detail.row.eventId, revisionId: 99}) {
   const calls = []
   const module = { exports: {} }
   new Function('require', 'module', 'exports', source)(() => ({
     listOwnReturns: async type => { assert.equal(type, 'PQC'); return rows },
     getOwnReturnDetail: async () => detail,
-    resubmitOwnPqc: async (payload, options) => { calls.push({payload, options}); return {eventId: payload.correction.eventId, revisionId: 99} }
+    resubmitOwnPqc: async (payload, options) => { calls.push({payload, options}); return receipt }
   }), module, module.exports)
   return {...module.exports, calls}
 }
@@ -49,6 +49,14 @@ test('normal submit carries changed values, current signature and original rejec
   assert.equal(h.calls[0].payload.correction.signaturePassword, 'test-pin')
   assert.equal(h.calls[0].payload.correction.eventId, 101)
   assert.equal(h.calls[0].payload.correction.changeReason, 'PQC组长退回后重新签名提交')
+})
+
+test('a previous revision, missing receipt or different event cannot confirm a new signature', async () => {
+  for (const receipt of [null, { eventId: 101 }, { eventId: 101, revisionId: 2 }, { eventId: 102, revisionId: 3 }]) {
+    const h = harness([], detail, receipt)
+    await assert.rejects(h.submitReturnedPqcInspection(detail, { itemResults: [] }), {code: 'INVALID_RECEIPT'})
+    assert.equal(h.calls.length, 1)
+  }
 })
 
 test('a returned inspection without item results fails before resubmitting', async () => {
@@ -110,7 +118,7 @@ test('original form hydrates every returned sample and quantity without replacin
 })
 test('PQC uses its original editable screen while the separate return dialog remains production-only', () => {
   assert.match(panel, /FrontlineReturnCorrectionPanel v-if="!isPqcMode"/)
-  assert.match(script, /submitReturnedPqcInspection\(returned, submitPayload, options\)/)
+  assert.match(script, /submitReturnedPqcInspection\(returned, first, options\)/)
   assert.match(script, /if \(option.returnedSubmission\) hydrateReturnedPqcTask\(option\)/)
 })
 

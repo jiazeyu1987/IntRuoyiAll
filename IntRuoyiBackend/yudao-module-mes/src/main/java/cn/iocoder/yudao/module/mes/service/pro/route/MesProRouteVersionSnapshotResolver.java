@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -28,7 +29,11 @@ public class MesProRouteVersionSnapshotResolver {
         if (routeVersionId == null || routeProcessId == null) {
             throw new IllegalArgumentException("routeVersionId and routeProcessId are required");
         }
-        ResolvedRouteVersionSnapshot resolvedVersion = resolveVersion(routeVersionId);
+        return resolveNode(resolveVersion(routeVersionId), routeProcessId);
+    }
+
+    ResolvedRouteProcessSnapshot resolveNode(ResolvedRouteVersionSnapshot resolvedVersion, Long routeProcessId) {
+        Long routeVersionId = resolvedVersion.routeVersionId();
         JSONObject snapshot = JSON.parseObject(resolvedVersion.routeSnapshotJson());
         JSONArray nodes = snapshot.getJSONObject("configSnapshots")
                 .getJSONObject("flowGraph").getJSONArray("nodes");
@@ -54,10 +59,41 @@ public class MesProRouteVersionSnapshotResolver {
         if (routeVersionId == null) {
             throw new IllegalArgumentException("routeVersionId is required");
         }
+        return resolvePublished(routeVersionMapper.selectById(routeVersionId), routeVersionId);
+    }
+
+    ResolvedRouteVersionSnapshot resolvePublished(MesProRouteVersionDO version, Long routeVersionId) {
+        verifyPublication(version, routeVersionId);
+        validateProductionSnapshot(version);
+        return new ResolvedRouteVersionSnapshot(version.getRouteId(), version.getId(),
+                version.getRouteSnapshotJson(), version.getRouteSnapshotSha256());
+    }
+
+    /** 初建的 V1 可只有流程基本资料。目录视为空，生产和文件读取仍要求完整的工序快照。 */
+    Optional<JSONObject> resolveSopCatalogSnapshot(MesProRouteVersionDO version) {
+        verifyPublication(version, version.getId());
+        JSONObject snapshot = JSON.parseObject(version.getRouteSnapshotJson());
+        if ("V1".equals(version.getVersionNo()) && version.getSourceRouteVersionId() == null
+                && version.getRouteId().equals(snapshot.getLong("routeId"))) {
+            if (!snapshot.containsKey("configSnapshots") && StrUtil.isNotBlank(snapshot.getString("routeCode"))
+                    && StrUtil.isNotBlank(snapshot.getString("routeName"))) {
+                return Optional.empty();
+            }
+            JSONObject configs = snapshot.getJSONObject("configSnapshots");
+            JSONObject graph = configs == null ? null : configs.getJSONObject("flowGraph");
+            if (graph != null && "EMPTY_PROCESS".equals(graph.getString("validationStatus"))
+                    && graph.getJSONArray("nodes") != null && graph.getJSONArray("nodes").isEmpty()) {
+                return Optional.empty();
+            }
+        }
+        validateProductionSnapshot(version);
+        return Optional.of(snapshot);
+    }
+
+    private void verifyPublication(MesProRouteVersionDO version, Long routeVersionId) {
         // Validate the exact consumed version. Unrepaired legacy rows in other versions
         // must not prevent a valid version from being used.
-        MesProRouteVersionDO version = routeVersionMapper.selectById(routeVersionId);
-        if (version == null) {
+        if (version == null || !routeVersionId.equals(version.getId())) {
             throw new IllegalStateException("route version does not exist: " + routeVersionId);
         }
         if (!Set.of(MesProRouteVersionLifecycleServiceImpl.STATUS_ACTIVE,
@@ -76,13 +112,14 @@ public class MesProRouteVersionSnapshotResolver {
         if (!calculatedHash.equals(version.getRouteSnapshotSha256())) {
             throw new IllegalStateException("route snapshot hash mismatch: " + routeVersionId);
         }
+    }
+
+    private void validateProductionSnapshot(MesProRouteVersionDO version) {
         MesProRouteSnapshotCanonicalizer.Validation validation =
                 canonicalizer.validate(version.getRouteId(), version.getRouteSnapshotJson());
         if (!validation.ready()) {
             throw new IllegalStateException("route snapshot is invalid: " + validation.blockers());
         }
-        return new ResolvedRouteVersionSnapshot(version.getRouteId(), version.getId(),
-                version.getRouteSnapshotJson(), version.getRouteSnapshotSha256());
     }
 
     public record ResolvedRouteVersionSnapshot(Long routeId, Long routeVersionId,

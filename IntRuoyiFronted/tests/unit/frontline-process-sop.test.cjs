@@ -22,7 +22,7 @@ const deferred = () => {
   return { promise, resolve, reject }
 }
 
-function setup({ metadata, binary } = {}) {
+function setup({ metadata, binary, office } = {}) {
   const bindings = new Map([[1, null], [2, 'https://files.example.test/cleaning.pdf']])
   const deviceState = reactive({ selectedProcess: { processId: 1, routeId: 10, routeProcessId: 101 } })
   const created = []
@@ -39,6 +39,8 @@ function setup({ metadata, binary } = {}) {
   const context = vm.createContext({
     ref, reactive, computed, watch, nextTick, Blob, URL: PreviewURL,
     window: { location: { origin: 'http://localhost:8081' } },
+    sopRequest: { get: office }, createSecureUuid: () => 'id',
+    parseControlledFilePreviewMetadata: value => value,
     isPqcMode: ref(false), deviceState,
     selectedActiveOrder: ref({ activeOrderId: 50 }),
     resolveErrorMessage: (error) => error.message,
@@ -50,7 +52,7 @@ function setup({ metadata, binary } = {}) {
       return binary ? binary(url) : { data: new Blob(['%PDF-1.7\nsynthetic unit fixture'], { type: 'application/octet-stream' }) }
     } }
   })
-  vm.runInContext(compiled + '\n globalThis.sop = { productionSopButtonMuted, productionSopFileUrl, productionSopLoading, productionSopLoadError, productionSopPreviewUrl, productionSopPreviewError, productionSopPreviewLoading, productionSopDialogOpen, productionSopRefreshKey, openProductionSop, closeProductionSop };', context)
+  vm.runInContext(compiled + '\n globalThis.sop = { productionOffice, productionSopButtonMuted, productionSopFileUrl, productionSopLoading, productionSopLoadError, productionSopPreviewUrl, productionSopPreviewError, productionSopPreviewLoading, productionSopDialogOpen, productionSopRefreshKey, openProductionSop, closeProductionSop };', context)
   return { ...context.sop, deviceState, created, revoked, downloads, bindings }
 }
 
@@ -198,4 +200,27 @@ test('retrying failed metadata loads and previews the current SOP', async () => 
   assert.equal(state.productionSopFileUrl.value, 'https://files.example.test/current.pdf')
   assert.match(state.productionSopPreviewUrl.value, /^blob:/)
   state.closeProductionSop()
+})
+
+test('Word uses the selected order and frozen node, then clears the reader on process change', async () => {
+  const state = setup({ office: async ({ params }) => {
+    assert.deepEqual({ ...params }, { activeOrderId: 50, routeId: 10, routeProcessId: 101, processId: 1 })
+    return { previewKind: 'OFFICE', onlyofficeBaseUrl: '/office', onlyofficeDocumentUrl: '/signed.docx' }
+  }, metadata: async ({ processId }) => ({ processId, fileUrl: '/sop.docx' }) })
+  await tick()
+  await state.openProductionSop()
+  assert.equal(state.productionOffice.value.onlyofficeDocumentUrl, '/signed.docx')
+  assert.equal(state.downloads.length, 0)
+  state.deviceState.selectedProcess = { processId: 2, routeId: 10, routeProcessId: 102 }
+  await tick()
+  assert.equal(state.productionOffice.value, undefined)
+})
+
+test('Word reader failure is visible and never triggers a direct download', async () => {
+  const state = setup({ office: async () => ({ previewKind: 'OFFICE' }),
+    metadata: async ({ processId }) => ({ processId, fileUrl: '/sop.doc' }) })
+  await tick()
+  await state.openProductionSop()
+  assert.equal(state.productionSopPreviewError.value, 'Word 在线阅读服务未配置完整')
+  assert.equal(state.downloads.length, 0)
 })

@@ -1284,6 +1284,8 @@ public interface ErrorCodeConstants {
             "本次 PQC 检验记录缺失、不完整或状态不正确，暂时无法继续。请联系 PQC 检验人员核对并处理后重试。");
     ErrorCode PRO_PROCESS_POOL_PQC_PROCESS_INSPECTION_ALREADY_AGGREGATED = new ErrorCode(1_040_760_332,
             "PQC 提交事件已汇集为过程检验记录，禁止重复汇集：eventId={}，reviewId={}");
+    ErrorCode PRO_PROCESS_POOL_PQC_RETURN_LOCK_CONFLICT = new ErrorCode(1_040_760_423,
+            "检验重签发生并发冲突，本次修改和签名均未保存。请刷新退回任务，核对后重新签名。");
     ErrorCode PRO_PROCESS_POOL_REVISION_REJECTED_REVIEW_REQUIRED = new ErrorCode(1_040_760_333,
             "原始记录补正必须基于最新退回复核记录：eventId={}，latestStatus={}");
     ErrorCode PRO_PROCESS_POOL_REVISION_PRODUCTION_REPORT_APPROVED_LOCKED = new ErrorCode(1_040_760_351,

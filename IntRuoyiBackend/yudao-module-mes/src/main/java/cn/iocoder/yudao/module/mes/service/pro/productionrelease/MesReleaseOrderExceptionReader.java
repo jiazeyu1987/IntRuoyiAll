@@ -17,12 +17,19 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class MesReleaseOrderExceptionReader {
+    public static final class MissingBatchOrigin extends IllegalStateException {
+        private MissingBatchOrigin() {
+            super("放行详情缺少活跃订单批次来源");
+        }
+    }
+
     private final MesProEdhrBatchExecutionOriginMapper origins;
     private final MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort receipts;
 
     public List<MesOrderException> read(Long batchId, Long activeOrderId, Long workOrderId) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         var rows = origins.selectListByBatchExecutionId(batchId);
+        if (rows.isEmpty()) throw new MissingBatchOrigin();
         if (rows.size() != 1 || activeOrderId == null || workOrderId == null) {
             throw new IllegalStateException("放行详情缺少唯一活跃订单批次来源");
         }

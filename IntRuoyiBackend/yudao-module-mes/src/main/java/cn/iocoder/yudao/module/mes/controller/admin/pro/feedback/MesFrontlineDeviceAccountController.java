@@ -133,6 +133,20 @@ public class MesFrontlineDeviceAccountController {
                 .toList());
     }
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.route.MesRouteProcessSopPreviewService sopPreview;
+
+    @GetMapping("/process-sop/office")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
+    public CommonResult<cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO>
+            previewFrozenOfficeSop(@RequestParam("activeOrderId") Long activeOrderId,
+                    @RequestParam("routeId") Long routeId, @RequestParam("routeProcessId") Long routeProcessId,
+                    @RequestParam("processId") Long processId, jakarta.servlet.http.HttpServletRequest request) {
+        Long leader = contextService.resolveResponsibleLeaderUserId(getLoginUserId());
+        String url = activeOrderProcessService.getFrozenSopFileUrl(leader, activeOrderId, routeId, routeProcessId, processId);
+        return success(sopPreview.frozenMetadata(url, request));
+    }
+
     @GetMapping("/process-sop")
     @Operation(summary = "获得活跃订单锁定工艺版本的工序 SOP 文件")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")

@@ -37,7 +37,7 @@ test('左右工序总量计入已通过的报工，不额外显示复核通过�
   const cells = [...html.matchAll(/<td data-active-order-summary-process-reported-quantity[^>]*>([\s\S]*?)<\/td>/g)]
   assert.deepEqual(cells.map(cell => cell[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()),
     ['11 未见批准记录 1', '4', '4', ''])
-  assert.match(html, /不代表完工批准产量/)
+  assert.doesNotMatch(html, /报工总数量按本单分配量统计|不代表完工批准产量/)
 })
 
 test('待复核、驳回、缺记录和未知状态分开显示，不推断批准或拒绝', () => {

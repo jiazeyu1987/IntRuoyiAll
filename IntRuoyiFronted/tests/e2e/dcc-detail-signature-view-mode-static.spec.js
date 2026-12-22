@@ -79,7 +79,7 @@ for (const label of ['角色', '上传人 / 四级审批人', '审批意见', '�
   )
 }
 assert(
-  signatureTraceSection.includes(':data="pagedSignatureTraceRows"'),
+  signatureTraceSection.includes(':data="resolveRows(pagedSignatureTraceRows)"'),
   '签核追溯表格必须继续使用正式分页数据'
 )
 

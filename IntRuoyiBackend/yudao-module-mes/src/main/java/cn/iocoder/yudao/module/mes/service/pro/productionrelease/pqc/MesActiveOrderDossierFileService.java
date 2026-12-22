@@ -173,16 +173,22 @@ public class MesActiveOrderDossierFileService {
             throw ServiceExceptionUtil.invalidParamException("上传文件缺少文件类型，不能写入资料文件。");
         }
         var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
-        tx.executeWithoutResult(status -> requireUploadContext(actorUserId, command));
+        var checked = tx.execute(status -> requireUploadContext(actorUserId, command, null));
         var staged = staging.upload(actorUserId, command.activeOrderId(), category.key(), fileName, contentType, command.content());
-        return tx.execute(status -> bindUpload(actorUserId, command, category, staged));
+        // 绑定可能等待同单上一份附件提交。汇总刷新必须读到等待结束后的版本。
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return tx.execute(status -> bindUpload(actorUserId, command, category, staged, checked.activeOrder().getId()));
     }
 
-    private ResolvedContext requireUploadContext(Long actorUserId, UploadCommand command) {
+    private ResolvedContext requireUploadContext(Long actorUserId, UploadCommand command, Long checkedOrderId) {
         gxpAuditService.acquireLedgerLock();
+        // 预检先鉴权；暂存后先锁定已授权的订单，再重新核对申请、任务及当前权限。
+        var locked = checkedOrderId == null ? null : activeOrderMapper.selectByIdForUpdate(checkedOrderId);
         var authorized = dossierReadScopeService.requireMutation(actorUserId, command.activeOrderId(), command.applicationId(), false, command.categoryKey());
-        ResolvedContext context = new ResolvedContext(activeOrderMapper.selectByIdForUpdate(authorized.activeOrder().getId()), authorized.application());
-        if (context.activeOrder() == null) throw dossierFileBlocked("活跃订单已不存在，请重新加载");
+        if (checkedOrderId == null) locked = activeOrderMapper.selectByIdForUpdate(authorized.activeOrder().getId());
+        if (locked == null || !Objects.equals(locked.getId(), authorized.activeOrder().getId()))
+            throw dossierFileBlocked("活跃订单不存在或已变化，请重新加载");
+        ResolvedContext context = new ResolvedContext(locked, authorized.application());
         if (attachmentUploads.isAssigned(actorUserId, command.activeOrderId(), command.categoryKey())
                 && command.workTaskId() == null)
             throw dossierFileBlocked("请通过对应的报告上传任务选择文件，不能省略上传任务编号。");
@@ -199,8 +205,8 @@ public class MesActiveOrderDossierFileService {
     }
 
     private FileItem bindUpload(Long actorUserId, UploadCommand command, CategoryDefinition category,
-            MesDossierUploadStagingService.Staged staged) {
-        ResolvedContext context = requireUploadContext(actorUserId, command);
+            MesDossierUploadStagingService.Staged staged, Long checkedOrderId) {
+        ResolvedContext context = requireUploadContext(actorUserId, command, checkedOrderId);
         String operatorName = resolveOperatorName(actorUserId);
         FileDO file = staged.file();
         validateStoredFile(file.getId(), file, command.content());

@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchProvisioningRecordDO;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
@@ -20,6 +22,25 @@ public class MesProEdhrBatchProvisionedEvent {
     private String expectedSourceCredentialId;
     private String expectedSourceCredentialHash;
     private Long capturedBy;
+
+    /** Initial delivery and recovery must use exactly the same persisted witnesses and event keys. */
+    static MesProEdhrBatchProvisionedEvent fromRecord(MesProEdhrBatchProvisioningRecordDO record, Long actor) {
+        requireText(record.getIdempotencyKey(), "provisioning idempotencyKey");
+        String suffix = DigestUtil.sha256Hex(record.getIdempotencyKey()).substring(0, 32);
+        Long batchId = record.getBatchExecutionId();
+        return new MesProEdhrBatchProvisionedEvent()
+                .setTenantId(record.getTenantId()).setBatchExecutionId(batchId)
+                .setProvisioningReceiptId(record.getId())
+                .setEventId("FLOW7-TXC-" + batchId + "-" + suffix)
+                .setIdempotencyKey("FLOW7-TXC-IDEM-" + batchId + "-" + suffix)
+                .setExpectedSourceSnapshotHash(record.getSourceSnapshotHash())
+                .setExpectedSourceBundleHash(record.getSourceBundleHash())
+                .setExpectedCompletionBackfillReceiptHash(record.getSourceCredentialHash())
+                .setExpectedSourceVersion(record.getSourceVersion())
+                .setExpectedSourceCredentialId(record.getSourceCredentialId())
+                .setExpectedSourceCredentialHash(record.getSourceCredentialHash())
+                .setCapturedBy(actor);
+    }
 
     MesProEdhrBatchTraceTxCCommand toCommand() {
         require(tenantId, "tenantId");

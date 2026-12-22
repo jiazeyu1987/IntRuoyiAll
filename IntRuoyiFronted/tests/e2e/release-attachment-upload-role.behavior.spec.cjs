@@ -86,6 +86,8 @@ test('multiple uploads keep the button busy until every file finishes and refres
     resolveDossierReadContext: () => ({ identity: { activeOrderId: 20 } }),
     dossierRequestContext: { capture: () => ({}), isCurrentContext: () => true },
     dossierFileUploadCounts: counts,
+    dossierUploadErrors: { value: {} },
+    dossierUploadQueue: new Map(),
     dossierFiles: { value: { applicationId: 31 } },
     uploadActiveOrderDossierFile: data => {
       requests.push(data)
@@ -95,8 +97,10 @@ test('multiple uploads keep the button busy until every file finishes and refres
     ElMessage: { success: () => {}, error: () => assert.fail('unexpected upload error') }
   })
   const options = name => ({ file: { name }, onSuccess: () => { successes++ }, onError: assert.fail })
-  const first = upload('INCOMING_INSPECTION_FILE', options('first.pdf'), '200')
-  const second = upload('INCOMING_INSPECTION_FILE', options('second.pdf'), '200')
+  const send = opts => upload('INCOMING_INSPECTION_FILE', opts, '200').then(opts.onSuccess, opts.onError)
+  const first = send(options('first.pdf'))
+  const second = send(options('second.pdf'))
+  assert.equal(requests.length, 1)
   assert.equal(counts.value['200'], 2)
   pending[0]()
   await first

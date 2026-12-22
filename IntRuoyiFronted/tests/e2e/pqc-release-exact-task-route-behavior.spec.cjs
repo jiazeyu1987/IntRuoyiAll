@@ -80,6 +80,25 @@ test('PQC detail back clears selection route IDs and restores the ordinary list 
   assert.equal(h.reads.at(-1).pqcReleaseWorkTaskId, undefined)
 })
 
+test('PQC preparation only runs for the exact approval task, never on read-only navigation', async () => {
+  for (const [mode, approve, expected] of [['approval', true, '2734'], ['detail', true, undefined], ['approval', false, undefined]]) {
+    const seen = []
+    const permissions = new Set(['mes:pro-production-release:query'])
+    if (approve) permissions.add('mes:pro-production-release:pqc-approve')
+    const h = pageHarness({
+      userStore: { permissions },
+      getPqcProductionRelease: async (id, options) => {
+        seen.push([id, options.prepareWorkTaskId])
+        return { applicationId: id, pqcReleaseWorkTaskId: '2734', status: 'PQC_RELEASE_PENDING' }
+      }
+    }, { applicationId: '224', workTaskId: '2734', releaseMode: mode })
+    await h.mount()
+    assert.deepEqual(seen, [['224', expected]])
+    assert.equal(h.writes.length, 0)
+    assert.equal(h.page.releaseDialogVisible.value, approve && mode === 'approval')
+  }
+})
+
 test('PQC completed detail return restores the original page, size and filters', async () => {
   const h = pageHarness({ getPqcProductionRelease: async () => formalDecision() }, {})
   await h.mount()

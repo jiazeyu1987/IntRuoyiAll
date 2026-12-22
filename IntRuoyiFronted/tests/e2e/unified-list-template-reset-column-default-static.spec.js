@@ -10,7 +10,7 @@ const componentSource = fs.readFileSync(
 
 assert.match(
   componentSource,
-  /withDefaults\(defineProps[\s\S]*showColumnReset:\s*false/,
+  /withDefaults\(\s*defineProps[\s\S]*showColumnReset:\s*false/,
   'UnifiedListTemplate must hide the reset-column button by default; pages that need it must explicitly pass show-column-reset=true.'
 )
 assert.match(
@@ -23,5 +23,7 @@ assert.match(
   /showQuickFilter:\s*true/,
   'UnifiedListTemplate must still show quick filtering by default.'
 )
+
+assert.doesNotMatch(componentSource, /<ListPreferenceMenu\b|常用筛选/, '列表工具栏不再提供常用筛选。')
 
 console.log('PASS: unified list template reset-column default contract')

@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowAuditRecorder;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcReleaseTraceRecovery;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.*;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.notification.MesReleaseTaskNotificationService;
@@ -83,6 +84,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     @MockitoBean private MesProcessPoolActiveOrderMapper activeOrders;
     @MockitoBean private MesPqcReleaseDossierPort dossier;
     @MockitoBean private MesReleaseOrderExceptionReader orderExceptionReader;
+    @MockitoBean private MesPqcReleaseTraceRecovery traceRecovery;
     @MockitoBean private MesPackagingLeaderAccess packagingAccess;
     @MockitoBean private ApprovalAuthorityApi approvalAuthority;
     @MockitoBean private MesProductionReleaseRequiredCandidateResolver candidateResolver;
@@ -315,7 +317,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     }
 
     private void insertBatch() {
-        jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (id, batch_execution_code, work_order_id, batch_code, route_id, route_version_id, tenant_id) VALUES (9500, 'SCOPE-BATCH', 9300, 'SCOPE-BATCH-CODE', 9100, 9101, 1)");
+        jdbc.update("INSERT INTO mes_pro_edhr_batch_execution (id, batch_execution_code, work_order_id, batch_code, route_id, route_version_id, tenant_id, provisioning_status) VALUES (9500, 'SCOPE-BATCH', 9300, 'SCOPE-BATCH-CODE', 9100, 9101, 1, 'BATCH_READY')");
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO application() {

@@ -149,6 +149,7 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
                 } catch (TxCBlockedException ex) {
                     throw new TxCBusinessFailure(ex.reasonCode, ex.getMessage(), ex);
                 } catch (RuntimeException ex) {
+                    if (MesProEdhrBatchTraceTransactionService.isDeadlock(ex)) throw ex;
                     throw new TxCBusinessFailure("TRACE_SERVICE_FAILURE", nonBlankMessage(ex), ex);
                 }
                 // Audit/snapshot/commit failures must escape, not become a business-failure outbox.
@@ -158,7 +159,12 @@ public class MesProEdhrBatchTraceTxCProducer implements MesProEdhrBatchTraceTxCI
             });
             return Objects.requireNonNull(result, "Tx-C transaction returned no result");
         } catch (TxCBusinessFailure ex) {
-            return persistFailureInNewTransaction(command, ex.reasonCode, ex.getMessage());
+            try {
+                return persistFailureInNewTransaction(command, ex.reasonCode, ex.getMessage());
+            } catch (RuntimeException recordingFailure) {
+                recordingFailure.addSuppressed(ex);
+                throw recordingFailure;
+            }
         }
     }
 

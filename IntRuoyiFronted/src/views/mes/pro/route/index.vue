@@ -313,7 +313,7 @@
           {{ copySourceRoute?.activeRouteVersionNo }}
         </el-descriptions-item>
       </el-descriptions>
-      <p class="route-copy-dialog__hint">复制以上生效版本的工艺配置，来源流程保持不变。</p>
+      <p class="route-copy-dialog__hint">复制生效版本的工艺配置，来源流程保持不变。如有工序 SOP，请核对其是否适用于目标项目。</p>
       <h3>复制后的工艺流程</h3>
       <el-form label-width="110px" :disabled="copySourceLoading || !copySourceRoute || copySaving">
         <el-form-item label="新流程名称" required>

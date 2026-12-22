@@ -595,9 +595,7 @@
       :column-filter-definitions="shortageFilterDefinitions"
       :column-saving="shortageColumnSaving"
       v-model:sort-state="shortageSortState"
-      show-column-reset
       @column-change="saveShortageColumns"
-      @column-reset="resetShortageColumns"
     >
       <template #table="{ rows, sortColumnAttrs, handleSortChange }">
         <el-table
@@ -1158,7 +1156,6 @@ const {
   visibleColumns: visibleShortageColumns,
   saving: shortageColumnSaving,
   saveConfig: saveShortageColumns,
-  resetConfig: resetShortageColumns,
   handleHeaderDragend: handleShortageHeaderDragend
 } = useUserTableColumns('mes.pro.scheduleCalendar.shortages', [
   { key: 'materialCode', label: '物料编码', width: 240, minWidth: 160, sortable: 'custom' },

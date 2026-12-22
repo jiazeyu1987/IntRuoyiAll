@@ -272,6 +272,50 @@ class MesActiveOrderDossierFileServiceTest {
     }
 
     @Test
+    void bindingSeesOrderChangesCommittedWhileWaitingAndRechecksPermissionBeforeWriting() throws Exception {
+        var f = fixture();
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:dossier_" + java.util.UUID.randomUUID(), "sa", "") {
+            @Override
+            public java.sql.Connection getConnection() throws java.sql.SQLException {
+                var connection = super.getConnection();
+                connection.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+                return connection;
+            }
+        };
+        ReflectionTestUtils.setField(f.service, "transactions",
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(source));
+        var order = MesProcessPoolActiveOrderDO.builder().id(10L).leaderUserId(7L).workOrderId(20L).build();
+        when(f.activeOrderMapper.selectById(10L)).thenReturn(order);
+        when(f.fileService.createFileAndReturnId(any(byte[].class), any(), any(), any())).thenReturn(7001L);
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(source);
+        try (var other = source.getConnection(); var writer = other.createStatement()) {
+            writer.execute("CREATE TABLE summary_version (revision BIGINT)");
+            writer.executeUpdate("INSERT INTO summary_version VALUES (1)");
+            String read = "SELECT revision FROM summary_version";
+            org.mockito.Mockito.doNothing().doAnswer(call -> {
+                assertEquals(1L, jdbc.queryForObject(read, Long.class));
+                return null;
+            }).when(f.gxpAuditService).acquireLedgerLock();
+            org.mockito.Mockito.doReturn(order).doAnswer(call -> {
+                writer.executeUpdate("UPDATE summary_version SET revision=2");
+                return order;
+            }).when(f.activeOrderMapper).selectByIdForUpdate(10L);
+            var revoked = new ServiceException(403, "该任务已转交");
+            org.mockito.Mockito.doReturn(new MesActiveOrderDossierReadScopeService.Context(order, null))
+                    .doAnswer(call -> {
+                        assertEquals(2L, jdbc.queryForObject(read, Long.class));
+                        throw revoked;
+                    }).when(f.readScope).requireMutation(7L, 10L, null, false, "OTHER_FILE");
+            var command = new MesActiveOrderDossierFileService.UploadCommand(
+                    10L, null, "OTHER_FILE", "record.pdf", "application/pdf", new byte[]{1});
+            assertEquals(revoked, assertThrows(ServiceException.class, () -> f.service.upload(7L, command)));
+            verify(f.fileService).createFileAndReturnId(any(byte[].class), any(), any(), any());
+            org.mockito.Mockito.verifyNoInteractions(f.dossierFileMapper, f.operationAuditService);
+        }
+    }
+
+    @Test
     void uploadFailsBeforeFileWriteWhenActiveOrderIsMissing() {
         var fixture = fixture();
         when(fixture.activeOrderMapper.selectById(10L)).thenReturn(null);

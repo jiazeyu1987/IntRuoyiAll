@@ -1516,6 +1516,10 @@
             <p>SOP文件加载失败，当前无法预览文件。请重试或联系工艺负责人检查文件。</p>
             <details><summary>技术错误详情</summary><p>{{ productionSopPreviewError }}</p></details>
           </div>
+          <SopReader
+            v-else-if="productionOffice" :title="selectedProcessLabel + ' SOP'"
+            :preview-kind="productionOffice.previewKind" :onlyoffice-base-url="productionOffice.onlyofficeBaseUrl"
+            :onlyoffice-document-url="productionOffice.onlyofficeDocumentUrl" :watermark="productionOffice.watermark" />
           <img
             v-else-if="productionSopIsImage && productionSopPreviewUrl"
             :src="productionSopPreviewUrl"
@@ -1906,6 +1910,9 @@ import FrontlineRejectedProduction from './FrontlineRejectedProduction.vue'
 import { createReturnDraft, firstProductionReturn, isProductionReturnTask, matchProductionReturn, type PendingProductionReturn, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
 const returnCorrectionPanel = ref<InstanceType<typeof FrontlineReturnCorrectionPanel>>()
 import axios from 'axios'
+import sopRequest from '@/config/axios'
+import SopReader from '@/views/dcc/controlled-file/view/index.vue'
+import { parseControlledFilePreviewMetadata, type ControlledFilePreviewMetadataVO } from '@/api/dcc/controlledFile/workflow'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalizedLoaded } from 'vue-router'
 import {
@@ -2712,6 +2719,7 @@ const selectedProductionQuantityStatus = computed(() => {
 })
 
 const productionSopFileUrl = ref('')
+const productionOffice = ref<ControlledFilePreviewMetadataVO>()
 const productionSopLoading = ref(false)
 const productionSopLoadError = ref('')
 // 切换时只保留按钮颜色，旧工序的文件地址仍立即清空。
@@ -2736,6 +2744,7 @@ const productionSopIsImage = computed(() =>
 
 const releaseProductionSopPreview = () => {
   productionSopPreviewRequestId += 1
+  productionOffice.value = undefined
   if (productionSopPreviewUrl.value) URL.revokeObjectURL(productionSopPreviewUrl.value)
   productionSopPreviewUrl.value = ''
   productionSopPreviewLoading.value = false
@@ -2752,6 +2761,24 @@ const openProductionSop = async () => {
   const fileUrl = productionSopFileUrl.value
   productionSopPreviewLoading.value = true
   try {
+    if (/\.docx?(?:\?|$)/i.test(fileUrl)) {
+      const order = selectedActiveOrder.value
+      const process = deviceState.selectedProcess
+      if (!order || !process || !('routeProcessId' in process)) throw new Error('请重新选择订单和工序')
+      const metadata = parseControlledFilePreviewMetadata(await sopRequest.get({
+        url: '/mes/pro/feedback/frontline/device-account/process-sop/office',
+        headers: { 'X-DCC-Request-Id': 'SOP-PREVIEW-' + createSecureUuid() },
+        params: { activeOrderId: order.activeOrderId, routeId: process.routeId,
+          routeProcessId: process.routeProcessId, processId: process.processId }
+      }))
+      if (requestId !== productionSopPreviewRequestId) return
+      if (metadata.previewUnavailableReason) throw new Error(metadata.previewUnavailableReason)
+      if (metadata.previewKind !== 'OFFICE' || !metadata.onlyofficeBaseUrl || !metadata.onlyofficeDocumentUrl) {
+        throw new Error('Word 在线阅读服务未配置完整')
+      }
+      productionOffice.value = metadata
+      return
+    }
     // 文件下载接口返回 attachment，读取为 Blob 后才能在页面内预览。
     const response = await axios.get<Blob>(fileUrl, { responseType: 'blob' })
       .catch((error) => { throw localizeRequestError(error) })
@@ -8449,7 +8476,8 @@ const recoverPqcSubmitReceiptAfterUncertainError = async (
   submitError: unknown,
   pqcTaskId: number,
   methodKey: string,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  rejectedReviewId?: number
 ) => {
   if (!isUncertainWrite(submitError)) {
     return false
@@ -8459,6 +8487,12 @@ const recoverPqcSubmitReceiptAfterUncertainError = async (
   if (!isCurrent()) return true
   pqcSubmitResultUncertain.value = true
   pqcSignatureDialogVisible.value = false
+  if (rejectedReviewId != null) {
+    showFrontlineError(
+      `检验重签结果不确定：${resolveErrorMessage(submitError)}。请联系组长核对退回轮次 ${rejectedReviewId} 的更正记录，核实前请勿重复签名。`
+    )
+    return true
+  }
   try {
     const recoveredReceipt = await ProFeedbackApi.getFrontlinePqcSubmitReceipt({ pqcTaskId }, { isRequestContextCurrent: isCurrent })
     if (!isCurrent()) return true
@@ -8730,6 +8764,7 @@ const handleConfirmPqcSubmit = async () => {
         pqcBatchSignedCount.value = submitReceipts.length
         continue
       }
+      const returned = returnedByTask.get(first.pqcTaskId)
       try {
         const previous = submitReceipts[submitReceipts.length - 1]
         if (previous) payloads.forEach(payload => { payload.quantitySourceEventId = previous.pqcEventId })
@@ -8737,7 +8772,6 @@ const handleConfirmPqcSubmit = async () => {
           isRequestContextCurrent: isCurrent,
           isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key)
         }
-        const returned = returnedByTask.get(first.pqcTaskId)
         let receipts: Omit<PqcSubmissionReceipt, 'pqcTaskId'>[]
         if (returned) {
           const corrected = await submitReturnedPqcInspection(returned, first, options)
@@ -8774,11 +8808,19 @@ const handleConfirmPqcSubmit = async () => {
           submissions: payloads.map(describePqcSubmissionIdentity),
           message: resolveErrorMessage(error)
         })
-        const uncertain = await recoverPqcSubmitReceiptAfterUncertainError(error, first.pqcTaskId, methodKeys[index], isCurrent)
+        const uncertain = await recoverPqcSubmitReceiptAfterUncertainError(
+          error, first.pqcTaskId, methodKeys[index], isCurrent, returned?.row.rejectedReviewId
+        )
         if (uncertain) {
           indices.forEach(i => pqcUncertainMethods.add(methodKeys[i]))
         }
         if (!isCurrent()) return
+        // 锁冲突已整体回滚，退出签名弹窗以显示退回任务上的提示，保留未提交的表单。
+        if (returned && (error as { code?: number })?.code === 1040760423) {
+          pqcSignatureDialogVisible.value = false
+          pqcRowSignatureTaskId.value = undefined
+          resetPqcBatchSignatureState()
+        }
         if (submitReceipts.length) {
           const orderId = first.activeOrderId
           const detail = uncertain ? frontlineErrorMessage.value : resolveErrorMessage(error)

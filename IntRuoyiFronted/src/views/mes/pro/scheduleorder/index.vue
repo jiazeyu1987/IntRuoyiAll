@@ -1169,14 +1169,12 @@
         :operator-options="processRouteQuickFilter.operatorOptions.value"
         :columns="processRouteColumns"
         :column-saving="processRouteColumnSaving"
-        :show-column-reset="true"
         :total="processRouteFilteredTotal"
         v-model:page="processRouteQuickFilterParams.pageNo"
         v-model:limit="processRouteQuickFilterParams.pageSize"
         @update:quick-filter-state="processRouteQuickFilter.updateState"
         @quick-filter-query="processRouteQuickFilter.applyQuickFilter"
         @column-change="saveProcessRouteColumnConfig"
-        @column-reset="resetProcessRouteColumnConfig"
         @pagination="handleProcessRoutePagination"
         :filter-rows="processRouteMatchedList"
         :column-filter-definitions="listColumnFilterDefinitions3"
@@ -1900,8 +1898,7 @@ const {
   getColumnWidthString: getProcessRouteColumnWidthString,
   getColumnMinWidthString: getProcessRouteColumnMinWidthString,
   handleHeaderDragend: handleProcessRouteHeaderDragend,
-  saveConfig: saveProcessRouteColumnConfig,
-  resetConfig: resetProcessRouteColumnConfig
+  saveConfig: saveProcessRouteColumnConfig
 } = useUserTableColumns('mes.pro.scheduleOrder.processRoute', processRouteDefaultColumns)
 
 const feedbackHistoryDefaultColumns: UserTableColumnDefinition[] = [

@@ -52,15 +52,8 @@
           </el-form-item>
         </el-col>
       </el-row>
-      <el-form-item label="SOP文件" prop="sopFileUrl">
-        <UploadFile
-          ref="sopUploadRef"
-          v-model="processSopFileUrl"
-          :limit="1"
-          :file-type="['pdf', 'png', 'jpg', 'jpeg', 'webp']"
-          :is-show-tip="false"
-          :disabled="isDetail || formLoading"
-        />
+      <el-form-item label="工序 SOP">
+        请在工艺流程的候选版本中选择工序，上传或删除 SOP。
       </el-form-item>
     </el-form>
     <template v-if="formData.id">
@@ -135,7 +128,7 @@
     </template>
     <template #footer>
       <el-button v-if="formData.id && !isDetail" plain :disabled="formLoading" @click="sharedChangeDialog?.openReplacement('PROCESS', formData.id)">统一替换工序</el-button>
-      <el-button v-if="!isDetail" type="primary" @click="submitForm" :loading="formLoading" :disabled="sopUploadRef?.isUploading">
+      <el-button v-if="!isDetail" type="primary" @click="submitForm" :loading="formLoading">
         确 定
       </el-button>
       <el-button @click="dialogVisible = false">{{ isDetail ? '关 闭' : '取 消' }}</el-button>
@@ -155,7 +148,6 @@ import { ProRouteProcessApi } from '@/api/mes/pro/route/process'
 import ProcessCraftBindingPanel from './ProcessCraftBindingPanel.vue'
 import { ProProcessContentApi, type ProProcessContentVO } from '@/api/mes/pro/process/content'
 const processContents = ref<ProProcessContentVO[]>([])
-import { UploadFile } from '@/components/UploadFile'
 import SharedChangeDialog from '@/views/mes/pro/shared/SharedChangeDialog.vue'
 import { SharedChangeApi } from '@/api/mes/pro/sharedChange'
 const sharedChangeDialog = ref<InstanceType<typeof SharedChangeDialog>>()
@@ -203,12 +195,7 @@ const formRules = computed(() => ({
   name: [{ required: true, message: '工序名称不能为空', trigger: 'blur' }],
   status: [{ required: true, message: '状态不能为空', trigger: 'change' }]
 }))
-const processSopFileUrl = computed({
-  get: () => formData.value.sopFileUrl ?? '',
-  set: (url: string) => { formData.value.sopFileUrl = url }
-})
 const formRef = ref() // 表单 Ref
-const sopUploadRef = ref<InstanceType<typeof UploadFile>>()
 const canShowAssociatedConfig = computed(() =>
   Boolean(formData.value.id && selectedRouteId.value && selectedRouteProcessId.value && !routeContextError.value)
 )
@@ -364,18 +351,17 @@ const submitForm = async () => {
   if (!formRef) return
   const valid = await formRef.value.validate()
   if (!valid) return
-  if (sopUploadRef.value?.isUploading) {
-    message.warning('SOP文件正在上传，请等待上传完成后保存')
-    return
-  }
+  // 工序主档不再提交 SOP，避免共享资料变更回写工艺版本。
+  const process = { ...formData.value }
+  delete process.sopFileUrl
   if (formType.value !== 'create' && formData.value.id) {
-    await sharedChangeDialog.value?.open({ subjectType: 'PROCESS', action: 'UPDATE', sourceId: formData.value.id, expectedFingerprint: sharedFingerprint.value, requestId: createSecureUuid(), process: { ...formData.value }, processContents: processContents.value.map(row => ({ ...row })), nodes: [], reason: '' })
+    await sharedChangeDialog.value?.open({ subjectType: 'PROCESS', action: 'UPDATE', sourceId: formData.value.id, expectedFingerprint: sharedFingerprint.value, requestId: createSecureUuid(), process, processContents: processContents.value.map(row => ({ ...row })), nodes: [], reason: '' })
     return
   }
   // 提交请求
   formLoading.value = true
   try {
-    const data = { ...formData.value }
+    const data = process
     if (formType.value === 'create') {
       await ProProcessApi.createProcess(data)
       message.success(t('common.createSuccess'))

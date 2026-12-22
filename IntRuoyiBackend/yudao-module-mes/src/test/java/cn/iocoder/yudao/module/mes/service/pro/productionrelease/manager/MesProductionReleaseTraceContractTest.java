@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager;
 
 import org.junit.jupiter.api.Test;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePageReqVO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,15 +27,14 @@ class MesProductionReleaseTraceContractTest {
         assertTrue(traceFilter.contains("BATCH_STATUS_ARCHIVED"));
         assertTrue(traceFilter.contains("BATCH_STATUS_REJECTED"));
 
-        String releaseService = Files.readString(sourcePath(
-                "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/"
-                        + "MesProEdhrReleaseServiceImpl.java"), StandardCharsets.UTF_8);
-        int statusFilterStart = releaseService.indexOf("private boolean batchExecutionStatusMatches");
-        int statusFilterEnd = releaseService.indexOf("private boolean matches", statusFilterStart);
-        String statusFilter = releaseService.substring(statusFilterStart, statusFilterEnd);
-        assertTrue(statusFilter.contains("return STATUS_RELEASED.equals(item.getReleaseStatus())"));
-        assertTrue(statusFilter.contains("BATCH_STATUS_ARCHIVED"));
-        assertTrue(statusFilter.contains("BATCH_STATUS_REJECTED"));
+        // The history filter now runs in SQL before pagination, not in a Java result predicate.
+        var mapper = org.mockito.Mockito.mock(MesProEdhrReleaseTransactionMapper.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        var request = new MesProEdhrReleasePageReqVO();
+        request.setCompletedTraceOnly(true);
+        var query = mapper.buildReleaseListQuery(request, true);
+        String predicate = query.getSqlSegment();
+        assertTrue(predicate.contains("rt.release_status =") && predicate.contains(" OR b.status IN"), predicate);
+        assertTrue(query.getParamNameValuePairs().values().containsAll(List.of("RELEASED", 40, 50, 60)));
     }
 
     private static Path sourcePath(String moduleRelativePath) {

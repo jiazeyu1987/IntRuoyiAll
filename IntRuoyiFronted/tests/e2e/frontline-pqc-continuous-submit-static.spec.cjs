@@ -42,7 +42,9 @@ assert.match(
   /if \(returned\)[\s\S]*await submitReturnedPqcInspection\(returned, first, options\)[\s\S]*else if \(payloads.length === 1\)[\s\S]*await ProFeedbackApi.submitFrontlinePqcInspection\(first, options\)[\s\S]*await ProFeedbackApi.submitFrontlinePqcProcess\(payloads, options\)[\s\S]*pqcMethodReceipts.set\(methodKeys\[i\], receipt\)[\s\S]*resetPqcSubmissionDrafts\([\s\S]*resetPqcBatchSignatureState\(\)[\s\S]*syncPqcSubmittedInspectionInBackground/
 )
 assert.match(confirm, /await recoverPqcSubmitReceiptAfterUncertainError[\s\S]*throw error/)
-assert.equal(confirm.match(/resetPqcSubmissionDrafts\(/g)?.length, 1)
+// 部分成功时只能清理已确认的任务；全部成功才清理全部提交项。
+assert.match(confirm, /if \(submitReceipts.length\)[\s\S]*resetPqcSubmissionDrafts\(submitReceipts.map\(r => r.pqcTaskId\)/)
+assert.match(confirm, /resetPqcSubmissionDrafts\(submitPayloads.map\(\(payload\) => payload.pqcTaskId\)/)
 const cleanup = confirm.slice(confirm.lastIndexOf('finally {'))
 assert.doesNotMatch(cleanup, /resetPqcSubmissionDraft|clearPqcLocalTaskData/)
 assert.match(cleanup, /pqcMethodWrites.delete\(key\)[\s\S]*payloadLoading.value = false/)

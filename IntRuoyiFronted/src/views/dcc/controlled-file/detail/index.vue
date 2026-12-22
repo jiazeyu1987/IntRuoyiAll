@@ -968,12 +968,10 @@
         :operator-options="detailListOperatorOptions"
         :columns="routeSnapshotColumns"
         :column-saving="routeSnapshotColumnSaving"
-        show-column-reset
         :total="routeSnapshotRows.length"
         v-model:page="routeSnapshotListState.pageNo"
         v-model:limit="routeSnapshotListState.pageSize"
         @column-change="saveRouteSnapshotColumnConfig"
-        @column-reset="resetRouteSnapshotColumnConfig"
         :filter-rows="routeSnapshotRows"
         :column-filter-definitions="listColumnFilterDefinitions0"
       >
@@ -1113,12 +1111,10 @@
         :operator-options="detailListOperatorOptions"
         :columns="versionHistoryColumns"
         :column-saving="versionHistoryColumnSaving"
-        show-column-reset
         :total="versionHistoryRows.length"
         v-model:page="versionHistoryListState.pageNo"
         v-model:limit="versionHistoryListState.pageSize"
         @column-change="saveVersionHistoryColumnConfig"
-        @column-reset="resetVersionHistoryColumnConfig"
         :filter-rows="versionHistoryRows"
         :column-filter-definitions="listColumnFilterDefinitions1"
       >
@@ -1309,12 +1305,10 @@
         :operator-options="detailListOperatorOptions"
         :columns="distributionStatusColumns"
         :column-saving="distributionStatusColumnSaving"
-        show-column-reset
         :total="distributionStatusRows.length"
         v-model:page="distributionStatusListState.pageNo"
         v-model:limit="distributionStatusListState.pageSize"
         @column-change="saveDistributionStatusColumnConfig"
-        @column-reset="resetDistributionStatusColumnConfig"
         :filter-rows="distributionStatusRows"
         :column-filter-definitions="listColumnFilterDefinitions2"
       >
@@ -1492,12 +1486,10 @@
         :operator-options="detailListOperatorOptions"
         :columns="controlledPrintRecordColumns"
         :column-saving="controlledPrintRecordColumnSaving"
-        show-column-reset
         :total="controlledPrintRecordRows.length"
         v-model:page="controlledPrintRecordListState.pageNo"
         v-model:limit="controlledPrintRecordListState.pageSize"
         @column-change="saveControlledPrintRecordColumnConfig"
-        @column-reset="resetControlledPrintRecordColumnConfig"
         :filter-rows="controlledPrintRecordRows"
         :column-filter-definitions="listColumnFilterDefinitions3"
       >
@@ -1675,12 +1667,10 @@
         :operator-options="detailListOperatorOptions"
         :columns="trainingStatusColumns"
         :column-saving="trainingStatusColumnSaving"
-        show-column-reset
         :total="trainingStatusRows.length"
         v-model:page="trainingStatusListState.pageNo"
         v-model:limit="trainingStatusListState.pageSize"
         @column-change="saveTrainingStatusColumnConfig"
-        @column-reset="resetTrainingStatusColumnConfig"
         :filter-rows="trainingStatusRows"
         :column-filter-definitions="listColumnFilterDefinitions4"
       >
@@ -1804,7 +1794,7 @@
         data-list-viewport="embedded"
         :query-model="detailListQueryModel"
         :filter-definitions="detailListFilterDefinitions"
-        :show-query-form="true"
+        :show-query-form="false"
         :show-quick-filter="false"
         :quick-filter-state="detailListQuickFilterState"
         :operator-options="detailListOperatorOptions"
@@ -3375,8 +3365,7 @@ const {
   getColumnWidthString: getRouteSnapshotColumnWidthString,
   getColumnMinWidthString: getRouteSnapshotColumnMinWidthString,
   handleHeaderDragend: handleRouteSnapshotHeaderDragend,
-  saveConfig: saveRouteSnapshotColumnConfig,
-  resetConfig: resetRouteSnapshotColumnConfig
+  saveConfig: saveRouteSnapshotColumnConfig
 } = useUserTableColumns('dcc.controlledFile.detail.routeSnapshot', routeSnapshotDefaultColumns)
 
 const versionHistoryDefaultColumns: UserTableColumnDefinition[] = [
@@ -3402,8 +3391,7 @@ const {
   getColumnWidthString: getVersionHistoryColumnWidthString,
   getColumnMinWidthString: getVersionHistoryColumnMinWidthString,
   handleHeaderDragend: handleVersionHistoryHeaderDragend,
-  saveConfig: saveVersionHistoryColumnConfig,
-  resetConfig: resetVersionHistoryColumnConfig
+  saveConfig: saveVersionHistoryColumnConfig
 } = useUserTableColumns('dcc.controlledFile.detail.versionHistory', versionHistoryDefaultColumns)
 
 const distributionStatusDefaultColumns: UserTableColumnDefinition[] = [
@@ -3420,8 +3408,7 @@ const {
   getColumnWidthString: getDistributionStatusColumnWidthString,
   getColumnMinWidthString: getDistributionStatusColumnMinWidthString,
   handleHeaderDragend: handleDistributionStatusHeaderDragend,
-  saveConfig: saveDistributionStatusColumnConfig,
-  resetConfig: resetDistributionStatusColumnConfig
+  saveConfig: saveDistributionStatusColumnConfig
 } = useUserTableColumns('dcc.controlledFile.detail.distributionStatus', distributionStatusDefaultColumns)
 
 const controlledPrintRecordDefaultColumns: UserTableColumnDefinition[] = [
@@ -3444,8 +3431,7 @@ const {
   getColumnWidthString: getControlledPrintRecordColumnWidthString,
   getColumnMinWidthString: getControlledPrintRecordColumnMinWidthString,
   handleHeaderDragend: handleControlledPrintRecordHeaderDragend,
-  saveConfig: saveControlledPrintRecordColumnConfig,
-  resetConfig: resetControlledPrintRecordColumnConfig
+  saveConfig: saveControlledPrintRecordColumnConfig
 } = useUserTableColumns('dcc.controlledFile.detail.controlledPrintRecords', controlledPrintRecordDefaultColumns)
 
 const trainingStatusDefaultColumns: UserTableColumnDefinition[] = [
@@ -3460,8 +3446,7 @@ const {
   getColumnWidthString: getTrainingStatusColumnWidthString,
   getColumnMinWidthString: getTrainingStatusColumnMinWidthString,
   handleHeaderDragend: handleTrainingStatusHeaderDragend,
-  saveConfig: saveTrainingStatusColumnConfig,
-  resetConfig: resetTrainingStatusColumnConfig
+  saveConfig: saveTrainingStatusColumnConfig
 } = useUserTableColumns('dcc.controlledFile.detail.trainingStatus', trainingStatusDefaultColumns)
 
 const signatureTraceDefaultColumns: UserTableColumnDefinition[] = [
