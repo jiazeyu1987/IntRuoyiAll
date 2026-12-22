@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '变更驳回修改重提' : '注册证变更'" width="980px">
+  <el-dialog v-model="visible" data-testid="registration-certificate-change-dialog" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '变更驳回修改重提' : '注册证变更'" width="980px">
     <template #header>
       <div class="certificate-creation-heading">
         <div class="certificate-creation-title"><h1>{{ requestId ? '变更驳回修改重提' : '注册证变更' }}</h1><span class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
@@ -14,7 +14,8 @@
       </div>
     </template>
     <div v-loading="loading" class="registration-certificate-upload-body">
-      <form v-if="detail" novalidate @submit.prevent="submit">
+
+      <form v-if="detail" data-testid="registration-certificate-change-form" novalidate @submit.prevent="submit">
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct == null ? '待补全产品归属' : facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
@@ -42,18 +43,18 @@
         </section>
    <section class="certificate-section">
     <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>当前已批准材料</h2></div></div>
-   <el-form-item><el-table :data="currentFiles" border empty-text="当前版本没有材料"><el-table-column label="材料类型" width="160"><template #default="{row}">{{row.fileKind==='REGISTRATION_CERTIFICATE'&&facts.certificateType==='FDA'?'批准信函':fileLabels[row.fileKind]||row.fileKind}}</template></el-table-column><el-table-column prop="originalName" label="文件名"/><el-table-column label="查看" width="100"><template #default="{row}"><el-button link type="primary" @click="previewFile(row.id)">在线查看</el-button></template></el-table-column></el-table></el-form-item>
+   <el-form-item><el-table :data="currentFiles" border empty-text="当前版本没有材料"><el-table-column label="材料类型" width="160"><template #default="{row}"><span :title="changeAttachmentLabels[row.fileKind]">{{ materialName(row.fileKind) }}</span></template></el-table-column><el-table-column prop="originalName" label="文件名"/><el-table-column label="查看" width="100"><template #default="{row}"><el-button link type="primary" @click="previewFile(row.id)">在线查看</el-button></template></el-table-column></el-table></el-form-item>
    </section>
    <section class="certificate-section">
     <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
    <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA', 'is-domestic': facts.certificateType === 'DOMESTIC' }">
-    <UploadMaterialSlot prototype @update:model-value="error=''" v-model="files" :title="facts.certificateType==='DOMESTIC'?'变更批件':'变更批件文件'" required hint="选择文件" :error-message="primaryMaterialError" />
-    <template v-if="facts.certificateType==='FDA'"><div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows is-columns"><UploadMaterialSlot prototype grouped stacked v-model="fdaSummaryFiles" title="Summary" required hint="选择文件"/><UploadMaterialSlot prototype grouped stacked v-model="fdaLabelingFiles" title="Labeling" required hint="选择文件"/><UploadMaterialSlot prototype grouped stacked v-model="fdaOtherFiles" title="其他文件" hint="选择文件"/></div></div></template>
-    <template v-else-if="facts.certificateType==='CE'"><UploadMaterialSlot prototype v-model="ceProductProofFiles" title="证书附件-产品证明信" hint="选择文件"/><div class="upload-category"><div class="upload-category__heading">其他上传文件</div><div class="upload-category__rows is-columns"><UploadMaterialSlot prototype grouped stacked v-model="ceDocFiles" title="DoC（符合性声明）" hint="选择文件"/><UploadMaterialSlot prototype grouped stacked v-model="ceIfuFiles" title="IFU（使用说明书）" hint="选择文件"/><UploadMaterialSlot prototype grouped stacked v-model="ceOtherFiles" title="其他文件" hint="选择文件"/></div></div></template>
-    <template v-else-if="facts.certificateType==='DOMESTIC'"><div class="upload-category"><div class="upload-category__heading">变更附件 <span class="upload-category__hint">均非必传 · 各分类支持多文件</span></div><div class="upload-category__rows is-columns"><UploadMaterialSlot prototype grouped stacked v-model="modelSpecificationFiles" title="型号规格" hint="选择文件"/><UploadMaterialSlot prototype grouped stacked v-model="technicalRequirementFiles" title="产品技术要求" hint="选择文件"/><UploadMaterialSlot prototype grouped stacked v-model="otherChangeFiles" title="其他文件" hint="选择文件"/></div></div></template>
+    <UploadMaterialSlot data-testid="registration-certificate-change-approval-file" prototype v-model="files" :title="is510k(facts) ? 'Substantially Equivalent (SE) Letter' : facts.certificateType==='DOMESTIC'?'变更批件':facts.certificateType==='CE'?'证书':'变更批件文件'" :required="!is510k(facts)" :hint="is510k(facts) ? '默认沿用当前文件；选择文件后替换，移除后恢复沿用' : '选择文件'" :error-message="primaryMaterialError" />
+    <template v-if="facts.certificateType==='FDA'"><div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows"><UploadMaterialSlot prototype grouped v-model="fdaSummaryFiles" :title="is510k(facts) ? '510(k) Summary' : 'Summary'" :required="!is510k(facts)" hint="选择文件"/><UploadMaterialSlot v-if="is510k(facts)" prototype grouped v-model="fdaIndicationsFiles" title="Indications for Use" hint="默认沿用；选择文件后替换，移除后恢复沿用"/><UploadMaterialSlot v-else prototype grouped v-model="fdaLabelingFiles" title="Labeling" required hint="选择文件"/><UploadMaterialSlot prototype grouped v-model="fdaOtherFiles" title="其他" hint="选择文件"/></div></div></template>
+    <template v-else-if="facts.certificateType==='CE'"><OptionalCeMaterials v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/></template>
+    <template v-else-if="facts.certificateType==='DOMESTIC'"><div class="upload-category"><div class="upload-category__heading">变更附件 <span class="upload-category__hint">均非必传 · 各分类支持多文件</span></div><div class="upload-category__rows"><UploadMaterialSlot prototype grouped v-model="modelSpecificationFiles" title="型号规格变更对比表" hint="选择文件"/><UploadMaterialSlot prototype grouped v-model="technicalRequirementFiles" title="技术要求变更对比表" hint="选择文件"/><UploadMaterialSlot prototype grouped v-model="otherChangeFiles" title="其他" hint="选择文件"/></div></div></template>
     <UploadMaterialSlot v-else prototype v-model="attachments" title="变更附件" hint="选择文件" />
    </div>
-   <el-form-item v-if="retainedFiles.length" label="原申请文件"><div><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div></div></el-form-item>
+   <el-form-item v-if="retainedFiles.length" label="原申请文件"><div><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{changeAttachmentLabels[file.fileKind] || materialName(file.fileKind)}}）</el-checkbox></div></div></el-form-item>
 
    </section>
 <section class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/></section>
@@ -73,7 +74,7 @@
     </div>
     <el-dialog v-model="previewOpen" title="当前已批准材料" width="90%" append-to-body destroy-on-close><ProtectedPdfViewer v-if="previewSource" :preview-source="previewSource"/></el-dialog>
     <template #footer>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px"/>
+      <el-alert v-if="error" data-testid="registration-certificate-change-action-error" :title="error" type="error" :closable="false" class="mb-12px"/>
       <div class="certificate-footer"><span class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息及材料后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="visible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
     </template>
   </el-dialog>
@@ -93,11 +94,12 @@ const submissionKey = createSubmissionKey('DCC-REG-CERT-CHANGE')
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
+import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificatePreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 const previewOpen=ref(false),previewSource=ref<OnlineFilePreviewSource>()
 const previewFile=(id:number|string)=>{previewSource.value=buildDccRegistrationCertificatePreviewSource(id);previewOpen.value=true}
-import { emptyFacts, parseFacts, validateChangeFacts } from '../shared/facts'
+import { emptyFacts, parseFacts, validateChangeFacts, is510k } from '../shared/facts'
 const props=defineProps<{modelValue:boolean;certificate?:DccRegistrationCertificatePageItemVO;requestId?:number|string}>()
 const emit=defineEmits<{'update:modelValue':[boolean];saved:[]}>()
 const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:modelValue',v)})
@@ -110,22 +112,91 @@ const lockedFields=computed(()=>['certificateType','ownProduct','projectProduct'
 const values=reactive<Record<string,string>>({}),entrusted=ref<boolean>(),self=ref<boolean>(),enterpriseNames=ref(''),approvalDate=ref(''),other=ref(''),files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),modelSpecificationFiles=ref<UploadUserFile[]>([]),technicalRequirementFiles=ref<UploadUserFile[]>([]),otherChangeFiles=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const retainedFiles=ref<Array<{id:number|string;fileKind:string;originalName:string;retained:boolean}>>([])
 const currentFiles=ref<Array<{id:number|string;fileKind:string;originalName:string}>>([])
+const fdaIndicationsFiles=ref<UploadUserFile[]>([])
 const materialValidationAttempted=ref(false)
-const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='CHANGE_APPROVAL')?'请上传变更批件文件':'')
-const fileLabels:Record<string,string>={REGISTRATION_CERTIFICATE:'注册证',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述（历史）',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',CHANGE_MODEL_SPECIFICATION:'变更附件 · 型号规格',CHANGE_TECHNICAL_REQUIREMENTS:'变更附件 · 产品技术要求',CHANGE_OTHER_FILE:'变更附件 · 其他文件',CHANGE_APPROVAL:'变更批件'}
+const primaryMaterialError = computed(() => {
+  if (!materialValidationAttempted.value || is510k(facts.value) || files.value[0]?.raw) return ''
+  const ce = facts.value.certificateType === 'CE'
+  const retained = retainedFiles.value.some(file => file.retained &&
+    (file.fileKind === 'CHANGE_APPROVAL' || (ce && file.fileKind === 'REGISTRATION_CERTIFICATE')))
+  if (retained) return ''
+  return ce ? '请上传证书文件' : '请上传变更批件文件'
+})
+const missingDescription = computed(() => {
+  if (!materialValidationAttempted.value || facts.value.certificateType !== 'FDA' || is510k(facts.value)) return ''
+  if (!fdaSummaryFiles.value.length && !currentFiles.value.some(f => f.fileKind === 'FDA_PRODUCT_DESCRIPTION_SUMMARY')) {
+    return 'FDA产品描述文件缺少Summary'
+  }
+  if (!fdaLabelingFiles.value.length && !currentFiles.value.some(f => f.fileKind === 'FDA_PRODUCT_DESCRIPTION_LABELING')) {
+    return 'FDA产品描述文件缺少Labeling'
+  }
+  return ''
+})
+const missingMaterial = computed(() => missingDescription.value || primaryMaterialError.value)
+// 仅同步当前缺件提示，保留其他字段和服务端的报错。
+watch(missingMaterial, (message, previous) => {
+  if (previous && error.value === previous) error.value = message
+})
+const fileLabels: Record<string, string> = {
+  REGISTRATION_CERTIFICATE: '注册证',
+  CERTIFICATE_ATTACHMENT: '附件',
+  FDA_PRODUCT_DESCRIPTION: 'FDA产品描述（历史）',
+  FDA_SE_LETTER: 'Substantially Equivalent (SE) Letter',
+  FDA_INDICATIONS_FOR_USE: 'Indications for Use',
+  FDA_PRODUCT_DESCRIPTION_SUMMARY: '510(k) Summary',
+  FDA_PRODUCT_DESCRIPTION_LABELING: 'FDA产品描述 · Labeling',
+  FDA_PRODUCT_DESCRIPTION_OTHER: 'FDA产品描述 · 其他文件',
+  CE_PRODUCT_PROOF_LETTER: 'CE证书附件 · 产品证明信',
+  CE_DOC: 'CE其他文件 · DoC',
+  CE_IFU: 'CE其他文件 · IFU',
+  CE_OTHER_FILE: 'CE其他文件 · 其他文件',
+  CHANGE_MODEL_SPECIFICATION: '型号规格变更对比表',
+  CHANGE_TECHNICAL_REQUIREMENTS: '技术要求变更对比表',
+  CHANGE_OTHER_FILE: '其他',
+  CE_RENEWAL_CONTRACT: 'CE延续合同',
+  CE_RENEWAL_QUOTATION: 'CE延续报价',
+  CHANGE_APPROVAL: '变更批件',
+  DOMESTIC_MODEL_SPECIFICATION: '型号规格表',
+  DOMESTIC_TECHNICAL_REQUIREMENTS: '技术要求',
+  DOMESTIC_INSTRUCTIONS: '说明书',
+  DOMESTIC_OTHER_FILE: '其他'
+}
+// 原申请文件和当前材料可同时包含主证与变更附件，保留变更分组以区分同名类别。
+const changeAttachmentLabels: Record<string, string> = {
+  CHANGE_MODEL_SPECIFICATION: '变更附件 · 型号规格',
+  CHANGE_TECHNICAL_REQUIREMENTS: '变更附件 · 产品技术要求',
+  CHANGE_OTHER_FILE: '变更附件 · 其他文件'
+}
+const materialName = (kind: string) => {
+  if (kind === 'REGISTRATION_CERTIFICATE' && facts.value.certificateType === 'FDA') {
+    return is510k(facts.value) ? 'Substantially Equivalent (SE) Letter' : '批准信函'
+  }
+  return fileLabels[kind] || kind
+}
 const enterpriseIds=ref<Array<number|string>>([]),enterprises=ref<Array<{id:number|string;name:string}>>([])
-const searchEnterprises=async(keyword='')=>{const results=await getUploadEntrustedEnterprises({keyword});const selectedOptions=enterprises.value.filter(item=>enterpriseIds.value.some(id=>String(id)===String(item.id)));enterprises.value=[...new Map([...selectedOptions,...results].map(item=>[String(item.id),item])).values()]}
+const searchEnterprises = async (keyword = '') => {
+  const current = generation
+  const results = await getUploadEntrustedEnterprises({ keyword })
+  if (current !== generation) return
+  const selectedOptions = enterprises.value.filter(item => enterpriseIds.value.some(id => String(id) === String(item.id)))
+  enterprises.value = [...new Map([...selectedOptions, ...results].map(item => [String(item.id), item])).values()]
+}
 const enterpriseOptionsFromSnapshot=(rows:Array<{enterpriseId:number|string;enterpriseName:string}>)=>{enterprises.value=rows.filter(item=>item.enterpriseId!=null).map(item=>({id:item.enterpriseId,name:item.enterpriseName}))}
 const enterpriseRows=()=>facts.value.certificateType==='CE'?enterpriseNames.value.split(/\r?\n/).map(name=>name.trim()).filter(Boolean).map(enterpriseName=>({enterpriseName})):enterpriseIds.value.map(id=>{const item=enterprises.value.find(e=>String(e.id)===String(id));if(!item)throw new Error('受托企业不在有效企业清单中，请重新选择');return {enterpriseId:Number(id),enterpriseName:item.name}})
 let initialFacts='',initialRelation=''
 const ownershipMissing=computed(()=>detail.value != null && JSON.parse(initialFacts).ownProduct == null)
 let generation=0
 const relation=()=>JSON.stringify([entrusted.value,self.value,enterpriseIds.value,enterpriseNames.value])
-watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];modelSpecificationFiles.value=[];technicalRequirementFiles.value=[];otherChangeFiles.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
+watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];modelSpecificationFiles.value=[];technicalRequirementFiles.value=[];otherChangeFiles.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
  const source=props.requestId?await getMyRegistrationCertificateUpload(props.requestId):undefined
  if(current!==generation)return
  let frozen:any
- if(source){frozen=parseChangeData(source.request.detailJson, '原变更申请内容');if(source.request.status!=='REJECTED'||frozen.operation!=='CHANGE_CERTIFICATE')throw new Error('该申请不是可重提的驳回变更申请');if(!frozen.factsJson||!frozen.draft||!source.request.certificateId)throw new Error('该申请未保存完整变更内容，不能自动回填')}
+ if(source){
+  frozen=parseChangeData(source.request.detailJson, '原变更申请内容')
+  if(source.request.status!=='REJECTED'||frozen.operation!=='CHANGE_CERTIFICATE')throw new Error('该申请不是可重提的驳回变更申请')
+  if(frozen.historicalApprovalDateSupplement===true)throw new Error('历史批准日期补录不能作为普通变更重提，请在原证详情中选择“补录旧版批准日期”')
+  if(!frozen.factsJson||!frozen.draft||!source.request.certificateId)throw new Error('该申请未保存完整变更内容，不能自动回填')
+ }
  const certificateId=source?.request.certificateId??props.certificate?.certificateId
  if(!certificateId)throw new Error('未选择注册证')
  const data=await getRegistrationCertificateDetail(certificateId)
@@ -134,7 +205,12 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
  for(const field of changeFields.value)values[field.key]=String((data as any)[field.prop]??'')
  entrusted.value=data.entrustedProduction;self.value=data.selfProduction
  const enterprises=parseChangeData(data.entrustedEnterprisesJson||'[]', '注册证受托企业信息');if(!Array.isArray(enterprises))throw new Error('受托企业数据格式无效')
- enterpriseIds.value=enterprises.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(enterprises);enterpriseNames.value=enterprises.map(item=>item.enterpriseName).join('\n');if(facts.value.certificateType==='DOMESTIC')await searchEnterprises();initialRelation=relation()
+ enterpriseIds.value=enterprises.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(enterprises);enterpriseNames.value=enterprises.map(item=>item.enterpriseName).join('\n')
+ if (facts.value.certificateType === 'DOMESTIC') {
+   await searchEnterprises()
+   if (current !== generation) return
+ }
+ initialRelation=relation()
  if(frozen){
   facts.value=parseFacts(frozen.factsJson)
   for(const field of changeFields.value)values[field.key]=String(frozen.draft[field.prop]??'')
@@ -146,34 +222,57 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
  const evidence=await getRegistrationCertificateEvidence(certificateId,data.versionId)
  if(current!==generation)return
  currentFiles.value=evidence.files
+ if(is510k(facts.value)&&facts.value.fdaFileReferences){
+   const ids=new Set(Object.values(facts.value.fdaFileReferences as Record<string,Array<number|string>>).flat().map(String))
+   currentFiles.value=currentFiles.value.filter(file=>ids.has(String(file.id)))
+ }
  detail.value=data
 }catch(e){if(current===generation)error.value=e instanceof Error?e.message:String(e)}finally{if(current===generation)loading.value=false}})
+watch(()=>facts.value.submissionType,(type,previous)=>{if(!previous||type===previous||loading.value)return;files.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaIndicationsFiles.value=[];fdaOtherFiles.value=[];retainedFiles.value=retainedFiles.value.filter(file=>!file.fileKind.startsWith('FDA_'));error.value=''})
 const validateChangeTextValues = (changes: Record<string, string>) => {
  for (const [field, label] of [['PRODUCT_NAME', '产品名称'], ['REGISTRANT_NAME', '注册人名称']]) {
   if (changes[field]?.trim().length > 255) throw new Error(`${label}长度不能超过255个字符`)
  }
 }
-const submit=async()=>{materialValidationAttempted.value=true;error.value='';try{
- if(!detail.value)throw new Error('当前正式信息未加载');validateChangeFacts(facts.value,JSON.parse(initialFacts),descriptions.value.length>0||fdaSummaryFiles.value.length>0||fdaLabelingFiles.value.length>0||fdaOtherFiles.value.length>0||retainedFiles.value.some(f=>f.retained&&f.fileKind.startsWith('FDA_PRODUCT_DESCRIPTION')));validateChangeTextValues(values)
- if(facts.value.certificateType==='FDA'&&!fdaSummaryFiles.value.length&&!currentFiles.value.some(f=>f.fileKind==='FDA_PRODUCT_DESCRIPTION_SUMMARY'))throw new Error('FDA产品描述文件缺少Summary')
- if(facts.value.certificateType==='FDA'&&!fdaLabelingFiles.value.length&&!currentFiles.value.some(f=>f.fileKind==='FDA_PRODUCT_DESCRIPTION_LABELING'))throw new Error('FDA产品描述文件缺少Labeling')
+const submit=async()=>{
+ if (saving.value) return
+ const current = generation
+ materialValidationAttempted.value=true;error.value='';try{
+ if(!detail.value)throw new Error('当前正式信息未加载')
+ const retainedKinds = new Set(retainedFiles.value.filter(file=>file.retained).map(file=>file.fileKind))
+ const hasDescriptionFiles = [descriptions,fdaIndicationsFiles,fdaSummaryFiles,fdaLabelingFiles,fdaOtherFiles].some(list=>list.value.length>0)
+   || ['FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING',
+     'FDA_PRODUCT_DESCRIPTION_OTHER','FDA_INDICATIONS_FOR_USE'].some(kind=>retainedKinds.has(kind))
+ validateChangeFacts(facts.value,JSON.parse(initialFacts),hasDescriptionFiles)
+ validateChangeTextValues(values)
+ if (missingDescription.value) throw new Error(missingDescription.value)
  for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')&&!values[field.key]?.trim())throw new Error(`请填写${field.label}变更值`)
- if(!files.value[0]?.raw&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='CHANGE_APPROVAL'))throw new Error('请上传变更批件文件')
+ if(primaryMaterialError.value)throw new Error(primaryMaterialError.value)
  if(facts.value.certificateType==='CE'&&facts.value.notifiedBodyCode!==JSON.parse(initialFacts).notifiedBodyCode&&!facts.value.notifiedBodyCode?.trim())throw new Error('请填写公告机构代码')
  if(facts.value.certificateType==='CE'&&JSON.stringify(facts.value.modelSpecifications)!==JSON.stringify(JSON.parse(initialFacts).modelSpecifications)&&Array.isArray(facts.value.modelSpecifications)){const models=facts.value.modelSpecifications;if(!Array.isArray(models)||!models.length||models.some(m=>!m.trim())||new Set(models.map(m=>m.trim())).size!==models.length)throw new Error('型号必须非空且不能重复');facts.value.modelSpecifications=models.map(m=>m.trim())}
  const data=new FormData(),changes:Record<string,string>={}
+ const originalFacts=JSON.parse(initialFacts)
  const submittedFacts=JSON.parse(JSON.stringify(facts.value))
- const otherChanged=other.value.trim()!==(JSON.parse(initialFacts).otherContentDescription??'').trim()
+ // 当前有效性来自详情查询，过期或跨日不构成人工变更。
+ for (const row of [originalFacts, submittedFacts]) {
+   if (row.certificateType !== 'FDA' && ['VALID', 'EXPIRED'].includes(row.certificateStatus)) delete row.certificateStatus
+ }
+ const otherChanged=other.value.trim()!==(originalFacts.otherContentDescription??'').trim()
  if(otherChanged)submittedFacts.otherContentDescription=other.value.trim()
 
- if(initialFacts!==JSON.stringify(submittedFacts))changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)
+ if(JSON.stringify(originalFacts)!==JSON.stringify(submittedFacts))changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)
  for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')){if(!values[field.key].trim())throw new Error(`${field.label}变更值不能为空`);changes[field.key]=values[field.key].trim()}
  if(facts.value.certificateType!=='FDA'&&relation()!==initialRelation){if(entrusted.value===undefined||self.value===undefined)throw new Error('请选择是否委托生产和是否自行生产');const names=enterpriseRows();if(entrusted.value&&!names.length)throw new Error('请填写受托企业');changes.PRODUCTION_RELATION='生产关系';data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?names:[]))}
-const hasSupportingFiles=attachments.value.length||modelSpecificationFiles.value.length||technicalRequirementFiles.value.length||otherChangeFiles.value.length||ceProductProofFiles.value.length||ceDocFiles.value.length||ceIfuFiles.value.length||ceOtherFiles.value.length||descriptions.value.length||retainedFiles.value.some(f=>f.retained&&['CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION'].includes(f.fileKind))
+ const hasSupportingFiles = hasDescriptionFiles
+   || (is510k(facts.value) && (files.value.length > 0 || retainedKinds.has('FDA_SE_LETTER')))
+   || [attachments,modelSpecificationFiles,technicalRequirementFiles,otherChangeFiles,
+     ceProductProofFiles,ceDocFiles,ceIfuFiles,ceOtherFiles].some(list=>list.value.length>0)
+   || ['CERTIFICATE_ATTACHMENT','CHANGE_MODEL_SPECIFICATION','CHANGE_TECHNICAL_REQUIREMENTS',
+     'CHANGE_OTHER_FILE','CE_PRODUCT_PROOF_LETTER','CE_DOC','CE_IFU','CE_OTHER_FILE'].some(kind=>retainedKinds.has(kind))
  if(!Object.keys(changes).length&&!otherChanged&&!hasSupportingFiles)throw new Error('请至少修改一项内容')
  // Address and production relation have separate audit entries.
  if(changes.PRODUCTION_ADDRESS&&!changes.PRODUCTION_RELATION){data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?enterpriseRows():[]))}
- if(!Object.keys(changes).length&&hasSupportingFiles){changes.CERTIFICATE_INFORMATION=JSON.stringify(facts.value)}
+ if(!Object.keys(changes).length&&hasSupportingFiles){changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)}
  for(const [key,value]of Object.entries(changes)){data.append('changeTypes',key);data.append(`structuredValues[${key}]`,value)}
  if(otherChanged&&other.value.trim()){data.append('changeTypes','OTHER_CONTENT');data.append('otherDescription',other.value.trim())}
  data.append('expectedRowVersion',String(detail.value.rowVersion))
@@ -183,9 +282,17 @@ const hasSupportingFiles=attachments.value.length||modelSpecificationFiles.value
  }
  if(files.value[0]?.raw)data.append('file',files.value[0].raw);for(const file of files.value.slice(1)){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append('additionalPrimaryFiles',file.raw)}
  if(props.requestId){data.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>data.append('retainedFileIds',String(f.id)))}
- for(const [key,list]of [['attachments',attachments.value],['modelSpecificationFiles',modelSpecificationFiles.value],['technicalRequirementFiles',technicalRequirementFiles.value],['otherChangeFiles',otherChangeFiles.value],['fdaSummaryFiles',fdaSummaryFiles.value],['fdaLabelingFiles',fdaLabelingFiles.value],['fdaOtherFiles',fdaOtherFiles.value],['ceProductProofFiles',ceProductProofFiles.value],['ceDocFiles',ceDocFiles.value],['ceIfuFiles',ceIfuFiles.value],['ceOtherFiles',ceOtherFiles.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
- saving.value=true;await submitRegistrationCertificateChange(detail.value.certificateId,data,submissionKey.get());submissionKey.clear();useMessage().success('变更已提交审核');visible.value=false;emit('saved')
-}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{saving.value=false}}
+ for(const [key,list]of [['attachments',attachments.value],['modelSpecificationFiles',modelSpecificationFiles.value],['technicalRequirementFiles',technicalRequirementFiles.value],['otherChangeFiles',otherChangeFiles.value],['fdaIndicationsFiles',fdaIndicationsFiles.value],['fdaSummaryFiles',fdaSummaryFiles.value],['fdaLabelingFiles',fdaLabelingFiles.value],['fdaOtherFiles',fdaOtherFiles.value],['ceProductProofFiles',ceProductProofFiles.value],['ceDocFiles',ceDocFiles.value],['ceIfuFiles',ceIfuFiles.value],['ceOtherFiles',ceOtherFiles.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
+ saving.value=true
+ await submitRegistrationCertificateChange(detail.value.certificateId,data,submissionKey.get())
+ if (current !== generation) return
+ submissionKey.clear();useMessage().success('变更已提交审核');visible.value=false;emit('saved')
+ } catch (e) {
+   if (current === generation) error.value = e instanceof Error ? e.message : String(e)
+ } finally {
+   saving.value = false
+ }
+}
 </script>
 <style src="../upload/creationForm.css"></style>
 <style scoped>

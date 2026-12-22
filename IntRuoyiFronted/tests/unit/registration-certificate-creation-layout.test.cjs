@@ -11,11 +11,33 @@ const transpile = source => ts.transpileModule(source, { compilerOptions: { modu
 const facts = {}
 new Function('exports', transpile(fs.readFileSync(root + 'facts.ts', 'utf8')))(facts)
 const creationScript = compileScript(parse(fs.readFileSync('src/views/dcc/registration-certificate/upload/CreationFactsFields.vue', 'utf8')).descriptor, { id: 'creation-native', inlineTemplate: true })
+const businessTime = {}
+new Function('exports', transpile(fs.readFileSync('src/utils/businessTime.ts', 'utf8')))(businessTime)
 const creationComponent = {}
-new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
-async function render(model, section) {
+new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : id === '@/utils/businessTime' ? businessTime : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
+async function render(model, section, inspectStatus) {
   const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section })) })
-  app.use(elementPlus.default)
+  if (inspectStatus) {
+    // SSR 不会给 v-for 的原生 option 输出 selected，直接读取 Vue 绑定到下拉框的指令。
+    const inspect = node => {
+      if (node?.type === 'select' && node.props?.id === 'creation-certificateStatus') {
+        const binding = node.dirs.find(entry => entry.dir === vue.vModelSelect)
+        assert.ok(binding)
+        inspectStatus(binding.value, node.props['onUpdate:modelValue'])
+      }
+      if (Array.isArray(node?.children)) node.children.forEach(inspect)
+    }
+    app.component('el-config-provider', {
+      setup: (_, { slots }) => () => {
+        const nodes = slots.default()
+        nodes.forEach(inspect)
+        return nodes
+      }
+    })
+    app.component('el-date-picker', elementPlus.ElDatePicker)
+  } else {
+    app.use(elementPlus.default)
+  }
   app.provide(elementPlus.ID_INJECTION_KEY, { prefix: 1024, current: 0 })
   app.provide(elementPlus.ZINDEX_INJECTION_KEY, { current: 0 })
   return renderToString(app)
@@ -46,8 +68,8 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
 
 test('prototype layout orders domestic dates, CE revisions and FDA approval fields without adding a CE registration number', async () => {
   const expected = {
-    DOMESTIC: ['注册证号', '首次获证日期', '生效日期', '有效期至', '注册证链接'],
-    CE: ['公告机构代码', '批准日期', '有效期至', 'Initial Issue Date（首次获证日期，可选）', '注册证链接', '证书Rev.记录'],
+    DOMESTIC: ['注册证号', '首次获证日期', '生效日期', '有效期至', '注册证链接', '证件状态'],
+    CE: ['公告机构代码', '批准日期', '有效期至', 'Initial Issue Date（首次获证日期，可选）', '注册证链接', '证件状态', '证书Rev.记录'],
     FDA: ['注册提交类型', 'K/P号', '产品代码', '法规监管代码', '批准日期', '批准信函状态', '列名编号', '列名日期', '工厂登记状态', '注册证链接']
   }
   for (const certificateType of Object.keys(expected)) {
@@ -71,4 +93,46 @@ test('creation and change share the layout and Chinese date picker', async () =>
  assert.match(html,/el-date-editor/)
  const locale=require('element-plus/lib/locale/lang/zh-cn').default
  assert.equal(locale.el.datepicker.month1,'1 月');assert.equal(locale.el.datepicker.weeks.sun,'日')
+})
+
+test('国内和 CE 只允许选择特殊状态，日期按上海自然日展示且不改写原记录', async (t) => {
+  // 上海时间 12 月 2 日零点，UTC 仍为 12 月 1 日。
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-01T16:00:00Z'))
+  for (const certificateType of ['DOMESTIC', 'CE']) {
+    for (const [expiryDate, stored, shown] of [
+      ['2026-12-01', 'VALID', 'EXPIRED'], ['2026-12-02', 'EXPIRED', 'VALID'],
+      ['2026-12-03', undefined, 'VALID'], ['2026-12-01', 'REVOKED', 'REVOKED'],
+      ...(certificateType === 'CE' ? [['2026-12-03', 'SUSPENDED', 'SUSPENDED']] : [])
+    ]) {
+      const model = { ...facts.emptyFacts(), certificateType, expiryDate, certificateStatus: stored }
+      const selected = []
+      let setStatus
+      const html = await render(model, 'certificate', (value, update) => {
+        selected.push(value)
+        setStatus = update
+      })
+      const select = html.match(/<select[^>]*id="creation-certificateStatus"[^>]*>([\s\S]*?)<\/select>/)
+      assert.ok(select, certificateType)
+      const options = [...select[1].matchAll(/<option\b([^>]*)>([^<]*)<\/option>/g)].map(([, attrs]) => ({
+        value: attrs.match(/value="([^"]+)"/)?.[1], disabled: /\bdisabled\b/.test(attrs)
+      }))
+      assert.deepEqual(options.filter(o => o.disabled).map(o => o.value), ['VALID', 'EXPIRED'])
+      assert.deepEqual(options.filter(o => !o.disabled && o.value).map(o => o.value),
+        certificateType === 'DOMESTIC' ? ['REVOKED'] : ['SUSPENDED', 'REVOKED'])
+      assert.deepEqual(selected, [shown])
+      assert.ok(options.some(o => o.value === shown))
+      setStatus('VALID')
+      setStatus('EXPIRED')
+      assert.equal(model.certificateStatus, stored, '自动判断不能改写待提交数据')
+      setStatus('REVOKED')
+      assert.equal(model.certificateStatus, 'REVOKED')
+      setStatus('SUSPENDED')
+      assert.equal(model.certificateStatus, certificateType === 'CE' ? 'SUSPENDED' : 'REVOKED')
+      setStatus(undefined)
+      assert.equal(model.certificateStatus, undefined)
+    }
+  }
+  const fda = await render({ ...facts.emptyFacts(), certificateType: 'FDA' }, 'certificate')
+  assert.ok(!fda.includes('creation-certificateStatus'))
+  assert.ok(fda.includes('creation-approvalLetterStatus'))
 })

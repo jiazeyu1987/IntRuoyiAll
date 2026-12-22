@@ -29,5 +29,21 @@ for (const method of ['getRegistrationCertificatePage', 'getRegistrationCertific
     assert.equal(wire.get('pageNo'), '1')
     assert.equal(captured.url, method === 'getRegistrationCertificatePage' ? '/dcc/registration-certificates/page' : '/dcc/registration-certificates/old-index/page')
     assert.deepEqual(params.fieldFilters, { kpNumber: 'E2E-K1030-NOT-EXIST', ownProduct: 'false', productNameEn: 'Product & Description' })
+    if (method === 'getRegistrationCertificatePage') {
+      const combinedFilters = {
+        certificateType: ['CE', 'FDA'],
+        firstApprovalDateStart: ['2021-02-03'],
+        firstApprovalDateEnd: ['2021-04-05']
+      }
+      await api[method]({ combinedFilters, sortField: 'firstApprovalDate', sortOrder: 'desc' })
+      const ce = new URLSearchParams(captured.paramsSerializer(captured.params))
+      assert.equal(ce.get('combinedFilters[certificateType][0]'), 'CE')
+      assert.equal(ce.get('combinedFilters[certificateType][1]'), 'FDA')
+      assert.equal(ce.get('combinedFilters[firstApprovalDateStart][0]'), '2021-02-03')
+      assert.equal(ce.get('combinedFilters[firstApprovalDateEnd][0]'), '2021-04-05')
+      assert.equal(ce.get('combinedFilters[approvalDateStart][0]'), null)
+      assert.equal(ce.get('sortField'), 'firstApprovalDate')
+      assert.equal(ce.get('sortOrder'), 'desc')
+    }
   })
 }

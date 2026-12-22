@@ -1,0 +1,92 @@
+package cn.iocoder.yudao.module.dcc.registrationcertificate;
+
+import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateQueryMapper.SqlProvider;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificatePageQuery;
+import org.apache.ibatis.scripting.xmltags.XMLLanguageDriver;
+import org.apache.ibatis.session.Configuration;
+import org.junit.jupiter.api.Test;
+import java.util.List;
+import java.util.Map;
+import java.time.LocalDate;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DccRegistrationCertificateListCombinationSqlTest {
+    @Test void indexedArraysBindThroughTheRealSpringRequestBinder() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addParameter("combinedFilters[certificateType][0]", "CE");
+        request.addParameter("combinedFilters[certificateType][1]", "FDA");
+        request.addParameter("combinedFilters[customerHeld][0]", "false");
+        request.addParameter("combinedFilters[firstApprovalDateStart][0]", "2021-02-03");
+        request.addParameter("combinedFilters[firstApprovalDateEnd][0]", "2021-04-05");
+        request.addParameter("sortField", "firstApprovalDate");
+        request.addParameter("sortOrder", "desc");
+        var target = new cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.query.vo.DccRegistrationCertificatePageReqVO();
+        var binder = new org.springframework.web.bind.ServletRequestDataBinder(target);
+        binder.bind(request);
+        assertFalse(binder.getBindingResult().hasErrors());
+        assertEquals(List.of("CE", "FDA"), target.toQuery().getCombinedFilters().get("certificateType"));
+        assertEquals(List.of("false"), target.toQuery().getCombinedFilters().get("customerHeld"));
+        assertEquals(List.of("2021-02-03"), target.toQuery().getCombinedFilters().get("firstApprovalDateStart"));
+        assertEquals(List.of("2021-04-05"), target.toQuery().getCombinedFilters().get("firstApprovalDateEnd"));
+        assertEquals("firstApprovalDate", target.toQuery().getSortField());
+        assertEquals("desc", target.toQuery().getSortOrder());
+    }
+
+    @Test void combinedCeQuerySurvivesTheActualTenantSqlParser() {
+        for (Class<?> entity : List.of(
+            cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO.class,
+            cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO.class,
+            cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO.class)) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), "combined-list"), entity);
+        }
+        var handler = new cn.iocoder.yudao.framework.tenant.core.db.TenantDatabaseInterceptor(new cn.iocoder.yudao.framework.tenant.config.TenantProperties());
+        var interceptor = new com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor(handler);
+        var previous = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId();
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        try {
+            String sql = sql(DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of("ceCertificateNo", List.of("CE-2"))).build());
+            String rewritten = interceptor.parserSingle(sql, null);
+            assertFalse(rewritten.contains("ce.tenant_id"));
+            assertTrue(rewritten.contains("cte_max_recursion_depth"));
+            assertDoesNotThrow(() -> net.sf.jsqlparser.parser.CCJSqlParserUtil.parse(rewritten));
+        } finally {
+            if (previous == null) cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+            else cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(previous);
+        }
+    }
+    private String sql(DccRegistrationCertificatePageQuery query) {
+        var source = new XMLLanguageDriver().createSqlSource(new Configuration(), SqlProvider.selectPage(), Map.class);
+        return source.getBoundSql(Map.of("tenantId", 1L, "companyIds", List.of(), "query", query, "limit", 10, "offset", 10)).getSql().replaceAll("\\s+", " ");
+    }
+    @Test void everySortKeepsExpiryAndCreationOrderBeforePaging() {
+        for (String key : SqlProvider.currentExpressions().keySet()) for (String direction : List.of("asc", "desc")) {
+            String sql = sql(DccRegistrationCertificatePageQuery.builder().businessDate(LocalDate.of(2026,12,21)).sortField(key).sortOrder(direction).build());
+            int order = sql.lastIndexOf(" ORDER BY CASE WHEN JSON_UNQUOTE");
+            assertTrue(order > 0, key);
+            String tail = sql.substring(order);
+            assertTrue(tail.contains("THEN 1 ELSE 0 END ASC"), key);
+            assertTrue(tail.contains("v.create_time DESC, v.id DESC"), key);
+            assertTrue(tail.indexOf("v.id DESC") < tail.indexOf("LIMIT"), key);
+            assertFalse(tail.contains("update_time"), key);
+        }
+    }
+    @Test void pairedClassesAndIndependentNumbersBindWithoutJoiningRows() {
+        String sql = sql(DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of(
+            "certificateType",List.of("CE","FDA"), "classification",List.of("CE|Class I","FDA|Class I"),
+            "ceCertificateNo",List.of("A' OR 1=1"), "kpNumber",List.of("K123"),
+            "listingDateStart",List.of("2026-12-21"),"listingDateEnd",List.of("2026-12-21"))).build());
+        assertTrue(sql.contains("CONCAT(JSON_UNQUOTE"));
+        assertTrue(sql.contains("EXISTS (WITH RECURSIVE ce"));
+        assertFalse(sql.contains("JSON_TABLE"));
+        assertFalse(sql.contains("A' OR 1=1"));
+        assertTrue(sql.contains("END >= CAST(? AS DATE)"), sql);
+        assertTrue(sql.contains("END <= CAST(? AS DATE)"), sql);
+    }
+    @Test void countAndPageUseIdenticalFilters() {
+        var query = DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of("ownerCompanyId",List.of("1","2"),"customerHeld",List.of("false"))).build();
+        String page = sql(query);
+        var source = new XMLLanguageDriver().createSqlSource(new Configuration(), SqlProvider.countPage(), Map.class);
+        String count = source.getBoundSql(Map.of("tenantId",1L,"query",query)).getSql().replaceAll("\\s+"," ");
+        assertEquals(page.substring(page.indexOf(" WHERE c.tenant_id"), page.lastIndexOf(" ORDER BY CASE WHEN JSON_UNQUOTE")).trim(), count.substring(count.indexOf(" WHERE c.tenant_id")).trim());
+    }
+}

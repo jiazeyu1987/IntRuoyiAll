@@ -272,6 +272,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .versionNo(row.getVersionNo())
                 .status(row.getStatus())
                 .classification(row.getClassification())
+                .entrustedProduction(row.getEntrustedProduction())
                 .remark(row.getRemark())
                 .hasPendingChange(Boolean.TRUE.equals(row.getHasPendingChange()))
                 .hasProjectCode(row.getProjectCodeId() != null)
@@ -409,6 +410,24 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         if (value.getPageSize() > 100) {
             value.setPageSize(100);
         }
+        if (value.getCombinedFilters() != null) {
+            var expressions = DccRegistrationCertificateQueryMapper.SqlProvider.currentExpressions();
+            value.setCombinedFilters(value.getCombinedFilters().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                Map.Entry::getKey, entry -> entry.getValue() == null ? List.of() : entry.getValue().stream().map(text -> text == null ? "" : text.trim()).filter(text -> !text.isEmpty()).toList())));
+            value.getCombinedFilters().forEach((key, values) -> {
+                String base = key.replaceFirst("(Start|End)$", "");
+                if (!expressions.containsKey(base) || values == null || values.isEmpty() || values.size() > 500)
+                    throw new IllegalArgumentException("注册证组合筛选字段或值无效：" + key);
+                if (!base.equals(key)) {
+                    if (!base.endsWith("Date") || values.size() != 1) throw new IllegalArgumentException("日期范围无效：" + key);
+                    LocalDate.parse(values.get(0));
+                    var end = value.getCombinedFilters().get(base + "End");
+                    if (key.endsWith("Start") && end != null && LocalDate.parse(values.get(0)).isAfter(LocalDate.parse(end.get(0))))
+                        throw new IllegalArgumentException("日期开始不能晚于结束：" + base);
+                }
+                if ("certificateType".equals(key) && !Set.of("DOMESTIC", "CE", "FDA").containsAll(values)) throw new IllegalArgumentException("注册证类型无效");
+            });
+        }
         if (value.getCertificateType() != null && !Set.of("DOMESTIC", "CE", "FDA").contains(value.getCertificateType())) throw new IllegalArgumentException("注册证类型无效");
         if ("CE".equals(value.getCertificateType()) && ("productCode".equals(value.getSortField())
                 || value.getFieldFilters() != null && value.getFieldFilters().containsKey("productCode")))
@@ -430,7 +449,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
             return;
         }
         if (query.getSortField() == null || query.getSortOrder() == null
-                || !allowedFields.contains(query.getSortField())
+                || !(allowedFields.contains(query.getSortField()) || allowedFields == CURRENT_SORT_FIELDS && DccRegistrationCertificateQueryMapper.SqlProvider.currentExpressions().containsKey(query.getSortField()))
                 || !SORT_ORDERS.contains(query.getSortOrder())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_SORT_INVALID);
         }

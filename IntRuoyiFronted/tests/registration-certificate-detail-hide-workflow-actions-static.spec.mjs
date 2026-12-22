@@ -20,29 +20,32 @@ assert.match(
   /data-testid="registration-certificate-detail-page"/,
   'detail page must keep its stable detail-page anchor'
 )
-for (const token of [
-  'getRegistrationCertificateDetail',
-  'getRegistrationCertificateHistory',
-  '<template #header>备注</template>',
-  '<template #header>受托生产企业</template>',
-  '<template #header>历史记录</template>'
-]) {
-  assert.match(
-    detail,
-    new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-    `detail page must keep ${token}`
-  )
+for (const token of ['getRegistrationCertificateDetail', 'getRegistrationCertificateHistory']) {
+  assert.ok(detail.includes('await ' + token + '('), 'detail page must keep calling ' + token)
 }
+const base = 'src/views/dcc/registration-certificate/'
+const workspace = read(base + 'detail/ArchiveWorkspace.vue')
+const fields = read(base + 'detail/fields.ts')
+const labels = read(base + 'shared/facts.ts')
+const records = read(base + 'detail/RegistrationRecords.vue')
+assert.match(detail, /<ArchiveWorkspace\b[^>]+:detail="detail"/)
+assert.match(workspace, /buildFields\(props\.detail, archive\.value, snapshot\.value, historical\.value\)/)
+assert.match(workspace, /<el-card v-for="g in matching"[\s\S]*\{\{ g\.title \}\}[\s\S]*v-for="field in g\.fields"[\s\S]*\{\{ field\.label \}\}[\s\S]*\{\{ field\.text \}\}/)
+assert.match(fields, /const notes = \[fact\('otherContentDescription'\), fact\('remark'\)\][\s\S]*group\('其他说明与备注', notes\)/,
+  'the grouped detail must keep the remarks section and the saved remark')
+assert.match(labels, /remark:\s*'备注'/)
+assert.match(fields, /if \(yesNo\(s\.entrustedProduction\) === '是'\) production\.push\(field\(facts, 'entrustedEnterpriseName',\s*s\.enterpriseNames\?\.length \? s\.enterpriseNames\.join\('、'\) : formatEntrustedEnterpriseNames\(s\.entrustedEnterprisesJson\)\)\)[\s\S]*group\('生产信息', production\)/,
+  'the production section must show all entrusted enterprises of the selected snapshot')
+assert.match(labels, /entrustedEnterpriseName:\s*'受托企业'/)
+assert.match(workspace, /aria-label="查看历史快照" @change="switchSnapshot"/)
+assert.match(workspace, /<el-tab-pane :label="data\.type === 'FDA' \? '变更记录' : '变更与延续记录'" name="changes">\s*<RegistrationRecords :records="records"/,
+  'the visible history must keep the applicable change and renewal records')
+assert.match(records, /v-for="record in records" :key="record\.key"[\s\S]*查看当时详情/)
 
 assert.match(
   detail,
   /const\s+viewMode\s*=\s*computed\(\(\)\s*=>\s*\{[\s\S]*route\.query\.mode === 'access-request'[\s\S]*return 'access-request'[\s\S]*return 'current'[\s\S]*\}\)/,
   'detail page must model explicit access-request mode separately from normal detail mode'
-)
-assert.match(
-  detail,
-  /<RegistrationCertificateActionPanel\s+v-if="viewMode === 'access-request'"/,
-  'normal detail mode must not mount the workflow action panel'
 )
 assert.match(detail, /initial-action="access"/, 'access-request mode must open access action')
 assert.match(detail, /read-only/, 'access-request mode must keep maintenance actions locked')
@@ -65,10 +68,31 @@ for (const token of [
   )
 }
 
+// Optimistic locking for product binding belongs to that component alone.
+assert.match(workspace, /<ProductBindings :certificate-id="detail\.certificateId" :row-version="detail\.rowVersion"\s+:products="data\.products" :editable="editable"/)
+assert.equal((workspace.match(/:row-version=/g) ?? []).length, 1)
+assert.match(workspace, /const editable = computed\(\(\) => !historical\.value && !pending\.value[\s\S]*props\.detail\.status === 'CURRENT' && !props\.detail\.hasPendingChange && !props\.detail\.hasPendingRenewal/)
+assert.doesNotMatch([workspace, records].join('\n'), /:initial-action=|:read-only=|:certificate-status=|:snapshot-revision=/)
+const tabs = [detail, workspace, records, read(base + 'detail/MaterialPanel.vue')]
+  .flatMap(source => source.match(/<el-tab-pane\b[^>]*>/g) ?? [])
+assert.equal(tabs.length, 4, 'only the four approved read-only detail tabs should be visible')
+assert.deepEqual(tabs.map(tab => tab.match(/\bname="([^"]+)"/)?.[1]), ['basic', 'files', 'changes', 'approvals'])
 for (const label of ['延续', '变更/作废', '支持文件', '访问申请', '审批结果']) {
   assert.doesNotMatch(
-    detail,
+    detail + '\n' + tabs.join('\n'),
     new RegExp(`label=["']${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`),
     `detail page must not declare visible workflow tab ${label}`
   )
 }
+
+// Only the access action may be initialized. Keep the original explicit-mode contract separate
+// from the maintenance and tab assertions so a conflict cannot hide their results.
+assert.equal((detail.match(/<RegistrationCertificateActionPanel\b/g) ?? []).length, 1)
+assert.doesNotMatch([workspace, records].join('\n'), /<RegistrationCertificateActionPanel\b/)
+assert.match(detail, /<RegistrationCertificateActionPanel\s+v-if="[^"]+"\s+initial-action="access" read-only[^>]*:downloadable-files="downloadableFiles"/)
+assert.match(detail, /const canRequestFileDownload = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:access-request:create'\]\) &&\s*!userStore\.getRoles\.includes\('dcc_registration_certificate_approver'\)/)
+assert.match(
+  detail,
+  /<RegistrationCertificateActionPanel\s+v-if="viewMode === 'access-request'"/,
+  'normal detail mode must not mount the workflow action panel'
+)

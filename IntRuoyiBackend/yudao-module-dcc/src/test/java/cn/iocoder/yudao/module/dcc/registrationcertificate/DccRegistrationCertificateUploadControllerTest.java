@@ -46,6 +46,27 @@ import static org.mockito.Mockito.when;
 
 class DccRegistrationCertificateUploadControllerTest {
 
+    // 上传角色与该操作的专用权限均可进入，其他角色或无关权限不能代替。
+    static void assertUploadGuard(String expression, String permission) {
+        String role = "dcc_registration_certificate_upload";
+        assertEquals("@ss.hasRole('" + role + "') or @ss.hasPermission('" + permission + "')", expression);
+        var guard = new org.springframework.expression.spel.standard.SpelExpressionParser()
+                .parseExpression(expression);
+        for (boolean hasRole : List.of(false, true)) {
+            for (boolean hasPermission : List.of(false, true)) {
+                var security = mock(cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService.class);
+                when(security.hasRole(role)).thenReturn(hasRole);
+                when(security.hasPermission(permission)).thenReturn(hasPermission);
+                var context = new org.springframework.expression.spel.support.StandardEvaluationContext();
+                context.setBeanResolver((evaluationContext, name) -> {
+                    assertEquals("ss", name);
+                    return security;
+                });
+                assertEquals(hasRole || hasPermission, guard.getValue(context, Boolean.class));
+            }
+        }
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"  ", " PROJECT "})
@@ -98,7 +119,7 @@ class DccRegistrationCertificateUploadControllerTest {
         }
         var permission = DccRegistrationCertificateUploadController.class.getMethod("projectProduct", Long.class)
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
-        assertEquals("@ss.hasPermission('dcc:registration-certificate:upload:create')", permission.value());
+        assertUploadGuard(permission.value(), "dcc:registration-certificate:upload:create");
         verify(uploadService).getProjectProduct(11L, 22L, 501L);
     }
 

@@ -8,8 +8,14 @@
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
             <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = null"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
+          <select v-else-if="field === 'certificateStatus'" id="creation-certificateStatus" v-model="displayedStatus" class="form-control">
+            <option :value="undefined">按有效期自动判断</option>
+            <option value="VALID" disabled>有效（由有效期自动判断）</option>
+            <option value="EXPIRED" disabled>失效（由有效期自动判断）</option>
+            <option v-for="option in specialStatuses" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
           <select v-else-if="factOptions(field, model.certificateType).length" :id="`creation-${field}`" v-model="model[field]" class="form-control" :aria-required="required(field)">
-            <option :value="undefined">请选择</option><option v-for="option in factOptions(field, model.certificateType)" :key="String(option.value)" :value="option.value" :disabled="field === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(String(option.value))">{{ option.label }}{{ field === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(String(option.value)) ? '（由有效期自动判断）' : '' }}</option>
+            <option :value="undefined">请选择</option><option v-for="option in factOptions(field, model.certificateType)" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
           </select>
           <div v-else-if="field === 'registrationLink'" class="certificate-link-input">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
@@ -17,7 +23,7 @@
           </div>
           <textarea v-else-if="field === 'remark'" :id="`creation-${field}`" v-model="model[field]" class="form-control" rows="3" maxlength="1024" :placeholder="placeholders[field]"></textarea>
           <el-date-picker v-else-if="field.endsWith('Date')" :id="`creation-${field}`" v-model="model[field]" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-required="required(field)"/>
-          <input v-else :id="`creation-${field}`" v-model="model[field]" class="form-control" :class="{ 'font-mono': ['certificateNo', 'productCode', 'notifiedBodyCode', 'kpNumber', 'regulationCode', 'listingNumber'].includes(field) }" type="text" :readonly="lockedFields?.includes(field)" :placeholder="placeholders[field] || '请输入' + factLabels[field]" :maxlength="field === 'projectCode' ? 128 : 4096" :aria-required="required(field)"/>
+          <input v-else :id="`creation-${field}`" :data-testid="field === 'classification' ? 'registration-certificate-upload-classification' : undefined" v-model="model[field]" class="form-control" :class="{ 'font-mono': ['certificateNo', 'productCode', 'notifiedBodyCode', 'kpNumber', 'regulationCode', 'listingNumber'].includes(field) }" type="text" :readonly="lockedFields?.includes(field)" :placeholder="placeholders[field] || '请输入' + factLabels[field]" :maxlength="field === 'projectCode' ? 128 : 4096" :aria-required="required(field)"/>
         </div>
       </div>
     </div>
@@ -32,17 +38,29 @@
 </template>
 <script setup lang="ts">
 import { computed, watch } from 'vue'
+import { formatBusinessDateTime } from '@/utils/businessTime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[] }>()
 const required = (field: string) => (field === 'customerName' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
-watch(() => [model.value.certificateType, model.value.expiryDate] as const, ([type, expiryDate]) => {
-  if ((type !== 'DOMESTIC' && type !== 'CE') || !expiryDate || !['VALID', 'EXPIRED', undefined, null].includes(model.value.certificateStatus)) return
-  const today = new Date()
-  const businessDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  model.value.certificateStatus = expiryDate < businessDate ? 'EXPIRED' : 'VALID'
-}, { immediate: true })
+// 有效期当天仍有效。自动值只用于展示，不能写回原证或申请快照。
+const specialStatuses = computed(() =>
+  factOptions('certificateStatus', model.value.certificateType).filter(option => !['VALID', 'EXPIRED'].includes(option.value))
+)
+const displayedStatus = computed({
+  get: () => {
+    const { certificateStatus, expiryDate } = model.value
+    if (certificateStatus && !['VALID', 'EXPIRED'].includes(certificateStatus)) return certificateStatus
+    if (!expiryDate) return undefined
+    return expiryDate < formatBusinessDateTime(Date.now()).slice(0, 10) ? 'EXPIRED' : 'VALID'
+  },
+  set: (value: string | undefined) => {
+    if (value === undefined || specialStatuses.value.some(option => option.value === value)) {
+      model.value.certificateStatus = value
+    }
+  }
+})
 const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[][] }>>(() => {
   const type = model.value.certificateType
   if (props.section === 'supplement') return [{ rows: [['remark']] }]
@@ -68,6 +86,10 @@ const placeholders = computed<Record<string, string>>(() => ({
   registrationLink: model.value.certificateType === 'CE' ? 'https:// 请输入 EUDAMED 或公告机构验证链接' : model.value.certificateType === 'FDA' ? 'https:// 请输入 FDA CDRH 数据库检索链接' : 'https:// 请输入官方数据库查询链接',
   remark: model.value.certificateType === 'CE' ? '可填写 MDD 转 MDR 过渡期说明、欧代信息或其他备注...' : model.value.certificateType === 'FDA' ? '可填写美代信息、UDI-DI 登记说明或其他备注...' : '可填写变更说明、适用规格补充或其他备注信息...'
 }))
+watch(() => model.value.submissionType, (type, previous) => {
+  if (type === previous || model.value.certificateType !== 'FDA') return
+  if (type === 'EXEMPT') { model.value.kpNumber = null; model.value.approvalDate = null; model.value.approvalLetterStatus = null }
+})
 const addRevision = () => {
   model.value.ceCertificates ??= []
   model.value.ceCertificates.push({ revision: `Rev.${String(model.value.ceCertificates.length + 1).padStart(2, '0')}` })

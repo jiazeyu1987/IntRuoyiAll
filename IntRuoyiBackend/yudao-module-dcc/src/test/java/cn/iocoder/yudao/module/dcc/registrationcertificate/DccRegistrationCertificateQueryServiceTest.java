@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistra
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateQueryMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateVersionMapper;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.audit.DccRegistrationCertificateOperationAuditService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.audit.DccRegistrationCertificateReadAuditService;
@@ -52,6 +53,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -158,6 +160,148 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     private PermissionApi permissionApi;
     @MockitoBean
     private AdminUserApi adminUserApi;
+
+    @Test
+    void combinedListFiltersAndStableOrderSpanRealLocalPages() {
+        var rows = new java.util.ArrayList<FormalFixture>();
+        var today = LocalDate.now(DccRegistrationCertificateBusinessClock.BUSINESS_ZONE);
+        String[] types = {"DOMESTIC", "FDA", "CE", "DOMESTIC", "FDA", "CE"};
+        for (int index = 0; index < types.length; index++) {
+            var row = seedFormal(1L, 10L, index == 3 ? "PENDING_FIRST_EFFECTIVE" : "ACTIVE",
+                index == 3 ? "PENDING_EFFECTIVE" : "CURRENT", "COMBINED-" + index, true, 20L);
+            rows.add(row);
+            var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(row.snapshotId()).getFactsJson());
+            facts.setCertificateType(types[index]);
+            facts.setClassification("Class I");
+            facts.setExpiryDate("FDA".equals(types[index]) ? null : index == 5 ? today.minusDays(1) : today.plusYears(5));
+            facts.setEffectiveDate(index == 3 ? today.plusDays(1) : today.minusYears(1));
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts.toJson(), row.snapshotId());
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET create_time=? WHERE id=?",
+                LocalDateTime.of(2026, 1, 1, 0, 0).plusHours(index == 2 ? 1 : index), row.versionId());
+        }
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+        var query = DccRegistrationCertificatePageQuery.builder().pageNo(1).pageSize(2).build();
+        var actual = new java.util.ArrayList<Long>();
+        for (int page = 1; page <= 3; page++) {
+            query.setPageNo(page);
+            var result = queryService.getPage(1L, 99L, query, context("COMBINED-PAGE-" + page));
+            assertEquals(6L, result.getTotal());
+            assertTrue(result.getList().stream().allMatch(item -> Boolean.TRUE.equals(item.getEntrustedProduction())));
+            actual.addAll(result.getList().stream().map(DccRegistrationCertificatePageItem::getVersionId).toList());
+        }
+        assertEquals(List.of(rows.get(4).versionId(),rows.get(3).versionId(),rows.get(2).versionId(),rows.get(1).versionId(),rows.get(0).versionId(),rows.get(5).versionId()), actual);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET product_name='ordinary edit' WHERE id=?", rows.get(0).snapshotId());
+        query.setPageNo(1);
+        assertEquals(rows.get(4).versionId(), queryService.getPage(1L,99L,query,context("COMBINED-EDIT")).getList().get(0).getVersionId());
+        for (String direction : List.of("asc", "desc")) {
+            actual.clear(); query.setSortField("productName"); query.setSortOrder(direction);
+            for (int page = 1; page <= 3; page++) {
+                query.setPageNo(page);
+                actual.addAll(queryService.getPage(1L,99L,query,context("COMBINED-SORT-"+direction+page)).getList().stream().map(DccRegistrationCertificatePageItem::getVersionId).toList());
+            }
+            assertEquals(6, new java.util.HashSet<>(actual).size());
+            assertEquals(rows.get(5).versionId(), actual.get(5));
+        }
+        query.setPageNo(1); query.setPageSize(10); query.setSortField(null); query.setSortOrder(null);
+        query.setCombinedFilters(java.util.Map.of("classification",List.of("CE|Class I")));
+        assertEquals(2L, queryService.getPage(1L,99L,query,context("COMBINED-CLASS-CE")).getTotal());
+        query.setCombinedFilters(java.util.Map.of("classification",List.of("CE|Class I", "FDA|Class I")));
+        assertEquals(4L, queryService.getPage(1L,99L,query,context("COMBINED-CLASS-BOTH")).getTotal());
+    }
+
+    @Test
+    void ceFirstApprovalUsesOnlyInitialIssueDateForListDetailAndInclusiveRanges() {
+        var initial = LocalDate.of(2021, 2, 3);
+        var approval = LocalDate.of(2025, 6, 7);
+        var first = seedCeDates("CE-FIRST", initial, approval, false);
+        var later = seedCeDates("CE-LATER", initial.plusDays(1), approval.minusMonths(1), false);
+        var missing = seedCeDates("CE-NO-INITIAL", null, initial, false);
+        var domestic = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "DOM-SAME", true, 20L);
+        var domesticFacts = DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(domestic.snapshotId()).getFactsJson());
+        domesticFacts.setFirstObtainedDate(initial);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                domesticFacts.toJson(), domestic.snapshotId());
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+
+        var query = DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of(
+                "firstApprovalDateStart", List.of(initial.toString()),
+                "firstApprovalDateEnd", List.of(initial.toString()))).build();
+        var page = queryService.getPage(1L, 99L, query, context("CE-FIRST-SAME-DAY"));
+        assertEquals(1L, page.getTotal());
+        var item = page.getList().get(0);
+        assertEquals(first.versionId(), item.getVersionId());
+        assertEquals(initial, item.getFirstObtainedDate());
+        assertEquals(approval, item.getApprovalDate());
+        var detail = queryService.getDetail(1L, 99L, first.certificateId(), null, context("CE-FIRST-DETAIL"));
+        assertEquals(initial, detail.getFirstObtainedDate());
+        assertEquals(approval, detail.getApprovalDate());
+        assertEquals(initial, DccRegistrationCertificateFacts.parse(detail.getFactsJson()).getFirstObtainedDate());
+        var historical = queryService.getDetail(1L, 99L, missing.certificateId(), null, context("CE-NULL-DETAIL"));
+        assertNull(historical.getFirstObtainedDate());
+        assertEquals(initial, historical.getApprovalDate());
+
+        query.setCombinedFilters(Map.of("certificateType", List.of("CE"),
+                "firstApprovalDateStart", List.of(initial.plusDays(1).toString())));
+        var from = queryService.getPage(1L, 99L, query, context("CE-FIRST-FROM"));
+        assertEquals(List.of(later.versionId()), from.getList().stream().map(DccRegistrationCertificatePageItem::getVersionId).toList());
+        query.setCombinedFilters(Map.of("firstApprovalDateEnd", List.of(initial.toString())));
+        assertEquals(1L, queryService.getPage(1L, 99L, query, context("CE-FIRST-TO")).getTotal());
+        query.setCombinedFilters(Map.of("firstObtainedDateEnd", List.of(initial.toString())));
+        var cn = queryService.getPage(1L, 99L, query, context("DOM-INITIAL-TO"));
+        assertEquals(List.of(domestic.versionId()), cn.getList().stream().map(DccRegistrationCertificatePageItem::getVersionId).toList());
+        query.setCombinedFilters(Map.of("firstApprovalDateStart", List.of(approval.toString()),
+                "firstApprovalDateEnd", List.of(initial.toString())));
+        assertThrows(IllegalArgumentException.class,
+                () -> queryService.getPage(1L, 99L, query, context("CE-FIRST-REVERSED")));
+    }
+
+    @Test
+    void ceFirstApprovalSortsBothDirectionsAcrossMixedPagesWithNullsLastAndExpiredBelow() {
+        var initial = LocalDate.of(2020, 6, 1);
+        var approval = LocalDate.of(2025, 6, 1);
+        var earlier = seedCeDates("CE-EARLIER", initial, approval, false);
+        var later = seedCeDates("CE-LATER", initial.plusYears(1), approval.minusYears(1), false);
+        var missing = seedCeDates("CE-MISSING", null, approval, false);
+        var expired = seedCeDates("CE-EXPIRED", initial.minusYears(2), approval, true);
+        var domestic = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "DOM-OTHER", true, 20L);
+        var fda = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "FDA-OTHER", true, 20L);
+        seedFdaFacts(fda, "Holder", approval, false);
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+        for (String order : List.of("asc", "desc")) {
+            var query = DccRegistrationCertificatePageQuery.builder().pageSize(2)
+                    .sortField("firstApprovalDate").sortOrder(order).build();
+            var actual = new java.util.ArrayList<Long>();
+            for (int n = 1; n <= 3; n++) {
+                query.setPageNo(n);
+                var page = queryService.getPage(1L, 99L, query, context("CE-FIRST-" + order + n));
+                assertEquals(6L, page.getTotal());
+                actual.addAll(page.getList().stream().map(DccRegistrationCertificatePageItem::getVersionId).toList());
+            }
+            assertEquals("asc".equals(order) ? List.of(earlier.versionId(), later.versionId())
+                    : List.of(later.versionId(), earlier.versionId()), actual.subList(0, 2));
+            assertEquals(List.of(fda.versionId(), domestic.versionId(), missing.versionId(), expired.versionId()),
+                    actual.subList(2, 6));
+        }
+    }
+
+    private FormalFixture seedCeDates(String number, LocalDate initial, LocalDate approval, boolean expired) {
+        var fixture = seedFormal(1L, 10L, "ACTIVE", "CURRENT", number, true, 20L);
+        var facts = DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(fixture.snapshotId()).getFactsJson());
+        facts.setCertificateType("CE");
+        facts.setFirstObtainedDate(initial);
+        facts.setApprovalDate(approval);
+        facts.setEffectiveDate(approval);
+        var today = LocalDate.now(DccRegistrationCertificateBusinessClock.BUSINESS_ZONE);
+        facts.setExpiryDate(expired ? today.minusDays(1) : today.plusYears(2));
+        var rev = new DccRegistrationCertificateFacts.CeCertificate();
+        rev.setCertificateNo(number);
+        rev.setRevision("01");
+        rev.setIssueDate(approval.plusDays(1));
+        facts.setCeCertificates(List.of(rev));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",
+                facts.toJson(), fixture.snapshotId());
+        return fixture;
+    }
 
     @Test
     void rejectsAllReversedDateRangesAsBusinessParameterErrors() throws Exception {
@@ -353,6 +497,11 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     void pageListsTenantCurrentCertificatesWithoutCompanyScopeAndAuditsReturnedObjects() {
         FormalFixture visible = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "CERT-VISIBLE", true, 20L);
         FormalFixture otherCompany = seedFormal(1L, 11L, "ACTIVE", "CURRENT", "CERT-OTHER-COMPANY", true, 21L);
+        // 当前列表跨公司按版本创建时间倒序，不能依赖插入速度或公司 ID。
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET create_time=? WHERE id=?",
+                LocalDateTime.of(2026, 1, 1, 0, 0), visible.versionId());
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET create_time=? WHERE id=?",
+                LocalDateTime.of(2026, 1, 2, 0, 0), otherCompany.versionId());
         when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L, 11L)), any()))
                 .thenReturn(List.of(owner(10L, "Owner A"), owner(11L, "Owner B")));
 
@@ -362,13 +511,16 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                 context("REQ-PAGE-001"));
 
         assertEquals(2L, page.getTotal());
-        assertEquals(List.of(visible.certificateId(), otherCompany.certificateId()),
+        assertEquals(List.of(otherCompany.certificateId(), visible.certificateId()),
                 page.getList().stream().map(DccRegistrationCertificatePageItem::getCertificateId).toList());
-        assertEquals("Owner A", page.getList().get(0).getOwnerCompanyName());
-        assertEquals("DCC-PROJ-20", page.getList().get(0).getProjectCode());
-        assertEquals("II", page.getList().get(0).getClassification());
-        assertEquals("Remark CERT-VISIBLE", page.getList().get(0).getRemark());
-        assertFalse(page.getList().get(0).getHasPendingRenewal(),
+        assertEquals("Owner B", page.getList().get(0).getOwnerCompanyName());
+        assertEquals("DCC-PROJ-21", page.getList().get(0).getProjectCode());
+        var visibleRow = page.getList().get(1);
+        assertEquals("Owner A", visibleRow.getOwnerCompanyName());
+        assertEquals("DCC-PROJ-20", visibleRow.getProjectCode());
+        assertEquals("II", visibleRow.getClassification());
+        assertEquals("Remark CERT-VISIBLE", visibleRow.getRemark());
+        assertFalse(visibleRow.getHasPendingRenewal(),
                 "a current certificate without an open renewal must remain available for renewal submission");
         assertEquals(1, auditMapper.selectListByCertificateId(visible.certificateId()).size());
         assertEquals(1, auditMapper.selectListByCertificateId(otherCompany.certificateId()).size());

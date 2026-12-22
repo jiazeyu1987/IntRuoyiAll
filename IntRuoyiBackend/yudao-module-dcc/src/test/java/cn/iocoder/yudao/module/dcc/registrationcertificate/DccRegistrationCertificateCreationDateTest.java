@@ -10,7 +10,6 @@ class DccRegistrationCertificateCreationDateTest {
         var facts = new DccRegistrationCertificateFacts();
         facts.setCertificateType(type);
         facts.setOwnProduct(false);
-        facts.setCertificateStatus("VALID");
         facts.setClassification("II");
         facts.setExpiryDate(LocalDate.of(2027, 1, 20));
         if ("CE".equals(type)) facts.setApprovalDate(LocalDate.of(2026, 11, 27));
@@ -21,6 +20,30 @@ class DccRegistrationCertificateCreationDateTest {
             facts.setEffectiveDate(LocalDate.of(2026, 11, 28));
         }
         return facts;
+    }
+
+    @Test
+    void domesticAndCeExpireOnlyOnTheDayAfterTheLastValidDate() {
+        for (String type : java.util.List.of("DOMESTIC", "CE")) {
+            var facts = facts(type);
+            facts.validateCreation();
+            var saved = DccRegistrationCertificateFacts.parse(facts.toJson());
+            assertFalse(saved.isExpired(saved.getExpiryDate().minusDays(1)));
+            assertFalse(saved.isExpired(saved.getExpiryDate()));
+            assertTrue(saved.isExpired(saved.getExpiryDate().plusDays(1)));
+        }
+    }
+
+    @Test
+    void creationRejectsManualValidityStatusWhileRetainingAutomaticDateValidation() {
+        for (String type : java.util.List.of("DOMESTIC", "CE")) {
+            for (String status : java.util.List.of("VALID", "EXPIRED")) {
+                var facts = facts(type);
+                facts.setCertificateStatus(status);
+                assertEquals("有效期状态由系统自动判断，请勿手动选择",
+                        assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
+            }
+        }
     }
 
     @Test

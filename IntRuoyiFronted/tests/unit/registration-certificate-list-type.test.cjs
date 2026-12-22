@@ -41,7 +41,69 @@ test('old-index expiry cell renders the public DTO without private factsJson', (
     assert.equal(node.children.trim(), expected)
   }
 })
-const order = ['certificateType', 'certificateNo', 'productName', 'ownerCompanyName', 'status', 'expiryDate', 'reminder', 'classification', 'projectCode', 'hasProjectCode', 'versionNo', 'approvalDate', 'effectiveDate', 'hasRegistrationFile', 'remark', 'actions']
+const legacyOrder = ['certificateType', 'certificateNo', 'productName', 'ownerCompanyName', 'status', 'expiryDate', 'reminder', 'classification', 'projectCode', 'hasProjectCode', 'versionNo', 'approvalDate', 'effectiveDate', 'hasRegistrationFile', 'remark', 'actions']
+const order = [
+  'certificateType', 'status', 'productNameEn', 'productName', 'projectCode', 'submissionType',
+  'certificateNo', 'ceCertificateNo', 'kpNumber', 'productCode', 'classification', 'firstApprovalDate',
+  'approvalDate', 'effectiveDate', 'expiryDate', 'entrustedProduction', 'notifiedBodyCode',
+  'listingNumber', 'listingDate', 'customerHeld', 'customerName', 'factoryRegistrationStatus', 'actions'
+]
+const legacyKey = 'dcc.registrationCertificate.current.attributeModificationV2'
+const allTypesKey = 'dcc.registrationCertificate.current.listV3.DOMESTIC-CE-FDA'
+
+async function mountColumns(configs, reads) {
+  const columns = {}
+  const api = {
+    getUserTableColumnConfig: async key => {
+      reads.push(key)
+      return structuredClone(configs.get(key))
+    },
+    saveUserTableColumnConfig: async body => configs.set(body.tableKey, structuredClone(body))
+  }
+  const dir = 'src/views/dcc/registration-certificate/index/'
+  new Function('exports', 'require', transpile(fs.readFileSync(dir + 'useCurrentListColumns.ts', 'utf8')))(columns, id => {
+    if (id === 'vue') return vue
+    if (id === '@/api/system/userTableColumnConfig') return api
+    if (id === './listModel') return load(dir + 'listModel.ts')
+    throw new Error('Unexpected dependency: ' + id)
+  })
+  let state
+  const renderer = vue.createRenderer({ createElement: () => ({}), insert() {}, remove() {}, parentNode: () => null, nextSibling: () => null })
+  const app = renderer.createApp({ setup() {
+    state = columns.useCurrentListColumns(vue.ref({ combinedFilters: {} }))
+    return () => vue.h('div')
+  } })
+  app.mount({})
+  await new Promise(resolve => setImmediate(resolve))
+  return { state, unmount: () => app.unmount() }
+}
+
+// Render the actual v-for and fixed action column, without invoking row slots on an empty page.
+async function renderedColumns(currentColumns) {
+  const markup = source.match(/<el-table\s[\s\S]*?(<el-table-column\b[\s\S]*?)<\/el-table>/)
+  assert.ok(markup, 'current table must exist')
+  const { ElTag, ElPopover, ElButton } = require('element-plus')
+  const headers = []
+  const app = vue.createSSRApp({
+    components: { ElTag, ElPopover, ElButton },
+    setup: () => ({
+      currentColumns,
+      sortColumnAttrs: column => ({ sortable: column.sortable }),
+      isCurrentColumnVisible: key => currentColumns.some(column => column.key === key && column.visible),
+      getCurrentColumnWidthString: key => String(currentColumns.find(column => column.key === key).width)
+    }),
+    render: vue.compile('<div>' + markup[1] + '</div>')
+  })
+  app.component('el-table-column', props => {
+    headers.push({ ...props })
+    return vue.h('th', props.label)
+  })
+  await require('vue/server-renderer').renderToString(app)
+  assert.equal(headers[0].type, 'selection')
+  assert.equal(headers.at(-1).fixed, 'right')
+  assert.equal(headers.at(-1).label, '操作')
+  return headers.slice(1).map(column => column.fixed === 'right' ? { ...column, prop: 'actions' } : column)
+}
 
 test('list uses only saved type and existing labels, including missing historical facts', () => {
   for (const [value, label] of [['DOMESTIC', '国内'], ['FDA', 'FDA'], ['CE', 'CE']]) {
@@ -50,42 +112,74 @@ test('list uses only saved type and existing labels, including missing historica
   for (const facts of [undefined, null, '', '{}', 'null', '{"certificateType":null}', '{"classification":"FDA","certificateNo":"CE"}']) assert.equal(formatListCertificateType(facts), '—')
   assert.throws(() => formatListCertificateType('{bad json'))
 })
-test('headers and settings share required order, preserve table key, and compile', () => {
-  const headers = [...source.split('<el-table-column type="selection"')[1].split('</el-table>')[0].matchAll(/isCurrentColumnVisible\('([^']+)'\)/g)].map(m => m[1])
-  assert.deepEqual(headers, order)
-  assert.ok(source.includes("const CURRENT_TABLE_KEY = 'dcc.registrationCertificate.current.attributeModificationV2'"))
-  const definitions = source.match(/const currentColumnDefinitions[^=]*= (\[[\s\S]*?\n\])/)[1]
-  assert.deepEqual([...definitions.matchAll(/key: '([^']+)'/g)].map(m => m[1]), order)
+test('headers and settings share required order, preserve table key, and compile', async () => {
+  const reads = []
+  const view = await mountColumns(new Map(), reads)
+  try {
+    const definitions = view.state.columns.value
+    const headers = await renderedColumns(definitions)
+    assert.deepEqual(headers.map(column => column.prop), order)
+    assert.deepEqual(definitions.filter(column => column.visible).map(column => column.key), order)
+    assert.deepEqual(headers.map(column => column.label), definitions.filter(column => column.visible).map(column => column.label))
+    assert.deepEqual(definitions.filter(column => !column.visible).map(column => column.key),
+      ['ownerCompanyName', 'reminder', 'firstObtainedDate'])
+    assert.equal(view.state.tableKey.value, allTypesKey)
+    assert.deepEqual(reads, [allTypesKey, legacyKey])
+    assert.match(source, /<UnifiedListTemplate\s[^>]*:table-key="CURRENT_TABLE_KEY"[^>]*:columns="currentColumns"/)
+    assert.match(source, /:data-user-table-key="CURRENT_TABLE_KEY"/)
+    assert.match(source, /tableKey: CURRENT_TABLE_KEY[\s\S]*?= useCurrentListColumns\(appliedExportQuery\)/)
+  } finally { view.unmount() }
   const descriptor = parse(source).descriptor
   const script = compileScript(descriptor, { id: 'certificate-list' })
   assert.deepEqual(compileTemplate({ id: 'certificate-list', source: descriptor.template.content, compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
 })
 test('old visibility and widths survive; new type defaults visible and persists changes', async () => {
-  const definitions = new Function('return ' + source.match(/const currentColumnDefinitions[^=]*= (\[[\s\S]*?\n\])/)[1])()
-  const saved = [{ key: 'certificateNo', visible: true, width: 235 }, { key: 'classification', visible: false, width: 145 }]
-  let persisted
-  const exports = {}
-  new Function('exports', 'require', transpile(fs.readFileSync('src/hooks/web/useUserTableColumns.ts', 'utf8')))(exports, id => id === 'vue' ? vue : id === 'element-plus' ? { ElMessage: { success() {} } } : {
-    getUserTableColumnConfig: async () => ({ columns: saved }),
-    saveUserTableColumnConfig: async body => { persisted = body },
-  })
-  let state
-  const renderer = vue.createRenderer({ createElement: () => ({}), insert() {}, remove() {}, createComment: () => ({}), parentNode() {}, nextSibling() {} })
-  const app = renderer.createApp({ setup() { state = exports.useUserTableColumns('existing-key', definitions); return () => vue.h('div') } })
-  app.mount({})
+  const saved = legacyOrder.filter(key => key !== 'certificateType').map(key => ({
+    key, visible: key !== 'classification', width: key === 'certificateNo' ? 235 : 145
+  }))
+  const configs = new Map([[legacyKey, { columns: structuredClone(saved) }]])
+  const reads = []
+  let view = await mountColumns(configs, reads)
+  const column = key => view.state.columns.value.find(item => item.key === key)
   try {
-    await state.loadConfig()
-    assert.equal(state.isColumnVisible('certificateType'), true)
-    assert.equal(state.isColumnVisible('classification'), false)
-    assert.equal(state.getColumnWidth('certificateNo'), 235)
-    state.columns.value.find(c => c.key === 'certificateType').visible = false
-    await state.saveConfig()
-    assert.equal(persisted.columns.find(c => c.key === 'certificateType').visible, false)
-    saved.push({ key: 'certificateType', visible: false, width: 155 })
-    await state.loadConfig()
-    assert.equal(state.isColumnVisible('certificateType'), false)
-    state.columns.value.find(c => c.key === 'certificateType').visible = true
-    await state.saveConfig()
-    assert.equal(persisted.columns.find(c => c.key === 'certificateType').visible, true)
-  } finally { app.unmount() }
+    assert.equal(column('certificateType').visible, true)
+    assert.equal(column('classification').visible, false)
+    assert.equal(column('certificateNo').width, 235)
+    const headers = await renderedColumns(view.state.columns.value)
+    assert.equal(headers.find(item => item.prop === 'certificateNo').width, 235)
+    assert.deepEqual(headers.map(item => item.prop),
+      [...order.filter(key => !['classification', 'actions'].includes(key)), 'ownerCompanyName', 'reminder', 'actions'])
+    column('certificateType').visible = false
+    column('certificateType').width = 155
+    await view.state.save()
+    assert.equal(configs.get(allTypesKey).columns.find(c => c.key === 'certificateType').visible, false)
+    view.unmount()
+    view = await mountColumns(configs, reads)
+    assert.deepEqual(reads, [allTypesKey, legacyKey, allTypesKey])
+    assert.equal(column('certificateType').visible, false)
+    assert.equal(column('certificateType').width, 155)
+    column('certificateType').visible = true
+    await view.state.save()
+    assert.equal(configs.get(allTypesKey).columns.find(c => c.key === 'certificateType').visible, true)
+    assert.deepEqual(configs.get(legacyKey).columns, saved)
+  } finally { view.unmount() }
+
+  // A different user may have already hidden the type in V2, before any V3 preferences exist.
+  const hiddenType = { key: 'certificateType', visible: false, width: 155 }
+  const oldColumns = [...saved, hiddenType]
+  const oldOnly = new Map([[legacyKey, { columns: structuredClone(oldColumns) }]])
+  const oldReads = []
+  view = await mountColumns(oldOnly, oldReads)
+  try {
+    assert.deepEqual(oldReads, [allTypesKey, legacyKey])
+    assert.equal(column('certificateType').visible, false)
+    assert.equal(column('certificateType').width, 155)
+    const headers = await renderedColumns(view.state.columns.value)
+    assert.equal(headers.some(item => item.prop === 'certificateType'), false)
+    column('certificateType').visible = true
+    await view.state.save()
+    assert.deepEqual(oldOnly.get(allTypesKey).columns.find(c => c.key === 'certificateType'),
+      { ...hiddenType, visible: true })
+    assert.deepEqual(oldOnly.get(legacyKey).columns, oldColumns)
+  } finally { view.unmount() }
 })

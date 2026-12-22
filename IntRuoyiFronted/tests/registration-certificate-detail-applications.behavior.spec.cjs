@@ -78,6 +78,9 @@ const loader = ast.statements.find(statement => ts.isVariableStatement(statement
   statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === 'loadDetail'))
 const loadVersion = ast.statements.find(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === 'detailLoadVersion'))
+const previewReset = ast.statements.find(statement => ts.isVariableStatement(statement) &&
+  statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === 'closePreview'))
+assert.ok(previewReset)
 const watcher = ast.statements.find(statement => ts.isExpressionStatement(statement) &&
   ts.isCallExpression(statement.expression) && statement.expression.expression.getText(ast) === 'watch' &&
   statement.expression.arguments[1]?.getText(ast) === 'loadDetail')
@@ -88,6 +91,8 @@ test('cached approval material loads formal detail on query removal, isolates ot
   const route = vue.reactive({ path: '/detail/1', params: { id: '1' }, fullPath: '/detail/1?requestId=9', query: { requestId: '9', processInstanceId: 'p' } })
   const props = vue.reactive({})
   const refs = Object.fromEntries(['routeIdentityError', 'accessRequestCertificateId', 'detail', 'history',
+    'archiveReady', 'attachmentActionError', 'historyError', 'downloadingBusinessFileId', 'activeTab', 'viewMode',
+    'selectedPreviewTitle', 'previewId', 'previewItems', 'expanded',
     'downloadAuthorizedFileIds', 'requestPendingFileIds', 'loading', 'evidenceFileIds', 'loadError',
     'previewDialogVisible', 'selectedPreviewSource', 'evidenceAttachments', 'evidenceError', 'approvalCount', 'snapshotCount', 'evidenceLoaded', 'confirmationState'].map(key => [key, vue.ref()]))
   const calls = []
@@ -108,7 +113,8 @@ test('cached approval material loads formal detail on query removal, isolates ot
     getRegistrationCertificateHistory: async () => [], loadDownloadGrantStatuses: async () => {}
   }
   const scope = vue.effectScope()
-  scope.run(() => Function(...Object.keys(env), compile(loadVersion.getText(ast) + '\n' + loader.getText(ast) + '\n' + watcher.getText(ast)))(...Object.values(env)))
+  scope.run(() => Function(...Object.keys(env), compile([loadVersion, previewReset, loader, watcher]
+    .map(statement => statement.getText(ast)).join('\n')))(...Object.values(env)))
   try {
     await tick()
     assert.equal(calls.length, 0, 'approval material does not request formal detail')
@@ -116,11 +122,17 @@ test('cached approval material loads formal detail on query removal, isolates ot
     await tick()
     assert.deepEqual(calls, [['1', undefined]])
     assert.equal(refs.detail.value.versionId, 'current')
+    refs.selectedPreviewTitle.value = 'prior.pdf'
+    refs.previewId.value = '83'
+    refs.expanded.value = true
     let resolvePending
     pending = new Promise(resolve => { resolvePending = resolve })
     route.query = { versionId: 'old' }; route.fullPath = '/detail/1?versionId=old'
     await tick()
     assert.deepEqual(calls[1], ['1', 'old'], 'version query must select the requested version')
+    assert.equal(refs.previewId.value, '')
+    assert.equal(refs.selectedPreviewTitle.value, '')
+    assert.equal(refs.expanded.value, false)
     route.path = '/list'; route.fullPath = '/list'
     await tick()
     resolvePending({ certificateId: '1', versionId: 'old' })

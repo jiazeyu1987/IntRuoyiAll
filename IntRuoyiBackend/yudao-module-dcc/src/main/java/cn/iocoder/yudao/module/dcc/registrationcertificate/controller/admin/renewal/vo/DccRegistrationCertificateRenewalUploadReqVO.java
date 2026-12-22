@@ -37,6 +37,10 @@ public class DccRegistrationCertificateRenewalUploadReqVO {
     @NotNull
     private MultipartFile file;
     private List<MultipartFile> attachments;
+    private List<MultipartFile> domesticModelFiles;
+    private List<MultipartFile> domesticTechnicalFiles;
+    private List<MultipartFile> domesticOtherFiles;
+
     private List<MultipartFile> ceProductProofFiles;
     private List<MultipartFile> ceDocFiles;
     private List<MultipartFile> ceIfuFiles;

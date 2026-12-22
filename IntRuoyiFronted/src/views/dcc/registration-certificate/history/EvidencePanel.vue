@@ -38,7 +38,7 @@
     </section>
     <section v-if="selected?.reviews?.length" class="submission-section">
      <header class="panel-head"><h3>审核节点与意见</h3><span>时间均为北京时间</span></header>
-     <el-table :data="selected.reviews" size="small"><el-table-column label="审核节点" min-width="140"><template #default="{row}">{{resolveProcessNodeDisplayName(row.taskDefinitionKey,row.taskName)}}</template></el-table-column><el-table-column label="审批人" min-width="100"><template #default="{row}">{{row.reviewerName || (row.reviewerUserId ? '未记录审核人姓名' : '系统审核')}}</template></el-table-column><el-table-column prop="completedAt" label="审核时间" min-width="165" :formatter="registrationCertificateDateTimeFormatter"/><el-table-column label="结果" width="75"><template #default="{row}">{{row.status===2?'通过':'驳回'}}</template></el-table-column><el-table-column label="审核意见" min-width="140"><template #default="{row}">{{row.reason===null || row.reason===undefined || row.reason===''?'未填写意见':row.reason}}</template></el-table-column></el-table>
+     <el-table :data="selected?.reviews || []" size="small"><el-table-column label="审核节点" min-width="140"><template #default="{row}">{{resolveProcessNodeDisplayName(row.taskDefinitionKey,row.taskName)}}</template></el-table-column><el-table-column label="审批人" min-width="100"><template #default="{row}">{{row.reviewerName || (row.reviewerUserId ? '未记录审核人姓名' : '系统审核')}}</template></el-table-column><el-table-column prop="completedAt" label="审核时间" min-width="165" :formatter="registrationCertificateDateTimeFormatter"/><el-table-column label="结果" width="75"><template #default="{row}">{{row.status===2?'通过':'驳回'}}</template></el-table-column><el-table-column label="审核意见" min-width="140"><template #default="{row}">{{row.reason===null || row.reason===undefined || row.reason===''?'未填写意见':row.reason}}</template></el-table-column></el-table>
     </section>
     <section class="submission-section">
      <header class="panel-head"><h3>当次申请字段</h3><span>留档内容，不代表当前证件信息</span></header>
@@ -52,7 +52,7 @@
     </section>
     <section v-if="selected?.files?.length || selected?.bpmProcessInstanceId" class="submission-section">
      <header class="panel-head"><h3>本次提交材料 <span v-if="selected?.files?.length">（{{ selected.files.length }}）</span></h3><el-button v-if="selected?.bpmProcessInstanceId" link type="primary" @click="showMaterials=true">查看本次审批材料</el-button></header>
-     <el-table v-if="selected?.files?.length" :data="selected.files" size="small"><el-table-column prop="originalName" label="文件名称" min-width="210"/><el-table-column label="材料类型" min-width="150"><template #default="{row}">{{row.fileKind==='REGISTRATION_CERTIFICATE' && submissionFacts ? submissionFacts.certificateType==='FDA'?'批准信函':submissionFacts.certificateType==='CE'?'CE证书':'注册证文件':fileLabel(row.fileKind)}}</template></el-table-column><el-table-column label="审核结果" width="105"><template #default="{row}">{{statusLabel(row.status)}}</template></el-table-column><el-table-column label="操作" width="130"><template #default="{row}"><el-button v-if="row.status==='APPROVED'" link type="primary" @click="previewSubmissionFile(row)">在线查看</el-button><span v-if="row.status==='APPROVED'"><el-button v-if="canDownload && authorizedFileIds.has(String(row.id))" link type="primary" :disabled="!!downloadingFileId" :loading="downloadingFileId===String(row.id)" @click="emit('download',row.id)">下载</el-button></span></template></el-table-column></el-table>
+     <el-table v-if="selected?.files?.length" :data="selected.files" size="small"><el-table-column label="文件名称" min-width="210"><template #default="{row}"><RegistrationFileIcon :file-name="row.originalName"/> {{row.originalName}}</template></el-table-column><el-table-column label="材料类型" min-width="150"><template #default="{row}">{{row.materialLabel || (row.fileKind==='REGISTRATION_CERTIFICATE' && submissionFacts ? submissionFacts.certificateType==='FDA'?'批准信函':submissionFacts.certificateType==='CE'?'CE证书':'注册证文件':fileLabel(row.fileKind))}}</template></el-table-column><el-table-column label="审核结果" width="105"><template #default="{row}">{{statusLabel(row.status)}}</template></el-table-column><el-table-column label="操作" width="130"><template #default="{row}"><el-button v-if="isAvailable(row)" link type="primary" @click="previewSubmissionFile(row)">在线查看</el-button><span v-if="isAvailable(row)"><el-button v-if="canDownload && authorizedFileIds.has(String(row.id))" link type="primary" :disabled="!!downloadingFileId" :loading="downloadingFileId===String(row.id)" @click="emit('download',row.id)">下载</el-button></span></template></el-table-column></el-table>
     </section>
    </div>
    <template #footer><span class="submission-time-note">时间均为北京时间</span><el-button @click="showSubmission=false">关闭</el-button></template>
@@ -62,13 +62,16 @@
 </template>
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
+import RegistrationFileIcon from '../detail/RegistrationFileIcon.vue'
 import {resolveProcessNodeDisplayName} from '@/views/bpm/processInstance/detail/display-name'
 import {registrationCertificateDateTimeFormatter,formatRegistrationCertificateDateTime} from '../shared/dateTimeDisplay'
 import {getRegistrationCertificateEvidence} from '@/api/dcc/registrationCertificate'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
 import {formatRegistrationCertificateChangeType,formatRegistrationCertificateChangeValue} from '../shared/changeDisplay'
 import {parseFacts,hasFactValue,factLabels,factOptions,fieldsFor,type CertificateFacts} from '../shared/facts'
-const props=defineProps<{certificateId:number|string;versionId:number|string;authorizedFileIds:Set<string>;canDownload:boolean;downloadingFileId?:string}>()
+const props=defineProps<{certificateId:number|string;versionId:number|string;authorizedFileIds:Set<string>;canDownload:boolean;downloadingFileId?:string
+  archive?: { files: any[]; snapshots: any[]; applications: any[] }
+}>()
 const emit=defineEmits<{preview:[number|string,string];download:[number|string];filesLoaded:[Array<number|string>];filesChanged:[Array<{id:number|string;originalName:string;fileKind:string;materialLabel:string}>];loadError:[string];applicationsLoaded:[number];historyLoaded:[number]}>()
 const evidence=ref<any>({files:[],snapshots:[],applications:[]}),error=ref(''),showSubmission=ref(false),showMaterials=ref(false),submissionFacts=ref<CertificateFacts>(),submissionDraft=ref<any>(),submission=ref<any>({}),selected=ref<any>(),approval=ref<any>({})
 const supplemental=[{key:'productName',label:'产品名称'},{key:'registrantName',label:'注册人'},{key:'modelSpecification',label:'型号规格'},{key:'structureComposition',label:'结构组成'},{key:'intendedUse',label:'适用范围'},{key:'technicalRequirements',label:'技术要求'},{key:'residenceAddress',label:'住所'},{key:'productionAddress',label:'生产地址'},{key:'entrustedProduction',label:'是否委托生产'},{key:'selfProduction',label:'是否自行生产'},{key:'entrustedEnterprisesJson',label:'受托企业'}]
@@ -77,6 +80,7 @@ const operationOf = (row: any): string => {
  return row ? String(parseHistoryDetail(row.detailJson, '历史申请记录')?.operation ?? '') : ''
 }
 const requestTypeLabel = (row: any) => {
+ if (row?.operationLabel) return row.operationLabel
  const operation = operationOf(row)
  const operationLabels: Record<string,string> = { UPLOAD_CERTIFICATE: '\u6ce8\u518c\u8bc1\u4e0a\u4f20\u7533\u8bf7', CHANGE_CERTIFICATE: '\u6ce8\u518c\u8bc1\u53d8\u66f4\u7533\u8bf7', RENEWAL_CERTIFICATE: '\u6ce8\u518c\u8bc1\u5ef6\u7eed\u7533\u8bf7', MODIFY_CERTIFICATE_ATTRIBUTES: '\u6ce8\u518c\u8bc1\u5c5e\u6027\u4fee\u6539\u7533\u8bf7' }
  return operationLabels[operation] || (row?.requestType === 'UPLOAD_CERTIFICATE' ? '\u6ce8\u518c\u8bc1\u7533\u8bf7' : row?.requestType) || '\u4e1a\u52a1\u7c7b\u578b\u672a\u8bb0\u5f55'
@@ -104,11 +108,13 @@ const display=(value:any):string=>{if(value===undefined||value===null||value==='
 const parseHistoryDetail=(text:string,label:string)=>{try{return JSON.parse(text)}catch(cause){console.error('审批历史详情解析失败',{label,errorType:cause instanceof Error?cause.name:typeof cause});throw new Error(`${label}格式有误，无法读取，请联系管理员核对。`)}}
 const inspect=(row:any)=>{error.value='';try{selected.value=row;submission.value=parseHistoryDetail(row.detailJson,'历史申请内容');approval.value=row.approvalDetailJson?parseHistoryDetail(row.approvalDetailJson,'历史审批记录'):{};submissionFacts.value=(submission.value.factsJson || submission.value.draft?.factsJson)?parseFacts(submission.value.factsJson || submission.value.draft?.factsJson):undefined;submissionDraft.value=submission.value.draft;showSubmission.value=true}catch(e){console.error('审批历史详情解析失败',{errorType:e instanceof Error?e.name:typeof e});error.value=e instanceof Error?e.message:String(e)}}
 const previewSubmissionFile = (file: { id: number | string; originalName: string }) => { showSubmission.value=false; emit('preview',file.id,file.originalName) }
+const isAvailable = (row: any) => row.status === 'APPROVED' &&
+  evidence.value.files.some((file: any) => String(file.id) === String(row.id))
 let loadSequence=0
-watch(()=>[props.certificateId,props.versionId],async()=>{
+watch(()=>[props.certificateId,props.versionId,props.archive],async()=>{
  const sequence=++loadSequence;error.value='';evidence.value={files:[],snapshots:[],applications:[]};showSubmission.value=false;showMaterials.value=false;selected.value=undefined;submissionFacts.value=undefined;submissionDraft.value=undefined;submission.value={};approval.value={}
  emit('filesChanged',[]);emit('loadError','');emit('applicationsLoaded',0)
- try{const data=await getRegistrationCertificateEvidence(props.certificateId,props.versionId);if(sequence!==loadSequence)return
+ try{const data=props.archive ?? await getRegistrationCertificateEvidence(props.certificateId,props.versionId);if(sequence!==loadSequence)return
   data.applications.forEach(row=>operationOf(row))
   evidence.value=data;emit('filesLoaded',data.files.map(f=>f.id));emit('filesChanged',data.files.map(f=>({...f,materialLabel:fileLabel(f.fileKind)})));emit('applicationsLoaded',data.applications.length);emit('historyLoaded',data.snapshots.length)
  }catch(e){if(sequence===loadSequence){error.value=e instanceof Error?e.message:String(e);emit('loadError',error.value)}}

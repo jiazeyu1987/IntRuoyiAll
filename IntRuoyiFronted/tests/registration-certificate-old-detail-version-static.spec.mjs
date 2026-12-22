@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import ts from 'typescript'
 
 const root = process.cwd()
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
@@ -67,16 +68,10 @@ assert.match(
   /'已被替换，原有效期至 '\s*\+\s*formatRegistrationCertificateDate\(row\.expiryDate\)/,
   'old index must distinguish replacement from the original certificate expiry date'
 )
-assert.match(
-  list,
-  /formatRegistrationCertificateDate\(row\.approvalDate\)/,
-  'current index must format approval LocalDate arrays before rendering'
-)
-assert.match(
-  list,
-  /formatRegistrationCertificateDate\(row\.effectiveDate\)/,
-  'current index must format effective LocalDate arrays before rendering'
-)
+assert.match(list, /import \{ cellValue, labels \} from '\.\/listModel'/,
+  'current index must use the list model cell formatter')
+assert.match(list, /<span v-else>\s*\{\{\s*cellValue\(row,\s*column\.key\)\s*\}\}\s*<\/span>/,
+  'ordinary date columns must render the cell formatter output')
 
 const detail = read(detailPath)
 assert.match(
@@ -91,14 +86,24 @@ assert.match(
 )
 assert.match(
   detail,
-  /v-if="detail\.status === 'OLD'"\s+title="已被替换的旧版本，已停止使用；原有效期至仅为证载日期，以下证载状态为历史记录"/,
+  /v-if="detail\.status === 'OLD'"\s+title="已被替换的旧版本，已停止使用。原有效期至仅为证载日期，以下证载状态为历史记录。"/,
   'old detail must distinguish replacement from the original certificate expiry date'
 )
-assert.match(
-  detail,
-  /:label="detail\.status === 'OLD' \? '原有效期至' : '有效期至'"\s*>\s*\{\{\s*formatRegistrationCertificateDate\(detail\.expiryDate\)\s*\}\}/,
-  'detail date fields must not render Java LocalDate arrays with comma-separated displayText'
-)
+const workspace = read(join(dirname(detailPath), 'ArchiveWorkspace.vue'))
+const fields = read(join(dirname(detailPath), 'fields.ts'))
+assert.match(detail, /<ArchiveWorkspace[\s\S]*?:historical-record="detail\.status === 'OLD'"/)
+assert.match(workspace, /const historical = computed\(\(\) => archive\.value\?\.version\.status === 'OLD'[\s\S]*props\.historicalRecord/)
+assert.match(workspace, /buildFields\(props\.detail, archive\.value, snapshot\.value, historical\.value\)/)
+assert.match(fields, /const facts = parseFacts\(active \? detail\.factsJson : s\.factsJson\)/,
+  'the selected historical snapshot must supply its own recorded dates')
+assert.match(fields, /formatRegistrationCertificateDate as date[\s\S]*from '\.\.\/shared\/state'/)
+assert.match(fields, /if \(key\.endsWith\('Date'\)\) return date\(value as Parameters<typeof date>\[0\]\)/,
+  'detail date fields must not render Java LocalDate arrays with comma-separated displayText')
+assert.match(fields, /primary\.push\(fact\('effectiveDate'\), fact\('expiryDate', historical \? '原有效期至' : undefined\)\)/)
+assert.match(read(join(dirname(detailPath), '../shared/facts.ts')), /expiryDate:\s*'有效期至'/)
+assert.match(workspace, /<slot name="summary"[^>]+:primary="data\.primary"/)
+assert.match(detail, /<template #summary="[^"]*primary[^"]*">[\s\S]*v-for="item in primary"[^>]*:label="item\.label">\s*\{\{ item\.text \}\}/,
+  'the rendered summary must use the selected snapshot labels and formatted dates')
 
 const renewalDialog = read(renewalDialogPath)
 assert.match(
@@ -152,5 +157,28 @@ assert.match(
   /<when test="versionId != null">[\s\S]{0,80}AND v\.id = #\{versionId\}/,
   'detail mapper must constrain the selected row by versionId when provided'
 )
+
+// Exercise both former list date assertions on the actual formatter, including single-digit dates.
+function readListModule(file) {
+  const js = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
+  } }).outputText
+  const result = {}
+  new Function('exports', 'require', js)(result, name => {
+    assert.match(name, /^\.\.\/shared\/(facts|state)$/)
+    return readListModule(join(dirname(file), name + '.ts'))
+  })
+  return result
+}
+const { cellValue } = readListModule(join(dirname(listPath), 'listModel.ts'))
+const checks = []
+for (const [certificateType, key] of [['FDA', 'approvalDate'], ['DOMESTIC', 'effectiveDate'], ['CE', 'effectiveDate']]) {
+  for (const [input, expected] of [[[2025, 1, 2], '2025-01-02'], ['2025-12-03', '2025-12-03'], [null, '']]) {
+    const row = { [key]: '1998-08-03', factsJson: JSON.stringify({ certificateType, [key]: input }) }
+    checks.push({ certificateType, key, input, actual: cellValue(row, key), expected })
+  }
+}
+assert.deepEqual(checks.filter(check => check.actual !== check.expected), [],
+  'current index must display FDA approval dates and domestic / CE effective dates as YYYY-MM-DD from the saved facts')
 
 console.log('registration certificate old detail version static contract passed')

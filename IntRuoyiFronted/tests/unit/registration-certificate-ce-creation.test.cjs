@@ -10,9 +10,14 @@ const root = 'src/views/dcc/registration-certificate/shared/'
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const facts = {}
 new Function('exports', transpile(fs.readFileSync(root + 'facts.ts', 'utf8')))(facts)
+const approvalFields = {}
+new Function('exports', 'require', transpile(fs.readFileSync(root + '../approval/fields.ts', 'utf8')))(approvalFields, id => {
+  assert.equal(id, '../shared/facts')
+  return facts
+})
 const script = compileScript(parse(fs.readFileSync(root + 'FactsFields.vue', 'utf8')).descriptor, { id: 'ce-creation', inlineTemplate: true })
 const component = {}
-new Function('exports', 'require', transpile(script.content))(component, id => id === './facts' ? facts : require(id))
+new Function('exports', 'require', transpile(script.content))(component, id => id === './facts' ? facts : id === '../approval/fields' ? approvalFields : require(id))
 const render = (type, creation, extra = {}) => {
   const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, { labelWidth: '140px' }, () => vue.h(component.default, { modelValue: { certificateType: type, ownProduct: false, classification: 'IIa', certificateStatus: 'VALID', expiryDate: '2030-01-01', ceCertificates: [] }, creation, ...extra })) })
   app.use(elementPlus.default)
@@ -38,9 +43,15 @@ test('creation has independent fields and record forms keep change details separ
   assert.ok(!domestic.includes('批准日期'))
   assert.ok(!domestic.includes('变更描述'))
   for (const label of ['首次获证日期', '有效期至']) assert.ok(domestic.includes(label), label)
-  assert.ok(!domestic.includes('证件状态'), 'current validity is determined from the expiry date')
+  // 有效、失效由日期决定；不能隐藏同一控件里的撤销和暂停。
+  for (const type of ['DOMESTIC', 'CE']) {
+    assert.ok(facts.creationFieldsFor(type).includes('certificateStatus'))
+    assert.ok(!facts.requiredFactFieldsFor(type).includes('certificateStatus'))
+    assert.ok((await render(type, true)).includes('证件状态'))
+  }
   const fda = await render('FDA', true)
   assert.ok(!fda.includes('变更描述'))
+  assert.ok(!fda.includes('证件状态'))
   assert.ok(fda.includes('批准日期'))
   assert.ok((await render('FDA', false)).includes('变更描述'))
   const domesticRecord = await render('DOMESTIC', false)

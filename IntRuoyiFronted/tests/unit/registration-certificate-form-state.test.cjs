@@ -33,7 +33,9 @@ function mount(path,props,api={},permissions=[],roles=[]){
  exports.default.render=()=>vue.h('section')
  const renderer=vue.createRenderer({createElement:()=>({children:[]}),createComment:()=>({children:[]}),createText:()=>({children:[]}),insert:(c,p)=>p.children.push(c),remove(){},setText(){},setElementText(){},patchProp(){},parentNode:()=>null,nextSibling:()=>null})
  const reactive=vue.reactive(props),app=renderer.createApp({render:()=>vue.h(exports.default,reactive)}),host=app.mount({children:[]})
- return {props:reactive,state:host.$.subTree.component.setupState,app,messages}
+ const state=host.$.subTree.component.setupState
+ if(path==='upload/UploadDialog.vue')vue.watch(()=>state.hydrating,loading=>{if(!loading){state.domesticTechnicalFiles=[raw('technical.pdf')];state.domesticInstructionFiles=[raw('instructions.pdf')]}},{flush:'post'})
+ return {props:reactive,state,app,messages}
 }
 const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'II',certificateNo:'原证号',projectCode:'CUSTOMER-PRJ-01',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
 const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[],getUploadEntrustedEnterprises:async()=>[],...extra})
@@ -46,8 +48,13 @@ test('prototype required progress follows real domestic production and FDA mater
  try{
   c.props.modelValue=true;await drain();await fillUpload(c.state,domestic());c.state.files=[raw('certificate.pdf')]
   assert.equal(c.state.completion.completed,c.state.completion.total)
+  c.state.entrustedProduction=undefined
+  c.state.selfProduction=undefined
+  assert.equal(c.state.completion.completed,c.state.completion.total-2,'both production choices must be answered')
   c.state.selfProduction=false
-  assert.equal(c.state.completion.completed,c.state.completion.total-2,'both production choices cannot be no')
+  assert.equal(c.state.completion.completed,c.state.completion.total-1,'an explicit no is an answer')
+  c.state.entrustedProduction=false
+  assert.equal(c.state.completion.completed,c.state.completion.total,'both explicit answers are valid')
   c.state.entrustedProduction=true
   assert.equal(c.state.completion.completed,c.state.completion.total-1,'entrusted enterprise must be chosen')
   c.state.entrustedEnterpriseIds=[9]
@@ -159,9 +166,9 @@ test('all certificate types submit actual field changes and optional notes witho
   const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original)}),getRegistrationCertificateEvidence:async()=>({files:type==='FDA'?[{fileKind:'FDA_PRODUCT_DESCRIPTION_SUMMARY'},{fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING'}]:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
   try{
    c.props.modelValue=true;await drain();c.state.files=[raw('change.pdf')];c.state.approvalDate='2026-11-01'
-   c.state.other='  ';await c.state.submit();assert.match(c.state.error,/请至少修改一项内容/);assert.equal(calls.length,0)
-   c.state.values.PRODUCT_NAME='修改后的产品';await c.state.submit();assert.equal(c.state.error,'');assert.deepEqual(calls[0].getAll('changeTypes'),['PRODUCT_NAME']);assert.equal(calls[0].get('structuredValues[PRODUCT_NAME]'),'修改后的产品');assert.equal(calls[0].get('otherDescription'),null)
-   c.state.values.PRODUCT_NAME=current().productName;c.state.other='  其他变更事实  ';await c.state.submit();assert.equal(c.state.error,'');assert.deepEqual(calls[1].getAll('changeTypes'),['CERTIFICATE_INFORMATION','OTHER_CONTENT']);assert.equal(JSON.parse(calls[1].get('structuredValues[CERTIFICATE_INFORMATION]')).otherContentDescription,'其他变更事实');assert.equal(calls[1].get('otherDescription'),'其他变更事实')
+   c.state.files=[raw('change.pdf')];c.state.other='  ';await c.state.submit();assert.match(c.state.error,/请至少修改一项内容/);assert.equal(calls.length,0)
+   c.state.files=[raw('change.pdf')];c.state.values.PRODUCT_NAME='修改后的产品';await c.state.submit();assert.equal(c.state.error,'');assert.deepEqual(calls[0].getAll('changeTypes'),['PRODUCT_NAME']);assert.equal(calls[0].get('structuredValues[PRODUCT_NAME]'),'修改后的产品');assert.equal(calls[0].get('otherDescription'),null)
+   c.state.files=[raw('change.pdf')];c.state.values.PRODUCT_NAME=current().productName;c.state.other='  其他变更事实  ';await c.state.submit();assert.equal(c.state.error,'');assert.deepEqual(calls[1].getAll('changeTypes'),['CERTIFICATE_INFORMATION','OTHER_CONTENT']);assert.equal(JSON.parse(calls[1].get('structuredValues[CERTIFICATE_INFORMATION]')).otherContentDescription,'其他变更事实');assert.equal(calls[1].get('otherDescription'),'其他变更事实')
    if(type==='CE'){
     c.state.facts.notifiedBodyCode=' ';await c.state.submit();assert.match(c.state.error,/请填写公告机构代码/);assert.equal(calls.length,2)
     c.state.facts.notifiedBodyCode='0456';await c.state.submit();assert.equal(c.state.error,'');assert.equal(JSON.parse(calls[2].get('structuredValues[CERTIFICATE_INFORMATION]')).notifiedBodyCode,'0456')
@@ -321,25 +328,28 @@ test('upload does not submit stale catalog product facts or a legacy project cod
 })
 
 
-test('existing certificate appends products using the current revision and keeps prior products',async()=>{
- const existing=[{projectCodeId:100,productCatalogId:10,productCode:'P10',productName:'甲',bindings:[]}]
- let submitted,saved=0
- const view=mount('components/ProductBindings.vue',{certificateId:1,rowVersion:3,products:existing,editable:true,onSaved:()=>saved++},{getUploadProjectCodes:async()=>[],getUploadProjectProduct:async id=>({projectCodeId:id,productCatalogId:20,productCode:'P20',productName:'乙',bindings:[]}),addRegistrationCertificateProducts:async(id,request)=>{submitted={id,request}}},managerPermissions,['dcc_registration_certificate_approver'])
- await view.state.open();view.state.selected=[200];await drain()
- assert.equal(view.state.preview.length,1);assert.equal(view.state.error,'')
- await view.state.save()
- assert.deepEqual(submitted,{id:1,request:{expectedRowVersion:3,projectCodeIds:[200]}})
- assert.equal(saved,1);assert.equal(view.state.visible,false);assert.equal(existing.length,1)
- view.app.unmount()
-})
-test('append dialog rejects another project that resolves to an already associated product',async()=>{
- let calls=0
- const view=mount('components/ProductBindings.vue',{certificateId:1,rowVersion:3,products:[{projectCodeId:100,productCatalogId:10}],editable:true},{getUploadProjectCodes:async()=>[],getUploadProjectProduct:async id=>({projectCodeId:id,productCatalogId:10}),addRegistrationCertificateProducts:async()=>calls++},managerPermissions,['dcc_registration_certificate_approver'])
- await view.state.open();view.state.selected=[200];await drain()
- assert.match(view.state.error,/已关联本注册证/);assert.deepEqual(view.state.preview,[]);assert.equal(calls,0)
- view.app.unmount()
+const { renderProducts } = require('../helpers/registration-certificate-bound-products.cjs')
+test('historical bindings keep both original products and never submit a stale selection', async () => {
+ const existing = [
+   {projectCodeId:100,productCatalogId:10,productCode:'P10',productName:'甲',bindings:[]},
+   {projectCodeId:200,productCatalogId:20,productCode:'P20',productName:'乙',bindings:[]}
+ ]
+ const view = await renderProducts(existing)
+ assert.deepEqual(view.rows.map(item => item.productCatalogId), [10, 20])
+ assert.deepEqual(view.rows.map(item => item.productName), ['甲', '乙'])
+ assert.deepEqual(view.events, [])
+ assert.deepEqual(view.calls, [])
+ assert.equal(existing.length, 2)
 })
 
+test('two historical project bindings for one product stay intact without any append request', async () => {
+ const existing = [100, 200].map(projectCodeId => ({projectCodeId,productCatalogId:10,productCode:'P10',productName:'甲'}))
+ const view = await renderProducts(existing)
+ assert.deepEqual(view.rows.map(row => row.projectCodeId), [100, 200])
+ assert.deepEqual(view.rows.map(row => row.productCatalogId), [10, 10])
+ assert.deepEqual(view.calls, [])
+ assert.deepEqual(view.events, [])
+})
 
 test('FDA approval edits and new description files require a fresh explanation while status and link edits do not',async()=>{
   const original={certificateType:'FDA',ownProduct:false,classification:'II',tradeName:'无',submissionType:'PMA',kpNumber:'P00001',regulationCode:'21 CFR 870.1330',listingNumber:'D498215',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',changeDescription:'历史说明'}
