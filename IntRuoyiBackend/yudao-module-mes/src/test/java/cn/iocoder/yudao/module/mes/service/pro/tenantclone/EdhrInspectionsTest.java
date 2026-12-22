@@ -96,6 +96,21 @@ class EdhrInspectionsTest {
         assertEquals(2,copy.find(MEMBER,"set_version_id=?",ids.get(SET_VERSION,40)).size());
         assertEquals(21L,source.one(QA,"id=2").get("current_version_id"));
     }
+    @Test void decimalTextQaReferencesUseFrozenMembersAndMappedEquipment() {
+        db.update("UPDATE "+VERSION+" SET snapshot_json=? WHERE id=10",
+                "{\"regulationId\":\"1\",\"dccProjectCodeId\":\"70\",\"commonRegulationVersionIds\":[\"20\",30]}");
+        db.update("UPDATE "+VERSION+" SET snapshot_json=? WHERE id=20",
+                "{\"regulationId\":\"2\",\"processes\":[{\"items\":[{\"equipmentOptions\":[{\"equipmentId\":\"50\"}]}]}]}");
+        collect();
+        assertEquals(Set.of(50L),machines);
+        var ids=copy();
+        var target=new EdhrSourceTables(db,8);
+        var product=EdhrRecipe.parse((String)target.one(VERSION,"id=?",ids.get(VERSION,10)).get("snapshot_json"));
+        assertEquals(ids.get(QA,1),product.get("regulationId").longValue());
+        assertEquals(ids.get(VERSION,20),product.at("/commonRegulationVersionIds/0").longValue());
+        var retired=EdhrRecipe.parse((String)target.one(VERSION,"id=?",ids.get(VERSION,20)).get("snapshot_json"));
+        assertEquals(51,retired.at("/processes/0/items/0/equipmentOptions/0/equipmentId").longValue());
+    }
     @Test void copiedPackagingRangesResolveAgainstFrozenVersionsForPqc() throws Exception {
         String snapshot="""
                 {"regulationId":1,"dccProjectCodeId":70,"commonRegulationVersionIds":[20,30],

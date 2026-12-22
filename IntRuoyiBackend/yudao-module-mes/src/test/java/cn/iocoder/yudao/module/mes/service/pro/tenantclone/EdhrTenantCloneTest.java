@@ -135,6 +135,46 @@ class EdhrTenantCloneTest {
         assertEquals(published,recipe.publish(ids,122,Map.of(12L,117L)));
     }
 
+    @Test void decimalReferencesAreExactInPreviewAndRepublishedSnapshot() {
+        String route=ROUTE.replace("[16]","[\"16\"]").replace("\"workstationId\":14","\"workstationId\":\"14\"")
+                .replace("[2125979368110449833]","[\"2125979368110449833\", \"9223372036854775807\"]");
+        var recipe=parse(route);
+        assertEquals(Set.of(15L,2125979368110449833L,Long.MAX_VALUE),recipe.items());
+        var preview=recipe.publish((table,id) -> id,10,Map.of(12L,17L));
+        assertEquals(recipe.items(),parse(preview.json()).items());
+        var result=recipe.publish((table,id) -> id==Long.MAX_VALUE ? 501L : id+100,122,Map.of(12L,117L));
+        var configs=EdhrRecipe.parse(result.json()).path("configSnapshots");
+        assertEquals(114,configs.at("/flowGraph/nodes/0/workstationId").longValue());
+        assertEquals(116,configs.at("/routeStartProductionLeaders/0/candidateSourceIds/0").longValue());
+        assertEquals(2125979368110449933L,configs.at("/batchUseConfigs/0/outputMaterialIds/0").longValue());
+        assertEquals(501,configs.at("/batchUseConfigs/0/outputMaterialIds/1").longValue());
+        assertTrue(canonical.validate(111L,result.json()).ready());
+        assertEquals(canonical.sha256(result.json()),result.digest());
+    }
+
+    @Test void rejectsNonCanonicalReferencesWithLocationButWithoutRawContent() {
+        for (String value:List.of("0","-3","1.5","1e2","true","null","{}","[]","9223372036854775808",
+                "\"\"","\"0\"","\"-1\"","\"01\"","\"+1\"","\" 1\"","\"1 \"","\"1.0\"","\"1e2\"",
+                "\"9223372036854775808\"","\"private-value\"")) {
+            String route=ROUTE.replace("[2125979368110449833]","[15,"+value+"]");
+            var error=assertThrows(ErpOperationRejectedException.class,() -> parse(route),value);
+            assertTrue(error.getMessage().contains("batchUseConfigs 工序 12.outputMaterialIds[1]"),error.getMessage());
+            assertFalse(error.getMessage().contains("private-value"));
+        }
+        String missing=ROUTE.replace("\"batchRecordReports\":[]","\"batchRecordReports\":[{}]");
+        var error=assertThrows(ErpOperationRejectedException.class,() -> parse(missing));
+        assertTrue(error.getMessage().contains("工序 12 batchRecordReports[0].routeBindingId"));
+        assertTrue(error.getMessage().contains("MISSING"));
+    }
+
+    @Test void formalGraphAndProductIdentitiesStillRequireJsonIntegers() {
+        for (String field:List.of("routeId","routeProcessId","processId","itemId")) {
+            String route=ROUTE.replaceFirst("\""+field+"\":(\\d+)","\""+field+"\":\"$1\"");
+            assertNotEquals(ROUTE,route);
+            assertThrows(ErpOperationRejectedException.class,() -> parse(route));
+        }
+    }
+
     @Test void activeVersionRequiresBothArraysButNotTheDraftEditorFlag() {
         String active=ROUTE.replace("\"batchRecordBindingSnapshotExplicit\":true,", "");
         assertNotEquals(ROUTE,active);

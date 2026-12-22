@@ -30,23 +30,28 @@ final class EdhrForms {
     void read(JsonNode config) {
         long step=id(config,"routeProcessId");
         for (boolean template:List.of(false,true)) {
-            for (var row:config.path(template?"formBindings":"batchRecordReports")) {
-                long key=id(row,"routeBindingId");
+            String field=template?"formBindings":"batchRecordReports";
+            int index=0;
+            for (var row:config.path(field)) {
+                String path="工序 "+step+" "+field+"["+index+"]";
+                index++;
+                long key=refId(row,"routeBindingId",path);
                 require(frozen.putIfAbsent(key,new Frozen(step,template,row))==null,"同一正式绑定重复出现在工序快照中");
                 if (template) {
                     require(!row.hasNonNull("batchRecordReportId") && !row.hasNonNull("batchRecordDefinitionId")
                             && !row.hasNonNull("batchRecordVersionId") && !row.path("formBindingKey").asText("").isBlank(),
                             "独立表单槽位与批记录身份混用");
-                    long form=id(row,"formTemplateId"), version=id(row,"lastPublishedTemplateVersionId");
+                    long form=refId(row,"formTemplateId",path), version=refId(row,"lastPublishedTemplateVersionId",path);
                     templates.putIfAbsent(form,version);
                     require(templates.get(form)==version,"同一模板冻结了不同版本");
-                    require(!row.hasNonNull("candidateSourceIds") || row.get("candidateSourceIds").isArray(),"槽位候选人编号不是数组");
+                    references(row,"candidateSourceIds",path);
                     require(!row.hasNonNull("permissionScopeId"),"槽位另有独立权限范围，不能省略");
                 } else {
                     require(!row.hasNonNull("formTemplateId") && row.path("batchRecordReportId").isTextual()
                             && !row.get("batchRecordReportId").asText().isBlank(),"正式批记录缺少字符串报表编号");
-                    id(row,"batchRecordDefinitionId"); id(row,"batchRecordVersionId");
-                    if (row.hasNonNull("permissionScopeId")) id(row,"permissionScopeId");
+                    refId(row,"batchRecordDefinitionId",path);
+                    refId(row,"batchRecordVersionId",path);
+                    if (row.hasNonNull("permissionScopeId")) refId(row,"permissionScopeId",path);
                     if (row.hasNonNull("reportId")) require(row.get("reportId").equals(row.get("batchRecordReportId")),"报表编号不一致");
                 }
             }
@@ -62,7 +67,7 @@ final class EdhrForms {
 
     private static String candidates(JsonNode json,Ids ids) {
         List<String> mapped=new ArrayList<>();
-        for (var value:json.path("candidateSourceIds")) mapped.add(Long.toString(ids.get(candidateTable(json),positive(value))));
+        for (long value:references(json,"candidateSourceIds","formBindings")) mapped.add(Long.toString(ids.get(candidateTable(json),value)));
         require(new HashSet<>(mapped).size()==mapped.size(),"槽位候选人员重复");
         return String.join(",",mapped);
     }
@@ -137,7 +142,7 @@ final class EdhrForms {
                 require((schema.isArray() || schema.isObject()) && !schema.isEmpty(),"模板结构为空或格式错误："+field);
                 EdhrStaticReports.checkStatic(schema);
             }
-            for (var f:frozen.values()) if (f.template && id(f.json,"formTemplateId")==form) {
+            for (var f:frozen.values()) if (f.template && refId(f.json,"formTemplateId","formBindings")==form) {
                 match(version,f.json,"version_no","lastPublishedTemplateVersionNo");
                 match(version,f.json,"template_name","formTemplateName");
             }
@@ -279,12 +284,13 @@ final class EdhrForms {
             var slots=tree((String)policy.get("form_slots_json"));
             var slot=slots.path(0);
             var ref=slot.path("templateVersionRef");
+            long version=refId(f.json,"lastPublishedTemplateVersionId","formBindings");
             require(slots.isArray() && slots.size()==1 && "EDHR_ROUTE_FORM".equals(slot.path("slotCode").asText())
                     && slot.path("required").isBoolean() && ref.path("templateCode").isTextual()
                     && ref.get("templateCode").textValue().equals(f.json.get("formTemplateId").asText())
-                    && (!ref.hasNonNull("versionId") || id(ref,"versionId")==id(f.json,"lastPublishedTemplateVersionId")),
+                    && (!ref.hasNonNull("versionId") || refId(ref,"versionId","templateVersionRef")==version),
                     "槽位策略与冻结模板不一致："+key);
-            policies.add(new SlotPolicy(policy,key,id(f.json,"lastPublishedTemplateVersionId")));
+            policies.add(new SlotPolicy(policy,key,version));
         }
     }
 
@@ -331,7 +337,7 @@ final class EdhrForms {
         var f=frozen.get(number(row,"id"));
         var out=new HashMap<String,Object>();
         out.put("batch_record_report_id",f.template?null:reports.report(row.get("batch_record_report_id")));
-        out.put("form_template_id",f.template?ids.get(TEMPLATE,id(f.json,"lastPublishedTemplateVersionId")):null);
+        out.put("form_template_id",f.template?ids.get(TEMPLATE,refId(f.json,"lastPublishedTemplateVersionId","formBindings")):null);
         out.put("candidate_source_ids",row.get("candidate_source_ids")==null?null:candidates(f.json,ids));
         var values=new HashMap<>(row);
         values.putAll(out);
@@ -358,13 +364,13 @@ final class EdhrForms {
         remap(config,"routeFlowConfigId","mes_pro_route_flow_config",ids);
         if (config.hasNonNull("batchRecordReportId")) ((ObjectNode)config).put("batchRecordReportId",reports.report(config.get("batchRecordReportId").asText()));
         for (var field:List.of("batchRecordReports","formBindings")) for (var json:config.path(field)) {
-            long key=id(json,"routeBindingId");
+            long key=refId(json,"routeBindingId",field);
             require(rows.containsKey(key),"未核验正式绑定："+key);
             var mapped=mapped(rows.get(key),ids);
             var out=(ObjectNode)json;
-            remap(out,"routeBindingId",BINDING,ids);
+            remapRef(out,"routeBindingId",BINDING,ids);
             if (field.equals("formBindings")) {
-                remap(out,"lastPublishedTemplateVersionId",TEMPLATE,ids);
+                remapRef(out,"lastPublishedTemplateVersionId",TEMPLATE,ids);
                 out.put("formTemplateId",id(out,"lastPublishedTemplateVersionId"));
                 remapCandidates(out,ids);
             } else {
@@ -372,8 +378,8 @@ final class EdhrForms {
                 out.put("batchRecordReportId",report);
                 if (out.hasNonNull("reportId")) out.put("reportId",report);
                 if (out.hasNonNull("reportCode")) out.put("reportCode","EBR_"+report);
-                remap(out,"batchRecordDefinitionId",DEFINITION,ids); remap(out,"batchRecordVersionId",VERSION,ids);
-                remap(out,"permissionScopeId",SCOPE,ids);
+                remapRef(out,"batchRecordDefinitionId",DEFINITION,ids); remapRef(out,"batchRecordVersionId",VERSION,ids);
+                remapRef(out,"permissionScopeId",SCOPE,ids);
             }
             out.put("recordCategorySnapshotHash",(String)mapped.get("record_category_snapshot_hash"));
             out.put("slotConfigSnapshotHash",(String)mapped.get("slot_config_snapshot_hash"));

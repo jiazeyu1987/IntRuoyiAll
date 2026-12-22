@@ -40,7 +40,7 @@ final class EdhrInspections {
         for (var version:versions) {
             if (version.get("snapshot_json")==null) continue;
             var body=parse((String)version.get("snapshot_json"));
-            require(!body.hasNonNull("regulationId") || id(body,"regulationId")==number(version,"regulation_id"),"检验规程快照编号不匹配");
+            require(!body.hasNonNull("regulationId") || refId(body,"regulationId","检验版本 "+number(version,"id"))==number(version,"regulation_id"),"检验规程快照编号不匹配");
             collectMachines(body,machines);
         }
     }
@@ -77,11 +77,9 @@ final class EdhrInspections {
             if (!refs(List.of(row),"dcc_project_code_id").contains(project) || row.get("current_version_id")==null) continue;
             var product=versions.stream().filter(v -> number(v,"id")==number(row,"current_version_id")).findFirst().orElseThrow();
             if (product.get("snapshot_json")==null) continue;
-            var frozen=parse((String)product.get("snapshot_json")).path("commonRegulationVersionIds");
-            if (frozen.isMissingNode() || frozen.isNull()) continue;
-            require(frozen.isArray(),"通用规程版本必须是编号数组");
-            List<Long> ids=new ArrayList<>();
-            frozen.forEach(n -> ids.add(positive(n)));
+            var frozen=parse((String)product.get("snapshot_json"));
+            if (!frozen.hasNonNull("commonRegulationVersionIds")) continue;
+            var ids=references(frozen,"commonRegulationVersionIds","检验版本 "+number(product,"id"));
             require(ids.equals(selected),"通用规程组合成员或顺序与正式快照不一致");
         }
     }

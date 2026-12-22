@@ -135,6 +135,33 @@ class EdhrFormalCopyTest {
         assertEquals(DigestUtil.sha256Hex("111|112|"+jimu.get("id")+"|BATCH_RECORD||true|"+ids.get(EdhrForms.SCOPE,31)+"|1"),report.get("recordCategorySnapshotHash").asText());
         assertEquals("abc-009",db.queryForObject("SELECT id FROM jimu_report WHERE tenant_id='7'",String.class));
     }
+    @Test void textBindingIdsStillRequireExactProjectionAndCopyIndependentRecordsAndSlots() {
+        setup();
+        String json=BATCH.replaceAll("(Id\":)(\\d+)","$1\"$2\"")
+                .replace("\"routeProcessId\":\"12\"","\"routeProcessId\":12")
+                .replace("[2125979368110449833]","[\"2125979368110449833\"]");
+        collect(json,Set.of(12L));
+        var ids=copy();
+        var root=parse(json);
+        forms.remapConfig(root,ids);
+        var report=root.at("/batchRecordReports/0");
+        var slot=root.at("/formBindings/0");
+        assertEquals(ids.get(EdhrForms.BINDING,15),id(report,"routeBindingId"));
+        assertEquals(ids.get(EdhrForms.DEFINITION,21),id(report,"batchRecordDefinitionId"));
+        assertEquals(ids.get(EdhrForms.VERSION,22),id(report,"batchRecordVersionId"));
+        assertEquals(ids.get(EdhrForms.SCOPE,31),id(report,"permissionScopeId"));
+        assertEquals(ids.get(EdhrForms.BINDING,16),id(slot,"routeBindingId"));
+        assertEquals(ids.get(EdhrForms.TEMPLATE,42),id(slot,"formTemplateId"));
+        assertEquals(2125979368110449933L,slot.at("/candidateSourceIds/0").longValue());
+        assertFalse(slot.has("batchRecordReportId"));
+        assertFalse(report.has("formTemplateId"));
+    }
+    @Test void numericTextCannotSubstituteAnotherFrozenVersion() {
+        setup();
+        String json=BATCH.replace("\"batchRecordVersionId\":22","\"batchRecordVersionId\":\"23\"");
+        var error=assertThrows(ErpOperationRejectedException.class,() -> collect(json,Set.of(12L)));
+        assertTrue(error.getMessage().contains("batchRecordVersionId"));
+    }
     @Test void standardReportRootIsRecreatedOnlyForTenantOwnedReports() {
         setup();
         db.update("UPDATE jimu_report_category SET name='电子批记录',tenant_id='9',source_type='report',create_by='other',sort_no=42");
@@ -422,17 +449,29 @@ class EdhrFormalCopyTest {
     @Test void rejectsDynamicContent() {
         assertThrows(ErpOperationRejectedException.class,() -> EdhrStaticReports.checkStatic(parse("{\"nested\":[{\"apiUrl\":\"external\"}]}")));
     }
+    @Test void invalidDeviceGroupValueFailsBeforeFastjsonConversion() {
+        var steps=tree("""
+                [{"routeProcessId":12,"processId":5,"deviceSelectionGroups":[{"deviceIds":[4,"04"]}],
+                "lossReasons":[],"parameterRules":[]}]
+                """);
+        var error=assertThrows(ErpOperationRejectedException.class,() -> new EdhrProduction(steps));
+        assertTrue(error.getMessage().contains("工序 12.deviceSelectionGroups[0].deviceIds[1]"));
+    }
     @Test void deviceSnapshotAndParameterFingerprintFollowTheMappedProcess() {
+        checkDeviceMapping("4");
+        checkDeviceMapping("\"4\"");
+    }
+    private void checkDeviceMapping(String device) {
         String p="[{\"parameterCode\":\"P01\",\"parameterName\":\"温度\",\"standardText\":\"25\",\"valueType\":\"INTEGER\",\"sort\":1}]";
         String old=MesProCraftParameters.fingerprint(5L,JSON.parseArray(p));
         var steps=tree("""
                 [{"routeProcessId":12,"processId":5,"craftId":"2125979368110449833","craftDeviceIds":[4],"craftFingerprint":"%s",
                 "deviceSelectionGroups":[{"deviceIds":[4]}],"lossReasons":[],"parameterRules":[{"deviceId":4,"processId":5,
                 "routeProcessId":12,"parameterCode":"P01","parameterName":"温度","standardText":"25","valueType":"INTEGER","sort":1}]}]
-                """.formatted(old));
+                """.formatted(old).replace("[4]","["+device+"]").replace("\"deviceId\":4","\"deviceId\":"+device));
         var plan=new EdhrProduction(steps);
         Ids ids=(table,id) -> id+100;
-        String raw="{\"4\":{\"deviceId\":4,\"deviceCode\":\"C4\",\"deviceName\":\"设备\"}}";
+        String raw="{\"4\":{\"deviceId\":"+device+",\"deviceCode\":\"C4\",\"deviceName\":\"设备\"}}";
         assertEquals(104,parse(plan.identities(raw,DigestUtil.sha256Hex(raw),ids)).at("/104/deviceId").longValue());
         assertThrows(ErpOperationRejectedException.class,() -> plan.identities(raw,"stale",ids));
         assertThrows(ErpOperationRejectedException.class,() -> plan.identities("{}",DigestUtil.sha256Hex("{}"),ids));
@@ -440,6 +479,8 @@ class EdhrFormalCopyTest {
         plan.remapResources(steps,ids);
         assertEquals("2125979368110449933",steps.at("/0/craftId").asText());
         assertEquals(104,steps.at("/0/parameterRules/0/deviceId").longValue());
+        assertEquals(104,steps.at("/0/deviceSelectionGroups/0/deviceIds/0").longValue());
+        assertEquals(104,steps.at("/0/craftDeviceIds/0").longValue());
         assertEquals(112,steps.at("/0/parameterRules/0/routeProcessId").longValue());
         assertEquals(MesProCraftParameters.fingerprint(105L,JSON.parseArray(p)),steps.at("/0/craftFingerprint").asText());
     }

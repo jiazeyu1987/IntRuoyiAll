@@ -27,10 +27,16 @@ final class EdhrProduction {
     private List<Map<String,Object>> catalog=List.of();
     private long nextNumber;
 
-    private static long identity(JsonNode value) {
-        if (!value.isTextual()) return positive(value);
-        require(value.asText().matches("[1-9][0-9]{0,18}") && new java.math.BigInteger(value.asText()).bitLength()<=63,"工艺或损耗编号无效");
-        return Long.parseLong(value.asText());
+    private static List<JsonNode> craftBindings(JsonNode step) {
+        List<JsonNode> bindings=new ArrayList<>();
+        if (step.hasNonNull("craftId")) bindings.add(step);
+        if (step.hasNonNull("additionalCraftBindings")) {
+            var additional=step.get("additionalCraftBindings");
+            require(additional.isArray(),"附加工艺必须是数组");
+            require(additional.isEmpty() || !bindings.isEmpty(),"附加工艺缺少主工艺关联");
+            additional.forEach(bindings::add);
+        }
+        return bindings;
     }
     List<Object> evidence() { return List.of(catalog,nextNumber); }
 
@@ -38,37 +44,51 @@ final class EdhrProduction {
         require(steps.isMissingNode() || steps.isArray(),"工序生产配置格式错误");
         for (var step:steps) {
             long process=id(step,"processId"), node=id(step,"routeProcessId");
-            var config=JSON.parseObject(step.toString());
-            var available=MesProCraftParameters.devices(config);
-            devices.addAll(available);
-            for (var rule:step.path("parameterRules")) {
-                require(id(rule,"routeProcessId")==node && id(rule,"processId")==process
-                        && available.contains(id(rule,"deviceId")),"工艺参数与工序或设备组不符");
+            String path="productionProcessConfigs 工序 "+node;
+            var groups=step.path("deviceSelectionGroups");
+            require(groups.isArray(),path+" 缺少正式设备配置");
+            Set<Long> available=new HashSet<>();
+            for (int i=0;i<groups.size();i++) {
+                String groupPath=path+".deviceSelectionGroups["+i+"]";
+                require(groups.get(i).hasNonNull("deviceIds"),groupPath+" 缺少设备身份");
+                for (long device:references(groups.get(i),"deviceIds",groupPath))
+                    require(available.add(device),groupPath+" 设备身份重复");
             }
-            var schemes=MesProCraftParameters.extractSchemes(config);
-            var bindings=MesProCraftParameters.bindings(config);
+            devices.addAll(available);
+            var rules=step.path("parameterRules");
+            require(rules.isArray(),path+" 缺少正式参数配置");
+            for (int i=0;i<rules.size();i++) {
+                var rule=rules.get(i);
+                long device=refId(rule,"deviceId",path+".parameterRules["+i+"]");
+                require(id(rule,"routeProcessId")==node && id(rule,"processId")==process
+                        && available.contains(device),path+" 工艺参数与工序或设备组不符");
+            }
+            var schemes=MesProCraftParameters.extractSchemes(JSON.parseObject(step.toString()));
+            var bindings=craftBindings(step);
             Set<Long> assigned=new HashSet<>();
             require(bindings.size()==schemes.size(),"工艺绑定与正式参数方案数量不一致");
-            for (var binding:bindings) {
-                long key=binding.getLongValue("craftId");
-                require(key>0 && binding.getJSONArray("craftDeviceIds")!=null,"缺少正式工艺或设备关联");
-                var members=binding.getJSONArray("craftDeviceIds").toJavaList(Long.class);
+            for (int i=0;i<bindings.size();i++) {
+                var binding=bindings.get(i);
+                String bindingPath=i==0 ? path : path+".additionalCraftBindings["+(i-1)+"]";
+                long key=refId(binding,"craftId",bindingPath);
+                var members=references(binding,"craftDeviceIds",bindingPath);
                 require(!members.isEmpty() && members.stream().allMatch(assigned::add),"工艺执行设备缺失或重复");
                 var matches=schemes.stream().filter(s -> new HashSet<>(members).equals(new HashSet<>(s.deviceIds()))).toList();
                 require(matches.size()==1,"设备未绑定对应的参数方案");
                 String hash=MesProCraftParameters.fingerprint(process,matches.get(0).parameters());
-                require(hash.equals(binding.getString("craftFingerprint")),"正式工艺参数指纹不符");
-                var scheme=new Scheme(process,binding.getString("craftCode"),hash);
+                require(hash.equals(binding.path("craftFingerprint").textValue()),"正式工艺参数指纹不符");
+                var scheme=new Scheme(process,binding.path("craftCode").textValue(),hash);
                 crafts.putIfAbsent(key,scheme);
                 require(scheme.equals(crafts.get(key)),"同一工艺存在不同参数或工序");
             }
             require(step.path("lossReasons").isArray(),"缺少工序损耗配置");
-            for (var reason:step.path("lossReasons")) {
+            for (int i=0;i<step.get("lossReasons").size();i++) {
+                var reason=step.get("lossReasons").get(i);
                 String code=reason.path("reasonCode").asText("");
                 require(!code.isBlank() && !reason.path("reasonName").asText("").isBlank()
                         && reason.path("enabled").isBoolean() && (!reason.has("sort") || reason.path("sort").isIntegralNumber())
                         && losses.putIfAbsent(node+"|"+code,new Loss(node,process,reason))==null,"损耗原因不完整或重复");
-                long reasonId=identity(reason.path("id"));
+                long reasonId=refId(reason,"id",path+".lossReasons["+i+"]");
                 lossIds.put(reasonId,reasonId);
             }
         }
@@ -107,7 +127,7 @@ final class EdhrProduction {
         var sequence=db.queryForList("SELECT next_number FROM mes_pro_loss_reason_sequence WHERE tenant_id=?",Long.class,tenant);
         require(sequence.size()==1 && catalog.stream().allMatch(row -> number(row,"reason_number")<sequence.get(0)),"损耗原因序列缺失或无效");
         nextNumber=sequence.get(0);
-        for (var loss:losses.values()) require(catalog.stream().anyMatch(row -> number(row,"id")==identity(loss.row.get("id"))
+        for (var loss:losses.values()) require(catalog.stream().anyMatch(row -> number(row,"id")==refId(loss.row,"id","lossReasons")
                 && loss.row.get("reasonCode").asText().equals(row.get("reason_code")) && loss.row.get("reasonName").asText().equals(row.get("reason_name"))),
                 "损耗原因库与正式工序绑定不一致");
     }
@@ -119,7 +139,7 @@ final class EdhrProduction {
         require(source.size()==devices.size(),"设备身份与工序设备数量不一致");
         for (long device:devices) {
             var identity=source.path(Long.toString(device));
-            require(id(identity,"deviceId")==device && !identity.path("deviceCode").asText("").isBlank()
+            require(refId(identity,"deviceId","设备身份快照["+device+"]")==device && !identity.path("deviceCode").asText("").isBlank()
                     && !identity.path("deviceName").asText("").isBlank(),"设备身份快照内容不一致");
             long target=ids.get(DEVICE,device);
             require(!result.has(Long.toString(target)),"目标设备身份重复");
@@ -151,25 +171,22 @@ final class EdhrProduction {
         for (var step:steps) {
             for (var group:step.path("deviceSelectionGroups")) array(group,"deviceIds",x -> ids.get(DEVICE,x));
             for (var rule:step.path("parameterRules")) {
-                remap(rule,"deviceId",DEVICE,ids);
+                remapRef(rule,"deviceId",DEVICE,ids);
             }
-            List<JsonNode> bindings=new ArrayList<>();
-            if (step.hasNonNull("craftId")) bindings.add(step);
-            step.path("additionalCraftBindings").forEach(bindings::add);
+            var bindings=craftBindings(step);
             var schemes=MesProCraftParameters.extractSchemes(JSON.parseObject(step.toString()));
             for (var binding:bindings) {
-                long target=ids.get(CRAFT,identity(binding.path("craftId")));
+                long target=ids.get(CRAFT,refId(binding,"craftId","productionProcessConfigs"));
                 var out=(ObjectNode)binding;
                 if (binding.get("craftId").isTextual()) out.put("craftId",Long.toString(target)); else out.put("craftId",target);
                 array(binding,"craftDeviceIds",x -> ids.get(DEVICE,x));
-                Set<Long> members=new HashSet<>();
-                binding.get("craftDeviceIds").forEach(n -> members.add(positive(n)));
+                Set<Long> members=new HashSet<>(references(binding,"craftDeviceIds","productionProcessConfigs"));
                 var mapped=schemes.stream().filter(s -> members.equals(new HashSet<>(s.deviceIds()))).toList();
                 require(mapped.size()==1,"目标设备工艺参数不一致");
                 out.put("craftFingerprint",MesProCraftParameters.fingerprint(id(step,"processId"),mapped.get(0).parameters()));
             }
             for (var reason:step.path("lossReasons")) {
-                Long target=lossIds.get(identity(reason.path("id")));
+                Long target=lossIds.get(refId(reason,"id","lossReasons"));
                 require(target!=null,"缺少目标损耗原因映射");
                 if (reason.get("id").isTextual()) ((ObjectNode)reason).put("id",target.toString());
                 else ((ObjectNode)reason).put("id",target);

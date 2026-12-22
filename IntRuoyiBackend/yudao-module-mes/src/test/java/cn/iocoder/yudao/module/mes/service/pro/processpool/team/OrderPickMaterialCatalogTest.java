@@ -139,7 +139,7 @@ class OrderPickMaterialCatalogTest {
         assertEquals("M13",result.get(0).code());
         assertEquals("盒",result.get(0).unit());
     }
-    @Test void mismatchedOrderAndUnitCannotSilentlyEnterTheCatalog() {
+    @Test void manualPickingStillRejectsConflictingUnitsButCompletionIgnoresThem() {
         when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(
                 MesKingdeeProductionMaterialListDO.builder().productionOrderNo("OTHER").childMaterialCode("M11").childUnitName("件").build()));
         assertThrows(ServiceException.class,()->catalog.list(order));
@@ -155,23 +155,36 @@ class OrderPickMaterialCatalogTest {
                 ErpKingdeeProductionPickListItemDO.builder().productionOrderNo("MO-9").materialNumber("M11").unitName("件").build(),
                 ErpKingdeeProductionPickListItemDO.builder().productionOrderNo("MO-9").materialNumber("M11").unitName("盒").build()));
         assertThrows(ServiceException.class,()->catalog.list(order));
-        var issues = catalog.inspectForCompletion(order, "MO-9", Set.of("M11"));
-        assertEquals(List.of("PICK_LIST_MATERIAL_CONFLICT"), issues.stream().map(MesOrderException::code).toList());
+        assertTrue(catalog.inspectForCompletion(order, "MO-9", Set.of("M11")).isEmpty());
     }
-    @Test void historyCannotSubstituteForProductionListAndSharesManualEntryUnitChecks() {
+    @Test void completionDoesNotReadHistoryEvenWhenTheSameRouteUsedDifferentUnits() {
         var trace = MesProcessPoolActiveOrderTransferTraceDO.builder().routeId(10L).routeVersionId(20L)
-                .sourceSnapshotJson("{\"pickListItem\":{\"materialNumber\":\"M11\",\"unitName\":\"盒\"}}")
+                .sourceSnapshotJson("{\"pickListItem\":{\"materialNumber\":\"M11\",\"unitName\":\"支\"}}")
                 .build();
         when(pickListHistory.selectPickListHistoryByRoute(10L,20L)).thenReturn(List.of(trace));
         when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(ErpKingdeeProductionPickListItemDO.builder()
-                .productionOrderNo("MO-9").materialNumber("M11").unitName("件").build()));
+                .productionOrderNo("MO-9").materialNumber("M11").unitName("支").build()));
         assertEquals(List.of("MATERIAL_LIST_MISSING"), catalog.inspectForCompletion(order, "MO-9", Set.of("M11"))
                 .stream().map(MesOrderException::code).toList());
         when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
-                .productionOrderNo("MO-9").childMaterialCode("M11").childUnitName("件").build()));
-        var conflict = catalog.inspectForCompletion(order, "MO-9", Set.of("M11"));
-        assertEquals(List.of("PICK_LIST_MATERIAL_CONFLICT"), conflict.stream().map(MesOrderException::code).toList());
-        assertEquals(conflict.get(0).message(), assertThrows(ServiceException.class, () -> catalog.list(order)).getMessage());
+                .productionOrderNo("MO-9").childMaterialCode("M11").childUnitName("Pcs").build()));
+        assertTrue(catalog.inspectForCompletion(order, "MO-9", Set.of("M11")).isEmpty());
+        verifyNoInteractions(pickListHistory);
+        assertThrows(ServiceException.class, () -> catalog.list(order));
+    }
+    @Test void completionIgnoresMissingUnitsButStillChecksMaterialCodesAndOrderOwnership() {
+        when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
+                .productionOrderNo("MO-9").childMaterialCode("M11").build()));
+        when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(ErpKingdeeProductionPickListItemDO.builder()
+                .productionOrderNo("MO-9").materialNumber("M11").unitName(" ").build()));
+        assertTrue(catalog.inspectForCompletion(order, "MO-9", Set.of("M11")).isEmpty());
+        when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(ErpKingdeeProductionPickListItemDO.builder()
+                .productionOrderNo("MO-9").materialNumber(" ").build()));
+        assertEquals(List.of("PICK_LIST_MATERIAL_MISSING"), catalog.inspectForCompletion(order, "MO-9", Set.of())
+                .stream().map(MesOrderException::code).toList());
+        when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(ErpKingdeeProductionPickListItemDO.builder()
+                .productionOrderNo("OTHER").materialNumber("M11").build()));
+        assertThrows(ServiceException.class, () -> catalog.inspectForCompletion(order, "MO-9", Set.of()));
     }
     @Test void materialListIdentityMismatchStillBlocksEvenWhenInputsAreEmpty() {
         when(processes.selectListByActiveOrderId(7L)).thenReturn(List.of(process(1, "[]", "[]")));

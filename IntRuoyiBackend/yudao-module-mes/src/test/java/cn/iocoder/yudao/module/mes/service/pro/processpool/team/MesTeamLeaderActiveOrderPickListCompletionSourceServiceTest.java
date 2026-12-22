@@ -310,15 +310,14 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
     }
 
     @Test
-    void manualEntryUnitConflictIsReportedAtPreviewAndCompletionEvenWithoutGroupedInputs() {
+    void previewAndCompletionIgnoreDifferentUnitsButStillReportMissingPickList() {
         var active = useCatalogWithoutInputs();
         when(materialLists.selectListByProductionOrderNo("MO-001")).thenReturn(List.of(
                 MesKingdeeProductionMaterialListDO.builder().productionOrderNo("MO-001").childMaterialCode("M11").childUnitName("盒").build(),
                 MesKingdeeProductionMaterialListDO.builder().productionOrderNo("MO-001").childMaterialCode("M11").childUnitName("件").build()));
         var preview = service.previewForCompletion(active);
-        assertEquals(List.of("PICK_LIST_MISSING", "PICK_LIST_MATERIAL_CONFLICT"), codes(preview));
-        assertTrue(preview.get(1).message().contains("M11"));
-        assertEquals(preview.get(1), service.freezeForCompletion(active, 20L, "complete-1").get(1));
+        assertEquals(List.of("PICK_LIST_MISSING"), codes(preview));
+        assertEquals(codes(preview), codes(service.freezeForCompletion(active, 20L, "complete-1")));
         verifyNoInteractions(bindingItemMapper);
     }
 
