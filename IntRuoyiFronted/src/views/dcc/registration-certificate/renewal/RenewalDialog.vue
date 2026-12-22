@@ -171,6 +171,7 @@ import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archiv
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
 import { parseFacts, classificationOptions, isStandardClassification } from '../shared/facts'
+import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
 import {
