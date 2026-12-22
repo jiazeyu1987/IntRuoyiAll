@@ -1,5 +1,10 @@
 <template>
-  <ContentWrap class="registration-certificate-workflow" data-testid="registration-certificate-workflow-actions">
+  <DownloadRequest
+    v-if="requestOpen && certificateId && archives?.length"
+    :key="certificateId" :certificate-id="certificateId" :project-code-id="projectCodeId"
+    :archives="archives" :initial-ids="selectedDownloadBusinessFileIds" @close="closeRequest"
+  />
+  <ContentWrap v-if="!initialAccessRequestType || !requestOpen" class="registration-certificate-workflow" data-testid="registration-certificate-workflow-actions">
     <template #header>
       <span>注册证业务操作</span>
     </template>
@@ -59,32 +64,10 @@
             <el-radio-button value="VIEW_OLD_CERTIFICATE">查看旧证</el-radio-button>
             <el-radio-button value="DOWNLOAD_FILE">下载文件</el-radio-button>
           </el-radio-group>
-          <template v-if="accessRequestType === 'DOWNLOAD_FILE'">
-            <el-select
-              v-model="selectedDownloadBusinessFileId"
-              class="registration-certificate-workflow__file-select"
-              data-testid="registration-certificate-download-file-select"
-              placeholder="选择下载文件"
-            >
-              <el-option
-                v-for="file in downloadFileOptions"
-                :key="String(file.businessFileId)"
-                :label="file.label"
-                :value="file.businessFileId"
-              />
-            </el-select>
-            <el-alert
-              :type="hasDownloadFacts ? 'info' : 'warning'"
-              :title="hasDownloadFacts ? '下载所需正式事实已由系统带出' : '当前档案缺少可下载文件，下载已锁定'"
-              :closable="false"
-            />
-          </template>
-          <el-button
-            type="primary"
-            :disabled="accessRequestType === 'DOWNLOAD_FILE' && !selectedDownloadBusinessFileId"
-            :loading="submitting"
-            @click="handleSubmitAccessRequest"
-          >提交访问申请</el-button>
+          <el-button v-if="accessRequestType === 'DOWNLOAD_FILE'" type="primary" @click="requestOpen = true">
+            选择申请材料
+          </el-button>
+          <el-button v-else type="primary" :loading="submitting" @click="handleSubmitAccessRequest">提交访问申请</el-button>
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -92,7 +75,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import DownloadRequest from '../download/DownloadRequest.vue'
+import type { Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { classificationOptions } from '../shared/facts'
 import { resolveRegistrationCertificateUserMessage } from '../shared/state'
 import {
@@ -119,6 +104,8 @@ const props = defineProps<{
   rowVersion?: number
   projectCodeId?: number | string
   businessFileId?: number | string
+  archives?: RegistrationArchive[]
+  checkedIds?: Id[]
   downloadableFiles?: DownloadableFileOption[]
   initialAccessRequestType?: 'VIEW_OLD_CERTIFICATE' | 'DOWNLOAD_FILE'
   initialDownloadBusinessFileId?: number | string
@@ -135,9 +122,12 @@ const accessRequestType = ref<'VIEW_OLD_CERTIFICATE' | 'DOWNLOAD_FILE'>(
   props.initialAccessRequestType || 'VIEW_OLD_CERTIFICATE'
 )
 const pendingVersionId = ref<number | string>()
-const selectedDownloadBusinessFileId = ref<number | string>(
-  props.initialDownloadBusinessFileId ?? ''
-)
+const emit = defineEmits<{ closeDownload: [submitted: boolean] }>()
+const requestOpen = ref(props.initialAccessRequestType === 'DOWNLOAD_FILE')
+const closeRequest = (submitted: boolean) => {
+  requestOpen.value = false
+  emit('closeDownload', submitted)
+}
 
 const operationKeys = {
   draftCreate: ref(''),
@@ -169,41 +159,15 @@ const downloadFileOptions = computed<DownloadableFileOption[]>(() => {
   )
 })
 
-const hasDownloadFacts = computed(() =>
-  Boolean(selectedDownloadBusinessFileId.value)
-)
-
-watch(
-  downloadFileOptions,
-  (options) => {
-    const current = String(selectedDownloadBusinessFileId.value || '')
-    const selected = options.find((option) => String(option.businessFileId) === current)
-    if (selected) {
-      selectedDownloadBusinessFileId.value = selected.businessFileId
-      return
-    }
-    selectedDownloadBusinessFileId.value = options[0]?.businessFileId ?? ''
-  },
-  { immediate: true }
-)
-
-watch(
-  () => props.initialAccessRequestType,
-  (value) => {
-    if (value) {
-      accessRequestType.value = value
-    }
-  }
-)
-
-watch(
-  () => props.initialDownloadBusinessFileId,
-  (value) => {
-    if (value !== undefined && value !== null && value !== '') {
-      selectedDownloadBusinessFileId.value = value
-    }
-  }
-)
+const selectedDownloadBusinessFileIds = computed(() => {
+  const selected = new Set(props.checkedIds?.map(String))
+  if (props.initialDownloadBusinessFileId) selected.add(String(props.initialDownloadBusinessFileId))
+  const visible = downloadFileOptions.value.filter(option => selected.has(String(option.businessFileId)))
+    .map(option => option.businessFileId)
+  // Another snapshot may hide checked rows. The dialog revalidates them against all authorized versions.
+  for (const id of visible) selected.delete(String(id))
+  return [...visible, ...selected]
+})
 
 const draftPayload = (): DccRegistrationCertificateDraftReqVO => ({
   ...draftForm,
@@ -241,13 +205,6 @@ const requirePendingVersionId = () => {
 
 const requireBusinessFileId = () => {
   return props.businessFileId
-}
-
-const requireSelectedDownloadBusinessFileId = () => {
-  if (!selectedDownloadBusinessFileId.value) {
-    throw new Error('请选择需要下载的注册证业务文件。')
-  }
-  return selectedDownloadBusinessFileId.value
 }
 
 const requireRowVersion = () => {
@@ -316,22 +273,8 @@ const handleVoidRenewal = () => runAction('作废延续候选', () =>
   }, getOrCreateIdempotencyKey('renewalVoid')), 'renewalVoid')
 
 const handleSubmitAccessRequest = () => runAction('提交访问申请', async () => {
-  const requestType = accessRequestType.value
-  const payload = requestType === 'DOWNLOAD_FILE'
-    ? {
-        certificateId: requireCertificateId(),
-        requestType,
-        purpose: '页面提交的注册证文件下载申请',
-        projectCodeId: props.projectCodeId || undefined,
-        businessFileIds: [requireSelectedDownloadBusinessFileId()]
-      }
-    : {
-        certificateId: requireCertificateId(),
-        requestType,
-        purpose: '页面提交的旧注册证查看申请'
-      }
   const requestId = await submitRegistrationCertificateAccessRequest(
-    payload,
+    { certificateId: requireCertificateId(), requestType: 'VIEW_OLD_CERTIFICATE', purpose: '页面提交的旧注册证查看申请' },
     getOrCreateIdempotencyKey('accessSubmit')
   )
   return requestId
@@ -354,8 +297,5 @@ const handleSubmitAccessRequest = () => runAction('提交访问申请', async ()
   max-width: 320px;
 }
 
-.registration-certificate-workflow__file-select {
-  width: 240px;
-}
 
 </style>

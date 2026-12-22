@@ -118,7 +118,7 @@ for (const [index, [operation, section, prefix]] of cases.entries()) {
   guardedAreas++
 }
 assert.equal(guardedAreas, 4, 'registration, other attachments, renewal and change each require one authorized download branch')
-assert.doesNotMatch(attachmentUI, /申请下载/, 'detail must not offer an inline download request')
+assert.match(attachmentUI, /requestPicker\.states\.get\(String\(row\.id\)\) === ''[\s\S]*?requestPicker\.open\(row\.id\)">申请下载/, 'only eligible rows can open the shared picker')
 assert.match(detail, /openAttachmentPreview\(row\.id, row\.originalName\)/)
 assert.match(viewer, /ProtectedPdfViewer/, 'detail must reuse the protected controlled-file viewer')
 assert.match(
@@ -158,7 +158,7 @@ assert.match(
 )
 assert.match(detail, /if \(!canDirectDownload\(businessFileId\)\)\s*\{[^}]*return\s*\}[\s\S]*?await downloadRegistrationSource\(businessFileId, source\)/)
 assert.match(workspace, /const file = view\.value\?\.all\.find\(f => same\(f\.id, id\)\)[\s\S]*?if \(!file\)[^\n]*return[\s\S]*?emit\('download', file\.id, \{ certificateId: props\.detail\.certificateId, versionId: source\.archive\.version\.id,\s*sourceSnapshotId: source\.snapshot\.id \}\)/)
-assert.doesNotMatch(attachmentUI, /requestDownload|openDownloadRequest|submitRegistrationCertificateAccessRequest|emit\('request'/, 'attachments no longer offer download requests')
+assert.doesNotMatch(attachmentUI, /requestDownload|openDownloadRequest|submitRegistrationCertificateAccessRequest|emit\('request'/, 'rows may open the picker but cannot submit requests directly')
 assert.match(detail, /当前账号没有注册证文件下载权限/, 'unauthorized downloads must explain the manager requirement')
 assert.doesNotMatch(detail, /<el-dialog\b/, 'material preview must not obstruct the fields')
 assert.match(detail, /<MaterialPreview\s+v-if="selectedPreviewSource" :source="selectedPreviewSource"[\s\S]*?:allow-download="canDirectDownload\(previewId\)"[\s\S]*?@close="closePreview"[\s\S]*?@download="download"/)
@@ -202,7 +202,7 @@ assert.match(
 )
 assert.match(
   actionPanel,
-  /options\.find\([\s\S]*String\(option\.businessFileId\)\s*===\s*current[\s\S]*selectedDownloadBusinessFileId\.value\s*=\s*selected\.businessFileId/,
+  /selected\.has\(String\(option\.businessFileId\)\)[\s\S]*map\(option => option\.businessFileId\)/,
   'download request preselection must normalize route string ids to the formal option id type'
 )
 

@@ -105,12 +105,12 @@
           </div>
         </div>
         <div class="left" :hidden="tab !== 'files'">
-          <MaterialPanel
+          <MaterialPanel :request-picker="requestPicker"
             :archive="archive" :source-available="sourceAvailable" :snapshot="snapshot" :view="view" :facts="data.facts" :focus="focus"
             :historical="historical" v-bind="rowProps" @focus="goToFiles" @clear="goToFiles('')" @select="select"
             @preview="preview" @download="download" @merge="merge" @reset-preview="emit('resetPreview')"
           >
-            <template #access><slot name="access" :requested-id="requestedId" :version-id="archive.version.id"></slot></template>
+            <template #access><slot name="access" :archives="archives" :requested-id="requestedId" :version-id="archive.version.id"></slot></template>
           </MaterialPanel>
         </div>
         <div class="left" :hidden="tab !== 'changes'">
@@ -164,6 +164,7 @@ v-else :rows="view.current" compact v-bind="rowProps"
 </template>
 
 <script setup lang="ts">
+import type { RequestPicker } from '../download/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import { getRegistrationArchive, type FileSource, type Id, type RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
@@ -182,7 +183,7 @@ import EvidencePanel from '../history/EvidencePanel.vue'
 
 const props = defineProps<{
   detail: Detail; historicalRecord: boolean; activeTab: string; authorized: Set<string>
-  previewing?: boolean; expanded?: boolean; requestedId?: Id; canDownload: boolean; busy: string
+  previewing?: boolean; expanded?: boolean; requestedId?: Id; requestPicker?: RequestPicker; canDownload: boolean; busy: string
 }>()
 const emit = defineEmits<{
   'update:activeTab': [string]; saved: []; current: []; download: [Id, FileSource?]

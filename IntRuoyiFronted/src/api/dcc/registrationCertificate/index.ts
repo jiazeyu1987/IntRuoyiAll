@@ -327,7 +327,27 @@ export interface DccRegistrationCertificateAccessRequestSubmitReqVO {
   purpose: string
   projectCodeId?: number | string
   businessFileIds?: Array<number | string>
+  fileRevisions?: Record<string, string>
 }
+
+export interface RegistrationDownloadOption {
+  businessFileId: number | string
+  revision?: string
+  status: 'AVAILABLE' | 'PENDING' | 'AUTHORIZED' | 'REJECTED' | 'WITHDRAWN'
+  rejectReason?: string
+}
+
+export const getRegistrationDownloadOptions = (certificateId: number | string, businessFileIds: Array<number | string>) =>
+  request.post<RegistrationDownloadOption[]>({
+    url: '/dcc/registration-certificates/access-requests/download-options',
+    params: { certificateId }, data: businessFileIds
+  })
+
+export const findRegistrationDownloadSubmission = (key: string) =>
+  request.get<{ requestId?: number | string; status?: string }>({
+    url: '/dcc/registration-certificates/access-requests/download-submission',
+    headers: { 'Idempotency-Key': key }
+  })
 
 export interface DccRegistrationCertificateAccessReasonReqVO {
   reason: string
