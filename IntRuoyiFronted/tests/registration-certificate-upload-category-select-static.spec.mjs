@@ -10,57 +10,19 @@ const uploadDialogPath = `${appRoot ? `${appRoot}/` : ''}src/views/dcc/registrat
 
 assert.equal(exists(uploadDialogPath), true, `${uploadDialogPath} must exist`)
 
+const base = `${appRoot ? `${appRoot}/` : ''}src/views/dcc/registration-certificate`
 const source = read(uploadDialogPath)
-const categoryItemStart = source.indexOf('<el-form-item label="类别"')
-const categoryItemEnd = source.indexOf('</el-form-item>', categoryItemStart)
-
-assert.notEqual(categoryItemStart, -1, 'upload dialog must render the category form item')
-assert.notEqual(categoryItemEnd, -1, 'category form item must be closed')
-
-const categoryItem = source.slice(categoryItemStart, categoryItemEnd)
-
-assert.match(
-  source,
-  /const\s+REGISTRATION_CERTIFICATE_CLASSIFICATION_OPTIONS\s*=\s*\[\s*'三类',\s*'二类',\s*'一类'\s*\]\s+as\s+const/,
-  'upload dialog must define the exact category options in business order'
-)
-assert.match(
-  categoryItem,
-  /<el-select\b[\s\S]*v-model="form\.classification"/,
-  'category must be selected through an Element Plus dropdown'
-)
-assert.match(
-  categoryItem,
-  /data-testid="registration-certificate-upload-classification"/,
-  'category select must expose a stable E2E anchor'
-)
-assert.match(categoryItem, /placeholder="请选择类别"/, 'category placeholder must match dropdown behavior')
-assert.match(
-  categoryItem,
-  /v-for="option in REGISTRATION_CERTIFICATE_CLASSIFICATION_OPTIONS"/,
-  'category select must render options from the exact category option list'
-)
-assert.match(categoryItem, /:label="option"/, 'category option label must use the business value')
-assert.match(categoryItem, /:value="option"/, 'category option value must submit the business value')
-assert.doesNotMatch(
-  categoryItem,
-  /<el-input\b[\s\S]*v-model="form\.classification"/,
-  'category must not remain a free text input'
-)
-
-const rulesBlock = source.slice(
-  source.indexOf('const rules = reactive<FormRules>'),
-  source.indexOf('const resetForm')
-)
-assert.match(
-  rulesBlock,
-  /classification:\s*\[\{\s*required:\s*true,\s*message:\s*'请选择类别',\s*trigger:\s*'change'\s*\}\]/,
-  'category validation must be triggered by dropdown changes'
-)
-
-const submitBlock = source.slice(source.indexOf('const submit = async'), source.indexOf('watch('))
-assert.match(
-  submitBlock,
-  /payload\.append\('classification',\s*form\.classification\.trim\(\)\)/,
-  'submit must keep sending category through the existing classification field'
-)
+const fields = read(`${base}/upload/CreationFactsFields.vue`)
+const change = read(`${base}/change/ChangeDialog.vue`)
+for (const dialog of [source, change]) {
+  assert.match(dialog, /<CreationFactsFields v-model="facts" section="attributes"/)
+}
+const select = fields.match(/<select id="creation-classification"[\s\S]*?<\/select>/)?.[0]
+assert.ok(select)
+assert.match(select, /v-model="model.classification"/)
+assert.match(select, /data-testid="registration-certificate-upload-classification"/)
+assert.match(select, /v-for="value in classificationOptions\(model.certificateType\)"/)
+assert.match(select, /:value="value">{{ value }}/)
+assert.doesNotMatch(fields, /<input[^>]*classification/)
+assert.match(source, /payload.append\('classification',facts.value.classification\)/)
+assert.doesNotMatch(source, /classification:old.classification/)

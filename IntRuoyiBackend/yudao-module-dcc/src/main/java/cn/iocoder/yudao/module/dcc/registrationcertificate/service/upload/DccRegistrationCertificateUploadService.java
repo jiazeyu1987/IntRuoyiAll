@@ -279,6 +279,9 @@ public class DccRegistrationCertificateUploadService {
         String productName = requireProductName(command.productName());
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
         facts.validateCreation();
+        if (!Objects.equals(facts.getClassification(), command.classification())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("提交的产品分类与注册证信息不一致");
+        }
         if (!facts.isFda() && (facts.getCertificateStatus() == null
                 || java.util.Set.of("VALID", "EXPIRED").contains(facts.getCertificateStatus()))) {
             facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");

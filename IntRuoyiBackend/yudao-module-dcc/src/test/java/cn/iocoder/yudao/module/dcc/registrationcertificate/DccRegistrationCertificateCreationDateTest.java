@@ -10,7 +10,7 @@ class DccRegistrationCertificateCreationDateTest {
         var facts = new DccRegistrationCertificateFacts();
         facts.setCertificateType(type);
         facts.setOwnProduct(false);
-        facts.setClassification("II");
+        facts.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");
         facts.setExpiryDate(LocalDate.of(2027, 1, 20));
         if ("CE".equals(type)) facts.setApprovalDate(LocalDate.of(2026, 11, 27));
         if ("DOMESTIC".equals(type)) {

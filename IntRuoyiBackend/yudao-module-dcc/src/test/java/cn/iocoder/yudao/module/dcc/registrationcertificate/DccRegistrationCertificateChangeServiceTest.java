@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.registrationcertificate;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.association.DccRegistrationCertificateProjectCodeFileAssociationService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
@@ -227,7 +228,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         Map<?, ?> detail = JsonUtils.parseObject(detailJson, Map.class);
         assertEquals("CHANGE_CERTIFICATE", detail.get("operation"));
         assertEquals("CERT-001", detail.get("certificateNo"));
-        assertEquals("II", detail.get("classification"));
+        assertEquals("第二类", detail.get("classification"));
         assertEquals("Product A", detail.get("productName"));
         assertEquals("Owner A", detail.get("ownerCompanyName"));
     }
@@ -463,7 +464,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         if (ce) {
             var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                     text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
-            facts.setCertificateType("CE");
+            facts.setCertificateType("CE"); facts.setClassification("Class IIa");
             jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", facts.toJson());
         }
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString())).thenReturn(9002L,9003L);
@@ -504,7 +505,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         seedCurrentCertificate();
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
-        facts.setCertificateType("CE");
+        facts.setCertificateType("CE"); facts.setClassification("Class IIa");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", facts.toJson());
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
                 .thenReturn(9002L, 9003L, 9004L, 9005L, 9006L);
@@ -618,7 +619,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     @Test
     void fdaProductDescriptionUploadCannotReuseTheHistoricalChangeExplanation() {
         seedCurrentCertificate();
-        var fda=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();fda.setCertificateType("FDA");fda.setOwnProduct(false);fda.setClassification("II");fda.setTradeName("产品");fda.setSubmissionType("PMA");fda.setKpNumber("P123");fda.setRegulationCode("21 CFR 880.XXXX");fda.setListingNumber("L123");fda.setListingDate(LocalDate.of(2026,1,1));fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setChangeDescription("历史说明");
+        var fda=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();fda.setCertificateType("FDA");fda.setOwnProduct(false);fda.setClassification("Class II");fda.setTradeName("产品");fda.setSubmissionType("PMA");fda.setKpNumber("P123");fda.setRegulationCode("21 CFR 880.XXXX");fda.setListingNumber("L123");fda.setListingDate(LocalDate.of(2026,1,1));fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setChangeDescription("历史说明");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001",fda.toJson());
         var c=new DccRegistrationCertificateChangeCommand(1L,99L,"fda-description","trace-fda",1001L,3,null,Map.of("CERTIFICATE_INFORMATION",fda.toJson()),null,null,null,null,null,changeFile("approval"),null,java.util.List.of(),java.util.List.of(changeFile("description")));
         assertThrows(ServiceException.class,()->service.submitChangeForApproval(c));
@@ -667,6 +668,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         Map<String, Object> facts = new LinkedHashMap<>(JsonUtils.parseObject(
                 text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"), Map.class));
         facts.put("certificateType", type);
+        if ("CE".equals(type)) facts.put("classification", "Class IIa");
         if (originalStatus == null) facts.remove("certificateStatus");
         else facts.put("certificateStatus", originalStatus);
         String original = JsonUtils.toJsonString(facts);
@@ -762,7 +764,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     void ceModelAdditionAndDeletionAreReadBackFromApprovedSnapshotAndHistory() {
         seedCurrentCertificate();
         Map<String,Object> facts = new LinkedHashMap<>(JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"),Map.class));
-        facts.put("certificateType","CE"); facts.put("modelSpecifications",java.util.List.of("SIM-CE-A"));
+        facts.put("certificateType","CE");facts.put("classification","Class IIa"); facts.put("modelSpecifications",java.util.List.of("SIM-CE-A"));
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001",JsonUtils.toJsonString(facts));
         facts.put("modelSpecifications",java.util.List.of("SIM-CE-A","SIM-CE-B"));facts.put("changeDescription","本次增加B型号");
         Long request = service.submitChangeForApproval(command("ce-add-model",3,Map.of("CERTIFICATE_INFORMATION",JsonUtils.toJsonString(facts)),null,null,null,null));
@@ -784,6 +786,38 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void changeOnlyAcceptsAStandardClassificationForTheOriginalType() {
+        seedCurrentCertificate();
+        var facts = DccRegistrationCertificateFacts.parse(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
+        facts.setClassification("Class Im");
+        var error = assertThrows(ServiceException.class, () -> service.applyChange(command("bad-class", 3,
+                Map.of("CERTIFICATE_INFORMATION", facts.toJson()), null, null, null, null)));
+        assertEquals("请选择当前注册证类型对应的产品分类", error.getMessage());
+        facts.setClassification("第三类");
+        var result = service.applyChange(command("new-class", 3, Map.of("CERTIFICATE_INFORMATION", facts.toJson()), null, null, null, null));
+        assertEquals("第三类", DccRegistrationCertificateFacts.parse(text(
+                "SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", result.resultingSnapshotId())).getClassification());
+        assertEquals("第二类", DccRegistrationCertificateFacts.parse(text(
+                "SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001")).getClassification());
+    }
+
+    @Test
+    void unrelatedChangeCarriesForwardTheStandardNameWithoutRewritingHistory() {
+        seedCurrentCertificate();
+        var original = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"), Map.class);
+        original.put("classification", "Ⅱ类");
+        original.put("originalImportNote", "保留原始记录");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", JsonUtils.toJsonString(original));
+        var result = service.applyChange(command("rename-class", 3, Map.of("PRODUCT_NAME", "改名"), null, null, null, null));
+        var saved = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?",
+                result.resultingSnapshotId()), Map.class);
+        assertEquals("第二类", saved.get("classification"));
+        assertEquals("保留原始记录", saved.get("originalImportNote"));
+        assertEquals("Ⅱ类", DccRegistrationCertificateFacts.parse(text(
+                "SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001")).getClassification());
+    }
+
+    @Test
     void directlyEditedCertificateNumberKeepsClassificationAndUnchangedFacts() {
         seedCurrentCertificate();
         Map<String,Object> facts = new LinkedHashMap<>(JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"),Map.class));
@@ -799,13 +833,13 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     void ceRevisionNumberEditProjectsNumberWithoutChangingClassificationOrMissingDates() {
         seedCurrentCertificate();
         Map<String,Object> facts=new LinkedHashMap<>(JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"),Map.class));
-        facts.put("certificateType","CE");facts.put("ceCertificates",java.util.List.of(Map.of("revision","1","certificateNo","CE-OLD")));
+        facts.put("certificateType","CE");facts.put("classification","Class IIa");facts.put("ceCertificates",java.util.List.of(Map.of("revision","1","certificateNo","CE-OLD")));
         facts.remove("firstObtainedDate");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001",JsonUtils.toJsonString(facts));
         facts.put("ceCertificates",java.util.List.of(Map.of("revision","1","certificateNo","CE-NEW")));
         var result=service.applyChange(command("ce-rev-number",3,Map.of("CERTIFICATE_INFORMATION",JsonUtils.toJsonString(facts)),null,null,null,null));
         assertEquals("CERT-001",text("SELECT certificate_no FROM dcc_registration_certificate_version WHERE id=2001"));
-        assertEquals("II",text("SELECT classification FROM dcc_registration_certificate_version WHERE id=2001"));
+        assertEquals("第二类",text("SELECT classification FROM dcc_registration_certificate_version WHERE id=2001"));
         assertEquals(LocalDate.of(2021,1,1),jdbcTemplate.queryForObject("SELECT first_obtained_date FROM dcc_registration_certificate WHERE id=1001",LocalDate.class));
         assertEquals("CE-NEW",JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?",result.resultingSnapshotId()),Map.class).get("certificateNo"));
     }
@@ -813,7 +847,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     private cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts seed510k() {
         seedCurrentCertificate();
         var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
-        facts.setCertificateType("FDA"); facts.setOwnProduct(false); facts.setClassification("II"); facts.setTradeName("无");
+        facts.setCertificateType("FDA"); facts.setOwnProduct(false); facts.setClassification("Class II"); facts.setTradeName("无");
         facts.setSubmissionType("TRADITIONAL_510K"); facts.setKpNumber("K260001"); facts.setRegulationCode("21 CFR 870");
         facts.setListingNumber("D1"); facts.setListingDate(LocalDate.of(2026,1,1)); facts.setCustomerHeld(false);
         facts.setApprovalLetterStatus("VALID"); facts.setFactoryRegistrationStatus("ACTIVE");
@@ -1127,7 +1161,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         if (ce) {
             var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                     text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
-            facts.setCertificateType("CE");
+            facts.setCertificateType("CE"); facts.setClassification("Class IIa");
             jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", facts.toJson());
         }
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
@@ -1168,7 +1202,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         seedCurrentCertificate();
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
-        facts.setCertificateType("CE");
+        facts.setCertificateType("CE"); facts.setClassification("Class IIa");
         facts.setCertificateNo("CE-ORIGINAL");
         facts.setApprovalDate(LocalDate.of(2021, 2, 1));
         var command = new DccRegistrationCertificateChangeCommand(1L, 99L, "ce-primary", "trace-ce-primary", 1001L, 3,
@@ -1310,7 +1344,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
                    approval_date, effective_date, expiry_date, classification, category_changed,
                    base_snapshot_id, status, formalized_at, formalized_by)
                 VALUES (2001, 1, 1001, 1, 'INITIAL_CERTIFICATE', 'CERT-001',
-                        ?, ?, ?, 'II', FALSE, NULL, 'CURRENT', ?, 99)
+                        ?, ?, ?, '第二类', FALSE, NULL, 'CURRENT', ?, 99)
                 """, LocalDate.of(2021, 2, 1), LocalDate.of(2021, 3, 1),
                 LocalDate.of(2026, 8, 20), LocalDateTime.of(2021, 3, 1, 9, 0));
         jdbcTemplate.update("""

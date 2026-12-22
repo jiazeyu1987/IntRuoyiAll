@@ -117,7 +117,7 @@ import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificatePreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 const previewOpen=ref(false),previewSource=ref<OnlineFilePreviewSource>()
 const previewFile=(id:number|string)=>{previewSource.value=buildDccRegistrationCertificatePreviewSource(id);previewOpen.value=true}
-import { emptyFacts, parseFacts, validateChangeFacts, is510k } from '../shared/facts'
+import { emptyFacts, classificationLabel, parseFacts, validateChangeFacts, is510k } from '../shared/facts'
 const props=defineProps<{modelValue:boolean;certificate?:DccRegistrationCertificatePageItemVO;requestId?:number|string}>()
 const emit=defineEmits<{'update:modelValue':[boolean];saved:[]}>()
 const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:modelValue',v)})
@@ -324,7 +324,7 @@ const restoreDraft = (draft: FdaChangeDraft) => {
   })
   const [se, summary, indications, extras] = [draft.letter, draft.summary, draft.indications, draft.otherFiles].map(restoreFiles)
   // Restore user inputs only. Approved file references are server-managed.
-  facts.value = { ...draft.facts, fdaFileReferences: approvedFacts.value.fdaFileReferences }
+  facts.value = { ...draft.facts, classification: classificationLabel(draft.facts.certificateType, draft.facts.classification), fdaFileReferences: approvedFacts.value.fdaFileReferences }
   values.PRODUCT_NAME = draft.productName
   other.value = draft.other
   for (const file of retainedFiles.value) file.retained = draft.retainedIds.includes(String(file.id))

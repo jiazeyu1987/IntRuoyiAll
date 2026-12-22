@@ -91,7 +91,7 @@ const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
-import { emptyFacts, validateCreationFacts, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
+import { emptyFacts, parseFacts, validateCreationFacts, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
 const props = defineProps<{modelValue:boolean;requestId?:number|string;handlingTaskId?:number|string;taskProject?:{id:string;projectCode:string;projectName:string}}>()
 const emit = defineEmits<{'update:modelValue':[boolean]; saved:[]}>()
 let submitted = false
@@ -234,7 +234,7 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  materialValidationAttempted.value=false
  error.value=''
  const old=facts.value
-facts.value={certificateType:type,ownProduct:old.ownProduct,classification:old.classification,certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
+facts.value={certificateType:type,ownProduct:old.ownProduct,classification:'',certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
  projectCodeIds.value=taskProjectId.value != null ? [String(taskProjectId.value)] : [];productName.value=''
  entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[]
 })
@@ -261,7 +261,7 @@ watch([() => props.modelValue, () => props.requestId], async ([visible, requestI
   if (current !== generation) return
   let frozen;try{frozen=JSON.parse(result.request.detailJson)}catch(cause){console.error('注册证重提内容解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请内容格式有误，无法重提，请联系管理员核对。')}const draft=frozen.draft
  if(!draft||!frozen.factsJson)throw new Error('该申请未保留完整提交内容，不能自动回填，请联系注册部核对')
- try{facts.value=JSON.parse(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};
+ try{facts.value=parseFacts(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};
  if(facts.value.certificateType==='DOMESTIC')delete facts.value.approvalDate
  if (frozen.handlingTaskId != null) {
   if (draft.projectCodeId == null || (props.taskProject && String(props.taskProject.id) !== String(draft.projectCodeId))) {

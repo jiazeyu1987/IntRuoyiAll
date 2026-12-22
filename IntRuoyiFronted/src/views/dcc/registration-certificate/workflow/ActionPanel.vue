@@ -31,7 +31,9 @@
             <el-form-item label="注册证号"><el-input v-model="draftForm.certificateNo" /></el-form-item>
             <el-form-item label="生效日期"><el-date-picker v-model="draftForm.effectiveDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item label="有效期至"><el-date-picker v-model="draftForm.expiryDate" type="date" value-format="YYYY-MM-DD" /></el-form-item>
-            <el-form-item label="类别"><el-input v-model="draftForm.classification" /></el-form-item>
+            <el-form-item label="类别"><el-select v-model="draftForm.classification" placeholder="请选择产品分类">
+              <el-option v-for="value in classificationOptions('DOMESTIC')" :key="value" :label="value" :value="value" />
+            </el-select></el-form-item>
             <el-form-item label="备注">
               <el-input v-model="draftForm.remark" maxlength="1024" show-word-limit />
             </el-form-item>
@@ -91,6 +93,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { classificationOptions } from '../shared/facts'
 import { resolveRegistrationCertificateUserMessage } from '../shared/state'
 import {
   createRegistrationCertificateDraft,

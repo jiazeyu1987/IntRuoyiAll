@@ -21,7 +21,7 @@ for (const file of [
 }
 
 const source = read(renewalDialogPath)
-const categoryItemStart = source.indexOf('<el-form-item label="类别" prop="classification">')
+const categoryItemStart = source.indexOf('<el-form-item label="产品分类" prop="classification" required>')
 const categoryItemEnd = source.indexOf('</el-form-item>', categoryItemStart)
 
 assert.notEqual(categoryItemStart, -1, 'renewal dialog must render the category form item')
@@ -29,11 +29,8 @@ assert.notEqual(categoryItemEnd, -1, 'renewal category form item must be closed'
 
 const categoryItem = source.slice(categoryItemStart, categoryItemEnd)
 
-assert.match(
-  source,
-  /const\s+REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS\s*=\s*\[\s*'三类',\s*'二类',\s*'一类'\s*\]\s+as\s+const/,
-  'renewal dialog must define the exact category options in business order'
-)
+assert.match(source, /form.classification = currentFacts.value\?\.classification/)
+assert.doesNotMatch(categoryItem, /allow-create|filterable/)
 assert.match(
   categoryItem,
   /<el-select\b[\s\S]*v-model="form\.classification"/,
@@ -46,12 +43,12 @@ assert.match(
 )
 assert.match(
   categoryItem,
-  /placeholder="请选择变更后的类别"/,
+  /placeholder="请选择产品分类"/,
   'renewal category placeholder must match dropdown behavior'
 )
 assert.match(
   categoryItem,
-  /v-for="option in REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS"/,
+  /v-for="option in classificationOptions\(currentFacts\?\.certificateType\)"/,
   'renewal category select must render options from the exact category option list'
 )
 assert.match(categoryItem, /:label="option"/, 'renewal category option label must use the business value')
@@ -68,7 +65,7 @@ const rulesBlock = source.slice(
 )
 assert.match(
   rulesBlock,
-  /classification:\s*\[[\s\S]*new Error\('请选择变更后的类别'\)[\s\S]*trigger:\s*'change'/,
+  /classification:\s*\[[\s\S]*isStandardClassification\(currentFacts\.value\?\.certificateType, value\)[\s\S]*'请选择产品分类'[\s\S]*trigger:\s*'change'/,
   'renewal category validation must be triggered by dropdown changes'
 )
 
@@ -82,12 +79,12 @@ assert.match(
 const renewalLifecycleE2e = read(renewalLifecycleE2ePath)
 assert.match(
   renewalLifecycleE2e,
-  /registration-certificate-upload-classification[\s\S]*'二类'/,
+  /registration-certificate-upload-classification[\s\S]*'第二类'/,
   'renewal lifecycle E2E must choose the initial upload category through the upload dropdown'
 )
 assert.match(
   renewalLifecycleE2e,
-  /registration-certificate-renewal-classification[\s\S]*'三类'/,
+  /registration-certificate-renewal-classification[\s\S]*'第三类'/,
   'renewal lifecycle E2E must choose the changed renewal category through the renewal dropdown anchor'
 )
 assert.doesNotMatch(
@@ -97,12 +94,12 @@ assert.doesNotMatch(
 )
 assert.match(
   renewalLifecycleE2e,
-  /classification:\s*'三类'/,
+  /classification:\s*'第三类'/,
   'renewal lifecycle E2E evidence must expect the selected dropdown category'
 )
 assert.match(
   renewalLifecycleE2e,
-  /expect\(renewalDetail\.classification\)\.toBe\('三类'\)/,
+  /expect\(renewalDetail\.classification\)\.toBe\('第三类'\)/,
   'renewal lifecycle E2E must verify the selected dropdown category'
 )
 

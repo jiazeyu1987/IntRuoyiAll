@@ -1,6 +1,9 @@
-import { factOptions, parseFacts } from '../shared/facts'
+import { classificationLabel, classificationOptions, factOptions, parseFacts } from '../shared/facts'
 import { formatRegistrationCertificateDate } from '../shared/state'
 export const certificateTypes = ['DOMESTIC', 'CE', 'FDA']
+export const classificationFilterOptions = (type?: string) =>
+  Array.from(new Set((type ? [type] : certificateTypes).flatMap(classificationOptions)))
+    .map(value => ({ value, label: value }))
 export const typeNames: Record<string, string> = { DOMESTIC: '国内', CE: 'CE', FDA: 'FDA' }
 export const labels: Record<string, string> = {
   certificateType: '注册证类型',
@@ -108,6 +111,7 @@ export const cellValue = (row: any, key: string) => {
   const facts = parseFacts(row.factsJson)
   if (!applicable(key, [facts.certificateType])) return ''
   if (key === 'certificateType') return typeNames[facts.certificateType]
+  if (key === 'classification') return classificationLabel(facts.certificateType, row.classification)
   if (key === 'ceCertificateNo')
     return (facts.ceCertificates ?? [])
       .map((item) => item.certificateNo)
@@ -117,7 +121,6 @@ export const cellValue = (row: any, key: string) => {
     'productName',
     'projectCode',
     'ownerCompanyName',
-    'classification',
     'status',
     'reminder',
     'entrustedProduction'

@@ -707,7 +707,7 @@ test('renewal cards read the event snapshot, format independent dates and expose
     strict.equal(rendered['有效期至'],'2030-05-01')
     strict.equal(rendered['产品分类是否变更'],'是')
     strict.equal(rendered['变更后注册证号'],'延续编号')
-    strict.equal(rendered['变更后类别'],'III')
+    strict.equal(rendered['变更后类别'],'第三类')
     strict.match(c.label(card),/延续注册证主件.*延续主件甲\.pdf.*延续主件乙\.pdf/)
     strict.doesNotMatch(c.label(card),/作废\.pdf|另一版本\.pdf|后续编号/)
     strict.deepEqual(c.state.view.all.map(row=>row.id).sort(),[1100,1101,2200])

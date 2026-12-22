@@ -172,7 +172,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
             rows.add(row);
             var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(row.snapshotId()).getFactsJson());
             facts.setCertificateType(types[index]);
-            facts.setClassification("Class I");
+            facts.setClassification(index == 2 ? "Ⅰ" : index == 0 ? "二类" : index == 3 ? "Ⅱ类" : "Class I");
             facts.setExpiryDate("FDA".equals(types[index]) ? null : index == 5 ? today.minusDays(1) : today.plusYears(5));
             facts.setEffectiveDate(index == 3 ? today.plusDays(1) : today.minusYears(1));
             jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts.toJson(), row.snapshotId());
@@ -203,6 +203,18 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
             assertEquals(rows.get(5).versionId(), actual.get(5));
         }
         query.setPageNo(1); query.setPageSize(10); query.setSortField(null); query.setSortOrder(null);
+        query.setClassification("第二类");
+        var domestic = queryService.getPage(1L,99L,query,context("CLASS-DOMESTIC-ALIASES"));
+        assertEquals(2L, domestic.getTotal());
+        assertTrue(domestic.getList().stream().allMatch(item -> "第二类".equals(item.getClassification())));
+        var otherClass = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "CLASS-IS", true, 20L);
+        var otherFacts = DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(otherClass.snapshotId()).getFactsJson());
+        otherFacts.setCertificateType("CE");
+        otherFacts.setClassification("Class Is");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", otherFacts.toJson(), otherClass.snapshotId());
+        query.setClassification("Class I");
+        assertEquals(4L, queryService.getPage(1L,99L,query,context("CLASS-PRECISE")).getTotal());
+        query.setClassification(null);
         query.setCombinedFilters(java.util.Map.of("classification",List.of("CE|Class I")));
         assertEquals(2L, queryService.getPage(1L,99L,query,context("COMBINED-CLASS-CE")).getTotal());
         query.setCombinedFilters(java.util.Map.of("classification",List.of("CE|Class I", "FDA|Class I")));
@@ -518,7 +530,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var visibleRow = page.getList().get(1);
         assertEquals("Owner A", visibleRow.getOwnerCompanyName());
         assertEquals("DCC-PROJ-20", visibleRow.getProjectCode());
-        assertEquals("II", visibleRow.getClassification());
+        assertEquals("第二类", visibleRow.getClassification());
         assertEquals("Remark CERT-VISIBLE", visibleRow.getRemark());
         assertFalse(visibleRow.getHasPendingRenewal(),
                 "a current certificate without an open renewal must remain available for renewal submission");
@@ -710,7 +722,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                 .certificateNo("VISIBLE")
                 .ownerCompanyName("Owner")
                 .productName("Product CERT-VISIBLE")
-                .classification("II")
+                .classification("第二类")
                 .registrantName("Sensitive Registrant")
                 .modelSpecification("Sensitive Model")
                 .productionAddress("Sensitive Production")
@@ -1042,7 +1054,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(old.versionId(), item.getVersionId());
         assertEquals("Owner A", item.getOwnerCompanyName());
         assertEquals("Product CERT-OLD", item.getProductName());
-        assertEquals("II", item.getClassification());
+        assertEquals("第二类", item.getClassification());
         assertEquals("CERT-OLD", item.getCertificateNo());
         assertEquals("DOMESTIC", item.getCertificateType());
         assertEquals(LocalDate.of(2031, 9, 1), item.getExpiryDate());

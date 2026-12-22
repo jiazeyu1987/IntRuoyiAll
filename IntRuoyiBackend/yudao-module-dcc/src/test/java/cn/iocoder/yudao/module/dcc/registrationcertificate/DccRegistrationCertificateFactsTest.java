@@ -6,6 +6,31 @@ import java.time.LocalDate;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 class DccRegistrationCertificateFactsTest {
+ @Test void classificationMustMatchTheSelectedTypeEvenWhenNamesOverlap() {
+  var options = java.util.Map.of(
+    "DOMESTIC", List.of("第一类", "第二类", "第三类"),
+    "CE", List.of("Class I", "Class Is", "Class Im", "Class Ir", "Class IIa", "Class IIb", "Class III"),
+    "FDA", List.of("Class I", "Class II", "Class III"));
+  var values = new java.util.HashSet<>(List.of("II", "二类", "Class IIc", "自定义", "Class i"));
+  options.values().forEach(values::addAll);
+  options.forEach((type, allowed) -> {
+   var facts = base(type);
+   facts.setCertificateStatus(null);
+   if (!"FDA".equals(type)) facts.setExpiryDate(LocalDate.of(2030,1,1));
+   if ("CE".equals(type)) facts.setApprovalDate(LocalDate.of(2026,1,1));
+   if ("DOMESTIC".equals(type)) {
+    facts.setCertificateNo("CN-1");
+    facts.setFirstObtainedDate(LocalDate.of(2025,1,1));
+    facts.setEffectiveDate(LocalDate.of(2026,1,1));
+   }
+   for (String value : values) {
+    facts.setClassification(value);
+    if (allowed.contains(value)) assertDoesNotThrow(facts::validateCreation);
+    else assertThrows(ServiceException.class, facts::validateCreation, type + " " + value);
+   }
+  });
+ }
+
  @Test void traditional510kRequiresNumberForUploadAndReplacementWhileExemptDoesNot(){
   var f=base("FDA");f.setSubmissionType("TRADITIONAL_510K");f.setCustomerHeld(true);f.setCustomerName("客户甲");f.setCertificateHolder("Customer A");
   f.setApprovalLetterStatus("VALID");f.setFactoryRegistrationStatus("ACTIVE");
@@ -101,5 +126,5 @@ class DccRegistrationCertificateFactsTest {
   var models=DccRegistrationCertificateFacts.parse(ce.toJson());models.setModelSpecifications(List.of("A"));assertThrows(ServiceException.class,()->models.validateChangeFrom(ce));models.setChangeDescription("本次增加A型号");assertDoesNotThrow(()->models.validateChangeFrom(ce));
   models.setOtherContentDescription("其他内容");assertEquals("其他内容",DccRegistrationCertificateFacts.parse(models.toJson()).getOtherContentDescription());
  }
- private static DccRegistrationCertificateFacts base(String type){var f=new DccRegistrationCertificateFacts();f.setCertificateType(type);f.setOwnProduct(false);f.setClassification("II");if(!"FDA".equals(type))f.setCertificateStatus("VALID");else{f.setTradeName("无");f.setSubmissionType("EXEMPT");f.setRegulationCode("21 CFR 870.1330");f.setListingNumber("D498215");f.setListingDate(LocalDate.of(2026,1,1));f.setCustomerHeld(false);f.setFactoryRegistrationStatus("ACTIVE");}return f;}
+ private static DccRegistrationCertificateFacts base(String type){var f=new DccRegistrationCertificateFacts();f.setCertificateType(type);f.setOwnProduct(false);f.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");if(!"FDA".equals(type))f.setCertificateStatus("VALID");else{f.setTradeName("无");f.setSubmissionType("EXEMPT");f.setRegulationCode("21 CFR 870.1330");f.setListingNumber("D498215");f.setListingDate(LocalDate.of(2026,1,1));f.setCustomerHeld(false);f.setFactoryRegistrationStatus("ACTIVE");}return f;}
 }

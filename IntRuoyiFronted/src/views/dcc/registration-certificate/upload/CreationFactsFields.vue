@@ -8,6 +8,16 @@
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
             <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = null"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
+          <template v-else-if="field === 'classification'">
+            <select id="creation-classification" v-model="model.classification" class="form-control" required
+              data-testid="registration-certificate-upload-classification">
+              <option value="" disabled>请选择产品分类</option>
+              <option v-for="value in classificationOptions(model.certificateType)" :key="value" :value="value">{{ value }}</option>
+            </select>
+            <span v-if="model.classification && !isStandardClassification(model.certificateType, model.classification)">
+              原分类为“{{ model.classification }}”，请重新选择产品分类
+            </span>
+          </template>
           <select v-else-if="field === 'certificateStatus'" id="creation-certificateStatus" v-model="displayedStatus" class="form-control">
             <option :value="undefined">按有效期自动判断</option>
             <option value="VALID" disabled>有效（由有效期自动判断）</option>
@@ -23,7 +33,7 @@
           </div>
           <textarea v-else-if="field === 'remark'" :id="`creation-${field}`" v-model="model[field]" class="form-control" rows="3" maxlength="1024" :placeholder="placeholders[field]"></textarea>
           <el-date-picker v-else-if="field.endsWith('Date')" :id="`creation-${field}`" v-model="model[field]" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-required="required(field)"/>
-          <input v-else :id="`creation-${field}`" :data-testid="field === 'classification' ? 'registration-certificate-upload-classification' : undefined" v-model="model[field]" class="form-control" :class="{ 'font-mono': ['certificateNo', 'productCode', 'notifiedBodyCode', 'kpNumber', 'regulationCode', 'listingNumber'].includes(field) }" type="text" :readonly="lockedFields?.includes(field)" :placeholder="placeholders[field] || '请输入' + factLabels[field]" :maxlength="field === 'projectCode' ? 128 : 4096" :aria-required="required(field)"/>
+          <input v-else :id="`creation-${field}`" v-model="model[field]" class="form-control" :class="{ 'font-mono': ['certificateNo', 'productCode', 'notifiedBodyCode', 'kpNumber', 'regulationCode', 'listingNumber'].includes(field) }" type="text" :readonly="lockedFields?.includes(field)" :placeholder="placeholders[field] || '请输入' + factLabels[field]" :maxlength="field === 'projectCode' ? 128 : 4096" :aria-required="required(field)"/>
         </div>
       </div>
     </div>
@@ -40,7 +50,7 @@
 import { computed, watch } from 'vue'
 import { formatBusinessDateTime } from '@/utils/businessTime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
+import { classificationOptions, isStandardClassification, factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[] }>()
 const required = (field: string) => (field === 'customerName' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
@@ -80,7 +90,6 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
 })
 const placeholders = computed<Record<string, string>>(() => ({
   certificateHolder: model.value.certificateType === 'CE' ? '请输入 Legal Manufacturer' : model.value.certificateType === 'FDA' ? '请输入 510(k) / PMA Holder' : '请输入注册人 / 持证主体名称',
-  classification: model.value.certificateType === 'DOMESTIC' ? '例如：Ⅱ类 / Ⅲ类' : model.value.certificateType === 'CE' ? '例如：Class IIa / Class III' : '例如：Class I / Class II / Class III',
   certificateNo: '例如：国械注准2026XXXXXXX', productNameEn: model.value.certificateType === 'FDA' ? '请输入 Device Name (English)' : '请输入产品英文名称', productCode: model.value.certificateType === 'FDA' ? '例如：DQX / LOX' : '请输入产品代码', tradeName: '请输入 Trade Name / 商品名',
   notifiedBodyCode: '例如：0123 / 2797', kpNumber: '例如：K253418 / P240012', regulationCode: '例如：21 CFR 870.1330', listingNumber: '例如：D498215',
   registrationLink: model.value.certificateType === 'CE' ? 'https:// 请输入 EUDAMED 或公告机构验证链接' : model.value.certificateType === 'FDA' ? 'https:// 请输入 FDA CDRH 数据库检索链接' : 'https:// 请输入官方数据库查询链接',

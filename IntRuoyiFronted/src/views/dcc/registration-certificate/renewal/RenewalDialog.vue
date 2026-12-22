@@ -89,24 +89,27 @@
               />
             </el-form-item>
           </el-col>
-          <el-col v-if="!isCeRenewal" :span="12" :xs="24">
-            <el-form-item label="类别" prop="classification">
-              <el-select
-                v-model="form.classification"
-                clearable
-                placeholder="请选择变更后的类别"
-                data-testid="registration-certificate-renewal-classification"
-              >
-                <el-option
-                  v-for="option in REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS"
-                  :key="option"
-                  :label="option"
-                  :value="option"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
         </template>
+        <el-col :span="12" :xs="24">
+          <el-form-item label="产品分类" prop="classification" required>
+            <el-select
+              v-model="form.classification"
+              :disabled="!isCeRenewal && !form.categoryChanged"
+              placeholder="请选择产品分类"
+              data-testid="registration-certificate-renewal-classification"
+            >
+              <el-option
+                v-for="option in classificationOptions(currentFacts?.certificateType)"
+                :key="option"
+                :label="option"
+                :value="option"
+              />
+            </el-select>
+            <span v-if="form.classification && !isStandardClassification(currentFacts?.certificateType, form.classification)">
+              原分类为“{{ form.classification }}”，请重新选择产品分类
+            </span>
+          </el-form-item>
+        </el-col>
         <el-col :span="24" :xs="24">
           <el-form-item label="延续注册证文件" required>
             <el-upload
@@ -167,8 +170,7 @@ import {
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
-import { parseFacts } from '../shared/facts'
-import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
+import { parseFacts, classificationOptions, isStandardClassification } from '../shared/facts'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
 import {
@@ -218,7 +220,6 @@ const renewalDateLabel = (value: unknown) => {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value
   return '\u65e5\u671f\u672a\u8bb0\u5f55'
 }
-const REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS = ['三类', '二类', '一类'] as const
 const RENEWAL_DATE_ORDER_MESSAGE = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const RENEWAL_APPROVAL_DATE_MESSAGE = '批准日期不能晚于当前日期'
 
@@ -232,7 +233,8 @@ const form = reactive({
 })
 
 const certificate = computed(() => props.certificate)
-const isCeRenewal = computed(() => certificate.value ? parseFacts(certificate.value.factsJson).certificateType === 'CE' : false)
+const currentFacts = computed(() => certificate.value ? parseFacts(certificate.value.factsJson) : undefined)
+const isCeRenewal = computed(() => currentFacts.value?.certificateType === 'CE')
 const currentCertificateNo = computed(() => {
   if (!certificate.value) return ''
   const facts = parseFacts(certificate.value.factsJson)
@@ -270,6 +272,7 @@ watch(() => [props.modelValue, props.certificate], async (_, previous) => {
   voidChangeIds.value = []
   voidOriginalCertificate.value = false
   if (!props.modelValue || !props.certificate) return
+  form.classification = currentFacts.value?.classification ?? ''
   if (isCeRenewal.value) {
     form.certificateNo = currentCertificateNo.value
     return
@@ -375,8 +378,8 @@ const rules = reactive<FormRules>({
   classification: [
     {
       validator: (_rule, value: string, callback) => {
-        if (form.categoryChanged && !value?.trim()) {
-          callback(new Error('请选择变更后的类别'))
+        if (!isStandardClassification(currentFacts.value?.certificateType, value)) {
+          callback(new Error(!isCeRenewal.value && !form.categoryChanged ? '原分类不符合标准，请选择分类变更并重新选择产品分类' : '请选择产品分类'))
           return
         }
         callback()
@@ -429,7 +432,7 @@ const handleFileRemove = () => {
 const handleCategoryChanged = () => {
   if (!form.categoryChanged) {
     form.certificateNo = ''
-    form.classification = ''
+    form.classification = currentFacts.value?.classification ?? ''
     formRef.value?.clearValidate(['certificateNo', 'classification'])
   }
 }
@@ -480,7 +483,7 @@ const submitRenewal = async (request: number) => {
   if (!isCeRenewal.value) payload.append('categoryChanged', String(form.categoryChanged))
   if (isCeRenewal.value || form.categoryChanged) {
     payload.append('certificateNo', form.certificateNo.trim())
-    if (!isCeRenewal.value) payload.append('classification', form.classification.trim())
+    payload.append('classification', form.classification.trim())
   }
   payload.append('file', selectedFile.value)
   if (!isCeRenewal.value) {

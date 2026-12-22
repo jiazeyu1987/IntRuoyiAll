@@ -32,7 +32,7 @@ function mount(path,props,api={}){
  const reactive=vue.reactive(props),app=renderer.createApp({render:()=>vue.h(exports.default,reactive)}),host=app.mount({children:[]})
  return {props:reactive,state:host.$.subTree.component.setupState,app,messages}
 }
-const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'II',certificateNo:'原证号',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
+const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'第二类',certificateNo:'原证号',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
 const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[],getUploadEntrustedEnterprises:async()=>[],...extra})
 async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
@@ -81,7 +81,7 @@ test('CE: explicit approval date survives actual upload submission', async () =>
  try {
   c.props.modelValue=true; await drain()
   c.state.facts.certificateType='CE'; await drain()
-  await fillUpload(c.state, {certificateType:'CE', ownProduct:false, classification:'II', certificateStatus:'VALID', approvalDate:'2026-11-28', expiryDate:'2027-11-28', ceCertificates:[]})
+  await fillUpload(c.state, {certificateType:'CE', ownProduct:false, classification:'Class IIa', certificateStatus:'VALID', approvalDate:'2026-11-28', expiryDate:'2027-11-28', ceCertificates:[]})
   c.state.files=[raw('certificate.pdf')]
   await c.state.submit()
   assert.equal(c.state.error,''); assert.equal(calls.length,1)

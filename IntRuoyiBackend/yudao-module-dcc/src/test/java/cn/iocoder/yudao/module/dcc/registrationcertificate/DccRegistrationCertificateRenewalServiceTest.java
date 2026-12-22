@@ -212,6 +212,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         var snapshot = snapshotMapper.selectById(current.currentSnapshotId());
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         facts.setCertificateType("CE");
+        facts.setClassification("IIa");
         facts.setEffectiveDate(null);
         var revision = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.CeCertificate();
         revision.setRevision("Rev.1");
@@ -245,7 +246,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         var renewal = versionMapper.selectById(result.renewalVersionId());
         assertEquals(command.approvalDate(), renewal.getEffectiveDate());
         assertEquals("CE-002", renewal.getCertificateNo());
-        assertEquals("II", renewal.getClassification());
+        assertEquals("Class IIa", renewal.getClassification());
         assertEquals("OLD", versionMapper.selectById(current.currentVersionId()).getStatus());
         var saved = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
@@ -264,7 +265,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         var current = seedCurrentCertificate();
         var snapshot = snapshotMapper.selectById(current.currentSnapshotId());
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
-        facts.setCertificateType("CE");facts.setEffectiveDate(null);
+        facts.setCertificateType("CE");facts.setClassification("Class IIa");facts.setEffectiveDate(null);
         var revision = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.CeCertificate();
         revision.setRevision("R04");revision.setCertificateNo("SIMULATION-CE-R04");facts.setCeCertificates(List.of(revision));
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts.toJson(),snapshot.getId());
@@ -299,7 +300,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void ceRenewalApprovalFreezesAndReplaysThreeFieldsWithoutChangingOtherFacts() {
+    void ceRenewalApprovalFreezesAndReplaysSelectedClassificationWithoutChangingOtherFacts() {
         CurrentFixture current = seedCurrentCertificate();
         jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET effective_date = NULL WHERE id = ?", current.currentVersionId());
         var snapshot = snapshotMapper.selectById(current.currentSnapshotId());
@@ -320,7 +321,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         var submitted = service.submitRenewalForApproval(new DccRegistrationCertificateRenewalSubmitCommand(
                 1L, 99L, "ce-three-fields-submit", "trace-ce-three-fields", current.certificateId(), 1,
                 current.currentVersionId(), LocalDate.of(2026, 8, 1), null,
-                LocalDate.of(2031, 9, 1), null, "CE-002", null, renewalApprovalFile()));
+                LocalDate.of(2031, 9, 1), null, "CE-002", "Class Ir", renewalApprovalFile()));
         assertEquals(current.currentVersionId(), certificateMapper.selectById(current.certificateId()).getCurrentVersionId());
         assertEquals("CURRENT", versionMapper.selectById(current.currentVersionId()).getStatus());
         String frozen = jdbcTemplate.queryForObject("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id = ?",
@@ -329,13 +330,14 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals("CE", detail.get("certificateType"));
         assertNull(detail.get("effectiveDate"));
         assertEquals("CE-002", detail.get("certificateNo"));
+        assertEquals("Class Ir", detail.get("classification"));
         assertEquals(1, jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status = 'APPROVED' WHERE id = ?", submitted.requestId()));
         var result = service.approveRenewalRequest(1L, 100L, submitted.requestId(), "ce-three-fields-approved");
         assertEquals("CURRENT", result.renewalVersionStatus());
         var renewal = versionMapper.selectById(result.renewalVersionId());
         assertEquals(LocalDate.of(2026,8,1),renewal.getEffectiveDate());
         assertEquals("CE-002", renewal.getCertificateNo());
-        assertEquals("IIb", renewal.getClassification());
+        assertEquals("Class Ir", renewal.getClassification());
         assertEquals("OLD", versionMapper.selectById(current.currentVersionId()).getStatus());
         var saved = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
@@ -344,7 +346,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(facts.getFirstObtainedDate(), saved.getFirstObtainedDate());
         assertEquals(LocalDate.of(2026,8,1),saved.getEffectiveDate());
         assertEquals("SUSPENDED", saved.getCertificateStatus());
-        assertEquals("IIb", saved.getClassification());
+        assertEquals("Class Ir", saved.getClassification());
     }
 
     @Test
@@ -360,11 +362,11 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                 current.currentVersionId(),current.stagedFileId(),LocalDate.of(2026,8,1),null,
                 LocalDate.of(2031,9,1),null,"CE-RENEWED",null));
         var renewal=versionMapper.selectById(result.renewalVersionId());
-        assertEquals("IIb",renewal.getClassification());
+        assertEquals("Class IIb",renewal.getClassification());
         assertEquals(LocalDate.of(2026,8,1),renewal.getEffectiveDate());
         assertEquals("II",versionMapper.selectById(current.currentVersionId()).getClassification());
         var saved=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
-        assertEquals("IIb",saved.getClassification());assertEquals(LocalDate.of(2026,8,1),saved.getEffectiveDate());
+        assertEquals("Class IIb",saved.getClassification());assertEquals(LocalDate.of(2026,8,1),saved.getEffectiveDate());
         assertEquals(facts.getFirstObtainedDate(),saved.getFirstObtainedDate());
     }
 
@@ -380,7 +382,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                 current.currentVersionId(),current.stagedFileId(),LocalDate.of(2026,8,1),LocalDate.of(2026,8,17),
                 LocalDate.of(2031,9,1),false,null,null));
         var renewal=versionMapper.selectById(result.renewalVersionId());
-        assertEquals("DOM-CHANGED",renewal.getCertificateNo());assertEquals("III",renewal.getClassification());
+        assertEquals("DOM-CHANGED",renewal.getCertificateNo());assertEquals("第三类",renewal.getClassification());
         assertEquals("CERT-001",versionMapper.selectById(current.currentVersionId()).getCertificateNo());
         assertEquals("II",versionMapper.selectById(current.currentVersionId()).getClassification());
     }
@@ -492,7 +494,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(2, renewal.getVersionNo());
         assertEquals(current.currentSnapshotId(), renewal.getBaseSnapshotId());
         assertEquals("CERT-001", renewal.getCertificateNo());
-        assertEquals("II", renewal.getClassification());
+        assertEquals("第二类", renewal.getClassification());
         assertEquals(false, renewal.getCategoryChanged());
         assertEquals(LocalDate.of(2026, 8, 1), renewal.getApprovalDate());
         assertEquals(LocalDate.of(2026, 9, 1), renewal.getEffectiveDate());
@@ -552,7 +554,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
 
         DccRegistrationCertificateVersionDO renewal = versionMapper.selectById(result.renewalVersionId());
         assertEquals("CERT-002", renewal.getCertificateNo());
-        assertEquals("III", renewal.getClassification());
+        assertEquals("第三类", renewal.getClassification());
         assertEquals(true, renewal.getCategoryChanged());
         assertEquals(current.currentVersionId(),
                 certificateMapper.selectById(current.certificateId()).getCurrentVersionId());
@@ -632,6 +634,17 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                         LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2031, 9, 1), null, null, null)));
         assertEquals(REGISTRATION_CERTIFICATE_RENEWAL_CATEGORY_CHANGE_REQUIRED.getCode(), missingCategory.getCode());
         assertNull(certificateMapper.selectById(current.certificateId()).getPendingVersionId());
+    }
+
+    @Test
+    void domesticRenewalRejectsInternationalClassification() {
+        CurrentFixture current = seedCurrentCertificate();
+        var error = assertThrows(ServiceException.class, () -> service.uploadRenewalCandidate(
+                new DccRegistrationCertificateRenewalCommand(1L, 99L, "invalid-class", "trace-invalid-class",
+                        current.certificateId(), 1, current.currentVersionId(), current.stagedFileId(),
+                        LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1),
+                        LocalDate.of(2031, 9, 1), true, "NEW-CN", "Class IIa")));
+        assertEquals("请选择当前注册证类型对应的产品分类", error.getMessage());
     }
 
     @Test
@@ -729,7 +742,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                 """, String.class);
         Map<?, ?> detail = JsonUtils.parseObject(detailJson, Map.class);
         assertEquals("CERT-001", detail.get("certificateNo"));
-        assertEquals("II", detail.get("classification"));
+        assertEquals("第二类", detail.get("classification"));
         assertEquals("Product A", detail.get("productName"));
         assertEquals("Company A", detail.get("ownerCompanyName"));
         assertEquals(1, count("""
@@ -779,7 +792,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
 
         DccRegistrationCertificateVersionDO renewal = versionMapper.selectById(approveResult.renewalVersionId());
         assertEquals("CERT-001", renewal.getCertificateNo());
-        assertEquals("II", renewal.getClassification());
+        assertEquals("第二类", renewal.getClassification());
         assertEquals(false, renewal.getCategoryChanged());
     }
 
@@ -1213,7 +1226,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         return new DccRegistrationCertificateRenewalCommand(
                 1L, 99L, key, "trace-" + key, certificateId, 1, currentVersionId, businessFileId,
                 LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2031, 9, 1),
-                true, "CERT-002", "III");
+                true, "CERT-002", "第三类");
     }
 
     private int count(String sql, Object... args) {

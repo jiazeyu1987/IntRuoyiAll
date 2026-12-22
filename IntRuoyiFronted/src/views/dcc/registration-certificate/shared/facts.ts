@@ -1,6 +1,39 @@
 import type { DccRegistrationCertificateProjectProduct } from '@/api/dcc/registrationCertificate'
 
 export type CertificateType = 'DOMESTIC' | 'CE' | 'FDA'
+const domestic = ['第一类', '第二类', '第三类'] as const
+const ce = ['Class I', 'Class Is', 'Class Im', 'Class Ir', 'Class IIa', 'Class IIb', 'Class III'] as const
+const fda = ['Class I', 'Class II', 'Class III'] as const
+
+export function classificationOptions(type?: string): readonly string[] {
+  switch (type) {
+    case 'DOMESTIC': return domestic
+    case 'CE': return ce
+    case 'FDA': return fda
+    default: return []
+  }
+}
+
+export function isStandardClassification(type: string | undefined, value: unknown): boolean {
+  return typeof value === 'string' && classificationOptions(type).includes(value)
+}
+
+// Only resolve unambiguous historical spellings within the original certificate type.
+export function classificationLabel(type: string | undefined, value: unknown): string {
+  const original = String(value ?? '').trim()
+  const key = original.toUpperCase().replaceAll(' ', '')
+    .replaceAll('Ⅲ', 'III').replaceAll('Ⅱ', 'II').replaceAll('Ⅰ', 'I')
+  if (type === 'DOMESTIC') {
+    if (['第一类', '一类', 'I类', 'I'].includes(key)) return domestic[0]
+    if (['第二类', '二类', 'II类', 'II'].includes(key)) return domestic[1]
+    if (['第三类', '三类', 'III类', 'III'].includes(key)) return domestic[2]
+  } else if (type === 'CE' || type === 'FDA') {
+    const suffix = key.replace(/^CLASS/, '')
+    return classificationOptions(type).find(label => label.slice(6).toUpperCase() === suffix) ?? original
+  }
+  return original
+}
+
 export interface CertificateFacts {
   certificateType: CertificateType
   ownProduct: boolean
@@ -28,6 +61,7 @@ export const parseFacts = (json?: string): CertificateFacts => {
     throw new Error('注册证完整信息格式有误，无法读取，请联系管理员核对后重新打开。')
   }
   if (!facts || !['DOMESTIC', 'CE', 'FDA'].includes(facts.certificateType)) throw new Error('注册证类型无效')
+  if (facts.classification != null) facts.classification = classificationLabel(facts.certificateType, facts.classification)
   return facts
 }
 export const submissionTypes = [
@@ -71,6 +105,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
   validateFacts(facts)
 }
 export const factOptions = (field: string, type: CertificateType): Array<{label: string; value: any}> => {
+  if (field === 'classification') return classificationOptions(type).map(value => ({ label: value, value }))
   if (field === 'certificateStatus') return [{value:'VALID',label:'有效'}, {value:'EXPIRED',label:'失效'}, ...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}]
   if (field === 'submissionType') return submissionTypes
   if (field === 'approvalLetterStatus') return [{value:'VALID',label:'有效'},{value:'REVOKED',label:'撤销'}]
@@ -95,6 +130,7 @@ export const validateFacts = (facts: CertificateFacts) => {
   if (facts.certificateType === 'FDA' && facts.customerHeld === true && (typeof facts.customerName !== 'string' || !facts.customerName.trim())) throw new Error('客户持证时请填写客户名称')
   const required = requiredFactFieldsFor(facts.certificateType)
   for (const field of required) if (facts[field] === undefined || facts[field] === null || facts[field] === '') throw new Error(`请填写${factLabels[field]}`)
+  if (!isStandardClassification(facts.certificateType, facts.classification)) throw new Error('请选择当前注册证类型对应的产品分类')
   if (facts.certificateType === 'CE' && facts.modelSpecifications) {
     const models = facts.modelSpecifications.map(model => model.trim())
     if (models.some(model => !model) || new Set(models).size !== models.length) throw new Error('型号规格须填写且不能重复')

@@ -207,6 +207,10 @@ public class DccRegistrationCertificateAttributeService {
             String field = entry.getKey();
             if (!editable.contains(field)) throw invalidParamException("修改字段不支持：" + field);
             if (Objects.deepEquals(source.get(field), entry.getValue())) continue;
+            if ("classification".equals(field)) {
+                DccRegistrationCertificateClassification.requireStandard(current.getCertificateType(),
+                        entry.getValue() instanceof String value ? value : null);
+            }
             source.put(field, entry.getValue());
             normalized.put(field, entry.getValue());
         }

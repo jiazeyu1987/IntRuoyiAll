@@ -91,6 +91,7 @@ public class DccRegistrationCertificateFacts {
             effectiveDate = approvalDate;
         }
         validate();
+        DccRegistrationCertificateClassification.requireStandard(certificateType, classification);
         if ("CE".equals(certificateType) && !blank(productCode))
             throw invalidParamException("CE注册证不支持产品代码字段");
     }

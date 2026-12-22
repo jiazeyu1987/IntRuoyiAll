@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.SelectProvider;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import java.util.List;
 
 @Mapper
@@ -52,8 +53,21 @@ public interface DccRegistrationCertificateQueryMapper {
         @Param("query") DccRegistrationCertificatePageQuery query);
 
     final class SqlProvider {
+        // Use the same type-qualified aliases for filtering, sorting and display without rewriting old snapshots.
+        private static final String CLASSIFICATION = classificationExpression();
+
+        private static String classificationExpression() {
+            String raw = fact("classification");
+            String key = "REPLACE(REPLACE(REPLACE(REPLACE(UPPER(" + raw
+                    + "), ' ', ''), 'Ⅲ', 'III'), 'Ⅱ', 'II'), 'Ⅰ', 'I')";
+            StringBuilder sql = new StringBuilder("CASE CONCAT(" + fact("certificateType") + ", '|', " + key + ")");
+            DccRegistrationCertificateClassification.LABELS.forEach((alias, label) ->
+                    sql.append(" WHEN '").append(alias).append("' THEN '").append(label).append("'"));
+            return sql.append(" ELSE TRIM(").append(raw).append(") END").toString();
+        }
+
         public static String selectClassifications() {
-            return script("SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) AS certificateType, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') AS classification " + from(), currentWhere(), "");
+            return script("SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) AS certificateType, " + CLASSIFICATION + " AS classification " + from(), currentWhere(), "");
         }
 
 
@@ -182,6 +196,7 @@ public interface DccRegistrationCertificateQueryMapper {
             for (String key : List.of("certificateType", "classification", "productNameEn", "notifiedBodyCode", "submissionType", "kpNumber", "productCode", "listingNumber", "listingDate", "customerHeld", "customerName", "factoryRegistrationStatus", "firstObtainedDate", "approvalDate", "effectiveDate", "expiryDate")) {
                 fields.put(key, key.endsWith("Date") ? dateFact(key) : "NULLIF(" + fact(key) + ", '')");
             }
+            fields.put("classification", CLASSIFICATION);
             fields.put("productName", "s.product_name");
             fields.put("ownerCompanyId", "c.owner_company_id");
             fields.put("ownerCompanyName", OWNER_COMPANY_NAME_SORT_EXPRESSION);
@@ -257,10 +272,10 @@ public interface DccRegistrationCertificateQueryMapper {
                     textBlankLast("s.product_name"), stableOrder)
                     + sortWhen(SORT_FIELD_PRODUCT_NAME, SORT_ORDER_DESC, "s.product_name",
                     textBlankLast("s.product_name"), stableOrder)
-                    + sortWhen(SORT_FIELD_CLASSIFICATION, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')"), stableOrder)
-                    + sortWhen(SORT_FIELD_CLASSIFICATION, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')"), stableOrder)
+                    + sortWhen(SORT_FIELD_CLASSIFICATION, SORT_ORDER_ASC, CLASSIFICATION,
+                    textBlankLast(CLASSIFICATION), stableOrder)
+                    + sortWhen(SORT_FIELD_CLASSIFICATION, SORT_ORDER_DESC, CLASSIFICATION,
+                    textBlankLast(CLASSIFICATION), stableOrder)
                     + sortWhen(SORT_FIELD_VERSION_NO, SORT_ORDER_ASC, "v.version_no",
                     nullLast("v.version_no"), stableOrder)
                     + sortWhen(SORT_FIELD_VERSION_NO, SORT_ORDER_DESC, "v.version_no",
@@ -393,8 +408,8 @@ public interface DccRegistrationCertificateQueryMapper {
             if (oldIndex) status = "CONCAT('已被替换，原有效期至 ', COALESCE(" + fact("expiryDate") + ", '—'))";
             fields.put("status", ListFilterQueryUtils.text(status));
             fields.put("certificateNo", ListFilterQueryUtils.text("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"));
-            for (String key : java.util.List.of("classification", "remark"))
-                fields.put(key, ListFilterQueryUtils.text(fact(key)));
+            fields.put("classification", ListFilterQueryUtils.text(CLASSIFICATION));
+            fields.put("remark", ListFilterQueryUtils.text(fact("remark")));
             for (String key : java.util.List.of("firstObtainedDate", "approvalDate", "effectiveDate", "expiryDate"))
                 fields.put(key, ListFilterQueryUtils.date(dateFact(key)));
             for (String prefix : java.util.List.of("firstObtained", "approval", "effective", "expiry")) {
@@ -463,7 +478,8 @@ public interface DccRegistrationCertificateQueryMapper {
                            CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) END AS DATE) AS approval_date,
                            CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) END AS DATE) AS effective_date,
                            CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) AS expiry_date,
-                           NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') AS classification,
+                    """ + CLASSIFICATION + """
+                            AS classification,
                            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.remark')), 'null') AS remark,
                            CASE WHEN pending_change.certificate_id IS NULL THEN FALSE ELSE TRUE END AS has_pending_change,
                            s.registrant_name,
@@ -634,7 +650,9 @@ public interface DccRegistrationCertificateQueryMapper {
                         AND s.product_name LIKE CONCAT('%', #{query.productName}, '%')
                       </if>
                       <if test="query.classification != null and query.classification != ''">
-                        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') LIKE CONCAT('%', #{query.classification}, '%')
+                        AND
+                    """ + CLASSIFICATION + """
+                        = #{query.classification}
                       </if>
                       <if test="query.registrantName != null and query.registrantName != ''">
                         AND s.registrant_name LIKE CONCAT('%', #{query.registrantName}, '%')
@@ -727,7 +745,9 @@ public interface DccRegistrationCertificateQueryMapper {
                         AND s.product_name LIKE CONCAT('%', #{query.productName}, '%')
                       </if>
                       <if test="query.classification != null and query.classification != ''">
-                        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') LIKE CONCAT('%', #{query.classification}, '%')
+                        AND
+                    """ + CLASSIFICATION + """
+                        = #{query.classification}
                       </if>
                       <if test="query.registrantName != null and query.registrantName != ''">
                         AND s.registrant_name LIKE CONCAT('%', #{query.registrantName}, '%')

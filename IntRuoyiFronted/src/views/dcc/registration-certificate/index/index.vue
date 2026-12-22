@@ -235,7 +235,9 @@
                   :min-width="getOldColumnMinWidthString('classification', 110)"
                   :width="getOldColumnWidthString('classification')"
                   v-bind="sortColumnAttrs('classification')"
-                />
+                >
+                  <template #default="{ row }">{{ classificationLabel(row.certificateType, row.classification) }}</template>
+                </el-table-column>
                 <el-table-column
                   v-if="isOldColumnVisible('versionNo')"
                   label="版本"
@@ -360,9 +362,9 @@
 import type { ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 
-import { parseFacts } from '../shared/facts'
+import { classificationLabel, parseFacts } from '../shared/facts'
 import ListFilters from './ListFilters.vue'
-import { cellValue, labels } from './listModel'
+import { cellValue, classificationFilterOptions, labels } from './listModel'
 import { useCurrentListColumns } from './useCurrentListColumns'
 import ModifyDialog from '../modify/ModifyDialog.vue'
 import MyApplications from '../upload/MyApplications.vue'
@@ -573,9 +575,10 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
   {
     key: 'classification',
     label: '分类',
-    type: 'text',
+    type: 'select',
     queryParamKey: 'classification',
-    placeholder: '输入分类'
+    options: classificationFilterOptions(queryParams.certificateType),
+    placeholder: '请选择分类'
   },
   {
     key: 'registrantName',
@@ -697,9 +700,10 @@ const oldQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
   {
     key: 'classification',
     label: '分类',
-    type: 'text',
+    type: 'select',
     queryParamKey: 'classification',
-    placeholder: '输入分类'
+    options: classificationFilterOptions(oldQueryParams.certificateType),
+    placeholder: '请选择分类'
   },
   {
     key: 'registrantName',
@@ -1119,6 +1123,12 @@ watch(
 
 
 const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() => [
+  {
+    key: 'classification',
+    label: '分类',
+    type: 'select',
+    options: classificationFilterOptions(oldQueryParams.certificateType)
+  },
   {
     key: 'status',
     label: '状态',

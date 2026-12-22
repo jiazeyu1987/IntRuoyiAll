@@ -53,16 +53,13 @@
               multiple
               clearable
               collapse-tags
-              filterable
             >
               <el-option-group v-for="type in types" :key="type" :label="typeNames[type]"
                 ><el-option
-                  v-for="item in classifications.filter(
-                    (item) => item.certificateType === type && item.classification
-                  )"
-                  :key="item.classification"
-                  :label="item.classification"
-                  :value="`${type}|${item.classification}`"
+                  v-for="value in classificationOptions(type)"
+                  :key="value"
+                  :label="value"
+                  :value="`${type}|${value}`"
               /></el-option-group>
             </el-select>
             <el-select
@@ -145,11 +142,9 @@
   >
 </template>
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watchSyncEffect } from 'vue'
-import {
-  getRegistrationCertificateFilterCompanies,
-  getRegistrationCertificateFilterClassifications
-} from '@/api/dcc/registrationCertificate'
+import { computed, reactive, ref, watchSyncEffect } from 'vue'
+import { getRegistrationCertificateFilterCompanies } from '@/api/dcc/registrationCertificate'
+import { classificationOptions } from '../shared/facts'
 import {
   REGISTRATION_CERTIFICATE_STATUS_OPTIONS,
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS
@@ -252,10 +247,6 @@ const remove = (key: string) => {
   query.value.sortOrder = props.applied.sortOrder
   apply()
 }
-const classifications = ref<Array<{ certificateType: string; classification: string }>>([])
-onMounted(async () => {
-  classifications.value = await getRegistrationCertificateFilterClassifications()
-})
 const companyOpen = ref(false),
   companyKeyword = ref(''),
   onlySelected = ref(false),

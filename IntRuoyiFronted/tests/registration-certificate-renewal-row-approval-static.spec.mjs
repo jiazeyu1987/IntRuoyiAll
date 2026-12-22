@@ -45,11 +45,11 @@ assert.match(api, /DccRegistrationCertificateRenewalUploadReqVO[\s\S]*classifica
 const list = read(listPath)
 assert.match(list, /RegistrationCertificateRenewalDialog/, 'list page must mount the renewal dialog')
 assert.match(list, /openRenewalDialog\(row\)/, 'each current-list row must open renewal with that row')
-assert.match(list, /v-hasPermi="\['dcc:registration-certificate:renewal:upload'\]"/,
-  'row-level renewal button must use the formal renewal upload permission')
-const renewalButton = /<el-button[\s\S]*?v-hasPermi="\['dcc:registration-certificate:renewal:upload'\]"[\s\S]*?>\s*延续\s*<\/el-button>/.exec(list)?.[0] ?? ''
-assert.match(renewalButton, /v-if="row\.status === 'CURRENT'"/,
-  'only the current effective version may expose the renewal action')
+assert.match(list, /const canRenewRegistrationCertificate = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\)/,
+  'row-level renewal must use the formal renewal upload permission')
+const renewalButton = /<el-button[^>]*@click="openRenewalDialog\(row\)"[^>]*>\s*延续\s*<\/el-button>/.exec(list)?.[0] ?? ''
+assert.match(renewalButton, /v-if="row\.status === 'CURRENT' && parseFacts\(row\.factsJson\)\.certificateType !== 'FDA' && canRenewRegistrationCertificate"/,
+  'only current domestic and CE certificates with renewal access may expose the renewal action')
 assert.match(list, />\s*延续\s*<\/el-button>/, 'row actions must show a visible 延续 button')
 assert.match(list, /@saved="handleRenewalSaved"/, 'renewal success must refresh the current list')
 const renewalPendingMessage = '该注册证已有待审批或待生效的延续，请勿重复提交'
@@ -74,7 +74,7 @@ assert.match(dialog, /title="延续注册证"/, 'renewal dialog title must match
 assert.match(dialog, /width="8[4-9]0px"/, 'renewal dialog must be wide enough for complete date inputs')
 assert.match(dialog, /label-width="12[4-9]px"/, 'renewal form labels must reserve readable label width')
 assert.match(dialog, /<el-row\s+:gutter="2[4-9]"/, 'renewal form columns must keep horizontal breathing room')
-for (const token of ['批准日期', '生效日期', '有效期至', '类别否变更', '注册证号', '类别', '延续注册证文件']) {
+for (const token of ['批准日期', '生效日期', '有效期至', '产品分类是否变更', '注册证号', '产品分类', '延续注册证文件']) {
   assert.match(dialog, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
     `renewal dialog must contain ${token}`)
 }
@@ -99,7 +99,7 @@ assert.match(dialog,
   /function\s+validateRenewalApprovalDate\s*\([\s\S]*callback[\s\S]*new Error\(RENEWAL_APPROVAL_DATE_MESSAGE\)/,
   'renewal dialog should expose future approval date validation as an Element Plus validator')
 assert.match(dialog,
-  /const\s+revalidateRenewalDateFields\s*=\s*\(\)\s*=>\s*\{[\s\S]*validateField\(\s*\['approvalDate', 'effectiveDate', 'expiryDate'\]\)/,
+  /const\s+revalidateRenewalDateFields\s*=\s*\(\)\s*=>\s*\{[\s\S]*validateField\(\s*\['approvalDate', 'effectiveDate', 'expiryDate'\], \(\) => undefined\)/,
   'renewal date changes should revalidate all dependent renewal date fields')
 for (const token of ['批准日期', '生效日期', '有效期至']) {
   const itemStart = dialog.indexOf(`<el-form-item label="${token}"`)
@@ -141,7 +141,7 @@ assert.match(renewalSubmitBlock.slice(futureApprovalIndex, renewalFormDataIndex)
   /message\.error\(RENEWAL_APPROVAL_DATE_MESSAGE\)[\s\S]*return/,
   'future renewal approval date should show the Chinese message and stop submission')
 for (const token of ['产品名称', '注册人名称', '型号规格', '结构组成', '适用范围']) {
-  assert.doesNotMatch(dialog, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  assert.doesNotMatch(dialog, new RegExp('<el-form-item[^>]*label="' + token + '"'),
     `renewal dialog must not expose editable non-renewal field ${token}`)
 }
 const styleStart = dialog.indexOf('<style')
@@ -149,7 +149,7 @@ const styleEnd = dialog.indexOf('</style>')
 assert.notEqual(styleStart, -1, 'renewal dialog must keep scoped layout styles')
 assert.notEqual(styleEnd, -1, 'renewal dialog must close the style block')
 const style = dialog.slice(styleStart, styleEnd)
-const labelRule = style.match(/\.el-form-item__label\s*\{[\s\S]*?\}/)?.[0] || ''
+const labelRule = style.match(/^\s*\.el-form-item__label\s*\{[\s\S]*?\}/m)?.[0] || ''
 const mobileRule = style.match(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*$/)?.[0] || ''
 assert.match(labelRule, /padding-right:\s*12px\s*;/, 'renewal labels must keep a fixed gap before controls')
 assert.match(labelRule, /line-height:\s*32px\s*;/, 'renewal labels must align with standard input height')
@@ -169,20 +169,20 @@ assert.match(dialog, /payload\.append\('expectedRowVersion', String\(props\.cert
   'dialog must submit the rowVersion from the selected row')
 assert.match(dialog, /payload\.append\('currentVersionId', String\(props\.certificate\.versionId\)\)/,
   'dialog must submit the current row version identity')
-assert.match(dialog, /payload\.append\('categoryChanged', String\(form\.categoryChanged\)\)/,
-  'dialog must submit the category-changed switch')
-assert.match(dialog, /payload\.append\('certificateNo', form\.certificateNo\.trim\(\)\)/,
-  'dialog must submit the changed certificate number only when category changes')
+assert.match(dialog, /if \(!isCeRenewal\.value\) payload\.append\('categoryChanged', String\(form\.categoryChanged\)\)/,
+  'domestic renewal must submit the category-changed switch')
+assert.match(dialog, /if \(isCeRenewal\.value \|\| form\.categoryChanged\) \{\s*payload\.append\('certificateNo', form\.certificateNo\.trim\(\)\)/,
+  'dialog must submit the changed certificate number for CE or a domestic category change')
 assert.match(dialog, /payload\.append\('classification', form\.classification\.trim\(\)\)/,
-  'dialog must submit the changed classification only when category changes')
+  'dialog must submit the changed classification for CE or a domestic category change')
 assert.match(dialog, /payload\.append\('file', selectedFile\.value\)/,
   'dialog must require and submit the renewal certificate file')
 
 const queryMapper = read(queryMapperPath)
-assert.match(queryMapper, /v\.id\s*=\s*COALESCE\(c\.pending_version_id,\s*c\.current_version_id\)/,
-  'current list must prefer the approved pending renewal version over the old current version')
+assert.match(queryMapper, /\(v\.id = c\.current_version_id OR v\.id = c\.pending_version_id\)/,
+  'current list must show both the current and approved pending renewal versions')
 assert.match(queryMapper, /v\.status\s+IN\s+\('CURRENT',\s*'PENDING_EFFECTIVE'\)/,
-  'current list must expose only the single active display version')
+  'current list must restrict results to current and pending-effective versions')
 assert.match(queryMapper, /AS\s+has_pending_renewal/,
   'current list query must return the formal pending-renewal guard to the frontend')
 assert.match(queryMapper, /c\.pending_version_id\s+IS\s+NOT\s+NULL[\s\S]*dcc_registration_certificate_access_request[\s\S]*status\s+IN\s+\('SUBMITTED',\s*'BPM_BOUND'\)/,
@@ -203,9 +203,9 @@ const renewalService = read(renewalServicePath)
 assert.match(renewalService, /REGISTRATION_CERTIFICATE_RENEWAL_CATEGORY_CHANGE_REQUIRED/,
   'renewal service must fail fast when category change details are incomplete')
 assert.match(renewalService, /resolveRenewalCertificateNo/,
-  'renewal service must resolve certificate number from command only when category changes')
+  'renewal service must resolve certificate number from command for CE or a domestic category change')
 assert.match(renewalService, /resolveRenewalClassification/,
-  'renewal service must resolve classification from command only when category changes')
+  'renewal service must resolve classification from command for CE or a domestic category change')
 assert.match(renewalService, /\.categoryChanged\(categoryChanged\)/,
   'renewal version must persist whether the renewal changed category')
 

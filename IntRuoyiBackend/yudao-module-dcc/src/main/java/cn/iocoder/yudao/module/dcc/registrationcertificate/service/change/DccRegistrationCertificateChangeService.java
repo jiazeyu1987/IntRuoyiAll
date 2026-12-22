@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.change;
 
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateFdaMaterials;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -591,6 +592,7 @@ public class DccRegistrationCertificateChangeService {
                 if ("CERTIFICATE_INFORMATION".equals(entry.getKey())) {
                     var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(entry.getValue());
                     facts.validate();
+                    DccRegistrationCertificateClassification.requireStandard(facts.getCertificateType(), facts.getClassification());
                 }
                 validateStructuredName(entry.getKey(), entry.getValue());
                 structured.put(entry.getKey(), entry.getValue().trim());
@@ -653,6 +655,7 @@ public class DccRegistrationCertificateChangeService {
                 if ("CERTIFICATE_INFORMATION".equals(entry.getKey())) {
                     var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(entry.getValue());
                     facts.validate();
+                    DccRegistrationCertificateClassification.requireStandard(facts.getCertificateType(), facts.getClassification());
                 }
                 validateStructuredName(entry.getKey(), entry.getValue());
                 structured.put(entry.getKey(), entry.getValue().trim());
@@ -923,6 +926,17 @@ public class DccRegistrationCertificateChangeService {
         }
     }
 
+    // A change to another field can carry a historical classification into the new snapshot.
+    // Preserve every other property, including imported data outside the editable form.
+    private static String withStandardClassification(String json) {
+        var facts = DccRegistrationCertificateFacts.parse(json);
+        String label = DccRegistrationCertificateClassification.label(facts.getCertificateType(), facts.getClassification());
+        if (Objects.equals(label, facts.getClassification())) return json;
+        Map<String, Object> values = new LinkedHashMap<>(JsonUtils.parseObject(json, Map.class));
+        values.put("classification", label);
+        return JsonUtils.toJsonString(values);
+    }
+
     private static String normalizedChangeFacts(String json) {
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(json);
         if("CE".equals(facts.getCertificateType()) && facts.getCeCertificates()!=null && !facts.getCeCertificates().isEmpty()) {
@@ -1075,12 +1089,15 @@ public class DccRegistrationCertificateChangeService {
             ps.setObject(9, businessClock.now());
             Map<String,Object> detail=new LinkedHashMap<>();
             detail.put("operation",REQUEST_OPERATION_CHANGE_CERTIFICATE);detail.put("productName",state.snapshot().productName());
-            var projectedFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.structuredValues()!=null?command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION",state.snapshot().factsJson()):state.snapshot().factsJson());
+            var draft = state.snapshot().withChanges(command.structuredValues() == null ? Map.of() : command.structuredValues(), command);
+            String submittedFacts = command.structuredValues() == null ? draft.factsJson()
+                    : command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION", draft.factsJson());
+            var projectedFacts = DccRegistrationCertificateFacts.parse(submittedFacts);
             detail.put("certificateNo",projectedFacts.getCertificateNo());
             detail.put("classification",projectedFacts.getClassification());
             detail.put("ownerCompanyName",ownerCompanyName);detail.put("changeId",changeId);detail.put("payloadHash",payloadHash);
-            detail.put("factsJson",command.structuredValues()!=null?command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION",state.snapshot().factsJson()):state.snapshot().factsJson());
-            detail.put("draft",state.snapshot().withChanges(command.structuredValues()==null?Map.of():command.structuredValues(),command));
+            detail.put("factsJson", submittedFacts);
+            detail.put("draft", draft);
             detail.put("sourceRequestId",command.sourceRequestId());
             detail.put("structuredValues",command.structuredValues());if (command.approvalDate() != null) detail.put("approvalDate",command.approvalDate().toString());
             detail.put("otherDescription",command.otherDescription());detail.put("entrustedProduction",command.entrustedProduction());
@@ -1496,6 +1513,8 @@ public class DccRegistrationCertificateChangeService {
         detail.put("sourceKpNumber", before.getKpNumber());
         detail.put("targetKpNumber", targetFacts.getKpNumber());
         // The application snapshot describes this request. The approved snapshot remains unchanged until approval.
+        targetFacts.setClassification(DccRegistrationCertificateClassification.label(
+                targetFacts.getCertificateType(), targetFacts.getClassification()));
         targetFacts.setFdaFileReferences(references);
         String frozen = targetFacts.toJson();
         detail.put("factsJson", frozen);
@@ -1761,7 +1780,7 @@ public class DccRegistrationCertificateChangeService {
                     (changes.containsKey("PRODUCTION_ADDRESS") || changes.containsKey("PRODUCTION_RELATION")) ? command.entrustedProduction() : entrustedProduction,
                     (changes.containsKey("PRODUCTION_ADDRESS") || changes.containsKey("PRODUCTION_RELATION")) ? command.selfProduction() : selfProduction,
                     (changes.containsKey("PRODUCTION_ADDRESS") || changes.containsKey("PRODUCTION_RELATION")) ? normalizeEntrustedJson(command) : entrustedEnterprisesJson,
-                    changes.containsKey("CERTIFICATE_INFORMATION") ? normalizedChangeFacts(changes.get("CERTIFICATE_INFORMATION")) : factsJson, effectiveAt);
+                    changes.containsKey("CERTIFICATE_INFORMATION") ? normalizedChangeFacts(changes.get("CERTIFICATE_INFORMATION")) : withStandardClassification(factsJson), effectiveAt);
         }
 
         SnapshotRow withApprovedChanges(ApprovedProjection projection) {
@@ -1779,7 +1798,7 @@ public class DccRegistrationCertificateChangeService {
                     productionAddressChanged ? projection.entrustedProduction() : entrustedProduction,
                     productionAddressChanged ? projection.selfProduction() : selfProduction,
                     productionAddressChanged ? projection.entrustedEnterprisesJson() : entrustedEnterprisesJson,
-                    changes.containsKey("CERTIFICATE_INFORMATION") ? normalizedChangeFacts(changes.get("CERTIFICATE_INFORMATION")) : factsJson, effectiveAt);
+                    changes.containsKey("CERTIFICATE_INFORMATION") ? normalizedChangeFacts(changes.get("CERTIFICATE_INFORMATION")) : withStandardClassification(factsJson), effectiveAt);
         }
 
         private static String projectModelSpecification(Map<String,String> changes, String existing) {
