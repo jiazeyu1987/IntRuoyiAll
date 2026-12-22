@@ -989,7 +989,7 @@ const requestOldAccess = async (certificateId: number | string) => {
   try {
     let purpose: string
     try {
-      const result = await ElMessageBox.prompt('请填写查看旧证的用途', '申请查看旧证', {
+      const result = await ElMessageBox.prompt('请填写查看旧证的用途。审批通过后可长期重复查看，直至授权撤销或不再满足访问条件。', '申请查看旧证', {
         inputValidator: (value) => !!value?.trim() || '请填写用途'
       })
       purpose = result.value.trim()

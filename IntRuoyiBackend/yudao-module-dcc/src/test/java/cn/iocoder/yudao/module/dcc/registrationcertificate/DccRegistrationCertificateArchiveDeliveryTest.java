@@ -276,7 +276,7 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
     }
 
     @Test
-    void allThreeGrantsRequiredBeforeStorageAndEachConsumedExactlyOnce() throws Exception {
+    void allThreeGrantsRequiredBeforeStorageAndReusableWithPerFileAudits() throws Exception {
         initial("TRADITIONAL_510K");
         grant(1);
         grant(2);
@@ -286,16 +286,14 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         assertEquals(0,count("download_consumption","result='SUCCESS'"));
         grant(3);
         assertEquals(5,pages(merge(701,false,"once"),5).size());
-        assertEquals(3,count("download_consumption","result='SUCCESS'"));
         assertEquals(3,count("access_audit","result='SUCCESS'"));
-        clearInvocations(fileService);
-        assertThrows(ServiceException.class, () -> merge(701,false,"twice"));
-        verifyNoInteractions(fileService);
-        assertEquals(3,count("download_consumption","result='SUCCESS'"));
+        assertEquals(5,pages(merge(701,false,"twice"),5).size());
+        assertEquals(6,count("access_audit","result='SUCCESS'"));
+        assertEquals(0,count("download_consumption","result='SUCCESS'"));
     }
 
     @Test
-    void thirdFileAuditFailureRollsBackEarlierConsumptionsAndAudits() throws Exception {
+    void thirdFileAuditFailureRollsBackEarlierAudits() throws Exception {
         initial("TRADITIONAL_510K");
         grant(1);
         grant(2);

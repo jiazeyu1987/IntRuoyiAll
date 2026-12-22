@@ -59,6 +59,7 @@
             <el-radio-button value="VIEW_OLD_CERTIFICATE">查看旧证</el-radio-button>
             <el-radio-button value="DOWNLOAD_FILE">下载文件</el-radio-button>
           </el-radio-group>
+          <p>审批通过后，可长期重复{{ accessRequestType === 'DOWNLOAD_FILE' ? '下载获批文件' : '查看该证的旧版本' }}，无需再次申请。授权撤销或不再满足访问条件后不可使用。</p>
           <template v-if="accessRequestType === 'DOWNLOAD_FILE'">
             <el-select
               v-model="selectedDownloadBusinessFileId"

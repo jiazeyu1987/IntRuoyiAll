@@ -59,7 +59,6 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         DeliveryFileName(String value, boolean originalNameFallback) { this(value, originalNameFallback, null, null); }
     }
 
-    private record LockedDownloadGrant(String status, LocalDateTime expiresAt) { }
 
     private final DccRegistrationCertificateAccessPolicyService accessPolicyService;
     private final DccRegistrationCertificateMapper certificateMapper;
@@ -210,9 +209,6 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                 accessPolicyService.assertDownloadAllowed(tenantId, userId, part.fileId(), now);
                 var grant = accessPolicyService.canUseManagerDownload(userId) ? null
                         : accessPolicyService.requireDownloadGrant(tenantId, userId, part.fileId(), now);
-                if (grant != null && !accessPolicyService.canDownloadFile(tenantId, userId, part.fileId(), now)) {
-                    throw new ServiceException(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED);
-                }
                 var file = requireBusinessFile(tenantId, part.fileId());
                 var version = requireVersion(tenantId, file);
                 if (!version.getCertificateId().equals(detail.getCertificateId())
@@ -228,7 +224,7 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             checking = null;
             byte[] bytes = DccRegistrationCertificatePdfMerger.merge(selection,
                     part -> readPdfSource(part, sources.get(part.fileId()).file()));
-            // Commit all per-file consumptions and audits together, after PDFBox has completed.
+            // Commit all per-file audits together after PDFBox has completed.
             transactionTemplate.executeWithoutResult(status -> {
                 var certificate = certificateMapper.selectByIdForUpdate(detail.getCertificateId());
                 if (certificate == null || !tenantId.equals(certificate.getTenantId())
@@ -394,25 +390,13 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             DccRegistrationCertificateGrantDO grant, String attemptKey,
             DccRequestAuditContext auditContext, DeliveryFileName fileName) {
         transactionTemplate.executeWithoutResult(status -> {
-            var locked = jdbcTemplate.queryForObject("SELECT status, expires_at FROM dcc_registration_certificate_grant WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",
-                    (rs, rowNum) -> new LockedDownloadGrant(rs.getString("status"),
-                            rs.getObject("expires_at", LocalDateTime.class)), tenantId, grant.getId());
+            String lockedStatus = jdbcTemplate.queryForObject("SELECT status FROM dcc_registration_certificate_grant WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",
+                    String.class, tenantId, grant.getId());
             LocalDateTime completedAt = businessClock.now();
-            if (locked == null || !"ACTIVE".equals(locked.status()) || locked.expiresAt() == null
-                    || !locked.expiresAt().isAfter(completedAt)) {
+            if (!"ACTIVE".equals(lockedStatus)) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
             }
             accessPolicyService.assertDownloadAllowed(tenantId, userId, businessFileId, completedAt);
-            Long used = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_download_consumption WHERE tenant_id=? AND grant_id=? AND business_file_id=? AND result='SUCCESS' AND deleted=0",
-                    Long.class, tenantId, grant.getId(), businessFileId);
-            if (used != null && used > 0) throw new ServiceException(
-                    cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED);
-            try {
-                jdbcTemplate.update("INSERT INTO dcc_registration_certificate_download_consumption (tenant_id, grant_id, business_file_id, attempt_key, result, detail_json, started_at, completed_at) VALUES (?, ?, ?, ?, 'SUCCESS', '{}', ?, ?)",
-                        tenantId, grant.getId(), businessFileId, attemptKey, completedAt, completedAt);
-            } catch (DuplicateKeyException ex) {
-                throw new ServiceException(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_CONSUMPTION_CONFLICT);
-            }
             recordAudit(tenantId, userId, grant, businessFileId, attemptKey, RESULT_SUCCESS,
                     auditContext, null, "DOWNLOAD_GRANT", fileName);
         });

@@ -57,7 +57,6 @@ import javax.sql.DataSource;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_FILE_DELIVERY_AUDIT_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
@@ -164,18 +163,19 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"dcc_registration_certificate_upload", "dcc_registration_certificate_visitor", "tenant_admin", "super_admin"})
-    void approvedApplicantCanDownloadOnceRegardlessOfRole(String role) throws Exception {
+    void approvedApplicantCanDownloadRepeatedlyRegardlessOfRole(String role) throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "legacy.pdf");
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(false);
         org.mockito.Mockito.lenient().when(permissionApi.hasAnyRoles(99L, role)).thenReturn(true);
         when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture, "legacy.pdf"));
         when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(new byte[]{1});
         deliveryService.download(1L, 99L, fixture.businessFileId(), "grant-once", context("REQ-GRANT"));
-        assertEquals(1L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
-        assertFalse(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
-        var denied = assertThrows(ServiceException.class, () -> deliveryService.download(
-                1L, 99L, fixture.businessFileId(), "grant-twice", context("REQ-TWICE")));
-        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED.getCode(), denied.getCode());
+        assertEquals(0L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
+        assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
+        deliveryService.download(1L, 99L, fixture.businessFileId(), "grant-twice", context("REQ-TWICE"));
+        for (String key : java.util.List.of("grant-once", "grant-twice")) {
+            assertEquals(fixture.grantId(), accessAuditMapper.selectByEventKey(1L, key + ":DOWNLOAD:SUCCESS").getGrantId());
+        }
     }
 
     @Test
@@ -277,7 +277,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"DOMESTIC", "CE"})
-    void approvedFileGrantStillAllowsOneDownloadWithTheOriginalName(String type) throws Exception {
+    void approvedFileGrantAllowsRepeatedDownloadsWithTheOriginalName(String type) throws Exception {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "original.pdf");
         clearApprovalDate(fixture, type);
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(false);
@@ -290,17 +290,15 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         assertEquals("original.pdf", result.fileName());
         assertEquals(fixture.grantId(), result.grantId());
         assertArrayEquals(new byte[]{1, 2}, result.bytes());
-        assertEquals(1L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
-        assertFalse(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
+        assertEquals(0L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
+        assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.businessFileId(), businessClock.now()));
         var audit = accessAuditMapper.selectByEventKey(1L, "original-grant-once:DOWNLOAD:SUCCESS");
         var details = JsonUtils.parseObject(audit.getDetailJson(), Map.class);
         assertEquals("DOWNLOAD_GRANT", details.get("grantSource"));
         assertEquals("ORIGINAL_NAME_MISSING_APPROVAL_DATE", details.get("fileNameSource"));
-        var denied = assertThrows(ServiceException.class, () -> deliveryService.download(
-                1L, 99L, fixture.businessFileId(), "original-grant-twice", context("REQ-ORIGINAL-GRANT-TWICE")));
-        assertEquals(REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED.getCode(), denied.getCode());
-        assertEquals(1L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
-        assertNull(accessAuditMapper.selectByEventKey(1L, "original-grant-twice:DOWNLOAD:SUCCESS"));
+        deliveryService.download(1L, 99L, fixture.businessFileId(), "original-grant-twice", context("REQ-ORIGINAL-GRANT-TWICE"));
+        assertEquals(0L, consumptionMapper.countSuccess(1L, fixture.grantId(), fixture.businessFileId()));
+        assertEquals(fixture.grantId(), accessAuditMapper.selectByEventKey(1L, "original-grant-twice:DOWNLOAD:SUCCESS").getGrantId());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -540,7 +538,6 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
                 .grantKey("grant-download-" + System.nanoTime())
                 .status("ACTIVE")
                 .grantedAt(businessClock.now().minusMinutes(30))
-                .expiresAt(businessClock.now().plusHours(24))
                 .detailJson("{}")
                 .build();
         grant.setTenantId(1L);
