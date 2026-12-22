@@ -37,13 +37,15 @@
         @node-click="handleNodeClick"
       >
         <template #default="{ data }">
-          <span class="dept-tree-node">
-            <span>{{ data.name }}</span>
-            <DeptSupervisorLabel
-              v-if="showSupervisor && data.supervisor?.status === 'DIRECT'"
-              :supervisor="data.supervisor"
-            />
-          </span>
+          <slot name="node" :data="data">
+            <span class="dept-tree-node">
+              <span>{{ data.name }}</span>
+              <DeptSupervisorLabel
+                v-if="showSupervisor && data.supervisor?.status === 'DIRECT'"
+                :supervisor="data.supervisor"
+              />
+            </span>
+          </slot>
         </template>
       </el-tree>
     </el-scrollbar>
@@ -62,19 +64,26 @@ defineOptions({ name: 'DeptTreeSelect' })
 
 const props = defineProps<{
   filterPlaceholder?: string // 搜索输入框占位文字
-  departments?: DeptApi.DeptVO[]
+  departments?: DeptTreeItem[]
   showSupervisor?: boolean
 }>()
 
 const emit = defineEmits<{
   'node-click': [deptId: number | undefined]
+  'string-node-click': [deptId: string | undefined]
 }>()
 
 const filterText = ref('') // 过滤关键字
-type DeptTreeNode = DeptApi.DeptVO & { children?: DeptTreeNode[] }
+type DeptTreeItem = {
+  id: string | number
+  parentId: string | number
+  name: string
+  supervisor?: Pick<DeptApi.DeptSupervisorVO, 'status' | 'userName'>
+}
+type DeptTreeNode = DeptTreeItem & { children?: DeptTreeNode[] }
 const deptList = ref<DeptTreeNode[]>([]) // 部门树数据
 const treeRef = ref<InstanceType<typeof ElTree>>() // 树 Ref
-let currentNodeId: number | null = null // 当前选中的节点 ID
+let currentNodeId: string | number | null = null // 当前选中的节点 ID
 
 /** 加载部门树 */
 const loadTree = async () => {
@@ -106,10 +115,12 @@ const handleNodeClick = (row: { [key: string]: any }) => {
     // 再次点击同一节点 → 取消选中
     treeRef.value?.setCurrentKey(undefined)
     currentNodeId = null
+    if (typeof row.id === 'string') emit('string-node-click', undefined)
     emit('node-click', undefined)
   } else {
     // 选中新节点
     currentNodeId = row.id
+    if (typeof row.id === 'string') emit('string-node-click', row.id)
     emit('node-click', row.id)
   }
 }

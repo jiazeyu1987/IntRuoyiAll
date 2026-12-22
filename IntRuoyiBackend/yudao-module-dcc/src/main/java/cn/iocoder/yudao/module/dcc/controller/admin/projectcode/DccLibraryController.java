@@ -3,7 +3,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.projectcode;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
-import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderDownloadGrantService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import jakarta.annotation.Resource;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,9 +19,9 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class DccLibraryController {
     @Resource private DccProjectCodeMapper projects;
     @Resource private DccProjectAccessService access;
-    @Resource private DccQmsFolderAccessService qmsAccess;
+    @Resource private DccQmsFolderDownloadGrantService qmsAccess;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccProjectFolderMaintenanceService folders;
-    public record Library(Long id, String projectName, String projectCode, String status, String libraryScope, boolean canEdit) {}
+    public record Library(Long id, String projectName, String projectCode, String status, String libraryScope, boolean canEdit, boolean canGrantDownload) {}
 
     private cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO require(String scope) {
         if (!"QMS".equals(scope) && !"GENERAL".equals(scope)) throw new ServiceException(400,"目录类型必须为QMS或GENERAL");
@@ -37,11 +37,10 @@ public class DccLibraryController {
     public CommonResult<Library> get(@RequestParam String scope) {
         var p = require(scope);
         var actor = getLoginUserId();
-        boolean fullProject = true;
-        if ("QMS".equals(scope)) fullProject = qmsAccess.requireBrowse(actor, p).fullProject();
-        else access.assertProjectViewerOrAbove(actor, p.getId());
+        access.assertProjectViewerOrAbove(actor, p.getId());
+        boolean editor = access.hasProjectEditorOrOwner(actor, p.getId());
         return success(new Library(p.getId(), p.getProjectName(), p.getProjectCode(), p.getStatus(),
-                p.getLibraryScope(), fullProject && access.hasProjectEditorOrOwner(actor, p.getId())));
+                p.getLibraryScope(), editor, "QMS".equals(scope) && editor && qmsAccess.canManage(actor)));
     }
     @PutMapping("/folders")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
