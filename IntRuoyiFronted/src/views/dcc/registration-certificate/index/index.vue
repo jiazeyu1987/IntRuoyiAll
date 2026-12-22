@@ -419,8 +419,7 @@ const userStore = useUserStore()
 const REGISTRATION_CERTIFICATE_ROUTE_PATH = '/mdm/registration-certificate'
 const REGISTRATION_CERTIFICATE_MANAGER_ROLE = 'dcc_registration_certificate_approver'
 const canDeleteRegistrationCertificate = computed(() =>
-  userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
-  checkPermi(['dcc:registration-certificate:delete'])
+  userStore.getRoles.some(role => role === 'super_admin' || role === 'tenant_admin')
 )
 const canBatchImportRegistrationWorkbook = computed(() =>
   userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&

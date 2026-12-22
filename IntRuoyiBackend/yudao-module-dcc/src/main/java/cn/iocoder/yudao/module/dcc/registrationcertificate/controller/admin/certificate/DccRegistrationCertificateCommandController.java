@@ -96,7 +96,7 @@ public class DccRegistrationCertificateCommandController {
 
     @DeleteMapping("/{id}")
     @Operation(summary = "删除注册证并保留历史证据")
-    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_approver') and @ss.hasPermission('dcc:registration-certificate:delete')")
+    @PreAuthorize("@ss.hasAnyRoles('super_admin', 'tenant_admin')")
     public CommonResult<Long> deleteCertificate(
             @PathVariable("id") @Positive Long id,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
