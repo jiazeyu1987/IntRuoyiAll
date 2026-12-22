@@ -238,12 +238,26 @@ test('驳回的历史批准日期补录不能把依据文件带入普通变更',
   } finally {c.app.unmount()}
 })
 
-test('CE category deselection preserves selected files and their real category',async()=>{
- const c=mount('shared/OptionalCeMaterials.vue',{doc:[],ifu:[],other:[]})
+test('CE always shows DOC, IFU and other in order and preserves each group when another is cleared',async()=>{
+ const c=mount('shared/OptionalCeMaterials.vue',{
+  doc:[],ifu:[],other:[],
+  'onUpdate:doc':value=>{c.props.doc=value},
+  'onUpdate:ifu':value=>{c.props.ifu=value},
+  'onUpdate:other':value=>{c.props.other=value}
+ })
  try{
-  c.state.selected=['doc','ifu'];c.props.doc=[raw('DOC.pdf')];await drain();c.state.changeSelection(['ifu'])
-  assert.deepEqual(c.state.selected,['doc','ifu']);assert.equal(c.props.doc.length,1);assert.equal(c.props.ifu.length,0)
-  c.props.doc=[];await drain();c.state.changeSelection(['ifu']);assert.deepEqual(c.state.selected,['ifu'])
+  const groups=()=>c.state.categories.map(({key,label})=>[key,label,c.state.files(key).map(file=>file.name)])
+  const empty=[['doc','DOC',[]],['ifu','说明书',[]],['other','其他',[]]]
+  assert.deepEqual(groups(),empty)
+  c.props.doc=[raw('DOC.pdf')];await drain()
+  assert.deepEqual(groups(),[['doc','DOC',['DOC.pdf']],['ifu','说明书',[]],['other','其他',[]]])
+  c.state.updateFiles('ifu',[raw('IFU.pdf'),raw('IFU2.pdf')])
+  c.state.updateFiles('other',[raw('other.pdf')]);await drain()
+  assert.deepEqual(groups(),[['doc','DOC',['DOC.pdf']],['ifu','说明书',['IFU.pdf','IFU2.pdf']],['other','其他',['other.pdf']]])
+  c.state.updateFiles('doc',[]);await drain()
+  assert.deepEqual(groups(),[['doc','DOC',[]],['ifu','说明书',['IFU.pdf','IFU2.pdf']],['other','其他',['other.pdf']]])
+  c.state.updateFiles('ifu',[]);c.state.updateFiles('other',[]);await drain()
+  assert.deepEqual(groups(),empty)
  }finally{c.app.unmount()}
 })
 

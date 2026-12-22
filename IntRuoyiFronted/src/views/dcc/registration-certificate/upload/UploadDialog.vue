@@ -44,7 +44,7 @@
           <div :key="facts.certificateType" class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
             <template v-if="facts.certificateType === 'FDA'">
               <UploadMaterialSlot v-model="files" prototype :title="is510k(facts) ? 'Substantially Equivalent (SE) Letter' : '批准信函'" required hint="选择文件" :error-message="primaryMaterialError"/>
-              <div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows">
+              <div class="upload-category"><div class="upload-category__heading">产品描述文件 <span class="upload-category__hint">支持多选或拖拽</span></div><div class="upload-category__rows">
                 <UploadMaterialSlot v-model="fdaSummaryFiles" prototype grouped :title="is510k(facts) ? '510(k) Summary' : 'Summary'" required hint="选择文件" :error-message="summaryMaterialError"/>
                 <UploadMaterialSlot v-if="is510k(facts)" v-model="fdaIndicationsFiles" prototype grouped title="Indications for Use" required hint="选择文件" :error-message="indicationsMaterialError"/>
                 <UploadMaterialSlot v-else v-model="fdaLabelingFiles" prototype grouped title="Labeling" required hint="选择文件" :error-message="labelingMaterialError"/>
@@ -58,10 +58,14 @@
             </template>
             <template v-else>
               <UploadMaterialSlot v-model="files" prototype title="注册证" required hint="选择文件" :error-message="primaryMaterialError"/>
-              <div><UploadMaterialSlot v-model="domesticModelFiles" title="型号规格表"/>
-                <UploadMaterialSlot v-model="domesticTechnicalFiles" title="技术要求" required :error-message="domesticTechnicalError"/>
-                <UploadMaterialSlot v-model="domesticInstructionFiles" title="说明书" required :error-message="domesticInstructionError"/>
-                <UploadMaterialSlot v-model="domesticOtherFiles" title="其他"/>
+              <div class="upload-category">
+                <div class="upload-category__heading">补充材料 <span class="upload-category__hint">支持多选或拖拽</span></div>
+                <div class="upload-category__rows">
+                  <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表"/>
+                  <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" required :error-message="domesticTechnicalError"/>
+                  <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书" required :error-message="domesticInstructionError"/>
+                  <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他"/>
+                </div>
               </div>
             </template>
           </div>

@@ -111,30 +111,34 @@
           </el-form-item>
         </el-col>
         <el-col :span="24" :xs="24">
-          <el-form-item label="延续注册证文件" required>
-            <el-upload
-              v-model:file-list="fileList"
-              action="#"
-              :auto-upload="false"
-              :limit="1"
-              :on-change="handleFileChange"
-              :on-remove="handleFileRemove"
-              accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
-              data-testid="registration-certificate-renewal-file"
-            >
-              <el-button>
-                <Icon icon="ep:upload" class="mr-5px" />选择文件
-              </el-button>
-            </el-upload>
-          </el-form-item>
-        </el-col>
-        <el-col v-if="isCeRenewal" :span="24" :xs="24">
-          <OptionalCeMaterials v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/>
-        </el-col>
-        <el-col v-else :span="24" :xs="24">
-          <UploadMaterialSlot v-model="domesticModelFiles" title="型号规格表" hint="选传，支持多个文件"/>
-          <UploadMaterialSlot v-model="domesticTechnicalFiles" title="技术要求" hint="选传，支持多个文件"/>
-          <UploadMaterialSlot v-model="domesticOtherFiles" title="其他" hint="选传，支持多个文件"/>
+          <div class="upload-material-grid">
+            <el-form-item class="renewal-primary" label="延续注册证文件" label-position="top" required>
+              <el-upload
+                class="renewal-primary__picker"
+                v-model:file-list="fileList"
+                action="#"
+                :auto-upload="false"
+                :limit="1"
+                :on-change="handleFileChange"
+                :on-remove="handleFileRemove"
+                accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                data-testid="registration-certificate-renewal-file"
+              >
+                <el-button>
+                  <Icon icon="ep:upload" class="mr-5px" />选择文件
+                </el-button>
+              </el-upload>
+            </el-form-item>
+            <OptionalCeMaterials v-if="isCeRenewal" v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/>
+            <div v-else class="upload-category">
+              <div class="upload-category__heading">补充材料 <span class="upload-category__hint">支持多选或拖拽</span></div>
+              <div class="upload-category__rows">
+                <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表" hint="选传，支持多个文件"/>
+                <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" hint="选传，支持多个文件"/>
+                <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他" hint="选传，支持多个文件"/>
+              </div>
+            </div>
+          </div>
         </el-col>
         <el-col v-if="!isCeRenewal" :span="24" :xs="24">
           <el-divider content-position="left">延续生效时的作废选择</el-divider>
@@ -527,9 +531,54 @@ const submitRenewal = async (request: number) => {
 
 <style lang="scss">
 .registration-certificate-renewal-dialog {
-  .renewal-upload-category { margin: 12px 0; }
-  .renewal-upload-category__heading { margin: 2px 0 7px; color: var(--el-text-color-primary); font-size: 13px; }
-  .renewal-upload-category__rows { padding: 0; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
+  .upload-material-grid {
+    margin-bottom: 20px;
+  }
+
+  .upload-material-grid > .renewal-primary.el-form-item {
+    margin: 0;
+
+    > .el-form-item__label {
+      justify-content: flex-start;
+      gap: 0;
+      width: auto !important;
+      margin: 0;
+    }
+
+    > .el-form-item__content {
+      padding: 14px;
+      margin-left: 0 !important;
+    }
+
+    .renewal-primary__picker,
+    .el-upload {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      justify-content: center;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .el-upload {
+      padding-block: 22px;
+      box-sizing: border-box;
+    }
+
+    .el-upload .el-button {
+      border-radius: 8px;
+      font-size: 12px;
+    }
+
+    .el-upload-list {
+      width: 100%;
+      margin: 0;
+    }
+
+    .el-upload-list__item {
+      margin: 8px 0 0;
+    }
+  }
 }
 .registration-certificate-renewal-dialog.el-dialog {
   max-width: calc(100vw - 24px);

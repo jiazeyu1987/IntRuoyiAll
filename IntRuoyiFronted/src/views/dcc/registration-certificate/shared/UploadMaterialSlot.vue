@@ -8,10 +8,13 @@
         ><span v-if="required" class="required-mark">*</span>{{ title }}</span
       >
       <div class="upload-material-slot__meta">
-        <span v-if="prototype || !files.length" class="upload-material-slot__optional">{{
+        <span v-if="grouped" class="upload-material-slot__requirement" :class="{ 'is-required': required }">
+          {{ required ? '必传' : '选传' }}
+        </span>
+        <span v-else-if="prototype || !files.length" class="upload-material-slot__optional">{{
           prototype ? '支持多文件' : required ? '必传 · 可多选' : '选填 · 可多选'
         }}</span>
-        <template v-else
+        <template v-if="!prototype && files.length"
           ><span class="upload-material-slot__count">已选 {{ files.length }} 项</span
           ><button type="button" class="upload-material-slot__clear" @click="clear"
             >清空</button
@@ -29,7 +32,8 @@
       :auto-upload="false"
       :show-file-list="false"
     >
-      <div v-if="prototype" class="upload-material-slot__prototype-picker">
+      <span v-if="grouped" class="upload-material-slot__choose">选择文件</span>
+      <div v-else-if="prototype" class="upload-material-slot__prototype-picker">
         <span class="upload-material-slot__cloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg></span>
         <span class="upload-material-slot__choose">{{ hint }}</span>
         <span class="upload-material-slot__prototype-hint">支持点击选择或拖拽文件至此区域</span>
@@ -44,6 +48,7 @@
         ><span>继续拖拽或点击添加文件</span></div
       >
     </el-upload>
+    <p v-if="grouped && prototype && hint !== '选择文件'" class="upload-material-slot__context">{{ hint }}</p>
     <div
       v-if="files.length"
       class="upload-material-slot__list"
@@ -71,10 +76,10 @@
     <p v-if="notice" class="upload-material-slot__notice"
       ><el-icon><InfoFilled /></el-icon><span>{{ notice }}</span></p
     >
-    </div>
     <p v-if="errorMessage" class="upload-material-slot__error"
       ><el-icon><Warning /></el-icon>{{ errorMessage }}</p
     >
+    </div>
   </div>
 </template>
 
@@ -254,6 +259,7 @@ const formatSize = (size?: number) => {
   font-size: 11px;
 }
 .upload-material-slot__remove {
+  flex-shrink: 0;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -271,6 +277,8 @@ const formatSize = (size?: number) => {
   text-align: right;
 }
 .upload-material-slot__error {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -278,7 +286,11 @@ const formatSize = (size?: number) => {
   color: var(--el-color-danger);
   font-size: 12px;
 }
-.upload-material-slot.is-error .upload-material-slot__picker :deep(.el-upload-dragger) {
+.upload-material-slot__error .el-icon {
+  flex-shrink: 0;
+  font-size: 14px;
+}
+.upload-material-slot.is-error:not(.is-prototype):not(.is-grouped) .upload-material-slot__picker :deep(.el-upload-dragger) {
   border-color: var(--el-color-danger);
   background: var(--el-color-danger-light-9);
 }
@@ -323,29 +335,126 @@ const formatSize = (size?: number) => {
 .is-prototype .upload-material-slot__notice { margin-top: 12px; padding: 8px 10px; border-color: rgb(253 230 138 / 90%); border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 11px; line-height: 18px; }
 .is-prototype .upload-material-slot__list { padding-top: 8px; margin-top: 12px; border-top: 1px solid rgb(226 232 240 / 70%); }
 .is-prototype .upload-material-slot__row { border: 1px solid #e2e8f0; background: #fff; }
-.upload-material-slot__file-type { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: #ebf9f7; color: #148275; font-size: 10px; font-weight: 600; }
-.is-prototype.is-error .upload-material-slot__body { border-color: var(--el-color-danger); }
-.is-grouped { display: flex; align-items: center; flex-direction: row; gap: 12px; padding: 12px 0; }
-.is-grouped + .is-grouped { border-top: 1px solid #e2e8f0; }
-.is-grouped .upload-material-slot__header { flex: 0 0 205px; min-height: 34px; margin: 0; }
-.is-grouped .upload-material-slot__title { font-weight: 400; }
-.is-grouped .upload-material-slot__meta { display: none; }
-.is-grouped .upload-material-slot__body { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: transparent; }
-.is-grouped .upload-material-slot__picker { width: auto; flex: 0 0 auto; }
-.is-grouped .upload-material-slot__picker :deep(.el-upload-dragger) { width: auto; min-height: 34px; padding: 0; border: 0; background: transparent; }
-.is-grouped .upload-material-slot__prototype-picker { flex-direction: row; gap: 0; }
-.is-grouped .upload-material-slot__cloud,
-.is-grouped .upload-material-slot__prototype-hint { display: none; }
-.is-grouped .upload-material-slot__choose { padding: 6px 12px; }
-.is-grouped .upload-material-slot__list { flex: 1; min-width: 0; padding: 0; margin: 0; border: 0; }
-.is-grouped .upload-material-slot__row { min-height: 30px; }
-.is-prototype.is-grouped { align-items: center; flex-direction: row; }
-.is-prototype.is-grouped .upload-material-slot__header { flex: 0 0 205px; min-height: 34px; margin: 0; }
-.is-prototype.is-grouped .upload-material-slot__body { flex: 1; padding: 0; border: 0; background: transparent; }
-.is-prototype.is-grouped .upload-material-slot__picker,
-.is-prototype.is-grouped .upload-material-slot__picker :deep(.el-upload),
-.is-prototype.is-grouped .upload-material-slot__picker :deep(.el-upload-dragger) { width: auto; }
-.is-prototype.is-grouped .upload-material-slot__picker :deep(.el-upload-dragger) { min-height: 34px; padding: 0; border: 0; background: transparent; }
+.upload-material-slot__file-type { flex-shrink: 0; max-width: 25%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 6px; border-radius: 4px; background: #ebf9f7; color: #148275; font-size: 10px; font-weight: 600; }
+.is-prototype.is-error .upload-material-slot__body { border-color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
+.is-prototype:not(.is-grouped) .upload-material-slot__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.is-prototype:not(.is-grouped) .upload-material-slot__picker,
+.is-prototype:not(.is-grouped) .upload-material-slot__picker :deep(.el-upload),
+.is-prototype:not(.is-grouped) .upload-material-slot__picker :deep(.el-upload-dragger) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0;
+}
+.upload-material-slot__header .upload-material-slot__title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 18px;
+}
+
+.upload-material-slot.is-grouped {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: center;
+  column-gap: 12px;
+  padding: 12px 0;
+}
+.is-grouped + .is-grouped {
+  border-top: 1px solid #e2e8f0;
+}
+.is-grouped .upload-material-slot__header {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+}
+.is-grouped .upload-material-slot__title {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+}
+.is-grouped .upload-material-slot__meta {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  gap: 6px;
+  min-width: 0;
+}
+.upload-material-slot__requirement {
+  color: #64748b;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.upload-material-slot__requirement.is-required {
+  color: #c24140;
+}
+.is-grouped .upload-material-slot__body {
+  display: contents;
+}
+.is-grouped .upload-material-slot__picker,
+.is-grouped .upload-material-slot__picker :deep(.el-upload) {
+  width: auto;
+}
+.upload-material-slot.is-grouped .upload-material-slot__picker :deep(.el-upload-dragger) {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.is-grouped.is-error .upload-material-slot__choose {
+  border-color: var(--el-color-danger);
+}
+.is-grouped .upload-material-slot__choose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.is-grouped .upload-material-slot__picker:hover .upload-material-slot__choose,
+.is-grouped .upload-material-slot__picker :deep(.el-upload:focus-visible) .upload-material-slot__choose {
+  color: #0f766e;
+  border-color: #22b3a2;
+  background: #f0fdfa;
+}
+.is-grouped .upload-material-slot__list,
+.is-grouped .upload-material-slot__notice,
+.is-grouped .upload-material-slot__overflow-tip,
+.is-grouped .upload-material-slot__context,
+.is-grouped .upload-material-slot__error {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.is-grouped .upload-material-slot__context {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 16px;
+}
+.is-grouped .upload-material-slot__list {
+  width: 100%;
+  padding-top: 0;
+  margin-top: 8px;
+  border: 0;
+  box-sizing: border-box;
+}
+.is-grouped .upload-material-slot__row {
+  min-width: 0;
+  min-height: 32px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+}
 .is-prototype.is-stacked { align-items: stretch; flex-direction: column; gap: 8px; min-height: 150px; padding: 12px; border-right: 1px solid #e2e8f0; }
 .is-prototype.is-stacked + .is-prototype.is-stacked { border-top: 0; }
 .is-prototype.is-stacked .upload-material-slot__header { flex: 0 0 auto; justify-content: center; min-height: 20px; margin: 0; text-align: center; }
@@ -362,9 +471,5 @@ const formatSize = (size?: number) => {
 .is-prototype.is-stacked .upload-material-slot__row { justify-content: center; width: 100%; }
 .is-prototype.is-stacked .upload-material-slot__file-name { flex: 0 1 auto; text-align: center; }
 .is-prototype.is-stacked .upload-material-slot__error { justify-content: center; margin-top: 0; text-align: center; }
-@media (max-width: 640px) {
-  .is-prototype.is-grouped { align-items: stretch; flex-direction: column; gap: 6px; }
-  .is-prototype.is-grouped .upload-material-slot__header { flex-basis: auto; }
-  .is-prototype.is-grouped .upload-material-slot__body { flex-wrap: wrap; }
-}
 </style>
+<style src="./uploadMaterialLayout.css"></style>
