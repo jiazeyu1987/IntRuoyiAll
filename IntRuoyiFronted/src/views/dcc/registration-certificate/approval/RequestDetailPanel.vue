@@ -46,8 +46,15 @@
       <el-table :data="detail.files" border class="mt-16px" empty-text="本次申请没有文件材料">
         <el-table-column label="材料类型" width="160"><template #default="{row}">{{ fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
         <el-table-column prop="originalName" label="文件名" />
-        <el-table-column label="查看" width="90"><template #default="{row}"><el-button link type="primary" @click="preview(row)">在线查看</el-button></template></el-table-column>
+        <el-table-column label="操作" width="160">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="preview(row)">在线查看</el-button>
+            <el-button v-if="authorized.has(String(row.id))" link type="primary"
+              :disabled="!!busy" :loading="busy === String(row.id)" @click="download(row.id)">下载</el-button>
+          </template>
+        </el-table-column>
       </el-table>
+      <el-alert v-if="downloadError" type="error" :title="downloadError" :closable="false" show-icon />
     </template>
   </el-card>
   <el-dialog v-model="previewOpen" :title="previewName" width="90%" destroy-on-close append-to-body>
@@ -55,13 +62,17 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import { onActivated, onDeactivated } from 'vue'
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
 import { approvalSnapshotFields } from './fields'
 import { parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
-import { formatEntrustedEnterpriseNames } from '../shared/state'
+import { formatEntrustedEnterpriseNames, resolveRegistrationCertificateUserMessage } from '../shared/state'
+import { checkPermi } from '@/utils/permission'
+import { downloadByData } from '@/utils/filt'
+import { downloadRegistrationCertificateFile, getRegistrationCertificateFileDownloadGrantStatuses } from '@/api/dcc/registrationCertificate'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificateApprovalPreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
@@ -157,8 +168,41 @@ const preview = (file: any) => {
   previewOpen.value = true
 }
 let sequence = 0
-watch(() => [props.requestId, props.processInstanceId], async () => {
+const authorized = ref(new Set<string>())
+const busy = ref('')
+const downloadError = ref('')
+const refreshGrants = async (current: number) => {
+  authorized.value.clear()
+  const ids = detail.value.files.map((file: { id: number | string }) => file.id)
+  if (!ids.length) return
+  try {
+    const statuses = await getRegistrationCertificateFileDownloadGrantStatuses(ids)
+    if (current !== sequence) return
+    authorized.value = new Set(statuses.filter(s => s.canDownload).map(s => String(s.businessFileId)))
+  } catch (e) {
+    if (current === sequence) downloadError.value = resolveRegistrationCertificateUserMessage(e, '下载授权查询失败，请刷新页面')
+  }
+}
+const download = async (id: number | string) => {
+  if (busy.value || !authorized.value.has(String(id))) return
+  const current = sequence
+  busy.value = String(id)
+  downloadError.value = ''
+  try {
+    const { blob, fileName } = await downloadRegistrationCertificateFile(id)
+    downloadByData(blob, fileName, blob.type || 'application/octet-stream')
+  } catch (e) {
+    if (current === sequence) downloadError.value = resolveRegistrationCertificateUserMessage(e, '文件下载失败')
+  } finally {
+    if (current === sequence) await refreshGrants(current)
+    if (current === sequence) busy.value = ''
+  }
+}
+const loadRequest = async () => {
   const current = ++sequence
+  authorized.value.clear()
+  busy.value = ''
+  downloadError.value = ''
   loading.value = true
   error.value = ''
   detail.value = undefined
@@ -167,11 +211,26 @@ watch(() => [props.requestId, props.processInstanceId], async () => {
   previewName.value = ''
   try {
     const result = await request.get({url:'/dcc/registration-certificates/approval-detail',params:{requestId:props.requestId,processInstanceId:props.processInstanceId}})
-    if (current === sequence) detail.value = result
+    if (current !== sequence) return
+    detail.value = result
+    if (result.requestType === 'DOWNLOAD_FILE' && result.status === 'APPROVED' &&
+      checkPermi(['dcc:registration-certificate:access-request:create', 'dcc:registration-certificate:access-request:approve'])) {
+      await refreshGrants(current)
+    }
   } catch (e: any) {
     if (current === sequence) error.value = e.message || '申请材料加载失败'
   } finally { if (current === sequence) loading.value = false }
-}, {immediate:true})
+}
+watch(() => [props.requestId, props.processInstanceId], loadRequest, { immediate: true })
+// 在审批中心重新打开同一申请时，缓存页的申请编号不会变化。
+let refreshOnReturn = false
+onDeactivated(() => {
+  refreshOnReturn = !detail.value || detail.value.requestType === 'DOWNLOAD_FILE'
+})
+onActivated(() => {
+  if (refreshOnReturn) void loadRequest()
+  refreshOnReturn = false
+})
 </script>
 <style scoped>
 .value-text { white-space: pre-wrap; overflow-wrap: anywhere; }
