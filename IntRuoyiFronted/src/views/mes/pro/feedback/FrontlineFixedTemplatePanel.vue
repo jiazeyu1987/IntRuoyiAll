@@ -8476,7 +8476,8 @@ const recoverPqcSubmitReceiptAfterUncertainError = async (
   submitError: unknown,
   pqcTaskId: number,
   methodKey: string,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  rejectedReviewId?: number
 ) => {
   if (!isUncertainWrite(submitError)) {
     return false
@@ -8486,6 +8487,12 @@ const recoverPqcSubmitReceiptAfterUncertainError = async (
   if (!isCurrent()) return true
   pqcSubmitResultUncertain.value = true
   pqcSignatureDialogVisible.value = false
+  if (rejectedReviewId != null) {
+    showFrontlineError(
+      `检验重签结果不确定：${resolveErrorMessage(submitError)}。请联系组长核对退回轮次 ${rejectedReviewId} 的更正记录，核实前请勿重复签名。`
+    )
+    return true
+  }
   try {
     const recoveredReceipt = await ProFeedbackApi.getFrontlinePqcSubmitReceipt({ pqcTaskId }, { isRequestContextCurrent: isCurrent })
     if (!isCurrent()) return true
@@ -8757,6 +8764,7 @@ const handleConfirmPqcSubmit = async () => {
         pqcBatchSignedCount.value = submitReceipts.length
         continue
       }
+      const returned = returnedByTask.get(first.pqcTaskId)
       try {
         const previous = submitReceipts[submitReceipts.length - 1]
         if (previous) payloads.forEach(payload => { payload.quantitySourceEventId = previous.pqcEventId })
@@ -8764,7 +8772,6 @@ const handleConfirmPqcSubmit = async () => {
           isRequestContextCurrent: isCurrent,
           isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key)
         }
-        const returned = returnedByTask.get(first.pqcTaskId)
         let receipts: Omit<PqcSubmissionReceipt, 'pqcTaskId'>[]
         if (returned) {
           const corrected = await submitReturnedPqcInspection(returned, first, options)
@@ -8801,11 +8808,19 @@ const handleConfirmPqcSubmit = async () => {
           submissions: payloads.map(describePqcSubmissionIdentity),
           message: resolveErrorMessage(error)
         })
-        const uncertain = await recoverPqcSubmitReceiptAfterUncertainError(error, first.pqcTaskId, methodKeys[index], isCurrent)
+        const uncertain = await recoverPqcSubmitReceiptAfterUncertainError(
+          error, first.pqcTaskId, methodKeys[index], isCurrent, returned?.row.rejectedReviewId
+        )
         if (uncertain) {
           indices.forEach(i => pqcUncertainMethods.add(methodKeys[i]))
         }
         if (!isCurrent()) return
+        // 锁冲突已整体回滚，退出签名弹窗以显示退回任务上的提示，保留未提交的表单。
+        if (returned && (error as { code?: number })?.code === 1040760423) {
+          pqcSignatureDialogVisible.value = false
+          pqcRowSignatureTaskId.value = undefined
+          resetPqcBatchSignatureState()
+        }
         if (submitReceipts.length) {
           const orderId = first.activeOrderId
           const detail = uncertain ? frontlineErrorMessage.value : resolveErrorMessage(error)

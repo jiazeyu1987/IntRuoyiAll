@@ -1,23 +1,14 @@
 <template>
   <section v-if="list && orderExceptions?.length" data-release-order-exceptions>
-    <strong>完工异常清单</strong>
-    <p>{{ notice }}</p>
     <UnifiedListTemplate
       table-key="mes.pro.productionRelease.orderExceptions"
       :rows="exceptionRows"
-      :columns="columns"
       :show-column-settings="false"
-      show-filter-actions
+      :show-query-form="false"
     >
       <template #table="{ rows }">
         <el-table :data="rows" row-key="index" border stripe>
-          <el-table-column
-            v-for="column in columns"
-            :key="column.key"
-            :prop="column.key"
-            :label="column.label"
-            :min-width="column.minWidth"
-          />
+          <el-table-column prop="message" label="异常说明" :min-width="420" />
         </el-table>
       </template>
     </UnifiedListTemplate>
@@ -50,7 +41,6 @@ const notice = computed(() => {
     ? `缺少记录的工序不能按零损耗计算。${review}`
     : review
 })
-const columns = [{ key: 'message', label: '异常说明', visible: true, minWidth: 420 }]
 const exceptionRows = computed(() =>
   props.orderExceptions?.map((item, index) => ({
     index: index + 1,

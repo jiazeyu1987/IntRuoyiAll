@@ -585,7 +585,12 @@ const openPqcReleaseFromRoute = async () => {
         throw new Error('当前账号没有生产放行查询权限。')
       }
       loading.value = true
-      const decision = await getPqcProductionRelease(context.applicationId, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+      const canPrepare = route.query.releaseMode !== 'detail' &&
+        (userStore.permissions.has('mes:pro-production-release:pqc-approve') || userStore.permissions.has('*:*:*'))
+      const decision = await getPqcProductionRelease(context.applicationId, {
+        prepareWorkTaskId: canPrepare ? context.pqcReleaseWorkTaskId : undefined,
+        ignoreErrorMessage: true, isRequestContextCurrent: isCurrent
+      })
       if (!isCurrent()) return
       const state = requirePqcReleaseAuthority(decision, context)
       if (state === 'REJECTED') {

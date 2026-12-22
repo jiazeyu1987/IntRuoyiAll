@@ -36,9 +36,11 @@ function compileDeclarations(descriptor, names, context, expressions = () => fal
 function historyPanelProps() {
   const context = {
     ...vue, route: { query: { batchExecutionId: '900000001225', from: '/mes/pro/feedback/edhr-batch-history' } },
+    orderExceptions: vue.ref([]), orderExceptionsError: vue.ref(''),
+    productionMaterialLists: vue.ref([]), productionMaterialListLoading: vue.ref(false), productionMaterialListError: vue.ref(''),
     detail: vue.ref(detail()), loading: vue.ref(false), error: vue.ref(''), initialActiveTab: vue.ref(undefined), loadDetail() {}
   }
-  const values = compileDeclarations(parent, ['batchExecutionId', 'parseBatchExecutionId', 'parseActiveOrderId', 'resolveDetailQuery', 'auditDetailQuery'], context)
+  const values = compileDeclarations(parent, ['detailPagePath', 'isDetailPage', 'isHistoryDetail', 'batchExecutionId', 'parseBatchExecutionId', 'parseActiveOrderId', 'resolveDetailQuery', 'auditDetailQuery'], context)
   const childBinding = parent.template.content.match(/<ActiveOrderSubmissionDetailPanel\b[\s\S]*?\/>/)?.[0]
   assert.ok(childBinding, '实际历史详情必须保留共享面板入口')
   const captured = {}
@@ -63,7 +65,7 @@ function dossierHarness(props = {}, overrides = {}) {
   const reads = [], writes = [], unmounted = [], stops = []
   const reactiveProps = vue.reactive({ detail: detail(), loading: false, error: '', ...props })
   const context = {
-    ...vue, props: reactiveProps,
+    ...vue, props: reactiveProps, uploadOnly: vue.ref(false),
     watch: (...args) => { const stop = vue.watch(...args); stops.push(stop); return stop },
     onBeforeUnmount: callback => unmounted.push(callback),
     getActiveOrderDossierFiles: async query => { reads.push(['TEAM_OR_PQC', { ...query }]); if (query.applicationId === undefined && props.auditScopeType === 'BATCH') throw new Error('1040760409: 当前用户不是该活跃订单生产组长，不能读取资料文件。'); return files('legacy') },
@@ -71,7 +73,7 @@ function dossierHarness(props = {}, overrides = {}) {
     uploadActiveOrderDossierFile: async query => writes.push(['upload', query]), deleteActiveOrderDossierFile: async query => writes.push(['delete', query]),
     ...overrides
   }
-  const names = ['dossierFiles', 'dossierFileLoading', 'dossierFileError', 'dossierFileUploadingKey', 'dossierPreviewDialogVisible', 'selectedDossierPreviewSource', 'selectedDossierPreviewTitle',
+  const names = ['dossierFiles', 'dossierFileLoading', 'dossierFileError', 'dossierFileUploadCounts', 'dossierUploadErrors', 'dossierPreviewDialogVisible', 'selectedDossierPreviewSource', 'selectedDossierPreviewTitle',
     'createDossierRequestContext', 'dossierRequestContext', 'recordScope', 'auditScopeTypeValue', 'auditScopeIdValue', 'activeOrderDossierMutationLockReason', 'activeOrderDossierMutationLocked', 'resolveDossierReadContext', 'loadDossierFiles']
   const values = compileDeclarations(panel, names, context, text => {
     return (text.startsWith('watch(') && text.includes('void loadDossierFiles()')) ||
@@ -149,7 +151,7 @@ test('transition to NOT_APPLIED clears stale dossier and preview and invalidates
       h.dossierPreviewDialogVisible.value = true
       h.selectedDossierPreviewSource.value = { fileId: 902 }
       h.selectedDossierPreviewTitle.value = 'stale.pdf'
-      h.dossierFileUploadingKey.value = 'OTHER_FILE'
+      h.dossierFileUploadCounts.value = { OTHER_FILE: 1 }
       h.props.detail.activeOrderStatus.status = 'NOT_APPLIED'
       await tick()
       assert.equal(h.dossierFiles.value, undefined)
@@ -157,7 +159,7 @@ test('transition to NOT_APPLIED clears stale dossier and preview and invalidates
       assert.equal(h.dossierPreviewDialogVisible.value, false)
       assert.equal(h.selectedDossierPreviewSource.value, null)
       assert.equal(h.selectedDossierPreviewTitle.value, '')
-      assert.equal(h.dossierFileUploadingKey.value, '')
+      assert.deepEqual(h.dossierFileUploadCounts.value, {})
       rejectOld ? old.reject(new Error('stale 403')) : old.resolve(files('late'))
       await tick()
       assert.equal(h.dossierFiles.value, undefined)

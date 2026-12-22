@@ -120,7 +120,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         var batches = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper.class);
         ReflectionTestUtils.setField(service, "contentBatchMapper", batches);
         lenient().when(batches.selectByTenantIdAndIdForUpdate(TENANT_ID, BATCH_EXECUTION_ID)).thenReturn(
-            new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO().setId(BATCH_EXECUTION_ID).setTenantId(TENANT_ID));
+            new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO().setId(BATCH_EXECUTION_ID).setTenantId(TENANT_ID).setProvisioningStatus("BATCH_READY"));
         ReflectionTestUtils.setField(service, "affectedStates", affectedStates);
         lenient().when(applicationMapper.selectByIdForUpdate(APPLICATION_ID)).thenReturn(application());
         lenient().when(applicationMapper.selectById(APPLICATION_ID)).thenReturn(application());
@@ -163,6 +163,48 @@ class MesPqcReleaseBatchExecutionServiceTest {
     void tearDown() {
         TimeZone.setDefault(originalTimeZone);
         TenantContextHolder.clear();
+    }
+
+    @Test void pendingMappingPreventsSignatureAndTransitionEvenForDirectApproval() {
+        var batches = (cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper)
+                ReflectionTestUtils.getField(service, "contentBatchMapper");
+        when(batches.selectByTenantIdAndIdForUpdate(TENANT_ID, BATCH_EXECUTION_ID)).thenReturn(
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO()
+                        .setId(BATCH_EXECUTION_ID).setTenantId(TENANT_ID).setProvisioningStatus("BATCH_PROVISIONING"));
+        var error = assertThrows(MesReleaseFlowBlockerException.class,
+                () -> service.approve(PQC_USER_ID, approveCommand("mapping-pending")));
+        assertEquals(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                error.getFailure().getBlockers().get(0).getBlockerType());
+        org.mockito.Mockito.verifyNoInteractions(signatureService, managerStageInitializer);
+    }
+
+    @Test void missingOriginOnReadIsAnExplicitBlockerAndDoesNotReplay() {
+        var recovery = mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcReleaseTraceRecovery.class);
+        var origins = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper.class);
+        var reader = new cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader(
+                origins, mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderCompletionFlow6ReceiptPort.class));
+        ReflectionTestUtils.setField(service, "traceRecovery", recovery);
+        ReflectionTestUtils.setField(service, "orderExceptionReader", reader);
+        var failure = assertThrows(MesReleaseFlowBlockerException.class, () -> service.get(PQC_USER_ID, APPLICATION_ID));
+        assertEquals(MesReleaseFlowBlockerType.BATCH_RECORD_SOURCE_REQUIRED,
+                failure.getFailure().getBlockers().get(0).getBlockerType());
+        verify(origins).selectListByBatchExecutionId(BATCH_EXECUTION_ID);
+        org.mockito.Mockito.verifyNoInteractions(recovery, signatureService, managerStageInitializer);
+    }
+
+    @Test void preparationRequiresTheExactOpenTaskAndFrozenCandidateButNeverSigns() {
+        var recovery = mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesPqcReleaseTraceRecovery.class);
+        var reader = mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseOrderExceptionReader.class);
+        ReflectionTestUtils.setField(service, "traceRecovery", recovery);
+        ReflectionTestUtils.setField(service, "orderExceptionReader", reader);
+        assertThrows(MesReleaseFlowBlockerException.class, () -> service.prepare(PQC_USER_ID, APPLICATION_ID, 1L));
+        assertThrows(MesReleaseFlowBlockerException.class, () -> service.prepare(9999L, APPLICATION_ID, PQC_WORK_TASK_ID));
+        service.get(PQC_USER_ID, APPLICATION_ID);
+        org.mockito.Mockito.verifyNoInteractions(recovery);
+        var receipt = service.prepare(PQC_USER_ID, APPLICATION_ID, PQC_WORK_TASK_ID);
+        assertEquals(APPLICATION_ID, receipt.getApplicationId());
+        verify(recovery).resumeIfMissing(any(), eq(PQC_USER_ID));
+        org.mockito.Mockito.verifyNoInteractions(signatureService, managerStageInitializer);
     }
 
     @Test void pendingVoidRejectsPqcApproveBeforeSignatureAndTransitions() {
@@ -303,7 +345,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         var batches = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper.class);
         ReflectionTestUtils.setField(service, "contentBatchMapper", batches);
         lenient().when(batches.selectByTenantIdAndIdForUpdate(TENANT_ID, BATCH_EXECUTION_ID)).thenReturn(
-            new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO().setId(BATCH_EXECUTION_ID).setTenantId(TENANT_ID));
+            new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO().setId(BATCH_EXECUTION_ID).setTenantId(TENANT_ID).setProvisioningStatus("BATCH_READY"));
         ReflectionTestUtils.setField(service, "affectedStates", affectedStates);
         lenient().when(batchExecutionPort.openOrCreate(any())).thenReturn(BATCH_EXECUTION_ID);
         when(applicationMapper.approveFromPending(eq(APPLICATION_ID), eq(VERSION), eq(BATCH_EXECUTION_ID),

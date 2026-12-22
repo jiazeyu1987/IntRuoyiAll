@@ -26,8 +26,8 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
   const dossierFiles = { value: undefined }
   const dossierFileLoading = { value: false }
   const dossierFileError = { value: '' }
-  const dossierFileUploadingKey = { value: '' }
   const dossierFileUploadCounts = { value: {} }
+  const dossierUploadErrors = { value: {} }
   const dossierPreviewDialogVisible = { value: false }
   const selectedDossierPreviewSource = { value: { fileId: 'A' } }
   const selectedDossierPreviewTitle = { value: 'A.pdf' }
@@ -48,7 +48,8 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
     dossierFileLoading,
     dossierFileError,
     dossierFileUploadCounts,
-    dossierFileUploadingKey,
+    dossierUploadErrors,
+    dossierUploadQueue: new Map(),
     dossierPreviewDialogVisible,
     selectedDossierPreviewSource,
     selectedDossierPreviewTitle,
@@ -88,6 +89,9 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
   vm.runInContext(compile(unmount.getText(ast)), context)
   return {
     ...context,
+    // el-upload 通过 http-request 的 Promise 触发一次成功/失败回调。
+    uploadDossierFile: (category, options, task) =>
+      context.uploadDossierFile(category, options, task).then(options.onSuccess, options.onError),
     pendingLoads,
     pendingUploads,
     pendingDeletes,
@@ -98,7 +102,6 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
       dossierFileLoading,
       dossierFileError,
       dossierFileUploadCounts,
-    dossierFileUploadingKey,
       dossierPreviewDialogVisible,
       selectedDossierPreviewSource,
       selectedDossierPreviewTitle
@@ -257,7 +260,7 @@ test('同订单上传成功后可以刷新资料并清理上传 loading', async 
 
   assert.equal(successCount, 1)
   assert.deepEqual(harness.refs.dossierFiles.value, { context: 'A-after-upload' })
-  assert.equal(harness.refs.dossierFileUploadingKey.value, '')
+  assert.equal(harness.refs.dossierFileUploadCounts.value.OTHER_FILE, 0)
   assert.deepEqual(harness.messages.success, ['资料文件已上传'])
 })
 
@@ -290,6 +293,80 @@ test('上传角色自动打开待办类别并携带独立任务编号上传', as
   assert.equal(harness.refs.dossierFiles.value.uploadTasks[0].workTaskId, '202')
 })
 
+const readyForReports = async () => {
+  const h = createHarness({ mutations: true })
+  h.props.readOnly = true
+  h.uploadOnly.value = true
+  const initial = h.loadDossierFiles()
+  h.pendingLoads[0].resolve({ applicationId: 'APP-A', uploadTasks: ['201', '202'].map(workTaskId =>
+    ({ workTaskId, categoryKey: 'FINISHED_PRODUCT_FILE' })) })
+  await initial
+  return h
+}
+const sendFile = (h, name, id) =>
+  h.uploadDossierFile('FINISHED_PRODUCT_FILE', { file: { name } }, id)
+const flushUploads = () => new Promise(resolve => setImmediate(resolve))
+
+test('同单成品检报告与记录按顺序各提交一次，较早的刷新不能覆盖最终列表', async () => {
+  const h = await readyForReports()
+  const first = sendFile(h, 'report.pdf', '201')
+  const second = sendFile(h, 'record.pdf', '202')
+  assert.equal(h.pendingUploads.length, 1)
+  assert.equal(h.dossierFileUploadCounts.value['202'], 1)
+  h.pendingUploads[0].resolve()
+  await flushUploads()
+  assert.deepEqual(h.pendingUploads.map(({request: r}) => [r.applicationId, r.workTaskId, r.file.name]),
+    [['APP-A', '201', 'report.pdf'], ['APP-A', '202', 'record.pdf']])
+  h.pendingUploads[1].resolve()
+  await flushUploads()
+  h.pendingLoads[2].resolve({ applicationId: 'APP-A', files: ['report.pdf', 'record.pdf'] })
+  await second
+  h.pendingLoads[1].resolve({ applicationId: 'APP-A', files: ['report.pdf'] })
+  await first
+  assert.deepEqual(h.dossierFiles.value.files, ['report.pdf', 'record.pdf'])
+  assert.equal(h.dossierUploadQueue.size, 0)
+  assert.equal(h.dossierFileUploadCounts.value['202'], 0)
+  assert.equal(h.messages.success.length, 2)
+})
+
+test('报告失败不拦截记录，记录刷新后仍能看到失败文件名', async () => {
+  const h = await readyForReports()
+  const first = sendFile(h, 'report.pdf', '201')
+  const second = sendFile(h, 'record.pdf', '202')
+  h.pendingUploads[0].reject(new Error('报告任务已转交'))
+  await assert.rejects(first, /报告任务已转交/)
+  assert.equal(h.pendingUploads[1].request.workTaskId, '202')
+  h.pendingUploads[1].resolve()
+  await flushUploads()
+  h.pendingLoads[1].resolve({ applicationId: 'APP-A', files: ['record.pdf'] })
+  await second
+  assert.match(Object.values(h.dossierUploadErrors.value)[0], /report.pdf.*任务已转交/)
+  assert.equal(h.messages.success.length, 1)
+})
+
+test('切单后新订单可独立上传，原订单排队中的文件不得发送', async () => {
+  const h = await readyForReports()
+  const first = sendFile(h, 'report.pdf', '201')
+  const queued = sendFile(h, 'record.pdf', '202')
+  h.props.detail = { activeOrderId: 'B' }
+  h.props.pqcReleaseApplicationId = 'APP-B'
+  const next = h.loadDossierFiles()
+  h.pendingLoads[1].resolve({ applicationId: 'APP-B', uploadTasks: [{workTaskId: '301', categoryKey: 'FINISHED_PRODUCT_FILE'}] })
+  await next
+  const other = sendFile(h, 'other.pdf', '301')
+  assert.equal(h.pendingUploads[1].request.activeOrderId, 'B')
+  h.pendingUploads[0].resolve()
+  await Promise.all([first, assert.rejects(queued, /切换/)])
+  assert.equal(h.pendingUploads.length, 2)
+  assert.equal(Object.keys(h.dossierUploadErrors.value).length, 0)
+  assert.equal(h.dossierFileUploadCounts.value['301'], 1)
+  h.pendingUploads[1].resolve()
+  await flushUploads()
+  h.pendingLoads[2].resolve({ applicationId: 'APP-B' })
+  await other
+  assert.equal(h.dossierUploadQueue.size, 0)
+})
+
 test('同订单并发刷新不会让上传回调被误判为旧上下文', async () => {
   const harness = createHarness({ mutations: true })
   const initial = harness.loadDossierFiles()
@@ -314,7 +391,7 @@ test('同订单并发刷新不会让上传回调被误判为旧上下文', async
   await upload
 
   assert.deepEqual(harness.refs.dossierFiles.value, { context: 'A-upload-refresh' })
-  assert.equal(harness.refs.dossierFileUploadingKey.value, '')
+  assert.equal(harness.refs.dossierFileUploadCounts.value.OTHER_FILE, 0)
 })
 
 test('上传回调切换到新订单后不得写错误、成功提示或旧 loading', async () => {
@@ -337,7 +414,7 @@ test('上传回调切换到新订单后不得写错误、成功提示或旧 load
   harness.pendingUploads[0].resolve()
   await upload
 
-  assert.equal(harness.refs.dossierFileUploadingKey.value, '')
+  assert.equal(harness.refs.dossierFileUploadCounts.value.OTHER_FILE, undefined)
   assert.equal(harness.refs.dossierFileError.value, '')
   assert.deepEqual(harness.messages.success, [])
   harness.pendingLoads[1].resolve({ context: 'B' })

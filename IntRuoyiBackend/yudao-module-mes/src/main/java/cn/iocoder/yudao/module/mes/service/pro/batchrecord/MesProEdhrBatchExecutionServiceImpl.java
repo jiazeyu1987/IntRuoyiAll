@@ -986,7 +986,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 "创建并打开 eDHR 批次", latest.getId(), null, null, latest.getRouteId(), null,
                 null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
                 "SUCCESS", null, null, openMetadata, true);
-        publishBatchProvisioned(latest, provisionCommand, provisioningRecord.getId());
+        publishBatchProvisioned(provisioningRecord);
         return result;
     }
 
@@ -1294,7 +1294,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 null, null, latest.getRouteId(), null, null, null,
                 "mes:pro-production-release:pqc-approve", "ALLOW", "SUCCESS",
                 null, null, openMetadata, true);
-        publishBatchProvisioned(latest, provisionCommand, provisioningRecord.getId());
+        publishBatchProvisioned(provisioningRecord);
         return latest.getId();
     }
 
@@ -1497,7 +1497,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 "质量拒收后同生产批号新执行尝试", latest.getId(), null, null, latest.getRouteId(), null,
                 null, null, "mes:pro-edhr-batch-execution:create", "ALLOW",
                 "SUCCESS", null, reexecuteProvisionCommand.getSourceSnapshotHash(), reexecuteAudit.toJSONString(), true);
-        publishBatchProvisioned(latest, reexecuteProvisionCommand, provisioningRecord.getId());
+        publishBatchProvisioned(provisioningRecord);
         return result;
     }
 
@@ -9497,30 +9497,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return metadata.toJSONString();
     }
 
-    private void publishBatchProvisioned(MesProEdhrBatchExecutionDO batch,
-                                         MesBatchExecutionProvisionCommand command,
-                                         Long provisioningReceiptId) {
-        if (batch == null || batch.getId() == null || command == null
-                || applicationEventPublisher == null
-                || provisioningReceiptId == null) {
+    private void publishBatchProvisioned(MesProEdhrBatchProvisioningRecordDO record) {
+        if (record == null || record.getId() == null || record.getBatchExecutionId() == null
+                || !TenantContextHolder.getRequiredTenantId().equals(record.getTenantId())
+                || applicationEventPublisher == null) {
             throw new IllegalStateException("FLOW7_PROVISIONED_EVENT_PUBLISHER_NOT_READY");
         }
-        String witness = command.getIdempotencyKey();
-        String suffix = DigestUtil.sha256Hex(witness == null ? String.valueOf(batch.getId()) : witness)
-                .substring(0, 32);
-        String sourceCredentialHash = command.getCompletionBackfillReceiptHash();
-        MesProEdhrBatchProvisionedEvent event = new MesProEdhrBatchProvisionedEvent()
-                .setTenantId(TenantContextHolder.getRequiredTenantId())
-                .setBatchExecutionId(batch.getId()).setProvisioningReceiptId(provisioningReceiptId)
-                .setEventId("FLOW7-TXC-" + batch.getId() + "-" + suffix)
-                .setIdempotencyKey("FLOW7-TXC-IDEM-" + batch.getId() + "-" + suffix)
-                .setExpectedSourceSnapshotHash(command.getSourceSnapshotHash())
-                .setExpectedSourceBundleHash(command.getSourceBundleHash())
-                .setExpectedCompletionBackfillReceiptHash(command.getCompletionBackfillReceiptHash())
-                .setExpectedSourceVersion(command.getSourceVersion())
-                .setExpectedSourceCredentialId(command.getSourceCredentialId())
-                .setExpectedSourceCredentialHash(sourceCredentialHash)
-                .setCapturedBy(currentUserId());
+        MesProEdhrBatchProvisionedEvent event = MesProEdhrBatchProvisionedEvent.fromRecord(record, currentUserId());
         applicationEventPublisher.publishEvent(event);
     }
 

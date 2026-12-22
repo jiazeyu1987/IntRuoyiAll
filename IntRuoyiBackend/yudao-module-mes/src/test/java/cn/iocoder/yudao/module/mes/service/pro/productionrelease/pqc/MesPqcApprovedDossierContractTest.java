@@ -63,7 +63,8 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
                 .setAssigneeUserId(actor).setOwnershipLocked(true).setCandidateUserSnapshot(String.valueOf(actor))
                 .setStatus("TODO").setActionUrl("/pqc"));
         batches.insert(new MesProEdhrBatchExecutionDO().setId(batchId).setWorkOrderId(workId).setTenantId(1L)
-                .setBatchExecutionCode("BATCH-001").setBatchCode("BATCH-001").setRouteId(4001L).setStatus(30));
+                .setBatchExecutionCode("BATCH-001").setBatchCode("BATCH-001").setRouteId(4001L).setStatus(30)
+                .setProvisioningStatus("BATCH_READY"));
         origins.insert(new MesProEdhrBatchExecutionOriginDO().setId(9101L).setBatchExecutionId(batchId)
                 .setActiveOrderId(activeId).setWorkOrderId(workId).setTenantId(1L).setEntryType("ACTIVE_ORDER_COMPLETION")
                 .setOriginKey("ACTIVE-2001").setSourceSnapshotHash("source").setBatchProvisionReceiptId(9102L)

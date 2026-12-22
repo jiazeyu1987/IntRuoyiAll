@@ -156,9 +156,6 @@
               class="team-leader-workbench__active-order-summary-table"
               data-active-order-summary-process-personnel-table
             >
-              <caption class="summary-report-note">
-                报工总数量按本单分配量统计，未批准的报工也计入。分项按每笔报工的最新复核状态统计，不代表完工批准产量。
-              </caption>
               <tbody>
                 <tr>
                   <th>工序名称</th>
@@ -1374,6 +1371,14 @@
               data-active-order-dossier-application-pending
             />
             <el-alert
+              v-for="(failure, key) in dossierUploadErrors"
+              :key="key"
+              :title="failure"
+              type="error"
+              show-icon
+              @close="delete dossierUploadErrors[key]"
+            />
+            <el-alert
               v-if="dossierFileError"
               :title="dossierFileError"
               type="error"
@@ -2388,6 +2393,8 @@ const dossierFiles = ref<ActiveOrderDossierFilesRespVO>()
 const dossierFileLoading = ref(false)
 const dossierFileError = ref('')
 const dossierFileUploadCounts = ref<Record<string, number>>({})
+const dossierUploadErrors = ref<Record<string, string>>({})
+const dossierUploadQueue = new Map<string, Promise<void>>()
 const dossierPreviewDialogVisible = ref(false)
 const selectedDossierPreviewSource = ref<OnlineFilePreviewSource | null>(null)
 const selectedDossierPreviewTitle = ref('')
@@ -2642,7 +2649,6 @@ const dossierFileTabDefinitions = [
   { key: 'FINISHED_PRODUCT_FILE', label: '成品检文件' },
   { key: 'OTHER_FILE', label: '其他文件' }
 ]
-type UploadError = Parameters<UploadRequestOptions['onError']>[0]
 
 interface ActiveOrderMarketReleaseSummary {
   statusLabel: string
@@ -4541,6 +4547,7 @@ const loadDossierFiles = async () => {
     dossierFileLoading.value = false
     dossierFileError.value = contextError
     dossierFileUploadCounts.value = {}
+    dossierUploadErrors.value = {}
     dossierPreviewDialogVisible.value = false
     selectedDossierPreviewSource.value = null
     selectedDossierPreviewTitle.value = ''
@@ -4550,6 +4557,7 @@ const loadDossierFiles = async () => {
   if (requestToken.contextChanged) {
     dossierFiles.value = undefined
     dossierFileUploadCounts.value = {}
+    dossierUploadErrors.value = {}
     dossierPreviewDialogVisible.value = false
     selectedDossierPreviewSource.value = null
     selectedDossierPreviewTitle.value = ''
@@ -4586,16 +4594,13 @@ const loadDossierFiles = async () => {
 
 const uploadDossierFile = async (categoryKey: string, options: UploadRequestOptions, workTaskId?: string) => {
   if (activeOrderDossierMutationLocked.value) {
-    const error = new Error(activeOrderDossierMutationLockReason.value)
-    dossierFileError.value = error.message
-    options.onError?.(error as UploadError)
-    return
+    dossierFileError.value = activeOrderDossierMutationLockReason.value
+    throw new Error(dossierFileError.value)
   }
   const activeOrderId = props.detail?.activeOrderId
   if (!activeOrderId) {
     ElMessage.error('未关联活跃订单，不能上传资料文件。')
-    options.onError?.(new Error('未关联活跃订单') as UploadError)
-    return
+    throw new Error('未关联活跃订单')
   }
   let operationIdentity: DossierContextIdentity | undefined
   try {
@@ -4603,48 +4608,52 @@ const uploadDossierFile = async (categoryKey: string, options: UploadRequestOpti
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error))
     dossierFileError.value = failure.message
-    options.onError?.(failure as UploadError)
-    return
+    throw failure
   }
   const operationToken = operationIdentity && dossierRequestContext.capture(operationIdentity)
   if (!operationToken) {
-    options.onError?.(new Error('资料上下文已切换，不能继续上传。') as UploadError)
-    return
+    throw new Error('资料上下文已切换，不能继续上传。')
   }
   const uploadingKey = workTaskId || categoryKey
+  const applicationId = dossierFiles.value?.applicationId
+  const file = options.file
+  const errorKey = JSON.stringify([uploadingKey, file.name])
+  const orderKey = String(activeOrderId)
+  // 同单各类附件共享写入顺序。队列只传递完成信号，每份文件的结果由 el-upload 单独接收。
+  const previous = dossierUploadQueue.get(orderKey)
+  let release!: () => void
+  const done = new Promise<void>(resolve => { release = resolve })
+  dossierUploadQueue.set(orderKey, done)
   dossierFileUploadCounts.value[uploadingKey] = (dossierFileUploadCounts.value[uploadingKey] || 0) + 1
   try {
+    if (previous) await previous
+    const current = resolveDossierReadContext()?.identity
+    if (!dossierRequestContext.isCurrentContext(operationToken) || !current ||
+        !dossierRequestContext.capture(current) || dossierFiles.value?.applicationId !== applicationId) {
+      throw new Error('订单或放行申请已切换，请重新核对附件。')
+    }
+    if (activeOrderDossierMutationLocked.value) throw new Error(activeOrderDossierMutationLockReason.value)
     await uploadActiveOrderDossierFile(
-      {
-        activeOrderId,
-        applicationId: dossierFiles.value?.applicationId,
-        categoryKey,
-        workTaskId,
-        file: options.file
-      },
+      { activeOrderId, applicationId, categoryKey, workTaskId, file },
       options.onProgress
     )
-    if (!dossierRequestContext.isCurrentContext(operationToken)) {
-      options.onSuccess?.({})
-      return
-    }
-    options.onSuccess?.({})
-    ElMessage.success('资料文件已上传')
-    if (!dossierRequestContext.isCurrentContext(operationToken)) return
-    await loadDossierFiles()
   } catch (error) {
-    if (!dossierRequestContext.isCurrentContext(operationToken)) {
-      options.onError?.((error instanceof Error ? error : new Error(String(error))) as UploadError)
-      return
+    const failure = error instanceof Error ? error : new Error(String(error))
+    if (dossierRequestContext.isCurrentContext(operationToken)) {
+      dossierUploadErrors.value[errorKey] = `${file.name} 上传失败：${failure.message}`
     }
-    const message = error instanceof Error ? error.message : String(error || '资料文件上传失败')
-    dossierFileError.value = message
-    options.onError?.((error instanceof Error ? error : new Error(message)) as UploadError)
+    throw failure
   } finally {
+    release()
+    if (dossierUploadQueue.get(orderKey) === done) dossierUploadQueue.delete(orderKey)
     if (dossierRequestContext.isCurrentContext(operationToken)) {
       dossierFileUploadCounts.value[uploadingKey] -= 1
     }
   }
+  if (!dossierRequestContext.isCurrentContext(operationToken)) return
+  delete dossierUploadErrors.value[errorKey]
+  ElMessage.success('资料文件已上传')
+  await loadDossierFiles()
 }
 
 const previewDossierFile = (file: ActiveOrderDossierFileItemVO) => {
@@ -4796,6 +4805,7 @@ watch(
 
 onBeforeUnmount(() => {
   dossierRequestContext.invalidate()
+  dossierUploadErrors.value = {}
   dossierFiles.value = undefined
   dossierFileLoading.value = false
   dossierFileError.value = ''
@@ -4926,13 +4936,6 @@ span.input-material-code--unmatched {
 .team-leader-workbench__active-order-summary-table th {
   font-weight: 700;
   background: var(--el-fill-color-light);
-}
-
-.summary-report-note {
-  caption-side: bottom;
-  padding-top: 6px;
-  color: var(--el-text-color-regular);
-  text-align: left;
 }
 
 .team-leader-workbench__active-order-summary-title {

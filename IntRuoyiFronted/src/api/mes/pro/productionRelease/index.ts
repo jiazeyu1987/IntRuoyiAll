@@ -154,7 +154,15 @@ export const rejectPqcProductionRelease = async (data: MesPqcProductionReleaseRe
   })
 }
 
-export const getPqcProductionRelease = async (applicationId: string, options?: { ignoreErrorMessage?: boolean; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+export const getPqcProductionRelease = async (applicationId: string, options?: { prepareWorkTaskId?: string; ignoreErrorMessage?: boolean; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  if (options?.prepareWorkTaskId) {
+    return await request.post<MesPqcProductionReleaseDecisionRespVO>({
+      ignoreErrorMessage: options.ignoreErrorMessage,
+      isRequestContextCurrent: options.isRequestContextCurrent,
+      url: '/mes/pro/production-release/pqc/prepare',
+      params: { applicationId, pqcReleaseWorkTaskId: options.prepareWorkTaskId }
+    })
+  }
   return await request.get<MesPqcProductionReleaseDecisionRespVO>({
     ignoreErrorMessage: options?.ignoreErrorMessage,
     isRequestContextCurrent: options?.isRequestContextCurrent,

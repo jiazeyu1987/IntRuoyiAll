@@ -1598,9 +1598,7 @@
       :columns="activeOrderColumnControl.columns.value"
       :column-saving="activeOrderColumnControl.saving.value || activeOrderColumnControl.loading.value"
       reorderable-columns
-      show-column-reset
       @column-change="activeOrderColumnControl.saveConfig"
-      @column-reset="activeOrderColumnControl.resetConfig"
       :show-quick-filter="false"
       single-line-toolbar
       :total="activeOrderTotal"

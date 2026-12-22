@@ -68,7 +68,10 @@ test('owner returned custom equipment can return to configured options and sign 
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   let request
   const module = { exports: {} }
-  new Function('require', 'module', 'exports', source)(() => ({ resubmitOwnPqc: async payload => { request = payload } }), module, module.exports)
+  new Function('require', 'module', 'exports', source)(() => ({ resubmitOwnPqc: async payload => {
+    request = payload
+    return { eventId: payload.correction.eventId, revisionId: 3 }
+  } }), module, module.exports)
   await module.exports.submitReturnedPqcInspection(h.returned, {
     actualInspectionQuantity: 2, scrapQuantity: 0, itemResults, signaturePassword: 'fresh-test-pin'
   })

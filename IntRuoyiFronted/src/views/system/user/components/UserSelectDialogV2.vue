@@ -27,9 +27,7 @@
       :filter-definitions="userSelectQuickFilterDefinitions"
       :columns="userSelectColumns"
       :column-saving="userSelectColumnSaving"
-      :show-column-reset="true"
       @column-change="saveUserSelectColumnConfig"
-      @column-reset="resetUserSelectColumnConfig"
       :total="total"
       v-model:page="queryParams.pageNo"
       v-model:limit="queryParams.pageSize"
@@ -343,8 +341,7 @@ const {
   isColumnVisible: isUserSelectColumnVisible,
   getColumnWidthString: getUserSelectColumnWidthString,
   handleHeaderDragend: handleUserSelectHeaderDragend,
-  saveConfig: saveUserSelectColumnConfig,
-  resetConfig: resetUserSelectColumnConfig
+  saveConfig: saveUserSelectColumnConfig
 } = useUserTableColumns(USER_SELECT_TABLE_KEY, userSelectDefaultColumns)
 const userSelectQuickFilterDefinitions = []
 const disabled = computed(() => [

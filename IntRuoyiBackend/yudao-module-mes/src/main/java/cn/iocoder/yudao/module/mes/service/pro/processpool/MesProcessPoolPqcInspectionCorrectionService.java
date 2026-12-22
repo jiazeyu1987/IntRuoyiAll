@@ -43,6 +43,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -59,6 +61,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_PQC_RETURN_LOCK_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_CHANGE_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_DIFF_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS;
@@ -137,34 +140,44 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
         MesWorkflowDiagnostics.reference("expectedRevisionId", command == null ? null : command.getExpectedRevisionId());
 
+        validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
+        gxpAuditService.acquireLedgerLock();
         return correctInternal(command, null);
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    // 同一事件由订单和事件行锁串行化；首次更正没有历史版本，避免锁住其他事件的插入间隙。
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     @MesWorkflowOperation("PQC_RETURN_RESUBMIT")
     public MesFrontlineReturnCorrectionService.CorrectionResult correctOwnReturned(MesProcessPoolPqcInspectionCorrectionCommand command,
                                    Long activeOrderId, Long rejectedReviewId, Long expectedRevisionId) {
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
-        MesWorkflowDiagnostics.reference("expectedRevisionId", command == null ? null : command.getExpectedRevisionId());
         MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
         MesWorkflowDiagnostics.reference("rejectedReviewId", rejectedReviewId);
         MesWorkflowDiagnostics.reference("expectedRevisionId", expectedRevisionId);
 
         validateCommand(command);
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        gxpAuditService.acquireLedgerLock();
-        var context = ownReturnService.requireOwnReturned(command.getEventId(), activeOrderId,
-                rejectedReviewId, expectedRevisionId, command.getActorUserId(), "PQC");
-        Long revisionId = correctInternal(command, context);
-        return ownReturnService.complete(context, revisionId, command.getActorUserId());
+        try {
+            MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
+            gxpAuditService.acquireLedgerLock();
+            MesWorkflowDiagnostics.stage("LOCK_RETURN_ROUND");
+            var context = ownReturnService.requireOwnReturned(command.getEventId(), activeOrderId,
+                    rejectedReviewId, expectedRevisionId, command.getActorUserId(), "PQC");
+            Long revisionId = correctInternal(command, context);
+            MesWorkflowDiagnostics.stage("COMPLETE_RETURN");
+            return ownReturnService.complete(context, revisionId, command.getActorUserId());
+        } catch (PessimisticLockingFailureException failure) {
+            // 让事务代理回滚整笔更正，不能自动重放签名。
+            var conflict = exception(PRO_PROCESS_POOL_PQC_RETURN_LOCK_CONFLICT);
+            conflict.initCause(failure);
+            throw conflict;
+        }
     }
 
     private Long correctInternal(MesProcessPoolPqcInspectionCorrectionCommand command,
                                  MesFrontlineReturnCorrectionService.ReturnContext ownReturn) {
-        validateCommand(command);
-        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
-        gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("LOCK_PQC_CORRECTION");
         MesProProcessPoolEventDO source = eventMapper.selectById(command.getEventId());
         if (source == null) {
             throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, command.getEventId());
@@ -297,6 +310,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         MesProBatchRecordExecutionFieldAuditSignatureResult signature =
                 recordCorrectionSignature(command, event, afterPayloadJson);
         String signatureContentHash = verifyCorrectionSignature(command, event, afterPayloadJson, signature);
+        MesWorkflowDiagnostics.stage("WRITE_PQC_REVISION");
         Long revisionId = revisionService.updatePqcInspectionRecord(
                 MesProcessPoolEventRevisionUpdateReqBO.builder()
                         .eventId(event.getId())
@@ -309,6 +323,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                         .changedFields(changes)
                         .build());
 
+        MesWorkflowDiagnostics.stage("UPDATE_PQC_RECORD");
         updateFormalPqcTables(record, task, command, updatedDetails, afterPayloadJson, inspectionResult);
         if (alreadyAggregated) {
             Long reviewId = createCorrectionReview(event, previousReview, signature, revisionId,

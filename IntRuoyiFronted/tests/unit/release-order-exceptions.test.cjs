@@ -82,13 +82,14 @@ test('确认生产放行只显示中文说明和工序名，不显示编号、�
   assert.deepEqual(orderExceptions, original)
 })
 
-test('生产放行详情仅在有异常时显示带数量的页签，标准列表保留同码异常并使用分页行', async () => {
+test('生产放行详情的异常页签保留计数和分页表格，去掉清单标题、提示和筛选区', async () => {
   const panel = page('processpool/components/ActiveOrderSubmissionDetailPanel.vue')
   const pane = panel.template.content.match(/<el-tab-pane\s+[^>]*name="orderExceptions"[\s\S]*?<\/el-tab-pane>/)[0]
   const countExpression = panel.scriptSetup.content.match(/const exceptionCount = ([\s\S]*?)\nwatch\(exceptionCount/)[1]
   const count = Function('computed', 'props', 'conditionalTabErrors', `return ${countExpression}`)
-  const component = exceptionComponent(({ rows, columns }, { slots }) => {
-    assert.deepEqual(columns.map(c => c.key), ['message'])
+  const component = exceptionComponent(({ rows, ...options }, { slots }) => {
+    assert.equal(options['show-query-form'], false)
+    assert.equal(options['show-column-settings'], false)
     assert.deepEqual(rows.map(row => row.index), [1, 2])
     return slots.table({ rows: rows.slice(1) })
   })
@@ -103,7 +104,8 @@ test('生产放行详情仅在有异常时显示带数量的页签，标准列�
   }))
   for (const empty of [undefined, []]) assert.doesNotMatch(await render(empty), /异常|<section/)
   const html = await render(issues)
-  assert.match(html, /异常（2）.*随单.*人工复核和签名.*还有偏差未关闭.*异常说明/s)
+  assert.match(html, /异常（2）.*还有偏差未关闭.*异常说明/s)
+  assert.doesNotMatch(html, /完工异常清单|随单|人工复核和签名/)
   assert.equal(html.match(/还有偏差未关闭/g).length, 1)
   assert.doesNotMatch(html, /序号/)
   assert.doesNotMatch(html, /异常编码|DEVIATION_OPEN|偏差 A|<ol|role="alert"/)

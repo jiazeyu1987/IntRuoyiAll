@@ -635,6 +635,100 @@ class MesBatchTraceTxCAuditTransactionTest {
         }
     }
 
+    @Test
+    void pqcPreparationRedeliversTheExactUnfinishedEventOnlyOnce() {
+        seedCurrentWitnesses(false);
+        var app = new MesProcessPoolActiveOrderReleaseApplicationDO()
+                .setId(98L).setBatchExecutionId(9001L).setActiveOrderId(8101L).setWorkOrderId(3001L)
+                .setBatchCode("original").setRouteId(3L).setRouteVersionId(4L);
+        app.setTenantId(1L);
+        String key = "ACTIVE_ORDER_COMPLETION_BATCH:5001";
+        jdbc.update("UPDATE " + BATCH + " SET status=0,work_order_id=3001,batch_code='original',route_id=3,"
+                + "route_version_id=4,active_context_key='ACTIVE_ORDER_COMPLETION:8101:5001'");
+        jdbc.update("UPDATE " + PROVISION + " SET entry_type='ACTIVE_ORDER_COMPLETION',"
+                + "entry_business_id='ACTIVE_ORDER_COMPLETION:5001',source_credential_id='5001',"
+                + "source_version='1',source_credential_hash=?,idempotency_key=?",
+                receiptPort.getByReceiptId(5001L, 1L).getReceiptHash(), key);
+        var recovery = new MesPqcReleaseTraceRecovery(mapper(MesProEdhrBatchExecutionOriginMapper.class),
+                mapper(MesProEdhrBatchExecutionMapper.class), mapper(MesProEdhrBatchProvisioningRecordMapper.class),
+                receiptPort, context.getBean(MesProEdhrBatchTraceTxCApplicationService.class));
+        app.setTenantId(2L);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> recovery.resumeIfMissing(app, 71L));
+        app.setTenantId(1L);
+        app.setActiveOrderId(8102L);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> recovery.resumeIfMissing(app, 71L));
+        app.setActiveOrderId(8101L);
+        jdbc.update("UPDATE " + PROVISION + " SET status='BATCH_PROVISIONING_BLOCKED'");
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> recovery.resumeIfMissing(app, 71L));
+        assertEquals(0, count(OUTBOX));
+        jdbc.update("UPDATE " + PROVISION + " SET status='BATCH_PROVISIONING'");
+        recovery.resumeIfMissing(app, 71L);
+        recovery.resumeIfMissing(app, 71L);
+        assertEquals("BATCH_READY", status(PROVISION, "status"));
+        assertEquals("FLOW7-TXC-9001-" + DigestUtil.sha256Hex(key).substring(0, 32), status(PROVISION, "mapping_event_id"));
+        assertEquals(1, count(ORIGIN));
+        assertEquals(1, count(OUTBOX));
+        assertEquals(1, count(AUDIT));
+        assertNull(audit(SUCCESS).getSignatureRecordId());
+    }
+
+    @Test
+    void deadlockAfterGraphWritesReplaysWholeTransactionWithoutDuplicateEvidence() {
+        seedCurrentWitnesses(false);
+        injectDeadlocks(MANIFEST, 1);
+        assertEquals("TRACE_CAPTURED", producer.produce(command()).getStatus());
+        assertEquals(1, transactions.rollbacks);
+        assertEquals(1, transactions.commits);
+        assertEquals(1, count(ORIGIN));
+        assertEquals(1, count(MANIFEST));
+        assertEquals(1, count(OUTBOX));
+        assertEquals(1, count(AUDIT));
+        assertEquals(1, observer.events.size());
+        assertTrue(producer.produce(command()).getIdempotent());
+        assertEquals(1, count(AUDIT));
+    }
+
+    @Test
+    void deadlockWhileRecordingFailureRetainsOriginalBlocker() {
+        seedCurrentWitnesses(false);
+        injectDeadlocks(OUTBOX, 1);
+        var result = producer.produce(command().setExpectedSourceSnapshotHash("conflicting"));
+        assertEquals("TRACE_MAPPING_BLOCKED", result.getStatus());
+        assertEquals("SOURCE_SNAPSHOT_HASH_MISMATCH", status(PROVISION, "error_code"));
+        assertEquals(2, transactions.rollbacks);
+        assertEquals(1, transactions.commits);
+        assertEquals(0, count(ORIGIN));
+        assertEquals(1, count(OUTBOX));
+        assertEquals(1, count(AUDIT));
+    }
+
+    @Test
+    void exhaustedDeadlocksLeavePendingWitnessForLaterReplay() {
+        seedCurrentWitnesses(false);
+        injectDeadlocks(MANIFEST, 3);
+        var failure = assertThrows(RuntimeException.class, () -> producer.produce(command()));
+        assertTrue(MesProEdhrBatchTraceTransactionService.isDeadlock(failure));
+        assertEquals(3, transactions.rollbacks);
+        assertEquals("BATCH_PROVISIONING", status(PROVISION, "status"));
+        assertEquals(0, count(ORIGIN));
+        assertEquals(0, count(OUTBOX));
+        assertEquals(0, count(AUDIT));
+        assertEquals("TRACE_CAPTURED", producer.produce(command()).getStatus());
+    }
+
+    private void injectDeadlocks(String table, int failures) {
+        Deadlock.remaining = failures;
+        jdbc.execute("CREATE TRIGGER deadlock_txc BEFORE INSERT ON " + table
+                + " FOR EACH ROW CALL '" + Deadlock.class.getName() + "'");
+    }
+
+    public static class Deadlock implements Trigger {
+        static int remaining;
+        @Override public void fire(Connection connection, Object[] oldRow, Object[] newRow) throws SQLException {
+            if (remaining-- > 0) throw new SQLException("Injected MySQL deadlock", "40001", 1213);
+        }
+    }
+
     private void installTraceFailure() {
         jdbc.execute("CREATE TRIGGER fail_txc_trace BEFORE INSERT ON " + MANIFEST
                 + " FOR EACH ROW CALL '" + TraceManifestFailure.class.getName() + "'");

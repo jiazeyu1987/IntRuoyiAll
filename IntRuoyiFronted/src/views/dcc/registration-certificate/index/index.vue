@@ -18,13 +18,11 @@
             query-form-test-id="registration-certificate-current-filter-form"
             :columns="currentColumns"
             :column-saving="currentColumnSaving"
-            :show-column-reset="true"
             :total="total"
             single-line-toolbar
             v-model:page="queryParams.pageNo"
             v-model:limit="queryParams.pageSize"
             @column-change="saveCurrentColumnConfig"
-            @column-reset="resetCurrentColumnConfig"
             @pagination="loadCurrentPagination"
             v-model:sort-state="currentSortState"
             @sort-change="handleCurrentSortChange"
@@ -533,7 +531,7 @@ const oldColumnDefinitions: UserTableColumnDefinition[] = [
 ]
 
 const { columns: currentColumns, tableKey: CURRENT_TABLE_KEY, saving: currentColumnSaving,
- save: saveCurrentColumnConfig, reset: resetCurrentColumnConfig, drag: handleCurrentHeaderDragend,
+ save: saveCurrentColumnConfig, drag: handleCurrentHeaderDragend,
  loadError: currentColumnLoadError } = useCurrentListColumns(appliedExportQuery)
 const isCurrentColumnVisible = (key: string) => currentColumns.value.some(column=>column.key===key && column.visible)
 const getCurrentColumnWidthString = (key: string, fallback?: number) => String(currentColumns.value.find(column=>column.key===key)?.width??fallback??'')

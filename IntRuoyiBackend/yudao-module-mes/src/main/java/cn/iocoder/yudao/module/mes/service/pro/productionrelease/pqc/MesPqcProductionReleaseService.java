@@ -10,6 +10,8 @@ public interface MesPqcProductionReleaseService {
     MesPqcProductionReleaseDecisionResult reject(
             Long actorUserId, MesPqcProductionReleaseRejectCommand command);
 
+    MesPqcProductionReleaseDecisionResult prepare(Long actorUserId, Long applicationId, Long workTaskId);
+
     MesPqcProductionReleaseDecisionResult get(Long actorUserId, Long applicationId);
 
     PageResult<MesPqcProductionReleasePageItem> getPqcReleasePage(

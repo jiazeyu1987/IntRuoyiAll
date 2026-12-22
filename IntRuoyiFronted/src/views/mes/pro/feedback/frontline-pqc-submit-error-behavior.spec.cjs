@@ -7,14 +7,31 @@ const axios = require('axios')
 const { ref } = require('vue')
 const panel = fs.readFileSync(path.join(__dirname, 'FrontlineFixedTemplatePanel.vue'), 'utf8')
 const source = panel.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
+const recovery = {}
+new Function('exports', ts.transpileModule(fs.readFileSync(path.join(__dirname, 'frontlineRecovery.ts'), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(recovery)
 const ast = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true)
 const statements = ast.statements.filter((s) => ts.isVariableStatement(s) &&
   s.declarationList.declarations.every((d) => /^(handleConfirmPqcSubmit|recoverPqcSubmitReceiptAfterUncertainError|isPqcSubmitTimeout)$/.test(d.name.getText(ast))))
 const executable = ts.transpileModule(statements.map((s) => s.getText(ast)).join('\n') +
   '\nreturn { handleConfirmPqcSubmit }', { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
 function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [{ pqcTaskId: 1 }]) {
-  const observed = { reads: 0, resets: 0, successes: [], errors: [], submits: [] }
+  const observed = { reads: 0, resets: 0, cleared: [], successes: [], errors: [], submits: [], returns: [] }
+  const frontlineErrorMessage = ref('')
   const dependencies = {
+    ...recovery, frontlineErrorMessage,
+    FRONTLINE_PQC_RESULTS: { DETECTION_FAILED: 'DETECTION_FAILED' },
+    pqcRowSignatureTaskId: ref(), pqcBatchSignatureTaskIds: ref([]), pqcBatchSignedCount: ref(0),
+    allSwitchablePqcProcessOptions: ref([]), nextPqcProcess: ref(),
+    savePendingInspectionDrafts: inputs => inputs.map(() => []),
+    describePqcSubmissionIdentity: p => p.pqcTaskId,
+    resetPqcBatchSignatureState() {}, syncPqcSubmittedInspectionInBackground() {},
+    cleanupPqcReturnQueryAfterSubmit() {},
+    syncPqcSubmissionReceipts: (_, receipts) => observed.successes.push(...receipts.map(r => r.pqcEventId)),
+    submitReturnedPqcInspection: async returned => {
+      observed.returns.push(returned.row.rejectedReviewId)
+      throw error
+    },
     pqcSignatureCredentialType: ref('PASSWORD'),
     pqcSubmitGuard: { capture: () => () => true },
     approvalInvalidation: {
@@ -35,12 +52,15 @@ function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [
     pqcSubmitResultUncertain: ref(false), pqcSignatureDialogVisible: ref(true),
     payloadLoading: ref(false), pqcSignaturePassword: ref('test-only'),
     assertPqcSignatureAndQuantityReady: () => {}, assertPqcCurrentProcessAllMethodSubmissionReady: () => {},
-    buildPqcInspectionSubmitPayloads: () => payloads,
+    buildPqcInspectionSubmitPayloads: () => payloads.map(p => ({qaProcessId: p.pqcTaskId, ...p})),
     resetPqcSubmissionDraft: () => { observed.resets++ },
-    resetPqcSubmissionDrafts: () => { observed.resets++ },
+    resetPqcSubmissionDrafts: ids => { observed.resets++; observed.cleared.push(...ids) },
     clearFrontlineError: () => { observed.errors = [] },
     resolveErrorMessage: (e) => e instanceof Error ? e.message : String(e),
-    showFrontlineError: (e) => observed.errors.push(e instanceof Error ? e.message : String(e)),
+    showFrontlineError: (e) => {
+      frontlineErrorMessage.value = e instanceof Error ? e.message : String(e)
+      observed.errors.push(frontlineErrorMessage.value)
+    },
     message: { success: (text) => observed.successes.push(text) },
     ProFeedbackApi: {
       getPqcProcesses: async () => [{ pqcTaskOptions: [] }],
@@ -61,7 +81,6 @@ function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [
 }
 for (const error of [Object.assign(new Error('content conflict'), { code: 409 }),
   Object.assign(new Error('audit failed'), { code: 100900 }), new Error('timeout is business text'),
-  new axios.AxiosError('network', 'ERR_NETWORK'), new axios.CanceledError('cancelled'),
   new axios.AxiosError('server rejected', 'ECONNABORTED', undefined, undefined, { status: 409 }),
   Object.assign(new Error('not axios'), { code: 'ECONNABORTED' })]) {
   test(`explicit failure ${error.message} never reads old receipt or succeeds`, async () => {
@@ -74,7 +93,34 @@ for (const error of [Object.assign(new Error('content conflict'), { code: 409 })
     assert.equal(h.pqcSignaturePassword.value, '')
   })
 }
-for (const code of ['ECONNABORTED', 'ETIMEDOUT']) {
+test('returned inspection lock rollback leaves the draft editable without reading the original receipt', async () => {
+  const failure = Object.assign(new Error('本次修改和签名均未保存'), { code: 1040760423 })
+  const h = harness(failure)
+  h.allSwitchablePqcProcessOptions.value = [{ pqcTaskOptions: [{ pqcTaskId: 1, returnedSubmission: { row: { rejectedReviewId: 31 } } }] }]
+  await h.handleConfirmPqcSubmit()
+  assert.deepEqual(h.observed.returns, [31])
+  assert.deepEqual(h.observed.errors, [failure.message])
+  assert.equal(h.observed.reads, 0)
+  assert.equal(h.observed.resets, 0)
+  assert.equal(h.pqcSignatureDialogVisible.value, false)
+  assert.equal(h.pqcSignaturePassword.value, '')
+  assert.equal(h.pqcUncertainMethods.size, 0)
+  assert.equal(h.pqcMethodWrites.size, 0)
+})
+for (const code of [500, 'INVALID_RECEIPT']) {
+  test('unconfirmed return ' + code + ' blocks repeat signing without using the original receipt', async () => {
+    const h = harness(Object.assign(new Error('未确认'), {code}))
+    h.allSwitchablePqcProcessOptions.value = [{ pqcTaskOptions: [{ pqcTaskId: 1, returnedSubmission: { row: { rejectedReviewId: 31 } } }] }]
+    await h.handleConfirmPqcSubmit()
+    await h.handleConfirmPqcSubmit()
+    assert.deepEqual(h.observed.returns, [31])
+    assert.equal(h.observed.reads, 0)
+    assert.equal(h.observed.resets, 0)
+    assert.match(h.observed.errors[0], /退回轮次 31/)
+    assert.equal(h.pqcSubmitResultUncertain.value, true)
+  })
+}
+for (const code of ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK', 'ERR_CANCELED']) {
   for (const receipt of [{ pqcTaskId: 1, pqcEventId: 88 },
     { pqcTaskId: 1, pqcEventId: 88, sourceRevision: 3, payloadHash: 'server-canonical-hash' },
     null, new Error('receipt read failed')]) {
@@ -98,7 +144,7 @@ test('formal success retains normal completion', async () => {
   assert.equal(h.observed.resets, 1)
   assert.equal(h.observed.reads, 0)
   assert.equal(h.observed.successes.length, 1)
-  assert.match(h.observed.successes[0], /99/)
+  assert.equal(h.observed.successes[0], 99)
   assert.deepEqual(h.observed.errors, [])
 })
 
@@ -122,8 +168,8 @@ test('actual Axios response rejection preserves timeout identity and code', asyn
   }
   const codes = load('../../../../config/axios/errorCode.ts')
   const { localizeRequestError } = load('../../../../utils/errorMessage.ts', { '../config/axios/errorCode': codes })
-  const reject = new Function('useI18n', 'ElMessage', 'console', 'assertRequestContextCurrent', 'localizeRequestError', code)(
-    () => ({ t: (key) => key }), { error() {} }, { log() {} }, () => {}, localizeRequestError)
+  const reject = new Function('useI18n', 'ElMessage', 'console', 'assertRequestContextCurrent', 'localizeRequestError', 'logTransportFailure', code)(
+    () => ({ t: (key) => key }), { error() {} }, { log() {} }, () => {}, localizeRequestError, () => {})
   const original = new axios.AxiosError('transport timeout', 'ECONNABORTED', { ignoreErrorMessage: true })
   await assert.rejects(reject(original), (error) => error === original &&
     axios.isAxiosError(error) && error.code === 'ECONNABORTED' && !error.response)
@@ -133,9 +179,9 @@ test('second method failure does not claim all methods successful', async () => 
     { pqcTaskId: 2, pqcEventId: 88 }, [{ pqcTaskId: 1 }, { pqcTaskId: 2 }, { pqcTaskId: 3 }])
   await h.handleConfirmPqcSubmit()
   assert.deepEqual(h.observed.submits, [1, 2])
-  assert.deepEqual(h.observed.successes, [])
-  assert.equal(h.observed.resets, 0)
-  assert.deepEqual(h.observed.errors, ['audit failed'])
+  assert.deepEqual(h.observed.successes, [99])
+  assert.deepEqual(h.observed.cleared, [1])
+  assert.match(h.observed.errors.at(-1), /已确认提交 1 项.*audit failed/)
 })
 
 test('historical missing performedBy snapshot fails without receipt lookup or draft reset', async () => {
@@ -158,10 +204,8 @@ test('second method timeout stops third and preserves uncertainty instead of ove
   await h.handleConfirmPqcSubmit()
   assert.deepEqual(h.observed.submits, [1, 2])
   assert.equal(h.observed.reads, 1)
-  assert.equal(h.observed.resets, 0)
-  assert.deepEqual(h.observed.successes, [])
-  assert.equal(h.observed.errors.length, 1)
-  assert.match(h.observed.errors[0], /结果不确定/)
-  assert.match(h.observed.errors[0], /88/)
+  assert.deepEqual(h.observed.cleared, [1])
+  assert.deepEqual(h.observed.successes, [99])
+  assert.match(h.observed.errors.at(-1), /已确认提交 1 项.*结果不确定.*88/)
   assert.equal(h.pqcSubmitResultUncertain.value, true)
 })

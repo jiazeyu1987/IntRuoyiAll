@@ -85,6 +85,16 @@ public class MesProductionReleaseController {
                         .setRejectReason(reqVO.getRejectReason()))));
     }
 
+    @PostMapping("/pqc/prepare")
+    @Operation(summary = "准备当前 PQC 任务的批次追溯并读取放行回执")
+    @PreAuthorize("@ss.hasPermission('mes:pro-production-release:query') and @ss.hasPermission('mes:pro-production-release:pqc-approve')")
+    public CommonResult<MesPqcProductionReleaseDecisionRespVO> prepare(
+            @RequestParam("applicationId") @NotNull Long applicationId,
+            @RequestParam("pqcReleaseWorkTaskId") @NotNull Long workTaskId) {
+        return success(toResp(pqcProductionReleaseService.prepare(
+                SecurityFrameworkUtils.getLoginUserId(), applicationId, workTaskId)));
+    }
+
     @GetMapping("/get")
     @Operation(summary = "取得生产放行申请权威回执")
     @Parameter(name = "applicationId", required = true)

@@ -267,6 +267,51 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
     }
 
     @Test
+    void ownReturnLockFailureRollsBackSignatureWithoutReplayingOrDispatchingReview() throws Exception {
+        var f = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
+        var rejected = MesProcessPoolSubmissionReviewDO.builder().id(91L).eventId(Fixture.EVENT_ID)
+                .leaderType("PQC").reviewStatus("REJECTED").build();
+        rejected.setTenantId(1L);
+        when(f.reviewMapper.selectLatestByEventIdForUpdate(Fixture.EVENT_ID)).thenReturn(rejected);
+        var own = mock(MesFrontlineReturnCorrectionService.class);
+        ReflectionTestUtils.setField(f.service, "ownReturnService", own);
+        var context = new MesFrontlineReturnCorrectionService.ReturnContext(
+                f.eventMapper.selectById(Fixture.EVENT_ID), rejected, 5001L, 0L, "1900000000000000001");
+        when(own.requireOwnReturned(Fixture.EVENT_ID, 5001L, 91L, 0L, Fixture.ACTOR_ID, "PQC"))
+                .thenReturn(context);
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:pqc_return_" + java.util.UUID.randomUUID(), "sa", "");
+        try (var connection = dataSource.getConnection()) {
+            var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+            jdbc.execute("CREATE TABLE signed_return (id BIGINT PRIMARY KEY)");
+            org.mockito.Mockito.doAnswer(call -> {
+                jdbc.update("INSERT INTO signed_return VALUES (9102)");
+                return f.formalSignatures.prepare(call.getArgument(0), Fixture.signature());
+            }).when(f.signatureService).recordFieldChangeSignature(any());
+            var deadlock = new org.springframework.dao.PessimisticLockingFailureException("revision deadlock");
+            when(f.revisionService.updatePqcInspectionRecord(any())).thenAnswer(call -> {
+                assertEquals(java.sql.Connection.TRANSACTION_READ_COMMITTED,
+                        org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM signed_return", Integer.class));
+                throw deadlock;
+            });
+            var factory = new org.springframework.aop.framework.ProxyFactory(f.service);
+            factory.setProxyTargetClass(true);
+            factory.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+                    new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource),
+                    new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+            var service = (MesProcessPoolPqcInspectionCorrectionService) factory.getProxy();
+            var failure = assertThrows(ServiceException.class,
+                    () -> service.correctOwnReturned(f.command("2.5"), 5001L, 91L, 0L));
+            assertEquals(deadlock, failure.getCause());
+            assertTrue(failure.getMessage().contains("均未保存"));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM signed_return", Integer.class));
+            verify(f.signatureService).recordFieldChangeSignature(any());
+            verify(own, never()).complete(any(), any(), any());
+        }
+    }
+
+    @Test
     void ownReturnedPqcChangesFormalMeasurementWithoutApprovingOrAggregatingItself() {
         Fixture f=new Fixture("NUMERIC",decimal("1"),decimal("5"),1);
         var rejected=MesProcessPoolSubmissionReviewDO.builder().id(91L).eventId(Fixture.EVENT_ID)

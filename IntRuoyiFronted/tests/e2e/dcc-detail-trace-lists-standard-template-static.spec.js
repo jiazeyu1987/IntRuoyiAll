@@ -23,7 +23,6 @@ const expectedLists = [
     columns: 'routeSnapshotColumns',
     saving: 'routeSnapshotColumnSaving',
     change: 'saveRouteSnapshotColumnConfig',
-    reset: 'resetRouteSnapshotColumnConfig',
     drag: 'handleRouteSnapshotHeaderDragend'
   },
   {
@@ -33,7 +32,6 @@ const expectedLists = [
     columns: 'versionHistoryColumns',
     saving: 'versionHistoryColumnSaving',
     change: 'saveVersionHistoryColumnConfig',
-    reset: 'resetVersionHistoryColumnConfig',
     drag: 'handleVersionHistoryHeaderDragend'
   },
   {
@@ -43,7 +41,6 @@ const expectedLists = [
     columns: 'distributionStatusColumns',
     saving: 'distributionStatusColumnSaving',
     change: 'saveDistributionStatusColumnConfig',
-    reset: 'resetDistributionStatusColumnConfig',
     drag: 'handleDistributionStatusHeaderDragend'
   }
 ]
@@ -61,8 +58,8 @@ for (const list of expectedLists) {
   assert.ok(block.includes(`:columns="${list.columns}"`), `${list.title} must bind standard list columns`)
   assert.ok(block.includes(`:column-saving="${list.saving}"`), `${list.title} must expose column save state`)
   assert.ok(block.includes(`@column-change="${list.change}"`), `${list.title} must autosave column changes`)
-  assert.ok(block.includes(`@column-reset="${list.reset}"`), `${list.title} must reset column config through standard template`)
-  assert.ok(block.includes(`:data="${list.data}"`), `${list.title} table must use paged rows from the standard template state`)
+  assert.doesNotMatch(block, /show-column-reset|@column-reset=/, `${list.title} must not expose column reset`)
+  assert.ok(block.includes(`:data="resolveRows(${list.data})"`), `${list.title} table must use paged rows from the standard template state`)
   assert.ok(block.includes('data-user-table-column-explicit'), `${list.title} table must opt into explicit column settings`)
   assert.ok(block.includes(`data-user-table-key="${list.tableKey}"`), `${list.title} table must expose matching data-user-table-key`)
   assert.ok(block.includes(`@header-dragend="${list.drag}"`), `${list.title} must persist dragged column widths`)

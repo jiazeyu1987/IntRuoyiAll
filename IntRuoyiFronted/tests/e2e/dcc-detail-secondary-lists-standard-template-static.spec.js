@@ -14,7 +14,6 @@ const expectedLists = [
     columns: 'controlledPrintRecordColumns',
     saving: 'controlledPrintRecordColumnSaving',
     change: 'saveControlledPrintRecordColumnConfig',
-    reset: 'resetControlledPrintRecordColumnConfig',
     drag: 'handleControlledPrintRecordHeaderDragend'
   },
   {
@@ -24,7 +23,6 @@ const expectedLists = [
     columns: 'trainingStatusColumns',
     saving: 'trainingStatusColumnSaving',
     change: 'saveTrainingStatusColumnConfig',
-    reset: 'resetTrainingStatusColumnConfig',
     drag: 'handleTrainingStatusHeaderDragend'
   },
   {
@@ -62,9 +60,9 @@ for (const list of expectedLists) {
   } else {
     assert.ok(block.includes(`:column-saving="${list.saving}"`), `${list.title} must expose column save state`)
     assert.ok(block.includes(`@column-change="${list.change}"`), `${list.title} must autosave column changes`)
-    assert.ok(block.includes(`@column-reset="${list.reset}"`), `${list.title} must reset column config through standard template`)
+    assert.doesNotMatch(block, /show-column-reset|@column-reset=/, `${list.title} must not expose column reset`)
   }
-  assert.ok(block.includes(`:data="${list.data}"`), `${list.title} table must use paged rows from the standard template state`)
+  assert.ok(block.includes(`:data="resolveRows(${list.data})"`), `${list.title} table must use paged rows from the standard template state`)
   assert.ok(block.includes('data-user-table-column-explicit'), `${list.title} table must opt into explicit column settings`)
   assert.ok(block.includes(`data-user-table-key="${list.tableKey}"`), `${list.title} table must expose matching data-user-table-key`)
   assert.ok(block.includes(`@header-dragend="${list.drag}"`), `${list.title} must persist dragged column widths`)

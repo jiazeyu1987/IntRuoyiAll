@@ -29,23 +29,20 @@ assert.match(template, /:filter-definitions="userSelectQuickFilterDefinitions"/,
 assert.match(template, /:columns="userSelectColumns"/, '标准模板必须绑定显示字段配置。')
 assert.match(template, /:column-saving="userSelectColumnSaving"/, '标准模板必须绑定显示字段保存状态。')
 assert.match(template, /@column-change="saveUserSelectColumnConfig"/, '显示字段变化必须自动保存。')
-assert.match(template, /@column-reset="resetUserSelectColumnConfig"/, '显示字段重置必须接入标准列配置重置。')
+assert.doesNotMatch(template, /show-column-reset|@column-reset=/, '人员选择弹窗不应显示重置列按钮。')
 assert.match(template, /v-model:page="queryParams\.pageNo"/, '标准模板分页必须绑定 pageNo。')
 assert.match(template, /v-model:limit="queryParams\.pageSize"/, '标准模板分页必须绑定 pageSize。')
 assert.match(template, /@pagination="getList"/, '标准模板分页必须复用原列表查询。')
 
-const filtersMatch = template.match(/<template #extra-filters>([\s\S]*?)<\/template>/)
-assert.ok(filtersMatch, '人员选择列表必须把原筛选项放入标准模板 extra-filters 插槽。')
+const filtersMatch = template.match(/<template #filters>([\s\S]*?)<\/template>/)
+assert.ok(filtersMatch, '人员选择列表必须把原筛选项放入标准模板 filters 插槽。')
 const filters = filtersMatch[1]
 for (const label of ['用户名称', '用户昵称', '手机号码', '状态']) {
   assert.match(filters, new RegExp(`label="${label}"`), `筛选项必须保留：${label}`)
 }
 
-const actionsMatch = template.match(/<template #actions>([\s\S]*?)<\/template>/)
-assert.ok(actionsMatch, '人员选择列表必须把搜索和重置放入标准模板 actions 插槽。')
-const actions = actionsMatch[1]
-assert.match(actions, /@click="handleQuery"/, '标准模板工具栏必须保留搜索操作。')
-assert.match(actions, /@click="resetQuery"/, '标准模板工具栏必须保留重置操作。')
+assert.match(template, /@query="handleQuery"/, '标准模板工具栏必须保留搜索操作。')
+assert.match(template, /@reset="resetQuery"/, '标准模板工具栏必须保留筛选重置操作。')
 
 assert.match(
   template,
