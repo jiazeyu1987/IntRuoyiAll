@@ -23,23 +23,16 @@ public class DccQmsFolderAccessService {
     @Resource private DccQmsFolderDownloadGrantMapper mapper;
     @Resource private DccProjectAccessService projectAccess;
 
-    public record Browse(boolean fullProject, boolean allFolders, Scope scope) {
-        public boolean canSeeFolder(Long folderId) {
-            return allFolders || folderId != null && scope.visibleIds().contains(folderId);
+    public Scope requireBrowse(Long userId, DccProjectCodeDO project) {
+        if (!isEnabledQms(project) || userId == null
+                || !projectAccess.listReadableProjectIds(userId).contains(project.getId())) {
+            throw exception(DCC_PROJECT_ACCESS_DENIED);
         }
+        return scope(userId, project.getId());
     }
 
-    public Browse requireBrowse(Long userId, DccProjectCodeDO project) {
-        if (!isEnabledQms(project) || userId == null) throw exception(DCC_PROJECT_ACCESS_DENIED);
-        boolean full = projectAccess.listReadableProjectIds(userId).contains(project.getId());
-        boolean allFolders = full || grants.canManage(userId);
-        Scope allowed = scope(userId, project.getId());
-        if (!allFolders && allowed.downloadIds().isEmpty()) throw exception(DCC_PROJECT_ACCESS_DENIED);
-        return new Browse(full, allFolders, allowed);
-    }
-
-    public record Scope(Long tenantId, Long projectId, Set<Long> visibleIds, Set<Long> downloadIds) {
-        public static final Scope EMPTY = new Scope(null, null, Set.of(), Set.of());
+    public record Scope(Long tenantId, Long projectId, Set<Long> downloadIds) {
+        public static final Scope EMPTY = new Scope(null, null, Set.of());
 
         /** The browser query joins the actual folder, placement and master for each row. */
         public boolean includes(DccControlledFileSelectorRecord row) {
@@ -61,7 +54,7 @@ public class DccQmsFolderAccessService {
         if (userId == null || projectId == null || TenantContextHolder.isIgnore()) return Scope.EMPTY;
         Long tenant = TenantContextHolder.getRequiredTenantId();
         return DccReadRequestSnapshot.read("qmsFolderScope." + userId + "." + projectId, () -> {
-            Set<Long> roots = grants.getGrantedRootIds(userId);
+            Set<Long> roots = grants.getGrantedRootIds(userId, projectId);
             if (roots.isEmpty()) return Scope.EMPTY;
             return expand(tenant, projectId, roots, mapper.folders(tenant, projectId));
         });
@@ -70,13 +63,10 @@ public class DccQmsFolderAccessService {
     // Start at the real tree root. Cycles, orphans and descendants of disabled parents are unreachable.
     static Scope expand(Long tenant, Long projectId, Set<Long> roots, List<Folder> folders) {
         Map<Long, List<Long>> children = new HashMap<>();
-        Map<Long, Long> parents = new HashMap<>();
         for (Folder folder : folders) {
             if (!projectId.equals(folder.projectId()) || folder.id() == null || folder.id() <= 0) continue;
             children.computeIfAbsent(folder.parentId(), key -> new ArrayList<>()).add(folder.id());
-            parents.put(folder.id(), folder.parentId());
         }
-        Set<Long> visible = new LinkedHashSet<>();
         Set<Long> downloadable = new LinkedHashSet<>();
         Deque<Long> queue = new ArrayDeque<>();
         queue.add(0L);
@@ -86,13 +76,10 @@ public class DccQmsFolderAccessService {
                 queue.addLast(id);
                 if (downloadable.contains(parent) || roots.contains(id)) {
                     downloadable.add(id);
-                    // Ancestors are only navigation nodes. Never expand a grant through a sibling.
-                    Long cursor = id;
-                    while (cursor != 0 && visible.add(cursor)) cursor = parents.get(cursor);
                 }
             }
         }
-        return new Scope(tenant, projectId, Set.copyOf(visible), Set.copyOf(downloadable));
+        return new Scope(tenant, projectId, Set.copyOf(downloadable));
     }
 
     private static boolean current(DccControlledFileDO file) {
@@ -100,7 +87,7 @@ public class DccQmsFolderAccessService {
                 && "ACTIVE".equals(file.getStatus()) && file.getControlledTime() != null && file.getActivatedTime() != null;
     }
 
-    /** Recheck the persisted version and its current placement on each preview/download request. */
+    /** Recheck the persisted version and its current placement on each original download request. */
     public boolean canRead(Long userId, DccControlledFileDO file) {
         if (userId == null || !current(file) || file.getDccProjectCodeId() == null || TenantContextHolder.isIgnore()
                 || !TenantContextHolder.getRequiredTenantId().equals(file.getTenantId())) return false;

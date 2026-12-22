@@ -174,7 +174,7 @@ class DccAttachmentDownloadTest {
         assertThrows(RuntimeException.class,()->download(true));verifyNoInteractions(storage);
     }
 
-    @Test void qmsFolderRecipientCanReadDailyBodyAndOriginalOnlyUntilRevoked() throws Exception {
+    @Test void qmsFolderRecipientCanDownloadOriginalButNeverPreview() throws Exception {
         file.setOriginalFileId(111L);
         DccProjectAccessService projects = port("projectAccessService");
         when(projects.listReadableProjectIds(99L)).thenReturn(List.of());
@@ -184,9 +184,7 @@ class DccAttachmentDownloadTest {
         var grants = (cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService) port("qmsFolderAccess");
         when(grants.canRead(99L,file)).thenReturn(true);
         DccControlledFileDetailAuthorizationGuard guard = port("detailAuthorizationGuard");
-        ReflectionTestUtils.setField(guard,"qmsFolderAccess",grants);
         var daily = DccControlledFileBodyReadContext.daily(20L);
-        assertTrue(guard.requirePreviewBodyRead(99L,file,daily));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> guard.requireBodyRead(99L,file,daily));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
@@ -206,7 +204,7 @@ class DccAttachmentDownloadTest {
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.readOriginalDownloadFile(99L,20L,true,"after-revoke",audit));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
-                () -> guard.requirePreviewBodyRead(99L,file,daily));
+                () -> guard.requireBodyRead(99L,file,daily));
         verify(storage,times(1)).getFileContent(1L,"task/notes.json");
     }
     @Test void libraryOriginalUsesSavedOriginalWithoutEditableOrPublishedSubstitutionAndKeepsAudit() {

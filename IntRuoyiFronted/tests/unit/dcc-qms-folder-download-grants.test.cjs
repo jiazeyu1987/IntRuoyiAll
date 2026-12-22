@@ -11,37 +11,43 @@ const component = name =>
 const transpile = source => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText
-const choices = { departments: [], users: [] }
-const grant = (folderId = '1') => ({ folderId, inheritedFrom: [], deptIds: [], userIds: [] })
+const helpers = {}
+vm.runInNewContext(transpile(fs.readFileSync('src/views/dcc/controlled-file/browser/qms-grants.ts', 'utf8')), { exports: helpers })
+const grant = (folderId = '1') => ({ folderId, path: '根 / 子', revision: 'rev', direct: [], deptIds: [], userIds: [] })
+const options = () => ({ departments: [], users: {list: [{ id: '2', selectable: true }],total: 3},
+  selected: [], eligibleIds: ['2','3'], eligible: 2, preview: 'verified' })
 
 function host(request) {
   const source = component('QmsFolderDownloadGrants').scriptSetup.content
     .replace(/^import .*$/gm, '')
     .replace('defineExpose({ open })',
-      'Object.assign(exports,{open,save,deptIds,userIds,inheritedFrom,error,loaded,visible})')
-  const c = { exports: {}, ref: vue.ref, reactive: vue.reactive, request, ElMessage: { success() {} } }
+      'Object.assign(exports,{open,save,review,deptIds,userIds,error,loaded,visible,batch,undo,toggle,dirty,restore,close,switchTab})')
+  const c = { exports: {}, ref: vue.ref, reactive: vue.reactive, computed: vue.computed, ...helpers,
+    request: { post: async () => options(), ...request }, clearTimeout, setTimeout, defineEmits: () => () => {},
+    ElMessage: { success() {}, info() {} }, ElMessageBox: { confirm: async () => true } }
   vm.runInNewContext(transpile(source), c)
   return c.exports
 }
 
-test('preserves long IDs and only revokes direct grants', async () => {
+test('preserves long IDs and submits only reviewed direct grants', async () => {
   const calls = []
   const h = host({
-    get: async ({ url }) => url.endsWith('/options') ? choices : {
-      folderId: '123', inheritedFrom: [{ folderId: '12', deptIds: ['7'], userIds: [] }],
-      deptIds: ['9223372036854775000'], userIds: ['72']
-    },
-    put: async request => calls.push(request)
+    get: async () => ({ ...grant('123'), inheritedFrom: [{ folderId: '12', deptIds: ['7'], userIds: [] }],
+      deptIds: ['9223372036854775000'], userIds: ['72'] }),
+    put: async request => { calls.push(request); return true }
   })
   await h.open('123', '目录')
   assert.equal(h.loaded.value, true)
   assert.equal(h.deptIds.value[0], '9223372036854775000')
-  assert.equal(h.inheritedFrom.value[0].deptIds[0], '7')
-  h.deptIds.value = []
-  h.userIds.value = []
   await h.save()
+  assert.equal(calls.length, 0)
+  await h.toggle('USER','72')
+  await h.review()
+  await Promise.all([h.save(), h.save()])
   assert.equal(calls[0].url, '/dcc/qms-folder-download-grants/123')
-  assert.equal(JSON.stringify(calls[0].data), '{"deptIds":[],"userIds":[]}')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data)),
+    {deptIds:['9223372036854775000'],userIds:[],revision:'rev',preview:'verified'})
   assert.equal(h.visible.value, false)
 })
 
@@ -51,32 +57,29 @@ test('load failure or a mismatched folder blocks saving', async () => {
   await h.open('1', '目录')
   await h.save()
   assert.equal(h.error.value, '权限不足')
-  const mismatch = host({ get: async ({ url }) => url.endsWith('/options') ? choices : grant('2'),
-    put: async () => writes++ })
+  const mismatch = host({ get: async () => grant('2'), put: async () => writes++ })
   await mismatch.open('1', '目录')
   await mismatch.save()
   assert.equal(mismatch.loaded.value, false)
   assert.equal(writes, 0)
 })
 
-test('save failure keeps the current dialog open', async () => {
-  const h = host({
-    get: async ({ url }) => url.endsWith('/options') ? choices : grant(),
-    put: async () => { throw Error('保存冲突') }
-  })
+test('save conflict keeps draft, refresh merges concurrent additions', async () => {
+  const h = host({ get: async () => grant(), put: async () => { throw Error('保存冲突') } })
   await h.open('1', '目录')
+  await h.toggle('USER','7')
+  await h.review()
   await h.save()
   assert.equal(h.visible.value, true)
   assert.equal(h.error.value, '保存冲突')
+  assert.equal(h.userIds.value.join(','),'7')
+  assert.equal(helpers.mergeDraft(['1'],['7'],['1','3']).join(','),'3,7')
 })
 
 test('late response from a previous folder never overwrites the new selection', async () => {
   let resolveOld
   const first = new Promise(resolve => { resolveOld = resolve })
-  const h = host({
-    get: async ({ url }) => url.endsWith('/options') ? choices : url.endsWith('/1') ? first
-      : { ...grant('2'), userIds: ['22'] }
-  })
+  const h = host({ get: async ({ url }) => url.endsWith('/1') ? first : { ...grant('2'), userIds: ['22'] } })
   const old = h.open('1', '上一个目录')
   await h.open('2', '当前目录')
   resolveOld({ ...grant('1'), userIds: ['11'] })
@@ -84,13 +87,40 @@ test('late response from a previous folder never overwrites the new selection', 
   assert.equal(h.userIds.value.join(','), '22')
 })
 
-test('only QMS recognizes folder grants and only doc_control can manage them', () => {
+test('page and all results are distinct, undo preserves existing people and later changes', async () => {
+  const requests = []
+  const h = host({get: async () => ({...grant(), userIds:['1']}), post:async r=>{requests.push(r.data);return options()}})
+  await h.open('1','目录')
+  await h.batch(false)
+  assert.equal(h.userIds.value.join(','),'1,2')
+  await h.undo()
+  await h.batch(true)
+  assert.equal(h.userIds.value.join(','),'1,2,3')
+  await h.toggle('TREE','55')
+  await h.switchTab('lookup')
+  assert.equal(requests.at(-1).draft,null)
+  await h.switchTab('manage')
+  await h.undo()
+  assert.equal(h.userIds.value.join(','),'1')
+  assert.equal(h.deptIds.value.join(','),'55')
+  await h.restore()
+  assert.equal(h.dirty.value,false)
+})
+
+test('removed objects can be recovered separately from overlapping sources', () => {
+  const original = [{id:'1',type:'DEPT',name:'部门'},{id:'1',type:'USER',name:'同名'}]
+  const selected = [original[0], {id:'2',type:'USER',name:'同名'}]
+  const changes = helpers.selectedTargets(original,selected,'变更','同名')
+  assert.equal(changes.map(c=>c.state).join(','),'新增,待移除')
+})
+
+test('only QMS recognizes folder grants and only the server management decision enables the button', () => {
   const source = component('ProjectBrowserPanel').scriptSetup.content
   const ast = ts.createSourceFile('p.ts', source, ts.ScriptTarget.Latest, true)
   const declaration = name => ast.statements.find(n =>
     n.declarationList?.declarations.some(d => d.name.text === name)).getText(ast)
   const c = {
-    exports: {}, props: vue.reactive({ libraryScope: 'QMS' }), user: vue.reactive({ getRoles: [] }),
+    exports: {}, props: vue.reactive({ libraryScope: 'QMS' }), grantAllowed: vue.ref(false),
     libraryCanEdit: vue.ref(false), computed: vue.computed
   }
   vm.runInNewContext(transpile([declaration('canDownloadLibraryFile'), declaration('canGrantQmsFolder'),
@@ -100,7 +130,7 @@ test('only QMS recognizes folder grants and only doc_control can manage them', (
   assert.equal(allowed({ canDownloadOriginal: true }), true)
   assert.equal(allowed({ canDownloadOriginal: false }), false)
   assert.equal(manage.value, false)
-  c.user.getRoles = ['doc_control']
+  c.grantAllowed.value = true
   assert.equal(manage.value, true)
   c.props.libraryScope = 'GENERAL'
   assert.equal(manage.value, false)
@@ -109,32 +139,10 @@ test('only QMS recognizes folder grants and only doc_control can manage them', (
   assert.equal(allowed({}), true)
 })
 
-test('a folder-only grant opens the protected body without loading project details', async () => {
+test('folder grants do not introduce a preview path', () => {
   const source = component('ProjectBrowserPanel').scriptSetup.content
-  const ast = ts.createSourceFile('p.ts', source, ts.ScriptTarget.Latest, true)
-  const declaration = ast.statements.find(n => n.declarationList?.declarations.some(
-    d => d.name.text === 'previewRow')).getText(ast)
-  const navigated = []
-  const c = {
-    exports: {}, props: { libraryScope: 'QMS' }, state: { error: '' },
-    folderPreview: vue.ref(), folderPreviewVisible: vue.ref(false),
-    preview: async row => navigated.push(row)
-  }
-  vm.runInNewContext(transpile(declaration + '\nexports.previewRow=previewRow'), c)
-  const row = {
-    folderGrantOnly: true, controlledFileId: '1001', currentActiveControlledFileId: '1001',
-    status: 'ACTIVE', executable: true, canPreview: true
-  }
-  await c.exports.previewRow(row)
-  assert.equal(c.folderPreview.value.controlledFileId, '1001')
-  assert.equal(c.folderPreviewVisible.value, true)
-  c.folderPreviewVisible.value = false
-  await c.exports.previewRow({ ...row, currentActiveControlledFileId: '1002' })
-  assert.match(c.state.error, /不可预览/)
-  assert.equal(c.folderPreviewVisible.value, false)
-  assert.equal(navigated.length, 0)
-  await c.exports.previewRow({ ...row, folderGrantOnly: false })
-  assert.equal(navigated.length, 1)
+  assert.doesNotMatch(source, /folderPreview|ProtectedPdfViewer/)
+  assert.match(source, /await preview\(row, bodyReadContext\)/)
 })
 
 test('library files table hides reference counts and management actions for library readers', () => {
