@@ -61,10 +61,11 @@ class DccRegistrationCertificateListCombinationSqlTest {
     @Test void everySortKeepsExpiryAndCreationOrderBeforePaging() {
         for (String key : SqlProvider.currentExpressions().keySet()) for (String direction : List.of("asc", "desc")) {
             String sql = sql(DccRegistrationCertificatePageQuery.builder().businessDate(LocalDate.of(2026,12,21)).sortField(key).sortOrder(direction).build());
-            int order = sql.lastIndexOf(" ORDER BY CASE WHEN JSON_UNQUOTE");
+            int order = sql.lastIndexOf(" ORDER BY CASE WHEN ");
             assertTrue(order > 0, key);
             String tail = sql.substring(order);
-            assertTrue(tail.contains("THEN 1 ELSE 0 END ASC"), key);
+            String expiryOrder = tail.substring(0, tail.indexOf("THEN 1 ELSE 0 END ASC"));
+            assertTrue(expiryOrder.contains("$.certificateType") && expiryOrder.contains("$.expiryDate"), key);
             assertTrue(tail.contains("v.create_time DESC, v.id DESC"), key);
             assertTrue(tail.indexOf("v.id DESC") < tail.indexOf("LIMIT"), key);
             assertFalse(tail.contains("update_time"), key);
@@ -83,10 +84,11 @@ class DccRegistrationCertificateListCombinationSqlTest {
         assertTrue(sql.contains("END <= CAST(? AS DATE)"), sql);
     }
     @Test void countAndPageUseIdenticalFilters() {
-        var query = DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of("ownerCompanyId",List.of("1","2"),"customerHeld",List.of("false"))).build();
+        var query = DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of("ownerCompanyId",List.of("1","2"),"customerHeld",List.of("false"),
+                "classification",List.of("CE|Class Is","FDA|Class II"))).build();
         String page = sql(query);
         var source = new XMLLanguageDriver().createSqlSource(new Configuration(), SqlProvider.countPage(), Map.class);
         String count = source.getBoundSql(Map.of("tenantId",1L,"query",query)).getSql().replaceAll("\\s+"," ");
-        assertEquals(page.substring(page.indexOf(" WHERE c.tenant_id"), page.lastIndexOf(" ORDER BY CASE WHEN JSON_UNQUOTE")).trim(), count.substring(count.indexOf(" WHERE c.tenant_id")).trim());
+        assertEquals(page.substring(page.indexOf(" WHERE c.tenant_id"), page.lastIndexOf(" ORDER BY CASE WHEN ")).trim(), count.substring(count.indexOf(" WHERE c.tenant_id")).trim());
     }
 }
