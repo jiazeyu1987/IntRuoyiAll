@@ -856,7 +856,7 @@ public class DccControlledFileController {
 
     @DeleteMapping("/{id:\\d+}/browser-entry")
     @Operation(summary = "Delete a controlled file and all its versions from folders")
-    @PreAuthorize("@ss.hasAnyRoles('super_admin', 'tenant_admin', 'doc_control')")
+    @PreAuthorize("@ss.hasAnyRoles('super_admin', 'tenant_admin')")
     public CommonResult<Boolean> deleteControlledFileFromBrowser(@PathVariable("id") Long id) {
         workflowService.deleteControlledFileFromBrowser(id);
         return success(true);

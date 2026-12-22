@@ -8,6 +8,33 @@ const { parse, compileScript } = require('vue/compiler-sfc')
 const panel = parse(fs.readFileSync('src/views/dcc/controlled-file/browser/ProjectBrowserPanel.vue', 'utf8')).descriptor
 const table = parse(fs.readFileSync('src/views/dcc/controlled-file/browser/ProjectFolderFileTable.vue', 'utf8')).descriptor
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+test('browser deletion needs an administrator even when document control can grant downloads', async () => {
+  const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const names = ['canDeleteControlledFiles', 'canGrantQmsFolder', 'deleteControlledFile']
+  const code = ast.statements.filter(n => n.declarationList?.declarations.some(d => names.includes(d.name.text)))
+    .map(n => n.getText(ast)).join('\n')
+  const events = [], user = vue.reactive({ getRoles: [] })
+  const context = { exports: {}, computed: vue.computed, user, props: { libraryScope: 'QMS' },
+    message: { delConfirm: async () => events.push('confirm'), success: () => events.push('success') },
+    deleteControlledFileFromBrowser: async id => events.push(id),
+    state: { referencesChanged: async () => events.push('reload') } }
+  vm.runInNewContext(transpile(code + '\nObject.assign(exports, {' + names.join(',') + '})'), context)
+  const panelActions = context.exports
+  for (const roles of [[], ['doc_control'], ['wenkong'], ['employee', 'doc_control']]) {
+    user.getRoles = roles
+    assert.equal(panelActions.canDeleteControlledFiles.value, false)
+    assert.equal(panelActions.canGrantQmsFolder.value, roles.includes('doc_control'))
+    await panelActions.deleteControlledFile({ controlledFileId: '123' })
+    assert.deepEqual(events, [])
+  }
+  for (const roles of [['super_admin'], ['tenant_admin'], ['tenant_admin', 'doc_control']]) {
+    user.getRoles = roles
+    assert.equal(panelActions.canDeleteControlledFiles.value, true)
+    await panelActions.deleteControlledFile({ controlledFileId: '123' })
+    assert.deepEqual(events.splice(0), ['confirm', '123', 'success', 'reload'])
+  }
+})
+
 test('only an actual document controller can open the current file and saving reloads the list', async () => {
   const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = ['identityVisible', 'identitySource', 'canModifyIdentity', 'openIdentityEditor', 'handleIdentitySaved']

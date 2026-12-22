@@ -356,7 +356,7 @@ const ProtectedPdfViewer = defineAsyncComponent(() => import('../view/index.vue'
 const folderPreview = ref<FileCandidate>()
 const folderPreviewVisible = ref(false)
 const message = useMessage()
-const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin', 'doc_control'].includes(role)))
+const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin'].includes(role)))
 const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && user.getRoles.includes('doc_control'))
 const openDownloadGrants = async () => {
   const folder = state.folder
