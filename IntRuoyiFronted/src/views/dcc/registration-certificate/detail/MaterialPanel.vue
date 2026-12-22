@@ -1,74 +1,59 @@
 <template>
-  <div class="material-panel">
-    <div v-if="focus" class="toolbar">
-      <el-button text type="primary" @click="emit('clear')">返回全部记录</el-button>
-      <strong>{{ focused ? entryTitle(focused) : '本次材料' }}</strong>
-    </div>
-    <el-radio-group v-else v-model="scope" class="filters">
-      <el-radio-button value="current">{{ pending ? '待生效材料' : historical ? '当时适用' : '当前适用' }}</el-radio-button>
-      <el-radio-button value="initial">新建</el-radio-button>
-      <el-radio-button value="change">变更</el-radio-button>
-      <el-radio-button v-if="facts.certificateType !== 'FDA'" value="renewal">延续</el-radio-button>
-      <el-radio-button value="history">历史材料</el-radio-button>
-    </el-radio-group>
-    <div class="toolbar">
-      <el-input v-model="keyword" clearable :placeholder="facts.certificateType === 'FDA' ? '搜索文件名、日期或 K 号' : '搜索文件名或日期'" />
-      <el-select v-if="!focus && scope !== 'current' && numbers.length" v-model="kpNumber" clearable placeholder="全部 K 号">
-        <el-option v-for="number in numbers" :key="number" :value="number" :label="number" />
-      </el-select>
-      <el-select v-model="category" clearable placeholder="全部分类">
-        <el-option v-for="label in labels" :key="label" :value="label" :label="label" />
-      </el-select>
-      <el-button @click="clearFilters">重置</el-button>
-    </div>
-    <div v-if="mergeSelection" class="merge">
+  <div class="navbox ops">
+    <template v-if="!focus">
+      <button v-for="item in scopes" :key="item.value" type="button" :class="{ chosen: scope === item.value }" @click="scope = item.value">{{ item.label }}</button>
+    </template>
+    <template v-else><button type="button" class="link" @click="emit('clear')">返回全部记录</button><strong>{{ focused ? entryTitle(focused) : '本次材料' }}</strong></template>
+    <input id="fq" v-model="keyword" aria-label="搜索材料" :placeholder="facts.certificateType === 'FDA' ? '搜索文件、日期或 K 号' : '搜索文件或日期'" />
+    <select v-if="!focus && scope !== 'current' && numbers.length" v-model="kpNumber" aria-label="K 号"><option value="">全部 K 号</option><option v-for="n in numbers" :key="n">{{ n }}</option></select>
+    <select id="cat" v-model="category" aria-label="材料分类"><option value="">全部材料分类</option><option v-for="n in labels" :key="n">{{ n }}</option></select>
+    <button type="button" class="link" @click="clearFilters">重置</button>
+  </div>
+  <div class="scroll material-scroll" data-testid="registration-certificate-material-scroll">
+    <div v-if="mergeSelection" class="note row merge">
       <strong>K 号 {{ mergeSelection.kpNumber || '—' }}</strong>
-      <el-button type="primary" plain :disabled="!!mergeReason || !!busy" :loading="busy === 'merged'"
-        @click="merge">合并 PDF 下载</el-button>
+      <button type="button" class="primary" :disabled="!!mergeReason || !!busy" @click="merge">合并 PDF 下载</button>
       <span>{{ mergeReason || '按所选快照合并全部三类文件，筛选不影响下载内容。' }}</span>
     </div>
-    <el-alert v-for="(msg,n) in notices" :key="n" type="warning" :closable="false" :title="msg" class="mb-12px" />
+    <div v-for="(msg,n) in notices" :key="n" class="note warning">{{ msg }}</div>
     <template v-if="!focus && scope === 'current'">
-      <MaterialRows v-if="currentRows.length" v-bind="rowProps" :rows="currentRows"
-        @preview="preview($event, currentRows)" @download="emit('download', $event)" />
-      <el-empty v-else description="没有符合条件的适用材料" />
+      <section v-if="currentRows.length" class="panel">
+        <div class="panelhead"><strong>{{ pending ? '待生效材料' : historical ? '当时适用材料' : '当前适用材料' }}</strong><span>{{ currentRows.length }} 份</span></div>
+        <MaterialRows
+v-bind="rowProps" :rows="currentRows" :historical="historical"
+          @preview="preview($event, currentRows)" @download="emit('download', $event)" />
+      </section>
+      <div v-else class="empty">没有符合条件的适用材料。</div>
     </template>
     <template v-else>
-      <el-empty v-if="!groups.length" description="本次没有符合条件的材料" />
-      <el-card v-for="group in groups" :key="group.entry.key" shadow="never" class="mb-16px">
-        <template #header>
-          <div class="toolbar">
-            <strong>{{ entryTitle(group.entry) }}</strong>
-            <el-tag v-if="group.entry.archive.version.status === 'PENDING_EFFECTIVE'" type="warning">待生效</el-tag>
-            <el-button v-if="!focus" link type="primary" @click="emit('focus', group.entry.key)">本次处理详情</el-button>
-            <span v-if="sharedSnapshot(group.entry)">本次未生成独立字段快照</span>
-            <el-button v-else-if="group.entry.operation !== 'support'" link type="primary"
-              @click="emit('select', group.entry.archive.version.id, group.entry.snapshot.id)">查看当时详情</el-button>
-          </div>
-        </template>
-        <MaterialRows v-bind="rowProps" :rows="primaryRows(group.rows)"
-          @preview="preview($event, group.rows)" @download="emit('download', $event)" />
-        <el-collapse v-if="focus && priorRows(group.rows).length">
-          <el-collapse-item title="原材料及处理结果">
-            <MaterialRows v-bind="rowProps" :rows="priorRows(group.rows)"
-              @preview="preview($event, group.rows)" @download="emit('download', $event)" />
-          </el-collapse-item>
-        </el-collapse>
-      </el-card>
+      <div v-if="!focus && scope === 'history' && !sourceAvailable" class="note warning">当前档案未返回可查看的延续原证。旧证材料需有对应的查看权限。</div>
+      <div v-if="!groups.length" class="empty">{{ keyword || category || kpNumber ? '没有符合筛选条件的材料' : scope === 'history' && !focus ? '当前可见范围内暂无历史材料' : '本次没有符合条件的材料' }}</div>
+      <section v-for="group in groups" :key="group.entry.key" class="panel">
+        <div class="panelhead"><strong>{{ entryTitle(group.entry) }}</strong><span>{{ materialCountText(group.rows) }}</span><template v-if="group.entry.archive.version.status === 'PENDING_EFFECTIVE'"><span class="mtag">待生效</span></template>
+          <button v-if="!focus" type="button" class="link" @click="emit('focus', group.entry.key)">本次处理详情</button>
+          <span v-if="sharedSnapshot(group.entry)">本次未生成独立字段快照</span>
+          <button v-else-if="group.entry.operation !== 'support'" type="button" class="link" @click="emit('select', group.entry.archive.version.id, group.entry.snapshot.id)">查看当时详情</button>
+        </div>
+        <MaterialRows :rows="primaryRows(group.rows)" batch :historical="historical" v-bind="rowProps" @preview="preview($event, group.rows)" @download="emit('download', $event)" />
+        <details v-if="priorRows(group.rows).length" :open="!!(keyword || category || !primaryRows(group.rows).length)">
+          <summary class="note">原材料及处理结果 · {{ materialCountText(priorRows(group.rows)) }}</summary>
+          <MaterialRows :rows="priorRows(group.rows)" batch :historical="historical" v-bind="rowProps" @preview="preview($event, group.rows)" @download="emit('download', $event)" />
+        </details>
+      </section>
     </template>
+    <slot name="access"></slot>
   </div>
 </template>
-
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ArchiveSnapshot, Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { is510k, type CertificateFacts } from '../shared/facts'
-import { beforeActivation, filterGroups, operationLabel, same, selectionFor, sharedSnapshot, type Entry, type Material, type MaterialView, type Scope } from './materials'
+import { beforeActivation, materialCountText, filterGroups, operationLabel, same, selectionFor, selectionProblems, sharedSnapshot, type Entry, type Material, type MaterialView, type Scope } from './materials'
 import MaterialRows from './MaterialRows.vue'
 
 const props = defineProps<{
   view: MaterialView; archive: RegistrationArchive; snapshot: ArchiveSnapshot; facts: CertificateFacts
-  focus: string; historical: boolean; busy: string; authorized: Set<string>
+  focus: string; sourceAvailable: boolean; historical: boolean; busy: string; authorized: Set<string>
 }>()
 const emit = defineEmits<{
   clear: []; focus: [string]; select: [Id, Id]; preview: [Material, Material[]]; download: [Id]
@@ -92,7 +77,8 @@ const mergeReason = computed(() => {
   const selected = mergeSelection.value
   if (!selected) return ''
   if (mergeArchive.value.version.status === 'PENDING_EFFECTIVE') return '待生效材料不能合并。'
-  if (selected.errors.length) return selected.errors.join('；')
+  const problems = selectionProblems(selected, (focused.value?.facts ?? props.facts).kpNumber)
+  if (problems.length) return problems.join('；')
   if (selected.parts.length !== 3) return '三类指定材料不完整。'
   if (selected.parts.some(p => !props.authorized.has(String(p.fileId)))) return '需先取得三份文件各自的下载授权。'
   return ''
@@ -108,6 +94,15 @@ watch(() => [props.archive.version.id, props.snapshot.id, props.focus], () => { 
 watch(scope, clearFilters)
 watch(kpNumber, () => { category.value = ''; emit('resetPreview') })
 watch([keyword, category], () => emit('resetPreview'))
+const scopes = computed<{ value: Scope; label: string }[]>(() => {
+  const items: { value: Scope; label: string }[] = [
+    { value: 'current', label: pending.value ? '待生效材料' : props.historical ? '当时适用' : '当前适用' },
+    { value: 'initial', label: '新建' },
+    { value: 'change', label: '变更' }
+  ]
+  if (props.facts.certificateType !== 'FDA') items.push({ value: 'renewal', label: '延续' })
+  return [...items, { value: 'history', label: '历史材料' }]
+})
 const numbers = computed(() => [...new Set(filterGroups(props.view, scope.value, '', '', '')
   .filter(g => is510k(g.entry.facts)).map(g => g.entry.facts.kpNumber as string).filter(Boolean))])
 const matched = (q: string, label: string) => filterGroups(props.view, scope.value, props.focus, q, label, kpNumber.value)
@@ -123,13 +118,3 @@ const primaryRows = (rows: Material[]) => rows.filter(r => !previous(r))
 const priorRows = (rows: Material[]) => rows.filter(r => previous(r))
 const preview = (file: Material, rows: Material[]) => emit('preview', file, rows)
 </script>
-<style scoped>
-.toolbar, .merge { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.toolbar { margin: 0 0 14px; }
-.toolbar:last-child { margin: 0; }
-.toolbar .el-input { width: min(100%, 320px); }
-.toolbar .el-select { width: 240px; }
-.filters { margin-bottom: 16px; }
-.merge { margin-bottom: 12px; padding: 14px; border-radius: 5px; background: var(--el-color-primary-light-9); }
-.merge span { color: var(--el-text-color-regular); }
-</style>

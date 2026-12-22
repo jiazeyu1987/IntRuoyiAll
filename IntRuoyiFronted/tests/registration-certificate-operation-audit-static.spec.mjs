@@ -65,12 +65,12 @@ for (const [target, label, expression] of [
 }
 assert.doesNotMatch(filing, /requesterName|reviewerName|requestedAt|completedAt|version\.formalizedAt/,
   'an application or a later version must never supply the initial filing audit')
-assert.match(workspace, /<RegistrationRecords :records="records" :certificate-id="detail\.certificateId" :active="tab === 'changes'"/)
+assert.match(workspace, /<RegistrationRecords\s+:records="records" :fda="data\.type === 'FDA'" :certificate-id="detail\.certificateId" :active="tab === 'changes'"/)
 assert.match(cards, /record\.entry\?\.operation === 'renewal'[\s\S]*loadAudit\(record\.archive\.version\.id\)/)
 assert.match(cards, /getRegistrationCertificateHistory\(props\.certificateId, versionId\)/)
 assert.match(cards, /item\.eventType === 'RENEWAL_UPLOADED' && same\(item\.targetVersionId, versionId\)/)
 assert.match(cards, /if \(matches\.length !== 1\) throw new Error/)
-assert.match(cards, /v-for="f in audits\.get\(auditKey\(record\.archive\.version\.id\)\)\?\.fields"[\s\S]*?:label="f\.label">\{\{ f\.value \}\}/)
+assert.match(cards, /v-for="f in audits\.get\(auditKey\(record\.archive\.version\.id\)\)\?\.fields"[\s\S]*?<div class="label">\{\{ f\.label \}\}<\/div><div class="fieldval">\{\{ f\.value \}\}/)
 assert.match(cards, /const auditKey = \(versionId: Id\) => \[props\.certificateId, versionId\]\.join\('\/'\)/)
 assert.match(api, /getRegistrationCertificateHistory = async[\s\S]*?\/history`, params: \{versionId\}/)
 assert.doesNotMatch(

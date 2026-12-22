@@ -7,6 +7,20 @@ const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const factsModule = {}; new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8')))(factsModule)
 const stateModule = {}; new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts', 'utf8')))(stateModule)
+const load = (path, deps = {}) => {
+  const result = {}
+  new Function('exports', 'require', transpile(fs.readFileSync('src/' + path + '.ts', 'utf8')))(result, id => {
+    assert.ok(Object.hasOwn(deps, id), 'unexpected material dependency ' + id)
+    return deps[id]
+  })
+  return result
+}
+const dateTime = load('views/dcc/registration-certificate/shared/dateTimeDisplay', {
+  '@/utils/businessTime': load('utils/businessTime')
+})
+const materials=load('views/dcc/registration-certificate/detail/materials',{
+  '../shared/facts':factsModule,'../shared/dateTimeDisplay':dateTime,'../shared/state':stateModule
+})
 const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await vue.nextTick() }
 function mount(api, initialId, access={roles:['dcc_registration_certificate_approver'],allowed:true}) {
   const route = vue.reactive({ params: { id: initialId }, query: {} })
@@ -18,6 +32,7 @@ function mount(api, initialId, access={roles:['dcc_registration_certificate_appr
   const exports = {}
   new Function('exports', 'require', 'useMessage', 'window', transpile(script.content))(exports, id => {
     if (id === '@/api/common/filePreview') return {buildDccRegistrationCertificatePreviewSource:id=>({businessFileId:id})}
+    if (id === './materials') return materials
     if (id === 'vue') return vue
     if (id === '@/store/modules/user') return {useUserStore:()=>({getRoles:access.roles})}
     if (id === '@/utils/permission') return {checkPermi:()=>access.allowed}
@@ -49,7 +64,7 @@ test('detail loads when navigation supplies the certificate after mount and when
 test('CE detail renders the initial issue separately from approval and leaves missing history empty', async () => {
   const { renderToString } = require('vue/server-renderer')
   const source = fs.readFileSync('src/views/dcc/registration-certificate/detail/index.vue', 'utf8')
-  const summary = source.match(/<el-descriptions\s[^>]*>[\s\S]*?<\/el-descriptions>/)[0]
+  const summary = source.match(/<div class="summary">[\s\S]*?<\/div>\s*<\/div>(?=\s*<\/template>)/)[0]
   const render = vue.compile(summary, { isCustomElement: tag => tag.startsWith('el-') })
   const facts = { certificateType: 'CE', approvalDate: '2025-06-07', firstObtainedDate: '2021-02-03',
     ceCertificates: [{ revision: '02', issueDate: '2025-06-08' }] }
@@ -59,12 +74,12 @@ test('CE detail renders the initial issue separately from approval and leaves mi
   try {
     await drain()
     const html = () => renderToString(vue.createSSRApp({
-      setup: () => ({ detail: c.state.detail, certificateFacts: c.state.certificateFacts, primary: [],
-        detailDescriptionColumns: 2, parseFacts: factsModule.parseFacts, hasFactValue: factsModule.hasFactValue,
+      setup: () => ({ detail: c.state.detail, facts: c.state.certificateFacts, primary: [],
+        parseFacts: factsModule.parseFacts, hasFactValue: factsModule.hasFactValue,
         formatRegistrationCertificateDate: stateModule.formatRegistrationCertificateDate }),
       render
     }))
-    assert.match(await html(), /label="首次批准日期"[^>]*>\s*2021-02-03/)
+    assert.match(await html(), /<div class="label">首次批准日期<\/div>\s*<strong>\s*2021-02-03<\/strong>/)
     assert.ok(c.state.summaryFactFields.includes('firstObtainedDate'))
     assert.ok(!c.state.summaryFactFields.includes('approvalDate'))
     assert.equal(c.state.certificateFacts.approvalDate, '2025-06-07')
@@ -191,20 +206,7 @@ test('material filtering preserves records, distinguishes selected-version evide
   const ids=c.state.otherAttachments.map(file=>String(file.id))
   assert.deepEqual(ids,['11','12'])
   // The material view now owns selection, grouping, deduplication and filters.
-  const load = (path, deps = {}) => {
-    const result = {}
-    new Function('exports', 'require', transpile(fs.readFileSync('src/' + path + '.ts', 'utf8')))(result, id => {
-      assert.ok(Object.hasOwn(deps, id), 'unexpected material dependency ' + id)
-      return deps[id]
-    })
-    return result
-  }
-  const dateTime = load('views/dcc/registration-certificate/shared/dateTimeDisplay', {
-    '@/utils/businessTime': load('utils/businessTime')
-  })
-  const {materialView,filterGroups,same}=load('views/dcc/registration-certificate/detail/materials',{
-    '../shared/facts':factsModule,'../shared/dateTimeDisplay':dateTime,'../shared/state':stateModule
-  })
+  const {materialView,filterGroups,same}=materials
   const archive = (id, status, files) => ({
     version:{id,status,versionType:'INITIAL_CERTIFICATE'}, files, applications:[], changes:[],
     snapshotId:1, snapshots:[{id:1,versionId:id,revisionNo:1,factsJson:c.state.detail.factsJson}],
@@ -231,13 +233,13 @@ test('material filtering preserves records, distinguishes selected-version evide
   assert.equal(view.current.some(f=>String(f.id)==='12'),false)
   c.state.openMaterial(view.all.find(file=>file.id===10),view.all)
   assert.equal(c.state.previewItems.filter(f=>String(f.id)==='11').length,1)
-  assert.equal(c.state.previewId,'10');assert.equal(c.state.previewDialogVisible,true)
+  assert.equal(c.state.previewId,'10');assert.ok(c.state.selectedPreviewSource)
   c.state.switchPreview(1);assert.equal(c.state.previewId,'11');assert.equal(c.state.selectedPreviewTitle,'技术规格.pdf')
-  c.state.switchPreview(-1);assert.equal(c.state.previewId,'10')
+  c.state.switchPreview(0);assert.equal(c.state.previewId,'10')
   c.state.expanded=true;c.state.closePreview();assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.previewId,'');assert.equal(c.state.expanded,false)
-  c.state.openAttachmentPreview(99,'独立历史材料.pdf');assert.equal(c.state.previewItems[0].materialLabel,'所选历史材料')
+  c.state.openAttachmentPreview(99,'独立历史材料.pdf');assert.equal(c.state.previewItems[0].meta,'所选历史材料')
   assert.equal(c.state.previewId,'99');assert.equal(c.state.selectedPreviewTitle,'独立历史材料.pdf')
   assert.equal(c.state.previewItems.length,1)
-  c.route.params.id='23';await drain();assert.equal(c.state.previewDialogVisible,false);assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.previewId,'')
+  c.route.params.id='23';await drain();assert.equal(c.state.previewItems.length,0);assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.previewId,'')
  }finally{c.app.unmount()}
 })

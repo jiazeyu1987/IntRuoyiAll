@@ -1,5 +1,5 @@
 import type {
-  Application, ArchiveFile, ArchiveSnapshot, Change, Id, RegistrationArchive, Time
+  Application, ArchiveFile, ArchiveSnapshot, Change, FdaSelection, Id, RegistrationArchive, Time
 } from '@/api/dcc/registrationCertificate/archive'
 import { is510k, parseFacts, type CertificateFacts } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
@@ -64,6 +64,16 @@ const labels: Record<string, string> = {
   FDA_PRODUCT_DESCRIPTION_OTHER: '其他', FDA_PRODUCT_DESCRIPTION: '产品描述',
   RENEWAL_ACCEPTANCE_RECEIPT: '延续受理单', RENEWAL_SUPPLEMENT_NOTICE: '立卷发补单',
   CERTIFICATE_ATTACHMENT: '历史附件'
+}
+export const selectionProblems = (selection: FdaSelection, number?: string) => {
+  const messages = [...selection.errors]
+  if (!number || selection.kpNumber !== number) messages.push('材料 K 号与当前快照不一致，不能合并')
+  const missing = fdaKinds.filter(kind => !selection.parts.some(p => p.category === kind))
+  if (missing.length) messages.unshift('所选快照缺少 ' + missing.map(kind => labels[kind]).join('、'))
+  if (new Set(selection.parts.map(p => String(p.fileId))).size !== selection.parts.length) {
+    messages.push('指定材料文件重复，不能合并')
+  }
+  return messages
 }
 const domestic = ['DOMESTIC_MODEL_SPECIFICATION', 'DOMESTIC_TECHNICAL_REQUIREMENTS', 'DOMESTIC_OTHER_FILE']
 const changeKinds = ['CHANGE_MODEL_SPECIFICATION', 'CHANGE_TECHNICAL_REQUIREMENTS', 'CHANGE_OTHER_FILE']
@@ -205,20 +215,34 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
     (historical || entry.change.status === 'APPLIED') && !entry.change.historicalSupplement &&
     !isSame(entry.archive) && relationIds.includes(String(entry.change.id))
   const relevant = allEntries.filter(e => visible.includes(e) || linked(e))
+  // A → B → A is a new filing for A. Even optional attachments must come from
+  // the uninterrupted K-number history ending at the selected snapshot.
+  const lastOtherSubmission = is510k(facts) ? selected.snapshots.reduce((latest, s) => {
+    if (s.revisionNo >= snapshot.revisionNo || s.revisionNo <= latest) return latest
+    const prior = parseFacts(s.factsJson)
+    return is510k(prior) && prior.kpNumber === facts.kpNumber ? latest : s.revisionNo
+  }, -1) : -1
   const selectedFiles = selectionFor(selected, snapshot.id)
-  const notices = [...(selectedFiles?.errors ?? [])]
+  const notices = selectedFiles ? selectionProblems(selectedFiles, facts.kpNumber) : []
   const statusAtTime = atTime(selected, snapshot)
   const baseRows: Material[] = []
   const rowsByEntry = new Map<Entry, Material[]>()
-  const ceMains = relevant.filter(e => isSame(e.archive) && e.snapshot.revisionNo <= snapshot.revisionNo &&
-    e.facts.certificateType === 'CE' && e.files.some(f => f.fileKind === 'REGISTRATION_CERTIFICATE') &&
-    (historical || e.change?.status !== 'VOIDED') && e.operation !== 'supplement')
-    .sort((a, b) => b.snapshot.revisionNo - a.snapshot.revisionNo || Number(sharedSnapshot(b)) - Number(sharedSnapshot(a)))
-  const firstMain = ceMains[0]
-  const ambiguous = firstMain && ceMains.slice(1).some(e => same(e.snapshot.id, firstMain.snapshot.id) &&
-    sharedSnapshot(e) === sharedSnapshot(firstMain))
-  const ceMain = ambiguous ? undefined : firstMain
-  if (ambiguous) notices.push('同一字段快照下有多次 CE 主件变更，无法确认适用原件，请按业务记录查看。')
+  // A renewal may start from a changed CE certificate, not the initial VERSION file.
+  const ceMainAt = (at: ArchiveSnapshot) => {
+    const candidates = relevant.filter(e => same(e.archive.version.id, at.versionId) &&
+      e.snapshot.revisionNo <= at.revisionNo && e.facts.certificateType === 'CE' &&
+      e.files.some(f => f.fileKind === 'REGISTRATION_CERTIFICATE') &&
+      (historical || e.change?.status !== 'VOIDED') && e.operation !== 'supplement')
+      .sort((a, b) => b.snapshot.revisionNo - a.snapshot.revisionNo || Number(sharedSnapshot(b)) - Number(sharedSnapshot(a)))
+    const first = candidates[0]
+    if (first && candidates.slice(1).some(e => same(e.snapshot.id, first.snapshot.id) &&
+        sharedSnapshot(e) === sharedSnapshot(first))) {
+      notices.push('同一字段快照下有多次 CE 主件变更，无法确认适用原件，请按业务记录查看。')
+      return undefined
+    }
+    return first
+  }
+  const ceMain = facts.certificateType === 'CE' ? ceMainAt(snapshot) : undefined
 
   for (const entry of relevant) {
     const ownVersion = isSame(entry.archive)
@@ -231,17 +255,20 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
       let applicable = isCandidate && treatment !== '历史留档'
       let status = entry.archive.version.status === 'PENDING_EFFECTIVE' ? '待生效' : '历史留档'
       if (!historical && entry.change?.status === 'VOIDED') status = '已作废'
-      if (!historical && !entry.change && section === '主件' && entry.archive.version.status === 'OLD') status = '已替换'
+      if (!historical && section === '主件' && entry.archive.version.status === 'OLD' &&
+          entry.change?.status !== 'VOIDED') status = '已替换'
       if (entry.facts.certificateType === 'CE' && section === '主件' && ownVersion && ceMain !== entry) {
         applicable = false
+        if (ceMain && recorded && status !== '已作废') status = '已替换'
       }
-      if (is510k(entry.facts) && isCandidate) {
-        if (!is510k(facts) || !facts.kpNumber || facts.kpNumber !== entry.facts.kpNumber) {
+      if (isCandidate && (is510k(entry.facts) || is510k(facts))) {
+        if (!is510k(facts) || !is510k(entry.facts) || !facts.kpNumber ||
+            facts.kpNumber !== entry.facts.kpNumber || entry.snapshot.revisionNo <= lastOtherSubmission) {
           applicable = false
           if (treatment === '本次上传') status = '退出关联'
         } else if (fdaKinds.includes(category)) {
           const part = selectedFiles?.parts.find(p => p.category === category)
-          applicable = !!part && same(part.fileId, file.id)
+          applicable = selectedFiles?.kpNumber === facts.kpNumber && !!part && same(part.fileId, file.id)
           if (part && !applicable) status = '已替换'
         } else if (file.fileKind === 'FDA_PRODUCT_DESCRIPTION_OTHER' && facts.fdaFileReferences?.[file.fileKind]) {
           applicable = facts.fdaFileReferences[file.fileKind].some((id: Id) => same(id, file.id))
@@ -278,9 +305,13 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
       const activated = !(isSame(a) && pending) && relation.activatedSnapshotId && earlierSnapshot(a, relation.activatedSnapshotId)
       const retained = activated ? (parseFacts(activated.factsJson).domesticChangeIds ?? []).map(String) : []
       const voids = (relation.voidChangeIds ?? []).map(String)
+      const ceRenewal = entry.facts.certificateType === 'CE'
+      const source = ceRenewal && archives.find(item => same(item.version.id, relation.sourceVersionId))
+      const origin = source && earlierSnapshot(source, relation.sourceSnapshotId)
+      const originalMain = origin && ceMainAt(origin)
       for (const row of baseRows) {
         if (same(row.source.archive.version.id, relation.sourceVersionId) && row.section === '主件' &&
-            !row.source.change) {
+            (ceRenewal ? row.source === originalMain : !row.source.change)) {
           const action = !activated ? '历史留档' : relation.sourceStatus === 'VOIDED' ? '已作废' : '已替换'
           rows.push(withTreatment(row, action))
         }
@@ -344,4 +375,15 @@ export function filterGroups(view: MaterialView, scope: Scope, focus: string, ke
     if (rows.length) result.push({ entry, rows })
   }
   return result
+}
+
+/** Counts business treatments separately, preserving explicitly recorded relationships. */
+export function materialCounts(rows: Material[]): Record<Treatment, number> {
+  const counts: Record<Treatment, number> = { 本次上传: 0, 沿用: 0, 已替换: 0, 退出关联: 0, 已作废: 0, 历史留档: 0 }
+  for (const row of rows) counts[row.treatment]++
+  return counts
+}
+export function materialCountText(rows: Material[]): string {
+  return Object.entries(materialCounts(rows)).filter(([, count]) => count > 0)
+    .map(([label, count]) => `${label} ${count} 份`).join(' · ')
 }

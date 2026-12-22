@@ -159,7 +159,9 @@ public interface DccRegistrationCertificateQueryMapper {
 
         private static String currentOrderBy() {
             String stable = ", CASE WHEN v.create_time IS NULL THEN 1 ELSE 0 END ASC, v.create_time DESC, v.id DESC";
-            String expired = "CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) IN ('DOMESTIC', 'CE') AND CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')), 'null') AS DATE) &lt; #{query.businessDate} THEN 1 ELSE 0 END ASC";
+            // Rank the full result before every user sort and LIMIT, using the same date as the reminder.
+            String expired = "CASE WHEN " + fact("certificateType") + " IN ('DOMESTIC', 'CE') AND "
+                    + dateFact("expiryDate") + " &lt; #{query.businessDate} THEN 1 ELSE 0 END ASC";
             StringBuilder result = new StringBuilder("<choose>");
             currentExpressions().forEach((key, expression) -> {
                 // 筛选使用提醒代码，排序沿用业务紧急程度。FDA 等不适用记录仍排在组末。
@@ -178,9 +180,7 @@ public interface DccRegistrationCertificateQueryMapper {
         public static java.util.Map<String, String> currentExpressions() {
             java.util.Map<String, String> fields = new java.util.LinkedHashMap<>();
             for (String key : List.of("certificateType", "classification", "productNameEn", "notifiedBodyCode", "submissionType", "kpNumber", "productCode", "listingNumber", "listingDate", "customerHeld", "customerName", "factoryRegistrationStatus", "firstObtainedDate", "approvalDate", "effectiveDate", "expiryDate")) {
-                String expression = "NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "')), 'null'), '')";
-                if (key.endsWith("Date")) expression = "CAST(" + expression + " AS DATE)";
-                fields.put(key, expression);
+                fields.put(key, key.endsWith("Date") ? dateFact(key) : "NULLIF(" + fact(key) + ", '')");
             }
             fields.put("productName", "s.product_name");
             fields.put("ownerCompanyId", "c.owner_company_id");
@@ -324,13 +324,6 @@ public interface DccRegistrationCertificateQueryMapper {
                     + "</when>";
         }
 
-        private static String currentSortWhen(String field, String order, String expression, String emptyRankExpression, String stableOrder) {
-            String clause = sortWhen(field, order, expression, emptyRankExpression, stableOrder);
-            int orderBy = clause.indexOf(" ORDER BY ");
-            String expiredPriority = " CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) IN ('DOMESTIC', 'CE') AND CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')), 'null') AS DATE) &lt; #{query.businessDate} THEN 1 ELSE 0 END ASC, ";
-            return clause.substring(0, orderBy + 10) + expiredPriority + clause.substring(orderBy + 10);
-        }
-
         private static String textBlankLast(String expression) {
             return "CASE WHEN " + expression + " IS NULL OR TRIM(" + expression + ") = '' THEN 1 ELSE 0 END";
         }
@@ -423,7 +416,7 @@ public interface DccRegistrationCertificateQueryMapper {
 
         private static String dateFact(String key) {
             String value = "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "'))";
-            return "CAST(CASE WHEN " + value + " = 'null' THEN NULL ELSE " + value + " END AS DATE)";
+            return "CAST(CASE WHEN " + value + " IN ('null', '') THEN NULL ELSE " + value + " END AS DATE)";
         }
 
         private static String fact(String key) {
@@ -456,7 +449,8 @@ public interface DccRegistrationCertificateQueryMapper {
                                )
                              THEN TRUE ELSE FALSE
                            END AS has_pending_renewal,
-                           CAST(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')), 'null'), '') AS DATE) AS first_obtained_date,
+                           CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) IN ('null', '') THEN NULL
+                                     ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) END AS DATE) AS first_obtained_date,
                            s.facts_json,
                            EXISTS (SELECT 1 FROM dcc_registration_certificate_audit hi
                                    WHERE hi.tenant_id=c.tenant_id AND hi.certificate_id=c.id

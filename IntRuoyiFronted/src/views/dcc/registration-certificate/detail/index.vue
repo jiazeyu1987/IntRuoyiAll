@@ -1,5 +1,5 @@
 <template>
-  <ContentWrap class="registration-detail-page" data-testid="registration-certificate-detail-page">
+  <ContentWrap :body-style="{ padding: '0' }" class="registration-detail-page" data-testid="registration-certificate-detail-page">
     <RequestDetailPanel
       v-if="approvalRequestId && approvalProcessInstanceId"
       :request-id="Number(approvalRequestId)"
@@ -29,23 +29,33 @@
         title="已被替换的旧版本，已停止使用。原有效期至仅为证载日期，以下证载状态为历史记录。"
         type="info" :closable="false" class="mb-16px"
       />
-      <el-alert v-if="attachmentActionError" type="error" show-icon :closable="false"
+      <el-alert
+v-if="attachmentActionError" type="error" show-icon :closable="false"
         :title="attachmentActionError" class="mb-12px" />
       <el-alert v-if="historyError" type="warning" show-icon :closable="false" :title="historyError" class="mb-12px" />
-      <ArchiveWorkspace v-model:active-tab="activeTab" :detail="detail" :historical-record="detail.status === 'OLD'"
+      <ArchiveWorkspace
+v-model:active-tab="activeTab" :detail="detail" :historical-record="detail.status === 'OLD'"
+        :previewing="!!selectedPreviewSource" :expanded="expanded"
         :authorized="downloadAuthorizedFileIds" :requested-id="routeDownloadFileId"
         :can-download="canDownloadRegistrationFiles" :busy="downloadingBusinessFileId"
         @archive="handleArchive" @load-error="handleEvidenceError" @saved="loadDetail" @current="returnCurrent"
         @preview="openMaterial" @reset-preview="closePreview" @download="downloadAttachment" @merge="downloadMerged">
-        <template #summary="{ certificateFacts, primary }">
-          <el-descriptions :column="detailDescriptionColumns" border class="mb-16px">
-            <el-descriptions-item
-              v-if="certificateFacts?.certificateType === 'CE' && hasFactValue(certificateFacts.firstObtainedDate)"
-              label="首次批准日期">{{ formatRegistrationCertificateDate(certificateFacts.firstObtainedDate) }}</el-descriptions-item>
-            <el-descriptions-item v-for="item in primary" :key="item.key" :label="item.label">
-              {{ item.text }}
-            </el-descriptions-item>
-          </el-descriptions>
+        <template #summary="{ certificateFacts: facts, primary }">
+          <div class="summary">
+            <div v-if="facts?.certificateType === 'CE' && hasFactValue(facts.firstObtainedDate)">
+              <div class="label">首次批准日期</div><strong>{{ formatRegistrationCertificateDate(facts.firstObtainedDate) }}</strong>
+            </div>
+            <div v-for="item in primary" :key="item.key">
+              <div class="label">{{ item.label }}</div><strong>{{ item.text }}</strong>
+            </div>
+          </div>
+        </template>
+        <template #preview="{ download }">
+          <MaterialPreview
+v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItems"
+            :file-id="previewId" :title="selectedPreviewTitle" :expanded="expanded"
+            :allow-download="canDirectDownload(previewId)" :busy="downloadingBusinessFileId"
+            @close="closePreview" @expand="expanded = !expanded" @switch="switchPreview" @download="download" />
         </template>
         <template #supplement>
           <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
@@ -79,24 +89,6 @@
         </template>
       </ArchiveWorkspace>
     </div>
-
-    <el-dialog v-model="previewDialogVisible" title="材料预览" :fullscreen="expanded"
-      width="min(1120px, 94vw)" top="4vh" append-to-body destroy-on-close @close="closePreview">
-      <template #header>
-        <div class="preview-tools">
-          <RegistrationFileIcon :file-name="selectedPreviewTitle" />
-          <strong>{{ selectedPreviewTitle }}</strong>
-          <span v-if="previewItems[previewIndex]?.materialLabel">{{ previewItems[previewIndex].materialLabel }}</span>
-          <el-button v-if="previewItems.length > 1" link type="primary" :disabled="previewIndex <= 0"
-            @click="switchPreview(-1)">上一份</el-button>
-          <el-button v-if="previewItems.length > 1" link type="primary" :disabled="previewIndex >= previewItems.length - 1"
-            @click="switchPreview(1)">下一份</el-button>
-          <el-button link type="primary" @click="expanded = !expanded">{{ expanded ? '还原' : '放大' }}</el-button>
-        </div>
-      </template>
-      <ProtectedPdfViewer v-if="selectedPreviewSource" :key="previewId"
-        :preview-source="selectedPreviewSource" title="附件在线查看" />
-    </el-dialog>
   </ContentWrap>
 </template>
 
@@ -110,7 +102,7 @@ import router from '@/router'
 import { parseFacts, hasFactValue } from '../shared/facts'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
-import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   downloadRegistrationCertificateFile,
@@ -129,8 +121,8 @@ import { downloadByData } from '@/utils/filt'
 import { checkPermi } from '@/utils/permission'
 import { useUserStore } from '@/store/modules/user'
 import { normalizeRouteQueryValue, parsePositiveRouteQueryId } from '@/utils/routeQueryId'
-import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
-import RegistrationFileIcon from './RegistrationFileIcon.vue'
+import MaterialPreview from './MaterialPreview.vue'
+import { operationLabel } from './materials'
 import RegistrationCertificateActionPanel from '../workflow/ActionPanel.vue'
 import {
   formatEntrustedEnterpriseNames,
@@ -188,7 +180,6 @@ const detail = ref<DccRegistrationCertificateDetailVO>()
 const history = ref<DccRegistrationCertificateHistoryItemVO[]>([])
 const historyError = ref('')
 const routeIdentityError = ref('')
-const previewDialogVisible = ref(false)
 const selectedPreviewSource = ref<OnlineFilePreviewSource | null>(null)
 const selectedPreviewTitle = ref('')
 const downloadingBusinessFileId = ref('')
@@ -298,10 +289,6 @@ const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
 const canDirectDownload = (businessFileId: number | string) =>
   canDownloadRegistrationFiles.value && downloadAuthorizedFileIds.value.has(String(businessFileId))
 const attachmentActionError = ref('')
-const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWidth)
-const detailDescriptionColumns = computed(() =>
-  viewportWidth.value <= 720 ? 1 : viewportWidth.value >= 1440 ? 3 : 2
-)
 const isHistoryItemForCurrentDetailVersion = (item: DccRegistrationCertificateHistoryItemVO) =>
   !isOldRegistrationCertificateDetail.value
   || !detail.value?.versionId
@@ -349,12 +336,10 @@ watch([visibleMainTabs, visibleBasicTabs, loading], ([mainTabs, basicTabs]) => {
 }, { flush: 'post' })
 
 
-const previewItems = ref<Array<{ id: Id; originalName: string; materialLabel?: string }>>([])
+const previewItems = ref<Array<{ id: Id; originalName: string; meta?: string }>>([])
 const previewId = ref('')
 const expanded = ref(false)
-const previewIndex = computed(() => previewItems.value.findIndex(f => String(f.id) === previewId.value))
 const closePreview = () => {
-  previewDialogVisible.value = false
   selectedPreviewSource.value = null
   previewItems.value = []
   previewId.value = ''
@@ -364,19 +349,21 @@ const closePreview = () => {
 const openAttachmentPreview = (businessFileId: Id, fileName: string) => {
   attachmentActionError.value = ''
   if (!previewItems.value.some(file => String(file.id) === String(businessFileId))) {
-    previewItems.value = [{ id: businessFileId, originalName: fileName, materialLabel: '所选历史材料' }]
+    previewItems.value = [{ id: businessFileId, originalName: fileName, meta: '所选历史材料' }]
   }
   previewId.value = String(businessFileId)
   selectedPreviewSource.value = buildDccRegistrationCertificatePreviewSource(businessFileId)
   selectedPreviewTitle.value = fileName
-  previewDialogVisible.value = true
 }
 const openMaterial = (row: Material, rows: Material[]) => {
-  previewItems.value = rows.map(({ id, originalName }) => ({ id, originalName }))
+  previewItems.value = rows.map(({ id, originalName, label, source, status }) => ({
+    id, originalName,
+    meta: [label, source.facts.kpNumber, operationLabel[source.operation], source.date, status].filter(Boolean).join(' · ')
+  }))
   openAttachmentPreview(row.id, row.originalName)
 }
-const switchPreview = (offset: number) => {
-  const row = previewItems.value[previewIndex.value + offset]
+const switchPreview = (index: number) => {
+  const row = previewItems.value[index]
   if (row) openAttachmentPreview(row.id, row.originalName)
 }
 const handleArchive = (files: Material[], applications: number, snapshots: number) => {
@@ -669,24 +656,28 @@ onActivated(() => {
   if (!loading.value) void loadDetail()
 })
 
-const updateViewportWidth = () => {
-  viewportWidth.value = window.innerWidth
-}
-
-onMounted(() => {
-  window.addEventListener('resize', updateViewportWidth)
-})
-
+onDeactivated(closePreview)
 onBeforeUnmount(() => {
   ++detailLoadVersion
-  window.removeEventListener('resize', updateViewportWidth)
+  closePreview()
 })
 </script>
 
 
 <style scoped>
-.registration-certificate-detail { min-width: 0; color: var(--el-text-color-primary); }
+.registration-detail-page {
+
+  container: registration-detail / inline-size;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.registration-certificate-detail {
+  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - var(--app-content-padding) - 14px);
+  min-height: 420px;
+  display: flex;
+  flex-direction: column;
+
+}
+.registration-certificate-detail > .el-alert { flex: none; }
 .registration-certificate-detail :deep(.el-descriptions__cell) { overflow-wrap: anywhere; white-space: pre-wrap; }
-.preview-tools { display: flex; gap: 12px; align-items: center; padding-right: 32px; flex-wrap: wrap; }
-.preview-tools strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 </style>

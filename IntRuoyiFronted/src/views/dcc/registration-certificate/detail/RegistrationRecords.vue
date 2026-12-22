@@ -1,75 +1,90 @@
 <template>
-  <el-empty v-if="!records.length" description="暂无业务记录" />
-  <el-timeline v-else class="records">
-    <el-timeline-item v-for="record in records" :key="record.key" :timestamp="record.date" placement="top" type="primary" hollow>
-      <el-card shadow="never" :data-testid="record.entry?.operation === 'renewal'
+  <div v-if="!records.length" class="empty">暂无业务记录</div>
+  <div v-else class="records panel">
+    <div class="panelhead"><strong>{{ fda ? '变更记录' : '变更与延续记录' }}</strong><span>{{ records.length }} 条</span></div>
+    <p class="pad muted small">按业务日期倒序展示。通过业务记录可查看当时详情。</p>
+    <div v-for="record in records" :key="record.key" class="event">
+      <button type="button" class="eventhead" :aria-expanded="opened.has(record.key)" @click="toggle(record.key, $event)"><strong>{{ record.title }}</strong><span>{{ record.date }}</span><span class="grow record-reason">{{ record.reason }}</span><span v-if="record.changeStatus" class="chip">{{ record.changeStatus }}</span><span>{{ opened.has(record.key) ? '⌃' : '⌄' }}</span></button>
+      <div
+:hidden="!opened.has(record.key)" :data-testid="record.entry?.operation === 'renewal'
         ? 'registration-certificate-renewal-history' : record.changeStatus
-          ? 'registration-certificate-change-history' : undefined">
-        <template #header>
+          ? 'registration-certificate-change-history' : undefined" class="eventbody">
           <div class="tools">
-            <strong>{{ record.title }}</strong>
-            <el-tag v-if="record.changeStatus" size="small">{{ record.changeStatus }}</el-tag>
+            <span v-if="record.changeStatus" class="chip">{{ record.changeStatus }}</span>
             <span v-if="record.entry && sharedSnapshot(record.entry)">本次未生成独立字段快照</span>
-            <el-button v-else-if="record.snapshotId != null" link type="primary"
-              @click="emit('select', record.archive.version.id, record.snapshotId)">查看当时详情</el-button>
-            <el-button v-if="record.entry" link type="primary" @click="emit('focus', record.key)">本次材料（{{ record.materials.length }}）</el-button>
-            <el-button v-if="record.request" link type="primary" @click="emit('approval', record.request.id)">对应审批</el-button>
+            <button
+type="button" class="link" v-else-if="record.snapshotId != null"
+              @click="emit('select', record.archive.version.id, record.snapshotId)">查看当时详情</button>
+            <button type="button" class="link" v-if="record.entry" @click="emit('focus', record.key)">材料处理详情</button>
+            <button type="button" class="link" v-if="record.request" @click="emit('approval', record.request.id)">对应审批</button>
           </div>
-        </template>
-        <el-descriptions border :column="2">
-          <el-descriptions-item v-for="f in record.fields" :key="f.label" :label="f.label">{{ f.value }}</el-descriptions-item>
+        <div class="fields record-fields">
+          <div class="field" v-for="f in record.fields" :key="f.label"><div class="label">{{ f.label }}</div><div class="fieldval">{{ f.value }}</div></div>
           <template v-if="record.entry?.operation === 'renewal'">
-            <el-descriptions-item
+            <div
+class="field"
               v-for="f in audits.get(auditKey(record.archive.version.id))?.fields"
-              :key="f.label" :label="f.label">{{ f.value }}</el-descriptions-item>
-            <el-descriptions-item v-if="audits.get(auditKey(record.archive.version.id))?.message" label="延续审计" :span="2">
+              :key="f.label"><div class="label">{{ f.label }}</div><div class="fieldval">{{ f.value }}</div></div>
+            <div class="field" v-if="audits.get(auditKey(record.archive.version.id))?.message"><div class="label">延续审计</div><div class="fieldval">
               {{ audits.get(auditKey(record.archive.version.id))?.message }}
-            </el-descriptions-item>
+            </div></div>
           </template>
-          <el-descriptions-item v-if="record.request" label="提交人">{{ record.request.requesterName || '—' }}</el-descriptions-item>
-          <el-descriptions-item v-if="record.request" label="审批人">{{ record.request.reviewerName || '—' }}</el-descriptions-item>
-          <el-descriptions-item v-if="record.request" label="审批结果">{{ approvalLabels[record.request.status] || record.request.status || '—' }}</el-descriptions-item>
-          <el-descriptions-item v-if="record.request" label="提交时间">{{ dateTime(record.request.requestedAt, '—') }}</el-descriptions-item>
-          <el-descriptions-item v-if="record.request" label="审批完成时间">{{ dateTime(record.request.completedAt, '—') }}</el-descriptions-item>
-          <el-descriptions-item v-if="record.reason" :span="2" label="说明或原因"><span class="long-text">{{ record.reason }}</span></el-descriptions-item>
-        </el-descriptions>
-        <el-table v-if="record.changes.length" :data="record.changes" border class="mt-12px">
-          <el-table-column label="项目" prop="label" width="150" />
-          <el-table-column label="原内容"><template #default="{ row }"><div class="long-text">{{ row.before }}</div></template></el-table-column>
-          <el-table-column label="本次内容"><template #default="{ row }"><div class="long-text">{{ row.after }}</div></template></el-table-column>
-        </el-table>
+          <div class="field" v-if="record.request"><div class="label">提交人</div><div class="fieldval">{{ record.request.requesterName || '—' }}</div></div>
+          <div class="field" v-if="record.request"><div class="label">审批人</div><div class="fieldval">{{ record.request.reviewerName || '—' }}</div></div>
+          <div class="field" v-if="record.request"><div class="label">审批结果</div><div class="fieldval">{{ approvalLabels[record.request.status] || record.request.status || '—' }}</div></div>
+          <div class="field" v-if="record.request"><div class="label">提交时间</div><div class="fieldval">{{ dateTime(record.request.requestedAt, '—') }}</div></div>
+          <div class="field" v-if="record.request"><div class="label">审批完成时间</div><div class="fieldval">{{ dateTime(record.request.completedAt, '—') }}</div></div>
+          <div class="field wide" v-if="record.reason"><div class="label">说明或原因</div><div class="fieldval"><span class="long-text">{{ record.reason }}</span></div></div>
+        </div>
+        <table v-if="record.changes.length" class="change-table">
+          <thead><tr><th>项目</th><th>原内容</th><th>本次内容</th></tr></thead><tbody><tr v-for="row in record.changes" :key="row.label"><td>{{ row.label }}</td><td><div class="long-text">{{ row.before }}</div></td><td><div class="long-text">{{ row.after }}</div></td></tr></tbody>
+        </table>
         <div v-if="record.relations.length" class="relations">
           <strong>原证与批件处理</strong>
           <p v-for="(line, i) in record.relations" :key="i">{{ line }}</p>
         </div>
-        <el-collapse v-if="record.materials.length">
-          <el-collapse-item title="当次材料与来源">
-            <MaterialRows :rows="record.materials" :authorized="authorized" :busy="busy"
+        <p v-if="record.materials.length" class="material-counts">{{ counts(record.materials) }}</p>
+        <details v-if="record.materials.length"><summary>当次材料与来源</summary>
+            <MaterialRows
+:rows="record.materials" :authorized="authorized" :busy="busy"
               @preview="emit('preview', $event, record.materials)" @download="emit('download', $event)" />
-          </el-collapse-item>
-        </el-collapse>
-      </el-card>
-    </el-timeline-item>
-  </el-timeline>
+        </details>
+      </div>
+    </div>
+  </div>
 </template>
 <script setup lang="ts">
-import { shallowReactive, watch } from 'vue'
+import { ref, shallowReactive, watch } from 'vue'
 import { getRegistrationCertificateHistory } from '@/api/dcc/registrationCertificate'
 import type { Id } from '@/api/dcc/registrationCertificate/archive'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 import { displayText, resolveRegistrationCertificateUserMessage } from '../shared/state'
-import { same, sharedSnapshot, type Material } from './materials'
+import { materialCountText, same, sharedSnapshot, type Material } from './materials'
 import type { buildRecords } from './records'
 import MaterialRows from './MaterialRows.vue'
 const approvalLabels: Record<string, string> = {
   APPROVED: '审批通过', REJECTED: '已驳回', WITHDRAWN: '已撤回', SUBMITTED: '已提交', BPM_BOUND: '审批中'
 }
 const props = defineProps<{
-  records: ReturnType<typeof buildRecords>; certificateId: Id; active: boolean; authorized: Set<string>; busy: string
+  records: ReturnType<typeof buildRecords>; certificateId: Id; active: boolean; authorized: Set<string>; busy: string; fda?: boolean
 }>()
 const emit = defineEmits<{
   select: [Id, Id]; focus: [string]; approval: [Id]; preview: [Material, Material[]]; download: [Id]
 }>()
+
+const opened = ref(new Set<string>())
+watch(() => [props.certificateId, ...props.records.map(r => r.key)].join('/'), () => {
+  opened.value = new Set(props.records.length ? [props.records[0].key] : [])
+}, { immediate: true })
+const toggle = (key: string, event: Event) => {
+  if (event.defaultPrevented) return
+  event.preventDefault()
+  const next = new Set(opened.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  opened.value = next
+}
+const counts = materialCountText
 
 // The authorized history endpoint scopes each response to one target version.
 type Audit = { fields?: { label: string; value: string }[]; message?: string; failed?: boolean }
@@ -103,10 +118,23 @@ watch(() => [props.active, props.certificateId, props.records] as const, ([activ
 }, { immediate: true })
 </script>
 <style scoped>
-.records { padding-left: 4px; }
-.tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.tools strong { margin-right: auto; }
-.relations { padding: 14px 0; line-height: 1.65; }
+.records > .pad { margin: 0; }
+.record-fields .field { padding: 5px 8px; gap: 5px; }
+.record-fields .label { overflow-wrap: anywhere; }
+.records .eventbody { padding: 10px 14px; }
+.records summary { cursor: pointer; }
+@container archive-left (min-width: 1000px) {
+  .record-fields { grid-template-columns: repeat(3, minmax(0,1fr)); }
+}
+@container archive-left (max-width: 580px) {
+  .eventhead { flex-wrap: wrap; }
+  .record-reason { flex-basis: 100%; }
+}
+.record-reason { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.relations { padding: 8px 0; line-height: 1.65; }
 .relations p { margin: 5px 0 0; overflow-wrap: anywhere; }
 .long-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.material-counts { margin: 8px 0; color: var(--muted); font-size: 12px; }
+@media(max-width:600px) { .eventhead { flex-wrap: wrap; gap: 6px; } .record-reason { flex-basis: 100%; } }
 </style>

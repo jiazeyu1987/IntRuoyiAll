@@ -224,6 +224,27 @@ test('CE 延续 uses only the single number, never copied issue dates or invente
   strict.ok(!buildRecords(v,[a]).some(r=>r.fields.some(f=>f.label==='产品分类是否变更')))
   strict.equal(rows(v,'renewal','不存在').length,0)
 })
+test('CE 延续按来源快照取已变更的主件，不混入最初主件、后续版本或未授权原证', () => {
+  const old = archive('CE', ceFacts)
+  addFiles(old, [initial, 'CE_DOC'])
+  const change = addChange(old, 21, [initial, 'CE_DOC'])
+  const changed = view(old)
+  strict.equal(changed.current.find(row => row.section === '主件').id, 2100)
+  strict.deepEqual(changed.current.filter(row => row.fileKind === 'CE_DOC').map(row => row.id), [1001, 2101])
+  const next = archive('CE', { ...ceFacts, certificateNo: 'CE-NEW' }, 11, true)
+  addFiles(next, [initial, 'CE_IFU'])
+  next.renewal = { sourceVersionId: 10, sourceSnapshotId: change.id, targetSnapshotId: 110,
+    submittedAt: at, activatedSnapshotId: 110, sourceStatus: 'OLD' }
+  addChange(old, 22, [initial])
+  old.version.status = 'OLD'
+  const renewal = archives => view(next, archives).groups.find(g => g.entry.operation === 'renewal').rows
+  strict.deepEqual(renewal([next, old]).filter(f => f.treatment === '已替换').map(f => f.id), [2100])
+  strict.deepEqual(renewal([next]).map(f => f.id), [1100, 1101])
+  strict.deepEqual(view(next, [next, old]).current.map(f => f.id), [1100, 1101])
+  strict.equal(changed.all.find(row => row.id === 1000).status, '已替换')
+  strict.equal(view(old, [old], true, change).current.find(row => row.section === '主件').id, 2100)
+})
+
 test('shared field snapshots never imply an earlier change and do not select an ambiguous CE main',()=>{
   const a=archive('CE',ceFacts)
   addFiles(a,[initial])
@@ -287,6 +308,42 @@ for (const type of ['TRADITIONAL_510K','ABBREVIATED_510K','SPECIAL_510K']) {
     strict.equal(rows(changed,'renewal').length,0)
   })
 }
+
+test('FDA 重新使用原 K 号时与变更表单一致，旧号其他附件仅留在当时快照', () => {
+  const { approvedKFiles } = load('change/fdaChange')
+  const a = fda('TRADITIONAL_510K')
+  const original = a.snapshots[0]
+  const other = 'FDA_PRODUCT_DESCRIPTION_OTHER'
+  const switchK = (id, kpNumber, additional) => {
+    const references = Object.fromEntries(kinds.map((kind, i) => [kind, [id * 100 + i]]))
+    if (additional) references[other] = [id * 100 + 3, id * 100 + 4]
+    const snapshot = addChange(a, id, additional ? [...kinds, other, other] : kinds,
+      { kpNumber, fdaFileReferences: references })
+    a.fdaSelections.push({ snapshotId: snapshot.id, kpNumber, errors: [], parts: kinds.map((kind, i) => ({
+      fileId: id * 100 + i, category: kind, fileKind: kind, ownerType: 'CHANGE', ownerId: id,
+      sourceSnapshotId: snapshot.id
+    })) })
+    return snapshot
+  }
+  const intermediate = switchK(21, 'K2', true)
+  const latest = switchK(22, 'K1', false)
+  const approved = approvedKFiles(a, { versionId: a.version.id, snapshotId: latest.id }, parseFacts(latest.factsJson))
+  strict.deepEqual(approved.map(f => f.id), [2200, 2201, 2202])
+  strict.deepEqual(view(a).current.map(f => f.id), approved.map(f => f.id))
+  strict.equal(view(a).all.find(f => f.id === 1004).status, '退出关联')
+  strict.deepEqual(view(a, [a], true, intermediate).current.map(f => f.id), [2100, 2101, 2102, 2103, 2104])
+  strict.deepEqual(view(a, [a], true, original).current.map(f => f.id), [1000, 1001, 1002, 1004])
+})
+
+test('PMA 转 510(k) 后只显示新号三件，PMA 批准信和 Labeling 留在原快照', () => {
+  const a = archive('FDA', { submissionType: 'PMA', kpNumber: 'P1' })
+  addFiles(a, [initial, kinds[1], 'FDA_PRODUCT_DESCRIPTION_LABELING'])
+  const original = a.snapshots[0]
+  addChange(a, 21, kinds, { submissionType: 'SPECIAL_510K', kpNumber: 'K2' })
+  a.fdaSelections.push(selection(101, 'K2', [2100, 2101, 2102]))
+  strict.deepEqual(view(a).current.map(f => f.id), [2100, 2101, 2102])
+  strict.deepEqual(view(a, [a], true, original).current.map(f => f.id), [1000, 1001, 1002])
+})
 
 test('PMA and exempt do not expose 510(k) status or sections, customer holder is conditional',()=>{
   const a=archive('FDA',{submissionType:'PMA',customerHeld:false,customerName:'hide',kpNumber:'P001'})
@@ -426,7 +483,12 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
     return components[name]=result.default
   }
   const workspace=component('ArchiveWorkspace')
-  const create=type=>({type,props:{},children:[],scrollIntoView(){this.scrolled=true}})
+  // The native v-model text directive reads the focused element on updates.
+  const previousDocument=global.document
+  if(!previousDocument) global.document={activeElement:null}
+  const create=type=>({type,props:{},children:[],scrollTop:0,addEventListener(name,listener){this.props['on'+name]=listener},
+    get options(){return this.children.filter(n=>n.type==='option')},getBoundingClientRect(){return {top:this.top??0}},
+    scrollTo({top,behavior}){this.scrollTop=top;this.behavior=behavior}})
   const detach=el=>{ if(el.parent){const list=el.parent.children;list.splice(list.indexOf(el),1);el.parent=null} }
   const renderer=vue.createRenderer({
     createElement:create, createComment:()=>create('comment'), createText:text=>({...create('text'),text}),
@@ -451,12 +513,14 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
   for(const tag of tags) app.component(tag,{inheritAttrs:false,setup(_,ctx){
     return ()=>vue.h(tag,ctx.attrs,tag==='el-table-column'?[]:[ctx.slots.header?.(),ctx.slots.default?.()])
   }})
+  app.onUnmount(()=>{if(!previousDocument) delete global.document})
   app.mount(host)
   const flush=async()=>{for(let round=0;round<16;round++)await vue.nextTick()}
   await flush()
   function walk(node) { return [node,...node.children.flatMap(walk)] }
   const label=node=>(node.text||'')+node.children.map(label).join('')
-  const buttons=name=>walk(host).filter(el=>el.type==='el-button'&&label(el).trim()===name)
+  const visible=el=>!el || (!el.props.hidden && visible(el.parent))
+  const buttons=name=>walk(host).filter(el=>visible(el) && ['el-button','button'].includes(el.type)&&(el.props['aria-label'] || label(el).trim())===name)
   const click=async(name,index=0)=>{
     const button=buttons(name)[index]
     strict.ok(button,'missing action '+name)
@@ -478,7 +542,7 @@ test('mounted 510(k) workspace pins source downloads, keeps hidden merge parts a
     strict.deepEqual(c.errors,[])
     strict.equal(c.summary().certificateFacts.certificateType,'FDA')
     strict.equal(c.tab.value,'basic')
-    await c.click('查看全部')
+    await c.click('查看全部材料 ›')
     strict.equal(c.tab.value,'files')
     c.panel.keyword='510(k) Summary'
     await c.flush()
@@ -499,6 +563,7 @@ test('mounted 510(k) workspace pins source downloads, keeps hidden merge parts a
     strict.ok(c.events.slice(-4).some(e=>e[0]==='reset'))
     strict.equal(c.panel.keyword,'')
     strict.equal(c.state.historical,true)
+    await c.click('查看全部材料 ›')
     strict.deepEqual(c.panel.currentRows.slice(0,3).map(r=>r.id),[1000,1001,1002])
     await c.click('单独下载',1)
     strict.deepEqual(c.events.at(-1),['download',1001,{certificateId:501,versionId:10,sourceSnapshotId:100}])
@@ -521,13 +586,19 @@ test('mounted CE search includes the header, company, products and 1:1 revision 
   const c=await mountWorkspace(a)
   try{
     strict.equal(c.summary().certificateFacts.firstObtainedDate,'2022-08-02')
-    for(const [q,group] of [['项目甲','顶部摘要'],['English','顶部摘要'],['当前公司','证件信息'],
-      ['CE-1','CE 证书记录'],['2021-01-01','CE 证书记录'],['产品甲','关联产品']]){
+    for(const [q,group] of [['项目甲','顶部信息匹配'],['English','顶部信息匹配'],['当前公司','产品归属与关联'],
+      ['CE-1','证书 Rev. 记录'],['2021-01-01','证书 Rev. 记录'],['产品甲','产品归属与关联']]){
       c.state.keyword=q
       await c.flush()
       strict.ok(c.state.locations.includes(group),q)
+      const pane=c.state.fieldScroll
+      pane.scrollTop=50
+      pane.top=30
+      c.state.groupElements.get(group).top=170
       c.state.locate(group)
-      strict.equal(c.state.groupElements.get(group).scrolled,true)
+      strict.equal(c.state.location,group)
+      strict.equal(pane.behavior,'smooth')
+      strict.equal(pane.scrollTop,190)
     }
     strict.equal(c.buttons('合并 PDF 下载').length,0)
     strict.deepEqual(c.errors,[])
@@ -542,6 +613,7 @@ test('K filters use full K number, distinguish K1 and K10 and clear on scope cha
   a.fdaSelections.push(selection(102,'K10',[2200,2201,2202]))
   const c=await mountWorkspace(a)
   try{
+    await c.click('查看全部材料 ›')
     c.panel.scope='change'
     await c.flush()
     strict.deepEqual([...c.panel.numbers].sort(),['K1','K10'])
@@ -578,7 +650,7 @@ test('change cards group field items by formal ID, show real statuses and isolat
   try {
     c.tab.value='changes'
     await c.flush()
-    const cards=()=>c.nodes('el-card').filter(el=>el.props['data-testid']==='registration-certificate-change-history')
+    const cards=()=>c.nodes('div').filter(el=>el.props['data-testid']==='registration-certificate-change-history')
     strict.equal(cards().length,3)
     const expected=[['change-21','已变更',['M-2','正式名称']],['change-22','待审批',['待审批名称','待审批型号']],
       ['change-23','已驳回',['驳回名称']]]
@@ -590,14 +662,14 @@ test('change cards group field items by formal ID, show real statuses and isolat
       strict.deepEqual(row.changes.map(r=>r.after),values)
       const card=cards().find(el=>c.label(el).includes(row.request.requesterName))
       strict.ok(card)
-      strict.ok(c.walk(card).some(el=>el.type==='el-tag' && c.label(el)===status))
-      strict.equal(c.walk(card).filter(el=>el.type==='el-table')[0].props.data.length,values.length)
+      strict.ok(c.walk(card).some(el=>el.props.class==='chip' && c.label(el)===status))
+      strict.equal(c.walk(card).filter(el=>el.type==='tbody')[0].children.filter(n=>n.type==='tr').length,values.length)
       if (status==='已变更') continue
       strict.equal(row.snapshotId,undefined)
       strict.deepEqual(row.materials,[])
       strict.doesNotMatch(c.label(card),/查看当时详情|本次材料|单独下载|预览/)
       if(status==='已驳回')strict.match(c.label(card),/证载内容有误/)
-      c.walk(card).find(el=>el.type==='el-button'&&c.label(el)==='对应审批').props.onClick()
+      c.walk(card).find(el=>el.type==='button'&&c.label(el)==='对应审批').props.onClick()
       await c.flush()
       strict.deepEqual(c.state.approvalEvidence.applications.map(r=>r.id),[row.request.id])
       c.tab.value='changes'
@@ -626,10 +698,10 @@ test('renewal cards read the event snapshot, format independent dates and expose
   try {
     c.tab.value='changes'
     await c.flush()
-    const cards=c.nodes('el-card').filter(el=>el.props['data-testid']==='registration-certificate-renewal-history')
+    const cards=c.nodes('div').filter(el=>el.props['data-testid']==='registration-certificate-renewal-history')
     strict.equal(cards.length,1)
     const card=cards[0], nodes=c.walk(card)
-    const rendered=Object.fromEntries(nodes.filter(el=>el.type==='el-descriptions-item').map(el=>[el.props.label,c.label(el)]))
+    const rendered=renderedValues(c,nodes)
     strict.equal(rendered['批准日期'],'2025-04-01')
     strict.equal(rendered['生效日期'],'2025-05-02')
     strict.equal(rendered['有效期至'],'2030-05-01')
@@ -675,9 +747,13 @@ const renewalFixture = (id, status='CURRENT') => {
 const auditEvent = id => ({eventType:'RENEWAL_UPLOADED',targetVersionId:String(id),
   renewalOperatorName:'操作人'+id,renewalOperatedAt:String(at+1000),
   renewalApproverName:'签批人'+id,renewalApprovedAt:at+9000})
-const auditCards = c => c.nodes('el-card')
+function renderedValues(c,nodes) {
+  return Object.fromEntries(nodes.filter(n=>n.children.some(child=>child.props.class==='label')).map(n=>
+    ['label','fieldval'].map(cls=>c.label(n.children.find(child=>child.props.class===cls)))))
+}
+const auditCards = c => c.nodes('div')
   .filter(n=>n.props['data-testid']==='registration-certificate-renewal-history')
-  .map(card=>Object.fromEntries(c.walk(card).filter(n=>n.type==='el-descriptions-item').map(n=>[n.props.label,c.label(n)])))
+  .map(card=>renderedValues(c,c.walk(card)))
 
 test('initial filing and each authorized renewal render distinct formal audit names and Beijing times',async()=>{
   const a=renewalFixture(12), old=renewalFixture(11,'OLD')
@@ -689,8 +765,8 @@ test('initial filing and each authorized renewal render distinct formal audit na
   })
   try {
     strict.deepEqual(calls,[])
-    const filing=c.nodes('el-card').find(n=>c.label(n).includes('上传与建档'))
-    const lines=c.walk(filing).filter(n=>n.type==='div' && n.children.some(child=>child.type==='dt'))
+    const filing=c.nodes('section').find(n=>c.label(n).includes('建档信息'))
+    const lines=c.walk(filing).filter(n=>n.type==='div' && n.children.some(child=>child.props.class==='label'))
     strict.deepEqual(lines.map(c.label),['上传人上传人','上传时间（北京时间）2025-06-20 09:00:00','上传审批人主管','首次正式建档时间（北京时间）2025-06-20 13:00:00'])
     const missing=flat(buildFields({versionId:12,snapshotId:120,factsJson:a.snapshots[0].factsJson},a,a.snapshots[0],false))
     for(const key of ['uploader','uploadedAt','approver','formalizedAt']) strict.equal(missing[key],'—')
@@ -782,7 +858,7 @@ test('snapshot summary keeps historical labels, recorded status, formatted dates
     strict.equal(c.summary().primary.find(f=>f.key==='effectiveDate').text,'2020-01-03')
     strict.equal(c.state.data.status,'有效')
     strict.equal(c.summary().certificateFacts.certificateStatus,'VALID')
-    const fields=c.nodes('dl').map(c.label).join('\n')
+    const fields=c.nodes('div').filter(n=>n.props.class==='fields').map(c.label).join('\n')
     strict.match(fields,/受托企业原厂甲、原厂乙/)
     strict.match(fields,/备注旧备注/)
     strict.doesNotMatch(fields,/新备注/)
@@ -801,14 +877,14 @@ test('real material rows expose independent preview and download actions for cre
   try{
     c.authorized.value.add('1100')
     await c.flush()
-    const anchors=()=>c.nodes('el-button').map(b=>b.props['data-testid'])
+    const anchors=()=>c.nodes('button').map(b=>b.props['data-testid'])
     for(const prefix of ['detail','renewal','change'])for(const suffix of ['preview','download']){
       strict.ok(anchors().includes('registration-certificate-'+prefix+'-attachment-'+suffix))
     }
     const rendered=id=>c.nodes('div').filter(n=>String(n.props['data-business-file-id'])===String(id))
     for (const [id,area] of [[1000,'detail'],[1001,'detail'],[1100,'renewal'],[2200,'change']]){
       strict.ok(rendered(id).length,'missing business file '+id)
-      const buttons=row=>c.walk(row).filter(el=>el.type==='el-button')
+      const buttons=row=>c.walk(row).filter(el=>el.type==='button' && el.props['data-testid'])
       for(const row of rendered(id)){
         const actions=buttons(row)
         strict.deepEqual(actions.map(b=>b.props['data-testid']),['preview','download'].map(s=>'registration-certificate-'+area+'-attachment-'+s))
@@ -860,7 +936,7 @@ test('eligible employee has no inline request on ungranted rows and the central 
     strict.ok(rows.length)
     for(const row of rows){
       strict.match(c.label(row),/未获下载授权/)
-      strict.deepEqual(c.walk(row).filter(n=>n.type==='el-button').map(c.label),['预览'])
+      strict.deepEqual(c.walk(row).filter(n=>n.type==='button' && n.props['data-testid']).map(c.label),['预览'])
     }
     c.route.query.mode='access-request'
     c.route.query.downloadFileId='1001'
@@ -890,7 +966,7 @@ test('normal detail keeps workflow unmounted until an eligible employee opens th
   try {
     const page=c.instances.index
     strict.equal(c.nodes('access-panel').length,0)
-    await c.click('查看全部')
+    await c.click('查看全部材料 ›')
     strict.equal(page.activeTab,'files')
     strict.equal(page.viewMode,'current')
     strict.equal(c.nodes('access-panel').length,0)
@@ -900,7 +976,8 @@ test('normal detail keeps workflow unmounted until an eligible employee opens th
     strict.equal(c.nodes('access-panel').length,1)
     strict.equal(c.instances.ActionPanel.accessRequestType,'DOWNLOAD_FILE')
     strict.deepEqual(c.instances.ActionPanel.downloadFileOptions.map(f=>f.businessFileId),[1000,1001])
-    strict.deepEqual(c.nodes('el-tab-pane').map(n=>n.props.name),['basic','files','access','changes','approvals'])
+    strict.deepEqual(c.nodes('button').filter(n=>n.props.role==='tab').map(n=>n.props['data-tab']),['basic','files','changes','approvals'])
+    strict.ok(c.nodes('div').some(n=>n.props.class==='left' && !n.props.hidden && c.walk(n).includes(c.nodes('access-panel')[0])))
     strict.equal(c.buttons('提交访问申请').length,1)
     await c.click('收起申请')
     strict.equal(page.viewMode,'current')
@@ -927,7 +1004,7 @@ test('ordinary details keep the central download request hidden without create p
     addFiles(a,[initial])
     const c=await mountWorkspace(a,[],undefined,true,undefined,access)
     try {
-      await c.click('查看全部')
+      await c.click('查看全部材料 ›')
       strict.equal(c.instances.index.canRequestFileDownload,false)
       strict.equal(c.buttons('下载申请').length,0)
       strict.equal(c.nodes('access-panel').length,0)
@@ -975,7 +1052,7 @@ test('opening the request on an old certificate preserves the old version, query
     await c.flush()
     const page=c.instances.index
     strict.equal(page.viewMode,'old-detail')
-    await c.click('查看全部')
+    await c.click('查看全部材料 ›')
     await c.click('下载申请')
     strict.equal(c.nodes('access-panel')[0].props['version-id'],10)
     strict.equal(page.isOldRegistrationCertificateDetail,true)
@@ -1053,20 +1130,22 @@ test('detail keeps historical-only CE evidence accessible and clears preview on 
   try{
     const page=c.instances.index
     strict.equal(page.activeTab,'basic')
-    await c.click('查看全部')
+    await c.click('查看全部材料 ›')
     strict.equal(page.activeTab,'files')
     c.panel.scope='history'
     await c.flush()
     strict.deepEqual(c.panel.groups.flatMap(g=>g.rows.map(f=>f.id)),[1001])
     await c.click('预览',c.buttons('预览').length-1)
-    strict.equal(page.previewDialogVisible,true)
+    strict.equal(c.nodes('el-dialog').length,0)
+    strict.ok(c.nodes('aside').some(n=>n.props.class==='right' && c.walk(n).some(child=>child.type==='section' && child.props.class==='previewpane material-preview')))
+    strict.equal(c.instances.MaterialPreview.selected.originalName,'独立历史证明信.pdf')
     strict.equal(page.selectedPreviewTitle,'独立历史证明信.pdf')
     strict.deepEqual(page.selectedPreviewSource,{type:'DCC_REGISTRATION_CERTIFICATE',businessFileId:1001})
-    await c.click('放大')
+    await c.click('扩大预览')
     strict.equal(page.expanded,true)
-    c.nodes('el-dialog')[0].props.onClose()
+    await c.click('关闭预览')
     await c.flush()
-    strict.equal(page.previewDialogVisible,false)
+    strict.equal(c.nodes('aside').some(n=>n.props.class==='right' && c.walk(n).some(child=>child.type==='section' && child.props.class==='previewpane material-preview')),false)
     strict.equal(page.expanded,false)
     strict.equal(page.selectedPreviewSource,null)
     strict.deepEqual(page.previewItems,[])
@@ -1076,18 +1155,76 @@ test('detail keeps historical-only CE evidence accessible and clears preview on 
     strict.equal(page.selectedPreviewSource,null)
     strict.deepEqual(c.panel.groups.flatMap(g=>g.rows.map(f=>f.id)),[1000,1002])
     await c.click('预览',0)
-    await c.click('下一份')
+    await c.click('下一份 ›')
     strict.equal(page.selectedPreviewSource.businessFileId,1002)
-    await c.click('上一份')
+    await c.click('‹ 上一份')
     strict.equal(page.selectedPreviewSource.businessFileId,1000)
     c.route.params.id='502'
     await c.flush()
     strict.equal(page.detail.certificateId,'502')
     strict.equal(page.activeTab,'basic')
-    strict.equal(page.previewDialogVisible,false)
+    strict.equal(c.nodes('aside').some(n=>n.props.class==='right' && c.walk(n).some(child=>child.type==='section' && child.props.class==='previewpane material-preview')),false)
     strict.equal(page.selectedPreviewSource,null)
     strict.equal(page.selectedPreviewTitle,'')
     strict.equal(c.instances.MaterialPanel.scope,'current')
     strict.deepEqual(c.errors,[])
   }finally{c.app.unmount()}
+})
+
+test('field links use the authorized snapshot, exact category and matching business value',async()=>{
+  const a=archive('DOMESTIC',{certificateNo:'D1'})
+  a.snapshots[0].modelSpecification='M-8'
+  addFiles(a,[initial,'DOMESTIC_MODEL_SPECIFICATION','DOMESTIC_OTHER_FILE'])
+  a.files[2].originalName=a.files[1].originalName
+  const c=await mountWorkspace(a,[],undefined,true)
+  try{
+    strict.deepEqual(c.state.numberFiles.map(r=>r.id),[1000])
+    strict.deepEqual(c.state.fieldFiles.modelSpecification.map(r=>r.id),[1001])
+    c.state.fieldScroll.scrollTop=85
+    c.state.materialScroll.scrollTop=60
+    await c.click('查看原件')
+    strict.equal(c.instances.index.selectedPreviewSource.businessFileId,1001)
+    c.state.fieldScroll.scrollTop=0
+    c.state.materialScroll.scrollTop=0
+    await c.click('关闭预览')
+    strict.equal(c.state.fieldScroll.scrollTop,85)
+    strict.equal(c.state.materialScroll.scrollTop,60)
+    const links=load('detail/fieldMaterials').fieldMaterials
+    strict.deepEqual(links(a,{...a.snapshots[0],modelSpecification:'M-9'},fields(a),view(a).current).fields,{})
+  }finally{c.app.unmount()}
+})
+test('a new K number separates one uploaded item and three retired references, with bounded snapshots',async()=>{
+  const a=fda('SPECIAL_510K')
+  addChange(a,21,[kinds[1]],{kpNumber:'K2'})
+  a.fdaSelections.push(selection(101,'K2',[null,2100,null]))
+  const c=await mountWorkspace(a)
+  try {
+    const group=c.state.view.groups.find(g=>g.entry.change)
+    strict.equal(load('detail/materials').materialCountText(group.rows),'本次上传 1 份 · 退出关联 3 份')
+    strict.equal(c.instances.ArchiveSnapshots.rows.length,2)
+    strict.equal(c.instances.RegistrationRecords.opened.size,1)
+    c.state.switchSnapshot('10/100')
+    await c.flush()
+    strict.deepEqual(c.instances.ArchiveSnapshots.rows.map(r=>r.snapshot.id),[100])
+    strict.ok(c.state.view.current.every(r=>r.source.facts.kpNumber==='K1'))
+  }finally{c.app.unmount()}
+})
+
+test('换号只留新 Summary 时逐项列缺件，不能合并，原号三份保留在原快照',async()=>{
+  const a=fda('TRADITIONAL_510K')
+  addChange(a,21,[kinds[1]],{kpNumber:'K2'})
+  const selected=selection(101,'K2',[1000,2100,1002])
+  selected.parts=selected.parts.filter(p=>p.category===kinds[1])
+  a.fdaSelections.push(selected)
+  const c=await mountWorkspace(a)
+  try {
+    strict.deepEqual(c.state.view.current.map(f=>f.id),[2100])
+    strict.match(c.panel.mergeReason,/缺少 .*SE.*Indications for Use/)
+    strict.equal(c.state.view.groups.find(g=>g.entry.change?.id===21).rows.filter(r=>r.treatment==='退出关联').length,3)
+    c.panel.merge()
+    strict.ok(!c.events.some(e=>e[0]==='merge'))
+    c.state.switchSnapshot('10/100')
+    await c.flush()
+    strict.deepEqual(c.panel.currentRows.slice(0,3).map(r=>r.id),[1000,1001,1002])
+  } finally { c.app.unmount() }
 })

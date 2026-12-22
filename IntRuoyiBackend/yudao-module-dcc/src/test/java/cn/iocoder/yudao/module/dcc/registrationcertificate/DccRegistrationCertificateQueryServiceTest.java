@@ -1378,6 +1378,40 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void expiredPriorityUsesMysqlSafeSnapshotDatesForEveryCurrentSort() throws Exception {
+        var source = new org.apache.ibatis.scripting.xmltags.XMLLanguageDriver().createSqlSource(
+                new org.apache.ibatis.session.Configuration(),
+                DccRegistrationCertificateQueryMapper.SqlProvider.selectPage(), Map.class);
+        var fields = new java.util.LinkedHashSet<>(DccRegistrationCertificateQueryMapper.SqlProvider.currentExpressions().keySet());
+        fields.addAll(List.of("certificateStatus", "approvalLetterStatus", "certificateHolder", "registrationLink",
+                "tradeName", "regulationCode", "ownProduct", "changeDescription", "ceRevision", "ceIssueDate",
+                "registrantName", "modelSpecification", "structureComposition", "intendedUse", "technicalRequirements",
+                "residenceAddress", "productionAddress", "selfProduction", "entrustedEnterpriseName"));
+        fields.add(null); // Default order.
+        for (String field : fields) {
+            for (String order : field == null ? List.of("default") : List.of("asc", "desc")) {
+                var query = DccRegistrationCertificatePageQuery.builder().businessDate(LocalDate.of(2026, 12, 18))
+                        .sortField(field).sortOrder(field == null ? null : order).build();
+                var bound = source.getBoundSql(Map.of("tenantId", 1L, "companyIds", List.of(),
+                        "query", query, "limit", 2, "offset", 0));
+                // Project columns also contain ORDER BY inside GROUP_CONCAT. Inspect the outer query.
+                var select = (net.sf.jsqlparser.statement.select.Select)
+                        net.sf.jsqlparser.parser.CCJSqlParserUtil.parse(bound.getSql());
+                var sorting = select.getPlainSelect().getOrderByElements();
+                String scenario = field + ":" + order;
+                // H2 accepts CAST(NULLIF(json_value, ...) AS DATE), but MySQL 8 can return NULL.
+                assertEquals("CASE WHEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')), 'null') "
+                        + "IN ('DOMESTIC', 'CE') AND CAST(CASE WHEN "
+                        + "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) IN ('null', '') THEN NULL ELSE "
+                        + "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) < ? THEN 1 ELSE 0 END ASC",
+                        sorting.get(0).toString(), scenario);
+                assertFalse(sorting.toString().contains("CAST(NULLIF("), scenario);
+                assertTrue(bound.getSql().strip().endsWith("LIMIT ? OFFSET ?"), scenario);
+            }
+        }
+    }
+
+    @Test
     void expiredRowsStayLastAcrossDefaultAndExplicitSortsBeforePagination() {
         var expiredDomestic = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "BOTTOM-A", true, 20L);
         var expiresToday = seedFormal(1L, 11L, "ACTIVE", "CURRENT", "BOTTOM-Z", true, 20L);

@@ -204,12 +204,12 @@ assert.match(detail, /<ArchiveWorkspace\b[^>]*:detail="detail"[^>]*:historical-r
 assert.match(detail, /:authorized="downloadAuthorizedFileIds"[^>]*@preview="openMaterial"[^>]*@download="downloadAttachment"/)
 assert.match(fieldsSource, /formatRegistrationCertificateStatus\(a\.version\.status,/)
 assert.match(fieldsSource, /formatEntrustedEnterpriseNames\(s\.entrustedEnterprisesJson\)/)
-assert.match(workspace, /<MaterialRows :rows="view\.current" compact v-bind="rowProps"/)
+assert.match(workspace, /<MaterialRows\s+v-else :rows="view\.current" compact v-bind="rowProps"\s+@preview="emit\('preview', \$event, view\.current\)" @download="download"/)
 assert.match(materialRows, /:data-testid="anchor\(row\)" :data-business-file-id="row\.id"/)
 assert.match(materialRows, /'registration-certificate-detail-attachment'/)
 assert.match(materialRows, /@click="emit\('preview', row\)">\{\{ row\.originalName \}\}<\/button>/)
 assert.match(materialRows, /v-if="authorized\.has\(String\(row\.id\)\)"[^>]*@click="emit\('download', row\.id\)"/)
-assert.match(workspace, /<el-empty v-if="!view\.current\.length" description="未返回适用材料" \/>/)
+assert.match(workspace, /<div v-if="!view\.current\.length" class="empty">未返回适用材料<\/div>/)
 assert.doesNotMatch(
   detailSources,
   /formatMissingMarker\(detail\.hasRegistrationFile\)/,
@@ -277,6 +277,7 @@ const deps = {
 }
 const materials = load(base + 'detail/materials.ts', deps)
 const fields = load(base + 'detail/fields.ts', { ...deps, './materials': materials })
+const links = load(base + 'detail/fieldMaterials.ts', { './materials': materials })
 
 // Select only setup declarations used by the two rendered fragments. No page
 // lifecycle, router or network callbacks run during this offline check.
@@ -293,11 +294,14 @@ function selectBindings(source, names, dependencies) {
 }
 const setupWorkspace = selectBindings(workspace, [
   'versionId', 'snapshotId', 'archive', 'snapshot', 'historical', 'data', 'view',
-  'keyword', 'matches', 'matching', 'groupElements', 'setGroup', 'rowProps', 'tab', 'focus', 'download'
-], ['props', 'archives', 'computed', 'ref', 'same', 'snapshotFor', 'buildFields', 'materialView', 'emit', 'message'])
+  'keyword', 'matches', 'sections', 'matching', 'groupElements', 'setGroup', 'rowProps', 'tab', 'focus', 'download',
+  'wideField', 'canCopy', 'linkedFiles', 'fieldFiles', 'relatedKey', 'showProducts', 'editable', 'pending', 'activeField',
+  'preview', 'previewField', 'showRelated', 'materialScroll', 'showMaterials', 'copy'
+], ['props', 'archives', 'computed', 'ref', 'same', 'snapshotFor', 'buildFields', 'materialView', 'emit', 'message',
+  'beforeActivation', 'fieldMaterials'])
 const setupRows = selectBindings(materialRows, ['anchor', 'sections'], ['props', 'computed'])
-const groupTemplate = workspace.match(/<el-card v-for="g in matching"[\s\S]*?<\/el-card>/)
-const filesTemplate = workspace.match(/<MaterialRows :rows="view\.current"[\s\S]*?<el-empty v-if="!view\.current\.length"[^>]*\/>/)
+const groupTemplate = workspace.match(/<section v-for="g in matching"[\s\S]*?<\/section>/)
+const filesTemplate = workspace.match(/<MaterialRows\s+v-if="relatedKey"[\s\S]*?<div v-if="!view\.current\.length" class="empty">未返回适用材料<\/div>/)
 assert.ok(groupTemplate, 'detail field groups must render through the archive workspace')
 assert.ok(filesTemplate, 'the material card must include an explicit empty state')
 const renderDetail = vue.compile('<div>' + groupTemplate[0] + filesTemplate[0] + '</div>')
@@ -335,18 +339,19 @@ async function renderArchive({ old = false, bound = true, authorized = false, re
   const events = []
   const bindings = setupWorkspace(props, vue.ref([archive]), vue.computed, vue.ref,
     materials.same, materials.snapshotFor, fields.buildFields, materials.materialView,
-    (...args) => events.push(args), { error: message => assert.fail(message) })
+    (...args) => events.push(args), { error: message => assert.fail(message) }, materials.beforeActivation, links.fieldMaterials)
   assert.equal(bindings.historical.value, old)
   assert.deepEqual(bindings.view.value.current.map(file => file.id), bound ? [formalFile.id] : [])
-  const app = vue.createSSRApp({ setup: () => bindings, render: renderDetail })
+  const app = vue.createSSRApp({ setup: () => ({ ...bindings, ...props, previewing: false, emit: (...args) => events.push(args) }), render: renderDetail })
   app.provide(ID_INJECTION_KEY, { prefix: 17, current: 0 })
   for (const component of [ElCard, ElEmpty, ElButton, ElTag]) app.component(component.name, component)
   app.component('MaterialRows', {
-    props: ['rows', 'compact', 'busy', 'authorized'],
+    props: { rows: Array, compact: Boolean, batch: Boolean, historical: Boolean, busy: String, authorized: Set },
     emits: ['preview', 'download'],
     setup: (props, { emit }) => ({ ...setupRows(props, vue.computed), emit, operationLabel: materials.operationLabel }),
     render: renderRows
   })
+  app.component('ProductBindings', () => assert.fail('no product binding for a non-owned certificate'))
   app.component('RegistrationFileIcon', props => vue.h('span', { title: props.fileName }))
   const html = (await renderToString(app)).replace(/<!--.*?-->/g, '')
   assert.doesNotMatch(html, /其他版本|尚未绑定|其他业务|未绑定名称|enterpriseName|entrustedEnterprisesJson/)
@@ -366,25 +371,26 @@ for (const [label, value] of [
   ['产品技术要求', '技术编号 T-3'], ['住所', '注册地甲'], ['生产地址', '生产地乙'],
   ['受托企业', '受托甲、受托乙'], ['备注', '正式备注']
 ]) {
-  assert.ok(current.includes('<dt>' + label + '</dt><dd>' + value + '</dd>'), label + ' must show its own value')
+  assert.ok(current.includes('<div class="label">' + label + '</div><div class="fieldval">' + value + '</div>'),
+    label + ' must show its own value')
 }
-assert.match(current, /<strong>生产信息<\/strong>[\s\S]*受托甲、受托乙[\s\S]*<strong>其他说明与备注<\/strong>[\s\S]*正式备注/)
-assert.equal((current.match(/<dt>备注<\/dt>/g) || []).length, 1)
+assert.match(current, /<strong>主体与生产信息<\/strong>[\s\S]*受托甲、受托乙[\s\S]*<strong>补充说明<\/strong>[\s\S]*正式备注/)
+assert.equal((current.match(/<div class="label">备注<\/div>/g) || []).length, 1)
 assert.match(current, /data-testid="registration-certificate-detail-attachment" data-business-file-id="9223372036854775704"/)
-assert.match(current, /<button[^>]*class="file-name"[^>]*>正式注册证原件\.pdf<\/button>/)
+assert.match(current, /<div class="filename"><button class="link">正式注册证原件\.pdf<\/button><\/div>/)
 assert.match(current, /registration-certificate-detail-attachment-preview/)
 assert.match(current, /未获下载授权/)
 assert.doesNotMatch(current, /单独下载|registration-certificate-detail-attachment-download|未返回适用材料/)
 const granted = await renderArchive({ authorized: true })
 assert.match(granted, /registration-certificate-detail-attachment-download[^>]*>[\s\S]*单独下载/)
 assert.doesNotMatch(granted, /未获下载授权/)
-assert.match(granted, /<dt>备注<\/dt><dd>—<\/dd>/)
+assert.match(granted, /<div class="label">备注<\/div><div class="fieldval emptyval">—<\/div>/)
 const missing = await renderArchive({ bound: false, authorized: true })
 assert.match(missing, /未返回适用材料/)
 assert.doesNotMatch(missing, /registration-certificate-detail-attachment|正式注册证原件|单独下载|已提供/)
 const old = await renderArchive({ old: true, authorized: true, remark: '当前证备注' })
-assert.match(old, /<dt>受托企业<\/dt><dd>历史受托方<\/dd>/)
-assert.match(old, /<dt>备注<\/dt><dd>原证备注<\/dd>/)
+assert.match(old, /<div class="label">受托企业<\/div><div class="fieldval">历史受托方<\/div>/)
+assert.match(old, /<div class="label">备注<\/div><div class="fieldval">原证备注<\/div>/)
 assert.doesNotMatch(old, /当前证备注|受托甲|受托乙/)
 
 const history = read(historyPath)

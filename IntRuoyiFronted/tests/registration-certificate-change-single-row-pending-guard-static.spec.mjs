@@ -15,7 +15,7 @@ assert.match(api, /export interface DccRegistrationCertificatePageItemVO[\s\S]*h
 assert.match(list, /v-if="row\.status === 'CURRENT' && row\.hasPendingChange === false && canChangeRegistrationCertificate"[\s\S]*>\s*变更\s*</,
   'current list must block the change entry while an approval is pending and allow authorized roles')
 assert.match(detail, /<ArchiveWorkspace\b/, 'detail must mount the archive workspace')
-assert.match(workspace, /<RegistrationRecords :records="records"[\s\S]*buildRecords\(view\.value, archives\.value\)/,
+assert.match(workspace, /<RegistrationRecords\s+:records="records"[\s\S]*buildRecords\(view\.value, archives\.value\)/,
   'the visible history must use the archive record builder')
 assert.match(records, /if \(status === 'APPLIED'\) return '已变更'/,
   'applied change history must display 已变更')

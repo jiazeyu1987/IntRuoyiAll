@@ -1,61 +1,62 @@
 <template>
-  <section v-for="group in sections" :key="group.name" class="material-section">
-    <h4 v-if="!compact">{{ group.name }}</h4>
-    <div v-for="row in group.rows" :key="row.id" class="material-row" :class="{ compact }"
+  <template v-for="group in sections" :key="group.name">
+    <div class="subgroup">{{ group.name }} <span>{{ group.rows.length }} 份</span></div>
+    <div v-if="!compact" class="mrow mh">
+      <span>材料分类</span><span>文件名称</span><span>{{ batch ? '本次处理' : '业务来源' }} / 来源日期</span>
+      <span>{{ historical ? '当时' : '当前' }}状态</span><span>操作</span>
+    </div>
+    <div
+v-for="row in group.rows" :key="row.id" :class="compact ? 'file' : 'mrow'"
       :data-testid="anchor(row)" :data-business-file-id="row.id">
-      <RegistrationFileIcon :file-name="row.originalName" />
-      <div class="document">
+      <template v-if="compact">
+        <RegistrationFileIcon :file-name="row.originalName" />
+        <div class="grow">
+          <div class="filename"><button class="link" @click="emit('preview', row)">{{ row.originalName }}</button></div>
+          <div class="muted small">
+            {{ row.label }} · {{ operationLabel[row.source.operation] }} · {{ row.source.date }}
+            <template v-if="row.source.facts.kpNumber"> · {{ row.source.facts.kpNumber }}</template>
+            <template v-if="row.treatment !== '本次上传'"> · {{ row.treatment }}</template>
+          </div>
+        </div>
+      </template>
+      <template v-else>
         <strong>{{ row.label }}</strong>
-        <button type="button" class="file-name" @click="emit('preview', row)">{{ row.originalName }}</button>
-        <small>{{ operationLabel[row.source.operation] }} · {{ row.source.date }}
-          <template v-if="row.source.facts.kpNumber"> · {{ row.source.facts.kpNumber }}</template>
-        </small>
-      </div>
-      <div class="tags">
-        <el-tag size="small" :type="row.treatment === '本次上传' ? 'primary' : 'info'">{{ row.treatment }}</el-tag>
-        <el-tag v-if="row.status !== row.treatment" size="small" :type="row.applicable ? 'success' : 'info'">{{ row.status }}</el-tag>
-      </div>
-      <div class="actions">
-        <el-button link type="primary" :data-testid="anchor(row) + '-preview'" @click="emit('preview', row)">预览</el-button>
-        <el-button v-if="authorized.has(String(row.id))" link type="primary" :disabled="!!busy"
-          :data-testid="anchor(row) + '-download'"
-          :loading="busy === String(row.id)" @click="emit('download', row.id)">单独下载</el-button>
-        <small v-else>未获下载授权</small>
+        <div class="fn">
+          <RegistrationFileIcon :file-name="row.originalName" />
+          <button class="link" @click="emit('preview', row)">{{ row.originalName }}</button>
+        </div>
+      </template>
+      <div v-if="!compact">{{ row.treatment }}<div class="small muted">{{ operationLabel[row.source.operation] }} · {{ row.source.date }}<template v-if="row.source.facts.kpNumber"> · {{ row.source.facts.kpNumber }}</template></div></div>
+      <div v-if="!compact"><span class="mtag" :class="{ ok: row.applicable, bad: row.status === '已作废' }">{{ row.status }}</span></div>
+      <div :class="compact ? 'fileops' : 'row'">
+        <button class="link" type="button" :data-testid="anchor(row) + '-preview'" @click="emit('preview', row)">预览</button>
+        <button
+v-if="authorized.has(String(row.id))" class="link" type="button" :disabled="!!busy"
+          :data-testid="anchor(row) + '-download'" @click="emit('download', row.id)">{{ busy === String(row.id) ? '下载中…' : '单独下载' }}</button>
+        <small v-else class="muted">未获下载授权</small>
       </div>
     </div>
-  </section>
+  </template>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Id } from '@/api/dcc/registrationCertificate/archive'
 import { operationLabel, type Material } from './materials'
 import RegistrationFileIcon from './RegistrationFileIcon.vue'
-const props = defineProps<{
-  rows: Material[]; compact?: boolean; busy: string; authorized: Set<string>
-}>()
+const props = defineProps<{ rows: Material[]; compact?: boolean; historical?: boolean; batch?: boolean; busy: string; authorized: Set<string> }>()
 const emit = defineEmits<{ preview: [Material]; download: [Id] }>()
 const anchor = (row: Material) => row.source.operation === 'renewal' ? 'registration-certificate-renewal-attachment'
-  : row.source.operation === 'change' ? 'registration-certificate-change-attachment'
-    : 'registration-certificate-detail-attachment'
-const sections = computed(() => ['主件', '批件', '附件'].map(name =>
-  ({ name, rows: props.rows.filter(row => row.section === name) })).filter(g => g.rows.length))
+  : row.source.operation === 'change' ? 'registration-certificate-change-attachment' : 'registration-certificate-detail-attachment'
+const sections = computed(() => {
+  const groups = new Map<string, Material[]>()
+  for (const row of props.rows) {
+    const number = row.source.facts.kpNumber
+    const title = row.section === '附件'
+      ? number ? number + ' · 附件' : row.treatment === '沿用' ? '沿用附件（非本次上传）' : '附件'
+      : row.source.facts.certificateType === 'DOMESTIC' ? '证件主件与批件' : '注册证主件'
+    if (!groups.has(title)) groups.set(title, [])
+    groups.get(title)!.push(row)
+  }
+  return Array.from(groups, ([name, rows]) => ({ name, rows }))
+})
 </script>
-<style scoped>
-h4 { margin: 14px 0 2px; color: var(--el-text-color-secondary); font-weight: 500; }
-.material-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
-.material-row:last-child { border-bottom: 0; }
-.document { min-width: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.65; }
-.file-name { display: block; padding: 0; border: none; color: var(--el-color-primary); background: transparent; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
-.file-name:hover { text-decoration: underline; }
-small { color: var(--el-text-color-secondary); }
-.actions, .tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.actions :deep(button) { margin-left: 0; }
-.compact { flex-wrap: wrap; align-items: flex-start; gap: 6px 9px; }
-.compact .document { flex-basis: calc(100% - 40px); }
-.compact .tags { margin-left: 35px; }
-.compact .actions { margin-left: auto; }
-@media (max-width: 860px) {
-  .material-row { flex-wrap: wrap; }
-  .document { flex-basis: calc(100% - 42px); }
-}
-</style>

@@ -4,7 +4,7 @@
   <section v-if="evidence.applications.length" class="audit-section">
    <header class="panel-head"><h3>审批申请记录</h3><span>{{ evidence.applications.length }} 条</span></header>
    <el-table :data="evidence.applications" class="audit-table">
-    <el-table-column label="业务事项" min-width="150"><template #default="{row}">{{ requestTypeLabel(row) }}</template></el-table-column>
+    <el-table-column label="业务事项" min-width="150" :formatter="requestTypeLabel"/>
     <el-table-column prop="requesterName" label="申请人" min-width="100"/>
     <el-table-column prop="requestedAt" label="提交时间（北京时间）" min-width="180" :formatter="registrationCertificateDateTimeFormatter"/>
     <el-table-column label="审批状态" min-width="110"><template #default="{row}">{{statusLabel(row.status)}}</template></el-table-column>

@@ -53,7 +53,7 @@ assert.match(
 )
 
 assert.match(detail, /<ArchiveWorkspace\b/, 'the detail page must mount the archive workspace')
-assert.match(workspace, /<RegistrationRecords :records="records"[\s\S]*buildRecords\(view\.value, archives\.value\)/,
+assert.match(workspace, /<RegistrationRecords\s+:records="records"[\s\S]*buildRecords\(view\.value, archives\.value\)/,
   'the visible renewal history must be built from the authorized archives')
 assert.match(
   cards,
@@ -72,7 +72,7 @@ assert.match(materials, /if \(a\.renewal\) return snapshotFor\(a, a\.renewal\.ta
 assert.match(materials, /operation: isRenewal\(a\) \? 'renewal' : 'initial'/,
   'the renewal event must reach the correct record card')
 assert.match(workspace, /变更与延续记录/, 'renewal history must display 延续记录 in the combined records tab')
-assert.match(cards, /v-for="f in record\.fields"[^>]*:label="f\.label"[^>]*>\{\{ f\.value \}\}/,
+assert.match(cards, /v-for="f in record\.fields"[^>]*><div class="label">\{\{ f\.label \}\}<\/div><div class="fieldval">\{\{ f\.value \}\}/,
   'the renewal record must render all field labels and values')
 for (const label of [
   '批准日期',
@@ -108,10 +108,10 @@ assert.match(
   /value\('有效期至', date\(v\.expiryDate\)\)/,
   'renewal expiry date must use the shared LocalDate formatter'
 )
-assert.match(cards, /<MaterialRows :rows="record\.materials"/, 'renewal history must render the matching material rows')
+assert.match(cards, /<MaterialRows\s+:rows="record\.materials"/, 'renewal history must render the matching material rows')
 assert.match(
   rows,
-  /class="file-name"[^>]*>\{\{ row\.originalName \}\}/,
+  /<div class="fn">[\s\S]*?<button class="link" @click="emit\('preview', row\)">\{\{ row\.originalName \}\}/,
   'renewal history must show the original uploaded filename'
 )
 assert.match(rows, /v-if="authorized\.has\(String\(row\.id\)\)"[\s\S]*emit\('download', row\.id\)/,

@@ -102,7 +102,7 @@ assert.match(fields, /if \(key\.endsWith\('Date'\)\) return date\(value as Param
 assert.match(fields, /primary\.push\(fact\('effectiveDate'\), fact\('expiryDate', historical \? '原有效期至' : undefined\)\)/)
 assert.match(read(join(dirname(detailPath), '../shared/facts.ts')), /expiryDate:\s*'有效期至'/)
 assert.match(workspace, /<slot name="summary"[^>]+:primary="data\.primary"/)
-assert.match(detail, /<template #summary="[^"]*primary[^"]*">[\s\S]*v-for="item in primary"[^>]*:label="item\.label">\s*\{\{ item\.text \}\}/,
+assert.match(detail, /<template #summary="[^"]*primary[^"]*">[\s\S]*v-for="item in primary"[^>]*>\s*<div class="label">\{\{ item\.label \}\}<\/div><strong>\{\{ item\.text \}\}<\/strong>/,
   'the rendered summary must use the selected snapshot labels and formatted dates')
 
 const renewalDialog = read(renewalDialogPath)

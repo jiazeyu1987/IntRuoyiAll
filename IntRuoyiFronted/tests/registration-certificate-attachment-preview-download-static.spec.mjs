@@ -64,16 +64,17 @@ const workspace = component('ArchiveWorkspace')
 const panel = component('MaterialPanel')
 const cards = component('RegistrationRecords')
 const rows = component('MaterialRows')
-const attachmentUI = [detail, workspace, panel, cards, rows].join('\n')
+const viewer = component('MaterialPreview')
+const attachmentUI = [detail, workspace, panel, cards, rows, viewer].join('\n')
 assert.match(detail, /<ArchiveWorkspace[^>]+:authorized="downloadAuthorizedFileIds"[^>]+@preview="openMaterial"[^>]+@download="downloadAttachment"/)
 assert.match(workspace, /const rowProps = computed\(\(\) => \(\{ authorized: props\.authorized,/)
 assert.match(panel, /const rowProps = computed\(\(\) => \(\{ busy: props\.busy, authorized: props\.authorized/)
-assert.match(workspace, /<MaterialRows :rows="view\.current" compact v-bind="rowProps"[\s\S]*?@preview="emit\('preview', \$event, view\.current\)" @download="download"/)
+assert.match(workspace, /<MaterialRows\s+v-else :rows="view\.current" compact v-bind="rowProps"[\s\S]*?@preview="emit\('preview', \$event, view\.current\)" @download="download"/)
 for (const child of ['MaterialPanel', 'RegistrationRecords']) {
   const binding = workspace.match(new RegExp('<' + child + '\\b[^>]+>'))?.[0]
   assert.ok(binding?.includes('v-bind="rowProps"') && binding.includes('@preview="preview"') && binding.includes('@download="download"'))
 }
-assert.match(cards, /<MaterialRows :rows="record\.materials" :authorized="authorized"[\s\S]*?@preview="emit\('preview', \$event, record\.materials\)" @download="emit\('download', \$event\)"/)
+assert.match(cards, /<MaterialRows\s+:rows="record\.materials" :authorized="authorized"[\s\S]*?@preview="emit\('preview', \$event, record\.materials\)" @download="emit\('download', \$event\)"/)
 const panelRows = panel.match(/<MaterialRows\b[^>]+>/g)
 assert.equal(panelRows.length, 3, 'current, event and original file groups must render the shared rows')
 for (const binding of panelRows) {
@@ -83,9 +84,9 @@ for (const binding of panelRows) {
 
 // Evaluate the actual template expressions for all four former attachment areas.
 const anchor = rows.match(/const anchor = \(row: Material\) => ([\s\S]+?)\r?\nconst sections/)[1]
-const actions = [...rows.matchAll(/<el-button\s+([^>]+)>([^<]+)<\/el-button>/g)]
-assert.deepEqual(actions.map(m => m[2].trim()), ['预览', '单独下载'])
-assert.match(detail, /<ProtectedPdfViewer[^>]+title="附件在线查看"/)
+const actions = [...rows.matchAll(/<button\s+([^>]*:data-testid="anchor\(row\) [^>]+)>([^<]+)<\/button>/g)]
+assert.deepEqual(actions.map(m => m[2].trim()), ['预览', "{{ busy === String(row.id) ? '下载中…' : '单独下载' }}"])
+assert.match(viewer, /<ProtectedPdfViewer[^>]+title="附件在线查看"/)
 assert.match(rows, /v-for="row in group\.rows" :key="row\.id"[\s\S]*:data-business-file-id="row\.id"/)
 assert.equal((rows.match(/v-if="authorized\.has\(String\(row\.id\)\)"/g) ?? []).length, 1)
 const cases = [
@@ -119,7 +120,7 @@ for (const [index, [operation, section, prefix]] of cases.entries()) {
 assert.equal(guardedAreas, 4, 'registration, other attachments, renewal and change each require one authorized download branch')
 assert.doesNotMatch(attachmentUI, /申请下载/, 'detail must not offer an inline download request')
 assert.match(detail, /openAttachmentPreview\(row\.id, row\.originalName\)/)
-assert.match(detail, /ProtectedPdfViewer/, 'detail must reuse the protected controlled-file viewer')
+assert.match(viewer, /ProtectedPdfViewer/, 'detail must reuse the protected controlled-file viewer')
 assert.match(
   detail,
   /buildDccRegistrationCertificatePreviewSource\(businessFileId\)/,
@@ -159,26 +160,20 @@ assert.match(detail, /if \(!canDirectDownload\(businessFileId\)\)\s*\{[^}]*retur
 assert.match(workspace, /const file = view\.value\?\.all\.find\(f => same\(f\.id, id\)\)[\s\S]*?if \(!file\)[^\n]*return[\s\S]*?emit\('download', file\.id, \{ certificateId: props\.detail\.certificateId, versionId: source\.archive\.version\.id,\s*sourceSnapshotId: source\.snapshot\.id \}\)/)
 assert.doesNotMatch(attachmentUI, /requestDownload|openDownloadRequest|submitRegistrationCertificateAccessRequest|emit\('request'/, 'attachments no longer offer download requests')
 assert.match(detail, /当前账号没有注册证文件下载权限/, 'unauthorized downloads must explain the manager requirement')
-assert.match(
-  detail,
-  /<el-dialog v-model="previewDialogVisible"[\s\S]*<ProtectedPdfViewer[\s\S]*:preview-source="selectedPreviewSource"/,
-  'online view must open the controlled preview in a dialog'
-)
-assert.match(
-  detail,
-  /<el-descriptions\s+:column="detailDescriptionColumns"/,
-  'detail descriptions must switch to a responsive column count'
-)
-assert.match(
-  detail,
-  /detailDescriptionColumns[\s\S]*viewportWidth\.value\s*<=\s*720\s*\?\s*1\s*:\s*viewportWidth\.value >= 1440 \? 3 : 2/,
-  'narrow detail view must use one description column'
-)
-assert.match(
-  detail,
-  /<el-dialog v-model="previewDialogVisible"[\s\S]{0,260}width="min\(1120px, 94vw\)"/,
-  'online preview dialog must stay inside narrow desktop and mobile viewports'
-)
+assert.doesNotMatch(detail, /<el-dialog\b/, 'material preview must not obstruct the fields')
+assert.match(detail, /<MaterialPreview\s+v-if="selectedPreviewSource" :source="selectedPreviewSource"[\s\S]*?:allow-download="canDirectDownload\(previewId\)"[\s\S]*?@close="closePreview"[\s\S]*?@download="download"/)
+assert.match(viewer, /<ProtectedPdfViewer[^>]*:preview-source="source"/)
+const css = read(join(dirname(paths.detail), 'registration-prototype.css'))
+assert.match(workspace, /<style src="\.\/registration-prototype\.css"><\/style>/)
+assert.match(workspace, /<aside class="right" :hidden="tab !== 'basic' && !previewing">[\s\S]*?<slot v-if="previewing" name="preview" :download="download"/)
+assert.match(viewer, /<section class="previewpane material-preview"/)
+assert.match(detail, /<div class="summary">[\s\S]*?v-for="item in primary"/)
+assert.match(css, /\.summary \{ grid-template-columns:repeat\(auto-fit,minmax\(128px,1fr\)\)/)
+assert.match(css, /@container registration-detail \(max-width: 595px\)[\s\S]*?\.summary \{ grid-template-columns: repeat\(3,1fr\)/)
+assert.match(css, /\.work\.preview \{ grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/)
+assert.match(css, /\.work\.enlarge \{ grid-template-columns:minmax\(0,\.65fr\) minmax\(0,1\.35fr\)/)
+assert.match(css, /@container registration-detail \(max-width: 650px\)[\s\S]*?\.mobile-toggle \{ display: inline-block;/)
+assert.match(css, /@container registration-detail \(max-width: 525px\)[\s\S]*?\.work:is\(\.preview,\.enlarge\) \{ grid-template-columns: 1fr; \}[\s\S]*?> \.left \{ display:none; \}/)
 assert.doesNotMatch(attachmentUI, /window\.open\(|infraFileId|\/infra\/file\//,
   'detail must not bypass the business-file preview and download guards')
 
