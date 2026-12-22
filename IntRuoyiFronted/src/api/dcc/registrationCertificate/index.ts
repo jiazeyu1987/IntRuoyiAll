@@ -340,7 +340,7 @@ export interface DccRegistrationCertificateGrantStatusVO {
   grantType: string
   status: string
   grantedAt?: string
-  expiresAt?: string
+  expiresAt?: string | null
   revokedAt?: string
   revokeReason?: string
 }

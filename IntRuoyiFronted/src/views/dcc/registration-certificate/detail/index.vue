@@ -445,7 +445,7 @@ const downloadAttachment = async (businessFileId: number | string, source?: File
     return
   }
   if (!canDirectDownload(businessFileId)) {
-    attachmentActionError.value = '所选文件尚未取得有效下载授权，或下载次数已用完。'
+    attachmentActionError.value = '当前无法下载所选文件，请检查授权和文件状态。'
     return
   }
   if (downloadingBusinessFileId.value) return
