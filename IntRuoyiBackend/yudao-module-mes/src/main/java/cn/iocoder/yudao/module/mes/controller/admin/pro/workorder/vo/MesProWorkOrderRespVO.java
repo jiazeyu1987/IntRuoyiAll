@@ -5,7 +5,6 @@ import cn.iocoder.yudao.framework.excel.core.convert.DictConvert;
 import cn.iocoder.yudao.module.mes.enums.DictTypeConstants;
 import cn.idev.excel.annotation.ExcelIgnoreUnannotated;
 import cn.idev.excel.annotation.ExcelProperty;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -75,16 +74,6 @@ public class MesProWorkOrderRespVO {
     @ExcelProperty("已生产数量")
     @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal quantityProduced;
-
-    @Schema(description = "产量核算状态", allowableValues = {"RECORDED", "PENDING"}, accessMode = Schema.AccessMode.READ_ONLY)
-    private String outputAccountingStatus;
-
-    @Schema(description = "产量核算原因", maxLength = 255, accessMode = Schema.AccessMode.READ_ONLY)
-    private String outputAccountingReason;
-
-    @Schema(description = "仅可人工确认成品数量时返回的上市放行决定编号", accessMode = Schema.AccessMode.READ_ONLY)
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    private String outputConfirmationDecisionId;
 
     @Schema(description = "调整数量", example = "0")
     @ExcelProperty("调整数量")

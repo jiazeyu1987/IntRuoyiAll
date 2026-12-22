@@ -366,15 +366,13 @@ public class MesCompletionAggregationAuditTransactionTest {
         assertThrows(RuntimeException.class, () -> completionService.complete(20L, completionCommand()));
         assertEquals(before, businessRows());
         assertAuditRollback();
-        completionService.complete(20L, completionCommand().setConfirmIncompleteProgress(true)
-                .setOutputSnapshotId(101L).setWholeOrderRework(true));
+        completionService.complete(20L, completionCommand().setConfirmIncompleteProgress(true));
         var after = JSON.parseObject(jdbc.queryForObject("SELECT after_state_json FROM gxp_audit_event "
                 + "WHERE idempotency_key NOT LIKE '%:ROWS:%'", String.class));
         assertTrue(after.getBooleanValue("confirmIncompleteProgress"));
         var receipt = completionReceiptMapper.selectById(after.getLongValue("completionReceiptId"));
         var source = JSON.parseObject(receipt.getFormalSourceSnapshotJson());
-        assertEquals(101L, source.getJSONObject("finishedOutput").getLongValue("snapshotId"));
-        assertTrue(source.getJSONObject("finishedOutput").getBooleanValue("wholeOrderRework"));
+        assertFalse(source.containsKey("finishedOutput"));
         assertEquals(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
                 receipt.getFormalSourceSnapshotJson(), receipt.getLossConditionFactsJson()), after.getString("sourceSnapshotHash"));
         assertEquals(0, new BigDecimal("80.5").compareTo(after.getBigDecimal("productionProgressPercent")));
@@ -577,12 +575,6 @@ public class MesCompletionAggregationAuditTransactionTest {
                 .setHasActualLoss(false).setLossQuantity(BigDecimal.ZERO).setZeroLossConfirmationSnapshot("{\"confirmed\":true}")
                 .setLossConditionFactsJson("[{\"processId\":43,\"status\":\"NO_LOSS\",\"hasActualLoss\":false,\"lossQuantity\":0,"
                         + "\"zeroLossConfirmationSnapshot\":\"{\\\"confirmed\\\":true}\",\"sourceHash\":\"loss-source\"}]");
-        if (command.getOutputSnapshotId() != null) {
-            var output = new MesFinishedOutputFact(command.getOutputSnapshotId(), 501L, 9L,
-                    Boolean.TRUE.equals(command.getWholeOrderRework()), new BigDecimal("8.25"), null);
-            draft.setFormalSourceSnapshotJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
-                    Map.of("fixtureSource", true, "finishedOutput", output)));
-        }
         draft.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
                 draft.getFormalSourceSnapshotJson(),draft.getLossConditionFactsJson()));
         draft.setLossSourceHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(

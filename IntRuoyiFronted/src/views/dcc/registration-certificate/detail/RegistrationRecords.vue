@@ -1,7 +1,7 @@
 <template>
   <div v-if="!records.length" class="empty">暂无业务记录</div>
   <div v-else class="records panel">
-    <div class="panelhead"><strong>{{ fda ? '变更记录' : '变更与延续记录' }}</strong><span>{{ records.length }} 条</span></div>
+    <div class="panelhead"><strong>{{ filing || fda ? '变更记录' : '变更与延续记录' }}</strong><span>{{ records.length }} 条</span></div>
     <p class="pad muted small">按业务日期倒序展示。通过业务记录可查看当时详情。</p>
     <div v-for="record in records" :key="record.key" class="event">
       <button type="button" class="eventhead" :aria-expanded="opened.has(record.key)" @click="toggle(record.key, $event)"><strong>{{ record.title }}</strong><span>{{ record.date }}</span><span class="grow record-reason">{{ record.reason }}</span><span v-if="record.changeStatus" class="chip">{{ record.changeStatus }}</span><span>{{ opened.has(record.key) ? '⌃' : '⌄' }}</span></button>
@@ -15,7 +15,7 @@
             <button
 type="button" class="link" v-else-if="record.snapshotId != null"
               @click="emit('select', record.archive.version.id, record.snapshotId)">查看当时详情</button>
-            <button type="button" class="link" v-if="record.entry" @click="emit('focus', record.key)">材料处理详情</button>
+            <button type="button" class="link" v-if="record.entry && (!filing || record.materials.length)" @click="emit('focus', record.key)">材料处理详情</button>
             <button type="button" class="link" v-if="record.request" @click="emit('approval', record.request.id)">对应审批</button>
           </div>
         <div class="fields record-fields">
@@ -66,7 +66,7 @@ const approvalLabels: Record<string, string> = {
   APPROVED: '审批通过', REJECTED: '已驳回', WITHDRAWN: '已撤回', SUBMITTED: '已提交', BPM_BOUND: '审批中'
 }
 const props = defineProps<{
-  records: ReturnType<typeof buildRecords>; certificateId: Id; active: boolean; authorized: Set<string>; busy: string; fda?: boolean
+  records: ReturnType<typeof buildRecords>; certificateId: Id; active: boolean; authorized: Set<string>; busy: string; fda?: boolean; filing?: boolean
 }>()
 const emit = defineEmits<{
   select: [Id, Id]; focus: [string]; approval: [Id]; preview: [Material, Material[]]; download: [Id]

@@ -10,7 +10,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.MesReleaseRehearsalController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone.BusinessTenantCopyController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.MesProWorkOrderController;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderConfirmOutputReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSupplementBatchCodeReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.tenantclone.BusinessTenantCopyService;
 import jakarta.servlet.FilterChain;
@@ -65,9 +64,7 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
                 endpoint(properties, MesReleaseRehearsalController.class, "signMarket",
                         MesReleaseRehearsalController.SignRequest.class, rehearsal),
                 endpoint(properties, MesProWorkOrderController.class, "supplementBatchCode",
-                        MesProWorkOrderSupplementBatchCodeReqVO.class, workOrders),
-                endpoint(properties, MesProWorkOrderController.class, "confirmOutput",
-                        MesProWorkOrderConfirmOutputReqVO.class, workOrders));
+                        MesProWorkOrderSupplementBatchCodeReqVO.class, workOrders));
         Assert.state(!endpoints.get(0).pattern().getPatternString().equals(endpoints.get(1).pattern().getPatternString()),
                 "eDHR decision log metadata mappings must be distinct");
     }

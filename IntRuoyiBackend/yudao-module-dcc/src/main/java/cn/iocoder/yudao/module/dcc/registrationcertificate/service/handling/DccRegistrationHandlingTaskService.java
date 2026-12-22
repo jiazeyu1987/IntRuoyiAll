@@ -132,6 +132,12 @@ public class DccRegistrationHandlingTaskService {
         if("REJECTED".equals(task.result())&&Objects.equals(actor,task.actualHandlerId()))result.put("restartRequestId",task.lastRequestId().toString());
         if(task.projectCodeId()!=null)result.put("project",jdbc.queryForMap("SELECT id,project_code AS projectCode,project_name AS projectName FROM dcc_project_code WHERE tenant_id=? AND id=? AND deleted=0",tenant(),task.projectCodeId()));
         if(task.certificateId()!=null)result.put("certificate",jdbc.queryForMap("SELECT c.id AS certificateId,c.row_version AS rowVersion,CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) END AS DATE) AS firstObtainedDate,c.current_version_id AS versionId,v.version_no AS versionNo,NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateNo')), 'null') AS certificateNo,NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') AS classification,CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) END AS DATE) AS effectiveDate,CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) AS expiryDate,s.facts_json AS factsJson,s.product_name AS productName FROM dcc_registration_certificate c JOIN dcc_registration_certificate_version v ON v.id=c.current_version_id AND v.tenant_id=c.tenant_id JOIN dcc_registration_certificate_snapshot s ON s.id=c.current_snapshot_id AND s.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.id=? AND c.deleted=0",tenant(),task.certificateId()));
+        if ("RENEWAL".equals(task.taskKind()) && result.get("certificate") instanceof Map<?,?> certificate
+                && DccRegistrationCertificateFacts.parse((String) certificate.get("factsJson")).isFiling()) {
+            result.put("canHandle", false);
+            result.put("canDelegate", false);
+            result.remove("restartRequestId");
+        }
         for(String key:List.of("project","certificate"))if(result.get(key) instanceof Map<?,?> values) stringifyIds((Map<String,Object>)values);
         for(var values:(List<Map<String,Object>>)result.get("events")){
             values.put("actorName",name(((Number)values.get("actorId")).longValue()));
@@ -152,6 +158,10 @@ public class DccRegistrationHandlingTaskService {
     public void delegate(Long actor,Long id,Long assignee,LocalDateTime due,String reason) {
         var task=task(id,true);account(actor);
         if(!Objects.equals(actor,task.responsibleUserId())||!"OPEN".equals(task.status()))throw invalidParamException("仅原负责人可对待办理任务授权或收回授权");
+        if ("RENEWAL".equals(task.taskKind()) && DccRegistrationCertificateFacts.parse(jdbc.queryForObject(
+                "SELECT s.facts_json FROM dcc_registration_certificate c JOIN dcc_registration_certificate_snapshot s "
+                + "ON s.id=c.current_snapshot_id AND s.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.id=? AND c.deleted=0",
+                String.class,tenant(),task.certificateId())).isFiling()) throw invalidParamException("备案凭证不办理延续");
         handler(assignee,task.taskKind());if(due==null||!due.isAfter(clock.now())||reason==null||reason.isBlank()||reason.length()>1024)throw invalidParamException("请填写未来办理期限和授权说明");
         jdbc.update("UPDATE dcc_registration_handling_task SET assigned_user_id=?,due_at=? WHERE tenant_id=? AND id=? AND status='OPEN'",assignee,due,tenant(),id);
         Long event=event(id,"DELEGATED",actor,assignee,due,null,reason.strip());notify(id,assignee,task.title(),due,"DELEGATED:"+event);

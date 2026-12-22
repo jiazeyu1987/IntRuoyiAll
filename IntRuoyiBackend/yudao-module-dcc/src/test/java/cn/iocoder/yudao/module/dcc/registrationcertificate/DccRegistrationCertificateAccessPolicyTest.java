@@ -26,7 +26,6 @@ import javax.sql.DataSource;
 
 import java.time.LocalDateTime;
 
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
@@ -125,16 +124,26 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
     }
 
     @Test
-    void oldViewGrantIsValidBeforeTwentyFourHoursAndInvalidAtExactExpiry() {
+    void oldViewRemainsAvailableBeyondLegacyExpiry() {
         FormalFixture fixture = seedFormal("EXPIRED_UNRENEWED", "OLD", "BOUND");
         LocalDateTime grantedAt = LocalDateTime.of(2026, 8, 19, 9, 0);
         seedGrant(fixture, null, "VIEW_OLD_CERTIFICATE", "ACTIVE", grantedAt, grantedAt.plusHours(24));
 
         accessPolicyService.assertOldViewAllowed(1L, 99L, fixture.certificateId(), grantedAt.plusHours(24).minusSeconds(1));
-        ServiceException expired = assertThrows(ServiceException.class,
-                () -> accessPolicyService.assertOldViewAllowed(1L, 99L, fixture.certificateId(), grantedAt.plusHours(24)));
+        accessPolicyService.assertOldViewAllowed(1L, 99L, fixture.certificateId(), grantedAt.plusYears(2));
+        org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.hasOldViewAccess(1L, 99L, fixture.certificateId(), grantedAt.plusYears(2)));
+    }
 
-        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED.getCode(), expired.getCode());
+    @Test
+    void revokedLongTermOldViewIsHiddenAndDenied() {
+        FormalFixture fixture = seedFormal("EXPIRED_UNRENEWED", "OLD", "BOUND");
+        LocalDateTime at = LocalDateTime.of(2026, 8, 19, 9, 0);
+        seedGrant(fixture, null, "VIEW_OLD_CERTIFICATE", "REVOKED", at, null);
+        org.junit.jupiter.api.Assertions.assertFalse(accessPolicyService.hasOldViewAccess(
+                1L, 99L, fixture.certificateId(), at.plusDays(2)));
+        ServiceException denied = assertThrows(ServiceException.class, () ->
+                accessPolicyService.assertOldViewAllowed(1L, 99L, fixture.certificateId(), at.plusDays(2)));
+        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED.getCode(), denied.getCode());
     }
 
     @Test
@@ -154,8 +163,8 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
         LocalDateTime grantedAt = LocalDateTime.of(2026, 8, 19, 9, 0);
         seedGrant(fixture, fixture.fileId(), "DOWNLOAD", "ACTIVE", grantedAt, grantedAt.plusHours(24));
 
-        accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), grantedAt.plusHours(1));
-        org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), grantedAt));
+        accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), grantedAt.plusYears(2));
+        org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), grantedAt.plusYears(2)));
     }
 
     @Test
@@ -183,16 +192,16 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
     }
 
     @Test
-    void consumedNewestGrantDoesNotHideIndependentUnusedGrant() {
+    void legacyConsumptionsDoNotLimitActiveGrants() {
         FormalFixture fixture = seedFormal("ACTIVE", "CURRENT", "BOUND");
         LocalDateTime at = LocalDateTime.of(2026, 8, 19, 9, 0);
         DccRegistrationCertificateGrantDO older = seedGrant(fixture, fixture.fileId(), "DOWNLOAD", "ACTIVE", at, at.plusHours(24));
         DccRegistrationCertificateGrantDO newer = seedGrant(fixture, fixture.fileId(), "DOWNLOAD", "ACTIVE", at.plusMinutes(1), at.plusHours(25));
         jdbcTemplate.update("INSERT INTO dcc_registration_certificate_download_consumption (tenant_id, grant_id, business_file_id, attempt_key, result, detail_json, started_at) VALUES (1, ?, ?, 'consumed-newer', 'SUCCESS', '{}', ?)", newer.getId(), fixture.fileId(), at);
-        assertEquals(older.getId(), accessPolicyService.requireDownloadGrant(1L, 99L, fixture.fileId(), at.plusHours(2)).getId());
+        assertEquals(newer.getId(), accessPolicyService.requireDownloadGrant(1L, 99L, fixture.fileId(), at.plusHours(2)).getId());
         org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), at.plusHours(2)));
         jdbcTemplate.update("INSERT INTO dcc_registration_certificate_download_consumption (tenant_id, grant_id, business_file_id, attempt_key, result, detail_json, started_at) VALUES (1, ?, ?, 'consumed-older', 'SUCCESS', '{}', ?)", older.getId(), fixture.fileId(), at);
-        org.junit.jupiter.api.Assertions.assertFalse(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), at.plusHours(2)));
+        org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), at.plusHours(2)));
         assertEquals(newer.getId(), accessPolicyService.requireDownloadGrant(1L, 99L, fixture.fileId(), at.plusHours(2)).getId());
     }
 

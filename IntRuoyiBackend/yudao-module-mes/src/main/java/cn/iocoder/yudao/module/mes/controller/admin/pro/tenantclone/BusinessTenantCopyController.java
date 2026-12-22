@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.tenantclone;
 
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
 import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import cn.iocoder.yudao.module.mes.service.pro.tenantclone.BusinessTenantCopyService;
 import cn.iocoder.yudao.module.mes.service.pro.tenantclone.BusinessTenantCopyService.Request;
@@ -33,5 +34,9 @@ public class BusinessTenantCopyController {
     @ExceptionHandler(ErpOperationRejectedException.class)
     public CommonResult<Void> rejected(ErpOperationRejectedException error) {
         return CommonResult.error(TENANT_CLONE_REJECTED.getCode(),error.getMessage());
+    }
+    @ExceptionHandler(BusinessApprovalException.class)
+    public CommonResult<Void> approvalRejected(BusinessApprovalException error) {
+        return CommonResult.error(TENANT_CLONE_REJECTED.getCode(), "审批策略复制失败：" + error.getMessage());
     }
 }

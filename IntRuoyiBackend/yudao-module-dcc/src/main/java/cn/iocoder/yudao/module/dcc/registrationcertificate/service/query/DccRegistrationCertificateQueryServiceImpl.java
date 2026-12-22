@@ -273,6 +273,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .status(row.getStatus())
                 .classification(row.getClassification())
                 .entrustedProduction(row.getEntrustedProduction())
+                .selfProduction(row.getSelfProduction())
                 .remark(row.getRemark())
                 .hasPendingChange(Boolean.TRUE.equals(row.getHasPendingChange()))
                 .hasProjectCode(row.getProjectCodeId() != null)
@@ -345,7 +346,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
 
     private String displayFactsJson(String factsJson) {
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(factsJson);
-        if (facts.isFda() || "REVOKED".equals(facts.getCertificateStatus())
+        if (facts.isFiling() || facts.isFda() || "REVOKED".equals(facts.getCertificateStatus())
                 || "SUSPENDED".equals(facts.getCertificateStatus())) return factsJson;
         Map<String, Object> displayFacts = new LinkedHashMap<>(JsonUtils.parseObject(factsJson, Map.class));
         displayFacts.put("certificateStatus", facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
@@ -357,7 +358,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
                 .parse(row.getFactsJson());
         String certificateType = facts.getCertificateType();
-        if ("FDA".equals(certificateType) || (facts.getHistoricalSheet() != null && row.getExpiryDate() == null)) {
+        if (facts.isFiling() || "FDA".equals(certificateType) || (facts.getHistoricalSheet() != null && row.getExpiryDate() == null)) {
             return new DccRegistrationCertificateReminderEvaluation("NONE", "NORMAL", 0);
         }
         DccRegistrationCertificateReminderEvaluation evaluation = reminderService.evaluateThreshold(

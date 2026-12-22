@@ -138,50 +138,6 @@ test('工序提交详情和在制订单详情均不展示或请求完工异常',
   }
 })
 
-test('成品计量候选保留长字符串 ID，异常候选不误选、记录日志且不挡完工', async t => {
-  const preview = snapshotId => api(async () => ({
-    orderExceptions: [], productionBlockers: [], rework: true, outputCandidates: [{ snapshotId, processName: '包装' }]
-  }))(1)
-  const id = '9007199254740993'
-  assert.equal((await preview(id)).outputCandidates[0].snapshotId, id)
-  const warn = t.mock.method(console, 'warn', () => {})
-  for (const invalid of [Number(id), '9223372036854775808', '1']) {
-    const result = await api(async () => ({ orderExceptions, productionBlockers: [], outputCandidates: [
-      { snapshotId: 1, processName: '包装' }, { snapshotId: invalid, processName: '装箱' }
-    ] }))(1)
-    assert.deepEqual(result.outputCandidates, [])
-    assert.deepEqual(result.orderExceptions, orderExceptions)
-    const html = await renderToString(vue.h(Selection, { result }))
-    assert.match(html, /计量工序信息异常，可继续提交，产量待核实/)
-    assert.doesNotMatch(html, /<select/)
-  }
-  assert.equal(warn.mock.callCount(), 3)
-  assert.match(warn.mock.calls[0].arguments[0], /finished-output/)
-  assert.deepEqual(warn.mock.calls[0].arguments[1], { activeOrderId: 1 })
-})
-
-const Selection = component('ActiveOrderOutputSelection')
-test('计量工序可选，未选和未确认整单返工时说明产量待核实', async () => {
-  const renderOutput = (result, initialSnapshotId) => renderToString(vue.h(Selection, { result, initialSnapshotId }))
-  const empty = await renderOutput({})
-  assert.match(empty, /暂无可选的成品计量工序，可继续提交，产量待核实/)
-  assert.doesNotMatch(empty, /<select|checkbox/)
-  const id = '9007199254740993'
-  const outputCandidates = [{ snapshotId: id, processName: '包装' }]
-  const single = await renderOutput({ outputCandidates }, id)
-  assert.match(single, /<option value>待核实/)
-  assert.match(single, /9007199254740993/)
-  assert.match(single, /包装/)
-  assert.doesNotMatch(single, /产量待核实|checkbox/)
-  const multiple = await renderOutput({ outputCandidates: [...outputCandidates, { snapshotId: 2, processName: '封箱' }] })
-  assert.match(multiple, /封箱/)
-  assert.match(multiple, /未选择成品计量工序，可继续提交，产量待核实/)
-  const rework = await renderOutput({ outputCandidates, rework: true }, id)
-  assert.match(rework, /本轮为整单返工，按本轮成品产出计量/)
-  assert.doesNotMatch(rework, / checked/)
-  assert.match(rework, /部分返工或范围未明.*不合并产量.*产量待核实/)
-})
-
 test('生产阻断清单必须明确返回，缺失或损坏时不能当作允许申请', async () => {
   for (const productionBlockers of [undefined, null, {}, [null], [{ code: 'ERR', message: ' ' }]]) {
     await assert.rejects(api(async () => ({ orderExceptions, productionBlockers }))(1), /生产完工阻断清单缺失或格式错误/)

@@ -44,6 +44,29 @@ async function render(model, section, inspectStatus) {
 }
 const labels = html => [...html.replace(/<button\b[^>]*>.*?<\/button>/gs, '').matchAll(/<label\b[^>]*>(.*?)<\/label>/gs)].map(match => match[1].replace(/<[^>]*>/g, '').trim().replace(/^\*/, ''))
 
+test('new and change forms render only the standard choices of the selected type', async () => {
+  const options = {
+    DOMESTIC: ['第一类', '第二类', '第三类'],
+    CE: ['Class I', 'Class Is', 'Class Im', 'Class Ir', 'Class IIa', 'Class IIb', 'Class III'],
+    FDA: ['Class I', 'Class II', 'Class III']
+  }
+  for (const [certificateType, expected] of Object.entries(options)) {
+    const html = await render({ certificateType, classification: '历史自定义' }, 'attributes')
+    const selects = [...html.matchAll(/<select id="creation-classification"[^>]*>(.*?)<\/select>/gs)]
+    assert.equal(selects.length, 1)
+    assert.doesNotMatch(html, /<input[^>]*id="creation-classification"/)
+    assert.match(html, /历史自定义.*请重新选择/)
+    const choices = [...selects[0][1].matchAll(/<option value="([^"]+)"[^>]*>([^<]+)<\/option>/g)]
+    assert.deepEqual(choices.map(([, value, label]) => [value, label]), expected.map(value => [value, value]))
+    for (const label of [...Object.values(options).flat(), '自由输入', 'II']) {
+      assert.equal(facts.isStandardClassification(certificateType, label), expected.includes(label))
+    }
+  }
+  assert.equal(facts.classificationLabel('CE', 'II'), 'II')
+  assert.equal(facts.classificationLabel('CE', 'Ⅱb'), 'Class IIb')
+  assert.equal(facts.classificationLabel('FDA', 'Class IIa'), 'Class IIa')
+})
+
 for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   for (const ownProduct of [true, false]) {
     test(`${certificateType}/${ownProduct}: prototype renders every confirmed creation field once without changing data`, async () => {

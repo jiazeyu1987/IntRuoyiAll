@@ -1412,7 +1412,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         if (released) {
             assertNull(migrationMapper.lockUnmatchedBatch(item));
             var history = workOrderMapper.selectById(work);
-            assertEquals("PENDING", history.getOutputAccountingStatus());
+            assertNull(history.getOutputAccountingStatus());
             assertEquals(813L, history.getReleaseDecisionId());
             assertEquals(0, history.getQuantityProduced().signum());
             jdbc.update("UPDATE mes_pro_edhr_release_transaction SET release_status='WITHDRAWN' WHERE id=812");

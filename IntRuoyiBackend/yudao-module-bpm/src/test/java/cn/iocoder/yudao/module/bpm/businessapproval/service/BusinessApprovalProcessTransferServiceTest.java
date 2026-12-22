@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.bpm.businessapproval.service;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
+import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalException;
+import cn.iocoder.yudao.module.bpm.businessapproval.service.BusinessApprovalProcessTransferService.NewTenant;
 import cn.iocoder.yudao.module.bpm.controller.admin.businessapproval.vo.BusinessApprovalPolicyTransferVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.definition.vo.model.BpmModelMetaInfoVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.*;
@@ -138,6 +140,55 @@ class BusinessApprovalProcessTransferServiceTest {
         transaction.executeWithoutResult(s -> service.importProcesses(pack));
         assertEquals(1L, repository.createProcessDefinitionQuery().processDefinitionTenantId("202").count());
         verify(roles, times(1)).createRole(any(), anyInt());
+    }
+
+    @Test void tenantCloneUsesNewAdministratorAndAlreadyCopiedRoleNotPlatformActor() {
+        var admin = new AdminUserDO();
+        admin.setId(333L); admin.setTenantId(202L); admin.setStatus(0);
+        when(users.selectSessionSubject(202L, 333L)).thenReturn(admin);
+        var role = new RoleDO();
+        role.setId(444L); role.setTenantId(202L); role.setStatus(0);
+        when(roles.getRoleByCode("edhr_batch_void_admin")).thenReturn(role);
+        var target = new NewTenant(333L, Map.of());
+        transaction.executeWithoutResult(s -> service.importForNewTenant(pack, target));
+        var definition = repository.createProcessDefinitionQuery().processDefinitionTenantId("202").singleResult();
+        var task = (org.flowable.bpmn.model.UserTask) repository.getBpmnModel(definition.getId()).getMainProcess().getFlowElement("review");
+        assertEquals("444", BpmnModelUtils.parseCandidateParam(task));
+        var model = repository.createModelQuery().modelTenantId("202").singleResult();
+        assertTrue(model.getMetaInfo().contains("333"));
+        verify(users, never()).selectSessionSubject(202L, 200L);
+        verify(roles, never()).createRole(any(), anyInt());
+        assertThrows(BusinessApprovalException.class,
+                () -> transaction.executeWithoutResult(s -> service.importForNewTenant(pack, target)));
+    }
+
+    @Test void tenantCloneRejectsMissingCopiedApprovalRoleWithoutCreatingEmptyRole() {
+        assertThrows(BusinessApprovalException.class,
+                () -> transaction.executeWithoutResult(s -> service.importForNewTenant(pack, new NewTenant(200L, Map.of()))));
+        verify(roles, never()).createRole(any(), anyInt());
+        assertEquals(0L, repository.createProcessDefinitionQuery().processDefinitionTenantId("202").count());
+    }
+
+    @Test void onlyTenantCloneRemapsFixedApproversAndStartDepartments() {
+        TenantContextHolder.setTenantId(1L);
+        String xml = XML.replace(">10</flowable:candidateStrategy>", ">30</flowable:candidateStrategy>");
+        var deployment = repository.createDeployment().tenantId("1").addString("user.bpmn", xml).deploy();
+        String id = repository.createProcessDefinitionQuery().deploymentId(deployment.getId()).singleResult().getId();
+        var info = definitions.getProcessDefinitionInfo(sourceDefinition);
+        info.setStartDeptIds(List.of(81L));
+        when(definitions.getProcessDefinitionInfo(id)).thenReturn(info);
+        assertThrows(BusinessApprovalException.class, () -> service.exportProcesses(pack.getPolicies()));
+        pack.setProcesses(service.exportForTenantCopy(pack.getPolicies()));
+        TenantContextHolder.setTenantId(202L);
+        var missing = new NewTenant(200L, Map.of("system_dept", Map.of(81L, 9876L)));
+        assertThrows(BusinessApprovalException.class,
+                () -> transaction.executeWithoutResult(s -> service.importForNewTenant(pack, missing)));
+        var target = new NewTenant(200L, Map.of("system_users", Map.of(123L, 456L), "system_dept", Map.of(81L, 9876L)));
+        transaction.executeWithoutResult(s -> service.importForNewTenant(pack, target));
+        var definition = repository.createProcessDefinitionQuery().processDefinitionTenantId("202").singleResult();
+        var task = (org.flowable.bpmn.model.UserTask) repository.getBpmnModel(definition.getId()).getMainProcess().getFlowElement("review");
+        assertEquals("456", BpmnModelUtils.parseCandidateParam(task));
+        assertTrue(repository.createModelQuery().modelTenantId("202").singleResult().getMetaInfo().contains("9876"));
     }
 
     @Test void laterFailureRollsBackEngineModelDeploymentAndRoleWrites() {

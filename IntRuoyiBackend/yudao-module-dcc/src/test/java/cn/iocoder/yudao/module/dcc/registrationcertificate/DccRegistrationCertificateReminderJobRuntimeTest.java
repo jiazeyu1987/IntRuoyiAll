@@ -268,6 +268,51 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
     }
 
     @Test
+    void filingAsSourceOrTargetLeavesPendingRenewalUntouched() {
+        insertTenantOneDueCandidate();
+        insertReminderConfig(1L, 7001L);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_reminder_config SET enabled = FALSE WHERE tenant_id = 1");
+        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1L));
+        String original = jdbcTemplate.queryForObject(
+                "SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=4101", String.class);
+        for (long id : List.of(4101L, 4102L)) {
+            markHistoricalFiling(id);
+            assertDoesNotThrow(() -> job.execute(PARAM));
+            assertEquals(1101L, jdbcTemplate.queryForObject(
+                    "SELECT current_version_id FROM dcc_registration_certificate WHERE id=1001", Long.class));
+            assertEquals(1102L, jdbcTemplate.queryForObject(
+                    "SELECT pending_version_id FROM dcc_registration_certificate WHERE id=1001", Long.class));
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=4101", original);
+        }
+        org.mockito.Mockito.verifyNoInteractions(activationService, notifyMessageSendApi);
+    }
+
+    @Test
+    void retrySkipsPreviouslyPendingFilingWithoutDeletingOrSendingIt() {
+        insertActiveCertificate(1L, 3001L, 3301L, null, 530L, BUSINESS_DATE.plusMonths(8));
+        insertReminderConfig(1L, 7001L);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json=? WHERE tenant_id=1",
+                "{\"COMPANY_531_T_8\":[7001]}");
+        assertThrows(ServiceException.class, () -> job.executeTenantAtBusinessDate(1L, BUSINESS_DATE, PARAM));
+        assertEquals("FAILED", dailyStatus(1L));
+        markHistoricalFiling(6301L);
+        updateReminderConfigRecipients(1L, 7001L);
+        job.executeTenantAtBusinessDate(1L, BUSINESS_DATE, PARAM);
+        assertEquals("SUCCESS", dailyStatus(1L));
+        assertEquals("PENDING_DELIVERY", jdbcTemplate.queryForObject(
+                "SELECT status FROM dcc_registration_certificate_reminder_occurrence WHERE certificate_id=3001 AND threshold_level='T_8'", String.class));
+        assertEquals(0, deliveryCount(1L));
+        org.mockito.Mockito.verifyNoInteractions(notifyMessageSendApi);
+    }
+
+    private void markHistoricalFiling(long snapshotId) {
+        assertEquals(1, jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", """
+                {"certificateType":"DOMESTIC","classification":"Ⅰ类","certificateNo":"备-历史",
+                 "approvalDate":"2020-01-01","expiryDate":"2021-01-01","ownProduct":true}
+                """, snapshotId));
+    }
+
+    @Test
     void disabledNotificationsStillActivateDueCandidates() {
         insertTenantOneDueCandidate();
         insertReminderConfig(1L, 7001L);

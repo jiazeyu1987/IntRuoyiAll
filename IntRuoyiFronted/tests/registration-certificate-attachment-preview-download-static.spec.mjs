@@ -118,7 +118,7 @@ for (const [index, [operation, section, prefix]] of cases.entries()) {
   guardedAreas++
 }
 assert.equal(guardedAreas, 4, 'registration, other attachments, renewal and change each require one authorized download branch')
-assert.doesNotMatch(attachmentUI, /申请下载/, 'detail must not offer an inline download request')
+assert.match(attachmentUI, /requestPicker\.states\.get\(String\(row\.id\)\) === ''[\s\S]*?requestPicker\.open\(row\.id\)">申请下载/, 'only eligible rows can open the shared picker')
 assert.match(detail, /openAttachmentPreview\(row\.id, row\.originalName\)/)
 assert.match(viewer, /ProtectedPdfViewer/, 'detail must reuse the protected controlled-file viewer')
 assert.match(
@@ -134,7 +134,7 @@ assert.match(
 assert.match(
   detail,
   /const result = source \? await downloadRegistrationSource\(businessFileId, source\)\s*: await downloadRegistrationCertificateFile\(businessFileId\)[\s\S]*const savedFileName = result\.fileName[\s\S]*downloadByData\(result\.blob, savedFileName, result\.blob\.type \|\| 'application\/octet-stream'\)/,
-  'detail must save the authorized download using the server filename, including server-owned expired markers'
+  'detail must save the authorized download using the server filename, without adding any business markers'
 )
 assert.match(
   api,
@@ -143,7 +143,7 @@ assert.match(
 )
 assert.match(
   api,
-  /const fileName = encodedName \? decodeURIComponent\(encodedName\) : plainName[\s\S]*if \(!fileName \|\| !fileName\.trim\(\)\)\s*\{\s*throw new Error\('下载响应文件名无效，已拒绝保存文件。'\)[\s\S]*return \{ blob: response\.data, fileName: fileName\.trim\(\) \}/,
+  /const fileName = encodedName \? decodeURIComponent\(encodedName\) : plainName[\s\S]*if \(!fileName \|\| !fileName\.trim\(\)\)\s*\{\s*throw new Error\('下载响应文件名无效，已拒绝保存文件。'\)[\s\S]*return \{ blob: response\.data, fileName \}/,
   'download must validate the decoded server filename and return it with the response blob'
 )
 assert.match(
@@ -157,15 +157,17 @@ assert.match(
   'detail must show direct download only for file ids authorized by the backend'
 )
 assert.match(detail, /if \(!canDirectDownload\(businessFileId\)\)\s*\{[^}]*return\s*\}[\s\S]*?await downloadRegistrationSource\(businessFileId, source\)/)
-assert.match(workspace, /const file = view\.value\?\.all\.find\(f => same\(f\.id, id\)\)[\s\S]*?if \(!file\)[^\n]*return[\s\S]*?emit\('download', file\.id, \{ certificateId: props\.detail\.certificateId, versionId: source\.archive\.version\.id,\s*sourceSnapshotId: source\.snapshot\.id \}\)/)
-assert.doesNotMatch(attachmentUI, /requestDownload|openDownloadRequest|submitRegistrationCertificateAccessRequest|emit\('request'/, 'attachments no longer offer download requests')
+assert.match(workspace, /const downloadTarget = [\s\S]*?source: \{ certificateId: props\.detail\.certificateId, versionId: source\.archive\.version\.id,\s*sourceSnapshotId: source\.snapshot\.id/)
+assert.match(workspace, /const file = view\.value\?\.all\.find\(f => same\(f\.id, id\)\)[\s\S]*?if \(!file\)[^\n]*return[\s\S]*?const target = downloadTarget\(file\)\s*emit\('download', target\.id, target\.source\)/)
+assert.match(workspace, /const selectedFiles = [\s\S]*?if \(!file\) throw new Error[\s\S]*?return downloadTarget\(file\)/)
+assert.doesNotMatch(attachmentUI, /requestDownload|openDownloadRequest|submitRegistrationCertificateAccessRequest|emit\('request'/, 'rows may open the picker but cannot submit requests directly')
 assert.match(detail, /当前账号没有注册证文件下载权限/, 'unauthorized downloads must explain the manager requirement')
 assert.doesNotMatch(detail, /<el-dialog\b/, 'material preview must not obstruct the fields')
 assert.match(detail, /<MaterialPreview\s+v-if="selectedPreviewSource" :source="selectedPreviewSource"[\s\S]*?:allow-download="canDirectDownload\(previewId\)"[\s\S]*?@close="closePreview"[\s\S]*?@download="download"/)
 assert.match(viewer, /<ProtectedPdfViewer[^>]*:preview-source="source"/)
 const css = read(join(dirname(paths.detail), 'registration-prototype.css'))
 assert.match(workspace, /<style src="\.\/registration-prototype\.css"><\/style>/)
-assert.match(workspace, /<aside class="right" :hidden="tab !== 'basic' && !previewing">[\s\S]*?<slot v-if="previewing" name="preview" :download="download"/)
+assert.match(workspace, /<aside v-if="showSidePanel \|\| previewing" class="right" :hidden="tab !== 'basic' && !previewing">[\s\S]*?<slot v-if="previewing" name="preview" :download="download"/)
 assert.match(viewer, /<section class="previewpane material-preview"/)
 assert.match(detail, /<div class="summary">[\s\S]*?v-for="item in primary"/)
 assert.match(css, /\.summary \{ grid-template-columns:repeat\(auto-fit,minmax\(128px,1fr\)\)/)
@@ -202,7 +204,7 @@ assert.match(
 )
 assert.match(
   actionPanel,
-  /options\.find\([\s\S]*String\(option\.businessFileId\)\s*===\s*current[\s\S]*selectedDownloadBusinessFileId\.value\s*=\s*selected\.businessFileId/,
+  /selected\.has\(String\(option\.businessFileId\)\)[\s\S]*map\(option => option\.businessFileId\)/,
   'download request preselection must normalize route string ids to the formal option id type'
 )
 
@@ -215,7 +217,7 @@ assert.match(
 )
 assert.match(
   fileDelivery,
-  /public DccRegistrationCertificateFileDownloadResult download\([\s\S]*accessPolicyService\.assertDownloadAllowed\(tenantId, userId, businessFileId, now\)[\s\S]*buildFileName\(/,
+  /public DccRegistrationCertificateFileDownloadResult download\([\s\S]*accessPolicyService\.assertDownloadAllowed\(tenantId, userId, businessFileId, now\)[\s\S]*requireOriginalDownloadName\(businessFile\.getOriginalName\(\)\)[\s\S]*fileService\.getFileContent\(/,
   'actual file delivery must enforce manager download authorization before returning file content'
 )
 console.log('registration certificate attachment preview/download static contract passed')

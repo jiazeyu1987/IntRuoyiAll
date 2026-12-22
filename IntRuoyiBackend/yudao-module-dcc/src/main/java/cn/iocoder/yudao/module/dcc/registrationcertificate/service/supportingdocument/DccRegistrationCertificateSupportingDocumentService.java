@@ -197,7 +197,9 @@ public class DccRegistrationCertificateSupportingDocumentService {
                 || !"CURRENT".equals(rows.get(0).versionStatus())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_SUPPORTING_DOCUMENT_REQUIRED);
         }
-        String type = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(rows.get(0).factsJson()).getCertificateType();
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(rows.get(0).factsJson());
+        if (facts.isFiling()) throw new ServiceException(400, "第一类备案凭证不办理延续材料");
+        String type = facts.getCertificateType();
         if (!("DOMESTIC".equals(type) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(command.documentType()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_SUPPORTING_DOCUMENT_REQUIRED);
         }

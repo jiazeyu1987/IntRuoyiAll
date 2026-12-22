@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.activation;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -100,6 +101,11 @@ public class DccRegistrationCertificateActivationService {
         if (!ceRenewal && (pending.getEffectiveDate() == null || pending.getEffectiveDate().isAfter(businessClock.businessDate()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
         }
+        var source = snapshotMapper.selectById(certificate.getCurrentSnapshotId());
+        if (source == null || !Objects.equals(source.getVersionId(), current.getId())
+                || DccRegistrationCertificateFacts.parse(source.getFactsJson()).isFiling()) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        }
         RenewalVoidSelection voidSelection = renewalVoidSelection(command);
         var changes = DccRegistrationCertificateRenewalChange.listForRenewal(
                 jdbcTemplate, command.tenantId(), command.certificateId());
@@ -174,6 +180,7 @@ public class DccRegistrationCertificateActivationService {
                 command.pendingVersionId(), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
         var pendingFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
                 .parse(pendingSnapshot.getFactsJson());
+        if (pendingFacts.isFiling()) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
         boolean domestic = "DOMESTIC".equals(pendingFacts.getCertificateType());
         List<Long> retainedChanges = domestic ? changes.stream().filter(DccRegistrationCertificateRenewalChange::isApplied)
                 .map(DccRegistrationCertificateRenewalChange::id)

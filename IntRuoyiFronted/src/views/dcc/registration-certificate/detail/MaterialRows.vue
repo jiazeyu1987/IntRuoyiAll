@@ -20,7 +20,14 @@ v-for="row in group.rows" :key="row.id" :class="compact ? 'file' : 'mrow'"
         </div>
       </template>
       <template v-else>
-        <strong>{{ row.label }}</strong>
+        <strong>
+          <input v-if="requestPicker"
+            type="checkbox" :aria-label="'选择下载 ' + row.originalName"
+            :checked="requestPicker.checked.has(String(row.id))"
+            :disabled="!!busy || (!authorized.has(String(row.id)) && requestPicker.states.get(String(row.id)) !== '')"
+            @change="toggleRequest(row.id)" />
+          {{ row.label }}
+        </strong>
         <div class="fn">
           <RegistrationFileIcon :file-name="row.originalName" />
           <button class="link" @click="emit('preview', row)">{{ row.originalName }}</button>
@@ -33,18 +40,31 @@ v-for="row in group.rows" :key="row.id" :class="compact ? 'file' : 'mrow'"
         <button
 v-if="authorized.has(String(row.id))" class="link" type="button" :disabled="!!busy"
           :data-testid="anchor(row) + '-download'" @click="emit('download', row.id)">{{ busy === String(row.id) ? '下载中…' : '单独下载' }}</button>
+        <template v-else-if="requestPicker">
+          <button v-if="requestPicker.states.get(String(row.id)) === ''" type="button" class="link"
+            @click="requestPicker.open(row.id)">申请下载</button>
+          <small v-else class="muted">{{ requestPicker.states.get(String(row.id)) || '未获下载授权' }}</small>
+        </template>
         <small v-else class="muted">未获下载授权</small>
       </div>
     </div>
   </template>
 </template>
 <script setup lang="ts">
+import type { RequestPicker } from '../download/types'
 import { computed } from 'vue'
 import type { Id } from '@/api/dcc/registrationCertificate/archive'
 import { operationLabel, type Material } from './materials'
 import RegistrationFileIcon from './RegistrationFileIcon.vue'
-const props = defineProps<{ rows: Material[]; compact?: boolean; historical?: boolean; batch?: boolean; busy: string; authorized: Set<string> }>()
+const props = defineProps<{ rows: Material[]; requestPicker?: RequestPicker; compact?: boolean; historical?: boolean; batch?: boolean; busy: string; authorized: Set<string> }>()
 const emit = defineEmits<{ preview: [Material]; download: [Id] }>()
+const toggleRequest = (id: Id) => {
+  const key = String(id)
+  const picker = props.requestPicker
+  if (!picker || (!props.authorized.has(key) && picker.states.get(key) !== '')) return
+  if (picker.checked.has(key)) picker.checked.delete(key)
+  else picker.checked.add(key)
+}
 const anchor = (row: Material) => row.source.operation === 'renewal' ? 'registration-certificate-renewal-attachment'
   : row.source.operation === 'change' ? 'registration-certificate-change-attachment' : 'registration-certificate-detail-attachment'
 const sections = computed(() => {

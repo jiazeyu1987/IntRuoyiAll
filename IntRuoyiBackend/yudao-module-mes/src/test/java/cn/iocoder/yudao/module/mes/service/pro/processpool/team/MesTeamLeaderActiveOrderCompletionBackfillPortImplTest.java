@@ -120,8 +120,10 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
-    void releaseCompletionReplaysExistingReceiptAfterItsOwnBackfillWrites(boolean confirmedPartial, boolean hasLoss) {
+    @org.junit.jupiter.params.provider.CsvSource({"false,false,false", "true,false,false", "false,true,false",
+            "true,true,false", "false,true,true"})
+    void releaseCompletionReplaysExistingReceiptAfterItsOwnBackfillWrites(
+            boolean confirmedPartial, boolean hasLoss, boolean historicalReceipt) {
         when(lossSourceReader.read(any())).thenReturn(lossSources(hasLoss ? new BigDecimal("2.5") : BigDecimal.ZERO));
         if (confirmedPartial) {
             when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(
@@ -195,19 +197,14 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
                     .setRawPayload("{\"outputQuantity\":10,\"materialDetails\":[{\"materialId\":1001,\"outputQuantity\":8.25}]}");
         }
         var first = service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
-                .setOutputSnapshotId(hasLoss ? 101L : null)
                 .setActiveOrderId(10L).setIdempotencyKey("release-round-1")
                 .setConfirmNoReplenishmentInfo(true).setConfirmIncompleteProgress(confirmedPartial));
-        var flow6 = new MesFlow6CompletionBackfillReceipt().setActiveOrderId(10L).setWorkOrderId(30L)
-                .setTenantId(1L).setFormalSourceSnapshotJson(stored.get().getFormalSourceSnapshotJson());
-        var output = MesFinishedOutputFact.fromVerifiedReceipt(flow6);
-        if (hasLoss) {
-            assertEquals(101L, output.snapshotId());
-            assertEquals(1001L, output.productId());
-            assertEquals(0, new BigDecimal("8.25").compareTo(output.quantity()));
-            assertThrows(IllegalStateException.class, () -> MesFinishedOutputFact.fromVerifiedReceipt(flow6.setWorkOrderId(31L)));
-        } else {
-            org.junit.jupiter.api.Assertions.assertNull(output);
+        // Even when the route produces the order product, completion stores only the original production evidence.
+        var snapshot = JsonUtils.parseTree(stored.get().getFormalSourceSnapshotJson());
+        assertFalse(snapshot.has("finishedOutput"));
+        assertTrue(snapshot.has("productionFacts"));
+        if (historicalReceipt) {
+            useArchivedReceiptFixture(stored.get());
         }
         String receiptHash = stored.get().getReceiptHash();
         assertEquals(2, auditCommands.size());
@@ -229,6 +226,13 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         verify(activeOrders, org.mockito.Mockito.times(1)).markCompleted(10L, 2, 20L);
         verify(backfillMapper, org.mockito.Mockito.times(hasLoss ? 3 : 2)).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
 
+        if (historicalReceipt) {
+            var event = eventMapper.selectByIdForUpdateNowait(401L);
+            event.setReportOutputQuantity(BigDecimal.ONE);
+            assertThrows(ServiceException.class, () -> service.completeForRelease(20L,
+                    new MesTeamLeaderActiveOrderReleaseApplyCommand().setActiveOrderId(10L).setIdempotencyKey("changed-event")));
+            event.setReportOutputQuantity(BigDecimal.TEN);
+        }
         var changed = pickListItem();
         changed.setLotNumber("REAL-SOURCE-CHANGE");
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(changed));
@@ -243,6 +247,21 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertThrows(ServiceException.class, () -> service.completeForRelease(20L, new MesTeamLeaderActiveOrderReleaseApplyCommand()
                 .setActiveOrderId(10L).setIdempotencyKey("tampered-receipt")));
         verify(receipts, org.mockito.Mockito.times(1)).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
+    }
+
+    private static void useArchivedReceiptFixture(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        var source = (ObjectNode) MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .parseExact(receipt.getFormalSourceSnapshotJson());
+        source.putObject("finishedOutput").put("snapshotId", 101L).put("productId", 1001L)
+                .put("wholeOrderRework", false).put("quantity", new BigDecimal("8.25"));
+        ((ObjectNode) source.at("/productionFacts/events/0")).put("reportOutputQuantity", BigDecimal.TEN);
+        receipt.setFormalSourceSnapshotJson(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .canonicalize(source.toString()));
+        receipt.setSourceSnapshotHash(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                .sourceSnapshotHash(receipt.getFormalSourceSnapshotJson(), receipt.getLossConditionFactsJson()));
+        receipt.setRequestPayloadHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(
+                "10|2|" + receipt.getRequestIdempotencyKey() + "|true|outputSnapshotId=101"));
+        receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
     }
 
     @Test

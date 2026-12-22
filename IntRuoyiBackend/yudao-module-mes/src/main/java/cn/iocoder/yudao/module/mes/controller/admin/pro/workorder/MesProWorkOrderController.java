@@ -37,7 +37,6 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBatchCodeService;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderOutputService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -69,7 +68,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDE
 public class MesProWorkOrderController {
     @Resource private MesProWorkOrderService workOrderService;
     @Resource private MesProWorkOrderBatchCodeService batchCodeService;
-    @Resource private MesProWorkOrderOutputService outputService;
     @Resource private MesMdItemService itemService;
     @Resource private MesMdClientService clientService;
     @Resource private MesMdVendorService vendorService;
@@ -94,15 +92,6 @@ public class MesProWorkOrderController {
     @ApiAccessLog(requestEnable = false)
     public CommonResult<Boolean> supplementBatchCode(@Valid @RequestBody MesProWorkOrderSupplementBatchCodeReqVO request) {
         batchCodeService.supplement(request);
-        return success(true);
-    }
-
-    @PutMapping("/confirm-output")
-    @Operation(summary = "按凭证人工确认已上市放行工单的成品数量")
-    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
-    @ApiAccessLog(requestEnable = false)
-    public CommonResult<Boolean> confirmOutput(@Valid @RequestBody MesProWorkOrderConfirmOutputReqVO request) {
-        outputService.confirmOutput(request);
         return success(true);
     }
 
@@ -213,20 +202,11 @@ public class MesProWorkOrderController {
         Map<Long, MesProWorkOrderDO> parentMap = workOrderService
                 .getWorkOrderMap(convertSet(list, MesProWorkOrderDO::getParentId));
         Map<Long, List<MesKingdeeProductionMaterialListDO>> materialListMap = buildMaterialListMapByWorkOrderId(list);
-        Map<Long, String> confirmationIds = outputService.confirmableDecisionIds(list);
         return BeanUtils.toBean(list, MesProWorkOrderRespVO.class, vo -> {
             MesProWorkOrderDO workOrder = workOrderMap.get(vo.getId());
             if (workOrder != null) {
-                vo.setOutputConfirmationDecisionId(confirmationIds.get(vo.getId()));
                 vo.setBatchCodeSupplementable(batchCodeService.isCandidate(workOrder));
                 vo.setProductSpecification(workOrder.getMaterialSpecification());
-                if (workOrder.getReleaseDecisionId() != null && workOrder.getOutputAccountingStatus() == null
-                        && (workOrder.getQuantityProduced() == null || workOrder.getQuantityProduced().signum() == 0)) {
-                    vo.setOutputAccountingStatus("PENDING");
-                    if (workOrder.getOutputAccountingReason() == null) {
-                        vo.setOutputAccountingReason("历史订单待核实");
-                    }
-                }
             }
             if (erpSyncRecordByWorkOrderId.containsKey(vo.getId())) {
                 // An ERP-linked order must show the ERP timestamp, including null for historical rows not yet resynced.

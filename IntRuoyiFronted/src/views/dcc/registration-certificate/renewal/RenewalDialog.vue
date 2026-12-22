@@ -89,49 +89,56 @@
               />
             </el-form-item>
           </el-col>
-          <el-col v-if="!isCeRenewal" :span="12" :xs="24">
-            <el-form-item label="类别" prop="classification">
-              <el-select
-                v-model="form.classification"
-                clearable
-                placeholder="请选择变更后的类别"
-                data-testid="registration-certificate-renewal-classification"
-              >
-                <el-option
-                  v-for="option in REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS"
-                  :key="option"
-                  :label="option"
-                  :value="option"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
         </template>
-        <el-col :span="24" :xs="24">
-          <el-form-item label="延续注册证文件" required>
-            <el-upload
-              v-model:file-list="fileList"
-              action="#"
-              :auto-upload="false"
-              :limit="1"
-              :on-change="handleFileChange"
-              :on-remove="handleFileRemove"
-              accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
-              data-testid="registration-certificate-renewal-file"
+        <el-col :span="12" :xs="24">
+          <el-form-item label="产品分类" prop="classification" required>
+            <el-select
+              v-model="form.classification"
+              :disabled="!isCeRenewal && !form.categoryChanged"
+              placeholder="请选择产品分类"
+              data-testid="registration-certificate-renewal-classification"
             >
-              <el-button>
-                <Icon icon="ep:upload" class="mr-5px" />选择文件
-              </el-button>
-            </el-upload>
+              <el-option
+                v-for="option in classificationOptions(currentFacts?.certificateType).filter(item => item !== '第一类')"
+                :key="option"
+                :label="option"
+                :value="option"
+              />
+            </el-select>
+            <span v-if="form.classification && !isStandardClassification(currentFacts?.certificateType, form.classification)">
+              原分类为“{{ form.classification }}”，请重新选择产品分类
+            </span>
           </el-form-item>
         </el-col>
-        <el-col v-if="isCeRenewal" :span="24" :xs="24">
-          <OptionalCeMaterials v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/>
-        </el-col>
-        <el-col v-else :span="24" :xs="24">
-          <UploadMaterialSlot v-model="domesticModelFiles" title="型号规格表" hint="选传，支持多个文件"/>
-          <UploadMaterialSlot v-model="domesticTechnicalFiles" title="技术要求" hint="选传，支持多个文件"/>
-          <UploadMaterialSlot v-model="domesticOtherFiles" title="其他" hint="选传，支持多个文件"/>
+        <el-col :span="24" :xs="24">
+          <div class="upload-material-grid">
+            <el-form-item class="renewal-primary" label="延续注册证文件" label-position="top" required>
+              <el-upload
+                class="renewal-primary__picker"
+                v-model:file-list="fileList"
+                action="#"
+                :auto-upload="false"
+                :limit="1"
+                :on-change="handleFileChange"
+                :on-remove="handleFileRemove"
+                accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                data-testid="registration-certificate-renewal-file"
+              >
+                <el-button>
+                  <Icon icon="ep:upload" class="mr-5px" />选择文件
+                </el-button>
+              </el-upload>
+            </el-form-item>
+            <OptionalCeMaterials v-if="isCeRenewal" v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/>
+            <div v-else class="upload-category">
+              <div class="upload-category__heading">补充材料 <span class="upload-category__hint">支持多选或拖拽</span></div>
+              <div class="upload-category__rows">
+                <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表" hint="选传，支持多个文件"/>
+                <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" hint="选传，支持多个文件"/>
+                <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他" hint="选传，支持多个文件"/>
+              </div>
+            </div>
+          </div>
         </el-col>
         <el-col v-if="!isCeRenewal" :span="24" :xs="24">
           <el-divider content-position="left">延续生效时的作废选择</el-divider>
@@ -167,7 +174,7 @@ import {
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
-import { parseFacts } from '../shared/facts'
+import { isFiling, parseFacts, classificationOptions, isStandardClassification } from '../shared/facts'
 import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
@@ -218,7 +225,6 @@ const renewalDateLabel = (value: unknown) => {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value
   return '\u65e5\u671f\u672a\u8bb0\u5f55'
 }
-const REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS = ['三类', '二类', '一类'] as const
 const RENEWAL_DATE_ORDER_MESSAGE = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const RENEWAL_APPROVAL_DATE_MESSAGE = '批准日期不能晚于当前日期'
 
@@ -232,7 +238,8 @@ const form = reactive({
 })
 
 const certificate = computed(() => props.certificate)
-const isCeRenewal = computed(() => certificate.value ? parseFacts(certificate.value.factsJson).certificateType === 'CE' : false)
+const currentFacts = computed(() => certificate.value ? parseFacts(certificate.value.factsJson) : undefined)
+const isCeRenewal = computed(() => currentFacts.value?.certificateType === 'CE')
 const currentCertificateNo = computed(() => {
   if (!certificate.value) return ''
   const facts = parseFacts(certificate.value.factsJson)
@@ -270,6 +277,7 @@ watch(() => [props.modelValue, props.certificate], async (_, previous) => {
   voidChangeIds.value = []
   voidOriginalCertificate.value = false
   if (!props.modelValue || !props.certificate) return
+  form.classification = currentFacts.value?.classification ?? ''
   if (isCeRenewal.value) {
     form.certificateNo = currentCertificateNo.value
     return
@@ -375,8 +383,8 @@ const rules = reactive<FormRules>({
   classification: [
     {
       validator: (_rule, value: string, callback) => {
-        if (form.categoryChanged && !value?.trim()) {
-          callback(new Error('请选择变更后的类别'))
+        if (value === '第一类' || !isStandardClassification(currentFacts.value?.certificateType, value)) {
+          callback(new Error(!isCeRenewal.value && !form.categoryChanged ? '原分类不符合标准，请选择分类变更并重新选择产品分类' : '请选择产品分类'))
           return
         }
         callback()
@@ -429,7 +437,7 @@ const handleFileRemove = () => {
 const handleCategoryChanged = () => {
   if (!form.categoryChanged) {
     form.certificateNo = ''
-    form.classification = ''
+    form.classification = currentFacts.value?.classification ?? ''
     formRef.value?.clearValidate(['certificateNo', 'classification'])
   }
 }
@@ -447,6 +455,10 @@ const submit = async () => {
 const submitRenewal = async (request: number) => {
   if (!isCeRenewal.value && (historyLoading.value || historyError.value)) return
   submitError.value = ''
+  if (isFiling(currentFacts.value) || form.classification === '第一类') {
+    submitError.value = '备案凭证不办理延续'
+    return
+  }
   if (props.certificate && parseFacts(props.certificate.factsJson).certificateType === 'FDA') {
     submitError.value = 'FDA不适用到期延续，请通过变更办理批准信函或产品资料更新'
     return
@@ -480,7 +492,7 @@ const submitRenewal = async (request: number) => {
   if (!isCeRenewal.value) payload.append('categoryChanged', String(form.categoryChanged))
   if (isCeRenewal.value || form.categoryChanged) {
     payload.append('certificateNo', form.certificateNo.trim())
-    if (!isCeRenewal.value) payload.append('classification', form.classification.trim())
+    payload.append('classification', form.classification.trim())
   }
   payload.append('file', selectedFile.value)
   if (!isCeRenewal.value) {
@@ -523,9 +535,54 @@ const submitRenewal = async (request: number) => {
 
 <style lang="scss">
 .registration-certificate-renewal-dialog {
-  .renewal-upload-category { margin: 12px 0; }
-  .renewal-upload-category__heading { margin: 2px 0 7px; color: var(--el-text-color-primary); font-size: 13px; }
-  .renewal-upload-category__rows { padding: 0; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
+  .upload-material-grid {
+    margin-bottom: 20px;
+  }
+
+  .upload-material-grid > .renewal-primary.el-form-item {
+    margin: 0;
+
+    > .el-form-item__label {
+      justify-content: flex-start;
+      gap: 0;
+      width: auto !important;
+      margin: 0;
+    }
+
+    > .el-form-item__content {
+      padding: 14px;
+      margin-left: 0 !important;
+    }
+
+    .renewal-primary__picker,
+    .el-upload {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      justify-content: center;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .el-upload {
+      padding-block: 22px;
+      box-sizing: border-box;
+    }
+
+    .el-upload .el-button {
+      border-radius: 8px;
+      font-size: 12px;
+    }
+
+    .el-upload-list {
+      width: 100%;
+      margin: 0;
+    }
+
+    .el-upload-list__item {
+      margin: 8px 0 0;
+    }
+  }
 }
 .registration-certificate-renewal-dialog.el-dialog {
   max-width: calc(100vw - 24px);

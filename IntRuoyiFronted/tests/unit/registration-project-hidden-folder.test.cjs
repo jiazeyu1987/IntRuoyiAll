@@ -12,7 +12,7 @@ new Function('exports', transpile(fs.readFileSync('src/views/dcc/controlled-file
 
 function state() {
   const names = [
-    'DCC_PROJECT_CODE_UNCLASSIFIED_TYPE', 'associatedNavigationFiles', 'showHiddenAssociatedFolders',
+    'DCC_PROJECT_CODE_UNCLASSIFIED_TYPE', 'associatedFilesError', 'associatedNavigationFiles', 'showHiddenAssociatedFolders',
     'associatedFilesTotal', 'selectedAssociatedFileIds', 'selectedAssociatedStageKey', 'selectedAssociatedTypeKey',
     'focusedAssociatedFileId', 'normalizeAssociatedLevel', 'associatedTaxonomyStageRows',
     'associatedTaxonomyStageOptions', 'associatedTaxonomyStageNames', 'associatedTaxonomyStageNameMap',
@@ -78,7 +78,9 @@ test('actual deep-link focus explicitly reveals its file and a new project reset
   assert.equal(s.applyAssociatedRouteFocus(), true)
   assert.equal(s.showHiddenAssociatedFolders.value, true)
   assert.deepEqual(s.selectedAssociatedPagedFiles.value.map(f => f.id), [11])
+  s.associatedFilesError.value = '旧项目错误'
   s.resetAssociatedFilesState()
+  assert.equal(s.associatedFilesError.value, '')
   assert.equal(s.showHiddenAssociatedFolders.value, false)
   assert.deepEqual(s.associatedNavigationFiles.value, [])
 })

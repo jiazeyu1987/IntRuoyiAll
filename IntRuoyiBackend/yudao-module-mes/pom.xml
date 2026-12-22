@@ -601,6 +601,7 @@
                                 <testInclude>**/MesProRouteWorkstationServiceTest.java</testInclude>
                                 <testInclude>**/MesSimpleParserPublishServiceTest.java</testInclude>
                                 <testInclude>**/MesProRouteTreeServiceTest.java</testInclude>
+                                <testInclude>**/CopiedRouteRegistrationTest.java</testInclude>
                                 <testInclude>**/MesProRouteVersionPublishProjectionServiceTest.java</testInclude>
                                 <testInclude>**/MesMdAutoCodeSerialNumberPartStrategyTest.java</testInclude>
                             </testIncludes>
@@ -618,6 +619,7 @@
                                 <include>**/MesProRouteWorkstationServiceTest.java</include>
                                 <include>**/MesSimpleParserPublishServiceTest.java</include>
                                 <include>**/MesProRouteTreeServiceTest.java</include>
+                                <include>**/CopiedRouteRegistrationTest.java</include>
                                 <include>**/MesProRouteVersionPublishProjectionServiceTest.java</include>
                                 <include>**/MesMdAutoCodeSerialNumberPartStrategyTest.java</include>
                             </includes>

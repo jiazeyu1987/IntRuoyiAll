@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.dcc.service.projectcode.folder;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.*;
-import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.service.gxpaudit.*;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -20,8 +19,6 @@ public class DccFolderTemplateService {
     @Resource private DccFolderTemplateMapper templateMapper;
     @Resource private DccProjectFolderMapper folderMapper;
     @Resource private DccProjectCodeMapper projectMapper;
-    @org.springframework.context.annotation.Lazy
-    @Resource private DccQmsFolderAccessService qmsAccess;
     @Resource private PermissionApi permissionApi;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccess;
     @Resource private DccFolderTemplateHistoryMapper historyMapper;
@@ -161,11 +158,6 @@ public class DccFolderTemplateService {
     /** 返回真实项目目录，包括尚无文件的空目录；不从文件列表/NAS推断，也不写业务事实。 */
     @Transactional(readOnly = true)
     public List<DccProjectFolderDO> readProjectFolders(Long userId, Long projectId) {
-        var project = projectMapper.selectById(projectId);
-        if (DccQmsFolderAccessService.isEnabledQms(project)) {
-            var access = qmsAccess.requireBrowse(userId, project);
-            return listProjectFolders(projectId).stream().filter(folder -> access.canSeeFolder(folder.getId())).toList();
-        }
         projectAccess.assertProjectViewerOrAbove(userId, projectId);
         return listProjectFolders(projectId);
     }

@@ -86,10 +86,9 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     @Test
     void previewReadsOnlyLocalFactsAndDoesNotTreatPartialInspectionAsPassed() {
         var order = order().setReworkSourceActiveOrderId(9L);
-        var candidates = java.util.List.of(new MesFinishedOutputCalculator.Candidate(101L, "包装"));
         when(activeOrderMapper.selectById(10L)).thenReturn(order);
         var blockers = java.util.List.of(new MesOrderException("PRODUCTION_COMPLETION", "工序“粗洗”：缺少组长复核确认记录"));
-        when(progressPort.preview(20L, order)).thenReturn(progress().setOutputCandidates(candidates)
+        when(progressPort.preview(20L, order)).thenReturn(progress()
                 .setProductionBlockers(blockers)
                 .setProductionProgressPercent(BigDecimal.valueOf(98))
                 .setInspectionProgressPercent(BigDecimal.valueOf(80))
@@ -100,8 +99,6 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         assertEquals(java.util.List.of("DEVIATION_OPEN", "PICK_LIST_MISSING", "PRODUCTION_INCOMPLETE", "PQC_INCOMPLETE"),
                 view.orderExceptions().stream().map(MesOrderException::code).toList());
         assertEquals(blockers, view.productionBlockers());
-        assertEquals(candidates, view.outputCandidates());
-        org.junit.jupiter.api.Assertions.assertTrue(view.rework());
         org.junit.jupiter.api.Assertions.assertNull(view.completedAt());
         verify(pickListCompletionSourceService, never()).freezeForCompletion(any(), any(), any());
         org.mockito.Mockito.verifyNoInteractions(backfillPort, gxpAuditService);

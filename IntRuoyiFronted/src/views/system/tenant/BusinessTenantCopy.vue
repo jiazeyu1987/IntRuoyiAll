@@ -28,6 +28,7 @@
       <el-form-item label="复制范围">
         <el-checkbox-group v-model="scopes" class="copy-scopes">
           <el-checkbox value="ACCOUNTS" disabled>部门、岗位、用户、业务权限及签名授权</el-checkbox>
+          <el-checkbox value="APPROVAL_POLICIES">业务审批策略及关联审批流程</el-checkbox>
           <el-checkbox value="ERP">ERP 业务账、金蝶订单及用料</el-checkbox>
           <el-checkbox value="PRODUCTS" :disabled="certificates">产品目录、项目与关联</el-checkbox>
           <el-checkbox value="DEVICES">车间、工位、设备与分组</el-checkbox>
@@ -76,12 +77,15 @@
           >只新建租户，不覆盖已有数据。副本关闭 ERP
           外部写入，不复制生产历史、签署记录、放行结果或在途审批。</p
         >
+        <p v-if="has('APPROVAL_POLICIES')"
+          >复制通用审批策略的当前配置、仍生效的版本及其所需流程。文控受控文件策略随文控复制，工序表单策略随所选工艺路线复制。无法对应的审批人或表单会阻止复制。</p
+        >
         <p v-if="has('ERP')"
           >金蝶生产订单按未投产状态复制，包含对应的用料和未关联订单的金蝶用料，不含本地自建订单及其用料。ERP 或展厅所需的产品主数据会一并复制。</p
         >
         <p v-else-if="has('SHOWROOM')">展厅所需的产品主数据会一并复制。</p>
         <p v-if="has('DOCUMENT_RULES')"
-          >文控启用系统内置流程，不复制文控正文或自定义 BPM 流程。{{
+          >文控启用系统内置流程，不复制文控正文或自定义文控流程。{{
             certificates ? '注册证提醒默认关闭。' : ''
           }}</p
         >
@@ -104,6 +108,12 @@
       <el-descriptions :column="3" border>
         <el-descriptions-item label="用户">{{ result.users }}</el-descriptions-item>
         <el-descriptions-item label="签名授权">{{ result.signatures }}</el-descriptions-item>
+        <el-descriptions-item v-if="has('APPROVAL_POLICIES')" label="通用审批策略">{{
+          result.approvalPolicies
+        }}</el-descriptions-item>
+        <el-descriptions-item v-if="has('APPROVAL_POLICIES')" label="关联审批流程">{{
+          result.approvalProcesses
+        }}</el-descriptions-item>
         <el-descriptions-item v-if="has('ERP') || edhr" label="生产订单">{{
           result.orders
         }}</el-descriptions-item>
@@ -189,6 +199,8 @@ interface Result {
   packageId: number
   users: number
   signatures: number
+  approvalPolicies: number
+  approvalProcesses: number
   orders: number
   projects: number
   devices: number

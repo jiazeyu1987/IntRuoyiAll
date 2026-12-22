@@ -96,6 +96,7 @@ export interface DccRegistrationCertificatePageReqVO extends PageParam {
 
 export interface DccRegistrationCertificatePageItemVO {
   entrustedProduction?: boolean
+  selfProduction?: boolean
   historicalImport?: boolean
   factsJson?: string
   certificateId: number | string
@@ -327,7 +328,27 @@ export interface DccRegistrationCertificateAccessRequestSubmitReqVO {
   purpose: string
   projectCodeId?: number | string
   businessFileIds?: Array<number | string>
+  fileRevisions?: Record<string, string>
 }
+
+export interface RegistrationDownloadOption {
+  businessFileId: number | string
+  revision?: string
+  status: 'AVAILABLE' | 'PENDING' | 'AUTHORIZED' | 'REJECTED' | 'WITHDRAWN'
+  rejectReason?: string
+}
+
+export const getRegistrationDownloadOptions = (certificateId: number | string, businessFileIds: Array<number | string>) =>
+  request.post<RegistrationDownloadOption[]>({
+    url: '/dcc/registration-certificates/access-requests/download-options',
+    params: { certificateId }, data: businessFileIds
+  })
+
+export const findRegistrationDownloadSubmission = (key: string) =>
+  request.get<{ requestId?: number | string; status?: string }>({
+    url: '/dcc/registration-certificates/access-requests/download-submission',
+    headers: { 'Idempotency-Key': key }
+  })
 
 export interface DccRegistrationCertificateAccessReasonReqVO {
   reason: string
@@ -340,7 +361,7 @@ export interface DccRegistrationCertificateGrantStatusVO {
   grantType: string
   status: string
   grantedAt?: string
-  expiresAt?: string
+  expiresAt?: string | null
   revokedAt?: string
   revokeReason?: string
 }
@@ -638,12 +659,12 @@ export const registrationCertificateDownloadResult = (response: { headers: Recor
     throw new Error('下载响应缺少服务端文件名，已拒绝保存文件。')
   }
   const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
-  const plainName = /filename="?([^";]+)"?/i.exec(disposition)?.[1]
+  const plainName = /filename="([^"]+)"/i.exec(disposition)?.[1] ?? /filename=([^;]+)/i.exec(disposition)?.[1]
   const fileName = encodedName ? decodeURIComponent(encodedName) : plainName
   if (!fileName || !fileName.trim()) {
     throw new Error('下载响应文件名无效，已拒绝保存文件。')
   }
-  return { blob: response.data, fileName: fileName.trim() }
+  return { blob: response.data, fileName }
 }
 
 export const getRegistrationCertificateFileDownloadGrantStatuses = async (

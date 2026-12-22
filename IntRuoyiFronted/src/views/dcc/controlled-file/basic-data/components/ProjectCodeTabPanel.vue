@@ -186,7 +186,15 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
             :width="getProjectCodeColumnWidthString('projectName')"
             :min-width="getProjectCodeColumnMinWidthString('projectName', 220)"
             v-bind="sortColumnAttrs('projectName')"
-          />
+          >
+            <template #default="{ row }">
+              <span v-if="isMyProject(row)" class="project-code-owner">
+                <span class="project-code-owner__name" :title="row.projectName">{{ row.projectName }}</span>
+                <span class="project-code-owner__badge">我负责</span>
+              </span>
+              <template v-else>{{ row.projectName }}</template>
+            </template>
+          </el-table-column>
           <el-table-column
             v-if="isProjectCodeColumnVisible('projectCode')"
             label="项目代码"
@@ -1730,6 +1738,8 @@ const router = useRouter()
 const canOpenLinkedPage = (path: string, permission: string) => canOpenProjectLinkedPage(router, path, permission)
 const canQueryAssociatedFiles = computed(() => checkPermi(['dcc:project-code:query']) && checkPermi(['dcc:controlled-file:query']))
 const userStore = useUserStore()
+const isMyProject = (row: DccProjectCodeRespVO) =>
+  row.projectLeaderUserId != null && String(row.projectLeaderUserId) === String(userStore.getUser.id)
 const isProjectAdministrator = computed(() => checkRole(['super_admin', 'tenant_admin', 'dcc_project_code_admin']))
 const isProjectLeaderRole = computed(() => checkRole(['dcc_project_leader']) && !isProjectAdministrator.value)
 const canMaintainProjectMetadata = (row?: DccProjectCodeRespVO | null) => !!row &&
@@ -1787,6 +1797,10 @@ const projectDefaultAttributeResult = computed<{ attributes?: ProjectAttributes;
 })
 const projectAttributesSaved = async (id: number | string) => {
   const refreshed = await getProjectCode(id)
+  const previous = list.value.find((row) => String(row.id) === String(id))
+  if (previous && !isMyProject(previous) && isMyProject(refreshed)) {
+    queryParams.pageNo = 1
+  }
   if (String(selectedProjectCode.value?.id) === String(id)) selectedProjectCode.value = refreshed
   if (String(projectAccessRuleProject.value?.id) === String(id)) projectAccessRuleProject.value = refreshed
   if (formVisible.value && String(formData.value.id) === String(id)) formData.value.projectLeader = refreshed.projectLeader || ''
@@ -3989,6 +4003,33 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 .scheme-d-basic-data-page--dcc-project-code :deep(.el-table th.el-table__cell) {
   background: #f5f8f9;
   font-size: 12px;
+}
+
+.project-code-owner {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 6px;
+  color: #176b62;
+  background: #edf7f5;
+  border-left: 3px solid var(--el-color-primary);
+}
+
+.project-code-owner__name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-code-owner__badge {
+  flex: none;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 16px;
+  background: #e0f1ed;
+  border: 1px solid #c5e2dc;
+  border-radius: 9px;
 }
 
 .scheme-d-basic-data-page--dcc-project-code :deep(.el-pagination),

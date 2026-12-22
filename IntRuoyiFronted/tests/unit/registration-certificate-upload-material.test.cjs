@@ -45,3 +45,29 @@ test('prototype card retains real multi-file selection, removal and mandatory ma
  assert.match(html,/multiple/)
  assert.doesNotMatch(html,/模拟上传|清空/)
 })
+
+test('grouped CE materials retain multi-selection, clear, removal and the full filename', async () => {
+  const name = '注册证-使用说明书-与申报材料一致的文件名称.pdf'
+  const html = await render([item(name), item('第二份.pdf')], {
+    grouped: true, title: '说明书', required: false, hint: '选传，支持多个文件'
+  })
+  for (const text of ['is-grouped', '说明书', '选传', '选择文件', '已选 2 项', '清空', '删除' + name, '删除第二份.pdf']) {
+    assert.ok(html.includes(text), text)
+  }
+  assert.ok(html.includes('title="' + name + '"'))
+  assert.match(html, /multiple/)
+  assert.doesNotMatch(html, /必传/)
+})
+
+test('grouped FDA rows display the current hint, error and removal action together', async () => {
+  const html = await render([item('IFU.pdf')], {
+    grouped: true, prototype: true, title: 'Indications for Use',
+    hint: '请选择新 K 号对应的文件', errorMessage: '文件上传失败，请重新选择'
+  })
+  for (const text of ['必传', '选择文件', 'Indications for Use', '请选择新 K 号对应的文件', '文件上传失败，请重新选择', '删除IFU.pdf']) {
+    assert.ok(html.includes(text), text)
+  }
+  assert.match(html, /is-error/)
+  assert.match(html, /multiple/)
+  assert.doesNotMatch(html, /清空/)
+})

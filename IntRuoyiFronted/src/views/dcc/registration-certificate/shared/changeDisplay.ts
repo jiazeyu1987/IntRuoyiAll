@@ -1,4 +1,4 @@
-import { factLabels, factOptions, fieldsFor, parseFacts } from './facts'
+import { isFiling, factLabels, factOptions, fieldsFor, parseFacts } from './facts'
 
 const changeLabels: Record<string, string> = {
   CERTIFICATE_INFORMATION: '注册证信息',
@@ -46,6 +46,9 @@ const productionRelation = (entrusted: unknown, self: unknown, enterprises: unkn
 
 const certificateInformation = (json: string) => {
   const facts = parseFacts(json)
+  if (isFiling(facts)) {
+    return ['备案编号：' + scalar(facts.certificateNo), '批准日期：' + scalar(facts.approvalDate)].join('\n')
+  }
   const type = facts.certificateType
   const lines = [`注册证类型：${type === 'DOMESTIC' ? '国内' : type}`, `是否瑛泰产品：${scalar(facts.ownProduct)}`]
   if (facts.projectProduct) {

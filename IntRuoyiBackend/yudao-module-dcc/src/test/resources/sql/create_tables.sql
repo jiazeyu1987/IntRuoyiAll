@@ -2793,7 +2793,7 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_grant` (
   `grant_key` VARCHAR(256) NOT NULL,
   `status` VARCHAR(32) NOT NULL,
   `granted_at` DATETIME NOT NULL,
-  `expires_at` DATETIME NOT NULL,
+  `expires_at` DATETIME NULL,
   `revoked_at` DATETIME NULL,
   `revoked_by` BIGINT NULL,
   `revoke_reason` VARCHAR(512) NULL,

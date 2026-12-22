@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateEvidenceService;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
@@ -58,7 +59,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_COMPANY_SCOPE_DENIED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_EXPIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_REMINDER_STATE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_SORT_INVALID;
@@ -172,7 +172,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
             rows.add(row);
             var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(row.snapshotId()).getFactsJson());
             facts.setCertificateType(types[index]);
-            facts.setClassification("Class I");
+            facts.setClassification(index == 2 ? "Ⅰ" : index == 0 ? "二类" : index == 3 ? "Ⅱ类" : "Class I");
             facts.setExpiryDate("FDA".equals(types[index]) ? null : index == 5 ? today.minusDays(1) : today.plusYears(5));
             facts.setEffectiveDate(index == 3 ? today.plusDays(1) : today.minusYears(1));
             jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts.toJson(), row.snapshotId());
@@ -203,10 +203,71 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
             assertEquals(rows.get(5).versionId(), actual.get(5));
         }
         query.setPageNo(1); query.setPageSize(10); query.setSortField(null); query.setSortOrder(null);
+        query.setClassification("第二类");
+        var domestic = queryService.getPage(1L,99L,query,context("CLASS-DOMESTIC-ALIASES"));
+        assertEquals(2L, domestic.getTotal());
+        assertTrue(domestic.getList().stream().allMatch(item -> "第二类".equals(item.getClassification())));
+        var otherClass = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "CLASS-IS", true, 20L);
+        var otherFacts = DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(otherClass.snapshotId()).getFactsJson());
+        otherFacts.setCertificateType("CE");
+        otherFacts.setClassification("Class Is");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", otherFacts.toJson(), otherClass.snapshotId());
+        query.setClassification("Class I");
+        assertEquals(4L, queryService.getPage(1L,99L,query,context("CLASS-PRECISE")).getTotal());
+        query.setClassification(null);
         query.setCombinedFilters(java.util.Map.of("classification",List.of("CE|Class I")));
         assertEquals(2L, queryService.getPage(1L,99L,query,context("COMBINED-CLASS-CE")).getTotal());
         query.setCombinedFilters(java.util.Map.of("classification",List.of("CE|Class I", "FDA|Class I")));
         assertEquals(4L, queryService.getPage(1L,99L,query,context("COMBINED-CLASS-BOTH")).getTotal());
+    }
+
+    @Test
+    void filingListUsesCurrentNumberApprovalAndBothProductionFlagsAndIgnoresLegacyDates() {
+        var own = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "SEED-A", false, null);
+        var factory = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "SEED-B", true, null);
+        seedFormal(1L, 10L, "ACTIVE", "CURRENT", "OTHER", false, null);
+        String update = """
+                UPDATE dcc_registration_certificate_snapshot SET facts_json=?, entrusted_production=?,
+                       self_production=?, entrusted_enterprises_json=? WHERE id=?
+                """;
+        jdbcTemplate.update(update, """
+                {"certificateType":"DOMESTIC","classification":"Ⅰ类","ownProduct":true,
+                 "certificateNo":"备-01","approvalDate":"2026-01-01","firstObtainedDate":"2000-01-01",
+                 "effectiveDate":"2001-01-01","expiryDate":"2002-01-01","certificateStatus":"EXPIRED"}
+                """, false, true, "[]", own.snapshotId());
+        jdbcTemplate.update(update, """
+                {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":false,
+                 "certificateNo":"备-02","approvalDate":"2026-01-02"}
+                """, true, false, "[{\"enterpriseId\":30,\"enterpriseName\":\"Factory A\"}]", factory.snapshotId());
+        when(companyScopeApi.getEnabledCompanyIdsForUser(99L)).thenReturn(Set.of(10L));
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+
+        var query = DccRegistrationCertificatePageQuery.builder().pageNo(1).pageSize(10)
+                .combinedFilters(Map.of("classification", List.of("DOMESTIC|第一类"))).sortOrder("asc").build();
+        for (String sort : List.of("productionMode", "certificateNo", "approvalDate")) {
+            query.setSortField(sort);
+            var page = queryService.getPage(1L, 99L, query, context("FILING-" + sort));
+            assertEquals(2L, page.getTotal());
+            assertEquals(List.of("备-01", "备-02"), page.getList().stream().map(DccRegistrationCertificatePageItem::getCertificateNo).toList());
+            var item = page.getList().get(0);
+            assertEquals(true, item.getSelfProduction());
+            assertEquals(false, item.getEntrustedProduction());
+            assertEquals(false, item.getExpired());
+            assertNull(item.getExpiryDate());
+            assertNull(item.getEffectiveDate());
+            assertNull(item.getFirstObtainedDate());
+            assertEquals("NONE", item.getVisualState());
+            assertEquals(LocalDate.of(2026, 1, 1), item.getApprovalDate());
+        }
+        query.setCombinedFilters(Map.of("productionMode", List.of("10"), "certificateNo", List.of("备-02"),
+                "approvalDateStart", List.of("2026-01-02"), "approvalDateEnd", List.of("2026-01-02")));
+        assertEquals(1L, queryService.getPage(1L, 99L, query, context("FILING-FILTER")).getTotal());
+        query.setCombinedFilters(Map.of("expiryDateEnd", List.of("2002-01-01")));
+        assertEquals(0L, queryService.getPage(1L, 99L, query, context("FILING-NO-EXPIRY")).getTotal());
+        var detail = queryService.getDetail(1L, 99L, own.certificateId(), null, context("FILING-DETAIL"));
+        assertEquals("备-01", detail.getCertificateNo());
+        assertNull(detail.getExpiryDate());
+        assertEquals("NONE", detail.getVisualState());
     }
 
     @Test
@@ -518,7 +579,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var visibleRow = page.getList().get(1);
         assertEquals("Owner A", visibleRow.getOwnerCompanyName());
         assertEquals("DCC-PROJ-20", visibleRow.getProjectCode());
-        assertEquals("II", visibleRow.getClassification());
+        assertEquals("第二类", visibleRow.getClassification());
         assertEquals("Remark CERT-VISIBLE", visibleRow.getRemark());
         assertFalse(visibleRow.getHasPendingRenewal(),
                 "a current certificate without an open renewal must remain available for renewal submission");
@@ -708,9 +769,10 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                 .productMasterId(20L)
                 .status("CURRENT")
                 .certificateNo("VISIBLE")
-                .ownerCompanyName("Owner")
+                .ownerCompanyName(jdbcTemplate.queryForObject(
+                        "SELECT name FROM mdm_enterprise WHERE tenant_id=1 AND id=10", String.class))
                 .productName("Product CERT-VISIBLE")
-                .classification("II")
+                .classification("第二类")
                 .registrantName("Sensitive Registrant")
                 .modelSpecification("Sensitive Model")
                 .productionAddress("Sensitive Production")
@@ -1042,7 +1104,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals(old.versionId(), item.getVersionId());
         assertEquals("Owner A", item.getOwnerCompanyName());
         assertEquals("Product CERT-OLD", item.getProductName());
-        assertEquals("II", item.getClassification());
+        assertEquals("第二类", item.getClassification());
         assertEquals("CERT-OLD", item.getCertificateNo());
         assertEquals("DOMESTIC", item.getCertificateType());
         assertEquals(LocalDate.of(2031, 9, 1), item.getExpiryDate());
@@ -1191,6 +1253,36 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals("K261213", page.getList().get(0).getCertificateNo());
         jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET status='OLD' WHERE id=?", fixture.versionId());
         assertEquals("K261213", queryService.getOldIndexPage(1L, 99L, query, context("FDA-OLD")).getList().get(0).getCertificateNo());
+    }
+
+    @Test
+    void filelessFilingUsesOnlyApprovedInitialRequestForAuditAndRetainsRejectedApplication() {
+        var record = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "备-A", false, null);
+        jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS system_users(id BIGINT,tenant_id BIGINT,nickname VARCHAR(64),dept_id BIGINT,deleted TINYINT)");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", """
+                {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":true,
+                 "certificateNo":"备-B","approvalDate":"2026-01-01"}
+                """, record.snapshotId());
+        LocalDateTime submitted = LocalDateTime.of(2026, 8, 16, 15, 30);
+        for (long id : List.of(8001L, 8002L, 8003L)) {
+            jdbcTemplate.update("""
+                    INSERT INTO dcc_registration_certificate_access_request
+                        (id, tenant_id, owner_company_id, certificate_id, requester_user_id,
+                         request_type, request_key, purpose, status, requested_at, reject_reason, detail_json, creator, deleted)
+                    VALUES (?,1,10,?,?,'UPLOAD_CERTIFICATE',?,'备案',?,?,?,?,'junit',0)
+                    """, id, record.certificateId(), id == 8002L ? 88L : 99L, "filing-" + id,
+                    id == 8001L ? "REJECTED" : "APPROVED", submitted, id == 8001L ? "请更正" : null,
+                    id == 8003L ? "{\"operation\":\"CHANGE_CERTIFICATE\"}" : "{\"operation\":\"UPLOAD_CERTIFICATE\"}");
+        }
+        when(companyScopeApi.getEnabledCompanyIdsForUser(99L)).thenReturn(Set.of(10L));
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+        var detail = queryService.getDetail(1L, 99L, record.certificateId(), null, context("FILING-AUDIT"));
+        assertEquals("用户-88", detail.getUploadOperatorName());
+        assertEquals(submitted, detail.getUploadedAt());
+        var evidence = new DccRegistrationCertificateEvidenceService(jdbcTemplate);
+        var rows = (List<?>) evidence.getEvidence(1L, record.certificateId(), record.versionId()).get("applications");
+        assertEquals(List.of(8002L, 8001L), rows.stream().map(row -> ((Map<?, ?>) row).get("id")).toList());
+        assertEquals(List.of(), evidence.getEvidence(1L, record.certificateId(), -1L).get("applications"));
     }
 
     @Test
@@ -1402,6 +1494,9 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                 // H2 accepts CAST(NULLIF(json_value, ...) AS DATE), but MySQL 8 can return NULL.
                 assertEquals("CASE WHEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')), 'null') "
                         + "IN ('DOMESTIC', 'CE') AND CAST(CASE WHEN "
+                        + "COALESCE(CONCAT(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')), '|', "
+                        + "REPLACE(REPLACE(UPPER(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification'))), "
+                        + "' ', ''), 'Ⅰ', 'I')), '') IN ('DOMESTIC|第一类', 'DOMESTIC|一类', 'DOMESTIC|I类', 'DOMESTIC|I') OR "
                         + "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) IN ('null', '') THEN NULL ELSE "
                         + "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) < ? THEN 1 ELSE 0 END ASC",
                         sorting.get(0).toString(), scenario);

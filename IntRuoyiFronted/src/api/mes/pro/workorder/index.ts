@@ -71,9 +71,6 @@ export interface ProWorkOrderVO {
   unitMeasureName: string
   quantity: number
   quantityProduced?: number | string | null
-  readonly outputAccountingStatus?: 'RECORDED' | 'PENDING'
-  readonly outputAccountingReason?: string
-  readonly outputConfirmationDecisionId?: string
   readonly batchCodeSupplementable?: boolean
   quantityChanged: number
   quantityScheduled: number
@@ -173,18 +170,8 @@ export interface ProWorkOrderPageReqVO extends PageParam {
   quickFilter?: TableQuickFilterValue
 }
 
-export interface ConfirmWorkOrderOutputReqVO {
-  id: ProWorkOrderVO['id']
-  releaseDecisionId: string
-  quantity: string
-  evidence: string
-}
-
-// 详情会回填编辑表单，计量结果和放行决定只由服务端维护。
+// 批号补录权限由服务端计算，不能随编辑表单提交。
 const workOrderWriteData = ({
-  outputAccountingStatus: _status,
-  outputAccountingReason: _reason,
-  outputConfirmationDecisionId: _decisionId,
   batchCodeSupplementable: _batchCodeSupplementable,
   ...data
 }: ProWorkOrderVO) => data
@@ -232,14 +219,6 @@ export const ProWorkOrderApi = {
     request.put<boolean>({
       url: '/mes/pro/work-order/supplement-batch-code',
       data: { id, batchCode },
-      ignoreErrorMessage: true,
-      skipAuthRefreshReplay: true
-    }),
-
-  confirmOutput: (data: ConfirmWorkOrderOutputReqVO) =>
-    request.put<boolean>({
-      url: '/mes/pro/work-order/confirm-output',
-      data,
       ignoreErrorMessage: true,
       skipAuthRefreshReplay: true
     }),

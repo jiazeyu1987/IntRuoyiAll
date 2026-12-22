@@ -91,7 +91,8 @@ class DccRegistrationCertificateListCombinationSqlTest {
         assertTrue(sql.contains("END <= CAST(? AS DATE)"), sql);
     }
     @Test void countAndPageUseIdenticalFilters() {
-        var query = DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of("ownerCompanyId",List.of("1","2"),"customerHeld",List.of("false"))).build();
+        var query = DccRegistrationCertificatePageQuery.builder().combinedFilters(Map.of("ownerCompanyId",List.of("1","2"),"customerHeld",List.of("false"),
+                "classification",List.of("CE|Class Is","FDA|Class II"))).build();
         String page = sql(query);
         var source = new XMLLanguageDriver().createSqlSource(new Configuration(), SqlProvider.countPage(), Map.class);
         String count = source.getBoundSql(Map.of("tenantId",1L,"query",query)).getSql().replaceAll("\\s+"," ");

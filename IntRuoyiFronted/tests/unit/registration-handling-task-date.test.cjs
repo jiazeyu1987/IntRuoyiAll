@@ -6,7 +6,8 @@ const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const drain = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await vue.nextTick() }
-const businessTime = {}, dateTime = {}
+const businessTime = {}, dateTime = {}, facts = {}
+new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8')))(facts)
 new Function('exports', transpile(fs.readFileSync('src/utils/businessTime.ts', 'utf8')))(businessTime)
 new Function('exports', 'require', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/dateTimeDisplay.ts', 'utf8')))(dateTime, id => { assert.equal(id, '@/utils/businessTime'); return businessTime })
 
@@ -18,6 +19,7 @@ function mount(dueAt, certificate, taskOverrides = {}) {
   const calls = [], exports = {}, rendered = {}, api = {}, renewal = {}
   const data = { task: { id: '3', title: 'Own task', dueAt, responsibleUserId: '1', assignedUserId: '910524', status: 'OPEN', ...taskOverrides }, events: [], canDelegate: true, canHandle: true, certificate }
   new Function('exports', 'require', transpile(fs.readFileSync('src/api/dcc/registrationCertificate/handlingTasks.ts', 'utf8')))(api, id => {
+    if (id.endsWith('/shared/facts')) return facts
     assert.equal(id, '@/config/axios')
     return { default: { get: async () => data, post: async (_, payload) => payload } }
   })
@@ -85,6 +87,24 @@ test('actual task SFC loads epoch deadline as Date and sends selected deadline a
 })
 
 const oldCertificate = { certificateId: '8', versionId: '7', rowVersion: 2, certificateNo: 'E2E-WORD1030-DOM-EXP001', firstObtainedDate: 1693497600000, effectiveDate: 1696176000000, expiryDate: 1759248000000 }
+test('filing renewal tasks stay readable without dates but never delegate or open renewal', async () => {
+  for (const dates of [{ expiryDate: null, effectiveDate: null }, oldCertificate]) {
+    const certificate = { ...dates, factsJson: JSON.stringify({certificateType:'DOMESTIC', classification:'Ⅰ类'}) }
+    const c = mount(Date.UTC(2026, 11, 1), certificate, { taskKind: 'RENEWAL' })
+    try {
+      await drain()
+      assert.equal(c.host.error, '')
+      assert.equal(c.host.detail.filingRenewal, true)
+      assert.equal(c.host.detail.canDelegate, false)
+      assert.equal(c.host.detail.canHandle, false)
+      assert.equal(c.host.detail.certificate.expiryDate, undefined)
+      c.host.handle(); await drain()
+      assert.equal(c.host.renewalVisible, false)
+      assert.ok(c.nodes('el-alert').some(n => n.props.title.includes('无需延续')))
+    } finally { c.app.unmount() }
+  }
+})
+
 test('actual task API and SFC pass Shanghai calendar dates to the renewal dialog regardless of browser timezone', async () => {
   const c = mount(Date.UTC(2026, 11, 1), oldCertificate, { taskKind: 'RENEWAL' })
   try {

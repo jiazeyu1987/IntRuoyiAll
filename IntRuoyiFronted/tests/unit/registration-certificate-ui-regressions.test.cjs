@@ -17,10 +17,12 @@ function setupModify(crypto = { getRandomValues: bytes => webcrypto.getRandomVal
   const uuid = loadUuid(crypto)
   const submission = { exports: {}, require: () => uuid }
   vm.runInNewContext(transpile(read(certificateRoot + 'shared/submissionKey.ts')), submission)
+  const facts = {}
+  new Function('exports', transpile(read(certificateRoot + 'shared/facts.ts')))(facts)
   const state = {
-    exports: {}, crypto, Error, createSubmissionKey: submission.exports.createSubmissionKey,
+    ...facts, exports: {}, crypto, Error, createSubmissionKey: submission.exports.createSubmissionKey,
     ref: value => ({ value }), computed: fn => ({ get value() { return typeof fn === 'function' ? fn() : fn.get() }, set value(v) { fn.set(v) } }),
-    watch: (_, callback) => callbacks.push(callback),
+    watch: (source, callback) => { if (typeof source === 'function' && source() === true) callbacks.push(callback) },
     defineProps: () => ({ modelValue: true, certificateId: 71 }), defineEmits: () => () => {},
     parseFacts: JSON.parse, useMessage: () => ({ success() {} }),
     getRegistrationCertificateDetail: async () => ({ certificateId: 71, status: 'CURRENT', ownerCompanyId: 8, ownerCompanyName: '公司', factsJson: JSON.stringify({ certificateType: 'DOMESTIC', ownProduct: false, projectCode: 'CN02R' }) }),
@@ -31,7 +33,8 @@ function setupModify(crypto = { getRandomValues: bytes => webcrypto.getRandomVal
   script += '\nObject.assign(globalThis, { loading, detail, reason, error, saving, submit })'
   vm.createContext(state)
   vm.runInContext(transpile(script), state)
-  return { state, sent, open: callbacks.at(-1) }
+  assert.equal(callbacks.length, 1, 'expected one modelValue listener for opening the dialog')
+  return { state, sent, open: callbacks[0] }
 }
 
 test('修改弹窗在无 randomUUID 的 HTTP 环境打开、关闭重开并提交', async () => {

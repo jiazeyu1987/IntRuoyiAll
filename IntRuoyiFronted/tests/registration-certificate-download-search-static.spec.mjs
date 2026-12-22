@@ -15,22 +15,13 @@ assert.match(detailPage, /:downloadable-files="downloadableFiles"/, 'detail page
 
 assert.match(actionPanel, /downloadableFiles\?:\s*DownloadableFileOption\[\]/, 'action panel must receive downloadable file options')
 assert.match(actionPanel, /selectedDownloadBusinessFileId/, 'action panel must keep the user selected download file')
-assert.match(actionPanel, /businessFileIds:\s*\[requireSelectedDownloadBusinessFileId\(\)\]/,
-  'download request must submit the selected business file id')
-assert.match(actionPanel, /projectCodeId:\s*props\.projectCodeId\s*\|\|\s*undefined/,
-  'download request must omit projectCodeId when the certificate has no project code')
-assert.doesNotMatch(actionPanel, /const requireProjectCodeId[\s\S]{0,240}缺少项目代码/,
-  'download request must not require a project code before submitting')
-assert.match(actionPanel, /const hasDownloadFacts = computed\(\(\) =>\s*Boolean\(selectedDownloadBusinessFileId\.value\)\s*\)/,
-  'download request availability must depend on the selected business file, not project code')
-assert.doesNotMatch(actionPanel, /当前档案缺少项目代码或可下载文件，下载已锁定/,
-  'download request warning must not claim missing project code locks the action')
-assert.doesNotMatch(actionPanel, /projectCodeId:\s*requireProjectCodeId\(\)/,
-  'download request must not require project code before submission')
-assert.doesNotMatch(actionPanel, /props\.businessFileId[\s\S]{0,180}REGISTRATION_CERTIFICATE/,
-  'download file options must come from the formal downloadableFiles list, not a single-field fallback')
-assert.doesNotMatch(actionPanel, /requestType,\s*\n\s*purpose:\s*'页面提交的注册证文件下载申请'\s*\n\s*}/,
-  'download request must not omit the selected file identity')
+const submit = fs.readFileSync(new URL('../src/views/dcc/registration-certificate/download/submit.ts', import.meta.url), 'utf8')
+assert.match(actionPanel, /:initial-ids="selectedDownloadBusinessFileIds"/)
+assert.match(submit, /new Map\(selection\.businessFileIds\.map\(id => \[String\(id\), id\]\)\)/)
+assert.match(submit, /projectCodeId: projectCodeId \|\| undefined/)
+assert.match(submit, /businessFileIds, fileRevisions, purpose/)
+assert.equal((submit.match(/submitRegistrationCertificateAccessRequest\(/g) || []).length, 1)
+assert.doesNotMatch(actionPanel, /页面提交的注册证文件下载申请|requireSelectedDownloadBusinessFileId|options\[0\]/)
 
 const oldFilterBlock = listPage.slice(
   listPage.indexOf('const oldQuickFilterDefinitions'),

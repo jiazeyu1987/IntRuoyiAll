@@ -79,7 +79,7 @@ public class DccRegistrationCertificateFacts {
         if (fdaFileReferences != null) throw invalidParamException("新建时不得指定历史FDA材料引用");
         if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
             throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
-        if ("DOMESTIC".equals(certificateType) && approvalDate != null)
+        if ("DOMESTIC".equals(certificateType) && !isFiling() && approvalDate != null)
             throw invalidParamException("国内新建注册证不支持批准日期字段");
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
             if ("CE".equals(certificateType) && modelSpecifications != null)
@@ -90,12 +90,18 @@ public class DccRegistrationCertificateFacts {
                 throw invalidParamException("CE生效日期必须等于批准日期");
             effectiveDate = approvalDate;
         }
+        if (isFiling()) {
+            validateFilingInput(toJson());
+        }
         validate();
+        DccRegistrationCertificateClassification.requireStandard(certificateType, classification);
         if ("CE".equals(certificateType) && !blank(productCode))
             throw invalidParamException("CE注册证不支持产品代码字段");
     }
 
     public void validateChangeFrom(DccRegistrationCertificateFacts before) {
+        if (before.isFiling() != isFiling())
+            throw invalidParamException("备案凭证与注册证不能通过变更互转");
         if ("CE".equals(certificateType) && !java.util.Objects.equals(before.productCode, productCode))
             throw invalidParamException("CE注册证不支持产品代码字段");
         if (!java.util.Objects.equals(before.fdaFileReferences, fdaFileReferences))
@@ -115,6 +121,13 @@ public class DccRegistrationCertificateFacts {
             throw invalidParamException("请选择国内、CE或FDA注册证类型");
         if (ownProduct == null) throw invalidParamException("请选择是否为瑛泰产品");
         if (blank(classification)) throw invalidParamException("请填写产品分类");
+        if (isFiling()) {
+            if (blank(certificateNo)) throw invalidParamException("请填写备案编号");
+            certificateNo = certificateNo.trim();
+            validateLength(certificateNo, 128, "备案编号");
+            if (approvalDate == null) throw invalidParamException("请填写批准日期");
+            return;
+        }
         validateLength(certificateNo, 128, "注册证号");
         validateLength(classification, 64, "产品分类");
         validateLength(remark, 1024, "备注");
@@ -174,7 +187,22 @@ public class DccRegistrationCertificateFacts {
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isFda() { return "FDA".equals(certificateType); }
-    public boolean isExpired(LocalDate at) { return !isFda() && expiryDate != null && expiryDate.isBefore(at); }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isFiling() {
+        return DccRegistrationCertificateClassification.isFiling(certificateType, classification);
+    }
+
+    // Only user-entered facts. Existing project bindings, import evidence and audit data stay server-owned.
+    public static void validateFilingInput(String json) {
+        Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds",
+                "certificateNo", "approvalDate");
+        JsonUtils.parseObject(json, java.util.Map.class).forEach((key, value) -> {
+            if (value != null && !allowed.contains(key))
+                throw invalidParamException("备案凭证不支持字段：" + key);
+        });
+    }
+
+    public boolean isExpired(LocalDate at) { return !isFda() && !isFiling() && expiryDate != null && expiryDate.isBefore(at); }
     public String toJson() { return JsonUtils.toJsonString(this); }
     @com.fasterxml.jackson.annotation.JsonIgnore
     public List<Long> boundProjectCodeIds() {

@@ -42,7 +42,7 @@ async function setup(type) {
   state.facts.certificateType = type
   await vue.nextTick()
   Object.assign(state.facts, {
-    certificateType: type, ownProduct: false, classification: 'II', certificateNo: 'PRODUCTION-TEST',
+    certificateType: type, ownProduct: false, classification: type === 'CE' ? 'Class IIa' : '第二类', certificateNo: 'PRODUCTION-TEST',
     certificateStatus: 'VALID', firstObtainedDate: '2025-01-01',
     effectiveDate: '2025-01-01', expiryDate: '2030-12-31'
   })

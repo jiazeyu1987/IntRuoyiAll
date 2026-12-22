@@ -9,7 +9,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.tenantclone.EdhrRecipe.req
 /** Explicit business data only. Never copy sync jobs, outbound connection settings or audit decisions. */
 public final class BusinessCopyCatalog {
     private static final String USER = "system_users", MASTER = "mdm_product", PROJECT = "dcc_project_code";
-    public enum Scope { ACCOUNTS, ERP, PRODUCTS, DEVICES, DOCUMENT_RULES, CERTIFICATES, SHOWROOM, EDHR }
+    public enum Scope { ACCOUNTS, ERP, PRODUCTS, DEVICES, DOCUMENT_RULES, CERTIFICATES, SHOWROOM, EDHR, APPROVAL_POLICIES }
     private final List<ErpTenantCopyTable> tables = new ArrayList<>();
 
     static List<ErpTenantCopyTable> select(Set<Scope> scopes) {
