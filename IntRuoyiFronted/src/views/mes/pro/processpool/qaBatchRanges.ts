@@ -1,5 +1,8 @@
 import type { QaBatchRange } from '@/api/mes/qc/template'
 
+// 具体范围名和订单范围键都是字符串，数值选项不会与它们重名。
+export const ALL_PQC_RANGES = 0
+
 export interface QaRangeStep {
   key: string
   name: string

@@ -9,8 +9,8 @@
     destroy-on-close
     data-team-leader-batch-approval-dialog
   >
-    <p v-if="leaderType === 'PQC' && pendingRows[0]?.batchRangeName">
-      检验范围：{{ pendingRows[0].batchRangeName }}（{{ pendingRows.length }} 条提交）
+    <p v-if="leaderType === 'PQC' && hasPqcRanges">
+      检验范围：{{ allPqcRanges ? '全部' : pendingRows[0].batchRangeName }}（{{ pendingRows.length }} 条提交）
     </p>
     <el-table :data="pendingRows" border max-height="360" row-key="id">
       <el-table-column label="提交人" prop="actualEmployeeUserName" min-width="140" />
@@ -18,6 +18,9 @@
         <template #default="{ row }">{{ row.processName || row.processCode }}</template>
       </el-table-column>
       <el-table-column label="生产订单号" prop="workOrderCode" min-width="200" show-overflow-tooltip />
+      <el-table-column v-if="leaderType === 'PQC' && allPqcRanges && hasPqcRanges" label="检验范围" min-width="120">
+        <template #default="{ row }">{{ row.batchRangeName || '不分段' }}</template>
+      </el-table-column>
       <el-table-column :label="leaderType === 'PQC' ? '检验数量' : '数量'" min-width="100">
         <template #default="{ row }">{{ formatQuantity(row) }}</template>
       </el-table-column>
@@ -92,6 +95,7 @@ const props = defineProps<{
   reviewStatus: SubmissionReviewStatus
   rows: ProcessPoolTimelineEventVO[]
   leaderType: TeamLeaderType
+  allPqcRanges: boolean
   formatQuantity: (row: ProcessPoolTimelineEventVO) => string | number | undefined
   formatLossQuantity: (row: ProcessPoolTimelineEventVO) => string
 }>()
@@ -104,6 +108,7 @@ const visible = computed({ get: () => props.modelValue, set: value => emit('upda
 const route = useRoute()
 const invalidation = useApprovalCenterInvalidationStore()
 const pendingRows = ref<(ProcessPoolTimelineEventVO & { clearanceConfirmed: boolean })[]>([])
+const hasPqcRanges = computed(() => pendingRows.value.some(row => row.batchRangeName))
 const allClearanceConfirmed = computed(() =>
   props.leaderType !== 'PRODUCTION' || pendingRows.value.every(row => row.clearanceConfirmed)
 )
@@ -152,7 +157,7 @@ const submit = async () => {
   let completedCount = 0
   submitting.value = true
   try {
-    if (leaderType === 'PQC' && rows.some(row => row.batchRangeName) && rows.some(row =>
+    if (leaderType === 'PQC' && !props.allPqcRanges && hasPqcRanges.value && rows.some(row =>
       row.activeOrderId !== rows[0].activeOrderId || row.batchRangeName !== rows[0].batchRangeName)) {
       throw new Error('所选提交不属于同一订单和检验范围，请重新勾选')
     }

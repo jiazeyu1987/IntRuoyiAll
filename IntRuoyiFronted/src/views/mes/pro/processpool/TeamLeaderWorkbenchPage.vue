@@ -606,8 +606,9 @@
     >
       <template #after-column-settings>
         <el-select v-if="showBatchApproval && pqcApprovalRanges.length" v-model="pqcApprovalRange"
-          aria-label="本页检验范围" placeholder="选择订单和检验范围" style="width: 260px" filterable
-          :disabled="loading || batchApprovalVisible" @change="rememberApprovalRange">
+          aria-label="本页检验范围" style="width: 260px" filterable
+          :disabled="loading || batchApprovalVisible" @change="clearApprovalSelection">
+          <el-option label="全部" :value="ALL_PQC_RANGES" />
           <el-option v-for="option in pqcApprovalRanges" :key="option.key" :label="option.label" :value="option.key" />
         </el-select>
         <el-button
@@ -3484,6 +3485,7 @@
 
   <BatchSubmissionApprovalDialog
     v-model="batchApprovalVisible"
+    :all-pqc-ranges="pqcApprovalRange === ALL_PQC_RANGES"
     :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
@@ -4003,6 +4005,7 @@
 <script setup lang="ts">
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { readPreference, preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
+import { ALL_PQC_RANGES } from './qaBatchRanges'
 
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
@@ -5003,13 +5006,7 @@ const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
   (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
 const approvalTable = ref<{ clearSelection: () => void }>()
-const pqcApprovalRange = ref<string>()
-const rememberApprovalRange = (key: string) => {
-  clearApprovalSelection()
-  if (showBatchApproval.value && pqcApprovalRanges.value.some(option => option.key === key)) {
-    rememberPreference('leader.range', key)
-  }
-}
+const pqcApprovalRange = ref<string | typeof ALL_PQC_RANGES>(ALL_PQC_RANGES)
 const approvalRangeKey = (row: ProcessPoolTimelineEventVO) => JSON.stringify([row.activeOrderId, row.batchRangeName])
 const pqcApprovalRanges = computed(() => {
   if (activeLeaderTab.value !== 'PQC' || !submissionList.value.some(row => row.batchRangeName)) return []
@@ -5020,7 +5017,7 @@ const pqcApprovalRanges = computed(() => {
   return Array.from(options, ([key, label]) => ({ key, label }))
 })
 const inApprovalRange = (row: ProcessPoolTimelineEventVO) =>
-  !pqcApprovalRanges.value.length || approvalRangeKey(row) === pqcApprovalRange.value
+  pqcApprovalRange.value === ALL_PQC_RANGES || approvalRangeKey(row) === pqcApprovalRange.value
 const clearApprovalSelection = () => {
   selectedApprovalRows.value = []
   approvalTable.value?.clearSelection()
@@ -5033,6 +5030,7 @@ const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
 watch([activeLeaderTab, activeProductionModuleTab, activePqcModuleTab], () => {
+  pqcApprovalRange.value = ALL_PQC_RANGES
   selectedApprovalRows.value = []
   batchApprovalVisible.value = false
 })
@@ -8626,7 +8624,6 @@ const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
 
 let submissionReadGeneration = 0
 async function getSubmissionList() {
-  pqcApprovalRange.value = undefined
   clearApprovalSelection()
   const generation = ++submissionReadGeneration
   // 切换到报工/检验列表时，分页组件挂载后才会回填每页条数。用最终分页参数发起查询。
@@ -8659,11 +8656,9 @@ async function getSubmissionList() {
     await enrichSubmissionMaterialNames(list)
     if (!isCurrent()) return false
     submissionList.value = list
-    // 审核必须精确匹配本页订单和范围；不能只用范围名跨订单定位。
-    if (activeLeaderTab.value === 'PQC' && route.query.handoffTaskId === undefined &&
-        showBatchApproval.value && pqcApprovalRanges.value.length) {
-      const saved = readPreference('leader.range')
-      pqcApprovalRange.value = pqcApprovalRanges.value.find(option => option.key === saved)?.key
+    if (activeLeaderTab.value === 'PQC' && pqcApprovalRange.value !== ALL_PQC_RANGES &&
+        !pqcApprovalRanges.value.some(option => option.key === pqcApprovalRange.value)) {
+      pqcApprovalRange.value = ALL_PQC_RANGES
     }
     submissionTotal.value = data.total || 0
     console.info('[PQC_LIST] success', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, rowCount: list.length, total: data.total || 0 })

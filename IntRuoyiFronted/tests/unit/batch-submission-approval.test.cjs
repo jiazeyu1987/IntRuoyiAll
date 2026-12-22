@@ -22,7 +22,8 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
 function harness(options = {}) {
   const calls = [], successes = [], errors = [], events = [], published = [], stops = [], lifecycle = []
   let uuidSequence = 0
-  const props = vue.reactive({ modelValue: false, rows: options.rows || [row('9007199254741001'), row('9007199254741002')],
+  const props = vue.reactive({ modelValue: false, allPqcRanges: options.allPqcRanges === true,
+    rows: options.rows || [row('9007199254741001'), row('9007199254741002')],
     leaderType: options.leaderType || 'PQC', reviewStatus: options.reviewStatus || 'APPROVED' })
   const route = vue.reactive({ fullPath: '/mes/process-pool/team-leader' })
   const session = vue.reactive({ key: 'tenant1:user1' })
@@ -326,7 +327,26 @@ test('route, session, leader type or unmount invalidates the batch before its ne
   }
 })
 
-test('PQC rejects cross-range and cross-order approvals before the first signed command', async () => {
+test('PQC all ranges can approve or reject selected submissions across orders and ranges', async () => {
+  const rows = [
+    { ...row(1), activeOrderId: 1, batchRangeName: '前段' },
+    { ...row(2), activeOrderId: 1, batchRangeName: '后段' },
+    { ...row(3), activeOrderId: 2, batchRangeName: '前段' },
+    { ...row(4), activeOrderId: 3 }
+  ]
+  for (const reviewStatus of ['APPROVED', 'REJECTED']) {
+    const h = harness({ rows, reviewStatus, allPqcRanges: true })
+    if (reviewStatus === 'REJECTED') h.reviewRemark.value = '重新检验'
+    await h.submit()
+    assert.deepEqual(h.errors, [])
+    assert.deepEqual(h.calls.map(([, payload]) => payload.eventId), [1, 2, 3, 4])
+    assert.ok(h.calls.every(([, payload]) => payload.reviewStatus === reviewStatus))
+    assert.deepEqual(h.calls.map(([, payload]) => payload.expectedReviews), rows.map(item => item.expectedReviews))
+    h.dispose()
+  }
+})
+
+test('PQC specific range rejects cross-range and cross-order approvals before the first signed command', async () => {
   for (const second of [{ activeOrderId: 1, batchRangeName: '后段' }, { activeOrderId: 2, batchRangeName: '前段' }]) {
     const h = harness({ rows: [{ ...row(1), activeOrderId: 1, batchRangeName: '前段' }, { ...row(2), ...second }] })
     await h.submit()
