@@ -1516,6 +1516,10 @@
             <p>SOP文件加载失败，当前无法预览文件。请重试或联系工艺负责人检查文件。</p>
             <details><summary>技术错误详情</summary><p>{{ productionSopPreviewError }}</p></details>
           </div>
+          <SopReader
+            v-else-if="productionOffice" :title="selectedProcessLabel + ' SOP'"
+            :preview-kind="productionOffice.previewKind" :onlyoffice-base-url="productionOffice.onlyofficeBaseUrl"
+            :onlyoffice-document-url="productionOffice.onlyofficeDocumentUrl" :watermark="productionOffice.watermark" />
           <img
             v-else-if="productionSopIsImage && productionSopPreviewUrl"
             :src="productionSopPreviewUrl"
@@ -1906,6 +1910,9 @@ import FrontlineRejectedProduction from './FrontlineRejectedProduction.vue'
 import { createReturnDraft, firstProductionReturn, isProductionReturnTask, matchProductionReturn, type PendingProductionReturn, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
 const returnCorrectionPanel = ref<InstanceType<typeof FrontlineReturnCorrectionPanel>>()
 import axios from 'axios'
+import sopRequest from '@/config/axios'
+import SopReader from '@/views/dcc/controlled-file/view/index.vue'
+import { parseControlledFilePreviewMetadata, type ControlledFilePreviewMetadataVO } from '@/api/dcc/controlledFile/workflow'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalizedLoaded } from 'vue-router'
 import {
@@ -2712,6 +2719,7 @@ const selectedProductionQuantityStatus = computed(() => {
 })
 
 const productionSopFileUrl = ref('')
+const productionOffice = ref<ControlledFilePreviewMetadataVO>()
 const productionSopLoading = ref(false)
 const productionSopLoadError = ref('')
 // 切换时只保留按钮颜色，旧工序的文件地址仍立即清空。
@@ -2736,6 +2744,7 @@ const productionSopIsImage = computed(() =>
 
 const releaseProductionSopPreview = () => {
   productionSopPreviewRequestId += 1
+  productionOffice.value = undefined
   if (productionSopPreviewUrl.value) URL.revokeObjectURL(productionSopPreviewUrl.value)
   productionSopPreviewUrl.value = ''
   productionSopPreviewLoading.value = false
@@ -2752,6 +2761,24 @@ const openProductionSop = async () => {
   const fileUrl = productionSopFileUrl.value
   productionSopPreviewLoading.value = true
   try {
+    if (/\.docx?(?:\?|$)/i.test(fileUrl)) {
+      const order = selectedActiveOrder.value
+      const process = deviceState.selectedProcess
+      if (!order || !process || !('routeProcessId' in process)) throw new Error('请重新选择订单和工序')
+      const metadata = parseControlledFilePreviewMetadata(await sopRequest.get({
+        url: '/mes/pro/feedback/frontline/device-account/process-sop/office',
+        headers: { 'X-DCC-Request-Id': 'SOP-PREVIEW-' + createSecureUuid() },
+        params: { activeOrderId: order.activeOrderId, routeId: process.routeId,
+          routeProcessId: process.routeProcessId, processId: process.processId }
+      }))
+      if (requestId !== productionSopPreviewRequestId) return
+      if (metadata.previewUnavailableReason) throw new Error(metadata.previewUnavailableReason)
+      if (metadata.previewKind !== 'OFFICE' || !metadata.onlyofficeBaseUrl || !metadata.onlyofficeDocumentUrl) {
+        throw new Error('Word 在线阅读服务未配置完整')
+      }
+      productionOffice.value = metadata
+      return
+    }
     // 文件下载接口返回 attachment，读取为 Blob 后才能在页面内预览。
     const response = await axios.get<Blob>(fileUrl, { responseType: 'blob' })
       .catch((error) => { throw localizeRequestError(error) })

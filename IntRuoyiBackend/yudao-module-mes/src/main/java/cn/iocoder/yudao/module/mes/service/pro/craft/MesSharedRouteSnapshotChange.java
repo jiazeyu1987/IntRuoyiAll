@@ -48,7 +48,6 @@ public final class MesSharedRouteSnapshotChange {
                 if (object.containsKey("processName")) object.put("processName", target.getString("name"));
                 if (object.containsKey("processCode")) object.put("processCode", target.getString("code"));
                 if (replaceInstructions && object.containsKey("attention")) object.put("attention", target.get("attention"));
-                if (replaceInstructions && object.containsKey("sopFileUrl")) object.put("sopFileUrl", target.get("sopFileUrl"));
             }
             for (Object child : object.values()) rewriteProcess(child, sourceId, target, replaceInstructions);
         } else if (value instanceof JSONArray array) {

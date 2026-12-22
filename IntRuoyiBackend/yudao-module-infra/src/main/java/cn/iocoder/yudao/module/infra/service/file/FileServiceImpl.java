@@ -491,14 +491,25 @@ public class FileServiceImpl implements FileService {
     }
 
     private static boolean isDossierStoragePath(String path) {
+        return inStorageDirectory(path, "mes/active-order-dossier");
+    }
+
+    private static boolean isRouteSopPath(String path) {
+        return inStorageDirectory(path, "mes/route-sop");
+    }
+
+    private static boolean inStorageDirectory(String path, String directory) {
         if (path == null) return false;
-        String normalized = Path.of(path.replace('\\', '/')).normalize().toString().replace('\\', '/');
-        while (normalized.startsWith("/")) normalized = normalized.substring(1);
-        normalized = normalized.toLowerCase(java.util.Locale.ROOT);
-        return normalized.startsWith("mes/active-order-dossier/") || normalized.equals("mes/active-order-dossier");
+        String normalized = Path.of(path.replace('\\', '/')).normalize().toString()
+                .replace('\\', '/').replaceFirst("^/+", "").toLowerCase(java.util.Locale.ROOT);
+        return normalized.startsWith(directory + "/") || normalized.equals(directory);
     }
 
     private void validateDeleteAllowed(FileDO file) {
+        if (isRouteSopPath(file.getPath())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "工序 SOP 原件用于版本追溯，请在工艺候选版本中删除关联");
+        }
         if (isDossierStoragePath(file.getPath())) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("活跃订单资料为留存证据，请从业务页面移除关联，不能删除或移动原文件");
         }
@@ -518,6 +529,7 @@ public class FileServiceImpl implements FileService {
         for (String segment : normalized.split("/")) {
             Assert.isFalse("..".equals(segment), "移动目标路径不能包含上级目录");
         }
+        Assert.isFalse(isRouteSopPath(normalized), "不能向工序 SOP 目录移动文件");
         Assert.isFalse(isDossierStoragePath(normalized),
                 "不能向活跃订单资料保留目录移动文件");
         return normalized;

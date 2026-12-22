@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRout
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowNodeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessSopBindingReqVO;
+import cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationMessageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
@@ -113,6 +114,11 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     private MesProRouteCandidateConfigService routeCandidateConfigService;
     @Resource
     private MesMdWorkstationService workstationService;
+    @Resource
+    private MesVersionOperateLogService sopLog;
+    @Resource
+    @Lazy
+    private MesRouteProcessSopPreviewService sopFiles;
 
     @Override
     public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId) {
@@ -228,15 +234,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
 
     private void applyCandidateSopBindings(MesProRouteVersionDO version, JSONObject flowGraph,
                                            List<MesProRouteProcessFlowNodeRespVO> nodes) {
-        Map<Long, JSONObject> storedNodes = new HashMap<>();
-        for (Object value : flowGraph.getJSONArray("nodes")) {
-            JSONObject stored = toCandidateJsonObject(version, value);
-            Long id = stored.getLong("routeProcessId");
-            if (id == null) id = stored.getLong("clientRouteProcessId");
-            if (id == null || storedNodes.putIfAbsent(id, stored) != null) {
-                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, version.getId());
-            }
-        }
+        Map<Long, JSONObject> storedNodes = candidateNodesById(version, flowGraph);
         for (MesProRouteProcessFlowNodeRespVO node : nodes) {
             JSONObject stored = storedNodes.get(node.getRouteProcessId());
             if (stored == null || !Objects.equals(node.getProcessId(), stored.getLong("processId"))
@@ -246,6 +244,21 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             }
             node.setSopFileUrl(stored.getString("sopFileUrl"));
         }
+    }
+
+    private Map<Long, JSONObject> candidateNodesById(MesProRouteVersionDO version, JSONObject flowGraph) {
+        Map<Long, JSONObject> storedNodes = new HashMap<>();
+        JSONArray nodes = flowGraph.getJSONArray("nodes");
+        if (nodes == null) throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, version.getId());
+        for (Object value : nodes) {
+            JSONObject stored = toCandidateJsonObject(version, value);
+            Long id = stored.getLong("routeProcessId");
+            if (id == null) id = stored.getLong("clientRouteProcessId");
+            if (id == null || storedNodes.putIfAbsent(id, stored) != null) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, version.getId());
+            }
+        }
+        return storedNodes;
     }
 
     private void validateSopBindings(MesProRouteProcessFlowSaveReqVO request, MesProRouteVersionDO candidate,
@@ -260,6 +273,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         }
         Map<Long, Long> processIds = routeProcesses.stream().collect(Collectors.toMap(
                 MesProRouteProcessDO::getId, MesProRouteProcessDO::getProcessId));
+        Map<Long, JSONObject> previous = candidateNodesById(candidate, resolveCandidateFlowGraphSnapshot(candidate));
         Set<Long> seen = new HashSet<>();
         for (MesProRouteProcessSopBindingReqVO binding : request.getSopBindings()) {
             if (binding == null || binding.getRouteProcessId() == null || binding.getProcessId() == null
@@ -267,7 +281,18 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     || !Objects.equals(processIds.get(binding.getRouteProcessId()), binding.getProcessId())) {
                 throw invalidParamException("SOP 绑定工序不存在、身份不一致或重复");
             }
+            JSONObject stored = previous.get(binding.getRouteProcessId());
+            if (stored != null && (!Objects.equals(stored.getLong("processId"), binding.getProcessId())
+                    || !stored.containsKey("sopFileUrl"))) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidate.getId());
+            }
+            String original = stored == null ? null : stored.getString("sopFileUrl");
             String url = binding.getSopFileUrl();
+            if (Objects.equals(original, url)) throw invalidParamException("该工序 SOP 未发生变化，请重新核对");
+            if (!Objects.equals(original, binding.getDeletedSopFileUrl())
+                    || (original != null && StrUtil.isBlank(binding.getDeleteReason()))) {
+                throw invalidParamException("请先删除原 SOP 并填写删除原因，再上传新文件");
+            }
             if (url != null && (url.length() > 2048 || !url.matches("^(https?://|/)[^\\s]+$"))) {
                 throw invalidParamException("SOP 文件地址无效；解除绑定请使用 null");
             }
@@ -510,6 +535,9 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
         }
         if (candidateVersion != null) {
+            for (var binding : safeList(reqVO.getSopBindings())) {
+                if (binding.getSopFileUrl() != null) sopFiles.requireOwnUpload(binding.getSopFileUrl());
+            }
             Long nextVersion = currentVersion + 1;
             DraftRouteProcessValidation routeProcessDraftValidation =
                     validateRouteProcessDraftChanges(reqVO, candidateVersion);
@@ -538,6 +566,12 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                 configSnapshots.put("productionProcessConfigs", productionConfig.getProductionProcessConfigs());
                 routeCandidateConfigService.saveConfigSnapshots(candidateVersion.getId(),
                         productionConfig.getExpectedRouteSnapshotSha256(), configSnapshots);
+            }
+            for (var binding : safeList(reqVO.getSopBindings())) {
+                if (binding.getDeletedSopFileUrl() != null) {
+                    sopLog.deleteRouteSop(candidateVersion, binding.getRouteProcessId(), binding.getProcessId(),
+                            binding.getDeleteReason().trim());
+                }
             }
             return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
         }
@@ -690,12 +724,8 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                                                                 Long nextVersion,
                                                                 List<MesProRouteProcessDO> routeProcesses,
                                                                 MesProRouteVersionDO candidateVersion) {
-        Map<Long, JSONObject> previousNodes = new HashMap<>();
-        JSONArray existingNodes = resolveCandidateFlowGraphSnapshot(candidateVersion).getJSONArray("nodes");
-        for (int i = 0; i < existingNodes.size(); i++) {
-            JSONObject previous = existingNodes.getJSONObject(i);
-            previousNodes.put(previous.getLong("routeProcessId"), previous);
-        }
+        Map<Long, JSONObject> previousNodes = candidateNodesById(candidateVersion,
+                resolveCandidateFlowGraphSnapshot(candidateVersion));
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("routeId", reqVO.getRouteId());
         snapshot.put("graphVersion", nextVersion);
@@ -736,7 +766,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             if (process == null) throw exception(PRO_PROCESS_NOT_EXISTS);
             node.put("processCode", process.getCode());
             node.put("processName", process.getName());
-            node.put("sopFileUrl", process.getSopFileUrl());
+            node.put("sopFileUrl", null);
             node.put("attention", process.getAttention());
         }
         node.put("routeProcessId", routeProcess.getId());
@@ -1473,7 +1503,6 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     node.setProcessId(routeProcess.getProcessId());
                     node.setProcessCode(process.getCode());
                     node.setProcessName(process.getName());
-                    node.setSopFileUrl(process.getSopFileUrl());
                     node.setRouteProcessWorkstationId(routeProcess.getWorkstationId());
                     applyWorkstation(node, routeProcess,
                             workstationListMap.get(routeProcess.getProcessId()), workstationById);

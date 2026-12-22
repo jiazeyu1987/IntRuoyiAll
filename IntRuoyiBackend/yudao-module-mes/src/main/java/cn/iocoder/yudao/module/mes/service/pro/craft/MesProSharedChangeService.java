@@ -318,7 +318,7 @@ public class MesProSharedChangeService implements cn.iocoder.yudao.module.mes.se
             process(snapshot, request.getSourceId(), plan.after);
             for (JSONObject node : nodes(snapshot)) if (Objects.equals(plan.after.getLong("id"), node.getLong("processId"))) {
                 node.put("processName", plan.after.getString("name")); node.put("processCode", plan.after.getString("code"));
-                node.put("attention", plan.after.get("attention")); node.put("sopFileUrl", plan.after.get("sopFileUrl"));
+                node.put("attention", plan.after.get("attention"));
             }
             if ("REPLACE".equals(request.getAction())) for (JSONObject config : configs) {
                 if (config.getJSONArray("parameterRules").isEmpty()) continue;
