@@ -2,11 +2,13 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.URLUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFilePreviewKindEnum;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.filepreview.DccOnlineFilePreviewService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.infra.service.file.access.FileDirectLinkAccessContext;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +27,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class MesRouteProcessSopPreviewService {
     private static final Pattern SYSTEM_FILE = Pattern.compile("^/admin-api/infra/file/(\\d+)/get/(.+)$");
     @Resource private MesProRouteProcessFlowService flowService;
+    @Resource private MesProRouteVersionMapper versions;
     @Resource private FileMapper fileMapper;
     @Resource private FileService fileService;
     @Resource private DccOnlineFilePreviewService previewService;
@@ -35,8 +38,46 @@ public class MesRouteProcessSopPreviewService {
             throw invalidParamException("SOP 文件地址无效");
         }
         var node = flowService.getGraph(routeId, routeVersionId).getNodes().stream()
-                .filter(item -> Objects.equals(item.getRouteProcessId(), routeProcessId)).findFirst()
-                .orElseThrow(() -> invalidParamException("当前版本不存在该工序"));
+                .filter(item -> Objects.equals(item.getRouteProcessId(), routeProcessId)).findFirst();
+        if (node.isEmpty() && (routeProcessId == null || routeProcessId >= 0)) {
+            throw invalidParamException("当前版本不存在该工序");
+        }
+        FileDO file = resolveSystemFile(fileUrl);
+        if (node.isEmpty() || !Objects.equals(node.get().getSopFileUrl(), fileUrl)) {
+            // 新增工序在首次保存前只存在于前端，用负编号标识。未绑定的原件仅能在本人编辑草稿时预览。
+            if (!ownUpload(file) || routeVersionId == null) {
+                throw invalidParamException("文件未绑定到当前版本工序，且不是本人在草稿中上传的 SOP");
+            }
+            var draft = versions.selectById(routeVersionId);
+            if (draft == null || !Objects.equals(routeId, draft.getRouteId()) || !Boolean.FALSE.equals(draft.getActive())
+                    || !MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(draft.getLifecycleStatus())) {
+                throw invalidParamException("未绑定的 SOP 仅可在当前流程的候选草稿中预览");
+            }
+        }
+        return authorize(file, request);
+    }
+
+    static boolean ownUpload(FileDO file) {
+        return file.getPath().startsWith("mes/route-sop/") && getLoginUserId() != null
+                && Objects.equals(file.getCreator(), String.valueOf(getLoginUserId()));
+    }
+
+    public DccControlledFilePreviewMetadataRespVO frozenMetadata(String url, HttpServletRequest request) {
+        if (url == null || url.isBlank()) throw invalidParamException("该订单工序未绑定 SOP");
+        return metadata(authorize(resolveSystemFile(url), request), request);
+    }
+
+    public void requireOwnUpload(String fileUrl) {
+        if (!SYSTEM_FILE.matcher(fileUrl).matches()) throw invalidParamException("请使用系统上传返回的 SOP 文件地址");
+        FileDO file = resolveSystemFile(fileUrl);
+        if (!ownUpload(file)) throw invalidParamException("请使用本人在工艺流程中上传的 SOP 文件");
+        if (file.getSize() == null || file.getSize() <= 0 || file.getSize() >= 5 * 1024 * 1024
+                || !file.getPath().matches("(?i).+\\.(pdf|docx?|png|jpe?g|webp)$")) {
+            throw invalidParamException("SOP 仅支持小于 5MB 的 PDF、Word、PNG、JPG、JPEG 或 WebP 文件");
+        }
+    }
+
+    FileDO resolveSystemFile(String fileUrl) {
         // 只解析系统文件记录，不由服务器请求任意外部 URL。
         var matcher = SYSTEM_FILE.matcher(URI.create(fileUrl).getRawPath());
         if (!matcher.matches()) throw invalidParamException("SOP 在线阅读需要系统上传的文件地址");
@@ -44,19 +85,31 @@ public class MesRouteProcessSopPreviewService {
         String path = URLUtil.decode(matcher.group(2), StandardCharsets.UTF_8, false);
         FileDO file = fileMapper.selectOne(FileDO::getConfigId, configId, FileDO::getPath, path);
         if (file == null) throw invalidParamException("SOP 文件不存在");
-        boolean savedBinding = Objects.equals(node.getSopFileUrl(), fileUrl);
-        boolean ownUpload = path.startsWith("mes/route-sop/")
-                && getLoginUserId() != null && Objects.equals(file.getCreator(), String.valueOf(getLoginUserId()));
-        if (!savedBinding && !ownUpload) throw invalidParamException("文件未绑定到当前版本工序，且不是本人上传的 SOP");
-        fileService.validateDirectLinkAllowed(configId, path, FileDirectLinkAccessContext.from(request));
+        return file;
+    }
+
+    FileDO authorize(FileDO file, HttpServletRequest request) {
+        fileService.validateDirectLinkAllowed(file.getConfigId(), file.getPath(), FileDirectLinkAccessContext.from(request));
         return file;
     }
 
     public DccControlledFilePreviewMetadataRespVO metadata(Long routeId, Long routeVersionId,
             Long routeProcessId, String fileUrl, HttpServletRequest request) {
         FileDO file = requireFile(routeId, routeVersionId, routeProcessId, fileUrl, request);
+        return metadata(file, request);
+    }
+
+    public DccControlledFilePreviewMetadataRespVO metadata(FileDO file, HttpServletRequest request) {
         return previewService.getPreviewMetadata(getLoginUserId(), file.getId(),
                 DccRequestAuditContext.from(request, null));
+    }
+
+    public byte[] previewContent(FileDO file) throws Exception {
+        var kind = DccControlledFilePreviewKindEnum.resolve(file.getName(), file.getType());
+        if (kind != DccControlledFilePreviewKindEnum.PDF && kind != DccControlledFilePreviewKindEnum.IMAGE) {
+            throw invalidParamException("只有 PDF 和图片可以直接读取预览内容，Word 请使用在线阅读");
+        }
+        return content(file);
     }
 
     public byte[] content(FileDO file) throws Exception {

@@ -44,6 +44,18 @@ public class MesVersionOperateLogService {
                         + "；目标版本：" + after.getVersionNo(), details);
     }
 
+    public void deleteRouteSop(MesProRouteVersionDO draft, Long routeProcessId, Long processId, String reason) {
+        JSONObject details = new JSONObject(true);
+        details.put("versionId", draft.getId());
+        details.put("versionNo", draft.getVersionNo());
+        details.put("routeProcessId", routeProcessId);
+        details.put("processId", processId);
+        details.put("previousSnapshotSha256", draft.getRouteSnapshotSha256());
+        details.put("reason", reason);
+        write("工艺流程", "删除工序SOP", draft.getRouteId(), SecurityFrameworkUtils.getLoginUserId(),
+                "删除候选版本 " + draft.getVersionNo() + " 中工序 " + processId + " 的 SOP，原因：" + reason, details);
+    }
+
     public void unbindRouteProduct(Long routeId, Long itemId, Object beforeSnapshots) {
         JSONObject details = new JSONObject(true);
         details.put("routeId", routeId);

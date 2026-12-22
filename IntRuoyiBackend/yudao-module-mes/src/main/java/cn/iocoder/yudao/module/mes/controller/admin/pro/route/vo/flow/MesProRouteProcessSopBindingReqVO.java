@@ -17,4 +17,10 @@ public class MesProRouteProcessSopBindingReqVO {
     @Size(max = 2048)
     @Pattern(regexp = "^(https?://|/)[^\\s]+$", message = "SOP 文件地址必须为 HTTP(S) 地址或站内路径")
     private String sopFileUrl;
+
+    @Size(max = 2048)
+    private String deletedSopFileUrl;
+
+    @Size(max = 300)
+    private String deleteReason;
 }

@@ -11,13 +11,16 @@ const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
 
 function setup(metadata, download = async () => new Blob(['PDF'])) {
   const calls = []
+  const events = []
   const api = { get: async options => { calls.push(options); return metadata() }, download }
   const props = vue.reactive({ routeId: '1', routeVersionId: '2', routeProcessId: '3', fileUrl: '/SOP.docx' })
   const authContextRevision = vue.ref(1)
   const context = {
-    ...vue, Blob, defineProps: () => props, defineEmits: () => () => {},
+    ...vue, Blob, defineProps: () => props, defineEmits: () => (...args) => events.push(args),
+    defineExpose: () => {},
     useMessage: () => ({}), onBeforeUnmount: () => {}, exports: {},
     require: name => ({
+      '@/utils/errorMessage': { toChineseErrorMessage: msg => msg },
       '@/config/axios': { default: api },
       '@/utils/fileName': { resolveUrlPathFileName: url => url.split('/').pop() },
       '@/utils/uuid': { createSecureUuid: () => 'request-id' },
@@ -25,9 +28,17 @@ function setup(metadata, download = async () => new Blob(['PDF'])) {
       '@/api/dcc/controlledFile/workflow': { parseControlledFilePreviewMetadata: value => value }
     }[name] || {})
   }
-  const code = descriptor.scriptSetup.content + '\nObject.assign(exports,{openPreview,closePreview,previewVisible,previewMetadata,previewBlob,previewError})'
-  vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context)
-  return { ...context.exports, calls, props, authContextRevision }
+  function load(component, keys) {
+    const env = { ...context, exports: {} }
+    const code = component.scriptSetup.content + '\nObject.assign(exports,{' + keys + '})'
+    vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, env)
+    return env.exports
+  }
+  const preview = parse(fs.readFileSync(path.join(path.dirname(filename), 'RouteSopPreviewDialog.vue'), 'utf8')).descriptor
+  const reader = load(preview, 'open,closePreview,previewVisible,previewMetadata,previewBlob,previewError')
+  const editor = load(descriptor, 'viewer,openPreview,beforeUpload,openDelete,confirmDelete,deleting,reason')
+  editor.viewer.value = reader
+  return { ...reader, ...editor, calls, props, events, authContextRevision }
 }
 
 test('SOP links open the inline viewer instead of navigating to the download URL', () => {
@@ -83,4 +94,27 @@ test('changing the file or tenant closes the current preview', async () => {
   await vue.nextTick()
   assert.equal(h.previewVisible.value, false)
   assert.equal(h.previewMetadata.value, undefined)
+})
+
+test('bound file requires deletion with a reason before another upload', () => {
+  const h = setup()
+  const file = { name: 'new.pdf', size: 40 }
+  h.props.editable = true
+  assert.equal(h.beforeUpload(file), false)
+  h.openDelete()
+  h.reason.value = '取消删除'
+  h.deleting.value = false
+  h.openDelete()
+  assert.equal(h.reason.value, '')
+  h.reason.value = '  '
+  h.confirmDelete()
+  assert.deepEqual(h.events, [])
+  h.reason.value = '  工序选错  '
+  h.confirmDelete()
+  assert.deepEqual(h.events, [['change', null, '工序选错']])
+  assert.equal(h.deleting.value, false)
+  h.props.fileUrl = null
+  assert.equal(h.beforeUpload(file), true)
+  h.props.editable = false
+  assert.equal(h.beforeUpload(file), false)
 })

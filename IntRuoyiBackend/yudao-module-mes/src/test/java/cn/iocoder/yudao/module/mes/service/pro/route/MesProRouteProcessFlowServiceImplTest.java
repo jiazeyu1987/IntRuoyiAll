@@ -166,18 +166,25 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
-    void sopReplacementChangesOnlyCandidateNodeAndUsesSnapshotLock() {
+    void deleteThenUploadChangesOnlyCandidateNodeAndUsesSnapshotLock() {
         MesProRouteVersionDO candidate = stubProductionCandidate();
         String before = candidate.getRouteSnapshotJson();
         var request = productionCandidateRequest();
         request.setProductionProcessConfig(productionConfig(9902L,
                 List.of(productionProcess(21L, 201L), productionProcess(22L, 202L))));
-        request.setSopBindings(List.of(sopBinding(21L, 201L, "/files/new-sop.pdf")));
+        var binding = sopBinding(21L, 201L, "/files/new-sop.pdf");
+        request.setSopBindings(List.of(binding));
+        assertThrows(ServiceException.class, () -> flowService.saveGraph(request));
+        binding.setDeletedSopFileUrl("/original.pdf");
+        assertThrows(ServiceException.class, () -> flowService.saveGraph(request));
+        binding.setDeleteReason("原文件有误");
         assertTrue(flowService.saveGraph(request).getValid());
         ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
         verify(routeCandidateConfigService).saveConfigSnapshots(eq(9902L), eq("original-hash"), saved.capture());
         var nodes = JSON.parseObject(JSON.toJSONString(saved.getValue().get("flowGraph"),
                 com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue)).getJSONArray("nodes");
+        verify(sopLog).deleteRouteSop(candidate, 21L, 201L, "原文件有误");
+        verify(sopFiles).requireOwnUpload("/files/new-sop.pdf");
         assertEquals("/files/new-sop.pdf", nodes.getJSONObject(0).getString("sopFileUrl"));
         assertEquals(JSON.parseObject(before).getJSONObject("configSnapshots").getJSONObject("flowGraph")
                 .getJSONArray("nodes").getJSONObject(1).get("sopFileUrl"), nodes.getJSONObject(1).get("sopFileUrl"));
@@ -193,7 +200,10 @@ class MesProRouteProcessFlowServiceImplTest {
         var request = productionCandidateRequest();
         request.setProductionProcessConfig(productionConfig(9902L,
                 List.of(productionProcess(21L, 201L), productionProcess(22L, 202L))));
-        request.setSopBindings(List.of(sopBinding(21L, 201L, null)));
+        var binding = sopBinding(21L, 201L, null);
+        binding.setDeletedSopFileUrl("/original.pdf");
+        binding.setDeleteReason("取消错误关联");
+        request.setSopBindings(List.of(binding));
         flowService.saveGraph(request);
         ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
         verify(routeCandidateConfigService).saveConfigSnapshots(eq(9902L), eq("original-hash"), saved.capture());
@@ -206,7 +216,9 @@ class MesProRouteProcessFlowServiceImplTest {
     @Test
     void sopChangesRejectDuplicateForeignOrMismatchedNodesAndMissingLock() {
         var request = new MesProRouteProcessFlowSaveReqVO();
-        var candidate = MesProRouteVersionDO.builder().lifecycleStatus("DRAFT").build();
+        var candidate = MesProRouteVersionDO.builder().lifecycleStatus("DRAFT").routeSnapshotJson("""
+                {"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":21,"processId":201,"sopFileUrl":null}]}}}
+                """).build();
         var rows = List.of(process(21L, 9002L, 201L, 1, false));
         request.setProductionProcessConfig(productionConfig(9902L, List.of(productionProcess(21L, 201L))));
         for (var bindings : List.of(
@@ -219,6 +231,8 @@ class MesProRouteProcessFlowServiceImplTest {
                     flowService, "validateSopBindings", request, candidate, rows));
         }
         request.setSopBindings(List.of(sopBinding(21L, 201L, "/sop.pdf")));
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                flowService, "validateSopBindings", request, candidate, rows);
         request.setProductionProcessConfig(null);
         assertThrows(ServiceException.class, () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
                 flowService, "validateSopBindings", request, candidate, rows));
@@ -278,7 +292,7 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
-    void newNodeCapturesSopAndFrozenNodeDoesNotReadCurrentProcess() {
+    void newNodeStartsUnboundAndFrozenNodeDoesNotReadCurrentProcess() {
         var process = new MesProProcessDO();
         process.setCode("P201");
         process.setName("新工序");
@@ -288,7 +302,8 @@ class MesProRouteProcessFlowServiceImplTest {
         var node = MesProRouteProcessDO.builder().id(21L).processId(201L).sort(1).build();
         Map<String, Object> saved = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
                 flowService, "buildCandidateFlowNodeSnapshot", node, null);
-        assertEquals("/new-sop.png", saved.get("sopFileUrl"));
+        assertTrue(saved.containsKey("sopFileUrl"));
+        assertNull(saved.get("sopFileUrl"));
         assertEquals("新说明", saved.get("attention"));
 
         var version = new MesProRouteVersionDO();
@@ -309,6 +324,10 @@ class MesProRouteProcessFlowServiceImplTest {
         verifyNoMoreInteractions(processService);
     }
 
+    @Mock
+    private cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService sopLog;
+    @Mock
+    private MesRouteProcessSopPreviewService sopFiles;
     @InjectMocks
     private MesProRouteProcessFlowServiceImpl flowService;
 

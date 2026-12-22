@@ -7,11 +7,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRout
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessFlowService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteProcessSopPreviewService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteSopLibraryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.MediaType;
@@ -38,6 +40,40 @@ public class MesProRouteProcessFlowController {
     @Resource
     private MesRouteProcessSopPreviewService sopPreviewService;
 
+    @Resource
+    private MesRouteSopLibraryService library;
+
+    @GetMapping("/sop-library")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<List<MesRouteSopLibraryService.Row>> listSops(
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "routeId", required = false) Long routeId,
+            @RequestParam("history") boolean history) {
+        return success(library.list(projectId, routeId, history));
+    }
+
+    @GetMapping("/sop-library/metadata")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<DccControlledFilePreviewMetadataRespVO> publishedSopMetadata(
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "routeId", required = false) Long routeId,
+            @RequestParam("versionId") Long versionId, @RequestParam("nodeId") Long nodeId,
+            HttpServletRequest request) {
+        return success(sopPreviewService.metadata(library.file(projectId, routeId, versionId, nodeId, false, request), request));
+    }
+
+    @GetMapping("/sop-library/content")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<byte[]> publishedSopContent(
+            @RequestParam(value = "projectId", required = false) Long projectId,
+            @RequestParam(value = "routeId", required = false) Long routeId,
+            @RequestParam("versionId") Long versionId, @RequestParam("nodeId") Long nodeId,
+            @RequestParam("download") boolean download, HttpServletRequest request) throws Exception {
+        var file = library.file(projectId, routeId, versionId, nodeId, download, request);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(download ? sopPreviewService.content(file) : sopPreviewService.previewContent(file));
+    }
+
     @GetMapping("/sop-preview-metadata")
     @Operation(summary = "读取当前工序 SOP 在线阅读配置")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:update', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
@@ -60,7 +96,7 @@ public class MesProRouteProcessFlowController {
         var file = sopPreviewService.requireFile(routeId, routeVersionId, routeProcessId, fileUrl, request);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .body(sopPreviewService.content(file));
+                .body(sopPreviewService.previewContent(file));
     }
 
     @Resource
