@@ -124,7 +124,7 @@ public final class DccRegistrationCertificateFdaMaterials {
                             || (owner != null && !consistent(owner, byId))) {
                         errors.add(label + " 的来源快照不明确");
                     } else if (!k.equals(origin.facts().getKpNumber())) {
-                        errors.add(label + " 属于其他 K 号，不能沿用");
+                        errors.add(label + " 属于其他 K 号，不能沿用（当前 K 号缺件）");
                     } else if (origin.revision() < row.revision() && (previous == null ||
                             !k.equals(previous.kpNumber()) || previous.parts().stream()
                             .noneMatch(p -> p.category().equals(category) && p.fileId().equals(file.id())))) {

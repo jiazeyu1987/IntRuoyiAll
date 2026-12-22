@@ -28,6 +28,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
   if(id.startsWith('../shared/')&&!id.endsWith('.vue'))return loadTs('src/views/dcc/registration-certificate/shared/'+id.split('/').pop()+'.ts')
+  if(id==='./fdaChange')return loadTs('src/views/dcc/registration-certificate/change/fdaChange.ts')
   if(id.endsWith('.vue'))return {default:{}}
   throw Error('unexpected import '+id)
  },()=>({success:value=>messages.push(['success',value]),error:value=>messages.push(['error',value])}))
@@ -127,8 +128,42 @@ for(const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510K
 })
 
 const fda=()=>({certificateType:'FDA',ownProduct:false,classification:'II',tradeName:'无',submissionType:'TRADITIONAL_510K',kpNumber:'K260001',regulationCode:'21 CFR 870',listingNumber:'D1',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',fdaFileReferences:{FDA_SE_LETTER:[1],FDA_PRODUCT_DESCRIPTION_SUMMARY:[2],FDA_INDICATIONS_FOR_USE:[3]}})
+const kKinds=['FDA_SE_LETTER','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_INDICATIONS_FOR_USE']
+const kNames=['A1.pdf','B1.pdf','C1.pdf']
+const current510=(facts=fda(),ids=[1,2,3])=>{
+  const files=kKinds.map((kind,i)=>({
+    id:i+1,ownerType:'VERSION',ownerId:200,fileKind:i===0?'REGISTRATION_CERTIFICATE':kind,
+    originalName:kNames[i],fileStatus:'BOUND'
+  }))
+  return {
+    version:{id:200,status:'CURRENT'},snapshotId:300,
+    snapshots:[{id:300,versionId:200,revisionNo:1,factsJson:JSON.stringify(facts)}],
+    changes:[],files:[...files,{...files[0],id:4,fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING',originalName:'legacy.pdf'}],
+    fdaSelections:[{snapshotId:300,kpNumber:facts.kpNumber,errors:[],parts:files.filter(f=>ids.includes(f.id)).map(f=>({
+      category:kKinds[f.id-1],fileId:f.id,sourceSnapshotId:300,ownerType:f.ownerType,ownerId:f.ownerId,fileKind:f.fileKind
+    }))}]
+  }
+}
+const open510=async(original=fda(),archive=current510(original),rejected)=>{
+  const calls=[]
+  const draft={productName:'原产品',entrustedProduction:false,selfProduction:true,entrustedEnterprisesJson:'[]'}
+  const c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100},requestId:rejected?91:undefined},{
+    getRegistrationCertificateDetail:async()=>({...draft,certificateId:100,versionId:200,snapshotId:300,rowVersion:8,factsJson:JSON.stringify(original)}),
+    getRegistrationArchive:async(id,v)=>{assert.equal(id,100);assert.equal(v,200);return archive},
+    getMyRegistrationCertificateUpload:async()=>({
+      request:{status:'REJECTED',certificateId:100,detailJson:JSON.stringify({
+        operation:'CHANGE_CERTIFICATE',draft,targetKpNumber:rejected.kpNumber,factsJson:JSON.stringify(rejected)
+      })},
+      files:kKinds.map((fileKind,i)=>({id:100+i,fileKind,originalName:'新号'+kNames[i]}))
+    }),
+    submitRegistrationCertificateChange:async(id,data)=>calls.push(data)
+  })
+  c.props.modelValue=true
+  await drain()
+  return {...c,calls}
+}
 test('510(k) field-only changes reuse files; Summary replacement is the only new material and undo restores reuse',async()=>{
- const calls=[],original=fda(),c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({certificateId:100,versionId:200,rowVersion:8,productName:'原产品',factsJson:JSON.stringify(original),entrustedProduction:false,selfProduction:false,entrustedEnterprisesJson:'[]'}),getRegistrationCertificateEvidence:async()=>({files:[{id:1,fileKind:'REGISTRATION_CERTIFICATE',originalName:'A1.pdf'},{id:2,fileKind:'FDA_PRODUCT_DESCRIPTION_SUMMARY',originalName:'B1.pdf'},{id:3,fileKind:'FDA_INDICATIONS_FOR_USE',originalName:'C1.pdf'},{id:4,fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING',originalName:'legacy.pdf'}]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
+ const calls=[],original=fda(),c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({certificateId:100,versionId:200,snapshotId:300,rowVersion:8,productName:'原产品',factsJson:JSON.stringify(original),entrustedProduction:false,selfProduction:false,entrustedEnterprisesJson:'[]'}),getRegistrationArchive:async()=>current510(original),getRegistrationCertificateEvidence:async()=>({files:[{id:1,fileKind:'REGISTRATION_CERTIFICATE',originalName:'A1.pdf'},{id:2,fileKind:'FDA_PRODUCT_DESCRIPTION_SUMMARY',originalName:'B1.pdf'},{id:3,fileKind:'FDA_INDICATIONS_FOR_USE',originalName:'C1.pdf'},{id:4,fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING',originalName:'legacy.pdf'}]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
  try{
   c.props.modelValue=true;await drain();assert.equal(c.state.currentFiles.length,3)
   c.state.values.PRODUCT_NAME='新产品';await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1);assert.equal(calls[0].get('file'),null)
@@ -276,6 +311,201 @@ for (const fileKind of ['REGISTRATION_CERTIFICATE','CHANGE_APPROVAL']) {
   })
 }
 
+
+for(const submissionType of ['TRADITIONAL_510K','SPECIAL_510K','ABBREVIATED_510K']){
+  test(submissionType+' 换号三类各需重新上传，旧件、Labeling 和其他不抵扣，删除一件立即恢复拦截',async()=>{
+    const c=await open510({...fda(),submissionType})
+    try{
+      const s=c.state
+      assert.equal(s.error,'')
+      assert.equal(s.currentFiles.length,3)
+      s.facts.kpNumber='K260002'
+      s.facts.changeDescription='新 K 号'
+      await drain()
+      assert.equal(s.newKNumber,true)
+      assert.deepEqual(s.currentFiles,[])
+      s.fdaOtherFiles=[raw('其他.pdf')]
+      s.fdaLabelingFiles=[raw('旧标签.pdf')]
+      await s.submit()
+      assert.equal(c.calls.length,0)
+      assert.match(s.error,/SE.*Summary.*Indications for Use/)
+      s.fdaLabelingFiles=[]
+      const fields=['files','fdaSummaryFiles','fdaIndicationsFiles']
+      for(const [i,field] of fields.entries()){
+        fields.forEach((key,index)=>{s[key]=[raw(kNames[index])]})
+        s[field]=[]
+        await drain();await s.submit()
+        assert.equal(c.calls.length,0)
+        assert.match(s.error,[/SE/,/Summary/,/Indications for Use/][i])
+      }
+      s.fdaIndicationsFiles=[raw('新IFU.pdf')]
+      await drain()
+      assert.equal(s.error,'')
+      await s.submit()
+      assert.equal(s.error,'')
+      assert.equal(c.calls.length,1)
+      for(const name of ['file','fdaSummaryFiles','fdaIndicationsFiles','fdaOtherFiles'])assert.equal(c.calls[0].getAll(name).length,1)
+      assert.equal(c.calls[0].has('retainedFileIds'),false)
+      assert.equal(JSON.parse(c.calls[0].get('structuredValues[CERTIFICATE_INFORMATION]')).kpNumber,'K260002')
+    }finally{c.app.unmount()}
+  })
+}
+test('本机草稿隔离租户、访问租户、账号、证件、版本、快照、行版本及驳回申请',()=>{
+  const {draftKey}=loadTs('src/views/dcc/registration-certificate/change/fdaChangeDraft.ts')
+  const detail={certificateId:100,versionId:200,snapshotId:300,rowVersion:7}
+  const base=draftKey(1,1,23,detail)
+  assert.deepEqual(base,draftKey('1',1,23,{...detail,snapshotId:'300'}))
+  for(const key of [draftKey(2,1,23,detail),draftKey(1,2,23,detail),draftKey(1,1,24,detail),draftKey(1,1,23,detail,90),
+    ...Object.keys(detail).map(k=>draftKey(1,1,23,{...detail,[k]:detail[k]+1}))])assert.notDeepEqual(base,key)
+  assert.throws(()=>draftKey(1,1,0,detail),/账号或版本/)
+  assert.throws(()=>draftKey(1,1,23,{...detail,snapshotId:undefined}),/账号或版本/)
+})
+
+test('缺件草稿只保存用户输入及文件，恢复后仍须齐件才能送审',async()=>{
+  const c=await open510()
+  const selected=(name)=>({name,raw:new File(['test-'+name],name,{type:'application/pdf'})})
+  try{
+    const s=c.state
+    s.facts.kpNumber='K260002'
+    s.facts.changeDescription='保存后补件'
+    s.values.PRODUCT_NAME='变更后名称'
+    s.other='草稿备注'
+    s.fdaSummaryFiles=[selected('B2.pdf')]
+    const draft=s.collectDraft()
+    assert.equal(c.calls.length,0)
+    assert.equal(draft.summary.length,1)
+    s.facts.kpNumber='K260003'
+    s.values.PRODUCT_NAME='另一名称'
+    s.other='未保存的输入'
+    assert.equal(s.fdaSummaryFiles.length,0)
+    draft.facts.fdaFileReferences={FDA_SE_LETTER:[999]}
+    s.restoreDraft(draft)
+    assert.equal(s.facts.kpNumber,'K260002')
+    assert.equal(s.other,'草稿备注')
+    assert.equal(s.values.PRODUCT_NAME,'变更后名称')
+    assert.equal(await s.fdaSummaryFiles[0].raw.text(),'test-B2.pdf')
+    assert.deepEqual(s.facts.fdaFileReferences,fda().fdaFileReferences)
+    assert.equal(s.currentFiles.length,0)
+    await s.submit()
+    assert.match(s.error,/SE.*Indications for Use/)
+    assert.equal(c.calls.length,0)
+    s.files=[selected('A2.pdf')]
+    s.fdaIndicationsFiles=[selected('C2.pdf')]
+    await s.submit()
+    assert.equal(s.error,'')
+    assert.equal(c.calls.length,1)
+    assert.equal(c.calls[0].get('fdaSummaryFiles').name,'B2.pdf')
+    assert.equal(c.calls[0].get('fdaIndicationsFiles').name,'C2.pdf')
+    assert.equal(c.calls[0].get('file').name,'A2.pdf')
+  }finally{c.app.unmount()}
+})
+
+test('之前退出关联的其他附件不得因换回旧号重新成为现行，当前号其他附件仍可见',async()=>{
+  const facts=fda()
+  facts.fdaFileReferences.FDA_PRODUCT_DESCRIPTION_OTHER=[5,6,7]
+  const a=current510(facts)
+  a.snapshots=[
+    {...a.snapshots[0],id:298},
+    {...a.snapshots[0],id:299,revisionNo:2,factsJson:JSON.stringify({...fda(),kpNumber:'K260002'})},
+    {...a.snapshots[0],revisionNo:3}
+  ]
+  a.changes=[{id:8,resultingSnapshotId:299,status:'APPLIED'},{id:9,resultingSnapshotId:300,status:'APPLIED'}]
+  for(const [id,ownerType,ownerId] of [[5,'VERSION',200],[6,'CHANGE',8],[7,'CHANGE',9]]){
+    a.files.push({id,ownerType,ownerId,originalName:id+'.pdf',fileKind:'FDA_PRODUCT_DESCRIPTION_OTHER',fileStatus:'BOUND'})
+  }
+  const c=await open510(facts,a)
+  try{
+    assert.equal(c.state.error,'')
+    assert.deepEqual(c.state.currentFiles.filter(f=>f.fileKind==='FDA_PRODUCT_DESCRIPTION_OTHER').map(f=>f.id),[7])
+  }finally{c.app.unmount()}
+})
+
+test('切换草稿目标 K 号不能把已选文件带到另一个号码，恢复原号后沿用原批准件',async()=>{
+  const c=await open510()
+  try{
+    const s=c.state
+    assert.equal(s.error,'')
+    s.facts.kpNumber='K260002';await drain()
+    s.facts.changeDescription='切换测试'
+    s.files=[raw('SE.pdf')];s.fdaSummaryFiles=[raw('Summary.pdf')];s.fdaIndicationsFiles=[raw('IFU.pdf')]
+    s.facts.kpNumber='K260003';await drain()
+    assert.equal(s.files.length+s.fdaIndicationsFiles.length+s.fdaSummaryFiles.length,0)
+    await s.submit();assert.equal(c.calls.length,0)
+    s.facts.kpNumber='K260001';await drain()
+    assert.equal(s.newKNumber,false)
+    assert.deepEqual(s.currentFiles.map(f=>f.originalName),kNames)
+    assert.equal(s.error,'')
+    s.values.PRODUCT_NAME='更新名称'
+    await s.submit()
+    assert.equal(c.calls.length,1)
+    assert.equal(c.calls[0].has('file'),false)
+  }finally{c.app.unmount()}
+})
+test('换号前的历史缺件只展示同一有效快照的现行件，同号允许单件补换',async()=>{
+  const facts={...fda(),kpNumber:'K260002'}
+  const archive=current510(facts,[2])
+  archive.fdaSelections[0].errors=['SE Letter 属于其他 K 号，不能沿用','Indications for Use 缺件']
+  archive.fdaSelections.unshift({...current510().fdaSelections[0],snapshotId:299})
+  const c=await open510(facts,archive)
+  try{
+    assert.equal(c.state.error,'')
+    assert.deepEqual(c.state.currentFiles.map(f=>f.id),[2])
+    assert.deepEqual(c.state.missingApprovedKinds,[kKinds[0],kKinds[2]])
+    c.state.facts.changeDescription='只替换本号 Summary'
+    c.state.fdaSummaryFiles=[raw('B2.pdf')]
+    await c.state.submit()
+    assert.equal(c.state.error,'')
+    assert.equal(c.calls.length,1)
+    assert.equal(c.calls[0].has('fdaIndicationsFiles'),false)
+  }finally{c.app.unmount()}
+})
+test('申请驳回重提只允许同目标 K 号的原申请三件，改号后不可带入或冒充已批准件',async()=>{
+  const rejected={...fda(),kpNumber:'K260002',changeDescription:'驳回后修改',fdaFileReferences:{FDA_SE_LETTER:[100],FDA_PRODUCT_DESCRIPTION_SUMMARY:[101],FDA_INDICATIONS_FOR_USE:[102]}}
+  const c=await open510(fda(),current510(),rejected)
+  try{
+    const s=c.state
+    assert.equal(s.error,'')
+    assert.equal(s.newKNumber,true)
+    assert.equal(s.currentFiles.length,0)
+    s.retainedFiles[2].retained=false
+    await s.submit()
+    assert.equal(c.calls.length,0)
+    assert.match(s.error,/Indications for Use/)
+    s.retainedFiles[2].retained=true
+    await s.submit()
+    assert.equal(s.error,'')
+    assert.deepEqual(c.calls[0].getAll('retainedFileIds'),['100','101','102'])
+    assert.deepEqual(JSON.parse(c.calls[0].get('structuredValues[CERTIFICATE_INFORMATION]')).fdaFileReferences,fda().fdaFileReferences)
+    s.facts.kpNumber='K260003';await drain()
+    await s.submit()
+    assert.equal(c.calls.length,1)
+    assert.match(s.error,/SE.*Summary.*Indications for Use/)
+    s.files=[raw('新SE.pdf')];s.fdaSummaryFiles=[raw('新Summary.pdf')];s.fdaIndicationsFiles=[raw('新IFU.pdf')]
+    await s.submit()
+    assert.equal(c.calls.length,2)
+    assert.equal(c.calls[1].has('retainedFileIds'),false)
+    s.facts.kpNumber='K260001';await drain()
+    s.values.PRODUCT_NAME='改回原号'
+    await s.submit()
+    assert.equal(c.calls.length,3)
+    assert.equal(c.calls[2].has('retainedFileIds'),false)
+    assert.deepEqual(s.currentFiles.map(f=>f.id),[1,2,3])
+  }finally{c.app.unmount()}
+})
+test('版本、快照、K 号不一致时中止回填，不能提交',async()=>{
+  for(const mutate of [a=>a.version.id=201,a=>a.version.status='OLD',a=>a.snapshotId=301,a=>a.fdaSelections[0].kpNumber='K260004']){
+    const archive=current510()
+    mutate(archive)
+    const c=await open510(fda(),archive)
+    try{
+      assert.match(c.state.error,/版本|快照|K 号/)
+      assert.equal(c.state.detail,undefined)
+      await c.state.submit()
+      assert.equal(c.calls.length,0)
+    }finally{c.app.unmount()}
+  }
+})
+
 for (const [original,primary,kind] of [
   [domestic(), 'CHANGE_APPROVAL', 'CHANGE_MODEL_SPECIFICATION'],
   [ce(), 'REGISTRATION_CERTIFICATE', 'CE_DOC'],
@@ -291,8 +521,9 @@ for (const [original,primary,kind] of [
       getMyRegistrationCertificateUpload:async()=>({
         request:{status:'REJECTED',certificateId:100,detailJson:JSON.stringify(frozen)},files
       }),
-      getRegistrationCertificateDetail:async()=>({...draft,certificateId:100,versionId:200,rowVersion:9,factsJson:frozen.factsJson}),
-      getRegistrationCertificateEvidence:async()=>({files:[]}),
+      getRegistrationCertificateDetail:async()=>({...draft,certificateId:100,versionId:200,snapshotId:300,rowVersion:9,factsJson:frozen.factsJson}),
+      getRegistrationArchive:async()=>current510(original),
+    getRegistrationCertificateEvidence:async()=>({files:[]}),
       submitRegistrationCertificateChange:async(id,data)=>calls.push(data)
     })
     try {
@@ -325,7 +556,8 @@ test('FDA 驳回后沿用 Indications for Use 仍要填写本次说明，保留�
       request:{status:'REJECTED',certificateId:100,detailJson:JSON.stringify(frozen)},
       files:[{id:98,fileKind:'FDA_INDICATIONS_FOR_USE',originalName:'C2.pdf'}]
     }),
-    getRegistrationCertificateDetail:async()=>({...draft,certificateId:100,versionId:200,rowVersion:9,factsJson:JSON.stringify(original)}),
+    getRegistrationCertificateDetail:async()=>({...draft,certificateId:100,versionId:200,snapshotId:300,rowVersion:9,factsJson:JSON.stringify(original)}),
+    getRegistrationArchive:async()=>current510(original),
     getRegistrationCertificateEvidence:async()=>({files:[]}),
     submitRegistrationCertificateChange:async(id,data)=>calls.push(data)
   })

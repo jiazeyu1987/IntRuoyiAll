@@ -20,6 +20,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id==='@/store/modules/user')return {useUserStore:()=>({getRoles:roles})}
   if(id==='element-plus/es/locale/lang/zh-cn')return require('element-plus/lib/locale/lang/zh-cn')
   if(id==='@/api/dcc/registrationCertificate')return {getUploadEntrustedEnterprises:async()=>[],...api}
+  if(id==='@/api/dcc/registrationCertificate/archive')return {getRegistrationArchive:api.getRegistrationArchive}
   if(id==='@/api/common/filePreview')return {buildDccRegistrationCertificatePreviewSource:businessFileId=>({type:'DCC_REGISTRATION_CERTIFICATE',businessFileId})}
   if(id==='@/utils')return {generateUUID:()=> 'test-key'}
   if(id==='@/utils/permission')return {checkPermi:requested=>requested.some(permission=>permissions.includes(permission))}
@@ -27,6 +28,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
   if(id.startsWith('../shared/')&&!id.endsWith('.vue'))return loadTs('src/views/dcc/registration-certificate/shared/'+id.split('/').pop()+'.ts')
+  if(id==='./fdaChange')return loadTs('src/views/dcc/registration-certificate/change/fdaChange.ts')
   if(id.endsWith('.vue'))return {default:{}}
   throw Error('unexpected import '+id)
  },()=>({success:value=>messages.push(['success',value]),error:value=>messages.push(['error',value])}))

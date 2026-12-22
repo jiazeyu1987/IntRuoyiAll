@@ -45,6 +45,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -832,6 +833,159 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
                 null,List.of(),List.of(),null,List.of(),List.of(),summary,List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),List.of());
     }
 
+    private DccRegistrationCertificateChangeCommand kFiles(String key, int revision, Map<String,String> values,
+            Long rejected, List<Long> retained, String... selected) {
+        var kinds = List.of(selected);
+        return new DccRegistrationCertificateChangeCommand(1L, 99L, key, "trace-" + key, 1001L, revision, null,
+                values, null, null, null, null, null, kinds.contains("SE") ? changeFile("SE-" + key) : null,
+                null, List.of(), List.of(), rejected, retained, List.of(),
+                kinds.contains("Summary") ? List.of(changeFile("Summary-" + key)) : List.of(),
+                kinds.contains("Labeling") ? List.of(changeFile("Labeling-" + key)) : List.of(),
+                kinds.contains("Other") ? List.of(changeFile("Other-" + key)) : List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                kinds.contains("IFU") ? List.of(changeFile("IFU-" + key)) : List.of());
+    }
+
+    private DccRegistrationCertificateChangeCommand change510kAll(String key, int revision, Map<String,String> values) {
+        return kFiles(key, revision, values, null, List.of(), "SE", "Summary", "IFU");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "TRADITIONAL_510K,Summary,IFU,SE Letter",
+            "SPECIAL_510K,SE,IFU,510(k) Summary",
+            "ABBREVIATED_510K,SE,Summary,Indications for Use"
+    })
+    void newKCannotUseOldFilesOrOtherAsTheMissingPart(String type, String first, String second, String missing) {
+        var facts = seed510k();
+        facts.setSubmissionType(type);
+        facts.setKpNumber("K260002");
+        facts.setChangeDescription("新号材料缺一类");
+        var values = Map.of("CERTIFICATE_INFORMATION", facts.toJson());
+        var invalid = kFiles("k-incomplete", 3, values, null, List.of(), first, second, "Other", "Labeling");
+        var error = assertThrows(ServiceException.class, () -> service.submitChangeForApproval(invalid));
+        assertTrue(error.getMessage().contains(missing), error.getMessage());
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_change WHERE certificate_id=1001"));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request WHERE certificate_id=1001"));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE owner_type='CHANGE'"));
+        org.mockito.Mockito.verifyNoInteractions(fileService);
+    }
+
+    @Test
+    void newKAllFilesAndOptionalMaterialsFreezeTogetherWithoutDuplicateSubmit() {
+        var facts = seed510k();
+        facts.setKpNumber("K260002");
+        facts.setChangeDescription("重新提交三件及其他附件");
+        var command = kFiles("k-all", 3, Map.of("CERTIFICATE_INFORMATION", facts.toJson()), null, List.of(),
+                "SE", "Summary", "IFU", "Other");
+        Long request = service.submitChangeForApproval(command);
+        assertEquals(request, service.submitChangeForApproval(command));
+        assertEquals(4, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=?", request));
+        var detail = JsonUtils.parseObject(text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", request), Map.class);
+        var set = (Map<?, ?>) detail.get("fdaFileReferences");
+        assertEquals(java.util.Set.of("FDA_SE_LETTER", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_INDICATIONS_FOR_USE",
+                "FDA_PRODUCT_DESCRIPTION_OTHER"), set.keySet());
+        assertEquals(set, JsonUtils.parseObject((String) detail.get("factsJson"), Map.class).get("fdaFileReferences"));
+        assertEquals("K260001", detail.get("sourceKpNumber"));
+        assertEquals("K260002", detail.get("targetKpNumber"));
+        assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        var result = service.approveChangeRequest(1L, 55L, request, "k-all-approved");
+        var applied = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", result.resultingSnapshotId()), Map.class);
+        assertEquals(set, applied.get("fdaFileReferences"));
+        assertEquals(3, count("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE id IN (4001,4002,4003) AND status='BOUND' AND owner_id=2001"));
+    }
+
+    @Test
+    void pendingOldStyleKChangeCannotBecomeEffectiveWithAnOriginalSeLetter() {
+        var facts = seed510k();
+        facts.setKpNumber("K260002");
+        facts.setChangeDescription("新旧号混合快照不得生效");
+        Long request = service.submitChangeForApproval(change510kAll("k-old-pending", 3, Map.of("CERTIFICATE_INFORMATION", facts.toJson())));
+        var detail = JsonUtils.parseObject(text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", request), Map.class);
+        ((Map) detail.get("fdaFileReferences")).put("FDA_SE_LETTER", List.of(4001L));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED',detail_json=? WHERE id=?",
+                JsonUtils.toJsonString(detail), request);
+        assertThrows(ServiceException.class, () -> service.approveChangeRequest(1L, 55L, request, "k-old-pending-approved"));
+        assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE version_id=2001"));
+    }
+
+    @Test
+    void oldIncompleteKChangeMayBeEditedWithoutRestoringCrossKAttachments() {
+        var facts = seed510k();
+        facts.setChangeDescription("仅替换 Summary");
+        var request = service.submitChangeForApproval(change510k("legacy-summary", Map.of("CERTIFICATE_INFORMATION", facts.toJson()),
+                List.of(changeFile("B2"))));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        var approved = service.approveChangeRequest(1L, 55L, request, "legacy-summary-approved");
+        var summary = longValue("SELECT business_file_id FROM dcc_registration_certificate_access_request_file WHERE request_id=?", request);
+        // Reproduce a historical snapshot where a changed K number retained both old VERSION ids.
+        var refs = Map.of("FDA_SE_LETTER", List.of(4001L), "FDA_PRODUCT_DESCRIPTION_SUMMARY", List.of(summary),
+                "FDA_INDICATIONS_FOR_USE", List.of(4003L));
+        facts.setKpNumber("K260002");
+        facts.setFdaFileReferences(refs);
+        String legacy = facts.toJson();
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", legacy, approved.resultingSnapshotId());
+        var next = service.submitChangeForApproval(change510k("legacy-name", 4, Map.of("PRODUCT_NAME", "New Product"), List.of()));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=?", next));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", next);
+        var renamed = service.approveChangeRequest(1L, 55L, next, "legacy-approved");
+        var after = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
+                text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", renamed.resultingSnapshotId()));
+        assertEquals(Map.of("FDA_PRODUCT_DESCRIPTION_SUMMARY", List.of(summary)), after.getFdaFileReferences());
+        assertEquals(legacy, text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", approved.resultingSnapshotId()));
+    }
+
+    @Test
+    void rejectedNewKFilesAreReusableOnlyForTheirOwnTargetAndMustStillBeComplete() throws Exception {
+        var facts = seed510k();
+        facts.setKpNumber("K260002");
+        facts.setChangeDescription("换号三类材料");
+        var values = Map.of("CERTIFICATE_INFORMATION", facts.toJson());
+        var originals = new LinkedHashMap<Long, byte[]>();
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
+                .thenAnswer(call -> {
+                    long id = 9201L + originals.size();
+                    originals.put(id, call.getArgument(0));
+                    return id;
+                });
+        var source = service.submitChangeForApproval(change510kAll("new-k-source", 3, values));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='REJECTED',reject_reason='补充说明' WHERE id=?", source);
+        service.rejectChangeRequest(1L, 55L, source);
+        var rows = jdbcTemplate.queryForList("""
+                SELECT f.id, f.infra_file_id, f.original_name FROM dcc_registration_certificate_access_request_file rf
+                  JOIN dcc_registration_certificate_file f ON f.id=rf.business_file_id
+                 WHERE rf.request_id=? AND rf.status='REJECTED' ORDER BY f.id
+                """, source);
+        assertEquals(3, rows.size());
+        var ids = new java.util.ArrayList<Long>();
+        for (var row : rows) {
+            ids.add(((Number) row.get("id")).longValue());
+            String name = (String) row.get("original_name");
+            var infra = new cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO();
+            infra.setConfigId(1L);
+            infra.setPath(name);
+            when(fileService.getFile(((Number) row.get("infra_file_id")).longValue())).thenReturn(infra);
+            when(fileService.getFileContent(1L, name)).thenReturn(originals.get(((Number) row.get("infra_file_id")).longValue()));
+        }
+        for (String otherK : List.of("K260001", "K260003")) {
+            facts.setKpNumber(otherK);
+            var otherValues = Map.of("CERTIFICATE_INFORMATION", facts.toJson());
+            assertCode(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_FILE_CONFLICT.getCode(),
+                    () -> service.submitChangeForApproval(kFiles("retry-" + otherK, 3, otherValues, source, ids)));
+        }
+        var missing = assertThrows(ServiceException.class, () ->
+                service.submitChangeForApproval(kFiles("retry-incomplete", 3, values, source, ids.subList(0, 2))));
+        assertTrue(missing.getMessage().contains("重新上传"), missing.getMessage());
+        var retry = kFiles("retry-complete", 3, values, source, ids);
+        Long resubmitted = service.submitChangeForApproval(retry);
+        assertEquals(resubmitted, service.submitChangeForApproval(retry));
+        assertEquals(3, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND status='REQUESTED'", resubmitted));
+        assertEquals(3, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND status='REJECTED'", source));
+        assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
+    }
+
     @Test
     void rejectedIndicationsStillRequireTheCurrentDescriptionWhenRetained() throws Exception {
         var facts = seed510k();
@@ -892,7 +1046,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void fdaFieldThenKNumberChangeRetainTheLatestApprovedSummaryAndOriginalHistory() {
+    void fdaFieldChangeRetainsLatestSummaryAndNewKReplacesOnlyTheActiveSet() {
         var facts = seed510k();
         facts.setChangeDescription("只替换 Summary");
         Long first = service.submitChangeForApproval(change510k("replace-b2", Map.of("CERTIFICATE_INFORMATION", facts.toJson()), List.of(changeFile("B2"))));
@@ -910,9 +1064,9 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
                 "FDA_INDICATIONS_FOR_USE", List.of(4003L));
         assertEquals(expected, current.getFdaFileReferences());
         current.setKpNumber("K260002");
-        current.setChangeDescription("更新 K 号，沿用三类文件");
-        Long third = service.submitChangeForApproval(change510k("new-k-after-b2", 5,
-                Map.of("CERTIFICATE_INFORMATION", current.toJson()), List.of()));
+        current.setChangeDescription("更新 K 号，重新上传三类文件");
+        Long third = service.submitChangeForApproval(change510kAll("new-k-after-b2", 5,
+                Map.of("CERTIFICATE_INFORMATION", current.toJson())));
         var detail = JsonUtils.parseObject(text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", third), Map.class);
         assertEquals("K260001", detail.get("sourceKpNumber"));
         assertEquals("K260002", detail.get("targetKpNumber"));
@@ -922,7 +1076,12 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         var after = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", approved.resultingSnapshotId()));
         assertEquals("K260002", after.getKpNumber());
-        assertEquals(expected, after.getFdaFileReferences());
+        Map<String, List<Long>> newKReferences = Map.of(
+                "FDA_SE_LETTER", List.of(longValue("SELECT business_file_id FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND file_kind='FDA_SE_LETTER'", third)),
+                "FDA_PRODUCT_DESCRIPTION_SUMMARY", List.of(longValue("SELECT business_file_id FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND file_kind='FDA_PRODUCT_DESCRIPTION_SUMMARY'", third)),
+                "FDA_INDICATIONS_FOR_USE", List.of(longValue("SELECT business_file_id FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND file_kind='FDA_INDICATIONS_FOR_USE'", third)));
+        assertEquals(newKReferences, after.getFdaFileReferences());
+        assertTrue(newKReferences.values().stream().flatMap(List::stream).noneMatch(expected.values().stream().flatMap(List::stream).toList()::contains));
         assertEquals(frozen, text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", replaced.resultingSnapshotId()));
         assertEquals("New Product", text("SELECT product_name FROM dcc_registration_certificate_snapshot WHERE id=?", approved.resultingSnapshotId()));
     }
@@ -943,13 +1102,22 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         var facts=seed510k(); facts.setKpNumber("K260002"); facts.setChangeDescription("更换K号");
         facts.setFdaFileReferences(Map.of("FDA_SE_LETTER",List.of(9999L)));
         assertThrows(ServiceException.class,()->service.submitChangeForApproval(change510k("forged",Map.of("CERTIFICATE_INFORMATION",facts.toJson()),List.of())));
+        var forged = assertThrows(ServiceException.class, () -> service.submitChangeForApproval(
+                change510kAll("forged-complete", 3, Map.of("CERTIFICATE_INFORMATION", facts.toJson()))));
+        assertTrue(forged.getMessage().contains("材料引用"));
         facts.setFdaFileReferences(null);
-        Long request=service.submitChangeForApproval(change510k("K-new",Map.of("CERTIFICATE_INFORMATION",facts.toJson()),List.of()));
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(
+                change510k("K-new-missing",Map.of("CERTIFICATE_INFORMATION",facts.toJson()),List.of())));
+        Long request=service.submitChangeForApproval(change510kAll("K-new",3,Map.of("CERTIFICATE_INFORMATION",facts.toJson())));
         assertEquals("K260001",JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"),Map.class).get("kpNumber"));
         jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?",request);
         var result=service.approveChangeRequest(1L,55L,request,"K-approved");
         var after=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?",result.resultingSnapshotId()));
-        assertEquals("K260002",after.getKpNumber());assertEquals(List.of(4001L),after.getFdaFileReferences().get("FDA_SE_LETTER"));
+        assertEquals("K260002",after.getKpNumber());
+        assertEquals(1, after.getFdaFileReferences().get("FDA_SE_LETTER").size());
+        assertEquals(1, after.getFdaFileReferences().get("FDA_PRODUCT_DESCRIPTION_SUMMARY").size());
+        assertEquals(1, after.getFdaFileReferences().get("FDA_INDICATIONS_FOR_USE").size());
+        assertTrue(after.getFdaFileReferences().values().stream().flatMap(List::stream).noneMatch(id -> List.of(4001L,4002L,4003L).contains(id)));
     }
 
     @org.junit.jupiter.params.ParameterizedTest

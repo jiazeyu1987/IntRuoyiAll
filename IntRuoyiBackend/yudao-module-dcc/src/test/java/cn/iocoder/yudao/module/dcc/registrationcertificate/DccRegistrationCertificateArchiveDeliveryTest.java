@@ -199,6 +199,31 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         assertEquals(0,count("download_consumption","result='SUCCESS'"));
     }
 
+    @Test
+    void legacyCrossNumberReferencesIdentifyBothGapsAndPermitOnlyCompleteHistoricalDownload() throws Exception {
+        manager();
+        initial("TRADITIONAL_510K");
+        snapshot(702, "TRADITIONAL_510K", "K654321", List.of(1L, 4L, 3L));
+        change(11, 701, 702, null, "APPLIED");
+        document(4, "CHANGE", 11, ORDER.get(1), pdf("K654321-B2", 1));
+        updatePointer(702);
+        var archived = archive.load(1L, 99L, detail);
+        var current = archived.fdaSelections().stream().filter(s -> s.snapshotId().equals(702L)).findFirst().orElseThrow();
+        assertEquals("K654321", current.kpNumber());
+        assertEquals(List.of(4L), current.parts().stream().map(p -> p.fileId()).toList());
+        assertEquals(2, current.errors().size());
+        assertTrue(current.errors().stream().anyMatch(s -> s.contains("SE Letter") && s.contains("缺件")));
+        assertTrue(current.errors().stream().anyMatch(s -> s.contains("Indications for Use") && s.contains("缺件")));
+        assertThrows(ServiceException.class, () -> merge(702, false, "incomplete"));
+        assertThrows(ServiceException.class, () -> merge(702, true, "incomplete-history"));
+        assertThrows(ServiceException.class, () -> merge(701, false, "outdated"));
+        verify(fileService, never()).getFileContent(any(), anyString());
+        assertEquals(0, count("download_consumption", "result='SUCCESS'"));
+        assertEquals(List.of("K123456-A1-1", "K123456-A1-2", "K123456-B1-1", "K123456-C1-1", "K123456-C1-2"),
+                pages(merge(701, true, "original-k"), 5));
+        verify(fileService, never()).getFileContent(33L, "local-4");
+    }
+
     private int count(String table, String condition) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_" + table + " WHERE " + condition, Integer.class);
     }
