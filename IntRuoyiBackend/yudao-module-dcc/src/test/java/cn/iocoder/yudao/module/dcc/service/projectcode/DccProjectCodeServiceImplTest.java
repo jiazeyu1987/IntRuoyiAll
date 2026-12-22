@@ -155,12 +155,13 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         doAnswer(invocation -> {
             lastDisplayFilter = invocation.getArgument(1);
             var sql = displayFixtureSql(DccProjectCodeListQuery.count(), invocation.getArgument(0),
-                    null, lastDisplayFilter, 0L);
+                    null, lastDisplayFilter, 0L, null);
             return jdbcTemplate.queryForObject(sql.sql(), Long.class, sql.values());
         }).when(projectCodeMapper).countDisplayPage(any(), any());
         doAnswer(invocation -> {
             var sql = displayFixtureSql(DccProjectCodeListQuery.page(), invocation.getArgument(0),
-                    invocation.getArgument(1), invocation.getArgument(2), invocation.getArgument(3));
+                    invocation.getArgument(1), invocation.getArgument(2), invocation.getArgument(3),
+                    invocation.getArgument(4));
             return jdbcTemplate.query(sql.sql(), (rs, row) -> {
                 DccProjectCodeDO project = projectCodeMapper.selectById(rs.getLong("id"));
                 project.setAssociatedFileCount(rs.getLong("associated_file_count"));
@@ -177,7 +178,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     private record FixtureSql(String sql, Object[] values) {}
 
     private FixtureSql displayFixtureSql(String script, Long tenantId, DccProjectCodePageReqVO request,
-                                         QueryWrapper<Object> filter, long offset) {
+                                         QueryWrapper<Object> filter, long offset, Long userId) {
         String projection = "SELECT p.* EXCEPT (associated_file_count),(SELECT COUNT(*) FROM dcc_controlled_file cf"
                 + " WHERE cf.dcc_project_code_id=p.id AND cf.deleted=0 AND cf.tenant_id=p.tenant_id)"
                 + " AS associated_file_count," + configuredColumn("route_configured", 0) + ","
@@ -192,6 +193,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 .replace(" AS BINARY)", " AS VARCHAR)");
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("tenantId", tenantId);
+        parameters.put("userId", userId);
         parameters.put("ew", filter);
         parameters.put("req", request);
         parameters.put("offset", offset);
@@ -546,6 +548,39 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         assertEquals(List.of(readable.getId()), result.getList().stream().map(DccProjectCodeDO::getId).toList());
         assertFalse(result.getList().stream().anyMatch(row -> row.getId().equals(outsideScope.getId())));
         verify(projectAccess).listReadableProjectIds(99L);
+    }
+
+    @Test
+    void projectMaintenancePrioritizesCurrentUsersLatestOwnerGrantsBeforePagination() {
+        var other = insertProjectCode("1", "其他负责人项目", "OTHER");
+        var older = insertProjectCode("24", "较早授权项目", "OLD");
+        var latest = insertProjectCode("98", "最近授权项目", "NEW");
+        var scope = List.of(other.getId(), older.getId(), latest.getId());
+        when(projectAccess.listProjectMetadataIds(99L)).thenReturn(scope);
+        when(projectAccess.listProjectMetadataIds(88L)).thenReturn(scope);
+        jdbcTemplate.update("UPDATE dcc_project_code SET project_leader_user_id = CASE WHEN id = ? THEN 88 ELSE 99 END"
+                + " WHERE id IN (?, ?, ?)", other.getId(), other.getId(), older.getId(), latest.getId());
+        jdbcTemplate.update("""
+                INSERT INTO dcc_project_access_rule
+                    (tenant_id, dcc_project_code_id, subject_type, subject_id, access_level, active, change_reason, create_time)
+                VALUES (1, ?, 'USER', 88, 'OWNER', 1, '授权', '2026-03-01 00:00:00'),
+                       (1, ?, 'USER', 99, 'EDIT', 1, '授权', '2026-03-01 00:00:00'),
+                       (1, ?, 'USER', 99, 'OWNER', 1, '授权', '2026-01-01 00:00:00'),
+                       (1, ?, 'USER', 99, 'OWNER', 1, '授权', '2026-02-01 00:00:00')
+                """, other.getId(), other.getId(), older.getId(), latest.getId());
+
+        var request = new DccProjectCodePageReqVO();
+        request.setPageSize(2);
+        var first = projectCodeService.getProjectMetadataPage(99L, request);
+        assertEquals(3L, first.getTotal());
+        assertEquals(List.of(latest.getId(), older.getId()),
+                first.getList().stream().map(DccProjectCodeDO::getId).toList());
+        request.setPageNo(2);
+        assertEquals(List.of(other.getId()), projectCodeService.getProjectMetadataPage(99L, request)
+                .getList().stream().map(DccProjectCodeDO::getId).toList());
+        request.setPageNo(1);
+        assertEquals(List.of(other.getId(), older.getId()), projectCodeService.getProjectMetadataPage(88L, request)
+                .getList().stream().map(DccProjectCodeDO::getId).toList());
     }
 
     @Test
