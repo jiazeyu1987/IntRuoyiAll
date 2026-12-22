@@ -118,6 +118,9 @@ class MesMarketReleaseFlowPageTest extends BaseDbUnitTest {
         assertEquals(0L, service.getHistoryPage(history).getTotal());
         when(flows.completedFlows()).thenReturn(Map.of(90L, new MesReleaseRehearsalService.Completion(
                 "881MO008486","20191211",start,start.plusHours(1),8L)));
+        when(flows.completedBatchExecutionIds()).thenReturn(Set.of(90L));
+        assertEquals(0L, service.getPage(pending).getTotal());
+        when(flows.list(8L, MesReleaseRehearsalService.Stage.MARKET)).thenReturn(List.of());
         assertEquals(0L, service.getPage(pending).getTotal());
         var row = service.getHistoryPage(history).getList().get(0);
         assertEquals("SIGNATURE_FLOW_COMPLETED", row.getReleaseStatus());
@@ -166,7 +169,7 @@ class MesMarketReleaseFlowPageTest extends BaseDbUnitTest {
         }
         var page = new PageParam();
         page.setPageSize(2);
-        var pending = applications.selectPqcReleasePageExcludingSigned(page,1L,8L,"PENDING",null,null,
+        var pending = applications.selectPqcReleasePageWithSignatures(page,1L,8L,"PENDING",null,null,
                 null,null,null,List.of(89L,90L));
         assertEquals(4L,pending.getTotal());
         assertEquals(88L,pending.getList().get(0).getId());

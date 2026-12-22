@@ -311,10 +311,25 @@ public class DccRegistrationCertificateUploadService {
         List<UploadFile> fdaSummary = command.fdaSummaryFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaLabeling = command.fdaLabelingFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaOther = command.fdaOtherFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
+        if ("DOMESTIC".equals(facts.getCertificateType())) {
+            requireDomesticCategory(command.domesticTechnicalFiles(), retained, "DOMESTIC_TECHNICAL_REQUIREMENTS", "技术要求");
+            requireDomesticCategory(command.domesticInstructionFiles(), retained, "DOMESTIC_INSTRUCTIONS", "说明书");
+        } else if (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty()
+                || !command.domesticInstructionFiles().isEmpty() || !command.domesticOtherFiles().isEmpty()) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        }
+        if (!facts.is510k() && !command.fdaIndicationsFiles().isEmpty())
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        if (facts.is510k() && !command.fdaLabelingFiles().isEmpty())
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "510(k)的Labeling不能替代Indications for Use，请使用指定材料分类");
+        if (facts.is510k() && command.fdaIndicationsFiles().isEmpty()
+                && retained.stream().noneMatch(f -> "FDA_INDICATIONS_FOR_USE".equals(f.getFileKind())))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请上传Indications for Use");
         if (facts.isFda()) {
             if (fdaSummary.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_SUMMARY".equals(f.getFileKind())))
-                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA产品描述文件缺少Summary");
-            if (fdaLabeling.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_LABELING".equals(f.getFileKind())))
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(facts.is510k() ? "请上传510(k) Summary" : "FDA产品描述文件缺少Summary");
+            if (!facts.is510k() && fdaLabeling.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_LABELING".equals(f.getFileKind())))
                 throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA产品描述文件缺少Labeling");
             if (!descriptions.isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请按Summary、Labeling或其他文件分类上传FDA产品描述文件");
         } else if (!fdaSummary.isEmpty() || !fdaLabeling.isEmpty() || !fdaOther.isEmpty()) {
@@ -341,6 +356,17 @@ public class DccRegistrationCertificateUploadService {
             certificateId = commandService.createDraft(tenantId, actorId, idempotencyKey, requestTraceId, draft);
         } else {
             var oldDetail = parseUploadRequestDetail(source);
+            if (!retained.isEmpty()) {
+                // 主文件分类相同不能证明材料通用，重提时按原申请记录的证件和 FDA 路径校验。
+                if (isBlank(oldDetail.factsJson())) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+                var original = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                        .parse(oldDetail.factsJson());
+                if (!Objects.equals(original.getCertificateType(), facts.getCertificateType())
+                        || (facts.isFda() && !(original.is510k() && facts.is510k())
+                        && !Objects.equals(original.getSubmissionType(), facts.getSubmissionType()))) {
+                    throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+                }
+            }
             certificateId = source.getCertificateId();
             commandService.updateDraft(tenantId, actorId, idempotencyKey, requestTraceId, certificateId,
                     oldDetail.draftRowVersion(), oldDetail.draftSnapshotRevision(), draft);
@@ -417,6 +443,11 @@ public class DccRegistrationCertificateUploadService {
         for (UploadFile description : fdaSummary) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_SUMMARY", payloadHash);
         for (UploadFile description : fdaLabeling) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_LABELING", payloadHash);
         for (UploadFile description : fdaOther) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_OTHER", payloadHash);
+        for (MultipartFile material : command.domesticModelFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_MODEL_SPECIFICATION", payloadHash);
+        for (MultipartFile material : command.domesticTechnicalFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_TECHNICAL_REQUIREMENTS", payloadHash);
+        for (MultipartFile material : command.domesticInstructionFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_INSTRUCTIONS", payloadHash);
+        for (MultipartFile material : command.domesticOtherFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_OTHER_FILE", payloadHash);
+        for (MultipartFile material : command.fdaIndicationsFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "FDA_INDICATIONS_FOR_USE", payloadHash);
         for (MultipartFile material : command.ceProductProofFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_PRODUCT_PROOF_LETTER", payloadHash);
         for (MultipartFile material : command.ceDocFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_DOC", payloadHash);
         for (MultipartFile material : command.ceIfuFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_IFU", payloadHash);
@@ -583,7 +614,8 @@ public class DccRegistrationCertificateUploadService {
         if (isBlank(payloadHash)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
-        return new UploadRequestDetail(payloadHash, draftRowVersion, draftSnapshotRevision);
+        return new UploadRequestDetail(payloadHash, draftRowVersion, draftSnapshotRevision,
+                parsed.get("factsJson") instanceof String factsJson ? factsJson : null);
     }
 
     private MdmEnterpriseRespDTO resolveOwnerCompany(Long tenantId, Long actorId, Long companyId) {
@@ -701,6 +733,12 @@ public class DccRegistrationCertificateUploadService {
         return detail;
     }
 
+    private static void requireDomesticCategory(List<MultipartFile> files, List<DccRegistrationCertificateFileDO> retained, String kind, String label) {
+        if (files.isEmpty() && retained.stream().noneMatch(f -> kind.equals(f.getFileKind())))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请上传" + label);
+        files.forEach(DccRegistrationCertificateUploadService::requireUploadFile);
+    }
+
     private String submitPayloadHash(
             DccRegistrationCertificateUploadCommand command, MdmEnterpriseRespDTO ownerCompany,
             Long productMasterId, Long projectCodeId, List<Long> entrustedEnterpriseIds, UploadFile uploadFile) {
@@ -710,6 +748,11 @@ public class DccRegistrationCertificateUploadService {
         payload.put("retainedFileIds", command.retainedFileIds());
         payload.put("factsJson", command.factsJson());
         payload.put("additionalPrimaryFiles", attachmentHashes(command.additionalPrimaryFiles()));
+        payload.put("domesticModelFiles", attachmentHashes(command.domesticModelFiles()));
+        payload.put("domesticTechnicalFiles", attachmentHashes(command.domesticTechnicalFiles()));
+        payload.put("domesticInstructionFiles", attachmentHashes(command.domesticInstructionFiles()));
+        payload.put("domesticOtherFiles", attachmentHashes(command.domesticOtherFiles()));
+        payload.put("fdaIndicationsFiles", attachmentHashes(command.fdaIndicationsFiles()));
         payload.put("attachments", attachmentHashes(command.attachments()));
         payload.put("productDescriptionFiles", attachmentHashes(command.productDescriptionFiles()));
         payload.put("fdaSummaryFiles", attachmentHashes(command.fdaSummaryFiles()));
@@ -863,6 +906,7 @@ public class DccRegistrationCertificateUploadService {
     private record UploadFile(String originalName, String mimeType, Long fileSize, byte[] content, String sha256) {
     }
 
-    private record UploadRequestDetail(String payloadHash, Integer draftRowVersion, Integer draftSnapshotRevision) {
+    private record UploadRequestDetail(String payloadHash, Integer draftRowVersion, Integer draftSnapshotRevision,
+                                       String factsJson) {
     }
 }

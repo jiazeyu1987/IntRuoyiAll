@@ -38,31 +38,66 @@ async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;s.
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
 
 // Exercises the real upload component; transport is isolated, no business API is called.
-for (const certificateType of ['DOMESTIC', 'CE']) {
- test(`${certificateType}: explicit approval date survives actual upload submission`, async () => {
-  const calls = []
-  const c = mount('upload/UploadDialog.vue', {modelValue:false}, uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
-  try {
-   c.props.modelValue=true; await drain()
-   c.state.facts.certificateType=certificateType; await drain()
-   await fillUpload(c.state, {certificateType, ownProduct:false, classification:'II', certificateStatus:'VALID', approvalDate:'2026-11-28', expiryDate:'2027-11-28', ...(certificateType==='DOMESTIC'?{certificateNo:'REPORT-CN', projectCode:'REPORT-PROJECT', firstObtainedDate:'2026-11-28', effectiveDate:'2026-11-28'}:{ceCertificates:[]})})
-   c.state.files=[raw('certificate.pdf')]
-   await c.state.submit()
-   assert.equal(c.state.error,''); assert.equal(calls.length,1)
-   const submitted=JSON.parse(calls[0].get('factsJson'))
-   assert.equal(submitted.approvalDate,'2026-11-28')
-   assert.equal(calls[0].get('companyId'),'10')
-   assert.equal(submitted.effectiveDate,certificateType==='DOMESTIC'?'2026-11-28':undefined)
-   delete c.state.facts.approvalDate
-   await c.state.submit()
-   assert.match(c.state.error,/请填写批准日期/); assert.equal(calls.length,1)
-   c.state.facts.approvalDate='2027-11-28'
-   await c.state.submit()
-   assert.match(c.state.error,certificateType==='CE'?/批准日期必须早于有效期至/:/批准日期不能晚于生效日期/)
-   assert.equal(calls.length,1)
-  } finally {c.app.unmount()}
- })
-}
+test('DOMESTIC: reject a supplied approval date and submit the three actual creation dates and required files', async () => {
+ const calls = []
+ const c = mount('upload/UploadDialog.vue', { modelValue: false }, uploadApi({ submitRegistrationCertificateUpload: async body => calls.push(body) }))
+ try {
+  c.props.modelValue = true
+  await drain()
+  await fillUpload(c.state, { ...domestic(), approvalDate: '2026-11-28' })
+  c.state.files = [raw('certificate.pdf')]
+  c.state.domesticTechnicalFiles = [raw('technical.pdf')]
+  c.state.domesticInstructionFiles = [raw('instructions.pdf')]
+  await c.state.submit()
+  assert.match(c.state.error, /新建国内注册证不支持批准日期字段/)
+  assert.equal(calls.length, 0)
+  delete c.state.facts.approvalDate
+  await c.state.submit()
+  assert.equal(c.state.error, '')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].get('companyId'), '10')
+  const submitted = JSON.parse(calls[0].get('factsJson'))
+  assert.equal(Object.hasOwn(submitted, 'approvalDate'), false)
+  assert.equal(calls[0].has('approvalDate'), false)
+  for (const key of ['firstObtainedDate', 'effectiveDate', 'expiryDate']) {
+    assert.equal(submitted[key], domestic()[key])
+    assert.equal(calls[0].get(key), domestic()[key])
+  }
+  for (const key of ['file', 'domesticTechnicalFiles', 'domesticInstructionFiles']) assert.equal(calls[0].getAll(key).length, 1)
+  delete c.state.facts.effectiveDate
+  await c.state.submit()
+  assert.match(c.state.error, /请填写生效日期/)
+  assert.equal(calls.length, 1)
+  c.state.facts.effectiveDate = '2023-12-31'
+  await c.state.submit()
+  assert.match(c.state.error, /首次获证日期不能晚于生效日期/)
+  assert.equal(calls.length, 1)
+ } finally { c.app.unmount() }
+})
+
+test('CE: explicit approval date survives actual upload submission', async () => {
+ const calls = []
+ const c = mount('upload/UploadDialog.vue', {modelValue:false}, uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
+ try {
+  c.props.modelValue=true; await drain()
+  c.state.facts.certificateType='CE'; await drain()
+  await fillUpload(c.state, {certificateType:'CE', ownProduct:false, classification:'II', certificateStatus:'VALID', approvalDate:'2026-11-28', expiryDate:'2027-11-28', ceCertificates:[]})
+  c.state.files=[raw('certificate.pdf')]
+  await c.state.submit()
+  assert.equal(c.state.error,''); assert.equal(calls.length,1)
+  const submitted=JSON.parse(calls[0].get('factsJson'))
+  assert.equal(submitted.approvalDate,'2026-11-28')
+  assert.equal(calls[0].get('companyId'),'10')
+  assert.equal(submitted.effectiveDate,undefined)
+  delete c.state.facts.approvalDate
+  await c.state.submit()
+  assert.match(c.state.error,/请填写批准日期/); assert.equal(calls.length,1)
+  c.state.facts.approvalDate='2027-11-28'
+  await c.state.submit()
+  assert.match(c.state.error,/批准日期必须早于有效期至/)
+  assert.equal(calls.length,1)
+ } finally {c.app.unmount()}
+})
 
 test('company candidates are loaded independently of a product holder association',async()=>{
  const keywords=[]

@@ -8,6 +8,10 @@ CONVERT(CONCAT(CASE mes_pro_edhr_work_task.task_type WHEN 'FILL' THEN '请填写
 FROM mes_pro_edhr_work_task
 WHERE mes_pro_edhr_work_task.tenant_id = #{q.tenantId} AND mes_pro_edhr_work_task.deleted = 0 AND mes_pro_edhr_work_task.status IN ('TODO','OVERDUE')
 AND mes_pro_edhr_work_task.task_type ${deviationPredicate} ('DEVIATION_RECEIVE','DEVIATION_CORRECT','DEVIATION_VERIFY','DEVIATION_SIGN','DEVIATION_APPROVE','DEVIATION_CLOSE')
+<if test="_parameter.containsKey('completedPqcTaskIds') and completedPqcTaskIds != null and !completedPqcTaskIds.isEmpty()">
+AND (mes_pro_edhr_work_task.task_type IS NULL OR mes_pro_edhr_work_task.task_type != 'PQC_PRODUCTION_RELEASE' OR mes_pro_edhr_work_task.id NOT IN
+<foreach collection="completedPqcTaskIds" item="completedId" open="(" separator="," close=")">#{completedId}</foreach>)
+</if>
 AND ${pqcReleaseSql}
 AND ${correctionSql}
 AND ${dossierSql}

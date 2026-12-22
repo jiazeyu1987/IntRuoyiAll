@@ -194,6 +194,18 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
             }
             queryWrapper.apply(orderSql + ")", args.toArray());
         }
+        // 与 selectHistoryTimes 使用相同的正式来源，不能把同一工单的其他生产周期算进来。
+        var joined = reqVO.getJoinedDateRange();
+        if (joined != null) {
+            queryWrapper.apply("""
+                    EXISTS (SELECT 1 FROM mes_pro_edhr_batch_execution_origin o
+                      JOIN mes_pro_process_pool_active_order a
+                        ON a.id=o.active_order_id AND a.tenant_id=o.tenant_id AND a.work_order_id=o.work_order_id
+                     WHERE o.tenant_id=mes_pro_edhr_batch_execution.tenant_id AND o.deleted=0
+                       AND o.batch_execution_id=mes_pro_edhr_batch_execution.id
+                       AND a.joined_at >= {0} AND a.joined_at < {1})
+                    """, joined[0].atStartOfDay(), joined[1].plusDays(1).atStartOfDay());
+        }
         MesMarketReleaseHandoverMapper.readable(queryWrapper,"mes_pro_edhr_batch_execution.id");
         if (reqVO.getStatuses() != null && !reqVO.getStatuses().isEmpty()) {
             queryWrapper.in(MesProEdhrBatchExecutionDO::getStatus, reqVO.getStatuses());

@@ -71,7 +71,10 @@ class DccRegistrationCertificateRenewalControllerContractTest {
                 .collect(Collectors.toSet());
         assertEquals(Set.of("expectedRowVersion", "currentVersionId",
                 "approvalDate", "effectiveDate", "expiryDate",
-                "categoryChanged", "certificateNo", "classification", "file"), fields);
+                "categoryChanged", "certificateNo", "classification", "file", "attachments",
+                "domesticModelFiles", "domesticTechnicalFiles", "domesticOtherFiles",
+                "ceProductProofFiles", "ceDocFiles", "ceIfuFiles", "ceOtherFiles",
+                "voidOriginalCertificate", "voidChangeIds"), fields);
         assertField("expectedRowVersion", Integer.class, true, true);
         assertField("currentVersionId", Long.class, true, true);
         assertField("approvalDate", LocalDate.class, true, false);
@@ -81,6 +84,11 @@ class DccRegistrationCertificateRenewalControllerContractTest {
         assertField("certificateNo", String.class, false, false);
         assertField("classification", String.class, false, false);
         assertField("file", MultipartFile.class, true, false);
+        for (String name : Set.of("attachments", "domesticModelFiles", "domesticTechnicalFiles",
+                "domesticOtherFiles", "ceProductProofFiles", "ceDocFiles", "ceIfuFiles", "ceOtherFiles", "voidChangeIds")) {
+            assertField(name, java.util.List.class, false, false);
+        }
+        assertField("voidOriginalCertificate", Boolean.class, false, false);
     }
 
     private static void assertHeader(Annotation[] annotations) {

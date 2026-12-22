@@ -30,6 +30,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MesInProcessOrderService {
     private final MesInProcessOrderMapper mapper;
+    private final cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService releaseRehearsal;
     private final MesTeamLeaderActiveOrderService activeOrders;
     private final AdminUserApi users;
     private final MesProcessPoolReportAllocationMapper allocations;
@@ -57,6 +58,7 @@ public class MesInProcessOrderService {
         var staticRequest = new cn.iocoder.yudao.framework.common.pojo.PageParam();
         staticRequest.setListFilters(split.staticFilters());
         var filters = ListFilterQueryUtils.wrapper(staticRequest, MesInProcessOrderMapper.STATIC_FIELDS);
+        MesInProcessOrderMapper.excludeCompleted(filters, releaseRehearsal.completedActiveOrderIds());
         long offset = ((long) request.getPageNo() - 1) * request.getPageSize();
         boolean equipmentFilter = StrUtil.isNotBlank(request.getEquipment());
         if (!split.hasDynamicFilters() && !equipmentFilter) {

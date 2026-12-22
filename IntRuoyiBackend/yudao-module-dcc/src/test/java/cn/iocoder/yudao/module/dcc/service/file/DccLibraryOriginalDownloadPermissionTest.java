@@ -35,6 +35,8 @@ class DccLibraryOriginalDownloadPermissionTest {
         var service = new DccControlledFileQueryServiceImpl();
         ReflectionTestUtils.setField(service, "controlledFileMapper", files);
         ReflectionTestUtils.setField(service, "permissionSupport", permissions);
+        var grant = mock(cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService.class);
+        ReflectionTestUtils.setField(service, "qmsFolderAccess", grant);
         var project = new DccProjectCodeDO();
         project.setId(7L); project.setTenantId(1L); project.setLibraryScope("QMS");
         var file = DccControlledFileDO.builder().id(10L).dccProjectCodeId(7L).status("ACTIVE").build();
@@ -56,6 +58,11 @@ class DccLibraryOriginalDownloadPermissionTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             // VIEW and an absent rule must not satisfy the same endpoint used by EDIT.
             when(access.listReadableProjectIds(99L)).thenReturn(java.util.List.of(7L));
+            assertFalse(expression.getValue(context, Boolean.class));
+            file.setOriginalFileId(200L);
+            when(grant.canRead(99L, file)).thenReturn(true);
+            assertEquals("downloadOriginalControlledFile".equals(method), expression.getValue(context, Boolean.class));
+            when(grant.canRead(99L, file)).thenReturn(false);
             assertFalse(expression.getValue(context, Boolean.class));
             when(access.hasProjectEditorOrOwner(99L, 7L)).thenReturn(true);
             assertTrue(expression.getValue(context, Boolean.class));

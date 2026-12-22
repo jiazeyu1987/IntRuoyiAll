@@ -13,7 +13,11 @@ const js = ts.transpileModule(ast.statements.filter(n => !ts.isImportDeclaration
 function setup(access = async () => ({ writable: true })) {
   const route = { path: '/batch-detail', query: { batchExecutionId: '3' } }
   const watchers = [], errors = [], redirects = [], reads = []
+  let traceContext
+  const permissions = new Set()
   const deps = {
+    hasPermission: keys => keys.every(key => permissions.has(key)),
+    useMarketReleaseTraceExceptions(context) { traceContext = context; return { orderExceptions: ref(), error: ref('') } },
     ref, computed, defineOptions() {}, onMounted() {}, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {},
     watch: (_, callback) => watchers.push(callback), useRoute: () => route,
     useRouter: () => ({ replace: async target => redirects.push(target) }),
@@ -22,9 +26,23 @@ function setup(access = async () => ({ writable: true })) {
     ElMessage: { error: message => errors.push(message) },
     getMarketReleaseAccess: query => { reads.push(query); return access(query) }
   }
-  const state = Function(...Object.keys(deps), `${js}; return { refreshMarketReleaseAccess, marketReleaseReadOnly };`)(...Object.values(deps))
-  return { state, route, watchers, errors, redirects, reads }
+  const state = Function(...Object.keys(deps), `${js}; return { refreshMarketReleaseAccess, marketReleaseReadOnly, detail };`)(...Object.values(deps))
+  return { state, route, watchers, errors, redirects, reads, traceContext, permissions }
 }
+
+test('历史异常只读取有权限、已打开的当前批次和订单的放行事务', () => {
+  const h = setup()
+  h.route.query.releaseTransactionId = '87'
+  h.state.detail.value = { activeOrderId: '95' }
+  assert.equal(h.traceContext(), undefined)
+  h.permissions.add('mes:pro-edhr-release:query')
+  assert.deepEqual(h.traceContext(), { releaseTransactionId: '87', batchExecutionId: '3', activeOrderId: '95' })
+  h.route.path = '/other'
+  assert.equal(h.traceContext(), undefined)
+  h.route.path = '/batch-detail'
+  delete h.route.query.releaseTransactionId
+  assert.equal(h.traceContext(), undefined)
+})
 
 test('leaving a cached detail page does not parse the destination query or read access', async () => {
   const h = setup()

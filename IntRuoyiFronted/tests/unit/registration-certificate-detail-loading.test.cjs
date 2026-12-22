@@ -7,6 +7,20 @@ const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const factsModule = {}; new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8')))(factsModule)
 const stateModule = {}; new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts', 'utf8')))(stateModule)
+const load = (path, deps = {}) => {
+  const result = {}
+  new Function('exports', 'require', transpile(fs.readFileSync('src/' + path + '.ts', 'utf8')))(result, id => {
+    assert.ok(Object.hasOwn(deps, id), 'unexpected material dependency ' + id)
+    return deps[id]
+  })
+  return result
+}
+const dateTime = load('views/dcc/registration-certificate/shared/dateTimeDisplay', {
+  '@/utils/businessTime': load('utils/businessTime')
+})
+const materials=load('views/dcc/registration-certificate/detail/materials',{
+  '../shared/facts':factsModule,'../shared/dateTimeDisplay':dateTime,'../shared/state':stateModule
+})
 const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await vue.nextTick() }
 function mount(api, initialId, access={roles:['dcc_registration_certificate_approver'],allowed:true}) {
   const route = vue.reactive({ params: { id: initialId }, query: {} })
@@ -18,6 +32,7 @@ function mount(api, initialId, access={roles:['dcc_registration_certificate_appr
   const exports = {}
   new Function('exports', 'require', 'useMessage', 'window', transpile(script.content))(exports, id => {
     if (id === '@/api/common/filePreview') return {buildDccRegistrationCertificatePreviewSource:id=>({businessFileId:id})}
+    if (id === './materials') return materials
     if (id === 'vue') return vue
     if (id === '@/store/modules/user') return {useUserStore:()=>({getRoles:access.roles})}
     if (id === '@/utils/permission') return {checkPermi:()=>access.allowed}
@@ -44,6 +59,36 @@ test('detail loads when navigation supplies the certificate after mount and when
     for (const activate of c.instance.a || []) activate()
     await drain(); assert.equal(c.state.detail.certificateId, '23'); assert.equal(calls.length, 2)
     c.route.query.versionId = '22'; await drain(); assert.deepEqual(calls.at(-1), ['23', '22'])
+  } finally { c.app.unmount() }
+})
+test('CE detail renders the initial issue separately from approval and leaves missing history empty', async () => {
+  const { renderToString } = require('vue/server-renderer')
+  const source = fs.readFileSync('src/views/dcc/registration-certificate/detail/index.vue', 'utf8')
+  const summary = source.match(/<div class="summary">[\s\S]*?<\/div>\s*<\/div>(?=\s*<\/template>)/)[0]
+  const render = vue.compile(summary, { isCustomElement: tag => tag.startsWith('el-') })
+  const facts = { certificateType: 'CE', approvalDate: '2025-06-07', firstObtainedDate: '2021-02-03',
+    ceCertificates: [{ revision: '02', issueDate: '2025-06-08' }] }
+  const c = mount({ getRegistrationCertificateDetail: async id => ({
+    certificateId: id, versionId: '22', factsJson: JSON.stringify(facts)
+  }) }, '13')
+  try {
+    await drain()
+    const html = () => renderToString(vue.createSSRApp({
+      setup: () => ({ detail: c.state.detail, facts: c.state.certificateFacts, primary: [],
+        parseFacts: factsModule.parseFacts, hasFactValue: factsModule.hasFactValue,
+        formatRegistrationCertificateDate: stateModule.formatRegistrationCertificateDate }),
+      render
+    }))
+    assert.match(await html(), /<div class="label">首次批准日期<\/div>\s*<strong>\s*2021-02-03<\/strong>/)
+    assert.ok(c.state.summaryFactFields.includes('firstObtainedDate'))
+    assert.ok(!c.state.summaryFactFields.includes('approvalDate'))
+    assert.equal(c.state.certificateFacts.approvalDate, '2025-06-07')
+    for (const firstObtainedDate of [null, undefined, '']) {
+      c.state.detail.factsJson = JSON.stringify({ ...facts, firstObtainedDate })
+      await drain()
+      assert.doesNotMatch(await html(), /首次批准日期|2025-06-07|2025-06-08/)
+      assert.equal(c.state.certificateFacts.approvalDate, '2025-06-07')
+    }
   } finally { c.app.unmount() }
 })
 test('switching certificate clears content and ignores a late response from the preceding certificate', async () => {
@@ -160,20 +205,41 @@ test('material filtering preserves records, distinguishes selected-version evide
   c.state.history=[{businessFileId:'11',originalFileName:'重复规格.pdf',fileKind:'CERTIFICATE_ATTACHMENT',fileStatus:'BOUND'},{businessFileId:12,originalFileName:'历史批件.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND',changeStatus:'APPLIED'}]
   const ids=c.state.otherAttachments.map(file=>String(file.id))
   assert.deepEqual(ids,['11','12'])
-  assert.equal(c.state.isSelectedVersionFile('10'),true);assert.equal(c.state.isSelectedVersionFile('11'),true);assert.equal(c.state.isSelectedVersionFile(12),false)
-  assert.ok(c.state.materialKinds.includes('附件'))
-  c.state.fileQuery='技术';await drain();assert.deepEqual(c.state.filteredOtherAttachments.map(f=>f.id),[11])
-  c.state.fileKindFilter='变更批件';await drain();assert.deepEqual(c.state.filteredOtherAttachments,[])
+  // The material view now owns selection, grouping, deduplication and filters.
+  const {materialView,filterGroups,same}=materials
+  const archive = (id, status, files) => ({
+    version:{id,status,versionType:'INITIAL_CERTIFICATE'}, files, applications:[], changes:[],
+    snapshotId:1, snapshots:[{id:1,versionId:id,revisionNo:1,factsJson:c.state.detail.factsJson}],
+    fdaSelections:[], domesticDecisions:[]
+  })
+  const current=archive('20','CURRENT',c.state.evidenceAttachments.map(file=>({...file,ownerType:'VERSION',ownerId:'20',fileStatus:'BOUND'})))
+  const old=archive('18','OLD',[{id:12,ownerType:'CHANGE',ownerId:90,originalName:'历史批件.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND'}])
+  old.changes.push({id:90,status:'APPLIED',sourceSnapshotId:1,resultingSnapshotId:1,approvalDate:'2021-12-01'})
+  const view=materialView([current,old],current,current.snapshots[0],false)
+  const selected=view.all.filter(file=>same(file.source.archive.version.id,current.version.id))
+  assert.equal(selected.some(file=>same(file.id,'10')),true)
+  assert.equal(selected.some(file=>same(file.id,'11')),true)
+  assert.equal(selected.some(file=>same(file.id,12)),false)
+  assert.ok(view.all.some(file=>file.section==='附件'))
+  const history=(keyword='',category='')=>filterGroups(view,'history','',keyword,category).flatMap(g=>g.rows)
+  assert.deepEqual(history('技术').map(file=>file.id),[11])
+  assert.deepEqual(history('技术','变更批件'),[])
+  const approvalLabel=history().find(file=>file.id===12).label
+  assert.deepEqual(history('',approvalLabel).map(file=>file.id),[12])
+  assert.deepEqual(history('技术',approvalLabel),[])
   assert.deepEqual(c.state.otherAttachments.map(f=>String(f.id)),ids)
-  c.state.fileQuery='';c.state.fileKindFilter='';await drain();assert.equal(c.state.filteredOtherAttachments.length,2)
-  assert.equal(c.state.coreFiles.filter(f=>String(f.id)==='10').length,1)
-  assert.equal(c.state.coreFiles.some(f=>String(f.id)==='12'),false)
-  assert.equal(c.state.previewFiles.filter(f=>String(f.id)==='11').length,1)
-  c.state.openAttachmentPreview(10,'CE主证.pdf');assert.equal(c.state.selectedPreviewFileId,'10');assert.equal(c.state.previewDialogVisible,true)
-  c.state.stepPreview(1);assert.equal(c.state.selectedPreviewFileId,'11');assert.equal(c.state.selectedPreviewTitle,'技术规格.pdf')
-  c.state.stepPreview(-1);assert.equal(c.state.selectedPreviewFileId,'10')
-  c.state.previewExpanded=true;c.state.closePreview();assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.selectedPreviewFileId,'');assert.equal(c.state.previewExpanded,false)
-  c.state.openAttachmentPreview(99,'独立历史材料.pdf');assert.equal(c.state.previewFiles[0].materialLabel,'所选历史材料')
-  c.route.params.id='23';await drain();assert.equal(c.state.previewDialogVisible,false);assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.selectedPreviewFileId,'')
+  assert.equal(history().length,2)
+  assert.equal(view.current.filter(f=>String(f.id)==='10').length,1)
+  assert.equal(view.current.some(f=>String(f.id)==='12'),false)
+  c.state.openMaterial(view.all.find(file=>file.id===10),view.all)
+  assert.equal(c.state.previewItems.filter(f=>String(f.id)==='11').length,1)
+  assert.equal(c.state.previewId,'10');assert.ok(c.state.selectedPreviewSource)
+  c.state.switchPreview(1);assert.equal(c.state.previewId,'11');assert.equal(c.state.selectedPreviewTitle,'技术规格.pdf')
+  c.state.switchPreview(0);assert.equal(c.state.previewId,'10')
+  c.state.expanded=true;c.state.closePreview();assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.previewId,'');assert.equal(c.state.expanded,false)
+  c.state.openAttachmentPreview(99,'独立历史材料.pdf');assert.equal(c.state.previewItems[0].meta,'所选历史材料')
+  assert.equal(c.state.previewId,'99');assert.equal(c.state.selectedPreviewTitle,'独立历史材料.pdf')
+  assert.equal(c.state.previewItems.length,1)
+  c.route.params.id='23';await drain();assert.equal(c.state.previewItems.length,0);assert.equal(c.state.selectedPreviewSource,null);assert.equal(c.state.previewId,'')
  }finally{c.app.unmount()}
 })

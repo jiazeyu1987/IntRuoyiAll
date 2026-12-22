@@ -63,7 +63,17 @@ class DccRegistrationCertificateCeNotificationTest {
         messages = mock(NotifyMessageSendApi.class);
         when(messages.sendSingleMessageIdempotentlyToAdmin(any())).thenAnswer(invocation ->
                 1000L + invocation.<NotifySendSingleToUserIdempotentReqDTO>getArgument(0).getUserId());
-        config = mock(DccRegistrationCertificateBusinessEventNotificationConfigService.class);
+        jdbc.execute("""
+                CREATE TABLE dcc_registration_certificate_reminder_config (
+                  id BIGINT PRIMARY KEY, tenant_id BIGINT NOT NULL, deleted INT NOT NULL,
+                  threshold_recipient_user_ids_json VARCHAR(1000) NOT NULL)
+                """);
+        jdbc.execute("""
+                INSERT INTO dcc_registration_certificate_reminder_config VALUES
+                 (1,1,0,'{"T_30":[12],"CHANGE_CONFIRMATION":[11,21,11]}'),
+                 (2,2,0,'{"CHANGE_CONFIRMATION":[15]}'),(3,1,1,'{"CHANGE_CONFIRMATION":[14]}')
+                """);
+        config = spy(new DccRegistrationCertificateBusinessEventNotificationConfigService(jdbc));
         var notifications = new DccRegistrationCertificateBusinessEventNotificationService(
                 mock(DccRegistrationCertificateRecipientResolver.class), messages);
         var clock = mock(DccRegistrationCertificateBusinessClock.class);
@@ -80,11 +90,11 @@ class DccRegistrationCertificateCeNotificationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"NEW", "RENEWAL_UPLOAD", "ACTIVATION", "CHANGE"})
+    @ValueSource(strings = {"NEW", "RENEWAL_UPLOAD", "ACTIVATION"})
     void effectiveCeEventsReachEveryEnabledViewerAndNoOneElse(String event) {
-        // 旧名单中只有无查看权的12；真正有权的11、21都不在名单中。
-        lenient().when(config.resolveRecipientUserIds(1L)).thenReturn(List.of(12L));
-        lenient().when(config.resolveChangeConfirmationRecipientUserIds(1L)).thenReturn(List.of(12L));
+        // 查看者范围与新建、延续通知配置、变更确认配置分别校验。
+        jdbc.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json=? WHERE id=1",
+                "{\"T_30\":[12],\"CHANGE_CONFIRMATION\":[12]}");
         notify(event);
 
         var captor = ArgumentCaptor.forClass(NotifySendSingleToUserIdempotentReqDTO.class);
@@ -98,7 +108,23 @@ class DccRegistrationCertificateCeNotificationTest {
     }
 
     @Test
-    void ceChangeCreatesOnlyViewerConfirmationsAndReplayDoesNotDuplicateThem() {
+    void ceChangeReachesOnlyConfiguredRecipientsEvenWhenViewerListDiffers() {
+        jdbc.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json=? WHERE id=1",
+                "{\"T_30\":[12],\"CHANGE_CONFIRMATION\":[21,21],\"COMPANY_10_CE_T_18\":[11]}");
+        notify("CHANGE");
+        var captor = ArgumentCaptor.forClass(NotifySendSingleToUserIdempotentReqDTO.class);
+        verify(messages, times(1)).sendSingleMessageIdempotentlyToAdmin(captor.capture());
+        assertEquals(21L, captor.getValue().getUserId());
+        assertEquals("CE产品", captor.getValue().getTemplateParams().get("productName"));
+        assertEquals(List.of(21L), confirmations.list(1L, 100L).stream()
+                .map(DccRegistrationCertificateChangeConfirmationService.Confirmation::recipientUserId).toList());
+        verify(config).resolveChangeConfirmationRecipientUserIds(1L);
+        verify(config, never()).resolveRecipientUserIds(anyLong());
+        verifyNoInteractions(permissions);
+    }
+
+    @Test
+    void ceChangeCreatesOnlyConfiguredConfirmationsAndReplayDoesNotDuplicateThem() {
         notifier.validateChangeConfirmationRecipients(1L, "CE");
         notify("CHANGE");
         notify("CHANGE");
@@ -107,7 +133,10 @@ class DccRegistrationCertificateCeNotificationTest {
         assertNotNull(confirmations.confirm(1L, 11L, 1011L).confirmedAt());
         assertThrows(ServiceException.class, () -> confirmations.confirm(1L, 12L, 1011L));
         assertThrows(ServiceException.class, () -> confirmations.confirm(1L, 99L, 1011L));
-        verifyNoInteractions(config);
+        assertThrows(ServiceException.class, () -> confirmations.confirm(2L, 11L, 1011L));
+        verify(config, times(3)).resolveChangeConfirmationRecipientUserIds(1L);
+        verify(config, never()).resolveRecipientUserIds(anyLong());
+        verifyNoInteractions(permissions);
     }
 
     @Test
@@ -126,8 +155,13 @@ class DccRegistrationCertificateCeNotificationTest {
         when(permissions.hasAnyPermissions(anyLong(), eq(QUERY_CURRENT_PERMISSION))).thenReturn(false);
         notify("NEW");
         notify("ACTIVATION");
-        notify("CHANGE");
         verifyNoInteractions(messages, config);
+        jdbc.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json=? WHERE id=1",
+                "{\"T_30\":[11],\"CHANGE_CONFIRMATION\":[]}");
+        var missing = assertThrows(ServiceException.class, () -> notify("CHANGE"));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants
+                .REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED.getCode(), missing.getCode());
+        verifyNoInteractions(messages);
         assertTrue(confirmations.list(1L, 100L).isEmpty());
     }
 
@@ -137,25 +171,40 @@ class DccRegistrationCertificateCeNotificationTest {
         assertThrows(ServiceException.class, () -> viewers.resolve(null));
         var failure = new IllegalStateException("权限服务故障");
         when(permissions.hasAnyPermissions(11L, QUERY_CURRENT_PERMISSION)).thenThrow(failure);
-        assertSame(failure, assertThrows(IllegalStateException.class, () -> notify("CHANGE")));
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> notify("ACTIVATION")));
         verifyNoInteractions(messages, config);
+        TenantContextHolder.setTenantId(2L);
+        assertThrows(ServiceException.class, () -> notify("CHANGE"));
+        TenantContextHolder.setTenantId(1L);
+        var configFailure = new IllegalStateException("确认接收人配置读取失败");
+        doThrow(configFailure).when(config).resolveChangeConfirmationRecipientUserIds(1L);
+        assertSame(configFailure, assertThrows(IllegalStateException.class, () -> notify("CHANGE")));
+        verifyNoInteractions(messages);
         assertTrue(confirmations.list(1L, 100L).isEmpty());
     }
 
     @Test
     void deliveryFailureIsNotReportedAsAConfirmedSend() {
-        doThrow(new IllegalStateException("发送失败")).when(messages).sendSingleMessageIdempotentlyToAdmin(any());
-        assertThrows(ServiceException.class, () -> notify("CHANGE"));
+        var failure = new IllegalStateException("发送失败");
+        doThrow(failure).when(messages).sendSingleMessageIdempotentlyToAdmin(any());
+        assertSame(failure, assertThrows(ServiceException.class, () -> notify("CHANGE")).getCause());
+        verify(messages).sendSingleMessageIdempotentlyToAdmin(any());
         assertTrue(confirmations.list(1L, 100L).isEmpty());
     }
 
     @Test
     void futureNewCeAndDomesticCandidateKeepTheirUploadNotificationScope() {
-        when(config.resolveRecipientUserIds(1L)).thenReturn(List.of(12L));
         notifier.notifyNewCertificateFormalized(1L, 10L, 100L, 200L, 99L, "future-new", "CE产品", "CE-001",
                 LocalDate.of(2026, 12, 1), LocalDate.of(2031, 12, 1), "CE", false);
         notifier.notifyRenewalCandidateUploaded(1L, 10L, 100L, 201L, 99L, "upload", "国内产品", "REG-001", null, null, "DOMESTIC");
         verify(config, times(2)).resolveRecipientUserIds(1L);
+        var sent = ArgumentCaptor.forClass(NotifySendSingleToUserIdempotentReqDTO.class);
+        verify(messages, times(4)).sendSingleMessageIdempotentlyToAdmin(sent.capture());
+        assertEquals(List.of(12L, 99L, 12L, 99L), sent.getAllValues().stream()
+                .map(NotifySendSingleToUserIdempotentReqDTO::getUserId).toList());
+        assertEquals(List.of("future-new", "future-new", "upload", "upload"), sent.getAllValues().stream()
+                .map(req -> req.getTemplateParams().get("eventKey")).toList());
+        verify(config, never()).resolveChangeConfirmationRecipientUserIds(anyLong());
         verifyNoInteractions(permissions);
     }
 

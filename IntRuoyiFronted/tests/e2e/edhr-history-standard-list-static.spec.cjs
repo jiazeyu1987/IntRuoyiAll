@@ -42,7 +42,7 @@ const respVo = read(
   'pro',
   'batchrecord',
   'vo',
-  'EdhrBatchExecutionRespVO.java'
+  'EdhrBatchHistoryRowRespVO.java'
 )
 const mapper = read(
   'IntRuoyiBackend',
@@ -64,11 +64,12 @@ const mapper = read(
 
 assert(historyPage.includes('data-edhr-history-standard-list'), '历史追溯页必须声明标准列表根标识')
 const historySources = read('IntRuoyiFronted', 'src', 'views', 'mes', 'pro', 'edhr-batch', 'historySources.ts')
-assert(historySources.includes('releasedOnly: true'), '历史追溯页必须请求 releasedOnly=true')
+assert(historySources.includes('releasedOnly: filters.releaseApprovedTime?.length ? true : undefined'), '仅指定放行时间时才限定已放行，加入时间筛选须保留作废记录')
+assert(historyPage.includes("label: '加入活跃订单时间'") && historySources.includes('joinedDateRange: filters.joinedDateRange'), '历史追溯必须传递加入日期范围')
 assert(historyPage.includes('releaseApprovedTime'), '历史追溯页必须发送放行时间过滤参数')
 assert(historyPage.includes('data-edhr-history-detail-action'), '历史追溯列表必须提供行内详情按钮')
 assert(historyPage.includes('暂无追溯记录'), '合并列表必须显示追溯记录空态')
-assert(historyPage.includes('prop="typeLabel"'), '合并列表必须展示类型列')
+assert(historyPage.includes("key: 'statusLabel', label: '状态'"), '合并列表必须展示放行或作废状态')
 assert(!historyPage.includes('<EdhrBatchRecordTabs'), '合并列表不得再展示五个页签')
 
 const removedWorkbenchTokens = [
@@ -96,6 +97,7 @@ assert(apiFile.includes('releaseApprovedAt?: string'), '前端分页响应类型
 assert(reqVo.includes('private String productName;'), '后端分页请求必须支持产品名称过滤')
 assert(reqVo.includes('private Boolean releasedOnly;'), '后端分页请求必须支持 releasedOnly')
 assert(reqVo.includes('private LocalDateTime[] releaseApprovedTime;'), '后端分页请求必须支持放行时间范围')
+assert(reqVo.includes('private LocalDate[] joinedDateRange;') && mapper.includes('a.joined_at >= {0} AND a.joined_at < {1}'), '后端必须按正式活跃订单的加入日期筛选')
 assert(respVo.includes('private Long releaseTransactionId;'), '后端分页响应必须返回放行事务 ID')
 assert(respVo.includes('private String releaseStatus;'), '后端分页响应必须返回放行状态')
 assert(respVo.includes('private LocalDateTime releaseApprovedAt;'), '后端分页响应必须返回放行时间')

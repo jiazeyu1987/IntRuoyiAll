@@ -166,12 +166,8 @@
         show-icon
         class="edhr-release-page__drawer-alert"
       />
-      <MarketReleaseTraceExceptions
-        v-if="drawerVisible && currentRow?.releaseTransactionId"
-        :release-transaction-id="currentRow.releaseTransactionId"
-        :batch-execution-id="currentRow.batchExecutionId"
-        :active-order-id="currentRow.activeOrderId"
-      />
+      <el-alert v-if="checkExceptionsError" :title="checkExceptionsError" type="error" :closable="false" show-icon />
+      <ReleaseOrderExceptions v-else :order-exceptions="checkExceptions" />
       <el-table
         v-loading="checkItemLoading"
         :data="checkItems"
@@ -225,7 +221,7 @@ import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import MarketReleaseTraceExceptions from '../production-release/components/MarketReleaseTraceExceptions.vue'
+import { useMarketReleaseTraceExceptions } from '../production-release/useMarketReleaseTraceExceptions'
 import ReleaseOrderExceptions from '../production-release/components/ReleaseOrderExceptions.vue'
 import MarketReleaseNegativeDecision from '../production-release/components/MarketReleaseNegativeDecision.vue'
 import {
@@ -309,6 +305,11 @@ const total = ref(0)
 const drawerVisible = ref(false)
 
 const currentRow = ref<EdhrReleaseRowVO>()
+const { orderExceptions: checkExceptions, error: checkExceptionsError } = useMarketReleaseTraceExceptions(() => {
+  if (!drawerVisible.value || !currentRow.value?.releaseTransactionId) return
+  const { releaseTransactionId, batchExecutionId, activeOrderId } = currentRow.value
+  return { releaseTransactionId, batchExecutionId, activeOrderId }
+})
 const checkItems = ref<EdhrReleaseCheckItemVO[]>([])
 
 const checkItemTotal = ref(0)

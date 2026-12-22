@@ -79,6 +79,8 @@ public interface DccControlledFileWorkflowService {
 
     void deleteWithdrawnControlledFile(Long userId, Long id);
 
+    void deleteControlledFileFromBrowser(Long id);
+
     Long resubmitWithdrawnControlledFile(Long userId, Long id);
 
     void uploadTrainingRecord(Long userId, Long id, DccControlledFileTrainingRecordReqVO reqVO);

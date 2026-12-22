@@ -326,6 +326,31 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         verify(fileService, never()).getFile(any());
     }
 
+    @Test
+    void ceChangeRegistrationCertificateDownloadReturnsOriginalBytesAndKeepsGrantChecks() throws Exception {
+        var fixture = seedDownloadCandidate("ACTIVE", "CURRENT", "BOUND", "ce-change.pdf", 20L, 40L);
+        clearApprovalDate(fixture, "CE");
+        long eventId = Math.abs(System.nanoTime());
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate_change
+                  (tenant_id, owner_company_id, certificate_id, source_version_id, source_snapshot_id,
+                   resulting_snapshot_id, event_id, approval_date, selected_change_types_json,
+                   selected_item_count, status, actor_id, applied_at)
+                VALUES (1, 10, ?, ?, ?, ?, ?, NULL, '[\"CERTIFICATE\"]', 1, 'APPLIED', 99, CURRENT_TIMESTAMP)
+                """, fixture.certificateId(), fixture.versionId(), fixture.snapshotId(), fixture.snapshotId(), eventId);
+        Long changeId = jdbcTemplate.queryForObject("SELECT id FROM dcc_registration_certificate_change WHERE tenant_id=1 AND event_id=?", Long.class, eventId);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_file SET owner_type='CHANGE',owner_id=?,file_kind='REGISTRATION_CERTIFICATE' WHERE id=?",
+                changeId, fixture.businessFileId());
+        byte[] content = "CE-CHANGE-CERTIFICATE".getBytes(StandardCharsets.UTF_8);
+        when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture, "ce-change.pdf"));
+        when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(content);
+
+        var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "ce-change-certificate", context("REQ-CE-CHANGE"));
+
+        assertArrayEquals(content, result.bytes());
+        assertTrue(result.fileName().contains("ce-change.pdf"));
+    }
+
     private String clearApprovalDate(FormalFixture fixture, String type) {
         jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET approval_date=NULL WHERE id=?", fixture.versionId());
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(

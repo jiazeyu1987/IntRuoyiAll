@@ -24,6 +24,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class MesInProcessOrderServiceTest {
     @Mock MesInProcessOrderMapper mapper;
+    @Mock cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService releaseRehearsal;
     @Mock MesTeamLeaderActiveOrderService activeOrders;
     @Mock AdminUserApi users;
     @Mock MesProcessPoolReportAllocationMapper allocations;
@@ -217,6 +218,24 @@ class MesInProcessOrderServiceTest {
         request.setPageSize(1); request.setPageNo(0);
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.page(request));
         verifyNoInteractions(mapper,activeOrders,users,allocations,events,devices,inspections);
+    }
+
+    @Test void completedOrdersAreExcludedBeforeStaticCountAndDynamicScan() {
+        when(releaseRehearsal.completedActiveOrderIds()).thenReturn(Set.of(91L));
+        var request = new MesInProcessOrderPageReqVO();
+        service.page(request);
+        verify(mapper).countCandidates(eq(1L), eq(request), argThat(filters ->
+                filters.getSqlSegment().contains("a.id NOT IN")
+                        && filters.getParamNameValuePairs().containsValue(91L)));
+        request.setListFilters("[{\"key\":\"status\",\"operator\":\"eq\",\"value\":\"待PQC放行\"}]");
+        when(mapper.selectCandidates(eq(1L), eq(request), any(), isNull(), isNull(), eq(0L), eq(100)))
+                .thenReturn(List.of());
+        assertEquals(0L, service.page(request).getTotal());
+        verify(mapper).selectCandidates(eq(1L), eq(request), argThat(filters ->
+                filters.getSqlSegment().contains("a.id NOT IN")
+                        && filters.getParamNameValuePairs().containsValue(91L)),
+                isNull(), isNull(), eq(0L), eq(100));
+        verify(releaseRehearsal, times(2)).completedActiveOrderIds();
     }
 
     private <T extends cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO> T tenant(T value) {

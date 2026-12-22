@@ -173,7 +173,7 @@ final class EdhrSourceGraph extends EdhrSourceTables {
         configCount=configs.size();
         recipe.bindProjections(tables);
         validateGraph(selectedRoutes,selectedSteps,organization);
-        signature=DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(List.of(tables.stream().map(Table::rows).toList(),configs,columns,identityHash,recipe.production.evidence(),recipe.forms.policyEvidence())));
+        signature=DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(List.of(tables.stream().map(Table::rows).toList(),configs,columns,identityHash,recipe.production.evidence(),recipe.forms.policyEvidence(),recipe.forms.historicalScopes())));
     }
 
     static Map<String,Map<Long,Long>> organization(JdbcTemplate db,long source) {
@@ -260,6 +260,7 @@ final class EdhrSourceGraph extends EdhrSourceTables {
     List<Table> tables() { return List.copyOf(tables); }
     List<String> fields(String table) { return columns.get(table); }
     EdhrProduction production() { return recipe.production; }
+    void validateHistoricalScopes(List<Map<String,Object>> bindings) { recipe.forms.validateHistoricalScopes(bindings); }
 
     void publish(EdhrRowCopy rows,long target,long actor) {
         long newVersion=rows.get(VERSION,version);

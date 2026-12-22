@@ -118,6 +118,12 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
     @Transactional(rollbackFor = Exception.class)
     public void bindChangeApprovalFile(Long tenantId, Long projectCodeId, Long changeId, Long businessFileId,
                                        Long actorId) {
+        bindChangeApprovalFile(tenantId, projectCodeId, changeId, businessFileId, FILE_KIND_CHANGE_APPROVAL, actorId);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void bindChangeApprovalFile(Long tenantId, Long projectCodeId, Long changeId, Long businessFileId,
+                                       String fileKind, Long actorId) {
         Long actualProjectCodeId = resolveChangeProjectCodeId(tenantId, changeId);
         if (actualProjectCodeId == null) {
             return;
@@ -127,7 +133,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
         }
         DccFileTypeTaxonomyPath path = ensureRegistrationCertificateTaxonomyPath();
         bindBusinessFile(tenantId, businessFileId, FILE_OWNER_CHANGE, changeId,
-                FILE_KIND_CHANGE_APPROVAL, actualProjectCodeId, path);
+                fileKind, actualProjectCodeId, path);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -149,7 +155,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                 .eq(DccRegistrationCertificateFileDO::getTenantId,tenantId)
                 .eq(DccRegistrationCertificateFileDO::getOwnerType,ownerType)
                 .eq(DccRegistrationCertificateFileDO::getOwnerId,ownerId)
-                .in(DccRegistrationCertificateFileDO::getFileKind,java.util.List.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE"))
+                .in(DccRegistrationCertificateFileDO::getFileKind,java.util.List.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","DOMESTIC_MODEL_SPECIFICATION","DOMESTIC_TECHNICAL_REQUIREMENTS","DOMESTIC_INSTRUCTIONS","DOMESTIC_OTHER_FILE","FDA_SE_LETTER","FDA_INDICATIONS_FOR_USE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE"))
                 .eq(DccRegistrationCertificateFileDO::getStatus,FILE_STATUS_BOUND));
         if(files.isEmpty())return;
         var path=ensureRegistrationCertificateTaxonomyPath();

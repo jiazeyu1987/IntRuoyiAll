@@ -41,7 +41,7 @@ function mount(path,props,api={}){
 
 test('evidence shares parent manager download permission and publishes all file ids',async()=>{
  const calls=[],loaded=[],files=[],counts=[];const authorized=new Set(['1']);
- const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9,authorizedFileIds:authorized,canDownload:true,onFilesLoaded:ids=>loaded.push(ids),onFilesChanged:value=>files.push(value),onApplicationsLoaded:value=>counts.push(value)},{getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files:[{id:1,originalName:'附件.pdf',fileKind:'CERTIFICATE_ATTACHMENT'},{id:2,originalName:'批准信.pdf',fileKind:'REGISTRATION_CERTIFICATE'}],snapshots:[],applications:[{id:5}]}}})
+ const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9,authorizedFileIds:authorized,canDownload:true,onFilesLoaded:ids=>loaded.push(ids),onFilesChanged:value=>files.push(value),onApplicationsLoaded:value=>counts.push(value)},{getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files:[{id:1,originalName:'附件.pdf',fileKind:'CERTIFICATE_ATTACHMENT'},{id:2,originalName:'批准信.pdf',fileKind:'REGISTRATION_CERTIFICATE'}],snapshots:[],applications:[{id:5,detailJson:JSON.stringify({operation:'UPLOAD_CERTIFICATE'})}]}}})
  try{await drain();assert.deepEqual(calls,[[100,9]]);assert.deepEqual(loaded,[[1,2]]);
  assert.equal(c.props.authorizedFileIds.has('1'),true);assert.equal(c.props.canDownload,true);
  assert.deepEqual(files[0],[]);assert.equal(files.at(-1)[0].materialLabel,'附件');assert.equal(files.at(-1)[1].originalName,'批准信.pdf');assert.equal(counts.at(-1),1);

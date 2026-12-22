@@ -146,12 +146,12 @@ final class EdhrProduction {
         }
     }
 
-    void remapSteps(JsonNode steps,Ids ids) {
+    // Process IDs are already mapped by EdhrRecipe before rebuilding craft fingerprints.
+    void remapResources(JsonNode steps,Ids ids) {
         for (var step:steps) {
-            remap(step,"processId",PROCESS,ids);
             for (var group:step.path("deviceSelectionGroups")) array(group,"deviceIds",x -> ids.get(DEVICE,x));
             for (var rule:step.path("parameterRules")) {
-                remap(rule,"deviceId",DEVICE,ids); remap(rule,"routeProcessId",STEP,ids); remap(rule,"processId",PROCESS,ids);
+                remap(rule,"deviceId",DEVICE,ids);
             }
             List<JsonNode> bindings=new ArrayList<>();
             if (step.hasNonNull("craftId")) bindings.add(step);
@@ -174,7 +174,6 @@ final class EdhrProduction {
                 if (reason.get("id").isTextual()) ((ObjectNode)reason).put("id",target.toString());
                 else ((ObjectNode)reason).put("id",target);
             }
-            remap(step,"routeProcessId",STEP,ids);
         }
     }
 }

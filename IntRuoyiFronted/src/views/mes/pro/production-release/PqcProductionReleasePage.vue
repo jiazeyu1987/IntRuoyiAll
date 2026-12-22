@@ -4,16 +4,26 @@
       <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
         返回
       </el-button>
-      <ReleaseOrderExceptions v-if="rejectedDecision" :order-exceptions="rejectedDecision.orderExceptions" />
-      <el-descriptions v-if="rejectedDecision" title="生产放行驳回回执" :column="1" border data-pqc-production-release-rejection-receipt>
-        <el-descriptions-item label="处理结果">已驳回</el-descriptions-item>
-        <el-descriptions-item label="申请编号">{{ rejectedDecision.applicationId }}</el-descriptions-item>
-        <el-descriptions-item label="工作任务编号">{{ rejectedDecision.pqcReleaseWorkTaskId }}</el-descriptions-item>
-        <el-descriptions-item v-if="rejectedDecision.batchExecutionId" label="批次执行编号">{{ rejectedDecision.batchExecutionId }}</el-descriptions-item>
-        <el-descriptions-item label="处理人编号">{{ rejectedDecision.decidedBy }}</el-descriptions-item>
-        <el-descriptions-item label="处理时间">{{ formatDateTime(rejectedDecision.decidedAt) }}</el-descriptions-item>
-        <el-descriptions-item label="驳回原因">{{ rejectedDecision.rejectReason }}</el-descriptions-item>
-      </el-descriptions>
+      <el-tabs v-if="rejectedDecision" :key="rejectedDecision.applicationId">
+        <el-tab-pane label="生产放行驳回回执">
+          <el-descriptions :column="1" border data-pqc-production-release-rejection-receipt>
+            <el-descriptions-item label="处理结果">已驳回</el-descriptions-item>
+            <el-descriptions-item label="申请编号">{{ rejectedDecision.applicationId }}</el-descriptions-item>
+            <el-descriptions-item label="工作任务编号">{{ rejectedDecision.pqcReleaseWorkTaskId }}</el-descriptions-item>
+            <el-descriptions-item v-if="rejectedDecision.batchExecutionId" label="批次执行编号">{{ rejectedDecision.batchExecutionId }}</el-descriptions-item>
+            <el-descriptions-item label="处理人编号">{{ rejectedDecision.decidedBy }}</el-descriptions-item>
+            <el-descriptions-item label="处理时间">{{ formatDateTime(rejectedDecision.decidedAt) }}</el-descriptions-item>
+            <el-descriptions-item label="驳回原因">{{ rejectedDecision.rejectReason }}</el-descriptions-item>
+          </el-descriptions>
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="rejectedDecision.orderExceptions?.length"
+          :label="`异常（${rejectedDecision.orderExceptions.length}）`"
+          lazy
+        >
+          <ReleaseOrderExceptions list :order-exceptions="rejectedDecision.orderExceptions" />
+        </el-tab-pane>
+      </el-tabs>
       <ActiveOrderSubmissionDetailPanel
         v-else
         hide-order-summary
@@ -155,7 +165,7 @@
     <Dialog
       v-model="releaseDialogVisible"
       data-pqc-production-release-dialog
-      :title="selectedRow?.signatureFlow ? '确认生产放行（仅流程签署）' : '确认生产放行'"
+      title="确认生产放行"
       width="540px"
       :before-close="beforeReleaseDialogClose"
     >
@@ -168,7 +178,7 @@
           }}</el-descriptions-item>
         </el-descriptions>
 
-        <ReleaseOrderExceptions :order-exceptions="selectedRow.orderExceptions" />
+        <ReleaseOrderExceptions v-if="!selectedRow.signatureFlow" :order-exceptions="selectedRow.orderExceptions" />
         <el-alert
           v-if="releaseError"
           :title="releaseError.split('\n诊断信息：')[0]"
@@ -224,7 +234,7 @@
           data-pqc-production-release-confirm
           @click="submitRelease"
         >
-          确认放行
+          {{ selectedRow?.signatureFlow ? '确认流程签名' : '确认放行' }}
         </el-button>
       </template>
     </Dialog>
@@ -382,6 +392,10 @@ const getList = async (
       String(data.list[0].pqcReleaseWorkTaskId) !== exactContext.pqcReleaseWorkTaskId
     )) {
       throw new Error('未查询到唯一匹配当前申请和工作任务的生产放行记录。')
+    }
+    if (exactContext && data.list[0].viewStatus === 'SIGNATURE_FLOW_COMPLETED') {
+      await handleDetailBack()
+      return false
     }
     list.value = data.list || []
     total.value = data.total || 0
@@ -680,6 +694,7 @@ const resolveStatusLabel = (row: MesPqcProductionReleasePageItemRespVO) => {
     return '待让步签字'
   }
   return {
+    SIGNATURE_FLOW_COMPLETED: '流程结束',
     [PQC_RELEASE_VIEW_PENDING]: '待放行',
     [PQC_RELEASE_VIEW_RELEASED]: '已放行',
     [PQC_RELEASE_VIEW_VOIDED]: '已作废',
@@ -850,6 +865,9 @@ const confirmedReleaseRejection = (error: unknown, request: FrozenPqcReleaseRequ
   if (receipt.outcome === 'NOT_STARTED') {
     if (blockers[0].blockerType !== 'SIGNATURE_AUTHENTICATION_FAILED') return
     return `${blockers[0].reason}。本次未提交放行，请更正后重新签名提交。`
+  }
+  if (blockers[0].blockerType === 'PQC_RELEASE_LOCK_CONFLICT') {
+    return `${blockers[0].reason}。本次放行已回滚，请刷新列表，确认仍待放行后重新签名。`
   }
   return blockers[0].blockerType === 'MANAGEMENT_REPRESENTATIVE_ROLE_REQUIRED'
     ? `${blockers[0].reason}。请为管理者代表角色分配启用账号后重新放行。`

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import * as vue from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import loadSource from './helpers/load-source-module.cjs'
 
 const root = process.cwd()
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
@@ -45,7 +48,19 @@ const extractTableBlock = (source, tableKeyName) => {
   return source.slice(tableStart, tableEnd + '</el-table>'.length)
 }
 
-const currentDefinitions = extractArrayBlock(index, 'currentColumnDefinitions')
+const view = 'src/views/dcc/registration-certificate'
+const filters = read(view + '/index/ListFilters.vue')
+const model = loadSource(view + '/index/listModel.ts', {
+  '../shared/facts': loadSource(view + '/shared/facts.ts'),
+  '../shared/state': loadSource(view + '/shared/state.ts')
+})
+const { useCurrentListColumns } = loadSource(view + '/index/useCurrentListColumns.ts', {
+  vue,
+  './listModel': model,
+  '@/api/system/userTableColumnConfig': {
+    getUserTableColumnConfig: () => assert.fail('rendering default columns must not contact a server')
+  }
+})
 const oldDefinitions = extractArrayBlock(index, 'oldColumnDefinitions')
 const currentTable = extractTableBlock(index, 'CURRENT_TABLE_KEY')
 const oldTable = extractTableBlock(index, 'OLD_TABLE_KEY')
@@ -62,21 +77,56 @@ assert.match(
 )
 
 assert.match(
-  currentDefinitions,
-  /key:\s*'classification'[\s\S]{0,80}label:\s*'分类'/,
-  'current registration-certificate column definitions must include classification'
-)
-assert.match(
   oldDefinitions,
   /key:\s*'classification'[\s\S]{0,80}label:\s*'分类'/,
   'old registration-certificate column definitions must include classification'
 )
 
-assert.match(
-  currentTable,
-  /isCurrentColumnVisible\('classification'\)[\s\S]{0,180}label="分类"[\s\S]{0,120}prop="classification"/,
-  'current registration-certificate table must render the classification column'
-)
+// Compile the real v-for and row slot. Default columns do not load user preferences during SSR.
+assert.match(index, /columns:\s*currentColumns,[^}]*}\s*=\s*useCurrentListColumns\(appliedExportQuery\)/)
+const dynamicColumn = currentTable.match(/<el-table-column\s+v-for="[^"]*currentColumns[^"]*"[\s\S]*?<\/el-table-column>/)
+assert.ok(dynamicColumn, 'current table must render its dynamic columns')
+const render = vue.compile('<div>' + dynamicColumn[0] + '</div>')
+const allTypes = ['DOMESTIC', 'CE', 'FDA']
+const unexpectedCell = () => assert.fail('classification cannot use a status tag or certificate number popover')
+for (let mask = 1; mask < 8; mask++) {
+  const types = allTypes.filter((_, i) => mask & (1 << i))
+  const expectedLabel = types.length === 1 && types[0] === 'FDA' ? '产品分类' : '分类'
+  const headers = []
+  const app = vue.createSSRApp({
+    components: { ElPopover: unexpectedCell, ElTag: unexpectedCell },
+    setup() {
+      const applied = vue.ref({ combinedFilters: types.length === 3 ? {} : { certificateType: types } })
+      const { columns } = useCurrentListColumns(applied)
+      const definitions = columns.value.filter(column => column.key === 'classification')
+      assert.equal(definitions.length, 1,
+        'current registration-certificate column definitions must include classification exactly once')
+      assert.equal(definitions[0].label, expectedLabel)
+      assert.equal(definitions[0].visible, true)
+      return {
+        currentColumns: columns,
+        cellValue: model.cellValue,
+        sortColumnAttrs: column => ({ sortable: column.sortable })
+      }
+    },
+    render
+  })
+  app.component('el-table-column', (props, { slots }) => {
+    if (props.prop !== 'classification') return null
+    headers.push(props.label)
+    return types.flatMap(certificateType => {
+      const classification = certificateType === 'DOMESTIC' ? 'Ⅱ类' : 'Class I'
+      const factsJson = JSON.stringify({ certificateType, classification: 'null' })
+      return [classification, null].map(value => {
+        const [cell] = slots.default({ row: { classification: value, factsJson } })
+        assert.equal(cell.children, value ?? '', 'classification must use the formal server field')
+        return cell
+      })
+    })
+  })
+  await renderToString(app)
+  assert.deepEqual(headers, [expectedLabel], 'current registration-certificate table must render the classification column')
+}
 assert.match(
   oldTable,
   /isOldColumnVisible\('classification'\)[\s\S]{0,180}label="分类"[\s\S]{0,120}prop="classification"/,
@@ -88,8 +138,20 @@ assert.match(
   /queryParamKey:\s*'classification'[\s\S]{0,60}placeholder:\s*'输入分类'/,
   'classification quick filter must keep querying the formal classification field with classification wording'
 )
+assert.match(index, /<ListFilters\s[^>]*v-model:query="queryParams"[^>]*@search="submitCurrentFilters"/)
+assert.equal(model.filterFields.filter(key => key === 'classification').length, 1)
+assert.match(filters, /v-for="key in visibleFields"[^>]*:label="fieldLabel\(key,\s*types\)"/)
+assert.match(filters, /v-else-if="key === 'classification'"\s+v-model="filters\[key\]"\s+multiple/)
+assert.match(filters, /classifications\.value\s*=\s*await getRegistrationCertificateFilterClassifications\(\)/)
+assert.match(filters, /<el-option-group v-for="type in types"[^>]*:label="typeNames\[type\]"/)
+assert.match(filters, /item\.certificateType === type && item\.classification/)
+assert.ok(filters.includes(':label="item.classification"'))
+assert.ok(filters.includes(':value="`${type}|${item.classification}`"'),
+  'identical CE and FDA classifications must submit different type/value pairs')
+assert.match(filters, /query\.value\.combinedFilters/)
+assert.match(filters, /delete filters\.value\.classification/)
 assert.doesNotMatch(
-  currentTable + oldTable,
+  currentTable + oldTable + read(view + '/index/listModel.ts'),
   /classification[\s\S]{0,160}(displayText|mock|placeholder|defaultSuccess|localStorage|sessionStorage)/,
   'classification column must use the server field directly without fake local state'
 )

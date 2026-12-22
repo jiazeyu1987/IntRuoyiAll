@@ -73,10 +73,12 @@ public class MesReleaseAffectedStateCollector {
                 "(batch_execution_id = ? OR (business_scope_type = 'RELEASE_APPLICATION' AND business_scope_id = ?)"
                         + " OR (business_scope_type = 'RELEASE_TRANSACTION' AND business_scope_id = ?))",
                 batchId, applicationId, taskTransactionId));
-        state.put("workOrders", rows("mes_pro_work_order",
+        // Only active-order market release changes the work order and its production tasks.
+        // Earlier stages keep the empty audit lists without taking locks for a null work order.
+        state.put("workOrders", workOrderId == null ? List.of() : rows("mes_pro_work_order",
                 "id,code,status,finish_date,release_decision_id,released_by,released_at,quantity_produced,"
                         + "output_accounting_status,output_accounting_reason", "id = ?", workOrderId));
-        state.put("productionTasks", rows("mes_pro_task",
+        state.put("productionTasks", workOrderId == null ? List.of() : rows("mes_pro_task",
                 "id,work_order_id,status,finish_date,cancel_date", "work_order_id = ?", workOrderId));
         if (includeBindings) {
             var batchTasks = rows("mes_pro_edhr_batch_execution_task",

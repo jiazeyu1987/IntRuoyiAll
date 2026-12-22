@@ -13,6 +13,7 @@ import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -26,6 +27,12 @@ import java.util.Map;
  */
 @Mapper
 public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO> {
+
+    @Delete("DELETE FROM dcc_project_file_reference WHERE tenant_id=#{tenantId} AND master_id=#{masterId}")
+    int deleteProjectReferencesByMaster(@Param("tenantId") Long tenantId, @Param("masterId") Long masterId);
+
+    @Select("SELECT id FROM dcc_project_file_reference WHERE tenant_id=#{tenantId} AND master_id=#{masterId} FOR UPDATE")
+    List<Long> selectProjectFileReferenceIdsForUpdate(@Param("tenantId") Long tenantId, @Param("masterId") Long masterId);
     @Select("SELECT COUNT(*) FROM dcc_project_file_reference WHERE tenant_id=#{tenantId} AND master_id=#{masterId}")
     long countProjectReferences(@Param("tenantId") Long tenantId, @Param("masterId") Long masterId);
 

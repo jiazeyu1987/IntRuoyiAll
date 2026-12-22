@@ -10,8 +10,7 @@
     <el-button :type="routeViewMode === 'list' ? 'primary' : 'default'" @click="routeViewMode = 'list'">列表查询与新增</el-button>
   </div>
   <RouteTreePanel ref="routeTreePanelRef" v-if="routeViewMode === 'tree'" @edit="handleEditRouteProductionConfig"
-    @view="openEditPage" @versions="openRouteVersionWorkspace" @check-files="openRecordCheck" @changed="getList" />
-  <RouteRecordCheck ref="recordCheckRef" @changed="refreshAfterRecordCheck" />
+    @view="openEditPage" @versions="openRouteVersionWorkspace" @changed="getList" />
   <ContentWrap v-show="routeViewMode === 'list'" class="route-list-page">
     <UnifiedListTemplate ref="codeLinkListTemplate"
       single-line-toolbar
@@ -271,12 +270,6 @@
                 版本
               </el-button>
               <el-button
-                v-if="canCheckFiles"
-                link
-                type="primary"
-                @click="openRecordCheck(scope.row)"
-              >文件一致性检查</el-button>
-              <el-button
                 link
                 type="danger"
                 @click="handleDelete(scope.row.id)"
@@ -465,7 +458,6 @@ import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import RouteProjectSelect from './RouteProjectSelect.vue'
 import RouteTreePanel from './RouteTreePanel.vue'
-import RouteRecordCheck from './RouteRecordCheck.vue'
 import { submitRouteVersionWithTreeReview } from './routeTreePublish'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -498,13 +490,6 @@ import {
 } from './routeCandidateEntry'
 
 defineOptions({ name: 'MesProRoute' })
-const recordCheckRef = ref<InstanceType<typeof RouteRecordCheck>>()
-const canCheckFiles = computed(() => ['mes:pro-route:version-query', 'mes:qc-template:query', 'mes:pro-route:batch-record-config:query'].every(p => checkPermi([p])))
-const openRecordCheck = (row: ProRouteVO) => recordCheckRef.value?.open(row)
-const refreshAfterRecordCheck = async () => {
-  await routeTreePanelRef.value?.load()
-  await getList()
-}
 const routeTreePanelRef = ref<InstanceType<typeof RouteTreePanel>>()
 const routeViewMode = ref(preferredOption('config.routeView', ['tree', 'list'] as const, 'tree'))
 watch(routeViewMode, value => rememberPreference('config.routeView', value))

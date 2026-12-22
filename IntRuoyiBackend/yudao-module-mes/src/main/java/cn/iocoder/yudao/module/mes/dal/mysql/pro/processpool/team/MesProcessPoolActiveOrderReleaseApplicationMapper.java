@@ -351,11 +351,11 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
     default PageResult<MesProcessPoolActiveOrderReleaseApplicationDO> selectPqcReleasePage(
             PageParam pageParam, Long tenantId, Long actorUserId, String viewStatus,
             String workOrderCode, String batchCode, Long applicationId, Long pqcReleaseWorkTaskId, String managementBlocker) {
-        return selectPqcReleasePageExcludingSigned(pageParam, tenantId, actorUserId, viewStatus, workOrderCode,
+        return selectPqcReleasePageWithSignatures(pageParam, tenantId, actorUserId, viewStatus, workOrderCode,
                 batchCode, applicationId, pqcReleaseWorkTaskId, managementBlocker, List.of());
     }
 
-    default PageResult<MesProcessPoolActiveOrderReleaseApplicationDO> selectPqcReleasePageExcludingSigned(
+    default PageResult<MesProcessPoolActiveOrderReleaseApplicationDO> selectPqcReleasePageWithSignatures(
             PageParam pageParam, Long tenantId, Long actorUserId, String viewStatus, String workOrderCode,
             String batchCode, Long applicationId, Long pqcReleaseWorkTaskId, String managementBlocker,
             List<Long> signedApplicationIds) {
@@ -368,7 +368,28 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
                 applicationId, pqcReleaseWorkTaskId, managementBlocker, signedApplicationIds,
                 ListFilterQueryUtils.wrapper(pageParam, java.util.Map.ofEntries(java.util.Map.entry("workOrderCode",text("CONCAT(COALESCE(a.work_order_code,'--'), ' ',COALESCE(a.batch_code,'--'))")),
                         java.util.Map.entry("applicationId",text("CONCAT(a.id, ' ', COALESCE(DATE_FORMAT(a.applied_at,'%Y-%m-%d %H:%i:%s'), '--'))")),
-                        java.util.Map.entry("releaseStatusDisplay",text("CONCAT(CASE WHEN role_config.view_status = 'PENDING' THEN CASE WHEN display_review.review_status = 'pending_review' THEN '评审中' WHEN display_review.disposition = 'concession_release' THEN '待让步签字' ELSE '待放行' END WHEN role_config.view_status = 'COMPLETED' THEN CASE WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at AND display_review.disposition = 'void' OR a.application_status = 'BATCH_VOIDED' THEN '已作废' WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at AND display_review.disposition = 'rework' THEN '已返工' WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at AND display_review.disposition = 'concession_release' THEN '已让步放行' ELSE '已放行' END ELSE CASE role_config.view_status WHEN 'RELEASED' THEN '已放行' WHEN 'VOIDED' THEN '已作废' WHEN 'REWORKED' THEN '已返工' WHEN 'CONCESSION_RELEASED' THEN '已让步放行' END END, ' ', CASE WHEN display_review.review_status = 'pending_review' THEN 'QA评审中' ELSE '' END)")),
+                        java.util.Map.entry("releaseStatusDisplay", normalizedText("""
+                            LOWER(TRIM(CONCAT(CASE role_config.view_status
+                              WHEN 'PENDING' THEN CASE
+                                WHEN display_review.review_status = 'pending_review' THEN '评审中'
+                                WHEN display_review.disposition = 'concession_release' THEN '待让步签字'
+                                ELSE '待放行' END
+                              WHEN 'COMPLETED' THEN CASE
+                                WHEN a.application_status = 'BATCH_VOIDED' THEN '已作废'
+                                WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at
+                                     AND display_review.disposition = 'void' THEN '已作废'
+                                WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at
+                                     AND display_review.disposition = 'rework' THEN '已返工'
+                                WHEN a.application_status = 'PQC_RELEASE_PENDING' THEN '流程结束'
+                                WHEN display_review.review_status = 'closed' AND display_review.closed_at >= a.applied_at
+                                     AND display_review.disposition = 'concession_release' THEN '已让步放行'
+                                ELSE '已放行' END
+                              WHEN 'RELEASED' THEN '已放行'
+                              WHEN 'VOIDED' THEN '已作废'
+                              WHEN 'REWORKED' THEN '已返工'
+                              WHEN 'CONCESSION_RELEASED' THEN '已让步放行'
+                            END, ' ', CASE WHEN display_review.review_status = 'pending_review' THEN 'QA评审中' ELSE '' END)))
+                            """)),
                         java.util.Map.entry("nonconformanceReason",text("CONCAT(COALESCE(display_review.nonconformance_reason,''), ' ', COALESCE(DATE_FORMAT(display_review.closed_at,'%Y-%m-%d %H:%i:%s'),'--'), ' ', COALESCE(role_config.blocker_reason,'放行资料尚未就绪'), ' ', CASE WHEN role_config.view_status = 'PENDING' AND role_config.blocker_reason IS NOT NULL THEN '请为当前租户的管理者代表角色分配启用账号后刷新列表' ELSE '' END)")))));
         return new PageResult<>(page.getRecords(), page.getTotal());
     }
@@ -413,7 +434,8 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
             "       )",
             "LEFT JOIN mes_pro_edhr_nonconformance_review display_review ON display_review.id = COALESCE((SELECT c.id FROM mes_pro_edhr_nonconformance_review c WHERE c.tenant_id = a.tenant_id AND c.deleted = 0 AND c.source_type = 'PQC_RELEASE' AND c.source_id = a.id ORDER BY c.id DESC LIMIT 1), (SELECT c.id FROM mes_pro_edhr_nonconformance_review c WHERE c.tenant_id = a.tenant_id AND c.deleted = 0 AND c.source_type = 'ACTIVE_ORDER' AND c.active_order_id = a.active_order_id AND (a.applied_at IS NULL OR COALESCE(c.frozen_at,c.closed_at,c.create_time) &gt;= a.applied_at) AND COALESCE(c.frozen_at,c.closed_at,c.create_time) IS NOT NULL AND (next_round.id IS NULL OR COALESCE(c.frozen_at,c.closed_at,c.create_time) &lt; next_round.applied_at) ORDER BY c.id DESC LIMIT 1))",
             "<if test='ew != null and !ew.emptyOfNormal'>",
-            "CROSS JOIN (SELECT #{managementBlocker} AS blocker_reason, #{viewStatus} AS view_status) role_config",
+            "CROSS JOIN (SELECT NULLIF(CONCAT('', #{managementBlocker}), '') AS blocker_reason,",
+            "                   CONCAT('', #{viewStatus}) AS view_status) role_config",
             "</if>",
             "WHERE a.tenant_id = #{tenantId} AND a.deleted = 0",
             "  AND CONCAT(',', REPLACE(COALESCE(t.candidate_user_snapshot, ''), ' ', ''), ',')",
@@ -460,7 +482,12 @@ public interface MesProcessPoolActiveOrderReleaseApplicationMapper
             "    AND r.review_status = 'closed' AND r.disposition = 'concession_release' AND r.closed_at &gt;= a.applied_at",
             "  </when>",
             "  <when test='viewStatus == \"COMPLETED\"'>",
-            "    AND ((a.application_status IN ('REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED')",
+            "    AND (",
+            "      <if test='signedApplicationIds != null and !signedApplicationIds.isEmpty()'>",
+            "        (a.application_status = 'PQC_RELEASE_PENDING' AND a.id IN",
+            "        <foreach collection='signedApplicationIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>) OR",
+            "      </if>",
+            "      (a.application_status IN ('REPORT_UPLOAD_PENDING', 'MANAGER_RELEASE_PENDING', 'RELEASED')",
             "          AND (r.id IS NULL OR r.review_status &lt;&gt; 'closed' OR r.closed_at &lt; a.applied_at",
             "               OR (r.review_status = 'closed' AND r.disposition = 'concession_release' AND r.closed_at &gt;= a.applied_at)))",
             "      OR (r.review_status = 'closed' AND r.disposition IN ('void', 'rework') AND r.closed_at &gt;= a.applied_at)",

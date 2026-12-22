@@ -506,11 +506,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
-        var signed = marketRehearsals(reqVO);
-        var rehearsals = new LinkedHashMap<>(signed);
+        var rehearsals = new LinkedHashMap<>(marketRehearsals(reqVO));
         rehearsals.values().removeIf(item -> item.marketSignatureId() != null);
-        var finished = new java.util.HashSet<>(signed.keySet());
-        finished.removeAll(rehearsals.keySet());
+        var finished = completedMarketTodoIds(reqVO);
         PageResult<MesProEdhrBatchExecutionDO> page = selectVisiblePage(reqVO, rehearsals.keySet(), finished, Set.of());
         List<EdhrBatchExecutionRespVO> rows;
         if (Boolean.TRUE.equals(reqVO.getSummaryOnly())) {
@@ -532,6 +530,16 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 null, null, "mes:pro-edhr-batch-execution:query", "ALLOW",
                 "SUCCESS", null, null, null);
         return result;
+    }
+
+    Set<Long> completedMarketTodoIds(EdhrBatchExecutionPageReqVO req) {
+        if (!Boolean.TRUE.equals(req.getIncludeReleaseRehearsals())
+                || !Boolean.TRUE.equals(req.getSummaryOnly()) || !Boolean.TRUE.equals(req.getExcludeReleased())
+                || Boolean.TRUE.equals(req.getCompletedTraceOnly()) || Boolean.TRUE.equals(req.getReleasedOnly())) {
+            return Set.of();
+        }
+        // Exclude verified current-round completions before both count and pagination, regardless of the gate.
+        return releaseRehearsals.completedBatchExecutionIds();
     }
 
     private Map<Long, MesReleaseRehearsalService.Item> marketRehearsals(EdhrBatchExecutionPageReqVO req) {

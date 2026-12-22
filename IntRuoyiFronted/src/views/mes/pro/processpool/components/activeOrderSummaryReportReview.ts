@@ -22,15 +22,15 @@ export function summaryReportReviewLines({
   if (total === undefined) return ['报工总量无效']
   if (!Array.isArray(submissions) || submissions.length !== submissionCount) return ['报工明细不完整']
 
-  const amounts = { approved: 0n, pending: 0n, rejected: 0n, missing: 0n, unknown: 0n }
+  const amounts = { pending: 0n, rejected: 0n, missing: 0n, unknown: 0n }
   let sum = 0n
   for (const submission of submissions) {
     const units = allocationUnits(submission.submittedQuantity)
     if (!units) return ['报工分配量无效']
     sum += units
     const status = submission.reviewStatus
-    if (status === 'APPROVED') amounts.approved += units
-    else if (status === 'PENDING' || status === 'PENDING_REVIEW') amounts.pending += units
+    if (status === 'APPROVED') continue
+    if (status === 'PENDING' || status === 'PENDING_REVIEW') amounts.pending += units
     else if (status === 'REJECTED') amounts.rejected += units
     else if (!status) amounts.missing += units
     else amounts.unknown += units
@@ -39,7 +39,6 @@ export function summaryReportReviewLines({
 
   const lines: string[] = []
   if (total % 1000000n !== 0n) lines.push(`取整前 ${quantityText(total)}`)
-  if (amounts.approved) lines.push(`复核通过 ${quantityText(amounts.approved)}`)
   if (amounts.pending) lines.push(`待复核 ${quantityText(amounts.pending)}`)
   if (amounts.rejected) lines.push(`已驳回 ${quantityText(amounts.rejected)}`)
   if (amounts.missing) lines.push(`未见批准记录 ${quantityText(amounts.missing)}`)

@@ -68,6 +68,10 @@ public interface DccProjectBrowserMapper {
 
     String SQL_PERMISSION=" AND (${permission.sqlSegment}) ";
     String SQL_FILTER=" <if test='ew != null and !ew.emptyOfNormal'>AND (${ew.sqlSegment})</if> ";
+    // QMS natural ordering needs the complete authorized, filtered set before slicing pages.
+    @Select("<script>"+COLUMNS+FROM+SQL_PERMISSION+SQL_FILTER+"</script>")
+    List<DccControlledFileSelectorRecord> selectScopedList(@Param("tenant") Long tenant,@Param("query") DccControlledFilePageReqVO query,
+            @Param("permission") QueryWrapper<Object> permission,@Param(Constants.WRAPPER) QueryWrapper<Object> filters);
     @Select("<script>SELECT COUNT(*) "+FROM+SQL_PERMISSION+SQL_FILTER+"</script>")
     long countScoped(@Param("tenant") Long tenant,@Param("query") DccControlledFilePageReqVO query,
                      @Param("permission") QueryWrapper<Object> permission,@Param(Constants.WRAPPER) QueryWrapper<Object> filters);
@@ -97,6 +101,9 @@ public interface DccProjectBrowserMapper {
         """;
     @Select("<script>"+FOLDER_UNION+" SELECT COUNT(*) FROM browser_rows f WHERE 1=1 "+SQL_FILTER+"</script>")
     long countFolderUnion(@Param("tenant") Long tenant,@Param("query") DccControlledFilePageReqVO query,
+            @Param("permission") QueryWrapper<Object> permission,@Param(Constants.WRAPPER) QueryWrapper<Object> filters);
+    @Select("<script>"+FOLDER_UNION+" SELECT f.* FROM browser_rows f WHERE 1=1 "+SQL_FILTER+"</script>")
+    List<DccControlledFileSelectorRecord> selectFolderUnionList(@Param("tenant") Long tenant,@Param("query") DccControlledFilePageReqVO query,
             @Param("permission") QueryWrapper<Object> permission,@Param(Constants.WRAPPER) QueryWrapper<Object> filters);
     @Select("<script>"+FOLDER_UNION+" SELECT f.* FROM browser_rows f WHERE 1=1 "+SQL_FILTER+" ORDER BY f.row_kind,f.master_id,f.id,f.reference_id LIMIT #{size} OFFSET #{offset}</script>")
     List<DccControlledFileSelectorRecord> selectFolderUnionPage(@Param("tenant") Long tenant,@Param("query") DccControlledFilePageReqVO query,

@@ -294,13 +294,13 @@
     </div>
 
     <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
-      <template #title><div class="edhr-detail-heading"><h2>{{ marketRehearsal ? '上市放行确认（不可出货）' : '上市放行确认' }}</h2></div></template>
+      <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
       <dl v-if="releaseTarget" class="edhr-detail-summary" aria-label="上市放行对象">
         <div><dt>工单号</dt><dd>{{ releaseTarget.workOrderCode }}</dd></div>
         <div><dt>批号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
       </dl>
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
-      <ReleaseOrderExceptions :order-exceptions="marketRehearsal ? marketRehearsal.exceptions : releaseContext?.orderExceptions" />
+      <ReleaseOrderExceptions v-if="!marketRehearsal" :order-exceptions="releaseContext?.orderExceptions" />
       <MarketReleaseNegativeDecision
         v-if="releaseContext && !releaseLoading && !releaseResultUncertain && !releaseCompletedReadOnly"
         :active="releaseDialogVisible"
@@ -435,7 +435,7 @@
           :disabled="releaseNegativeBusy || releaseNegativeUncertain || releaseContextLoading || !releaseTarget || releaseResultUncertain || !!releaseAccessError"
           @click="submitRelease"
         >
-          确认上市放行
+          {{ marketRehearsal ? '确认流程签名' : '确认上市放行' }}
         </el-button>
       </template>
     </Dialog>

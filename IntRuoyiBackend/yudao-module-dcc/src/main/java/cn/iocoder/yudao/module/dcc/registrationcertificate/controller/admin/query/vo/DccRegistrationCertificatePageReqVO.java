@@ -12,6 +12,7 @@ import java.time.LocalDate;
 @EqualsAndHashCode(callSuper = true)
 public class DccRegistrationCertificatePageReqVO extends PageParam {
 
+    private java.util.Map<String, java.util.List<String>> combinedFilters;
     private String certificateType;
     private java.util.Map<String,String> fieldFilters;
     private String ceCertificateNo;
@@ -65,7 +66,7 @@ public class DccRegistrationCertificatePageReqVO extends PageParam {
                 .pageNo(getPageNo())
                 .pageSize(getPageSize())
                 .listFilters(getListFilters())
-                .certificateType(certificateType).fieldFilters(fieldFilters).ceCertificateNo(ceCertificateNo).ceRevision(ceRevision).ceIssueStart(ceIssueStart).ceIssueEnd(ceIssueEnd).listingStart(listingStart).listingEnd(listingEnd)
+                .combinedFilters(combinedFilters).certificateType(certificateType).fieldFilters(fieldFilters).ceCertificateNo(ceCertificateNo).ceRevision(ceRevision).ceIssueStart(ceIssueStart).ceIssueEnd(ceIssueEnd).listingStart(listingStart).listingEnd(listingEnd)
                 .ownerCompanyId(ownerCompanyId)
                 .productMasterId(productMasterId)
                 .projectCodeId(projectCodeId)

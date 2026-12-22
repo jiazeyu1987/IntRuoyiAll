@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -29,10 +30,11 @@ public class ActiveOrderSummaryReader {
     private static final String ORDER = " ORDER BY sort_order, joined_at, active_order_id";
     private final NamedParameterJdbcTemplate jdbc;
     private final MesPackagingLeaderAccess access;
+    private final MesReleaseRehearsalService signatureFlows;
 
     public PageResult<MesTeamLeaderActiveOrderRow> leaderPage(Long leader, PageParam page, Long activeOrderId) {
-        var args = scope(leader);
-        String where = FROM + " AND leader_visible = 1" + leaderCondition(args);
+        var args = leaderScope(leader);
+        String where = leaderFrom(args);
         if (activeOrderId != null) {
             where += " AND active_order_id = :id";
             args.addValue("id", activeOrderId);
@@ -46,8 +48,20 @@ public class ActiveOrderSummaryReader {
 
     /** The column filter needs values across all pages, only when the user applies it. */
     public List<MesTeamLeaderActiveOrderRow> leaderList(Long leader) {
+        var args = leaderScope(leader);
+        return leaderRows(leaderFrom(args) + ORDER, args);
+    }
+
+    private MapSqlParameterSource leaderScope(Long leader) {
         var args = scope(leader);
-        return leaderRows(FROM + " AND leader_visible = 1" + leaderCondition(args) + ORDER, args);
+        var completed = signatureFlows.completedActiveOrderIds();
+        if (!completed.isEmpty()) args.addValue("completedIds", completed);
+        return args;
+    }
+
+    private static String leaderFrom(MapSqlParameterSource args) {
+        return FROM + " AND leader_visible = 1" + leaderCondition(args)
+                + (args.hasValue("completedIds") ? " AND active_order_id NOT IN (:completedIds)" : "");
     }
 
     public List<MesFrontlineActiveOrderRespVO> production(Long leader) {
@@ -93,8 +107,7 @@ public class ActiveOrderSummaryReader {
         Map<Long, MesTeamLeaderActiveOrderRow> sources = rows.stream()
                 .collect(Collectors.toMap(MesTeamLeaderActiveOrderRow::getId, Function.identity()));
         args.addValue("sourceIds", sources.keySet());
-        jdbc.query("SELECT stage1_source_id, active_order_id, leader_payload" + FROM
-                + " AND leader_visible = 1" + leaderCondition(args)
+        jdbc.query("SELECT stage1_source_id, active_order_id, leader_payload" + leaderFrom(args)
                 + " AND stage1_source_id IN (:sourceIds) ORDER BY joined_at, active_order_id", args, rs -> {
             sources.get(rs.getLong(1)).setStage1GeneratedActiveOrderId(rs.getLong(2))
                     .setStage1GeneratedWorkOrderCode(JsonUtils.parseObject(rs.getString(3), MesTeamLeaderActiveOrderRow.class)

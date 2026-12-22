@@ -9,6 +9,7 @@ import java.util.Map;
 @Component
 public class MesEdhrWorkbenchSource implements SourceAdapter {
  @Resource protected MesWorkbenchTodoMapper mapper;
+ @Resource private cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService releaseRehearsalService;
  @Resource private PermissionApi permissionApi;
  @Resource private MesDeviationTaskPermissionService taskPermissionService;
  @Override public SourceDescriptor descriptor() { return new SourceDescriptor("EDHR_WORK_TASK","mes",1,2,"eDHR工作任务","批记录","mes.edhr.policy","mes.edhr.open",1); }
@@ -18,14 +19,14 @@ public class MesEdhrWorkbenchSource implements SourceAdapter {
  @Override public long count(QueryContext query) {
   query.validate();
 
-  Long count=mapper.countEdhr(query);
+  Long count=mapper.countEdhr(query, releaseRehearsalService.completedPqcTaskIds());
   if(count==null || count<0)throw WorkbenchFailure.SOURCE_CONTRACT_INVALID.exception();
   return count;
  }
  @Override public TaskChunk readChunk(QueryContext query,ChunkCursor after,int limit) {
   query.validate();
   if(limit!=100)throw WorkbenchFailure.INVALID_QUERY.exception();
-  return TaskChunk.from(mapper.chunkEdhr(query,after,limit+1).stream().map(row -> project(row, query)).toList(),limit);
+  return TaskChunk.from(mapper.chunkEdhr(query,after,limit+1, releaseRehearsalService.completedPqcTaskIds()).stream().map(row -> project(row, query)).toList(),limit);
  }
  protected TaskSummary project(MesEdhrWorkbenchRow row, QueryContext query) {
   return row.summary(new ActionEnvelope(descriptor().actionKind(),descriptor().payloadVersion(),navigation(row, query)));
@@ -44,7 +45,7 @@ public class MesEdhrWorkbenchSource implements SourceAdapter {
   long id; try { id=Long.parseLong(businessId); } catch (NumberFormatException failure) { throw WorkbenchFailure.TASK_NOT_ELIGIBLE.exception(failure); }
   Long lockedBatchStatus=mapper.lockEdhrIdentity(query,id);
 
-  java.util.List<MesEdhrWorkbenchRow> rows=mapper.identityEdhr(query,businessId,lockedBatchStatus);
+  java.util.List<MesEdhrWorkbenchRow> rows=mapper.identityEdhr(query,businessId,lockedBatchStatus, releaseRehearsalService.completedPqcTaskIds());
   if(rows.size()!=1)throw WorkbenchFailure.TASK_NOT_ELIGIBLE.exception();
   return project(rows.get(0), query);
  }

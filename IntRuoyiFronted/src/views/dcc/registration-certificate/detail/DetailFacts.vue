@@ -36,11 +36,17 @@ const groups = computed(() => {
   const detail = (key: keyof DccRegistrationCertificateDetailVO, label = factLabels[key] ?? key): Field => ({ key, label, value: text(d[key]), wide: ['structureComposition','intendedUse','technicalRequirements','modelSpecification','productionAddress','residenceAddress'].includes(key) })
   const productKeys = ['productNameEn','tradeName','productCode','customerHeld','customerName']
   const notes = ['remark','changeDescription','otherContentDescription']
+  const ceModels = Array.isArray(f.modelSpecifications) ? f.modelSpecifications.join('；') : ''
+  const sameCeModel = f.certificateType === 'CE' && ceModels && (ceModels === d.modelSpecification || f.modelSpecifications?.join('\n') === d.modelSpecification)
+  const productionFields = ['registrantName','modelSpecification','structureComposition','intendedUse','technicalRequirements','residenceAddress','productionAddress','selfProduction','entrustedProduction']
+    .filter(key => !(key === 'modelSpecification' && sameCeModel))
+    .map(key => detail(key as keyof DccRegistrationCertificateDetailVO,
+      key === 'modelSpecification' && f.certificateType === 'CE' ? '型号规格（证件字段）' : undefined))
   const all = [...fieldsFor(f.certificateType), ...(f.certificateType === 'FDA' && f.customerHeld === true ? ['customerName'] : [])]
   return [
     { id: 'certificate', title: '证件信息', fields: all.filter(key => !productKeys.includes(key) && !notes.includes(key) && key !== 'registrationLink').map(fact).concat(all.includes('registrationLink') ? [fact('registrationLink')] : []) },
-    { id: 'products', title: '产品归属与关联', fields: [detail('productName','产品中文名称'), fact('ownProduct'), detail('ownerCompanyName','数据所属公司'), detail('projectCode','项目代码'), ...all.filter(key => productKeys.includes(key)).map(fact), ...(f.certificateType === 'CE' ? [fact('modelSpecifications')].map(field => ({ ...field, label: '型号规格', wide: true })) : [])] },
-    { id: 'production', title: '生产信息', fields: ['registrantName','modelSpecification','structureComposition','intendedUse','technicalRequirements','residenceAddress','productionAddress','selfProduction','entrustedProduction'].map(key => detail(key as keyof DccRegistrationCertificateDetailVO)).concat([{ key: 'enterprises', label: '受托生产企业', value: formatEntrustedEnterpriseNames(d.entrustedEnterprisesJson, '未记录'), wide: true }]) },
+    { id: 'products', title: '产品归属与关联', fields: [detail('productName','产品中文名称'), fact('ownProduct'), detail('ownerCompanyName','数据所属公司'), detail('projectCode','项目代码'), ...all.filter(key => productKeys.includes(key)).map(fact), ...(f.certificateType === 'CE' ? [fact('modelSpecifications')].map(field => ({ ...field, label: sameCeModel ? '型号规格' : '型号规格（产品信息）', wide: true })) : [])] },
+    { id: 'production', title: '生产信息', fields: productionFields.concat([{ key: 'enterprises', label: '受托生产企业', value: formatEntrustedEnterpriseNames(d.entrustedEnterprisesJson, '未记录'), wide: true }]) },
     { id: 'notes', title: '补充说明', fields: [{ key: 'remark', label: '备注', value: text(d.remark), wide: true }, ...notes.filter(key => key !== 'remark').map(fact)] },
     { id: 'filing', title: '建档信息', fields: [detail('uploadOperatorName','上传人'), { key: 'uploadedAt', label: '上传时间（北京时间）', value: formatRegistrationCertificateDateTime(d.uploadedAt) }, detail('uploadApproverName','审核人'), { key: 'uploadApprovedAt', label: '首次正式建档时间（北京时间）', value: formatRegistrationCertificateDateTime(d.uploadApprovedAt) }] }
   ]

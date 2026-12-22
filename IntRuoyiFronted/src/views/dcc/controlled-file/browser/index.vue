@@ -1,6 +1,5 @@
 <template>
-  <div class="browser-header-actions mb-8px">
-    <ControlledFileWorkbenchEntry />
+  <div class="mb-8px flex">
     <el-radio-group v-model="browserMode" @change="handleBrowserModeChange" class="browser-mode-switch">
       <el-radio-button value="project">项目文件与引用</el-radio-button><el-radio-button value="QMS">QMS文件夹</el-radio-button><el-radio-button value="GENERAL">通用文件夹</el-radio-button><el-radio-button v-if="canAccessArchive" value="archive">作废文件夹</el-radio-button><el-radio-button value="storage">存储目录</el-radio-button>
     </el-radio-group>
@@ -1042,7 +1041,6 @@
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
-import ControlledFileWorkbenchEntry from '../shared/ControlledFileWorkbenchEntry.vue'
 import CheckinAttachmentsPanel from './CheckinAttachmentsPanel.vue'
 import { formatControlledFileDateTime } from '../detail/presentation'
 import {
@@ -3997,12 +3995,6 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   --el-color-primary-light-8: #cce9e7;
   --el-color-primary-light-9: #e6f5f2;
   --el-color-primary-dark-2: #00726b;
-}
-
-.browser-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .browser-page-layout :deep(.el-card__body) {

@@ -153,6 +153,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 .set("product_create_request_id",metadata.product().requestId())
                 .set("product_code",metadata.productCode()).set("product_name",metadata.productName()));
         if(productRows!=1) throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+        // This editor does not write the version. Include it only in the audit snapshot.
+        afterFile.setVersionNo(file.getVersionNo());
         metadataChangeAuditService.recordMetadataChange(new DccProjectCodeMetadataChangeCommand(
                 userId, authorization, file, afterFile, reqVO.getChangeReason()));
     }

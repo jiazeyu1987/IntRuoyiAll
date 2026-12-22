@@ -79,6 +79,7 @@ export const factOptions = (field: string, type: CertificateType): Array<{label:
   if (field === 'customerHeld') return [{value:true,label:'是'},{value:false,label:'否'}]
   return []
 }
+export const is510k = (facts: CertificateFacts) => facts.certificateType === 'FDA' && ['TRADITIONAL_510K', 'SPECIAL_510K', 'ABBREVIATED_510K'].includes(facts.submissionType)
 export const requiresKpNumber = (facts: CertificateFacts) => facts.certificateType === 'FDA' && !!facts.submissionType && facts.submissionType !== 'EXEMPT'
 export const validateFacts = (facts: CertificateFacts) => {
   for (const [field, max] of [['certificateNo', 128], ['classification', 64], ['remark', 1024]] as const) {

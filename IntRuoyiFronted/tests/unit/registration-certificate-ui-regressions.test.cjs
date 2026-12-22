@@ -80,11 +80,16 @@ test('共用流程节点按实际申请类型展示，访问流程保持原标�
   assert.equal(resolve('OTHER_NODE', '其他节点', 'UPLOAD_CERTIFICATE'), '其他节点')
 })
 
+function readMaterialLabels(file) {
+  const declaration = read(certificateRoot + file).match(/const fileLabels[^=]*=\s*\{[^}]*\}/)[0]
+  const state = {}
+  vm.runInNewContext(transpile(declaration + ';globalThis.labels=fileLabels'), state)
+  return state
+}
+
 test('CE合同与报价在审批及变更材料列表均使用中文名称', () => {
   for (const file of ['approval/RequestDetailPanel.vue', 'change/ChangeDialog.vue']) {
-    const declaration = read(certificateRoot + file).match(/const fileLabels[^\n]+/)[0]
-    const state = {}
-    vm.runInNewContext(transpile(declaration + ';globalThis.labels=fileLabels'), state)
+    const state = readMaterialLabels(file)
     assert.equal(state.labels.CE_RENEWAL_CONTRACT, 'CE延续合同')
     assert.equal(state.labels.CE_RENEWAL_QUOTATION, 'CE延续报价')
   }
@@ -115,4 +120,24 @@ test('流程变量按上传业务与访问业务各自契约读取，缺operatio
   state.processInstance.value.formVariables.requestOperation = 'UPLOAD_CERTIFICATE'
   state.processDefinition.value.key = 'unrelated-workflow'
   assert.equal(state.operation.value, undefined)
+})
+
+test('新建、变更和延续回填的材料类别在申请与变更表单均有对应名称', () => {
+  const expected = {
+    DOMESTIC_MODEL_SPECIFICATION: '型号规格表',
+    DOMESTIC_TECHNICAL_REQUIREMENTS: '技术要求',
+    DOMESTIC_INSTRUCTIONS: '说明书',
+    DOMESTIC_OTHER_FILE: '其他',
+    CHANGE_MODEL_SPECIFICATION: '型号规格变更对比表',
+    CHANGE_TECHNICAL_REQUIREMENTS: '技术要求变更对比表',
+    CHANGE_OTHER_FILE: '其他',
+    FDA_SE_LETTER: 'Substantially Equivalent (SE) Letter',
+    FDA_INDICATIONS_FOR_USE: 'Indications for Use'
+  }
+  for (const file of ['approval/RequestDetailPanel.vue', 'change/ChangeDialog.vue']) {
+    const state = readMaterialLabels(file)
+    for (const [kind, label] of Object.entries(expected)) {
+      assert.equal(state.labels[kind], label, file + ' ' + kind)
+    }
+  }
 })

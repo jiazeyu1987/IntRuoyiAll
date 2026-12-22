@@ -1,7 +1,5 @@
 <template>
   <ContentWrap class="controlled-upload-page">
-    <ControlledFileWorkbenchEntry class="mb-12px" />
-    <el-alert class="mb-16px" type="info" :closable="false" title="仅用于登记已经受控的文件；保存成功后直接建立受控有效版本，不发起新文件审批。项目文件需要项目编辑及对应文件类别编辑授权，QMS／通用文件按文件库编辑授权上传。" />
     <el-alert v-if="error" class="mb-16px" type="error" :closable="false" :title="error" />
     <el-result v-if="result" icon="success" title="已受控文件上传成功">
       <template #sub-title>
@@ -37,7 +35,12 @@
               </el-select>
             </el-form-item>
             <el-form-item :label="libraryScope === 'PROJECT' ? '项目目录' : libraryScope === 'QMS' ? 'QMS 目录' : '通用目录'" required>
-              <el-select v-model="folderId" filterable clearable class="!w-full" :disabled="!optionsReady" :placeholder="libraryScope === 'PROJECT' ? '选择项目目录' : libraryScope === 'QMS' ? '选择 QMS 文件目录' : '选择通用文件目录'">
+              <el-tree-select v-if="libraryScope === 'QMS'" v-model="folderId" :data="qmsFolderOptions" :props="{ label: 'path', children: 'children', disabled: 'disabled' }"
+                node-key="value" check-strictly default-expand-all :render-after-expand="false" filterable clearable class="!w-full"
+                :disabled="loading || !projectId" placeholder="选择 QMS 文件目录">
+                <template #default="{ data }"><span :title="data.disabled ? `${data.path}（不可上传）` : data.path">{{ data.name }}{{ data.disabled ? '（不可上传）' : '' }}</span></template>
+              </el-tree-select>
+              <el-select v-else v-model="folderId" filterable clearable class="!w-full" :disabled="!optionsReady" :placeholder="libraryScope === 'PROJECT' ? '选择项目目录' : '选择通用文件目录'">
                 <el-option v-for="item in folderOptions" :key="item.id" :value="String(item.id)" :label="item.path" />
               </el-select>
             </el-form-item>
@@ -102,11 +105,11 @@ import { useRouter } from 'vue-router'
 import { generateUUID } from '@/utils'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildDccBodyReadQuery } from '@/api/dcc/controlledFile/bodyReadContext'
+import { buildQmsFolderOptions, type QmsFolderOption } from './qms-folder-options'
 import {
   getControlledImportOptions, getControlledImportLibrary, importControlledFile,
   type ControlledImportOptions, type ControlledImportProject, type ControlledImportResult
 } from '@/api/dcc/controlledFile/controlledImports'
-import ControlledFileWorkbenchEntry from '../shared/ControlledFileWorkbenchEntry.vue'
 import ControlledUploadPreview from './ControlledUploadPreview.vue'
 import ControlledUploadActionBar from './ControlledUploadActionBar.vue'
 
@@ -133,6 +136,7 @@ const idempotencyKey = ref(generateUUID())
 let sequence = 0
 const optionsReady = computed(() => !!projectId.value && !!options.value?.fileTypes.length && !!options.value?.folders.length && !loading.value)
 const folderOptions = ref<Array<{ id: number | string; path: string }>>([])
+const qmsFolderOptions = ref<QmsFolderOption[]>([])
 const buildFolderOptions = (folders: ControlledImportOptions['folders']) => {
   const nodes = new Map(folders.map(item => [String(item.id), item]))
   if (nodes.size !== folders.length) throw new Error('项目目录身份重复')
@@ -168,15 +172,20 @@ const loadProject = async () => {
   const requestSequence = ++sequence
   options.value = undefined
   folderOptions.value = []
+  qmsFolderOptions.value = []
   folderId.value = ''; categoryId.value = ''
   error.value = ''
   loading.value = false
   if (!projectId.value) return
   loading.value = true
   try {
-    const value = await getControlledImportOptions(projectId.value)
+    const selectedProject = projectId.value
+    const value = await getControlledImportOptions(selectedProject)
     if (requestSequence !== sequence) return
-    folderOptions.value = buildFolderOptions(value.folders)
+    if (libraryScope.value === 'QMS') {
+      qmsFolderOptions.value = buildQmsFolderOptions(selectedProject, value.qmsFolders,
+        new Set(value.folders.map(item => String(item.id))))
+    } else folderOptions.value = buildFolderOptions(value.folders)
     options.value = value
     if (!value.fileTypes.length) error.value = '当前范围没有可上传的文件类型，请核对文件类别配置及编辑授权'
     else if (!value.folders.length) error.value = '目标项目或文件库没有可用目录，请联系管理员配置'
@@ -239,6 +248,7 @@ const loadScope = async () => {
   sequence++
   const scope = libraryScope.value
   projects.value = []; projectId.value = ''; options.value = undefined; folderOptions.value = []
+  qmsFolderOptions.value = []
   folderId.value = ''; categoryId.value = ''; error.value = ''; loading.value = true
   try {
     if (scope === 'PROJECT') {
@@ -385,7 +395,7 @@ onBeforeUnmount(() => { sequence++ })
 .controlled-upload-preview-area {
   position: sticky;
   top: 12px;
-  height: max(480px, calc(100vh - 300px));
+  height: max(480px, calc(100vh - 192px));
   min-width: 0;
   overflow: auto;
 

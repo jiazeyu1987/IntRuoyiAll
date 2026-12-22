@@ -121,6 +121,58 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
         assertCurrentOldSwitch(fixture, result.currentSnapshotId());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void renewalVoidsOnlySelectedChangesAndRetainsWaitingPeriodChangeOnReplay(boolean voidOriginal) {
+        PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        Long aSnapshot = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Product A changed", 2);
+        insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
+                fixture.currentSnapshotId(), aSnapshot, "change-A", "CHANGE_APPLIED", 2, 2);
+        seedAppliedProductNameChange(fixture, aSnapshot, "change-A", "Product A", "Product A changed");
+        Long bSnapshot = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Product B changed", 3);
+        insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
+                aSnapshot, bSnapshot, "change-B", "CHANGE_APPLIED", 3, 3);
+        seedAppliedProductNameChange(fixture, bSnapshot, "change-B", "Product A changed", "Product B changed");
+        Long aId = changeId(fixture, "change-A");
+        Long bId = changeId(fixture, "change-B");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_lifecycle_event SET detail_json=? WHERE certificate_id=? AND event_key='renewal-upload'",
+                cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Map.of(
+                        "voidOriginalCertificate", voidOriginal, "voidChangeIds", List.of(aId))), fixture.certificateId());
+        Long cSnapshot = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Product C changed", 4);
+        insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
+                bSnapshot, cSnapshot, "change-C", "CHANGE_APPLIED", 4, 4);
+        seedAppliedProductNameChange(fixture, cSnapshot, "change-C", "Product B changed", "Product C changed");
+        Long cId = changeId(fixture, "change-C");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET current_snapshot_id=? WHERE id=?", cSnapshot, fixture.certificateId());
+
+        assertEquals("CURRENT", versionMapper.selectById(fixture.currentVersionId()).getStatus());
+        assertEquals("APPLIED", changeStatus(aId));
+        assertEquals("APPLIED", changeStatus(bId));
+        assertEquals("APPLIED", changeStatus(cId));
+        var command = command(fixture, "activation-selected-" + voidOriginal);
+        var result = activateOrFail(command);
+        var saved = snapshotMapper.selectById(result.currentSnapshotId());
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(saved.getFactsJson());
+        assertEquals(List.of(bId, cId), facts.getDomesticChangeIds());
+        assertEquals("Product C changed", saved.getProductName());
+        assertEquals("VOIDED", changeStatus(aId));
+        assertEquals("APPLIED", changeStatus(bId));
+        assertEquals("APPLIED", changeStatus(cId));
+        assertEquals(voidOriginal ? "VOIDED" : "OLD", versionMapper.selectById(fixture.currentVersionId()).getStatus());
+        assertEquals("CURRENT", versionMapper.selectById(fixture.pendingVersionId()).getStatus());
+        assertEquals(result.currentSnapshotId(), activateOrFail(command).currentSnapshotId());
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=? AND event_type='ACTIVATION_APPLIED'", fixture.certificateId()));
+        assertEquals(3, count("SELECT COUNT(*) FROM dcc_registration_certificate_change WHERE certificate_id=?", fixture.certificateId()));
+    }
+
+    private Long changeId(PendingFixture fixture, String key) {
+        return jdbcTemplate.queryForObject("SELECT ch.id FROM dcc_registration_certificate_change ch JOIN dcc_registration_certificate_lifecycle_event e ON e.id=ch.event_id AND e.tenant_id=ch.tenant_id WHERE ch.tenant_id=1 AND ch.certificate_id=? AND e.event_key=?", Long.class, fixture.certificateId(), key);
+    }
+
+    private String changeStatus(Long id) {
+        return jdbcTemplate.queryForObject("SELECT status FROM dcc_registration_certificate_change WHERE tenant_id=1 AND id=?", String.class, id);
+    }
+
     @Test
     void activationIgnoresChangesAlreadyAppliedBeforeRenewalUpload() {
         PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));

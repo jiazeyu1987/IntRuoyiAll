@@ -35,7 +35,7 @@ test('directory switching keeps real Vue/Element Plus DOM consistent for every b
         const app = Vue.createApp({ template, setup: () => ({
           selected, publishableDraft, hasPermission, loading: false, saving: false, publishing: false,
           productBusy: false, quickConfigBusy: false, deleting: false, openGroup: noop, renameGroup: noop,
-          openMove: noop, deleteSelectedNode: noop, openDifference: noop, publishDraft: noop, emit: noop, openInherited: noop
+          openMove: noop, deleteSelectedNode: noop, publishDraft: noop, emit: noop, openInherited: noop
         }) })
         app.use(ElementPlus)
         app.component('Icon', { template: '<i />' })
@@ -56,7 +56,6 @@ test('directory switching keeps real Vue/Element Plus DOM consistent for every b
           add('create', '新增顶级目录')
           if (group) { add('create', '新增下级目录'); add('update', '重命名目录'); add('update', '移动'); add('delete', '删除目录') }
           else { add('delete', '删除工艺流程'); add('update', '移动') }
-          if (different) expected.push('差异分析')
           if (publishableDraft.value) add('version-submit', '发布')
           if (active) { add('version-create', '修改'); expected.push('查看'); add('version-query', '版本') }
           if (group && active) add('create', '新增继承流程')

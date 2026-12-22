@@ -23,7 +23,7 @@ function moduleAt(file, dependencies = {}) {
   }).outputText, context)
   return context.exports
 }
-function fixture(rows = [], references = []) {
+function fixture(rows = [], references = [], forbidUsage = false) {
   const calls = []
   let sourcePermissionReads = 0
   const adapter = moduleAt('src/api/dcc/controlledFile/applicationRead.ts', {
@@ -42,7 +42,7 @@ function fixture(rows = [], references = []) {
     './folder-file-list': moduleAt('src/views/dcc/controlled-file/browser/folder-file-list.ts'),
     '@/api/dcc/controlledFile/relations': { listSelectedProjectReferences: async () => references,
       createProjectReferences: async (_project, _folder, ids) => ids.map(id => ({ reference: { id: '91', selectedControlledFileId: id } })),
-      getProjectReferenceUsageBatch: async ids => ids.map(controlledFileId => ({ masterId: String(BigInt(controlledFileId) + 1000n), referenceProjectCount: 0, referenced: false })) },
+      getProjectReferenceUsageBatch: async ids => { if (forbidUsage) throw Error('USAGE_DENIED'); return ids.map(controlledFileId => ({ masterId: String(BigInt(controlledFileId) + 1000n), referenceProjectCount: 0, referenced: false })) } },
     '../basic-data/components/project-folder-tree': moduleAt('src/views/dcc/controlled-file/basic-data/components/project-folder-tree.ts'),
     '../relations/project-reference-contract': moduleAt('src/views/dcc/controlled-file/relations/project-reference-contract.ts')
   })
@@ -190,4 +190,15 @@ test('independent library loads its own folders and current active files without
   assert.equal(calls.at(-1).params.dccProjectCodeId,'700')
   assert.equal(calls.at(-1).params.latestVersionOnly,true)
   assert.equal(state.rows[0].controlledFileId,'101')
+})
+
+ test('granted library readers never request project reference counts', async () => {
+  const {state} = fixture([active('101','700')], [], true)
+  await state.selectLibrary({id:'700',projectName:'QMS',status:'ENABLE'})
+  assert.equal(state.rows.length,1)
+  assert.equal(Object.keys(state.usage).length,0)
+  await state.selectFolder(state.directories[0])
+  assert.equal(state.rows.length,1)
+  assert.equal(state.references.length,0)
+  await state.refreshUsage()
 })

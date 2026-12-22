@@ -28,6 +28,13 @@ public class DccRegistrationCertificateFacts {
     private List<CeCertificate> ceCertificates;
     private List<String> modelSpecifications;
     private String submissionType;
+    /** Server-owned complete material references in this immutable approval snapshot. */
+    private java.util.Map<String, List<Long>> fdaFileReferences;
+    private List<Long> domesticChangeIds;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean is510k() {
+        return isFda() && Set.of("TRADITIONAL_510K", "SPECIAL_510K", "ABBREVIATED_510K").contains(submissionType == null ? "" : submissionType);
+    }
     private String kpNumber;
     private String regulationCode;
     @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING,pattern="yyyy-MM-dd")
@@ -68,6 +75,10 @@ public class DccRegistrationCertificateFacts {
     }
 
     public void validateCreation() {
+        if (domesticChangeIds != null) throw invalidParamException("新建时不得指定历史变更批件关联");
+        if (fdaFileReferences != null) throw invalidParamException("新建时不得指定历史FDA材料引用");
+        if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
+            throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
         if ("DOMESTIC".equals(certificateType) && approvalDate != null)
             throw invalidParamException("国内新建注册证不支持批准日期字段");
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
@@ -87,6 +98,8 @@ public class DccRegistrationCertificateFacts {
     public void validateChangeFrom(DccRegistrationCertificateFacts before) {
         if ("CE".equals(certificateType) && !java.util.Objects.equals(before.productCode, productCode))
             throw invalidParamException("CE注册证不支持产品代码字段");
+        if (!java.util.Objects.equals(before.fdaFileReferences, fdaFileReferences))
+            throw invalidParamException("FDA材料引用由系统按变更申请维护");
         validate();
         boolean modelsChanged = "CE".equals(certificateType) && !java.util.Objects.equals(before.modelSpecifications, modelSpecifications);
         boolean approvalChanged = isFda() && (!java.util.Objects.equals(before.submissionType, submissionType)
@@ -122,6 +135,7 @@ public class DccRegistrationCertificateFacts {
             if ((!"EXEMPT".equals(submissionType) && !Set.of("VALID", "REVOKED").contains(approvalLetterStatus == null ? "" : approvalLetterStatus))
                     || !Set.of("ACTIVE", "INACTIVE").contains(factoryRegistrationStatus == null ? "" : factoryRegistrationStatus)
                     || customerHeld == null) throw invalidParamException("请填写FDA批准信函状态、工厂登记状态及是否客户持证");
+            if ("EXEMPT".equals(submissionType)) { kpNumber = null; approvalDate = null; approvalLetterStatus = null; }
         } else {
             Set<String> statuses = "CE".equals(certificateType) ? Set.of("SUSPENDED", "REVOKED") : Set.of("REVOKED");
             if (certificateStatus != null && !Set.of("VALID", "EXPIRED").contains(certificateStatus) && !statuses.contains(certificateStatus))

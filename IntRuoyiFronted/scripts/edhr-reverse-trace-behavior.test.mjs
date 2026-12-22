@@ -50,6 +50,7 @@ function environment(overrides = {}) {
     vue, '@vueuse/core': { useWindowSize: () => ({ width: vue.ref(1280), height: vue.ref(720) }) }, 'vue-router': { useRoute: () => route, useRouter: () => router },
     'element-plus': { ElMessage: Object.fromEntries(['warning', 'error', 'info'].map((k) => [k, (v) => calls.messages.push(v)])) },
     '@/api/mes/pro/edhr/reverseTrace': api,
+    '@/api/mes/pro/edhr/release': { getEdhrRelease: () => assert.fail('Unexpected release detail request') },
     '@/views/mes/pro/processpool/workflowInteractionLog': { useWorkflowInteractionLog: () => ({ blocked() {}, cancel() {}, saveError: vue.ref(''), saving: vue.ref(0) }) },
     '@/utils/auth': { getTenantId: () => identity.tenantId, getVisitTenantId: () => identity.visitTenantId },
     '@/store/modules/user': { useUserStore: () => user },
@@ -146,6 +147,32 @@ async function ready(env = environment(), category = 'FIELD') {
   assert.equal(mounted.state.conditions.value.length, 1)
   return { ...env, ...mounted }
 }
+
+test('joined dates narrow reverse trace independently, survive return and clear stale results', async () => {
+  const e = await ready()
+  const s = e.state
+  const dates = ['2026-12-20', '2026-12-22']
+  s.joinedDateRange.value = dates
+  await flush()
+  assert.deepEqual(e.calls.catalog.at(-1).targetScope.joinedDateRange, dates)
+  s.releaseApprovedTime.value = ['2026-12-22 00:00:00', '2026-12-22 23:59:59']
+  await flush()
+  await s.runQuery()
+  assert.deepEqual(e.calls.query.at(-1).targetScope, {
+    kind: 'RELEASED_HISTORY', joinedDateRange: dates,
+    releaseApprovedFrom: '2026-12-22 00:00:00', releaseApprovedTo: '2026-12-22 23:59:59'
+  })
+  const key = s.saveState()
+  e.unmount()
+  const back = e.mount(panelFile, { visible: true, restoreKey: key })
+  await flush()
+  assert.deepEqual([...back.state.joinedDateRange.value], dates)
+  back.state.joinedDateRange.value = null
+  await flush()
+  assert.equal(back.state.queryResponse.value, undefined)
+  assert.equal(e.calls.catalog.at(-1).targetScope.joinedDateRange, undefined)
+  back.unmount()
+})
 
 test('R6 dates retain multiple custom conditions and new metadata', async () => {
   const e = await ready(environment({ catalog: () => catalog([item(1), item(2)]) })); const s = e.state
@@ -601,7 +628,8 @@ test('history form inputs and list page survive detail return without relying on
     { id: 'wo', key: 'workOrderCode', operator: 'contains', value: 'WO-7' },
     { id: 'product', key: 'productName', operator: 'contains', value: '产品甲' },
     { id: 'batch', key: 'batchCode', operator: 'contains', value: 'LOT-9' },
-    { id: 'date', key: 'releaseApprovedTime', operator: 'between', value: ['2026-01-01', '2026-02-01'] }
+    { id: 'date', key: 'releaseApprovedTime', operator: 'between', value: '2026-01-01', valueEnd: '2026-02-01' },
+    { id: 'joined', key: 'joinedDateRange', operator: 'between', value: '2025-12-01', valueEnd: '2026-01-15' }
   ]
   await history.state.updateQuickFilterState({ conditions, activeConditionId: 'wo' })
   await history.state.quickFilter.applyQuickFilter()
@@ -616,9 +644,9 @@ test('history form inputs and list page survive detail return without relying on
   assert.equal(restored.state.queryParams.workOrderCode, 'WO-7'); assert.equal(restored.state.queryParams.productName, '产品甲')
   assert.equal(restored.state.queryParams.batchCode, 'LOT-9'); assert.equal(restored.state.queryParams.pageNo, 3); assert.equal(restored.state.queryParams.pageSize, 50)
   assert.deepEqual([...restored.state.queryParams.releaseApprovedTime], ['2026-01-01', '2026-02-01'])
-  assert.deepEqual(requests.at(-1), { pageNo: 3, pageSize: 50, workOrderCode: 'WO-7', productName: '产品甲', batchCode: 'LOT-9', completedTraceOnly: true, excludeStatuses: [50], releasedOnly: true, releaseApprovedTime: ['2026-01-01 00:00:00', '2026-02-01 23:59:59'] })
-  assert.deepEqual(restored.state.quickFilter.state.conditions.map(c => [c.key, c.operator, c.value]),
-    conditions.map(c => [c.key, c.operator, c.value]))
+  assert.deepEqual(requests.at(-1), { pageNo: 3, pageSize: 50, workOrderCode: 'WO-7', productName: '产品甲', batchCode: 'LOT-9', completedTraceOnly: true, includeReleaseRehearsals: true, excludeStatuses: [50], releasedOnly: true, releaseApprovedTime: ['2026-01-01 00:00:00', '2026-02-01 23:59:59'], joinedDateRange: ['2025-12-01', '2026-01-15'] })
+  const conditionValues = rows => rows.map(c => [c.key, c.operator, c.value, c.valueEnd]).sort(([a], [b]) => a.localeCompare(b))
+  assert.deepEqual(conditionValues(restored.state.quickFilter.state.conditions), conditionValues(conditions))
   assert.deepEqual(copy(restored.state.quickFilter.state.appliedConditions), copy(restored.state.quickFilter.state.conditions))
   restored.unmount()
 })

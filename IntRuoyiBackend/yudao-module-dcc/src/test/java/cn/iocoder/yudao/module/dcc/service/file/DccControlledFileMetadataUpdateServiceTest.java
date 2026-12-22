@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyPath;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentAuthorization;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignment.DccProjectCodeAssignmentService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeAuditService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.assignmentaudit.DccProjectCodeMetadataChangeCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -117,6 +118,11 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     void updateMetadata_docControlUpdatesFieldsMaintainsMasterAndDoesNotTouchWorkflow() {
         DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
         DccControlledFileDO file = activeFile();
+        doAnswer(invocation -> {
+            DccControlledFileDO update = invocation.getArgument(0);
+            assertNull(update.getVersionNo(), "Ordinary metadata edits must not write back a stale version");
+            return 1;
+        }).when(controlledFileMapper).updateById(any(DccControlledFileDO.class));
         mockProject();
         mockTargetCategoryAndDirectory();
         mockMasterIdentityUpdateSuccess();
@@ -151,7 +157,9 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertEquals("归档件", fileCaptor.getValue().getFileTypeLevel5());
         assertEquals(null, fileCaptor.getValue().getStatus());
         assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
-        verify(metadataChangeAuditService).recordMetadataChange(any());
+        var command = ArgumentCaptor.forClass(DccProjectCodeMetadataChangeCommand.class);
+        verify(metadataChangeAuditService).recordMetadataChange(command.capture());
+        assertEquals(file.getVersionNo(), command.getValue().afterFile().getVersionNo());
     }
 
     @Test

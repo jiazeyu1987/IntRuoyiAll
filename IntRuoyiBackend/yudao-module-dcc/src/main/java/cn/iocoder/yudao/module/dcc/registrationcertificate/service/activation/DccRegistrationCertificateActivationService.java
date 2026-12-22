@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistra
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateVersionMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.notification.event.DccRegistrationCertificateBusinessEventNotifier;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.renewal.DccRegistrationCertificateRenewalChange;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRegistrationSyncService;
 import cn.iocoder.yudao.module.system.service.controlledcontent.ControlledContentKey;
 import cn.iocoder.yudao.module.system.service.controlledcontent.ControlledContentProjectionSnapshot;
@@ -99,8 +100,12 @@ public class DccRegistrationCertificateActivationService {
         if (!ceRenewal && (pending.getEffectiveDate() == null || pending.getEffectiveDate().isAfter(businessClock.businessDate()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
         }
-        DccRegistrationCertificateSnapshotDO activationSnapshot = buildActivationSnapshot(command, certificate);
         RenewalVoidSelection voidSelection = renewalVoidSelection(command);
+        var changes = DccRegistrationCertificateRenewalChange.listForRenewal(
+                jdbcTemplate, command.tenantId(), command.certificateId());
+        List<ReplayChange> replay = planReplay(command, changes, voidSelection);
+        DccRegistrationCertificateSnapshotDO activationSnapshot = buildActivationSnapshot(
+                command, changes, replay, voidSelection);
 
         LambdaUpdateWrapper<DccRegistrationCertificateVersionDO> oldVersionUpdate = new LambdaUpdateWrapper<DccRegistrationCertificateVersionDO>()
                         .eq(DccRegistrationCertificateVersionDO::getId, current.getId())
@@ -129,7 +134,10 @@ public class DccRegistrationCertificateActivationService {
                      WHERE tenant_id=? AND certificate_id=? AND id IN (%s) AND status='APPLIED' AND deleted=0
                     """.formatted(String.join(",", java.util.Collections.nCopies(voidSelection.voidChangeIds().size(), "?"))),
                     concatArgs(businessClock.now(), command.actorId(), command.tenantId(), command.certificateId(), voidSelection.voidChangeIds()));
-            if (voided != voidSelection.voidChangeIds().size()) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+            Integer remaining = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_change WHERE tenant_id=? AND certificate_id=? AND id IN (%s) AND status<>'VOIDED' AND deleted=0"
+                    .formatted(String.join(",", java.util.Collections.nCopies(voidSelection.voidChangeIds().size(), "?"))), Integer.class,
+                    java.util.stream.Stream.concat(java.util.stream.Stream.of(command.tenantId(), command.certificateId()), voidSelection.voidChangeIds().stream()).toArray());
+            if (remaining == null || remaining != 0) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
         }
         requireSingle(certificateMapper.update(null,
                 new LambdaUpdateWrapper<DccRegistrationCertificateDO>()
@@ -147,7 +155,7 @@ public class DccRegistrationCertificateActivationService {
 
         publishProjection(command);
         Long activationEventId = insertActivationEvent(command, certificate, activationSnapshot);
-        insertReplayRows(command, activationEventId);
+        insertReplayRows(command, activationEventId, replay);
         businessEventNotifier.notifyRenewalCandidateActivated(
                 command.tenantId(), certificate.getOwnerCompanyId(), command.certificateId(), pending.getId(),
                 command.actorId(), command.idempotencyKey(), activationSnapshot.getProductName(),
@@ -160,19 +168,21 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private DccRegistrationCertificateSnapshotDO buildActivationSnapshot(
-            DccRegistrationCertificateActivationCommand command,
-            DccRegistrationCertificateDO certificate) {
-        List<LifecycleRow> rows = lifecycleRows(command.tenantId(), command.certificateId());
-        ReplayPlan replayPlan = validateReplayRows(command, rows);
-        LifecycleRow latestChange = replayPlan.latestChange();
+            DccRegistrationCertificateActivationCommand command, List<DccRegistrationCertificateRenewalChange> changes,
+            List<ReplayChange> changeRows, RenewalVoidSelection voidSelection) {
         DccRegistrationCertificateSnapshotDO pendingSnapshot = requireSnapshot(
                 command.pendingVersionId(), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
-        RenewalVoidSelection voidSelection = renewalVoidSelection(command);
-        if (latestChange == null) {
+        var pendingFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                .parse(pendingSnapshot.getFactsJson());
+        boolean domestic = "DOMESTIC".equals(pendingFacts.getCertificateType());
+        List<Long> retainedChanges = domestic ? changes.stream().filter(DccRegistrationCertificateRenewalChange::isApplied)
+                .map(DccRegistrationCertificateRenewalChange::id)
+                .filter(id -> !voidSelection.voidChangeIds().contains(id)).toList() : List.of();
+        if (changeRows.isEmpty() && (!domestic || (retainedChanges.isEmpty()
+                && (pendingFacts.getDomesticChangeIds() == null || pendingFacts.getDomesticChangeIds().isEmpty())))) {
             return pendingSnapshot;
         }
-        ReplayResult replay = replayChangesOnRenewal(command, rows, replayPlan,
-                pendingSnapshot, voidSelection);
+        ReplayResult replay = replayChangesOnRenewal(command, changeRows, pendingSnapshot);
         DccRegistrationCertificateSnapshotDO source = replay.snapshot();
         if (source == null || !Objects.equals(source.getTenantId(), command.tenantId())
                 || !Objects.equals(source.getVersionId(), command.pendingVersionId())) {
@@ -182,8 +192,6 @@ public class DccRegistrationCertificateActivationService {
         // The renewal candidate already owns its initial snapshot revision. Replay creates a
         // new immutable snapshot for that same candidate version and must not reuse its revision.
         copy.setRevisionNo(pendingSnapshot.getRevisionNo() + 1);
-        var pendingFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
-                requireSnapshot(command.pendingVersionId(),REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT).getFactsJson());
         var replayFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(source.getFactsJson());
         if(!Objects.equals(pendingFacts.getCertificateType(),replayFacts.getCertificateType()))
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
@@ -194,6 +202,8 @@ public class DccRegistrationCertificateActivationService {
         if ("CE".equals(replayFacts.getCertificateType()) && replayFacts.getCeCertificates() != null
                 && !replayFacts.getCeCertificates().isEmpty())
             replayFacts.getCeCertificates().get(replayFacts.getCeCertificates().size()-1).setCertificateNo(pendingFacts.getCertificateNo());
+        if ("DOMESTIC".equals(replayFacts.getCertificateType()))
+            replayFacts.setDomesticChangeIds(retainedChanges);
         copy.setFactsJson(replayFacts.toJson());
         copy.setSourceChangeId(replay.sourceChangeId());
         copy.setEffectiveAt(businessClock.now());
@@ -213,32 +223,17 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private ReplayResult replayChangesOnRenewal(
-            DccRegistrationCertificateActivationCommand command, List<LifecycleRow> rows, ReplayPlan replayPlan,
-            DccRegistrationCertificateSnapshotDO pendingSnapshot, RenewalVoidSelection voidSelection) {
+            DccRegistrationCertificateActivationCommand command, List<ReplayChange> changeRows,
+            DccRegistrationCertificateSnapshotDO pendingSnapshot) {
         DccRegistrationCertificateSnapshotDO result = copySnapshot(pendingSnapshot, command.pendingVersionId());
         Long entrustedSourceSnapshotId = pendingSnapshot.getId();
         Long sourceChangeId = null;
-        List<LifecycleRow> changeRows = rows.stream()
-                .filter(row -> row.eventSequence() > replayPlan.renewalSequence())
-                .filter(row -> EVENT_TYPE_CHANGE_APPLIED.equals(row.eventType())).toList();
-        for (LifecycleRow row : changeRows) {
-            List<ChangeRecord> records = jdbcTemplate.query("""
-                    SELECT id, status FROM dcc_registration_certificate_change
-                     WHERE tenant_id=? AND event_id=? AND certificate_id=? AND deleted=0
-                    """, (rs, index) -> new ChangeRecord(rs.getLong("id"), rs.getString("status")),
-                    command.tenantId(), row.id(), command.certificateId());
-            if (records.size() != 1 || row.targetSnapshotId() == null || row.baselineSnapshotRevision() == null) {
-                throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
-            }
-            ChangeRecord change = records.get(0);
-            Long changeId = change.id();
-            if ("VOIDED".equals(change.status())) continue;
-            if (!"APPLIED".equals(change.status())) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
-            if (voidSelection.voidChangeIds().contains(changeId)) continue;
-            DccRegistrationCertificateSnapshotDO changeSnapshot = snapshotMapper.selectById(row.targetSnapshotId());
+        for (ReplayChange row : changeRows) {
+            Long changeId = row.change().id();
+            DccRegistrationCertificateSnapshotDO changeSnapshot = snapshotMapper.selectById(row.change().resultingSnapshotId());
             if (changeSnapshot == null || !Objects.equals(changeSnapshot.getTenantId(), command.tenantId())
                     || !Objects.equals(changeSnapshot.getVersionId(), command.currentVersionId())
-                    || !Objects.equals(changeSnapshot.getRevisionNo(), row.baselineSnapshotRevision())) {
+                    || !Objects.equals(changeSnapshot.getRevisionNo(), row.change().resultingRevision())) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
             }
             List<ChangeItem> items = jdbcTemplate.query("""
@@ -287,7 +282,11 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private static String readJsonString(String json) {
-        return JsonUtils.parseObject(json, String.class);
+        Object parsed = JsonUtils.parseObject(json, Object.class);
+        // 变更表单写入 {"value": "..."}，早期记录直接写入 JSON 字符串。
+        Object value = parsed instanceof Map<?, ?> map ? map.get("value") : parsed;
+        if (value instanceof String text) return text;
+        throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
     }
 
     private RenewalVoidSelection renewalVoidSelection(DccRegistrationCertificateActivationCommand command) {
@@ -312,8 +311,15 @@ public class DccRegistrationCertificateActivationService {
         return values;
     }
 
-    private ReplayPlan validateReplayRows(DccRegistrationCertificateActivationCommand command,
-                                          List<LifecycleRow> rows) {
+    private List<ReplayChange> planReplay(DccRegistrationCertificateActivationCommand command,
+            List<DccRegistrationCertificateRenewalChange> changes, RenewalVoidSelection selection) {
+        List<LifecycleRow> rows = lifecycleRows(command.tenantId(), command.certificateId());
+        var byEvent = changes.stream().collect(java.util.stream.Collectors.toMap(
+                DccRegistrationCertificateRenewalChange::eventId, java.util.function.Function.identity()));
+        if (!changes.stream().map(DccRegistrationCertificateRenewalChange::id).toList()
+                .containsAll(selection.voidChangeIds())) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+        }
         if (rows.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
         }
@@ -323,7 +329,7 @@ public class DccRegistrationCertificateActivationService {
                 .filter(row -> Objects.equals(row.targetVersionId(), command.pendingVersionId()))
                 .findFirst()
                 .orElseThrow(() -> new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE));
-        LifecycleRow latestChange = null;
+        List<ReplayChange> replay = new java.util.ArrayList<>();
         int expectedSequence = renewal.eventSequence();
         for (LifecycleRow row : rows.stream()
                 .filter(item -> item.eventSequence() >= renewal.eventSequence())
@@ -334,17 +340,26 @@ public class DccRegistrationCertificateActivationService {
             if (expectedSequence == renewal.eventSequence() && !Objects.equals(row.id(), renewal.id())) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
             }
-            if (EVENT_TYPE_CHANGE_APPLIED.equals(row.eventType())) {
+            var change = byEvent.get(row.id());
+            boolean direct = EVENT_TYPE_CHANGE_APPLIED.equals(row.eventType());
+            if (direct && change == null) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+            }
+            if (change != null && change.isApplied() && !selection.voidChangeIds().contains(change.id())) {
                 if (!Objects.equals(row.sourceVersionId(), command.currentVersionId())
-                        || row.targetSnapshotId() == null
-                        || row.baselineSnapshotRevision() == null) {
+                        || !Objects.equals(row.targetVersionId(), command.currentVersionId())
+                        || change.resultingSnapshotId() == null || change.resultingRevision() == null
+                        || row.baselineSnapshotRevision() == null
+                        || (direct && !Objects.equals(row.targetSnapshotId(), change.resultingSnapshotId()))
+                        || (change.resultingRevision() != row.baselineSnapshotRevision() + 1
+                            && !Objects.equals(change.resultingRevision(), row.baselineSnapshotRevision()))) {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
                 }
-                latestChange = row;
+                replay.add(new ReplayChange(row.eventSequence(), change));
             }
             expectedSequence++;
         }
-        return new ReplayPlan(renewal.eventSequence(), latestChange);
+        return replay;
     }
 
     private List<LifecycleRow> lifecycleRows(Long tenantId, Long certificateId) {
@@ -423,24 +438,19 @@ public class DccRegistrationCertificateActivationService {
         return id;
     }
 
-    private void insertReplayRows(DccRegistrationCertificateActivationCommand command, Long activationEventId) {
-        List<LifecycleRow> rows = lifecycleRows(command.tenantId(), command.certificateId());
-        ReplayPlan replayPlan = validateReplayRows(command, rows);
-        List<LifecycleRow> sourceRows = rows.stream()
-                .filter(row -> row.eventSequence() > replayPlan.renewalSequence())
-                .filter(row -> EVENT_TYPE_CHANGE_APPLIED.equals(row.eventType()))
-                .toList();
+    private void insertReplayRows(DccRegistrationCertificateActivationCommand command, Long activationEventId,
+                                  List<ReplayChange> sourceRows) {
         int appliedSequence = 1;
-        for (LifecycleRow row : sourceRows) {
+        for (ReplayChange row : sourceRows) {
             try {
                 requireSingle(jdbcTemplate.update("""
                         INSERT INTO dcc_registration_certificate_activation_replay
                           (tenant_id, activation_event_id, source_event_id, certificate_id, source_sequence,
                            applied_sequence, replay_result, detail_json, creator)
                         VALUES (?, ?, ?, ?, ?, ?, 'APPLIED', ?, ?)
-                        """, command.tenantId(), activationEventId, row.id(), command.certificateId(),
+                        """, command.tenantId(), activationEventId, row.change().eventId(), command.certificateId(),
                         row.eventSequence(), appliedSequence++,
-                        JsonUtils.toJsonString(new ReplayDetail(row.id(), row.targetSnapshotId())),
+                        JsonUtils.toJsonString(new ReplayDetail(row.change().eventId(), row.change().resultingSnapshotId())),
                         String.valueOf(command.actorId())),
                         REGISTRATION_CERTIFICATE_ACTIVATION_EVENT_CONFLICT);
             } catch (DuplicateKeyException exception) {
@@ -579,7 +589,7 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private record ChangeItem(String itemType, String afterValueJson) { }
-    private record ChangeRecord(Long id, String status) { }
+    private record ReplayChange(int eventSequence, DccRegistrationCertificateRenewalChange change) { }
     private record ReplayResult(DccRegistrationCertificateSnapshotDO snapshot, Long entrustedSourceSnapshotId,
                                 Long sourceChangeId) { }
 
@@ -596,9 +606,6 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private record ReplayDetail(Long sourceEventId, Long targetSnapshotId) {
-    }
-
-    private record ReplayPlan(int renewalSequence, LifecycleRow latestChange) {
     }
 
     private record RenewalVoidSelection(boolean voidOriginalCertificate, List<Long> voidChangeIds) { }

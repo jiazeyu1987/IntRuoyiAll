@@ -633,6 +633,24 @@ class MesPqcReleaseBatchExecutionServiceTest {
     }
 
     @Test
+    void snapshotLockFailureWithFailedRollbackDoesNotAuthorizeAnotherSignature() {
+        var conflict = new org.springframework.dao.CannotAcquireLockException("production task lock");
+        when(affectedStates.capture(BATCH_EXECUTION_ID, APPLICATION_ID, null, null, false)).thenThrow(conflict);
+        var transactions = (org.springframework.transaction.PlatformTransactionManager)
+                ReflectionTestUtils.getField(service, "transactionManager");
+        var rollbackFailure = new org.springframework.transaction.TransactionSystemException("rollback failed");
+        org.mockito.Mockito.doThrow(rollbackFailure).when(transactions).rollback(any());
+
+        var observed = assertThrows(org.springframework.transaction.TransactionSystemException.class,
+                () -> service.approve(PQC_USER_ID, approveCommand("snapshot-lock-conflict")));
+        var original = (MesReleaseFlowBlockerException) observed.getApplicationException();
+        org.junit.jupiter.api.Assertions.assertSame(conflict, original.getCause());
+        org.junit.jupiter.api.Assertions.assertNull(original.getFailure().getRejectedDecision());
+        verify(transactions, never()).commit(any());
+        verify(managerStageInitializer, never()).initializeManagerReleaseStage(any());
+    }
+
+    @Test
     void failedRollbackDoesNotProduceCorrectableRejectionReceipt() {
         var transactions = (org.springframework.transaction.PlatformTransactionManager)
                 ReflectionTestUtils.getField(service, "transactionManager");

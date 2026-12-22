@@ -106,7 +106,7 @@ class MesDeviationWorkbenchCategoryTest {
         assertEquals("mes.deviation.open",result.getAction().actionKind());
         assertTrue(result.getAction().payload().get("blockedReason").contains("无此偏差职责"));
         verify(mapper).lockEdhrIdentity(q,13);
-        verify(mapper,never()).identityEdhr(any(),anyString(),any());
+        verify(mapper,never()).identityEdhr(any(),anyString(),any(),anySet());
     }
     @Test void projectionExportsBothSourcesWithExactAudienceAndPolicies() {
         var mapper=mock(MesProjectionExportMapper.class); var authority=mock(WorkbenchAuthorityExport.class);

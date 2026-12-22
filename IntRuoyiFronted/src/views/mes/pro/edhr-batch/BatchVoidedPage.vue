@@ -4,18 +4,22 @@
       <el-button data-edhr-batch-voided-detail-back @click="detailVisible = false">
         返回
       </el-button>
-      <el-descriptions v-if="detailRow" title="作废来源" :column="2" border>
-        <el-descriptions-item label="放行申请编号"><span data-edhr-voided-source-application>{{ detailRow.applicationId }}</span></el-descriptions-item>
-        <el-descriptions-item label="不合格评审编号"><span data-edhr-voided-source-review>{{ detailRow.nonconformanceReviewId || '—' }}</span></el-descriptions-item>
-      </el-descriptions>
       <ActiveOrderSubmissionDetailPanel
         :detail="orderDetail?.detail"
+        :order-exceptions="orderDetail?.orderExceptions"
         :production-material-lists="orderDetail?.productionMaterialLists || []"
         :loading="detailLoading"
         :error="detailError"
         :pqc-release-application-id="detailRow?.applicationId"
         @retry="retryOrderDetail"
-      />
+      >
+        <template v-if="detailRow" #void-source>
+          <el-descriptions :column="2" border>
+            <el-descriptions-item label="放行申请编号"><span data-edhr-voided-source-application>{{ detailRow.applicationId }}</span></el-descriptions-item>
+            <el-descriptions-item label="不合格评审编号"><span data-edhr-voided-source-review>{{ detailRow.nonconformanceReviewId || '—' }}</span></el-descriptions-item>
+          </el-descriptions>
+        </template>
+      </ActiveOrderSubmissionDetailPanel>
     </ActiveOrderDetailLayout>
     <div v-else class="edhr-record-viewport__body">
       <el-form :inline="true" :model="queryParams" class="mt-16px" @submit.prevent="handleQuery">

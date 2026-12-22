@@ -7,35 +7,77 @@ const vue = require('vue')
 const compiler = require('vue/compiler-sfc')
 const ts = require('typescript')
 
+// Vue 的原生输入框在更新 v-model 时读取焦点。此 Node 渲染器没有聚焦控件。
+const previousDocument = globalThis.document
+test.before(() => { globalThis.document = { activeElement: null } })
+test.after(() => {
+  if (previousDocument === undefined) delete globalThis.document
+  else globalThis.document = previousDocument
+})
+
 const filename = path.resolve(__dirname, '../../src/views/dcc/registration-certificate/upload/UploadDialog.vue')
 const { descriptor } = compiler.parse(fs.readFileSync(filename, 'utf8'), { filename })
 const script = compiler.compileScript(descriptor, { id: 'registration-upload-test' })
 const template = compiler.compileTemplate({ source: descriptor.template.content, filename, id: 'registration-upload-test', compilerOptions: { bindingMetadata: script.bindings } })
 assert.deepEqual(template.errors, [])
 
-const node = (type, text = '') => ({ type, text, props: {}, children: [], parent: null })
+const node = (type, text = '') => Object.assign(new EventTarget(), {
+  type, text, props: {}, children: [], parent: null, tagName: type.toUpperCase(),
+  ...(type === 'select' ? { options: [], selectedIndex: -1 } : {})
+})
 const renderer = vue.createRenderer({
   createElement: node, createText: text => node('#text', text), createComment: text => node('#comment', text),
   setText: (el, text) => { el.text = text }, setElementText: (el, text) => { el.text = text; el.children = [] },
-  patchProp: (el, key, old, value) => { el.props[key] = value }, parentNode: el => el.parent,
+  patchProp: (el, key, old, value) => {
+    el.props[key] = value
+    if (key === 'value') { el.value = value; el._value = value }
+  }, parentNode: el => el.parent,
   nextSibling: el => el.parent?.children[el.parent.children.indexOf(el) + 1] ?? null,
-  insert(el, parent, anchor = null) { if (el.parent) el.parent.children.splice(el.parent.children.indexOf(el), 1); el.parent = parent; const i = parent.children.indexOf(anchor); parent.children.splice(i < 0 ? parent.children.length : i, 0, el) },
+  insert(el, parent, anchor = null) {
+    if (el.parent) el.parent.children.splice(el.parent.children.indexOf(el), 1)
+    el.parent = parent
+    const i = parent.children.indexOf(anchor)
+    parent.children.splice(i < 0 ? parent.children.length : i, 0, el)
+    if (parent.type === 'select') parent.options = parent.children.filter(child => child.type === 'option')
+  },
   remove(el) { const i = el.parent?.children.indexOf(el); if (i >= 0) el.parent.children.splice(i, 1); el.parent = null }
 })
-const product = id => ({ projectCodeId: id, productCatalogId: `catalog-${id}`, productCode: '0313170202', productName: `DCC产品${id}`, bindings: [{ source: 'CONFIRMED', relationId: '56' }] })
+const file = name => ({ name, raw: new Blob([name], { type: 'application/pdf' }) })
+const fillDomestic = state => {
+  Object.assign(state.facts, { certificateType: 'DOMESTIC', classification: 'II', certificateNo: 'CN-01',
+    firstObtainedDate: '2024-01-01', effectiveDate: '2024-02-01', expiryDate: '2029-01-01' })
+  state.companyId = '21'
+  state.entrustedProduction = false
+  state.selfProduction = true
+  state.files = [file('cert.pdf')]
+  state.domesticTechnicalFiles = [file('technical.pdf')]
+  state.domesticInstructionFiles = [file('ifu.pdf')]
+}
 const flush = async () => { await new Promise(setImmediate); await vue.nextTick() }
 
 function mount(apiOverrides = {}, props = {}) {
-  const api = { getUploadOwnerCompanies: async () => [], getUploadProjectCodes: async () => [], getUploadProjectProduct: async id => product(id), ...apiOverrides }
+  const api = { getUploadOwnerCompanies: async () => [], getUploadProjectCodes: async () => [], getUploadProjectProduct: async () => assert.fail('项目选填时不能自动解析目录产品'), ...apiOverrides }
   const run = source => {
     const module = { exports: {} }
     const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-    vm.runInNewContext(js, { module, exports: module.exports, require: id => id === 'vue' ? vue : id.includes('registrationCertificate') ? api : id.includes('/utils') ? { generateUUID: () => 'test-id' } : id.includes('/facts') ? { emptyFacts: () => ({ certificateType: 'DOMESTIC', ownProduct: true }), validateFacts: () => {} } : { __esModule: true, default: { render: () => null } }, useMessage: () => ({ success() {}, error() {} }) })
+    const resolve = id => {
+      if (id === 'vue') return vue
+      if (id.includes('registrationCertificate')) return api
+      if (id === '@/utils/uuid') return run(fs.readFileSync(path.resolve(__dirname, '../../src/utils/uuid.ts'), 'utf8'))
+      if (id.endsWith('/facts') || id.endsWith('/submissionKey')) {
+        return run(fs.readFileSync(path.resolve(path.dirname(filename), id + '.ts'), 'utf8'))
+      }
+      if (id.endsWith('.vue')) return { __esModule: true, default: { render: () => null } }
+      throw new Error('Unexpected dependency ' + id)
+    }
+    vm.runInNewContext(js, { module, exports: module.exports, require: resolve, crypto: globalThis.crypto, FormData,
+      useMessage: () => ({ success() {}, error() {} }) })
     return module.exports
   }
   const component = run(script.content).default
   component.render = run(template.code).render
   const app = renderer.createApp(component, { modelValue: false, ...props })
+  app.directive('loading', (el, binding) => { el.props.loading = Boolean(binding.value) })
   for (const name of ['el-dialog', 'el-form', 'el-row', 'el-col', 'el-form-item', 'el-select', 'el-option', 'el-input', 'el-button', 'el-alert', 'el-upload', 'el-checkbox', 'el-radio', 'el-radio-group', 'Icon']) {
     app.component(name, { inheritAttrs: false, setup: (_, { attrs, slots }) => () => vue.h(name, attrs, [slots.default?.(), slots.footer?.()]) })
   }
@@ -45,40 +87,79 @@ function mount(apiOverrides = {}, props = {}) {
 }
 function elements(host, type) { return [ ...(host.type === type ? [host] : []), ...host.children.flatMap(child => elements(child, type)) ] }
 
-test('选定项目显示正式DCC产品，证载名称可编辑且不改变产品关联', async () => {
-  const { state, host, app } = mount()
-  state.projectCodeIds = ['501']
-  await flush()
-  assert.equal(state.projectCodeIds[0], '501')
-  assert.equal(state.productName, 'DCC产品501')
-  assert.equal(state.facts.projectProduct.productCode, '0313170202')
-  const inputs = elements(host, 'el-input')
-  assert.ok(inputs.some(input => input.props['model-value'] === '0313170202' && Object.hasOwn(input.props, 'readonly')))
-  assert.ok(inputs.some(input => input.props.modelValue === 'DCC产品501' && !input.props.readonly))
-  state.productName = '证载产品名称'; assert.equal(state.facts.projectProduct.productName, 'DCC产品501')
-  app.unmount()
+test('选定项目只绑定系统项目代码，证载名称可独立编辑且不衍生产品关联', async () => {
+  const calls = []
+  const { state, host, app } = mount({ submitRegistrationCertificateUpload: async body => calls.push(body) })
+  try {
+    fillDomestic(state)
+    state.productName = '证载产品名称'
+    state.projectCodeIds = ['501']
+    await flush()
+    assert.equal(state.projectCodeIds[0], '501')
+    assert.equal(state.productName, '证载产品名称')
+    assert.equal(state.facts.projectProduct, undefined)
+    const input = elements(host, 'input').find(node => node.props.id === 'creation-product-name')
+    assert.ok(input)
+    assert.equal(input.value, '证载产品名称')
+    assert.equal(input.props.readonly, undefined)
+    assert.ok(!elements(host, 'el-input').some(node => node.props['model-value'] === '0313170202'))
+    input.value = '修订后的名称'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    assert.equal(state.productName, '修订后的名称')
+    await state.submit()
+    assert.equal(state.error, '')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].get('productName'), '修订后的名称')
+    assert.equal(calls[0].get('projectCodeId'), '501')
+    const sent = JSON.parse(calls[0].get('factsJson'))
+    assert.deepEqual(sent.projectCodeIds, ['501'])
+    assert.equal(sent.projectProduct, undefined)
+    assert.equal(sent.projectProducts, undefined)
+  } finally { app.unmount() }
 })
 
-test('快速切换项目时，旧请求不能覆盖新项目产品', async () => {
+test('快速切换项目时，旧请求不能覆盖新项目和证载名称', async () => {
   const pending = new Map()
-  const { state, app } = mount({ getUploadProjectProduct: id => new Promise(resolve => pending.set(id, resolve)) })
-  state.projectCodeIds = ['501']; await flush()
-  state.projectCodeIds = ['502']; await flush()
-  pending.get('502')(product('502')); await flush()
-  pending.get('501')(product('501')); await flush()
-  assert.equal(state.productName, 'DCC产品502')
-  assert.equal(state.facts.projectProduct.projectCodeId, '502')
-  app.unmount()
+  const { state, app } = mount({ getUploadProjectCodes: ({ keyword }) => new Promise(resolve => pending.set(keyword, resolve)) })
+  try {
+    state.projectCodeIds = ['501']
+    const first = state.searchProjectCodes('501')
+    state.projectCodeIds = ['502']
+    state.productName = '证载产品502'
+    const second = state.searchProjectCodes('502')
+    pending.get('502')([{ id: '502', projectCode: 'P502' }])
+    await second
+    pending.get('501')([{ id: '501', projectCode: 'P501' }])
+    await first
+    assert.equal(state.productName, '证载产品502')
+    assert.deepEqual(Array.from(state.projectCodeIds), ['502'])
+    assert.deepEqual(Array.from(state.projects, item => item.id), ['502'])
+    assert.equal(state.facts.projectProduct, undefined)
+    assert.equal(state.projectLoading, false)
+  } finally { app.unmount() }
 })
 
-test('缺少绑定时清空旧产品并禁止提交', async () => {
-  const { state, host, app } = mount({ getUploadProjectProduct: async () => { throw new Error('项目尚未绑定有效的DCC产品') } })
-  state.productName = '旧产品'; state.projectCodeIds = ['501']; await flush()
-  assert.equal(state.productName, '')
-  assert.equal(state.facts.projectProduct, undefined)
-  assert.match(state.productError, /项目尚未绑定/)
-  assert.ok(elements(host, 'el-button').some(button => button.props.disabled === true))
-  app.unmount()
+test('缺少目录绑定时证载名称仍必填，补齐可提交且不带旧产品资料', async () => {
+  const calls = []
+  const { state, app } = mount({ submitRegistrationCertificateUpload: async data => calls.push(data) })
+  try {
+    fillDomestic(state)
+    state.projectCodeIds = ['501']
+    await flush()
+    assert.equal(state.productName, '')
+    assert.equal(state.facts.projectProduct, undefined)
+    await state.submit()
+    assert.match(state.error, /产品中文名称/)
+    assert.equal(calls.length, 0)
+    state.productName = '未绑定的证载产品'
+    state.facts.projectProduct = { projectCodeId: '502', productCode: 'OLD' }
+    await state.submit()
+    assert.equal(state.error, '')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].get('productName'), '未绑定的证载产品')
+    assert.equal(JSON.parse(calls[0].get('factsJson')).projectProduct, undefined)
+  } finally { app.unmount() }
 })
 
 test('清空项目后不会保留产品，非瑛泰产品仍可手填名称', async () => {
@@ -93,16 +174,81 @@ test('清空项目后不会保留产品，非瑛泰产品仍可手填名称', as
   app.unmount()
 })
 
-test('任务入口预设项目后自动加载产品', async () => {
-  const { state, host, app, open } = mount({}, { taskProject: { id: 501, projectCode: 'IDI' } })
-  open(); await flush(); await flush()
-  assert.equal(state.projectCodeIds[0], '501')
-  assert.equal(state.productName, 'DCC产品501')
-  assert.deepEqual(Array.from(state.projectCodeIds), ['501'])
-  assert.equal(elements(host, 'el-option').find(option => option.props.label === 'IDI')?.props.value, state.projectCodeIds[0])
-  assert.equal(state.facts.projectProduct.projectCodeId, '501')
-  assert.equal(state.hydrating, false)
-  app.unmount()
+test('办理任务保留预设项目和任务身份，名称由用户填写，重选项目仍正确绑定', async () => {
+  const calls = []
+  const { state, host, app, open } = mount({ submitRegistrationCertificateUpload: async data => calls.push(data) },
+    { taskProject: { id: '501', projectCode: 'IDI' }, handlingTaskId: '733' })
+  try {
+    open(); await flush(); await flush()
+    assert.equal(state.projectCodeIds[0], '501')
+    assert.equal(state.productName, '')
+    assert.deepEqual(Array.from(state.projectCodeIds), ['501'])
+    assert.equal(elements(host, 'el-option').find(option => option.props.label === 'IDI')?.props.value, state.projectCodeIds[0])
+    assert.equal(state.facts.projectProduct, undefined)
+    assert.equal(state.hydrating, false)
+    fillDomestic(state)
+    state.productName = '任务产品'
+    state.projectCodeIds = ['502']
+    await state.submit()
+    assert.match(state.error, /必须保留任务所属项目/)
+    assert.equal(calls.length, 0)
+    state.projectCodeIds = ['502', '501']
+    await state.submit()
+    assert.equal(state.error, '')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].get('handlingTaskId'), '733')
+    assert.equal(calls[0].get('projectCodeId'), '501')
+    assert.deepEqual(JSON.parse(calls[0].get('factsJson')).projectCodeIds, ['501', '502'])
+  } finally { app.unmount() }
+})
+
+test('任务中切换国内、CE 和 FDA，只保留任务指定项目，清除其他项目、产品及材料', async () => {
+  const id = '2121453181393523290'
+  const { state, app, open } = mount({}, { handlingTaskId: '733', taskProject: { id, projectCode: 'IDI' } })
+  try {
+    open(); await flush()
+    for (const type of ['CE', 'FDA', 'DOMESTIC']) {
+      state.projectCodeIds = [id, '800']
+      state.productName = '旧证产品'
+      state.files = [file('old.pdf')]
+      state.facts.certificateType = type
+      await flush()
+      assert.deepEqual(Array.from(state.projectCodeIds), [id])
+      assert.equal(state.productName, '')
+      assert.equal(state.facts.projectProduct, undefined)
+      assert.equal(state.files.length, 0)
+      assert.equal(state.projects[0].projectCode, 'IDI')
+    }
+  } finally { app.unmount() }
+})
+
+test('从我的申请重提办理任务时仍校验原任务的首项目，不另传任务身份', async () => {
+  const calls = []
+  const original = '2121453181393523290'
+  const { state, app, open } = mount({
+    getUploadProjectCodes: async params => params.ids ? [{ id: original, projectCode: 'ID-01' }] : [],
+    getMyRegistrationCertificateUpload: async () => ({
+      request: { detailJson: JSON.stringify({ handlingTaskId: '733',
+        draft: { productName: '证载产品', ownerCompanyId: '1', projectCodeId: original },
+        factsJson: JSON.stringify({ certificateType: 'DOMESTIC', ownProduct: true, projectCodeIds: [original] }) }) }, files: []
+    }), submitRegistrationCertificateUpload: async data => calls.push(data)
+  }, { requestId: '109' })
+  try {
+    open(); await flush()
+    fillDomestic(state)
+    state.projectCodeIds = ['800']
+    await state.submit()
+    assert.match(state.error, /必须保留任务所属项目/)
+    assert.equal(calls.length, 0)
+    state.projectCodeIds = ['800', original]
+    await state.submit()
+    assert.equal(state.error, '')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].get('sourceRequestId'), '109')
+    assert.equal(calls[0].has('handlingTaskId'), false)
+    assert.equal(calls[0].get('projectCodeId'), original)
+    assert.deepEqual(JSON.parse(calls[0].get('factsJson')).projectCodeIds, [original, '800'])
+  } finally { app.unmount() }
 })
 
 test('驳回后重提非瑛泰产品时保留原产品名称', async () => {

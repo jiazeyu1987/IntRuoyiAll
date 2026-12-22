@@ -237,6 +237,7 @@ class DccRegistrationCertificateUploadServiceTest {
                 List.of(new MockMultipartFile("additionalPrimaryFiles","second.pdf","application/pdf",RegistrationCertificateMaterialFixtures.pdf("second"))));
             when(fileService.createFileAndReturnId(any(byte[].class),eq("second.pdf"),eq("dcc/registration-certificate/upload/9101"),eq("application/pdf"))).thenReturn(9202L);
         }
+        if ("DOMESTIC".equals(certificateType)) command = withDomesticRequiredMaterials(command);
         DccRegistrationCertificateUploadSubmitResult result = uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "UPLOAD-KEY-1", "TRACE-1", command);
 
@@ -258,7 +259,7 @@ class DccRegistrationCertificateUploadServiceTest {
         assertEquals("STATED".equals(productSource)?"证载产品名称":"MULTI".equals(productSource)?"一次性使用无菌导管、产品乙":"一次性使用无菌导管", draft.getValue().productName());
         if ("STATED".equals(productSource)) {
             var links = ArgumentCaptor.forClass(DccRegistrationCertificateAccessRequestFileDO.class);
-            verify(requestFileMapper, org.mockito.Mockito.times(2)).insert(links.capture());
+            verify(requestFileMapper, org.mockito.Mockito.times(4)).insert(links.capture());
             assertEquals("REGISTRATION_CERTIFICATE",links.getAllValues().get(1).getFileKind());
             assertEquals(Boolean.TRUE,cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(links.getAllValues().get(1).getDetailJson(),java.util.Map.class).get("additional"));
         }
@@ -678,11 +679,13 @@ class DccRegistrationCertificateUploadServiceTest {
         when(projectCodeService.getProjectCode(ACTOR_ID, 1001L)).thenReturn(projectCode);
     }
 
-    @Test
-    void rejectsInvalidRetainedMaterialBeforeResubmission() throws Exception {
+    private void mockRejectedUpload(String sourceFacts, byte[] bytes) throws Exception {
         var source = DccRegistrationCertificateAccessRequestDO.builder().id(9401L).certificateId(9001L)
                 .requesterUserId(ACTOR_ID).requestType("UPLOAD_CERTIFICATE").status("REJECTED").build();
         source.setTenantId(TENANT_ID);
+        source.setDetailJson(JsonUtils.toJsonString(java.util.Map.of(
+                "operation", "UPLOAD_CERTIFICATE", "draftRowVersion", 1, "draftSnapshotRevision", 1,
+                "payloadHash", "rejected", "factsJson", sourceFacts)));
         when(requestMapper.selectById(9401L)).thenReturn(source);
         var jdbc = org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class);
         org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "jdbcTemplate", jdbc);
@@ -690,8 +693,8 @@ class DccRegistrationCertificateUploadServiceTest {
                 org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(9001L),
                 org.mockito.ArgumentMatchers.eq(9401L))).thenReturn(0);
         when(requestFileMapper.selectByRequestId(TENANT_ID, 9401L)).thenReturn(List.of(
-                DccRegistrationCertificateAccessRequestFileDO.builder().businessFileId(3L).build()));
-        byte[] bytes = "not a PDF".getBytes(StandardCharsets.UTF_8);
+                DccRegistrationCertificateAccessRequestFileDO.builder().businessFileId(3L)
+                        .fileKind("REGISTRATION_CERTIFICATE").status("REJECTED").build()));
         var file = DccRegistrationCertificateFileDO.builder().id(3L).infraFileId(4L).status("STAGED")
                 .fileKind("REGISTRATION_CERTIFICATE").originalName("old.pdf").fileSize((long) bytes.length)
                 .sha256(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))).build();
@@ -702,6 +705,67 @@ class DccRegistrationCertificateUploadServiceTest {
         infra.setPath("old.pdf");
         when(fileService.getFile(4L)).thenReturn(infra);
         when(fileService.getFileContent(5L, "old.pdf")).thenReturn(bytes);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DOMESTIC", "PMA", "CE"})
+    void resubmissionCanRetainOnlySameCertificateMaterials(String original) throws Exception {
+        mockOwnedCompany();
+        var pdf = new MockMultipartFile("file", "data.pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf("data"));
+        boolean fda = "PMA".equals(original);
+        var base = fda ? fda510kCommand(List.of(pdf), List.of(pdf), List.of())
+                : uploadCommand(null, "产品", false, true, List.of());
+        if (fda) mockProjectCode();
+        var target = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(base.factsJson());
+        if (!fda) {
+            target.setCertificateType("CE");
+            target.setApprovalDate(base.effectiveDate());
+            target.setCertificateNo(null);
+        }
+        var before = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(target.toJson());
+        if (fda) {
+            before.setSubmissionType("PMA");
+            before.setKpNumber("P123456");
+        }
+        mockRejectedUpload("DOMESTIC".equals(original) ? uploadFacts(false) : before.toJson(),
+                RegistrationCertificateMaterialFixtures.pdf("old"));
+        var command = new DccRegistrationCertificateUploadCommand(base.projectCodeId(), base.companyId(),
+                base.productName(), base.certificateNo(), base.firstObtainedDate(), base.effectiveDate(),
+                base.expiryDate(), base.classification(), base.entrustedProduction(), base.selfProduction(),
+                base.entrustedEnterpriseIds(), base.remark(), null, target.toJson(), List.of(), List.of(),
+                9401L, List.of(3L), null, List.of(), base.fdaSummaryFiles(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), base.fdaIndicationsFiles());
+        if (!"CE".equals(original)) {
+            var failure = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
+                    TENANT_ID, ACTOR_ID, "WRONG-MATERIAL", "TRACE-WRONG", command));
+            assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_FILE_CONFLICT.getCode(),
+                    failure.getCode());
+            org.mockito.Mockito.verifyNoInteractions(commandService);
+            verify(requestMapper, never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+            return;
+        }
+        when(versionMapper.selectList(any())).thenReturn(List.of(DccRegistrationCertificateVersionDO.builder()
+                .id(9101L).certificateId(9001L).status("DRAFT").build()));
+        doAnswer(call -> {
+            DccRegistrationCertificateAccessRequestDO request = call.getArgument(0);
+            request.setId(9501L);
+            return 1;
+        }).when(requestMapper).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+        when(requestFileMapper.insert(any(DccRegistrationCertificateAccessRequestFileDO.class))).thenReturn(1);
+        var result = uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "SAME-CE", "TRACE-SAME", command);
+        assertEquals(3L, result.businessFileId());
+        var link = ArgumentCaptor.forClass(DccRegistrationCertificateAccessRequestFileDO.class);
+        verify(requestFileMapper).insert(link.capture());
+        assertEquals(9501L, link.getValue().getRequestId());
+        assertEquals(3L, link.getValue().getBusinessFileId());
+        assertEquals("REGISTRATION_CERTIFICATE", link.getValue().getFileKind());
+        verify(fileMapper, never()).insert(any(DccRegistrationCertificateFileDO.class));
+    }
+
+    @Test
+    void rejectsInvalidRetainedMaterialBeforeResubmission() throws Exception {
+        mockRejectedUpload(uploadFacts(true), "not a PDF".getBytes(StandardCharsets.UTF_8));
         var base = uploadCommand(1001L, "产品", false, true, List.of());
         var command = new DccRegistrationCertificateUploadCommand(base.projectCodeId(), base.companyId(),
                 base.productName(), base.certificateNo(), base.firstObtainedDate(), base.effectiveDate(),
@@ -731,7 +795,11 @@ class DccRegistrationCertificateUploadServiceTest {
                 base.entrustedEnterpriseIds(), base.remark(), "PRIMARY".equals(slot) ? invalid : base.file(),
                 base.factsJson(), "ATTACHMENT".equals(slot) ? List.of(invalid) : List.of(),
                 "DESCRIPTION".equals(slot) ? List.of(invalid) : List.of(), null, List.of(), null,
-                "ADDITIONAL".equals(slot) ? List.of(invalid) : List.of());
+                "ADDITIONAL".equals(slot) ? List.of(invalid) : List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(new MockMultipartFile("domesticTechnicalFiles", "technical.pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf("technical"))),
+                List.of(new MockMultipartFile("domesticInstructionFiles", "instructions.pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf("instructions"))),
+                List.of(), List.of());
 
         ServiceException exception = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "INVALID-MATERIAL", "TRACE-INVALID", command));
@@ -743,10 +811,71 @@ class DccRegistrationCertificateUploadServiceTest {
         verify(fileMapper, never()).insert(any(DccRegistrationCertificateFileDO.class));
     }
 
+    @Test
+    void fda510kCreationRequiresSummaryAndIndicationsAndRejectsLegacyLabeling() {
+        mockOwnedCompany();
+        mockProjectCode();
+        var pdf = new MockMultipartFile("material", "valid.pdf", "application/pdf",
+                RegistrationCertificateMaterialFixtures.pdf("valid"));
+        var missingSummary = assertThrows(ServiceException.class,
+                () -> uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "510k-missing-summary", "trace-summary",
+                        fda510kCommand(List.of(), List.of(pdf), List.of())));
+        org.junit.jupiter.api.Assertions.assertTrue(missingSummary.getMessage().contains("510(k) Summary"));
+        var missingIndications = assertThrows(ServiceException.class,
+                () -> uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "510k-missing-indications", "trace-indications",
+                        fda510kCommand(List.of(pdf), List.of(), List.of())));
+        org.junit.jupiter.api.Assertions.assertTrue(missingIndications.getMessage().contains("Indications for Use"));
+        var legacyLabeling = assertThrows(ServiceException.class,
+                () -> uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "510k-labeling", "trace-labeling",
+                        fda510kCommand(List.of(pdf), List.of(pdf), List.of(pdf))));
+        org.junit.jupiter.api.Assertions.assertTrue(legacyLabeling.getMessage().contains("Labeling"));
+        org.mockito.Mockito.verifyNoInteractions(commandService, fileService);
+    }
+
+    private DccRegistrationCertificateUploadCommand fda510kCommand(
+            List<org.springframework.web.multipart.MultipartFile> summaries,
+            List<org.springframework.web.multipart.MultipartFile> indications,
+            List<org.springframework.web.multipart.MultipartFile> labeling) {
+        var base = uploadCommand(1001L, "FDA产品", false, true, List.of());
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(base.factsJson());
+        facts.setCertificateType("FDA");
+        facts.setCertificateNo(null);
+        facts.setFirstObtainedDate(null);
+        facts.setEffectiveDate(null);
+        facts.setExpiryDate(null);
+        facts.setSubmissionType("TRADITIONAL_510K");
+        facts.setTradeName("FDA产品");
+        facts.setKpNumber("K260001");
+        facts.setRegulationCode("21 CFR 870.0000");
+        facts.setListingNumber("12345678");
+        facts.setListingDate(LocalDate.of(2025, 1, 2));
+        facts.setCustomerHeld(false);
+        facts.setApprovalLetterStatus("VALID");
+        facts.setFactoryRegistrationStatus("ACTIVE");
+        return new DccRegistrationCertificateUploadCommand(base.projectCodeId(), base.companyId(), base.productName(),
+                base.certificateNo(), base.firstObtainedDate(), base.effectiveDate(), base.expiryDate(), base.classification(),
+                base.entrustedProduction(), base.selfProduction(), base.entrustedEnterpriseIds(), base.remark(), base.file(), facts.toJson(),
+                List.of(), List.of(), null, List.of(), null, List.of(), summaries, labeling, List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), indications);
+    }
+
     private DccRegistrationCertificateUploadCommand uploadCommand(
             Boolean entrustedProduction, Boolean selfProduction, List<Long> entrustedEnterpriseIds) {
         return uploadCommand(1001L, "一次性使用无菌导管",
                 entrustedProduction, selfProduction, entrustedEnterpriseIds);
+    }
+
+    private DccRegistrationCertificateUploadCommand withDomesticRequiredMaterials(DccRegistrationCertificateUploadCommand command) {
+        return new DccRegistrationCertificateUploadCommand(command.projectCodeId(), command.companyId(), command.productName(),
+                command.certificateNo(), command.firstObtainedDate(), command.effectiveDate(), command.expiryDate(), command.classification(),
+                command.entrustedProduction(), command.selfProduction(), command.entrustedEnterpriseIds(), command.remark(), command.file(),
+                command.factsJson(), command.attachments(), command.productDescriptionFiles(), command.sourceRequestId(), command.retainedFileIds(),
+                command.handlingTaskId(), command.additionalPrimaryFiles(), command.fdaSummaryFiles(),
+                command.fdaLabelingFiles(), command.fdaOtherFiles(), command.ceProductProofFiles(), command.ceDocFiles(), command.ceIfuFiles(),
+                command.ceOtherFiles(), command.domesticModelFiles(),
+                List.of(new MockMultipartFile("domesticTechnicalFiles", "technical.pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf("technical"))),
+                List.of(new MockMultipartFile("domesticInstructionFiles", "instructions.pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf("instructions"))),
+                command.domesticOtherFiles(), command.fdaIndicationsFiles());
     }
 
     private DccRegistrationCertificateUploadCommand uploadCommand(
@@ -780,12 +909,14 @@ class DccRegistrationCertificateUploadServiceTest {
                 "上传注册证审批",
                 new MockMultipartFile("file", "registration.pdf", "application/pdf",
                         RegistrationCertificateMaterialFixtures.pdf("registration")),
-                uploadFacts(projectCodeId!=null),List.of(),List.of(),null,List.of(),handlingTaskId);
+                uploadFacts(projectCodeId!=null),List.of(),List.of(),null,List.of(),handlingTaskId,List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),List.of(),
+                List.of(), List.of(new MockMultipartFile("domesticTechnicalFiles","technical.pdf","application/pdf",RegistrationCertificateMaterialFixtures.pdf("technical"))),
+                List.of(new MockMultipartFile("domesticInstructionFiles","instructions.pdf","application/pdf",RegistrationCertificateMaterialFixtures.pdf("instructions"))), List.of(), List.of());
     }
 
     private String uploadFacts(boolean ownProduct) {
         var facts=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
-        facts.setCertificateType("DOMESTIC");facts.setCertificateStatus("VALID");facts.setOwnProduct(ownProduct);
+        facts.setCertificateType("DOMESTIC");facts.setOwnProduct(ownProduct);
         facts.setCertificateNo("REG-CERT-UPLOAD-1");facts.setClassification("A类");
         facts.setFirstObtainedDate(LocalDate.of(2025,1,1));facts.setEffectiveDate(LocalDate.of(2025,1,2));
 

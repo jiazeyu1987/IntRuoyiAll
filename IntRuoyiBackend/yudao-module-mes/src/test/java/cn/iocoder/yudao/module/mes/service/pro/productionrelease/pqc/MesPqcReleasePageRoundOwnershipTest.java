@@ -2,6 +2,11 @@ package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.MesProductionReleaseController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.productionrelease.vo.MesPqcProductionReleasePageReqVO;
+import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,12 +14,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.BeanWrapperImpl;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import jakarta.annotation.Resource;
 import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
+import static org.mockito.Mockito.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -204,6 +214,60 @@ class MesPqcReleasePageRoundOwnershipTest extends BaseDbUnitTest {
         var result = service.getPqcReleasePage(ACTOR_USER_ID, exactQuery("PENDING", 3L, 103L));
         assertEquals(1L, result.getTotal());
         assertEquals(List.of(3L), ids(result));
+    }
+
+    @Test
+    void closedGateDoesNotRestorePendingTaskOrOpenAnOldApprovalLink() {
+        seedApplicationAndTask(3L);
+        var controller = new MesProductionReleaseController(service);
+        var flows = mock(MesReleaseRehearsalService.class);
+        var permissions = mock(PermissionApi.class);
+        ReflectionTestUtils.setField(controller, "signatureFlows", flows);
+        ReflectionTestUtils.setField(controller, "permissions", permissions);
+        when(permissions.hasAnyPermissions(ACTOR_USER_ID, "mes:pro-production-release:pqc-approve")).thenReturn(true);
+        when(flows.completedApplicationIds()).thenReturn(Set.of(3L));
+        when(flows.list(ACTOR_USER_ID, MesReleaseRehearsalService.Stage.PQC)).thenReturn(List.of());
+        var user = new LoginUser();
+        user.setId(ACTOR_USER_ID);
+        user.setTenantId(TENANT_ID);
+        var previous = SecurityContextHolder.getContext();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new UsernamePasswordAuthenticationToken(user, null, List.of()));
+        SecurityContextHolder.setContext(context);
+        try {
+            var req = new MesPqcProductionReleasePageReqVO();
+            req.setViewStatus("PENDING");
+            req.setIncludeReleaseRehearsals(true);
+            assertEquals(0L, controller.getPqcReleasePage(req).getData().getTotal());
+            req.setApplicationId(3L);
+            req.setPqcReleaseWorkTaskId(103L);
+            var oldLink = controller.getPqcReleasePage(req).getData().getList().get(0);
+            assertEquals("SIGNATURE_FLOW_COMPLETED", oldLink.getViewStatus());
+            assertEquals(null, oldLink.getSignatureFlow());
+            req.setViewStatus("COMPLETED");
+            req.setIncludeReleaseRehearsals(false);
+            assertEquals("SIGNATURE_FLOW_COMPLETED", controller.getPqcReleasePage(req).getData().getList().get(0).getViewStatus());
+            verify(flows, times(1)).list(ACTOR_USER_ID, MesReleaseRehearsalService.Stage.PQC);
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+    }
+
+    @Test
+    void completedSignatureFlowIsNotAFormalReleaseAndRetainsTaskOwnership() {
+        seedApplicationAndTask(3L);
+        var completed = exactQuery("COMPLETED", 3L, 103L).setSignedApplicationIds(List.of(3L));
+        var row = service.getPqcReleasePage(ACTOR_USER_ID, completed).getList().get(0);
+        assertEquals("SIGNATURE_FLOW_COMPLETED", row.getViewStatus());
+        assertEquals("PQC_RELEASE_PENDING", row.getApplicationStatus());
+        assertEquals(0L, service.getPqcReleasePage(901L, completed).getTotal());
+        assertEquals(0L, service.getPqcReleasePage(ACTOR_USER_ID, completed.setPqcReleaseWorkTaskId(104L)).getTotal());
+        completed.setPqcReleaseWorkTaskId(103L);
+        assertEquals(0L, service.getPqcReleasePage(ACTOR_USER_ID, completed.setViewStatus("PENDING")).getTotal());
+        assertEquals(0L, service.getPqcReleasePage(ACTOR_USER_ID, completed.setViewStatus("RELEASED")).getTotal());
+        completed.setViewStatus("COMPLETED").setListFilters(
+                "[{\"key\":\"releaseStatusDisplay\",\"operator\":\"contains\",\"value\":\"流程结束\"}]");
+        assertEquals(1L, service.getPqcReleasePage(ACTOR_USER_ID, completed).getTotal());
     }
 
     @Test

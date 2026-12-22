@@ -3,6 +3,7 @@ import qs from 'qs'
 import { generateUUID } from '@/utils'
 
 const REGISTRATION_CERTIFICATE_UPLOAD_REQUEST_ID_HEADER = 'X-DCC-Request-Id'
+const REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS = 120_000
 
 export type DccRegistrationCertificateStatus =
   | 'DRAFT'
@@ -35,6 +36,7 @@ export type DccRegistrationCertificateReminderFilterState =
   | 'CE_T_3'
 
 export type RegistrationCertificateSortField =
+  | 'firstApprovalDate'
   | 'certificateHolder' | 'registrationLink' | 'tradeName' | 'notifiedBodyCode' | 'regulationCode' | 'listingNumber' | 'customerHeld' | 'customerName' | 'ownProduct' | 'changeDescription' | 'firstObtainedDate' | 'approvalDate' | 'effectiveDate' | 'expiryDate' | 'remark' | 'ceRevision' | 'ceCertificateNo' | 'ceIssueDate' | 'registrantName' | 'modelSpecification' | 'structureComposition' | 'intendedUse' | 'technicalRequirements' | 'residenceAddress' | 'productionAddress' | 'entrustedProduction' | 'selfProduction' | 'entrustedEnterpriseName'
   | 'certificateType' | 'certificateStatus' | 'productNameEn' | 'productCode' | 'kpNumber' | 'submissionType' | 'approvalLetterStatus' | 'factoryRegistrationStatus' | 'listingDate'
   | 'certificateNo'
@@ -55,6 +57,7 @@ export type RegistrationCertificateSortField =
 export type DccRegistrationCertificateLocalDateValue = string | [number, number, number]
 
 export interface DccRegistrationCertificatePageReqVO extends PageParam {
+  combinedFilters?: Record<string, string[]>
   certificateType?: string
   fieldFilters?: Record<string,string>
   ceCertificateNo?: string
@@ -92,6 +95,7 @@ export interface DccRegistrationCertificatePageReqVO extends PageParam {
 }
 
 export interface DccRegistrationCertificatePageItemVO {
+  entrustedProduction?: boolean
   historicalImport?: boolean
   factsJson?: string
   certificateId: number | string
@@ -508,6 +512,7 @@ export const submitRegistrationCertificateUpload = async (
   return await request.upload({
     url: '/dcc/registration-certificates/uploads',
     data,
+    timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS,
     headers: {
       'Idempotency-Key': idempotencyKey,
       [REGISTRATION_CERTIFICATE_UPLOAD_REQUEST_ID_HEADER]: idempotencyKey
@@ -559,6 +564,7 @@ export const submitRegistrationCertificateChange = async (
   return await request.upload({
     url: `/dcc/registration-certificates/${certificateId}/changes`,
     data,
+    timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS,
     headers: { 'Idempotency-Key': idempotencyKey }
   })
 }
@@ -623,6 +629,10 @@ export const downloadRegistrationCertificateFile = async (
     url: `/dcc/registration-certificates/files/${businessFileId}/download`,
     headers: { 'X-DCC-Download-Attempt-Key': resolvedAttemptKey }
   })
+  return registrationCertificateDownloadResult(response)
+}
+
+export const registrationCertificateDownloadResult = (response: { headers: Record<string, string>; data: Blob }) => {
   const disposition = response.headers?.['content-disposition'] || response.headers?.['Content-Disposition']
   if (!disposition) {
     throw new Error('下载响应缺少服务端文件名，已拒绝保存文件。')
@@ -672,6 +682,7 @@ export const submitRegistrationCertificateRenewal = async (
   return await request.upload<number | string>({
     url: `/dcc/registration-certificates/${certificateId}/renewals`,
     data,
+    timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS,
     ignoreErrorMessage: true,
     headers: { 'Idempotency-Key': idempotencyKey }
   })
@@ -679,6 +690,9 @@ export const submitRegistrationCertificateRenewal = async (
 
 export const getMyRegistrationCertificateUploads = () => request.get<any[]>({url:'/dcc/registration-certificates/uploads/my-requests'})
 export const getMyRegistrationCertificateUpload = (id:number|string) => request.get<any>({url:'/dcc/registration-certificates/uploads/my-request',params:{id}})
+export const getPendingRegistrationCertificateApprovals = () => request.get<any[]>({url:'/dcc/registration-certificates/approval-detail/pending'})
+export const decideRegistrationCertificateApproval = (id:number|string, approved:boolean, reason?:string) =>
+  request.post<boolean>({url:`/dcc/registration-certificates/approval-detail/${id}/decision`,data:{approved,reason}})
 export const getRegistrationCertificateEvidence = (id:number|string,versionId?:number|string) => request.get<any>({url:`/dcc/registration-certificates/${id}/evidence`,params:{versionId}})
 
 
@@ -703,3 +717,9 @@ export const getAttributeProjectProduct = (projectCodeId: number | string): Prom
 
 export const withdrawCertificateAttributes = (id: number | string, reason: string) =>
   request.post({url: `${attributeBase}/requests/${id}/withdraw`, data: {reason}})
+
+export const getRegistrationCertificateFilterCompanies = (keyword = ''): Promise<Array<{ id: number | string; name: string }>> =>
+  request.get({ url: '/dcc/registration-certificates/filter-companies', params: { keyword } })
+
+export const getRegistrationCertificateFilterClassifications = (): Promise<Array<{ certificateType: string; classification: string }>> =>
+  request.get({ url: '/dcc/registration-certificates/filter-classifications' })

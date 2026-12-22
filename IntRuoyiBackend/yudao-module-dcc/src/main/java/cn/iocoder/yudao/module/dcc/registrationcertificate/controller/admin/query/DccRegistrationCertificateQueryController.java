@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.quer
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.history.DccRegistrationCertificateHistoryItem;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.history.DccRegistrationCertificateHistoryService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateDetail;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateArchiveService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateOldIndexItem;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificatePageItem;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateQueryService;
@@ -37,6 +38,8 @@ public class DccRegistrationCertificateQueryController {
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateEvidenceService evidenceService;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateArchiveService archiveService;
     private final DccRegistrationCertificateQueryService queryService;
     private final DccRegistrationCertificateHistoryService historyService;
 
@@ -45,6 +48,31 @@ public class DccRegistrationCertificateQueryController {
             DccRegistrationCertificateHistoryService historyService) {
         this.queryService = queryService;
         this.historyService = historyService;
+    }
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mdm.api.enterprise.MdmEnterpriseApi enterpriseApi;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateQueryMapper queryMapper;
+
+    @GetMapping("/filter-companies")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current')")
+    public CommonResult<?> filterCompanies(@RequestParam(value = "keyword", required = false) String keyword) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        var companies = enterpriseApi.listEnabledEnterprises(java.util.Set.of("OWNED_COMPANY"), keyword == null ? null : keyword.trim(), 100);
+        if (companies == null) throw new IllegalStateException("公司候选数据不可用");
+        for (var company : companies) {
+            if (!tenantId.equals(company.getTenantId()) || !"OWNED_COMPANY".equals(company.getType()))
+                throw new IllegalStateException("公司候选数据超出当前租户或公司类型");
+        }
+        return success(companies.stream().map(company -> java.util.Map.of("id", company.getId(), "name", company.getName())).toList());
+    }
+
+    @GetMapping("/filter-classifications")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current')")
+    public CommonResult<?> filterClassifications() {
+        return success(queryMapper.selectClassifications(TenantContextHolder.getRequiredTenantId(),
+            cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificatePageQuery.builder().build()));
     }
 
     @GetMapping("/page")
@@ -88,6 +116,18 @@ public class DccRegistrationCertificateQueryController {
         Long tenantId=TenantContextHolder.getRequiredTenantId();
         var detail=queryService.getDetail(tenantId,getLoginUserId(),id,versionId,DccRequestAuditContext.from(request,null));
         return success(evidenceService.getEvidence(tenantId,id,detail.getVersionId()));
+    }
+
+    @GetMapping("/{id}/archive")
+    @Operation(summary = "读取授权版本的注册证材料、变更、延续与快照关联")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current')")
+    public CommonResult<DccRegistrationCertificateArchiveService.Archive> getArchive(
+            @PathVariable("id") @Positive Long id, @RequestParam("versionId") @Positive Long versionId,
+            HttpServletRequest request) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        Long userId = getLoginUserId();
+        var detail = queryService.getDetail(tenantId, userId, id, versionId, DccRequestAuditContext.from(request, null));
+        return success(archiveService.load(tenantId, userId, detail));
     }
 
     @GetMapping("/{id}/history")

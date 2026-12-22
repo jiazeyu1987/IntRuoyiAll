@@ -8,6 +8,8 @@ public final class ErpTenantCopyCatalog {
     private ErpTenantCopyCatalog() { }
 
     public static List<ErpTenantCopyTable> tables() {
+        String productionOrder = imported("mes_kingdee_production_order_sync_record", "work_order_id");
+        String productionChild = children("mes_pro_work_order", "work_order_id", productionOrder);
         return List.of(
             of("erp_product_unit", "ERP计量单位"),
             of("erp_product_category", "ERP物料分类", "parent_id", "erp_product_category"),
@@ -46,16 +48,19 @@ public final class ErpTenantCopyCatalog {
                 .reset("product_master_id", null),
             of("mes_kingdee_bom_list", "ERP物料清单BOM"),
             of("mes_pro_work_order", "ERP生产订单", "product_id", "mes_md_item")
-                .where(imported("mes_kingdee_production_order_sync_record", "work_order_id"))
+                .where(productionOrder)
                 .reset("client_id", null, "vendor_id", null, "parent_id", 0,
                     "release_decision_id", null, "released_by", null, "released_at", null,
                     "quantity_produced", 0, "quantity_changed", 0, "quantity_scheduled", 0,
                     "finish_date", null, "cancel_date", null, "temporary_frozen", false, "status", 1),
             of("mes_kingdee_production_order_sync_record", "生产订单来源关联", "work_order_id", "mes_pro_work_order"),
             of("mes_pro_work_order_bom", "生产订单用料", "work_order_id", "mes_pro_work_order", "item_id", "mes_md_item")
-                .where(children("mes_pro_work_order", "work_order_id", imported("mes_kingdee_production_order_sync_record", "work_order_id"))),
+                .where(productionChild),
             of("mes_kingdee_production_material_list", "ERP生产用料清单", "work_order_id", "mes_pro_work_order",
                 "work_order_bom_id", "mes_pro_work_order_bom", "product_id", "mes_md_item", "child_material_id", "mes_md_item")
+                // Sync can precede the order. Keep unbound ERP lines, but a bound line
+                // belongs to the same import scope as its order and BOM, not local test orders.
+                .where("(s.work_order_id IS NULL OR s.work_order_id=0 OR " + productionChild + ")")
         );
     }
 

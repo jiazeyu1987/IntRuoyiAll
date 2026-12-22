@@ -46,6 +46,7 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
 import jakarta.annotation.Resource;
 import com.alibaba.fastjson.JSON;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +68,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     private static final String BUSINESS_SCOPE_RELEASE_APPLICATION = "RELEASE_APPLICATION";
     private static final String VIEW_STATUS_PENDING = "PENDING";
     private static final String VIEW_STATUS_COMPLETED = "COMPLETED";
+    private static final String VIEW_STATUS_SIGNATURE_FLOW_COMPLETED = "SIGNATURE_FLOW_COMPLETED";
     private static final String VIEW_STATUS_RELEASED = "RELEASED";
     private static final String VIEW_STATUS_VOIDED = "VOIDED";
     private static final String VIEW_STATUS_REWORKED = "REWORKED";
@@ -179,6 +181,13 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 MesWorkflowDiagnostics.stage("PQC_RELEASE_TRANSACTION");
                 try {
                     return approveAuthenticated(actorUserId, command, outcome.signer());
+                } catch (CannotAcquireLockException exception) {
+                    var conflict = blocker(MesReleaseFlowBlockerType.PQC_RELEASE_LOCK_CONFLICT,
+                            null, "RELEASE_APPLICATION", String.valueOf(command.getApplicationId()),
+                            "其他操作正在占用生产放行所需的数据", "请刷新列表，确认仍待放行后重新签名");
+                    conflict.initCause(exception);
+                    decisionFailure.set(conflict);
+                    throw conflict;
                 } catch (MesProductionReleaseRoleResolutionException exception) {
                     roleFailure.set(exception);
                     throw exception;
@@ -509,7 +518,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                         pageParam, TenantContextHolder.getTenantId(), actorUserId, query.getViewStatus(),
                         StrUtil.trim(query.getWorkOrderCode()), StrUtil.trim(query.getBatchCode()),
                         query.getApplicationId(), query.getPqcReleaseWorkTaskId(), managementBlocker)
-                : applicationMapper.selectPqcReleasePageExcludingSigned(pageParam, TenantContextHolder.getTenantId(),
+                : applicationMapper.selectPqcReleasePageWithSignatures(pageParam, TenantContextHolder.getTenantId(),
                         actorUserId, query.getViewStatus(), StrUtil.trim(query.getWorkOrderCode()), StrUtil.trim(query.getBatchCode()),
                         query.getApplicationId(), query.getPqcReleaseWorkTaskId(), managementBlocker, query.getSignedApplicationIds());
         if (applicationPage == null) {
@@ -536,7 +545,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         for (MesProcessPoolActiveOrderReleaseApplicationDO application : applications) {
             MesProEdhrNonconformanceReviewDO review = reviewsByApplicationId.get(application.getId());
             String viewStatus = VIEW_STATUS_COMPLETED.equals(query.getViewStatus())
-                    ? resolveCompletedViewStatus(application, review) : query.getViewStatus();
+                    ? resolveCompletedViewStatus(application, review, query.getSignedApplicationIds()) : query.getViewStatus();
             MesPqcProductionReleasePageItem item = toPageItem(application, review, viewStatus);
             if (VIEW_STATUS_PENDING.equals(viewStatus)) {
                 item.setApprovalReady(managementBlocker == null);
@@ -609,20 +618,23 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
 
     private String resolveCompletedViewStatus(
             MesProcessPoolActiveOrderReleaseApplicationDO application,
-            MesProEdhrNonconformanceReviewDO review) {
+            MesProEdhrNonconformanceReviewDO review, List<Long> completedIds) {
         if ("BATCH_VOIDED".equals(application.getApplicationStatus())) {
             return VIEW_STATUS_VOIDED;
         }
+        boolean flowCompleted = "PQC_RELEASE_PENDING".equals(application.getApplicationStatus())
+                && completedIds.contains(application.getId());
         if (review != null && MesProEdhrNonconformanceReviewService.STATUS_CLOSED.equals(review.getReviewStatus())
                 && review.getClosedAt() != null && application.getAppliedAt() != null
                 && !review.getClosedAt().isBefore(application.getAppliedAt())) {
             return switch (review.getDisposition()) {
                 case "void" -> VIEW_STATUS_VOIDED;
                 case "rework" -> VIEW_STATUS_REWORKED;
-                case "concession_release" -> VIEW_STATUS_CONCESSION_RELEASED;
+                case "concession_release" -> flowCompleted ? VIEW_STATUS_SIGNATURE_FLOW_COMPLETED : VIEW_STATUS_CONCESSION_RELEASED;
                 default -> throw new IllegalStateException("已处理生产放行记录的处置类型不正确");
             };
         }
+        if (flowCompleted) return VIEW_STATUS_SIGNATURE_FLOW_COMPLETED;
         if (Set.of("REPORT_UPLOAD_PENDING", "MANAGER_RELEASE_PENDING", "RELEASED")
                 .contains(application.getApplicationStatus())) {
             return VIEW_STATUS_RELEASED;

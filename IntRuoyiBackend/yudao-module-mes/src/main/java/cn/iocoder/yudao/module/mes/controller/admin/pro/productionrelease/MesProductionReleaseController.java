@@ -102,21 +102,32 @@ public class MesProductionReleaseController {
             @Valid MesPqcProductionReleasePageReqVO reqVO) {
         Long actor = SecurityFrameworkUtils.getLoginUserId();
         var flows = new java.util.HashMap<Long, MesReleaseRehearsalService.Item>();
-        if (Boolean.TRUE.equals(reqVO.getIncludeReleaseRehearsals()) && "PENDING".equals(reqVO.getViewStatus())
+        String view = reqVO.getViewStatus();
+        var signed = new java.util.HashSet<Long>();
+        if ("PENDING".equals(view) || "COMPLETED".equals(view)) {
+            signed.addAll(signatureFlows.completedApplicationIds());
+        }
+        // 旧链接仍须通过原任务、申请和候选人校验，只返回已处理结果，不再进入签署。
+        if ("PENDING".equals(view) && signed.contains(reqVO.getApplicationId())) {
+            view = "COMPLETED";
+        }
+        if (Boolean.TRUE.equals(reqVO.getIncludeReleaseRehearsals()) && "PENDING".equals(view)
                 && permissions.hasAnyPermissions(actor, "mes:pro-production-release:pqc-approve")) {
             for (var item : signatureFlows.list(actor, MesReleaseRehearsalService.Stage.PQC)) {
                 flows.put(item.applicationId(), item);
+                if (reqVO.getApplicationId() == null && item.productionSignatureId() != null
+                        && item.marketSignatureId() == null) {
+                    signed.add(item.applicationId());
+                }
             }
         }
         PageResult<MesPqcProductionReleasePageItem> page = pqcProductionReleaseService.getPqcReleasePage(
                 actor, new MesPqcProductionReleasePageQuery()
-                        .setSignedApplicationIds(flows.values().stream()
-                                .filter(i -> reqVO.getApplicationId() == null && i.productionSignatureId() != null)
-                                .map(MesReleaseRehearsalService.Item::applicationId).toList())
+                        .setSignedApplicationIds(java.util.List.copyOf(signed))
                         .setPageNo(reqVO.getPageNo())
                         .setPageSize(reqVO.getPageSize())
                         .setListFilters(reqVO.getListFilters())
-                        .setViewStatus(reqVO.getViewStatus())
+                        .setViewStatus(view)
                         .setWorkOrderCode(reqVO.getWorkOrderCode())
                         .setBatchCode(reqVO.getBatchCode())
                         .setApplicationId(reqVO.getApplicationId())

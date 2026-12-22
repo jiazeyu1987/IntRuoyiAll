@@ -7,7 +7,8 @@
     >
       <el-tab-pane name="current" label="注册证">
         <div data-testid="registration-certificate-current-tab">
-          <CategoryFilters v-model:query="queryParams" @search="submitCurrentFilters"/>
+          <ListFilters v-model:query="queryParams" :applied="appliedExportQuery" @search="submitCurrentFilters"/>
+          <el-alert v-if="currentColumnLoadError" :title="currentColumnLoadError" type="error" :closable="false" />
           <el-alert v-if="currentQueryError" :title="currentQueryError" type="error" show-icon :closable="false" class="mb-12px" />
           <UnifiedListTemplate
             class="registration-certificate-current-list"
@@ -15,29 +16,18 @@
             :query-model="queryParams"
             label-width="82px"
             query-form-test-id="registration-certificate-current-filter-form"
-            :filter-definitions="currentQuickFilterDefinitions"
-            :quick-filter-state="currentQuickFilter.state"
-            :selected-filter-definition="currentQuickFilter.selectedDefinition.value"
-            :operator-options="currentQuickFilter.operatorOptions.value"
             :columns="currentColumns"
             :column-saving="currentColumnSaving"
-            :show-column-reset="false"
+            :show-column-reset="true"
             :total="total"
             single-line-toolbar
             v-model:page="queryParams.pageNo"
             v-model:limit="queryParams.pageSize"
-            @update:quick-filter-state="currentQuickFilter.updateState"
-            @quick-filter-query="currentQuickFilter.applyQuickFilter"
             @column-change="saveCurrentColumnConfig"
+            @column-reset="resetCurrentColumnConfig"
             @pagination="loadCurrentPagination"
             v-model:sort-state="currentSortState"
             @sort-change="handleCurrentSortChange"
-            server-filter
-            :server-filter-query="loadPage"
-            :server-filter-applied-filters="appliedExportQuery.listFilters"
-            :server-filter-query-version="() => currentRequest.generation.value"
-            :server-filter-reset="resetCurrentQuery"
-            :column-filter-definitions="listColumnFilterDefinitions0"
           >
             <template #actions>
               <el-button v-hasPermi="['dcc:registration-certificate:config:query']" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
@@ -74,7 +64,7 @@
               </el-button>
             </template>
 
-            <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
+            <template #table="{ sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
               <div class="registration-certificate-current-table-scroll-region">
                 <el-table
                   ref="currentTableRef"
@@ -82,7 +72,7 @@
                   class="registration-certificate-current-table"
                   data-user-table-column-explicit
                   :data-user-table-key="CURRENT_TABLE_KEY"
-                  :data="resolveRows(list)"
+                  :data="list"
                   :row-class-name="({ row }) => row.expired ? 'certificate-expired' : row.reminderColor === 'BRIGHT' ? 'certificate-reminder-bright' : row.reminderColor === 'LIGHT' ? 'certificate-reminder-light' : ''"
                   height="100%"
                   border
@@ -96,164 +86,31 @@
                 >
                 <el-table-column type="selection" :reserve-selection="true" width="55" fixed="left" />
                 <el-table-column
-                  v-if="isCurrentColumnVisible('certificateType')"
-                  label="注册证类型"
-                  prop="certificateType"
-                  :width="getCurrentColumnWidthString('certificateType', 120)"
+                  v-for="column in currentColumns.filter(item => item.visible && item.key !== 'actions')"
+                  :key="column.key"
+                  :prop="column.key"
+                  :label="column.label"
+                  :width="column.width"
+                  :min-width="column.minWidth"
+                  v-bind="sortColumnAttrs(column)"
                 >
                   <template #default="{ row }">
-                    {{ formatListCertificateType(row.factsJson) }}
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('certificateNo')"
-                  label="注册证编号"
-                  prop="certificateNo"
-                  :min-width="getCurrentColumnMinWidthString('certificateNo', 180)"
-                  :width="getCurrentColumnWidthString('certificateNo')"
-                  v-bind="sortColumnAttrs('certificateNo')"
-                />
-                <el-table-column
-                  v-if="isCurrentColumnVisible('productName')"
-                  label="产品"
-                  prop="productName"
-                  :min-width="getCurrentColumnMinWidthString('productName', 180)"
-                  :width="getCurrentColumnWidthString('productName')"
-                  v-bind="sortColumnAttrs('productName')"
-                >
-                  <template #default="{ row }">
-                    {{ row.productName }}
-                    <el-tag v-if="row.historicalImport" size="small">历史导入</el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('ownerCompanyName')"
-                  label="所属公司"
-                  prop="ownerCompanyName"
-                  :min-width="getCurrentColumnMinWidthString('ownerCompanyName', 180)"
-                  :width="getCurrentColumnWidthString('ownerCompanyName')"
-                  v-bind="sortColumnAttrs('ownerCompanyName')"
-                />
-                <el-table-column
-                  v-if="isCurrentColumnVisible('status')"
-                  label="状态"
-                  prop="status"
-                  align="center"
-                  :width="getCurrentColumnWidthString('status', 130)"
-                  v-bind="sortColumnAttrs('status')"
-                >
-                  <template #default="{ row }">
-                    <el-tag :type="getRegistrationCertificateStatusTagType(row.status, row.visualState, row.expiryDate)">
-                      {{ formatRegistrationCertificateStatus(row.status, row.visualState, row.expiryDate) }}
+                    <el-tag
+                      v-if="column.key === 'status'"
+                      :type="getRegistrationCertificateStatusTagType(row.status, row.visualState)"
+                    >
+                      {{ formatRegistrationCertificateStatus(row.status, row.visualState) }}
                     </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="queryParams.certificateType !== 'FDA' && (!list.length || list.some(row => parseFacts(row.factsJson).certificateType !== 'FDA')) && isCurrentColumnVisible('expiryDate')"
-                  label="有效期至"
-                  prop="expiryDate"
-                  :width="getCurrentColumnWidthString('expiryDate', 120)"
-                  v-bind="sortColumnAttrs('expiryDate')"
-                >
-                  <template #default="{ row }">
-                    {{ parseFacts(row.factsJson).certificateType === 'FDA' ? '不适用' : formatRegistrationCertificateDate(row.expiryDate) }}
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('reminder')"
-                  label="提醒状态"
-                  prop="reminder"
-                  :width="getCurrentColumnWidthString('reminder', 120)"
-                  v-bind="sortColumnAttrs('reminder')"
-                >
-                  <template #default="{ row }">
-                    <el-tag :type="getRegistrationCertificateReminderTagType(row.reminderColor, row.expiryDate)">
-                      {{ formatRegistrationCertificateReminder(row.visualState, row.expiryDate) }}
+                    <el-tag
+                      v-else-if="column.key === 'reminder' && parseFacts(row.factsJson).certificateType !== 'FDA'"
+                      :type="getRegistrationCertificateReminderTagType(row.reminderColor)"
+                    >
+                      {{ formatRegistrationCertificateReminder(row.visualState) }}
                     </el-tag>
+                    <el-popover v-else-if="column.key==='ceCertificateNo' && cellValue(row,column.key)" trigger="hover" width="400"><template #reference><span>{{ cellValue(row,column.key) }}</span></template><div style="white-space:pre-wrap;overflow-wrap:anywhere">{{ cellValue(row,column.key) }}</div></el-popover>
+                    <span v-else>{{ cellValue(row,column.key) }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('classification')"
-                  label="分类"
-                  prop="classification"
-                  :min-width="getCurrentColumnMinWidthString('classification', 110)"
-                  :width="getCurrentColumnWidthString('classification')"
-                  v-bind="sortColumnAttrs('classification')"
-                />
-                <el-table-column
-                  v-if="isCurrentColumnVisible('projectCode')"
-                  label="实际项目代码"
-                  prop="projectCode"
-                  :min-width="getCurrentColumnMinWidthString('projectCode', 150)"
-                  :width="getCurrentColumnWidthString('projectCode')"
-                  v-bind="sortColumnAttrs('projectCode')"
-                />
-                <el-table-column
-                  v-if="isCurrentColumnVisible('hasProjectCode')"
-                  label="项目代码"
-                  prop="hasProjectCode"
-                  align="center"
-                  :width="getCurrentColumnWidthString('hasProjectCode', 110)"
-                  v-bind="sortColumnAttrs('hasProjectCode')"
-                >
-                  <template #default="{ row }">
-                    <el-tag :type="getMissingMarkerTagType(row.hasProjectCode)">
-                      {{ formatMissingMarker(row.hasProjectCode) }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('versionNo')"
-                  label="版本"
-                  prop="versionNo"
-                  align="center"
-                  :width="getCurrentColumnWidthString('versionNo', 90)"
-                  v-bind="sortColumnAttrs('versionNo')"
-                />
-                <el-table-column
-                  v-if="isCurrentColumnVisible('approvalDate')"
-                  label="批准日"
-                  prop="approvalDate"
-                  :width="getCurrentColumnWidthString('approvalDate', 120)"
-                  v-bind="sortColumnAttrs('approvalDate')"
-                >
-                  <template #default="{ row }">
-                    {{ formatRegistrationCertificateDate(row.approvalDate) }}
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('effectiveDate')"
-                  label="生效日"
-                  prop="effectiveDate"
-                  :width="getCurrentColumnWidthString('effectiveDate', 120)"
-                  v-bind="sortColumnAttrs('effectiveDate')"
-                >
-                  <template #default="{ row }">
-                    {{ formatRegistrationCertificateDate(row.effectiveDate) }}
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('hasRegistrationFile')"
-                  label="注册证文件"
-                  prop="hasRegistrationFile"
-                  align="center"
-                  :width="getCurrentColumnWidthString('hasRegistrationFile', 120)"
-                  v-bind="sortColumnAttrs('hasRegistrationFile')"
-                >
-                  <template #default="{ row }">
-                    <el-tag :type="getMissingMarkerTagType(row.hasRegistrationFile)">
-                      {{ formatMissingMarker(row.hasRegistrationFile) }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isCurrentColumnVisible('remark')"
-                  label="备注"
-                  prop="remark"
-                  :min-width="getCurrentColumnMinWidthString('remark', 220)"
-                  :width="getCurrentColumnWidthString('remark')"
-                  v-bind="sortColumnAttrs('remark')"
-                />
                 <el-table-column
                   v-if="isCurrentColumnVisible('actions')"
                   label="操作"
@@ -263,8 +120,13 @@
                 >
                   <template #default="{ row }">
                     <div class="registration-certificate-row-actions registration-certificate-row-actions--compact">
-                      <el-button v-if="row.status === 'CURRENT' && canChangeRegistrationCertificate" link type="primary"
-                        :disabled="row.hasPendingChange || row.hasPendingRenewal" @click="selectedModifyId=row.certificateId;showModifyDialog=true">修改</el-button>
+                      <el-button
+                        v-if="row.status === 'CURRENT' && canChangeRegistrationCertificate"
+                        link
+                        type="primary"
+                        :disabled="row.hasPendingChange || row.hasPendingRenewal"
+                        @click="selectedModifyId=row.certificateId;showModifyDialog=true"
+                      >修改</el-button>
                       <el-button link type="primary" @click="openDetail(row.certificateId, row.versionId)">
                         详情
                       </el-button>
@@ -499,12 +361,13 @@ import type { ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 
 import { parseFacts } from '../shared/facts'
-import CategoryFilters from '../shared/CategoryFilters.vue'
-import { formatListCertificateType } from '../shared/listDisplay'
+import ListFilters from './ListFilters.vue'
+import { cellValue, labels } from './listModel'
+import { useCurrentListColumns } from './useCurrentListColumns'
 import ModifyDialog from '../modify/ModifyDialog.vue'
 import MyApplications from '../upload/MyApplications.vue'
 const configRouter = useRouter()
-import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -541,11 +404,9 @@ import { createSecureUuid } from '@/utils/uuid'
 import {
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS,
   REGISTRATION_CERTIFICATE_STATUS_OPTIONS,
-  formatMissingMarker,
   formatRegistrationCertificateDate,
   formatRegistrationCertificateReminder,
   formatRegistrationCertificateStatus,
-  getMissingMarkerTagType,
   getRegistrationCertificateReminderTagType,
   getRegistrationCertificateStatusTagType
 } from '../shared/state'
@@ -558,8 +419,7 @@ const userStore = useUserStore()
 const REGISTRATION_CERTIFICATE_ROUTE_PATH = '/mdm/registration-certificate'
 const REGISTRATION_CERTIFICATE_MANAGER_ROLE = 'dcc_registration_certificate_approver'
 const canDeleteRegistrationCertificate = computed(() =>
-  userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
-  checkPermi(['dcc:registration-certificate:delete'])
+  userStore.getRoles.some(role => role === 'super_admin' || role === 'tenant_admin')
 )
 const canBatchImportRegistrationWorkbook = computed(() =>
   userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
@@ -585,7 +445,8 @@ const selectedCurrentPage = computed(() => {
   const ids = new Set(list.value.map(row => String(row.versionId)))
   return selectedCertificates.value.filter(row => ids.has(String(row.versionId)))
 })
-const currentTableRef = ref<{ clearSelection: () => void }>()
+const currentTableRef = ref<{ clearSelection: () => void; sort: (prop: string, order: string) => void; clearSort: () => void }>()
+let synchronizingCurrentSort = false
 const currentQuerySucceeded = ref(false)
 const appliedExportQuery = ref<DccRegistrationCertificatePageReqVO>({})
 let submittedFilterKey = ''
@@ -608,7 +469,7 @@ const selectedModifyId = ref<number|string>()
 const showChangeDialog = ref(false)
 const selectedChangeCertificate = ref<DccRegistrationCertificatePageItemVO>()
 const reminderConfigDialogRef = ref<InstanceType<typeof RegistrationCertificateReminderConfigDialog>>()
-const CURRENT_TABLE_KEY = 'dcc.registrationCertificate.current.attributeModificationV2'
+
 const OLD_TABLE_KEY = 'dcc.registrationCertificate.old.unifiedViewActionV1'
 
 type RegistrationCertificatePageQuery = DccRegistrationCertificatePageReqVO &
@@ -646,22 +507,9 @@ const businessTimeSimulationDate = ref('')
 const businessTimeSimulationRunning = ref(false)
 const businessTimeSimulationResult = ref('')
 
-const CURRENT_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>([
-  'certificateNo',
-  'ownerCompanyName',
-  'productName',
-  'classification',
-  'projectCode',
-  'versionNo',
-  'status',
-  'hasProjectCode',
-  'hasRegistrationFile',
-  'approvalDate',
-  'effectiveDate',
-  'expiryDate',
-  'reminder',
-  'remark'
-])
+const CURRENT_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>(
+  Object.keys(labels) as RegistrationCertificateSortField[]
+)
 
 const OLD_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>([
   'certificateNo',
@@ -672,25 +520,6 @@ const OLD_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>([
   'status',
   'expiryDate'
 ])
-
-const currentColumnDefinitions: UserTableColumnDefinition[] = [
-  { key: 'certificateType', label: '注册证类型', width: 120 },
-  { key: 'certificateNo', label: '注册证编号', minWidth: 180, sortable: 'custom' },
-  { key: 'productName', label: '产品', minWidth: 180, sortable: 'custom' },
-  { key: 'ownerCompanyName', label: '所属公司', minWidth: 180, sortable: 'custom' },
-  { key: 'status', label: '状态', width: 130, sortable: 'custom' },
-  { key: 'expiryDate', label: '有效期至', width: 120, sortable: 'custom' },
-  { key: 'reminder', label: '提醒状态', width: 120, sortable: 'custom' },
-  { key: 'classification', label: '分类', minWidth: 110, sortable: 'custom' },
-  { key: 'projectCode', label: '实际项目代码', minWidth: 150, sortable: 'custom' },
-  { key: 'hasProjectCode', label: '项目代码', width: 110, sortable: 'custom' },
-  { key: 'versionNo', label: '版本', width: 90, sortable: 'custom' },
-  { key: 'approvalDate', label: '批准日', width: 120, sortable: 'custom' },
-  { key: 'effectiveDate', label: '生效日', width: 120, sortable: 'custom' },
-  { key: 'hasRegistrationFile', label: '注册证文件', width: 120, sortable: 'custom' },
-  { key: 'remark', label: '备注', minWidth: 220, sortable: 'custom' },
-  { key: 'actions', label: '操作', width: 270, hideable: false, business: false, sortable: false }
-]
 
 const oldColumnDefinitions: UserTableColumnDefinition[] = [
   { key: 'certificateNo', label: '注册证编号', minWidth: 180, sortable: 'custom' },
@@ -703,15 +532,11 @@ const oldColumnDefinitions: UserTableColumnDefinition[] = [
   { key: 'actions', label: '操作', width: 140, hideable: false, business: false, sortable: false }
 ]
 
-const {
-  columns: currentColumns,
-  saving: currentColumnSaving,
-  isColumnVisible: isCurrentColumnVisible,
-  getColumnWidthString: getCurrentColumnWidthString,
-  getColumnMinWidthString: getCurrentColumnMinWidthString,
-  handleHeaderDragend: handleCurrentHeaderDragend,
-  saveConfig: saveCurrentColumnConfig
-} = useUserTableColumns(CURRENT_TABLE_KEY, currentColumnDefinitions)
+const { columns: currentColumns, tableKey: CURRENT_TABLE_KEY, saving: currentColumnSaving,
+ save: saveCurrentColumnConfig, reset: resetCurrentColumnConfig, drag: handleCurrentHeaderDragend,
+ loadError: currentColumnLoadError } = useCurrentListColumns(appliedExportQuery)
+const isCurrentColumnVisible = (key: string) => currentColumns.value.some(column=>column.key===key && column.visible)
+const getCurrentColumnWidthString = (key: string, fallback?: number) => String(currentColumns.value.find(column=>column.key===key)?.width??fallback??'')
 
 const {
   columns: oldColumns,
@@ -957,13 +782,19 @@ const syncRegistrationCertificateQueryFromRoute = () => {
   }
 }
 
-const loadPage = async () => runCurrentQuery(cloneExportQuery(queryParams))
+// 自动刷新只更新分页和路由范围。筛选和排序草稿由组合查询显式提交。
+const loadPage = () => {
+  const { combinedFilters, sortField, sortOrder } = appliedExportQuery.value
+  return runCurrentQuery(cloneExportQuery({ ...queryParams, combinedFilters, sortField, sortOrder }))
+}
 const submitCurrentFilters = () => {
+  currentSortState.value = queryParams.sortField ? {key:queryParams.sortField, prop:queryParams.sortField,order:queryParams.sortOrder==='asc'?'ascending':'descending'} : {}
+
   currentTableRef.value?.clearSelection()
   selectedCertificates.value = []
-  return loadPage()
+  return runCurrentQuery(cloneExportQuery(queryParams))
 }
-const loadCurrentPagination = async () => runCurrentQuery({ ...cloneExportQuery(appliedExportQuery.value), pageNo: queryParams.pageNo, pageSize: queryParams.pageSize })
+const loadCurrentPagination = loadPage
 const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO) => {
   const filterKey = exportQueryKey(query)
   if (filterKey !== submittedFilterKey) {
@@ -1073,6 +904,7 @@ const applyRegistrationCertificateSort = (
 }
 
 const handleCurrentSortChange = (payload: RegistrationCertificateSortChange) => {
+  if (synchronizingCurrentSort) return
   applyRegistrationCertificateSort(
     payload,
     queryParams,
@@ -1083,6 +915,26 @@ const handleCurrentSortChange = (payload: RegistrationCertificateSortChange) => 
     () => runCurrentQuery({ ...cloneExportQuery(appliedExportQuery.value), pageNo: 1, pageSize: queryParams.pageSize, sortField: queryParams.sortField, sortOrder: queryParams.sortOrder })
   )
 }
+
+watch(
+  () => {
+    const { sortField, sortOrder } = appliedExportQuery.value
+    return { sortField, sortOrder, visible: sortField && isCurrentColumnVisible(sortField) }
+  },
+  async ({ sortField, sortOrder, visible }) => {
+    await nextTick()
+    synchronizingCurrentSort = true
+    try {
+      const order = sortOrder === 'asc' ? 'ascending' : 'descending'
+      currentSortState.value = sortField ? { key: sortField, prop: sortField, order } : {}
+      // 显示字段变化只同步表头标记，保留已提交的服务端排序。
+      if (sortField && visible) currentTableRef.value?.sort(sortField, order)
+      else currentTableRef.value?.clearSort()
+    } finally {
+      synchronizingCurrentSort = false
+    }
+  }
+)
 
 const handleOldSortChange = (payload: RegistrationCertificateSortChange) => {
   applyRegistrationCertificateSort(
@@ -1095,21 +947,6 @@ const handleOldSortChange = (payload: RegistrationCertificateSortChange) => {
     loadOldIndexPage
   )
 }
-
-const resetCurrentQuery = () => {
-  for (const key of Object.keys(queryParams)) {
-    if (key !== 'pageSize') delete (queryParams as Record<string, unknown>)[key]
-  }
-  queryParams.pageNo = 1
-  currentSortState.value = {}
-}
-
-const currentQuickFilter = useTableQuickFilter(
-  'dcc.registrationCertificate.current',
-  currentQuickFilterDefinitions,
-  queryParams,
-  loadPage
-)
 
 const oldQuickFilter = useTableQuickFilter(
   'dcc.registrationCertificate.old',
@@ -1279,34 +1116,6 @@ watch(
     await loadPage()
   }
 )
-
-
-const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
-  {
-    key: 'status',
-    label: '状态',
-    type: 'text',
-    getValue: (row) => [formatRegistrationCertificateStatus(row.status, row.visualState, row.expiryDate)].join(' ')
-  },
-  {
-    key: 'reminder',
-    label: '提醒状态',
-    type: 'text',
-    getValue: (row) => [formatRegistrationCertificateReminder(row.visualState, row.expiryDate)].join(' ')
-  },
-  {
-    key: 'hasProjectCode',
-    label: '项目代码',
-    type: 'text',
-    getValue: (row) => [formatMissingMarker(row.hasProjectCode)].join(' ')
-  },
-  {
-    key: 'hasRegistrationFile',
-    label: '注册证文件',
-    type: 'text',
-    getValue: (row) => [formatMissingMarker(row.hasRegistrationFile)].join(' ')
-  }
-])
 
 
 const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() => [

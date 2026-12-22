@@ -74,6 +74,12 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
     @Size(max = 65535)
     private String factsJson;
     private List<MultipartFile> attachments;
+    private List<MultipartFile> domesticModelFiles;
+    private List<MultipartFile> domesticTechnicalFiles;
+    private List<MultipartFile> domesticInstructionFiles;
+    private List<MultipartFile> domesticOtherFiles;
+    private List<MultipartFile> fdaIndicationsFiles;
+
     private List<MultipartFile> productDescriptionFiles;
     private List<MultipartFile> fdaSummaryFiles;
     private List<MultipartFile> fdaLabelingFiles;
@@ -100,6 +106,6 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
         return new DccRegistrationCertificateUploadCommand(
                 projectCodeId, companyId, productName, certificateNo, firstObtainedDate,
                 effectiveDate, expiryDate, classification, entrustedProduction, selfProduction,
-                entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, fdaSummaryFiles, fdaLabelingFiles, fdaOtherFiles, ceProductProofFiles, ceDocFiles, ceIfuFiles, ceOtherFiles);
+                entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, fdaSummaryFiles, fdaLabelingFiles, fdaOtherFiles, ceProductProofFiles, ceDocFiles, ceIfuFiles, ceOtherFiles, domesticModelFiles, domesticTechnicalFiles, domesticInstructionFiles, domesticOtherFiles, fdaIndicationsFiles);
     }
 }

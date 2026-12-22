@@ -58,7 +58,6 @@
             :disabled="loading || saving || publishing || productBusy || quickConfigBusy" :loading="deleting"
             @click="deleteSelectedNode">删除工艺流程</el-button>
           <el-button v-if="selected && selected.nodeType !== 'GROUP' && hasPermission(['mes:pro-route:update'])" plain @click="openMove()"><Icon icon="ep:rank" />移动</el-button>
-          <el-button v-if="selected?.different" plain @click="openDifference">差异分析</el-button>
         </div>
       </aside>
       <section v-if="selected">
@@ -81,8 +80,6 @@
           <template v-if="selected.activeRouteVersionId">
           <el-button type="primary" v-if="hasPermission(['mes:pro-route:version-create'])" @click="emit('edit', selected)"><Icon icon="ep:edit" />修改</el-button>
           <el-button @click="emit('view', selected.id)"><Icon icon="ep:view" />查看</el-button>
-          <el-button v-if="['mes:pro-route:version-query', 'mes:qc-template:query', 'mes:pro-route:batch-record-config:query'].every(p => hasPermission([p]))"
-            :disabled="saving || publishing || deleting || productBusy || quickConfigBusy" @click="emit('checkFiles', selected)">文件一致性检查</el-button>
           <el-button v-if="hasPermission(['mes:pro-route:version-query'])" @click="emit('versions', selected)"><Icon icon="ep:collection" />版本</el-button>
           </template>
           <template v-if="selected.nodeType === 'GROUP'">
@@ -137,7 +134,6 @@
       <el-empty v-else description="选择目录或具体工艺流程" />
     </div>
   </ContentWrap>
-  <RouteTreeDifference v-if="comparison" v-model="differenceVisible" :node="comparison.node" :parent="comparison.parent" />
   <Dialog v-model="groupVisible" title="新增工艺目录" width="540px">
     <el-alert v-if="groupError" :title="groupError" type="error" :closable="false" />
     <el-form label-width="110px">
@@ -183,7 +179,6 @@ import { RouteTreeApi, type RouteTreeNode } from '@/api/mes/pro/route/tree'
 import { ProRouteApi, type MesRouteId, type ProRouteVO, type ProRouteVersionVO } from '@/api/mes/pro/route'
 import { ProRouteFlowConfigApi, type ProRouteStartProductionLeaderVO } from '@/api/mes/pro/route/flowconfig'
 import RouteProjectSelect from './RouteProjectSelect.vue'
-import RouteTreeDifference from './RouteTreeDifference.vue'
 import MdWorkshopSelect from '@/views/mes/md/workstation/components/MdWorkshopSelect.vue'
 import { isRouteConfirmCancel, resolveRouteOperationErrorMessage } from './routeError'
 import { findOrderProductCodes } from './routeTreeOrderSearch'
@@ -192,7 +187,7 @@ import { hasPermission } from '@/directives/permission/hasPermi'
 import { submitRouteVersionWithTreeReview } from './routeTreePublish'
 import { authContextRevision, getTenantId, getVisitTenantId } from '@/utils/auth'
 import { CommonStatusEnum } from '@/utils/constants'
-const emit = defineEmits<{ edit: [row: ProRouteVO]; view: [id?: number]; versions: [row: ProRouteVO]; checkFiles: [row: ProRouteVO]; changed: [] }>()
+const emit = defineEmits<{ edit: [row: ProRouteVO]; view: [id?: number]; versions: [row: ProRouteVO]; changed: [] }>()
 const message = useMessage()
 const rows = ref<RouteTreeNode[]>([]), selected = ref<RouteTreeNode>(), loading = ref(false), saving = ref(false), error = ref('')
 const filter = ref(''), treeRef = ref<TreeInstance>()
@@ -290,19 +285,6 @@ const searchEmptyText = computed(() => {
   if (orderSearchError.value) return '生产订单查询失败'
   return orderSearchResult.value?.orderCount ? '未找到绑定订单对应产品的工艺流程' : '未找到匹配的生产订单'
 })
-const differenceVisible = ref(false)
-const comparison = shallowRef<{ node: RouteTreeNode; parent: RouteTreeNode }>()
-watch(selected, () => { differenceVisible.value = false })
-const openDifference = () => {
-  const node = selected.value
-  const parent = rows.value.find(row => String(row.id) === String(node?.parentId))
-  if (!node?.different || !parent) {
-    message.error('未找到可比较的直接父节点，请刷新后重试')
-    return
-  }
-  comparison.value = { node, parent }
-  differenceVisible.value = true
-}
 const isFlowLeaf = computed(() => selected.value?.nodeType === 'FLOW' && !selected.value.children?.length)
 const publishableDraft = ref<ProRouteVersionVO>()
 const publishing = ref(false), publishError = ref('')

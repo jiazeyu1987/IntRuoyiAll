@@ -174,6 +174,41 @@ class DccAttachmentDownloadTest {
         assertThrows(RuntimeException.class,()->download(true));verifyNoInteractions(storage);
     }
 
+    @Test void qmsFolderRecipientCanReadDailyBodyAndOriginalOnlyUntilRevoked() throws Exception {
+        file.setOriginalFileId(111L);
+        DccProjectAccessService projects = port("projectAccessService");
+        when(projects.listReadableProjectIds(99L)).thenReturn(List.of());
+        DccControlledFileCategoryPermissionSupport permissions = port("permissionSupport");
+        when(permissions.isLibrary(file.getDccProjectCodeId())).thenReturn(true);
+        when(permissions.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.DOWNLOAD)).thenReturn(false);
+        var grants = (cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService) port("qmsFolderAccess");
+        when(grants.canRead(99L,file)).thenReturn(true);
+        DccControlledFileDetailAuthorizationGuard guard = port("detailAuthorizationGuard");
+        ReflectionTestUtils.setField(guard,"qmsFolderAccess",grants);
+        var daily = DccControlledFileBodyReadContext.daily(20L);
+        assertTrue(guard.requirePreviewBodyRead(99L,file,daily));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> guard.requireBodyRead(99L,file,daily));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.readOriginalDownloadFile(99L,20L,false,"no-confirmation",audit));
+        BusinessFileAccessService gate = port("businessFileAccessService");
+        when(gate.assertAllowed(any())).thenAnswer(call -> {
+            BusinessFileAccessRequest request = call.getArgument(0);
+            assertEquals(111L,request.fileId());
+            service.assertBusinessFileAccess(99L,20L,request.operation(),audit);
+            return Optional.of(request.claim());
+        });
+        var bytes = service.readOriginalDownloadFile(99L,20L,true,"folder-original",audit);
+        assertEquals("notes.json",bytes.fileName());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.assertBusinessFileAccess(99L,20L,BusinessFileAccessOperation.DOWNLOAD,audit));
+        when(grants.canRead(99L,file)).thenReturn(false);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.readOriginalDownloadFile(99L,20L,true,"after-revoke",audit));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> guard.requirePreviewBodyRead(99L,file,daily));
+        verify(storage,times(1)).getFileContent(1L,"task/notes.json");
+    }
     @Test void libraryOriginalUsesSavedOriginalWithoutEditableOrPublishedSubstitutionAndKeepsAudit() {
         file.setOriginalFileId(111L); file.setEditableFileId(null); file.setPublishedFileId(null);
         BusinessFileAccessService gate=port("businessFileAccessService");

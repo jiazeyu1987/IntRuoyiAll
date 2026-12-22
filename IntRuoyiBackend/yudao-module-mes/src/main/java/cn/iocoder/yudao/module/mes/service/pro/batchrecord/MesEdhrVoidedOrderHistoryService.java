@@ -50,6 +50,11 @@ public class MesEdhrVoidedOrderHistoryService {
         if (StrUtil.isNotBlank(request.getMaterialSpecification())) query.apply("LOCATE({0},w.material_specification)>0", request.getMaterialSpecification().trim());
         if (request.getOrderQuantity() != null) query.apply("w.quantity={0}", request.getOrderQuantity());
         if (StrUtil.isNotBlank(request.getExactBatchCode())) query.apply("r.batch_code={0}", request.getExactBatchCode().trim());
+        var joined = request.getJoinedDateRange();
+        if (joined != null) {
+            query.apply("ao.joined_at >= {0} AND ao.joined_at < {1}",
+                    joined[0].atStartOfDay(), joined[1].plusDays(1).atStartOfDay());
+        }
         // These orders were voided before release; a release-time condition cannot match them.
         if (Boolean.TRUE.equals(request.getReleasedOnly()) || request.getReleaseApprovedTime() != null && request.getReleaseApprovedTime().length > 0)
             query.apply("1=0");

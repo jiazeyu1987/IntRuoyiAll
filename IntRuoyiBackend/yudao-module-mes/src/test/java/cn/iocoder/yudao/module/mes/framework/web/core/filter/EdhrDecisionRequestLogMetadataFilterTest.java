@@ -75,6 +75,17 @@ class EdhrDecisionRequestLogMetadataFilterTest {
                 });
             }
         }
+        String batchPath = "/app/admin-api/mes/pro/work-order/supplement-batch-code";
+        var supplement = new MockHttpServletRequest("PUT", batchPath);
+        supplement.setContextPath("/app");
+        filter.doFilter(supplement, new MockHttpServletResponse(), (req, res) -> {
+            assertTrue(isRequestLoggingDisabled(supplement));
+            assertEquals(batchPath, getLogRequestUri(supplement));
+            var handler = assertInstanceOf(org.springframework.web.method.HandlerMethod.class,
+                    supplement.getAttribute(ATTRIBUTE_HANDLER_METHOD));
+            assertSame(workOrder, handler.getBean());
+            assertEquals("supplementBatchCode", handler.getMethod().getName());
+        });
         String confirmPath = "/app/admin-api/mes/pro/work-order/confirm-output";
         var confirm = new MockHttpServletRequest("PUT", confirmPath);
         confirm.setContextPath("/app");

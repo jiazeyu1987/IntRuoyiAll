@@ -2079,6 +2079,40 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void deleteControlledFileFromBrowser(Long id) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        DccControlledFileDO selected = controlledFileMapper.selectByIdAndTenantForUpdate(tenantId, id);
+        if (selected == null || selected.getMasterId() == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        DccControlledFileMasterDO master = controlledFileMasterMapper.selectByIdAndTenantForUpdate(
+                tenantId, selected.getMasterId());
+        if (master == null || !Objects.equals(master.getId(), selected.getMasterId())) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        List<DccControlledFileDO> versions = controlledFileMapper.selectListByMasterIdForUpdate(master.getId());
+        if (versions == null || versions.isEmpty()
+                || versions.stream().anyMatch(version -> !Objects.equals(version.getTenantId(), tenantId)
+                    || !Objects.equals(version.getMasterId(), master.getId()))) {
+            throw new IllegalStateException("Controlled file version set is incomplete or crosses tenant boundary");
+        }
+        controlledFileMapper.selectProjectFileReferenceIdsForUpdate(tenantId, master.getId());
+        int deletedReferences = controlledFileMapper.deleteProjectReferencesByMaster(tenantId, master.getId());
+        if (deletedReferences < 0) {
+            throw new IllegalStateException("Controlled file project reference deletion failed");
+        }
+        for (DccControlledFileDO version : versions) {
+            if (controlledFileMapper.deleteById(version.getId()) != 1) {
+                throw new IllegalStateException("Controlled file version deletion was incomplete: " + version.getId());
+            }
+        }
+        if (controlledFileMasterMapper.deleteById(master.getId()) != 1) {
+            throw new IllegalStateException("Controlled file master deletion was incomplete: " + master.getId());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long resubmitWithdrawnControlledFile(Long userId, Long id) {
         DccControlledFileDO file = controlledFileMapper.selectById(id);
         validateWithdrawnApplicantAction(userId,file);

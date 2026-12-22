@@ -261,53 +261,87 @@ test('缺失工序逐条警示并保留质量审核，混入签名错误时不�
   assert.doesNotMatch(receipt, /是否继续/)
 })
 
-const FormalLoss = component('ActiveOrderFormalLossSummary')
-const processes = [
-  { routeProcessId: 21, processId: 1, processName: '首次清洗' },
-  { routeProcessId: 22, processId: 1, processName: '再次清洗' },
-  { routeProcessId: 23, processId: 2, processName: '包装' }
-]
-const lossHtml = summary => renderToString(vue.h(FormalLoss, { summary, processes }))
-const lossSource = { routeProcessId: 21, processId: 1, eventId: '9007199254740993', lossQuantity: '2.5',
-  lossDetails: [{ reasonId: 1, reasonName: '破损', quantity: '2.5' }] }
-const blockers = processes.slice(1).map(row => ({
-  routeProcessId: String(row.routeProcessId), processId: String(row.processId),
-  blockerType: 'LOSS_SOURCE_NOT_FORMED', reason: '缺少正式生产反馈'
-}))
-
-test('PQC及上市详情共用正式损耗汇总，待核实不把已有证据相加或当作零', async () => {
-  const panel = read('views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue')
-  const tag = panel.match(/<ActiveOrderFormalLossSummary[\s\S]*?\/>/)[0]
-  const summary = { status: 'PENDING', lossQuantity: null, sources: [lossSource], blockers }
-  for (const context of [{ pqcReleaseApplicationId: '32', recordScope: 'DETAIL_RECORD' },
-    { pqcReleaseApplicationId: undefined, recordScope: 'FORMAL_BATCH_SOURCE_DETAIL' }]) {
-    const html = await renderToString(vue.createSSRApp({
-      template: tag, components: { ActiveOrderFormalLossSummary: FormalLoss },
-      setup: () => ({ ...context, showSummaryTab: true, detail: { formalLossSummary: summary, processes } })
-    }))
-    assert.match(html, /role="alert".*正式生产损耗合计：待核实.*2 项异常/s)
-    assert.match(html, /再次清洗：.*缺少正式生产反馈.*损耗待核实.*包装：.*损耗待核实/s)
-    assert.match(html, /已有损耗记录（1 条）.*首次清洗：损耗 2.5.*9007199254740993.*破损 2.5/s)
-    assert.doesNotMatch(html, /合计：(?:0|2.5)|已签名|无损耗/)
+const FormalLoss = component('ActiveOrderFormalLossSummary', {
+  '@/components/UnifiedListTemplate/index.vue': {
+    props: ['tableKey', 'showQueryForm', 'showColumnSettings'],
+    setup(props, { slots }) {
+      assert.equal(props.showQueryForm, false)
+      assert.equal(props.showColumnSettings, false)
+      return () => slots.table()
+    }
   }
-  const empty = await lossHtml({ ...summary, sources: [] })
-  assert.match(empty, /合计：待核实/)
-  assert.doesNotMatch(empty, /已有损耗记录|损耗 0|报工事件/)
+})
+const processes = [
+  { routeProcessId: 21, processId: 1, processName: '首次清洗', submissions: [
+    { eventId: '9007199254740992', submitterName: '其他填写人', reviewerName: '其他审核人' },
+    { eventId: '9007199254740993', submitterName: '张三', reviewerName: '李四' }
+  ] },
+  { routeProcessId: 22, processId: 1, processName: '再次清洗', submissions: [
+    { eventId: 42, submitterName: '王五', reviewerName: '赵六' }
+  ] }
+]
+const lossSource = {
+  routeProcessId: '21', processId: '1', eventId: '9007199254740993', lossQuantity: '2.5',
+  lossDetails: [{ reasonId: 1, reasonName: '破损', quantity: '2.5' }]
+}
+
+const lossTag = read('views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue')
+  .match(/<ActiveOrderFormalLossSummary[\s\S]*?\/>/)[0]
+async function renderLoss(summary) {
+  const app = vue.createSSRApp({
+    template: lossTag,
+    components: { ActiveOrderFormalLossSummary: FormalLoss },
+    setup: () => ({ detail: { formalLossSummary: summary, processes } })
+  })
+  app.component('ElTableColumn', {})
+  app.component('ElTable', {
+    props: ['data', 'emptyText'],
+    setup(props, { slots }) {
+      return () => {
+        const columns = slots.default().map(column => column.props)
+        return vue.h('table', [
+          vue.h('thead', columns.map(column => vue.h('th', column.label))),
+          vue.h('tbody', props.data.length
+            ? props.data.map(row => vue.h('tr', columns.map(column => vue.h('td', row[column.prop]))))
+            : props.emptyText)
+        ])
+      }
+    }
+  })
+  return renderToString(app)
+}
+
+test('损耗汇总仅显示五列，按正式损耗类型逐行列出，对应到同一工序的具体报工人和审核人', async () => {
+  const html = await renderLoss({
+    status: 'PENDING', lossQuantity: null, blockers: [{ reason: '缺少正式生产反馈' }],
+    sources: [
+      { ...lossSource, lossQuantity: '3.5', lossDetails: [
+        ...lossSource.lossDetails, { reasonId: 2, reasonName: '污染', quantity: 1 }
+      ] },
+      { ...lossSource, routeProcessId: 22, eventId: '42' }
+    ]
+  })
+  assert.equal(visibleText(html), '工序损耗类型损耗个数填写人审核人' +
+    '首次清洗破损2.5张三李四首次清洗污染1张三李四再次清洗破损2.5王五赵六')
+  assert.doesNotMatch(html, /<details|<summary|报工事件|9007199254740993|合计|异常/)
 })
 
-test('只展示正式总量，区分真实零、历史回执、无效来源和未返回的汇总', async () => {
-  const summary = { status: 'VERIFIED', lossQuantity: 0, sources: [{ ...lossSource, lossQuantity: 0, lossDetails: [] }], blockers: [] }
-  assert.match(await lossHtml(summary), /合计：0/)
-  assert.match(await lossHtml({ ...summary, status: 'FROZEN', lossQuantity: '2.5', sources: [lossSource] }), /合计：2.5/)
-  assert.match(await lossHtml({ ...summary, status: 'HISTORICAL_FROZEN', sources: [], lossQuantity: 8 }), /合计：8.*历史完工回执/s)
-  assert.match(await lossHtml({ ...summary, status: 'PENDING', blockers }), /合计：待核实/)
-  assert.match(await lossHtml({ ...summary, status: 'FROZEN', lossQuantity: null }), /汇总异常，待核实/)
-  assert.match(await lossHtml(undefined), /未返回损耗汇总，待核实/)
-  const invalid = await lossHtml({ status: 'INVALID', lossQuantity: null, sources: [], blockers: [
-    { ...blockers[0], blockerType: 'PRODUCTION_SIGNATURE_REQUIRED', reason: '签名归属错误', suggestion: '请核对 <签名>' }
-  ] })
-  assert.match(invalid, /来源无效.*再次清洗：.*签名归属错误.*请核对 &lt;签名&gt;/s)
-  assert.doesNotMatch(invalid, /损耗待核实|合计：0|已签名/)
+test('损耗汇总找不到对应报工时保留正式明细，不借用其他报工人员', async () => {
+  const html = await renderLoss({ status: 'FROZEN', sources: [{ ...lossSource, eventId: '42' }] })
+  assert.match(visibleText(html), /首次清洗破损2.5未记录未记录$/)
+})
+
+test('没有损耗明细时仅显示表格空态，不把历史合计、待核实或无效来源当作损耗行', async () => {
+  const summary = { status: 'VERIFIED', lossQuantity: 0, sources: [{ ...lossSource, lossQuantity: 0, lossDetails: [] }] }
+  for (const [value, expected] of [
+    [summary, '暂无损耗明细'],
+    [{ status: 'HISTORICAL_FROZEN', sources: [], lossQuantity: 8 }, '暂无损耗明细'],
+    [{ status: 'PENDING', sources: [] }, '损耗待核实'],
+    [{ status: 'INVALID', sources: [] }, '损耗来源无效'],
+    [undefined, '未返回损耗汇总']
+  ]) {
+    assert.equal(visibleText(await renderLoss(value)), '工序损耗类型损耗个数填写人审核人' + expected)
+  }
 })
 
 test('无生产和检验提交时保留工序，不生成报工数量、签名或检验行', () => {

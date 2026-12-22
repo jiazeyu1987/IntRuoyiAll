@@ -14,6 +14,11 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistra
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateVersionMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.activation.DccRegistrationCertificateActivationService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.activation.DccRegistrationCertificateActivationCommand;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.change.DccRegistrationCertificateChangeCommand;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.change.DccRegistrationCertificateChangeService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.association.DccRegistrationCertificateProjectCodeFileAssociationService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateBusinessClock;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.notification.event.DccRegistrationCertificateBusinessEventNotifier;
@@ -80,6 +85,7 @@ import static org.mockito.Mockito.lenient;
 
 @Import({
         DccRegistrationCertificateRenewalService.class,
+        DccRegistrationCertificateChangeService.class,
         DccRegistrationCertificateActivationService.class,
         DccRegistrationCertificateRenewalServiceTest.DbTestConfiguration.class
 })
@@ -89,6 +95,14 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
 
     @Resource
     private DccRegistrationCertificateRenewalService service;
+    @Resource
+    private DccRegistrationCertificateChangeService changes;
+    @Resource
+    private DccRegistrationCertificateActivationService activations;
+    @Resource
+    private DccRegistrationCertificateBusinessClock businessClock;
+    @MockitoBean
+    private DccRegistrationCertificateAccessPolicyService historicalAccessPolicy;
     @Resource
     private DccRegistrationCertificateMapper certificateMapper;
     @Resource
@@ -125,6 +139,35 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                         .type(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType())
                         .name("Company A")
                         .build()));
+    }
+
+    @Test
+    void renewalCanSelectAppliedChangeLinkedToSubmittedLifecycleEvent() {
+        CurrentFixture current = seedCurrentCertificate();
+        jdbcTemplate.update("INSERT INTO dcc_registration_certificate_lifecycle_event (tenant_id,owner_company_id,certificate_id,source_version_id,source_snapshot_id,event_key,event_type,event_sequence,actor_id,detail_json,occurred_at) VALUES (1,10,?,?,?,'change-event-remains-submitted','CHANGE_SUBMITTED',1,99,'{}',CURRENT_TIMESTAMP)", current.certificateId(), current.currentVersionId(), current.currentSnapshotId());
+        Long eventId = jdbcTemplate.queryForObject("SELECT MAX(id) FROM dcc_registration_certificate_lifecycle_event", Long.class);
+        jdbcTemplate.update("INSERT INTO dcc_registration_certificate_change (tenant_id,owner_company_id,certificate_id,source_version_id,source_snapshot_id,event_id,selected_change_types_json,selected_item_count,status,actor_id) VALUES (1,10,?,?,?,?,'[]',1,'APPLIED',99)", current.certificateId(), current.currentVersionId(), current.currentSnapshotId(), eventId);
+        Long changeId = jdbcTemplate.queryForObject("SELECT MAX(id) FROM dcc_registration_certificate_change", Long.class);
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("renewal.pdf"), anyString(), eq("application/pdf"))).thenReturn(9001L);
+        var submitted = service.submitRenewalForApproval(new DccRegistrationCertificateRenewalSubmitCommand(1L,99L,"renew-after-applied-change","trace-renew-after-applied-change",current.certificateId(),1,current.currentVersionId(),LocalDate.of(2026,8,1),LocalDate.of(2026,8,2),LocalDate.of(2031,9,1),false,null,null,renewalApprovalFile(),List.of(),List.of(),List.of(),List.of(),List.of(),true,List.of(changeId)));
+        assertNotNull(submitted.requestId());
+        assertEquals("SUBMITTED",jdbcTemplate.queryForObject("SELECT status FROM dcc_registration_certificate_access_request WHERE id=?",String.class,submitted.requestId()));
+        assertEquals(current.currentVersionId(),certificateMapper.selectById(current.certificateId()).getCurrentVersionId());
+    }
+
+    @Test
+    void renewalApprovalBindsAdditionalFilesWithActorAndTimestamp() {
+        CurrentFixture current = seedCurrentCertificate();
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("renewal.pdf"), anyString(), eq("application/pdf"))).thenReturn(9001L);
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("attachment.pdf"), anyString(), eq("application/pdf"))).thenReturn(9002L);
+        var attachment = new MockMultipartFile("attachments","attachment.pdf","application/pdf",RegistrationCertificateMaterialFixtures.pdf("renewal attachment"));
+        var submitted = service.submitRenewalForApproval(new DccRegistrationCertificateRenewalSubmitCommand(1L,99L,"renew-with-attachment","trace-renew-with-attachment",current.certificateId(),1,current.currentVersionId(),LocalDate.of(2026,8,1),LocalDate.of(2026,8,2),LocalDate.of(2031,9,1),false,null,null,renewalApprovalFile(),List.of(attachment),List.of(),List.of(),List.of(),List.of(),false,List.of()));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?",submitted.requestId());
+        var result=service.approveRenewalRequest(1L,100L,submitted.requestId(),"renew-with-attachment-approved");
+        Long attachmentId=jdbcTemplate.queryForObject("SELECT business_file_id FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND file_kind='CERTIFICATE_ATTACHMENT'",Long.class,submitted.requestId());
+        var bound=fileMapper.selectById(attachmentId);
+        assertEquals("BOUND",bound.getStatus());assertEquals(result.renewalVersionId(),bound.getOwnerId());assertNotNull(bound.getBoundAt());assertEquals(100L,bound.getBoundBy());
+        assertEquals("APPROVED",jdbcTemplate.queryForObject("SELECT status FROM dcc_registration_certificate_access_request_file WHERE request_id=? AND business_file_id=?",String.class,submitted.requestId(),attachmentId));
     }
 
     @Test
@@ -340,6 +383,87 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals("DOM-CHANGED",renewal.getCertificateNo());assertEquals("III",renewal.getClassification());
         assertEquals("CERT-001",versionMapper.selectById(current.currentVersionId()).getCertificateNo());
         assertEquals("II",versionMapper.selectById(current.currentVersionId()).getClassification());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"true,true,false", "false,false,true", "false,false,false", "true,true,true"})
+    void approvedChangesBeforeAndDuringRenewalFollowTheFrozenSelection(
+            boolean voidOriginal, boolean voidA, boolean voidB) {
+        CurrentFixture current = seedCurrentCertificate();
+        if (count("SELECT COUNT(*) FROM mdm_enterprise WHERE tenant_id=1 AND id=10") == 0) {
+            jdbcTemplate.update("""
+                    INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
+                    VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
+                    """);
+        }
+        AtomicLong fileIds = new AtomicLong(9100);
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
+                .thenAnswer(call -> fileIds.incrementAndGet());
+        Long a = approveProductChange(current, "A");
+        Long b = approveProductChange(current, "B");
+        List<Long> selected = new ArrayList<>();
+        if (voidA) selected.add(a);
+        if (voidB) selected.add(b);
+        var command = new DccRegistrationCertificateRenewalSubmitCommand(
+                1L, 99L, "renewal-abc", "trace-renewal-abc", current.certificateId(),
+                certificateMapper.selectById(current.certificateId()).getRowVersion(), current.currentVersionId(),
+                LocalDate.of(2026, 8, 17), LocalDate.of(2026, 8, 20), LocalDate.of(2031, 8, 20),
+                false, null, null, renewalApprovalFile(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), voidOriginal, selected);
+        var submission = service.submitRenewalForApproval(command);
+        assertEquals(submission.requestId(), service.submitRenewalForApproval(command).requestId());
+        approveRequest(submission.requestId());
+        var pending = service.approveRenewalRequest(1L, 100L, submission.requestId(), "renewal-approved");
+        assertEquals("PENDING_EFFECTIVE", pending.renewalVersionStatus());
+        Long c = businessClock.runAt(LocalDate.of(2026, 8, 18).atStartOfDay(), () -> approveProductChange(current, "C"));
+        var before = certificateMapper.selectById(current.certificateId());
+        assertEquals(current.currentVersionId(), before.getCurrentVersionId());
+        assertEquals("CURRENT", versionMapper.selectById(current.currentVersionId()).getStatus());
+        assertEquals(3, count("""
+                SELECT COUNT(*) FROM dcc_registration_certificate_change ch
+                  JOIN dcc_registration_certificate_file f ON f.owner_id=ch.id AND f.owner_type='CHANGE'
+                   AND f.tenant_id=ch.tenant_id AND f.status='BOUND' AND f.file_kind='CHANGE_APPROVAL'
+                 WHERE ch.certificate_id=? AND ch.source_version_id=? AND ch.status='APPLIED'
+                """, current.certificateId(), current.currentVersionId()));
+        var activation = new DccRegistrationCertificateActivationCommand(1L, 100L, "activate-abc", "trace-activate-abc",
+                current.certificateId(), before.getRowVersion(), current.currentVersionId(), pending.renewalVersionId());
+        var due = LocalDate.of(2026, 8, 20).atStartOfDay();
+        var result = businessClock.runAt(due, () -> activations.activateDueCandidate(activation));
+        var saved = snapshotMapper.selectById(result.currentSnapshotId());
+        assertEquals("Product C approved", saved.getProductName());
+        assertEquals(c, saved.getSourceChangeId());
+        assertEquals(pending.renewalVersionId(), saved.getVersionId());
+        assertEquals(voidOriginal ? "VOIDED" : "OLD", versionMapper.selectById(current.currentVersionId()).getStatus());
+        var retained = List.of(a, b, c).stream().filter(id -> !selected.contains(id)).sorted().toList();
+        assertEquals(retained, DccRegistrationCertificateFacts.parse(saved.getFactsJson()).getDomesticChangeIds());
+        for (Long id : List.of(a, b, c)) {
+            assertEquals(selected.contains(id) ? "VOIDED" : "APPLIED", jdbcTemplate.queryForObject(
+                    "SELECT status FROM dcc_registration_certificate_change WHERE id=?", String.class, id));
+        }
+        assertEquals(result.currentSnapshotId(),
+                businessClock.runAt(due, () -> activations.activateDueCandidate(activation)).currentSnapshotId());
+        assertEquals(List.of(c), jdbcTemplate.queryForList("""
+                SELECT ch.id FROM dcc_registration_certificate_activation_replay r
+                  JOIN dcc_registration_certificate_change ch ON ch.event_id=r.source_event_id AND ch.tenant_id=r.tenant_id
+                 WHERE r.certificate_id=?
+                """, Long.class, current.certificateId()));
+    }
+
+    private Long approveProductChange(CurrentFixture current, String key) {
+        Long requestId = changes.submitChangeForApproval(new DccRegistrationCertificateChangeCommand(
+                1L, 99L, "change-" + key, "trace-" + key, current.certificateId(),
+                certificateMapper.selectById(current.certificateId()).getRowVersion(), businessClock.businessDate(),
+                Map.of("PRODUCT_NAME", "Product " + key + " approved"), null, null, null, null, null,
+                new MockMultipartFile("file", key + ".pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf(key))));
+        approveRequest(requestId);
+        return changes.approveChangeRequest(1L, 100L, requestId, "approve-" + key).changeId();
+    }
+
+    private void approveRequest(Long requestId) {
+        assertEquals(1, jdbcTemplate.update("""
+                UPDATE dcc_registration_certificate_access_request SET status='APPROVED'
+                 WHERE tenant_id=1 AND id=? AND status='SUBMITTED'
+                """, requestId));
     }
 
     @Test
@@ -865,6 +989,123 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void renewalBindsEveryAttachmentToTheApprovedVersionWithItsOriginalKind(boolean ce) {
+        var current = prepareRenewalWithFiles(ce);
+        var command = renewalWithFiles(current, ce, false);
+        Long request = service.submitRenewalForApproval(command).requestId();
+        assertEquals(request, service.submitRenewalForApproval(command).requestId());
+        var expected = ce ? List.of("REGISTRATION_CERTIFICATE", "CE_DOC", "CE_IFU", "CE_OTHER_FILE")
+                : List.of("REGISTRATION_CERTIFICATE", "DOMESTIC_MODEL_SPECIFICATION", "DOMESTIC_TECHNICAL_REQUIREMENTS", "DOMESTIC_OTHER_FILE");
+        assertEquals(expected, jdbcTemplate.queryForList("""
+                SELECT f.file_kind FROM dcc_registration_certificate_access_request_file r
+                JOIN dcc_registration_certificate_file f ON f.id=r.business_file_id AND f.tenant_id=r.tenant_id
+                  AND f.file_kind=r.file_kind AND f.owner_type='VERSION' AND f.owner_id=? AND f.status='STAGED'
+                WHERE r.request_id=? AND r.tenant_id=1 AND r.status='REQUESTED' ORDER BY r.id
+                """, String.class, current.currentVersionId(), request));
+        approveRequest(request);
+        var result = service.approveRenewalRequest(1L, 100L, request, "approve-materials");
+        assertEquals(expected, jdbcTemplate.queryForList("""
+                SELECT f.file_kind FROM dcc_registration_certificate_access_request_file r
+                JOIN dcc_registration_certificate_file f ON f.id=r.business_file_id AND f.tenant_id=r.tenant_id
+                  AND f.file_kind=r.file_kind AND f.owner_type='VERSION' AND f.owner_id=? AND f.status='BOUND'
+                  AND f.bound_at IS NOT NULL AND f.bound_by=100
+                WHERE r.request_id=? AND r.tenant_id=1 AND r.status='APPROVED' ORDER BY r.id
+                """, String.class, result.renewalVersionId(), request));
+        assertEquals(request, service.submitRenewalForApproval(command).requestId());
+        assertEquals(4, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=?", request));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void sameRenewalKeyCannotSwapAttachmentCategories(boolean ce) {
+        var current = prepareRenewalWithFiles(ce);
+        Long request = service.submitRenewalForApproval(renewalWithFiles(current, ce, false)).requestId();
+        assertThrows(ServiceException.class, () -> service.submitRenewalForApproval(renewalWithFiles(current, ce, true)));
+        assertEquals(4, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file WHERE request_id=?", request));
+    }
+
+    @Test
+    void renewalRejectsHistoricalSupplementsVoidedAndUnrelatedApprovalsBeforeWritingFiles() {
+        var current = prepareRenewalWithFiles(false);
+        if (count("SELECT COUNT(*) FROM mdm_enterprise WHERE tenant_id=1 AND id=10") == 0) {
+            jdbcTemplate.update("""
+                    INSERT INTO mdm_enterprise (id, enterprise_code, name, type, status, tenant_id, deleted)
+                    VALUES (10, 'OWNER-10', 'Company A', 'OWNED_COMPANY', 'ENABLE', 1, 0)
+                    """);
+        }
+        Long change = approveProductChange(current, "A");
+        Long request = jdbcTemplate.queryForObject("SELECT approval_request_id FROM dcc_registration_certificate_change WHERE id=?", Long.class, change);
+        String original = jdbcTemplate.queryForObject("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", String.class, request);
+        var detail = JsonUtils.parseObject(original, Map.class);
+        detail.put("historicalApprovalDateSupplement", true);
+        assertEquals(1, jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET detail_json=? WHERE id=?", JsonUtils.toJsonString(detail), request));
+        assertInvalidSelection(current, change);
+        assertEquals(1, jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET detail_json=?,status='REJECTED',reject_reason='退回' WHERE id=?", original, request));
+        assertInvalidSelection(current, change);
+        assertEquals(1, jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED',reject_reason=NULL WHERE id=?", request));
+        assertInvalidSelection(seedCurrentCertificate(), change);
+        assertEquals(1, jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET status='VOIDED',voided_at=CURRENT_TIMESTAMP,voided_by=99,void_reason='测试作废' WHERE id=?", change));
+        assertInvalidSelection(current, change);
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request WHERE request_key='void-invalid'"));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE original_name='renewal.pdf' AND infra_file_id>9200"));
+    }
+
+    private void assertInvalidSelection(CurrentFixture current, Long changeId) {
+        var rejected = assertThrows(ServiceException.class, () -> service.submitRenewalForApproval(
+                new DccRegistrationCertificateRenewalSubmitCommand(1L, 99L, "void-invalid", "trace-invalid",
+                        current.certificateId(), certificateMapper.selectById(current.certificateId()).getRowVersion(),
+                        current.currentVersionId(), LocalDate.of(2026, 8, 17), LocalDate.of(2026, 9, 1),
+                        LocalDate.of(2031, 9, 1), false, null, null, renewalApprovalFile(), List.of(), List.of(),
+                        List.of(), List.of(), List.of(), false, List.of(changeId))));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT.getCode(), rejected.getCode());
+    }
+
+    @Test
+    void sameCandidateKeyCannotChangeTheFrozenVoidSelection() {
+        var current = seedCurrentCertificate();
+        var command = sameCategoryCommand(current.certificateId(), current.currentVersionId(), current.stagedFileId(), "frozen-void");
+        var saved = service.uploadRenewalCandidate(command);
+        var changed = new DccRegistrationCertificateRenewalCommand(command.tenantId(), command.actorId(),
+                command.idempotencyKey(), command.requestTraceId(), command.certificateId(), command.expectedRowVersion(),
+                command.currentVersionId(), command.businessFileId(), command.approvalDate(), command.effectiveDate(),
+                command.expiryDate(), command.categoryChanged(), command.certificateNo(), command.classification(), true, List.of());
+        assertThrows(ServiceException.class, () -> service.uploadRenewalCandidate(changed));
+        assertEquals(saved.renewalVersionId(), service.uploadRenewalCandidate(command).renewalVersionId());
+    }
+
+    private CurrentFixture prepareRenewalWithFiles(boolean ce) {
+        var current = seedCurrentCertificate();
+        if (ce) {
+            var facts = DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(current.currentSnapshotId()).getFactsJson());
+            facts.setCertificateType("CE");
+            facts.setClassification("IIb");
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts.toJson(), current.currentSnapshotId());
+        }
+        AtomicLong fileIds = new AtomicLong(9200);
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
+                .thenAnswer(call -> fileIds.incrementAndGet());
+        return current;
+    }
+
+    private DccRegistrationCertificateRenewalSubmitCommand renewalWithFiles(CurrentFixture current, boolean ce, boolean swap) {
+        var a = renewalAttachment("first");
+        var b = renewalAttachment("second");
+        var other = renewalAttachment("other");
+        return new DccRegistrationCertificateRenewalSubmitCommand(
+                1L, 99L, "material-groups", "trace-material-groups", current.certificateId(), 1,
+                current.currentVersionId(), LocalDate.of(2026, 8, 1), ce ? null : LocalDate.of(2026, 9, 1),
+                LocalDate.of(2031, 9, 1), ce ? null : false, ce ? "CE-NEW" : null, null, renewalApprovalFile(),
+                List.of(), List.of(), ce ? List.of(swap ? b : a) : List.of(), ce ? List.of(swap ? a : b) : List.of(),
+                ce ? List.of(other) : List.of(), false, List.of(), ce ? List.of() : List.of(swap ? b : a),
+                ce ? List.of() : List.of(swap ? a : b), ce ? List.of() : List.of(other));
+    }
+
+    private MockMultipartFile renewalAttachment(String name) {
+        return new MockMultipartFile("attachment", name + ".pdf", "application/pdf", RegistrationCertificateMaterialFixtures.pdf(name));
+    }
+
     private MockMultipartFile renewalApprovalFile() {
         return new MockMultipartFile(
                 "file", "renewal.pdf", "application/pdf",
@@ -938,8 +1179,12 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         return new CurrentFixture(certificate.getId(), currentVersion.getId(), snapshot.getId(), fileId);
     }
 
+    // H2 里的变更文件从当前最大编号向上自增，预置文件按测试实例独立向下分配。
+    private long nextFixtureFileId = 100_000L;
+
     private Long seedStagedFile(Long currentVersionId, Long infraFileId) {
         DccRegistrationCertificateFileDO file = DccRegistrationCertificateFileDO.builder()
+                .id(nextFixtureFileId--)
                 .ownerType("VERSION")
                 .ownerId(currentVersionId)
                 .fileKind("REGISTRATION_CERTIFICATE")

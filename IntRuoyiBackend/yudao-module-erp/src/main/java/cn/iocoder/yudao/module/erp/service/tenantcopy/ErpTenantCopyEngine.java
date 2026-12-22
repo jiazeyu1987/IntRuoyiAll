@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.erp.service.tenantcopy;
 
 import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import java.sql.*;
@@ -21,10 +20,23 @@ public class ErpTenantCopyEngine {
     }
 
     public Map<String, Long> counts(long source) {
+        validateProductionMaterials(source);
         Map<String, Long> result = new LinkedHashMap<>();
         for (var table : tables) result.put(table.table(), jdbc.queryForObject(
             "SELECT COUNT(*) FROM " + table.table() + " s WHERE s.tenant_id=? AND s.deleted=0 AND " + table.predicate(), Long.class, source));
         return result;
+    }
+
+    /** A missing parent is corruption, not evidence that the line belongs to a non-ERP order. */
+    public void validateProductionMaterials(long source) {
+        if (tables.stream().noneMatch(t -> t.table().equals("mes_kingdee_production_material_list"))) return;
+        var missing = jdbc.queryForList("""
+                SELECT m.id, m.work_order_id FROM mes_kingdee_production_material_list m
+                LEFT JOIN mes_pro_work_order o ON o.id=m.work_order_id AND o.tenant_id=m.tenant_id AND o.deleted=0
+                WHERE m.tenant_id=? AND m.deleted=0 AND m.work_order_id<>0 AND o.id IS NULL LIMIT 1
+                """, source);
+        if (!missing.isEmpty()) throw new ErpOperationRejectedException("生产用料清单 #" + missing.get(0).get("id")
+                + " 引用的生产订单在来源租户不存在或已删除：" + missing.get(0).get("work_order_id"));
     }
 
     /** Inspect empty tables too; do not wait for the first non-empty page to discover schema drift. */
@@ -212,14 +224,24 @@ public class ErpTenantCopyEngine {
         String columns = row.keySet().stream().map(key -> "`" + key + "`").collect(Collectors.joining(","));
         String placeholders = String.join(",", Collections.nCopies(row.size(), "?"));
         var keys = new GeneratedKeyHolder();
-        jdbc.batchUpdate(connection -> connection.prepareStatement("INSERT INTO " + table + " (" + columns + ") VALUES (" + placeholders + ")", new String[]{"id"}),
-            new BatchPreparedStatementSetter() {
-                @Override public void setValues(PreparedStatement statement, int position) throws SQLException {
-                    int index = 1;
-                    for (Object value : batch.get(position).values().values()) statement.setObject(index++, value);
+        // Connector/J can execute a JDBC batch serially. Send one VALUES list per page,
+        // and require the driver to return every new key in insertion order.
+        String values = String.join(",", Collections.nCopies(batch.size(), "(" + placeholders + ")"));
+        int written = jdbc.update(connection -> {
+            var statement = connection.prepareStatement("INSERT INTO " + table + " (" + columns + ") VALUES " + values,
+                    new String[]{"id"});
+            try {
+                int index = 1;
+                for (var entry : batch) {
+                    for (String column : row.keySet()) statement.setObject(index++, entry.values().get(column));
                 }
-                @Override public int getBatchSize() { return batch.size(); }
-            }, keys);
+                return statement;
+            } catch (SQLException | RuntimeException ex) {
+                try { statement.close(); } catch (SQLException close) { ex.addSuppressed(close); }
+                throw ex;
+            }
+        }, keys);
+        if (written != batch.size()) throw new IllegalStateException("批量复制写入数量不符: " + table);
         if (keys.getKeyList().size() != batch.size()) throw new IllegalStateException("复制未返回完整的新编号: " + table);
         return keys.getKeyList().stream().map(key -> {
             if (key.size() != 1 || !(key.values().iterator().next() instanceof Number number))

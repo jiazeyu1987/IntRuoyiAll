@@ -12,6 +12,8 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.D
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateFileDeliveryService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateFilePreviewService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateFileDownloadResult;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateArchiveService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -59,6 +61,10 @@ public class DccRegistrationCertificateFilePreviewController {
     private final DccRegistrationCertificateFileDeliveryService deliveryService;
     private final DccRegistrationCertificateAccessPolicyService accessPolicyService;
     private final DccRegistrationCertificateBusinessClock businessClock;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateQueryService queryService;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateArchiveService archiveService;
 
     public DccRegistrationCertificateFilePreviewController(
             DccRegistrationCertificateFilePreviewService previewService,
@@ -149,6 +155,52 @@ public class DccRegistrationCertificateFilePreviewController {
                 .contentType(MediaType.parseMediaType(binary.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDispositionAttachment(binary.fileName()))
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
+                .body(binary.bytes());
+    }
+
+    @GetMapping("/{businessFileId}/source-download")
+    @Operation(summary = "按归档材料的实际来源快照单独下载")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current') and "
+            + "@ss.hasAnyPermissions('dcc:registration-certificate:access-request:create', "
+            + "'dcc:registration-certificate:access-request:approve')")
+    public ResponseEntity<byte[]> downloadSource(
+            @PathVariable("businessFileId") @jakarta.validation.constraints.Positive Long businessFileId,
+            @RequestParam("certificateId") @jakarta.validation.constraints.Positive Long certificateId,
+            @RequestParam("versionId") @jakarta.validation.constraints.Positive Long versionId,
+            @RequestParam("sourceSnapshotId") @jakarta.validation.constraints.Positive Long sourceSnapshotId,
+            @RequestHeader(DOWNLOAD_ATTEMPT_KEY_HEADER) String attemptKey, HttpServletRequest request) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        Long userId = getLoginUserId();
+        var context = DccRequestAuditContext.from(request, attemptKey);
+        var detail = queryService.getDetail(tenantId, userId, certificateId, versionId, context);
+        var binary = deliveryService.downloadAtSource(tenantId, userId, businessFileId, detail, sourceSnapshotId, attemptKey, context);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(binary.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDispositionAttachment(binary.fileName()))
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
+                .body(binary.bytes());
+    }
+
+    @GetMapping("/fda-510k/merged-pdf")
+    @Operation(summary = "按授权快照合并 510(k) 三份材料")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current') and "
+            + "@ss.hasAnyPermissions('dcc:registration-certificate:access-request:create', "
+            + "'dcc:registration-certificate:access-request:approve')")
+    public ResponseEntity<byte[]> downloadFdaPdf(
+            @RequestParam("certificateId") @jakarta.validation.constraints.Positive Long certificateId,
+            @RequestParam("versionId") @jakarta.validation.constraints.Positive Long versionId,
+            @RequestParam("snapshotId") @jakarta.validation.constraints.Positive Long snapshotId,
+            @RequestParam("historical") boolean historical,
+            @RequestHeader(DOWNLOAD_ATTEMPT_KEY_HEADER) String attemptKey, HttpServletRequest request) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        Long userId = getLoginUserId();
+        var context = DccRequestAuditContext.from(request, attemptKey);
+        var detail = queryService.getDetail(tenantId, userId, certificateId, versionId, context);
+        var selection = archiveService.requireSelection(tenantId, detail, snapshotId, historical);
+        var binary = deliveryService.downloadFdaPdf(tenantId, userId, detail, selection, historical, attemptKey, context);
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDispositionAttachment(binary.fileName()))
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.CONTENT_DISPOSITION)
+                .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(binary.bytes());
     }
 

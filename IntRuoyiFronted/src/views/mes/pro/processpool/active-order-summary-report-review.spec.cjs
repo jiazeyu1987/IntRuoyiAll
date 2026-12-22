@@ -16,7 +16,7 @@ const processRow = (submittedQuantity, submissions) => ({
 })
 const approved = (submittedQuantity) => ({ submittedQuantity, reviewStatus: 'APPROVED' })
 
-test('左右工序各自显示总量和复核分项，不按计划量、事件产出或不同物料求和', async () => {
+test('左右工序总量计入已通过的报工，不额外显示复核通过分项', async () => {
   const left = processRow('11.000000', [
     { ...approved('10.000000'), originalOutputQuantity: 25, currentOutputQuantity: 15,
       materials: [20, 30, 10].map(outputQuantity => ({ outputQuantity })) },
@@ -36,7 +36,7 @@ test('左右工序各自显示总量和复核分项，不按计划量、事件�
   }))
   const cells = [...html.matchAll(/<td data-active-order-summary-process-reported-quantity[^>]*>([\s\S]*?)<\/td>/g)]
   assert.deepEqual(cells.map(cell => cell[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()),
-    ['11 复核通过 10 未见批准记录 1', '4 复核通过 4', '4 复核通过 4', ''])
+    ['11 未见批准记录 1', '4', '4', ''])
   assert.match(html, /不代表完工批准产量/)
 })
 
@@ -52,7 +52,7 @@ test('待复核、驳回、缺记录和未知状态分开显示，不推断批�
 
 test('按分配精度合计，先核对再展示，不逐笔取整', () => {
   assert.deepEqual(reviewLines(processRow('0.300000', [approved(0.1), approved('0.2')])),
-    ['取整前 0.3', '复核通过 0.3'])
+    ['取整前 0.3'])
   assert.deepEqual(reviewLines(processRow(0, [])), [])
 })
 

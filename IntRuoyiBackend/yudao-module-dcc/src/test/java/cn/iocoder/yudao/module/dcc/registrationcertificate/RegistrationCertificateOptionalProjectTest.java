@@ -36,20 +36,29 @@ class RegistrationCertificateOptionalProjectTest {
         facts.setProjectCodeIds(selected?List.of(31L):List.of());
         if("FDA".equals(type)){
             facts.setSubmissionType("EXEMPT");facts.setCustomerHeld(false);
+            facts.setTradeName("无");facts.setRegulationCode("21 CFR 870");
+            facts.setListingNumber("D123456");facts.setListingDate(LocalDate.of(2026,1,2));
             facts.setApprovalLetterStatus("VALID");facts.setFactoryRegistrationStatus("ACTIVE");
         }else{
-            facts.setCertificateStatus("VALID");facts.setExpiryDate(LocalDate.of(2030,1,1));
+            facts.setExpiryDate(LocalDate.of(2030,1,1));
+            if("CE".equals(type))facts.setApprovalDate(LocalDate.of(2026,1,2));
             if("DOMESTIC".equals(type)){
                 facts.setCertificateNo("CERT-1");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setEffectiveDate(LocalDate.of(2020,1,2));
                 when(clock.businessDate()).thenReturn(LocalDate.of(2026,12,7));
             }
         }
+        facts.validateCreation();
+        if ("CE".equals(type)) assertEquals(facts.getApprovalDate(), facts.getEffectiveDate());
+        if ("FDA".equals(type)) assertNull(facts.getApprovalLetterStatus());
+        assertEquals(selected ? List.of(31L) : List.of(), facts.boundProjectCodeIds());
         var draft=new DccRegistrationCertificateDraftData(21L,null,"Stated product",selected?31L:null,
                 facts.getFirstObtainedDate(),facts.getCertificateNo(),facts.getApprovalDate(),facts.getEffectiveDate(),facts.getExpiryDate(),facts.getClassification(),
                 null,null,null,null,null,null,null,false,!"FDA".equals(type),List.of(),null,facts.toJson());
-        facts.validateCreation();
-        assertEquals("Stated product",validator.validate(11L,41L,draft).productName());
+        var resolved = validator.validate(11L,41L,draft);
+        assertEquals("Stated product",resolved.productName());
+        assertNull(resolved.projectProduct());
         verifyNoInteractions(products);
         if(!selected)verifyNoInteractions(projects);
+        else verify(projects).getProjectCode(41L,31L);
     }
 }

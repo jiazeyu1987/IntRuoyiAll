@@ -41,7 +41,7 @@ class DccRegistrationCertificateHistoricalSupplementControllerTest {
         } finally { TenantContextHolder.clear(); }
         var method = DccRegistrationCertificateHistoricalSupplementController.class.getMethod("submit", Long.class, String.class,
                 DccRegistrationCertificateHistoricalSupplementController.Request.class, jakarta.servlet.http.HttpServletRequest.class);
-        assertEquals("@ss.hasPermission('dcc:registration-certificate:change:submit')", method.getAnnotation(PreAuthorize.class).value());
+        DccRegistrationCertificateUploadControllerTest.assertUploadGuard(method.getAnnotation(PreAuthorize.class).value(), "dcc:registration-certificate:change:submit");
     }
 
     @Test

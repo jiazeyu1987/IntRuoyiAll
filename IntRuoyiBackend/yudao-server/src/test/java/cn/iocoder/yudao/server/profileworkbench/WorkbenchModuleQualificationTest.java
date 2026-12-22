@@ -38,11 +38,12 @@ class WorkbenchModuleQualificationTest {
  @Test void handoffIdentityIsDistinctAndFrozenOrdinaryTaskProjectsBlockReason(){
   var mapper=mock(MesWorkbenchTodoMapper.class);var source=new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrWorkbenchSource();
   org.springframework.test.util.ReflectionTestUtils.setField(source,"mapper",mapper);var q=q();
+  org.springframework.test.util.ReflectionTestUtils.setField(source,"releaseRehearsalService",mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.class));
   var handoff=new cn.iocoder.yudao.module.mes.workbench.MesEdhrWorkbenchRow();handoff.setBusinessId("handoff:7");handoff.setDomainTaskType("QA_DECISION_HANDOFF");
   when(mapper.identityHandoff(q,7)).thenReturn(List.of(handoff));
   assertEquals("handoff:7",source.resolveVisibilityIdentity(q,"handoff:7").getBusinessId());verify(mapper,never()).lockEdhrIdentity(any(),anyLong());
   var ordinary=new cn.iocoder.yudao.module.mes.workbench.MesEdhrWorkbenchRow();ordinary.setBusinessId("8");ordinary.setDomainTaskType("FILL");ordinary.setStatusLabel("批次冻结，暂不可处理");
-  when(mapper.lockEdhrIdentity(q,8)).thenReturn(15L);when(mapper.identityEdhr(q,"8",15L)).thenReturn(List.of(ordinary));
+  when(mapper.lockEdhrIdentity(q,8)).thenReturn(15L);when(mapper.identityEdhr(q,"8",15L,Set.of())).thenReturn(List.of(ordinary));
   assertEquals("批次已冻结，待不合格/偏差处理解除后才能继续此任务",source.resolveVisibilityIdentity(q,"8").getAction().payload().get("blockedReason"));
  }
 
@@ -65,6 +66,6 @@ class WorkbenchModuleQualificationTest {
   assertFalse(task.getAction().payload().containsKey("executionId"));
   verify(mapper).identityHandoff(q,27L);
   verify(mapper,never()).lockEdhrIdentity(any(),anyLong());
-  verify(mapper,never()).identityEdhr(any(),anyString(),any());
+  verify(mapper,never()).identityEdhr(any(),anyString(),any(),anySet());
  }
 }

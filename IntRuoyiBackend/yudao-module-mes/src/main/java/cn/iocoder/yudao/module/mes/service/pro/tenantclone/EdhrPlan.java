@@ -54,6 +54,7 @@ final class EdhrPlan {
             }
         }
         grouped.forEach((name,group) -> tables.put(name,merge(group)));
+        graphs.forEach(graph -> graph.validateHistoricalScopes(tables.get(EdhrForms.BINDING).rows()));
         require(EdhrSourceGraph.refs(tables.get(EdhrForms.STEP).rows(),"id").equals(selectedSteps),"所选工序范围已变化");
         // Rules can span several selected routes. Validate only against the complete, deduplicated graph.
         var dependencies=requiredIds();

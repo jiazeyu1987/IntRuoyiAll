@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
@@ -74,6 +75,28 @@ class DccProjectCodeMetadataChangeAuditServiceImplTest extends BaseMockitoUnitTe
         assertEquals("文件类别 II", itemCaptor.getValue().getFieldLabel());
         assertEquals("DMR", itemCaptor.getValue().getNewValueText());
         verify(assignmentService).markAssignmentFileChanged(9100L, 900L, 1);
+    }
+
+    @Test
+    void recordsBothVersionSnapshotsAndOneVersionChange() {
+        when(changeMapper.insert(any(DccControlledFileMetadataChangeDO.class))).thenReturn(1);
+        when(changeItemMapper.insert(any(DccControlledFileMetadataChangeItemDO.class))).thenReturn(1);
+
+        auditService.recordMetadataChange(new DccProjectCodeMetadataChangeCommand(123L,
+                DccProjectCodeAssignmentAuthorization.docControlDirect(3000L),
+                baseFile().build(), baseFile().versionNo("B/5").build(), "文控修改文件信息"));
+
+        var change = ArgumentCaptor.forClass(DccControlledFileMetadataChangeDO.class);
+        verify(changeMapper).insert(change.capture());
+        assertEquals(1, change.getValue().getChangedFieldCount());
+        assertTrue(change.getValue().getBeforeSnapshotJson().contains("\"versionNo\":\"B/4\""));
+        assertTrue(change.getValue().getAfterSnapshotJson().contains("\"versionNo\":\"B/5\""));
+        var item = ArgumentCaptor.forClass(DccControlledFileMetadataChangeItemDO.class);
+        verify(changeItemMapper).insert(item.capture());
+        assertEquals("versionNo", item.getValue().getFieldName());
+        assertEquals("版本号", item.getValue().getFieldLabel());
+        assertEquals("B/4", item.getValue().getOldValueText());
+        assertEquals("B/5", item.getValue().getNewValueText());
     }
 
     @Test
@@ -143,6 +166,7 @@ class DccProjectCodeMetadataChangeAuditServiceImplTest extends BaseMockitoUnitTe
                 .needTraining(Boolean.FALSE)
                 .fileName("NEW-SOP")
                 .fileNumber("DOC-NEW")
+                .versionNo("B/4")
                 .categoryId(11L)
                 .directoryId(31L);
     }

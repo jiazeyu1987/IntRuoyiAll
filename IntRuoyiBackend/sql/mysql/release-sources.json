@@ -1343,7 +1343,9 @@
     "20261221_mes_pqc_process_signature.sql",
     "20261221_edhr_review_prepare_retirement.sql",
     "20261221_mes_edhr_release_opinion_4000.sql",
-    "20261221_mes_manager_release_task_entitlements.sql"
+    "20261221_mes_manager_release_task_entitlements.sql",
+    "20261221_dcc_qms_folder_download_grant.sql",
+    "20261221_dcc_registration_certificate_form_materials.sql"
   ],
   "migrationScopes": [
     {

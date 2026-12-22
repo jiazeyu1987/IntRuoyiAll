@@ -63,7 +63,7 @@ public class DccRegistrationCertificateChangeController {
                 requestTraceId, certificateId, reqVO.getExpectedRowVersion(),
                 reqVO.getApprovalDate(), reqVO.getStructuredValues(), reqVO.getOtherDescription(),
                 reqVO.getEntrustedProduction(), reqVO.getSelfProduction(),
-                reqVO.getEntrustedEnterprisesJson(), null, reqVO.getFile(), reqVO.getChangeTypes(), reqVO.getAttachments(), reqVO.getProductDescriptionFiles(), reqVO.getSourceRequestId(), reqVO.getRetainedFileIds(), reqVO.getAdditionalPrimaryFiles(),reqVO.getFdaSummaryFiles(),reqVO.getFdaLabelingFiles(),reqVO.getFdaOtherFiles(),reqVO.getCeProductProofFiles(),reqVO.getCeDocFiles(),reqVO.getCeIfuFiles(),reqVO.getCeOtherFiles(),reqVO.getModelSpecificationFiles(),reqVO.getTechnicalRequirementFiles(),reqVO.getOtherChangeFiles()));
+                reqVO.getEntrustedEnterprisesJson(), null, reqVO.getFile(), reqVO.getChangeTypes(), reqVO.getAttachments(), reqVO.getProductDescriptionFiles(), reqVO.getSourceRequestId(), reqVO.getRetainedFileIds(), reqVO.getAdditionalPrimaryFiles(),reqVO.getFdaSummaryFiles(),reqVO.getFdaLabelingFiles(),reqVO.getFdaOtherFiles(),reqVO.getCeProductProofFiles(),reqVO.getCeDocFiles(),reqVO.getCeIfuFiles(),reqVO.getCeOtherFiles(),reqVO.getModelSpecificationFiles(),reqVO.getTechnicalRequirementFiles(),reqVO.getOtherChangeFiles(),reqVO.getFdaIndicationsFiles()));
         approvalService.startNativeApproval(
                 tenantId, actorId, new DccRegistrationCertificateApprovalStartCommand(requestId));
         return success(requestId);

@@ -35,6 +35,7 @@ final class BusinessDataCopy {
         var tables=BusinessCopyCatalog.select(scopes);
         engine=new ErpTenantCopyEngine(db,tables);
         engine.validateSchema();
+        engine.validateProductionMaterials(source);
         if (scopes.contains(Scope.DOCUMENT_RULES)) {
             require(db.queryForObject("""
                     SELECT COUNT(*) FROM bpm_business_approval_policy WHERE tenant_id=? AND deleted=0 AND status='PUBLISHED'

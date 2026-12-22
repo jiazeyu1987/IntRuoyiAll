@@ -32,6 +32,7 @@ export interface HistoryFilters {
   exactBatchCode?: string
   exactMaterialLot?: string
   releaseApprovedTime?: string[]
+  joinedDateRange?: string[]
   tracePerson?: string
   traceEquipment?: string
   traceMaterial?: string
@@ -54,6 +55,7 @@ export function buildHistorySources(
           includeReleaseRehearsals: true,
           excludeStatuses: [50],
           releasedOnly: filters.releaseApprovedTime?.length ? true : undefined,
+          joinedDateRange: filters.joinedDateRange,
           workOrderCode: filters.workOrderCode?.trim() || undefined,
           productName: filters.productName?.trim() || undefined,
           materialSpecification: filters.materialSpecification?.trim() || undefined,

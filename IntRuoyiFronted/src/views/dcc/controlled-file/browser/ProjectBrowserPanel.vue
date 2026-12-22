@@ -3,7 +3,8 @@
     <aside>
       <LibraryRoleAccessHint v-if="libraryScope" :scope="libraryScope" />
       <h4 v-if="!libraryScope">项目</h4>
-      <UnifiedListTemplate v-if="!libraryScope"
+      <UnifiedListTemplate
+        v-if="!libraryScope"
         @query="searchProjects"
         :server-filter-reset="resetProjects"
         :query-loading="state.projectLoading"
@@ -68,6 +69,7 @@
       </UnifiedListTemplate>
 
       <h4>{{ libraryScope ? state.project?.projectName || '文件夹' : '项目目录' }}</h4>
+      <el-alert v-if="libraryScope && state.projectError" :title="state.projectError" type="error" :closable="false" />
       <div v-if="state.project && !libraryScope && canMaintainProjectFolders" class="project-browser__folder-actions" data-testid="dcc-project-folder-maintenance">
         <el-button :disabled="state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('create')">新增文件夹</el-button>
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
@@ -78,6 +80,15 @@
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('delete')">删除文件夹</el-button>
       </div>
+      <el-button
+        v-if="canGrantQmsFolder && state.project"
+        class="project-browser__grant"
+        type="primary"
+        plain
+        :disabled="!state.folder?.folderId || state.scope !== 'directory' || state.folderLoading || Boolean(state.folderError)"
+        data-testid="qms-folder-download-grants"
+        @click="openDownloadGrants"
+      >下载授权</el-button>
       <el-alert v-if="state.folderError" :title="state.folderError" type="error" :closable="false" />
       <el-tree :key="state.project?.id" v-loading="state.folderLoading" :data="directoryTree" :current-node-key="currentDirectoryKey" :indent="18" node-key="key" :props="{ label: 'name', children: 'children' }" highlight-current default-expand-all @node-click="selectFolder" />
       <el-empty v-if="state.project && !state.folderLoading && !state.folderError && !state.directories.length" :description="libraryScope ? '文件库尚无文件夹' : '项目尚无文件夹'" />
@@ -216,6 +227,8 @@
               }"
             >
               <ProjectFolderFileTable
+                :can-modify-identity="canModifyIdentity"
+                @modify="openIdentityEditor"
                 :resolve-rows="resolveRows"
                 :files="state.rows"
                 :references="state.references"
@@ -224,6 +237,7 @@
                 :version-view="state.versionView"
                 :loading="state.loading || loading || busy"
                 :can-reference="state.canReference"
+                :can-delete="canDeleteControlledFiles"
                 :selected-reference="selectedReference"
                 :reading-reference-id="readingReferenceId"
                 @select-reference="selectReference"
@@ -231,13 +245,16 @@
                 @preview="previewRow"
                 @relations="openRelationsRow"
                 @operation="openOperationRow"
+                @delete="deleteControlledFile"
                 @usage="openUsage"
               />
             </template>
           </DccProjectReferences>
           <ProjectFolderFileTable
             v-else
-            :read-only="Boolean(libraryScope)" :can-manage="libraryScope ? canManageLibraryFile : undefined" :can-download="Boolean(libraryScope) && libraryCanEdit" @download="downloadLibraryFile"
+            :can-modify-identity="canModifyIdentity"
+            @modify="openIdentityEditor"
+            :read-only="Boolean(libraryScope)" :can-manage="libraryScope ? canManageLibraryFile : undefined" :can-download="canDownloadLibraryFile" :can-delete="canDeleteControlledFiles" @download="downloadLibraryFile" @delete="deleteControlledFile"
             :resolve-rows="resolveRows"
             :files="state.rows"
             :references="[]"
@@ -256,24 +273,49 @@
 
     </main>
     <DccFileSelector v-if="state.folder" v-model="operationVisible" :source="selectorSource" purpose="operation" :directories="state.directories" :selected="[]" :load-page="loadPage" :open-preview="preview" :persist="openOperation" />
+    <ControlledFileIdentityDialog
+      v-if="identitySource"
+      v-model="identityVisible"
+      :file="identitySource"
+      @saved="handleIdentitySaved"
+    />
     <ProjectFileRelationsDialog v-if="relationsVisible && relationsSource" v-model="relationsVisible" :source="relationsSource" :context-key="listContextKey" />
     <DccReferenceUsageDialog v-if="usageVisible && usageSource" v-model="usageVisible" :source="usageSource" :context-key="listContextKey" :return-to="route.fullPath" />
+    <QmsFolderDownloadGrants v-if="canGrantQmsFolder" ref="downloadGrants" />
+    <el-dialog
+      v-if="folderPreview"
+      v-model="folderPreviewVisible"
+      :title="`${folderPreview.fileName} · ${folderPreview.fileNumber} · ${folderPreview.versionNo}`"
+      fullscreen
+      append-to-body
+      destroy-on-close
+      @closed="folderPreview = undefined"
+    >
+      <ProtectedPdfViewer
+        v-if="folderPreviewVisible"
+        :key="folderPreview.controlledFileId"
+        :controlled-file-id="folderPreview.controlledFileId"
+        :title="folderPreview.fileName"
+      />
+    </el-dialog>
     <ProjectFolderEditor v-if="state.project" :key="state.project.id" ref="folderEditor" :project-is-leader="state.canMaintainFolders" :library-scope="libraryScope" :library-can-edit="libraryCanEdit" @saved="handleFolderMaintenanceSaved" @deleted="handleFolderMaintenanceSaved" />
   </section>
 </template>
 <script setup lang="ts">
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { completeProjectWindow } from './project-list-scroll'
 import { useRoute, useRouter } from 'vue-router'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import { useUserStore } from '@/store/modules/user'
 import { checkPermi } from '@/utils/permission'
 import ProjectFolderEditor from '../basic-data/components/ProjectFolderEditor.vue'
+import QmsFolderDownloadGrants from './QmsFolderDownloadGrants.vue'
 import LibraryRoleAccessHint from './LibraryRoleAccessHint.vue'
 import DccFileSelector from '../relations/DccFileSelector.vue'
 import DccProjectReferences from '../relations/DccProjectReferences.vue'
 import ProjectFolderFileTable from './ProjectFolderFileTable.vue'
+import ControlledFileIdentityDialog from './ControlledFileIdentityDialog.vue'
 import ProjectFileRelationsDialog from './ProjectFileRelationsDialog.vue'
 import DccReferenceUsageDialog from '../relations/DccReferenceUsageDialog.vue'
 import type { ReferenceUsageSource } from '../relations/DccReferenceUsageDialog.vue'
@@ -283,7 +325,7 @@ import { referenceIdentity, type ReferenceRow } from '../relations/project-refer
 import { buildControlledFileViewerPath, buildControlledFileTraceabilityPath } from '../view/presentation'
 import { serializeDccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
 import request from '@/config/axios'
-import { triggerControlledFileVariantDownload } from '@/api/dcc/controlledFile/workflow'
+import { deleteControlledFileFromBrowser, triggerControlledFileVariantDownload } from '@/api/dcc/controlledFile/workflow'
 const props=defineProps<{libraryScope?: 'QMS' | 'GENERAL'}>()
 const libraryCanEdit=ref(false)
 import { ProjectBrowserState, PROJECT_BROWSER_VERSION_VIEWS } from './project-browser'
@@ -309,6 +351,19 @@ const fileFilterDefinitions: ListColumnFilterDefinition[] = [
   { key: 'projectCount', label: '引用情况', type: 'text', getValue: row => `${row.reference ? '引用 ' : ''}${row.projectCount} 个项目` }
 ]
 const route = useRoute(), router = useRouter(), user = useUserStore()
+const downloadGrants = ref<InstanceType<typeof QmsFolderDownloadGrants>>()
+const ProtectedPdfViewer = defineAsyncComponent(() => import('../view/index.vue'))
+const folderPreview = ref<FileCandidate>()
+const folderPreviewVisible = ref(false)
+const message = useMessage()
+const canDeleteControlledFiles = computed(() => user.getRoles.some((role) => ['super_admin', 'tenant_admin'].includes(role)))
+const canGrantQmsFolder = computed(() => props.libraryScope === 'QMS' && user.getRoles.includes('doc_control'))
+const openDownloadGrants = async () => {
+  const folder = state.folder
+  if (canGrantQmsFolder.value && state.scope === 'directory' && folder?.folderId) {
+    await downloadGrants.value?.open(String(folder.folderId), folder.name)
+  }
+}
 const state = reactive(new ProjectBrowserState(referenceIdentity(getVisitTenantId() || getTenantId()), referenceIdentity(user.getUser.id)))
 const versionViewGroups = [
   ...new Set(PROJECT_BROWSER_VERSION_VIEWS.map((option) => option.group))
@@ -361,6 +416,13 @@ const directoryTree = computed<DirectoryNode[]>(() => !props.libraryScope && sta
 const currentDirectoryKey = computed(() => state.scope === 'project' && !props.libraryScope
   ? directoryRootKey.value : state.scope === 'directory' ? state.folder?.key : '')
 const operationVisible = ref(false)
+const identityVisible = ref(false)
+const identitySource = ref<FileCandidate>()
+const canModifyIdentity = (file: FileCandidate) =>
+  !file.folderGrantOnly &&
+  user.getRoles.includes('doc_control') &&
+  file.status === 'ACTIVE' &&
+  file.currentActiveControlledFileId === file.controlledFileId
 const folderEditor = ref<InstanceType<typeof ProjectFolderEditor>>()
 const canMaintainProjectFolders = computed(() => state.canMaintainFolders || checkPermi(['dcc:project-code:update']))
 const openFolderMaintenance = async (mode: 'create' | 'update' | 'delete') => {
@@ -521,10 +583,21 @@ const openOperation = async (rows: FileCandidate[]) => {
   if (props.libraryScope && !canManageLibraryFile(rows[0])) throw new Error('当前账号或文件状态不允许变更，请刷新后核对权限')
   await router.push({ path: `/dcc/controlled-file/detail/${referenceIdentity(rows[0].controlledFileId)}`, query: { management: '1', from: 'project-browser', returnTo: route.fullPath } })
 }
-const canManageLibraryFile = (file: FileCandidate) => libraryCanEdit.value && file.canEditFile === true
+const canDownloadLibraryFile = (file: FileCandidate) =>
+  Boolean(props.libraryScope) && (libraryCanEdit.value || (props.libraryScope === 'QMS' && file.canDownloadOriginal === true))
+const canManageLibraryFile = (file: FileCandidate) => !file.folderGrantOnly && libraryCanEdit.value && file.canEditFile === true
   && ['WORKING', 'ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE'].includes(file.status)
 const previewRow = async (row: FileCandidate) => {
   try {
+    // A folder recipient may read the protected body without access to workflow details.
+    if (row.folderGrantOnly === true && props.libraryScope === 'QMS') {
+      if (!row.canPreview || !row.executable || row.currentActiveControlledFileId !== row.controlledFileId) {
+        throw new Error('当前版本不可预览，请刷新文件列表')
+      }
+      folderPreview.value = row
+      folderPreviewVisible.value = true
+      return
+    }
     const bodyReadContext =
       row.status === 'SUPERSEDED' || row.status === 'OBSOLETE'
         ? serializeDccBodyReadContext(row.controlledFileId, {
@@ -538,12 +611,48 @@ const previewRow = async (row: FileCandidate) => {
     state.error = error instanceof Error ? error.message : String(error)
   }
 }
-const downloadLibraryFile=async(row:FileCandidate)=>{try {await triggerControlledFileVariantDownload(row.controlledFileId,'original')} catch(e:any){state.error=e.message||'下载失败'}}
+const downloadLibraryFile = async (row: FileCandidate) => {
+  if (!canDownloadLibraryFile(row)) {
+    state.error = '当前文件未获原件下载授权'
+    return
+  }
+  try {
+    await triggerControlledFileVariantDownload(row.controlledFileId, 'original')
+  } catch (e: any) {
+    state.error = e.message || '下载失败'
+  }
+}
+const deleteControlledFile = async (row: FileCandidate) => {
+  if (!canDeleteControlledFiles.value) return
+  try {
+    await message.delConfirm('删除后，该文件将从所有文件夹中移除，且无法在文件夹列表中恢复。')
+    await deleteControlledFileFromBrowser(row.controlledFileId)
+    message.success('删除成功')
+    await state.referencesChanged()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') throw error
+  }
+}
 const openOperationRow = async (row: FileCandidate) => {
   try {
     await openOperation([row])
   } catch (error) {
     state.error = error instanceof Error ? error.message : String(error)
+  }
+}
+const openIdentityEditor = (row: FileCandidate) => {
+  if (!canModifyIdentity(row)) return
+  identitySource.value = { ...row }
+  identityVisible.value = true
+}
+const handleIdentitySaved = async () => {
+  state.invalidateFiles()
+  try {
+    await state.loadFiles()
+    message.success('文件信息已修改')
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    state.error = `文件信息已保存，但列表刷新失败（${detail}）。请重新查询。`
   }
 }
 onMounted(async () => {
@@ -553,8 +662,10 @@ onMounted(async () => {
     if (!library || !library.id || library.libraryScope!==props.libraryScope || typeof library.canEdit!=='boolean')
       throw new Error('独立文件库身份或权限响应不完整')
     libraryCanEdit.value=library.canEdit
-    await state.loadActor();await state.selectLibrary({...library,id:String(library.id)})
-  } catch(e:any) {state.projectError=e.message || '文件库加载失败'}
+    await state.selectLibrary({...library,id:String(library.id)})
+  } catch (error) {
+    state.projectError = error instanceof Error ? error.message : String(error)
+  }
 })
 </script>
 <style scoped>
@@ -574,6 +685,7 @@ h4 { margin:4px 0 12px; font-size:16px; }
 .project-browser__project.is-owner.is-selected { background:#dcefeb; }
 .project-browser__owner-badge { position:absolute; top:10px; right:10px; max-width:none !important; padding:1px 6px; border:1px solid #c5e2dc; border-radius:9px; background:#e0f1ed; color:#176b62 !important; font-size:11px !important; line-height:16px; white-space:nowrap; }
 .project-browser__folder-actions { display:flex; gap:4px; margin-bottom:12px; }
+.project-browser__grant { width: 100%; margin-bottom: 12px; }
 .project-browser__folder-actions .el-button { flex:1; min-width:0; margin:0; padding:8px 4px; font-size:12px; }
 aside > .el-tree { flex:none; min-height:100px; }
 aside :deep(.el-tree-node__content) { height:34px; border-radius:4px; }

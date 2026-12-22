@@ -48,13 +48,22 @@ class DccControlledFileBrowserPageControllerTest extends BaseMockitoUnitTest {
     private DccControlledFileController controller;
 
     @Test
+    void deleteFromBrowser_requiresAnAdministratorRole() throws Exception {
+        Method method = DccControlledFileController.class.getDeclaredMethod("deleteControlledFileFromBrowser", Long.class);
+        PreAuthorize authorization = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(authorization);
+        assertEquals("@ss.hasAnyRoles('super_admin', 'tenant_admin')", authorization.value());
+    }
+
+    @Test
     void browserPage_mapsStaticPathBeforeNumericDetailPath() throws Exception {
         Method method = findMappedMethod(GetMapping.class, BROWSER_PAGE_PATH);
         PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize, "Missing @PreAuthorize on browser page endpoint");
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:query"));
 
-        Method detailMethod = DccControlledFileController.class.getDeclaredMethod("getControlledFile", Long.class);
+        Method detailMethod = DccControlledFileController.class.getDeclaredMethod(
+                "readControlledFileDetail", Long.class, jakarta.servlet.http.HttpServletRequest.class);
         String detailPath = detailMethod.getAnnotation(GetMapping.class).value()[0];
         assertEquals("/{id:\\d+}", detailPath, "detail route must not consume static browser-page path");
 

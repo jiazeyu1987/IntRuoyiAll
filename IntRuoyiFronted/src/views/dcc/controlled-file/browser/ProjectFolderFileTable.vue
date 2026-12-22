@@ -85,7 +85,7 @@
         >
       </template></el-table-column
     >
-    <el-table-column label="操作" min-width="230"
+    <el-table-column label="操作" :min-width="canModifyIdentity && files.some(canModifyIdentity) ? 296 : 230"
       ><template #default="{ row }">
         <div class="project-file-actions">
           <template v-if="row.reference">
@@ -103,9 +103,18 @@
               @click="emit('read-reference', row.reference, 'trace')"
               >只读追溯</el-button
             >
+            <el-button
+              v-if="canDelete"
+              link
+              type="danger"
+              data-testid="dcc-controlled-file-delete"
+              :disabled="loading"
+              @click="emit('delete', row.file)"
+              >删除</el-button
+            >
           </template>
           <template v-else>
-            <el-button v-if="canDownload" link @click="emit('download', row.file)"
+            <el-button v-if="typeof canDownload === 'function' ? canDownload(row.file) : canDownload" link @click="emit('download', row.file)"
               >下载原件</el-button
             >
             <el-button
@@ -129,6 +138,23 @@
               @click="emit('operation', row.file)"
               >操作面板</el-button
             >
+            <el-button
+              v-if="canModifyIdentity?.(row.file)"
+              link
+              data-testid="dcc-project-file-modify"
+              :disabled="loading"
+              @click="emit('modify', row.file)"
+              >修改</el-button
+            >
+            <el-button
+              v-if="canDelete && !row.file.folderGrantOnly"
+              link
+              type="danger"
+              data-testid="dcc-controlled-file-delete"
+              :disabled="loading"
+              @click="emit('delete', row.file)"
+              >删除</el-button
+            >
           </template>
         </div>
       </template></el-table-column
@@ -145,9 +171,11 @@ import type { ReferenceRow } from '../relations/project-reference-contract'
 import { buildFolderFileRows, type FolderFileRow } from './folder-file-list'
 import { getDccControlledFileStatusLabel, type DccControlledFileStatus } from '../shared/lifecycle'
 const props = defineProps<{
-  canDownload?: boolean
+  canDownload?: boolean | ((file: FileCandidate) => boolean)
+  canModifyIdentity?: (file: FileCandidate) => boolean
   readOnly?: boolean
   canManage?: (file: FileCandidate) => boolean
+  canDelete?: boolean
   files: FileCandidate[]
   resolveRows?: (rows: FolderFileRow[]) => FolderFileRow[]
   references: ReferenceRow[]
@@ -166,6 +194,8 @@ const emit = defineEmits<{
   relations: [row: FileCandidate]
   download: [row: FileCandidate]
   operation: [row: FileCandidate]
+  delete: [row: FileCandidate]
+  modify: [row: FileCandidate]
   usage: [file: FileCandidate | ReferenceRow['selectedVersion']]
 }>()
 const rows = computed(() =>

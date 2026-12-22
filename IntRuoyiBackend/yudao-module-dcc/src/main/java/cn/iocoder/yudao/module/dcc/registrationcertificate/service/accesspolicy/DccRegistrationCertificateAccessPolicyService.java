@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateFileDO;
@@ -32,7 +33,6 @@ public class DccRegistrationCertificateAccessPolicyService {
     private static final String GRANT_STATUS_ACTIVE = "ACTIVE";
     private static final String GRANT_STATUS_REVOKED = "REVOKED";
     private static final String FILE_OWNER_TYPE_VERSION = "VERSION";
-    private static final String FILE_KIND_REGISTRATION_CERTIFICATE = "REGISTRATION_CERTIFICATE";
     private static final String FILE_STATUS_BOUND = "BOUND";
 
     private final DccRegistrationCertificateMapper certificateMapper;
@@ -107,6 +107,15 @@ public class DccRegistrationCertificateAccessPolicyService {
             return;
         }
         throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+    }
+
+    /** Only used to list navigation targets after the parent detail passed its company check.
+     * Opening a target still requires assertFilePreviewAllowed and its own read audit. */
+    public boolean hasOldViewAccess(Long tenantId, Long actorId, Long certificateId, LocalDateTime at) {
+        return hasRegistrationManagerRole(actorId) || grantMapper.selectByCertificate(
+                tenantId, actorId, certificateId, GRANT_TYPE_VIEW_OLD_CERTIFICATE).stream()
+                .anyMatch(grant -> GRANT_STATUS_ACTIVE.equals(grant.getStatus()) && grant.getExpiresAt() != null
+                        && grant.getExpiresAt().isAfter(at));
     }
 
     public void assertOldViewAllowed(Long tenantId, Long actorId, Long certificateId, LocalDateTime at) {
@@ -244,11 +253,7 @@ public class DccRegistrationCertificateAccessPolicyService {
     }
 
     private boolean isDownloadableFileKind(DccRegistrationCertificateFileDO file) {
-        return (FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE, "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind()))
-                || ("CHANGE".equals(file.getOwnerType())
-                && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind()))
-                || ("SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(file.getFileKind()));
+        return DccRegistrationCertificateFileKind.supports(file.getOwnerType(), file.getFileKind());
     }
 
     private boolean isRegistrationDepartment(Long tenantId, Long actorId) {

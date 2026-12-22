@@ -43,6 +43,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseRehearsalService.Stage.*;
@@ -252,11 +253,21 @@ class MesMarketReleaseRehearsalTest {
     @Test void historyRejectsAnotherTaskAndExcludesOtherTenants() {
         tenant("其他");
         assertTrue(service.completedFlows().isEmpty());
+        assertNoCompletedTasks();
         verifyNoInteractions(applications, signatures);
         tenant("测试A");
         when(applications.selectList(any())).thenReturn(List.of(app.setPqcReleaseWorkTaskId(855L)));
         when(signatures.selectOne(any())).thenReturn(signed(102L, "MARKET", 101L));
         assertThrows(IllegalStateException.class, service::completedFlows);
+        when(applications.selectLatestByActiveOrderIds(List.of(33L))).thenReturn(List.of(app));
+        assertThrows(IllegalStateException.class, service::completedPqcTaskIds);
+    }
+
+    private void assertNoCompletedTasks() {
+        assertTrue(service.completedActiveOrderIds().isEmpty());
+        assertTrue(service.completedPqcTaskIds().isEmpty());
+        assertTrue(service.completedBatchExecutionIds().isEmpty());
+        assertTrue(service.completedApplicationIds().isEmpty());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -322,8 +333,20 @@ class MesMarketReleaseRehearsalTest {
             service.sign(8L, PQC, id, 2, taskId, id, "unit-only", "核对");
         }
         assertTrue(service.completedFlows().isEmpty());
+        when(applications.selectLatestByActiveOrderIds(List.of(33L))).thenReturn(List.of(app));
+        assertNoCompletedTasks();
         assertEquals("101", service.list(8L, MARKET).get(0).productionSignatureId());
         service.sign(8L, MARKET, id, 2, taskId, id, "unit-only", "核对");
+        when(config.getConfigValueByKey(ConfigApi.RELEASE_REHEARSAL_INSPECTION_REQUIRED)).thenReturn("true");
+        assertFalse(service.enabled(8L));
+        assertEquals(code, service.completedFlows().get(id).workOrderCode());
+        assertEquals(Set.of(33L), service.completedActiveOrderIds());
+        assertEquals(Set.of(taskId), service.completedPqcTaskIds());
+        assertEquals(Set.of(id), service.completedBatchExecutionIds());
+        assertEquals(Set.of(id), service.completedApplicationIds());
+        var newRound = new MesProcessPoolActiveOrderReleaseApplicationDO().setId(91L).setActiveOrderId(33L);
+        when(applications.selectLatestByActiveOrderIds(List.of(33L))).thenReturn(List.of(newRound, app));
+        assertNoCompletedTasks();
         assertEquals(code, service.completedFlows().get(id).workOrderCode());
         assertEquals("PQC_RELEASE_PENDING", app.getApplicationStatus());
         assertNull(app.getReleaseTransactionId());

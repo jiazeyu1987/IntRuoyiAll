@@ -192,6 +192,7 @@ public class DccProjectCodeMetadataChangeAuditServiceImpl
                                 afterFile.getFileTypeLevel5()),
                         field("fileName", "文件名称", beforeFile.getFileName(), afterFile.getFileName()),
                         field("fileNumber", "文件编号", beforeFile.getFileNumber(), afterFile.getFileNumber()),
+                        field("versionNo", "版本号", beforeFile.getVersionNo(), afterFile.getVersionNo()),
                         field("categoryId", "文件类别", beforeFile.getCategoryId(), afterFile.getCategoryId()),
                         field("directoryId", "受控目录", beforeFile.getDirectoryId(), afterFile.getDirectoryId()))
                 .filter(Objects::nonNull)
@@ -222,6 +223,7 @@ public class DccProjectCodeMetadataChangeAuditServiceImpl
         values.put("fileTypeLevel5", file.getFileTypeLevel5());
         values.put("fileName", file.getFileName());
         values.put("fileNumber", file.getFileNumber());
+        values.put("versionNo", file.getVersionNo());
         values.put("categoryId", file.getCategoryId());
         values.put("directoryId", file.getDirectoryId());
         return values;

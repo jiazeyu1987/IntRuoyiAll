@@ -50,6 +50,10 @@ async function setup(type) {
   state.companyId = 501
   state.productName = '生产方式测试产品'
   state.files = [{ name: 'certificate.pdf', raw: new Blob(['certificate'], { type: 'application/pdf' }) }]
+  if (type === 'DOMESTIC') {
+    state.domesticTechnicalFiles = [{ name: 'technical.pdf', raw: new Blob(['technical'], { type: 'application/pdf' }) }]
+    state.domesticInstructionFiles = [{ name: 'instructions.pdf', raw: new Blob(['instructions'], { type: 'application/pdf' }) }]
+  }
   return { state, app, submissions }
 }
 
