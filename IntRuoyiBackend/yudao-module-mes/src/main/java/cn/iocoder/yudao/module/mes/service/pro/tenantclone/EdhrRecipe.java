@@ -51,10 +51,10 @@ final class EdhrRecipe {
         require(shared.isMissingNode() || shared.isObject(),"共享快照不是按对象编号保存");
         shared.fields().forEachRemaining(entry -> {
             var machine=entry.getValue();
-            long key=id(machine,"id");
+            long key=refId(machine,"id","sharedSourceSnapshots");
             require(entry.getKey().equals("DEVICE:"+key),"共享快照不是已支持的设备对象："+entry.getKey());
             machines.add(key);
-            if (machine.hasNonNull("workshopId")) workshops.add(id(machine,"workshopId"));
+            if (machine.hasNonNull("workshopId")) workshops.add(refId(machine,"workshopId","sharedSourceSnapshots.DEVICE:"+key));
         });
         for (String key:List.of("batchUseConfigs","scheduleUseConfigs","routeStartProductionLeaders","batchRecordAttachmentOwners"))
             require(!configs.hasNonNull(key) || configs.get(key).isArray(),"路线配置不是数组："+key);
@@ -75,7 +75,7 @@ final class EdhrRecipe {
                 } else require(step.path("batchRecordReports").isEmpty() && step.path("formBindings").isEmpty(),
                         "排产配置包含独立表单，不能按批记录绑定推断");
                 for (var field : List.of("inputMaterialIds","outputMaterialIds"))
-                    for (var material : step.path(field)) items.add(positive(material));
+                    items.addAll(references(step,field,key+" 工序 "+id(step,"routeProcessId")));
             }
         }
     }
@@ -85,8 +85,19 @@ final class EdhrRecipe {
     }
 
     static void collectMachines(ObjectNode inspection,Set<Long> machines) {
-        for (var process : inspection.path("processes")) for (var item : process.path("items"))
-            for (var equipment:equipmentOptions(inspection,item)) machines.add(id(equipment,"equipmentId"));
+        int p=0;
+        for (var process : inspection.path("processes")) {
+            int i=0;
+            for (var item : process.path("items")) {
+                int e=0;
+                for (var equipment:equipmentOptions(inspection,item)) {
+                    machines.add(refId(equipment,"equipmentId","processes["+p+"].items["+i+"].equipmentOptions["+e+"]"));
+                    e++;
+                }
+                i++;
+            }
+            p++;
+        }
     }
 
     // Fastjson can serialize a reused array as an internal reference. Preserve the reference and
@@ -180,9 +191,9 @@ final class EdhrRecipe {
         if (configs.hasNonNull("sharedSourceSnapshots")) {
             var shared=configs.objectNode();
             for (var machine:configs.get("sharedSourceSnapshots")) {
-                remap(machine,"id",MACHINE,ids);
-                remap(machine,"machineryTypeId",MACHINE_TYPE,ids);
-                remap(machine,"workshopId",WORKSHOP,ids);
+                remapRef(machine,"id",MACHINE,ids);
+                remapRef(machine,"machineryTypeId",MACHINE_TYPE,ids);
+                remapRef(machine,"workshopId",WORKSHOP,ids);
                 ((ObjectNode)machine).remove(List.of("creator","updater","createTime","updateTime","tenantId"));
                 String key="DEVICE:"+id(machine,"id");
                 require(!shared.has(key),"共享设备快照重复");
@@ -193,8 +204,8 @@ final class EdhrRecipe {
         for (var node : graph.path("nodes")) {
             if (node.hasNonNull("sopFileUrl"))
                 ((ObjectNode)node).put("sopFileUrl",sop(node.get("sopFileUrl").textValue(),ids));
-            remap(node,"workstationId","mes_md_workstation",ids);
-            remap(node,"routeProcessWorkstationId","mes_md_workstation",ids);
+            remapRef(node,"workstationId","mes_md_workstation",ids);
+            remapRef(node,"routeProcessWorkstationId","mes_md_workstation",ids);
         }
         for (var layout:graph.path("layouts")) remap(layout,"id","mes_pro_route_process_flow_layout",ids);
         for (var edge:graph.path("boundaryEdges")) remap(edge,"id","mes_pro_route_process_flow_boundary_edge",ids);
@@ -203,7 +214,7 @@ final class EdhrRecipe {
         }
         for (var owner:configs.path("batchRecordAttachmentOwners")) remapCandidates(owner,ids);
         for (var row : configs.path("routeStartProductionLeaders")) {
-            remap(row,"productionLineId","mes_pro_route",ids);
+            remapRef(row,"productionLineId","mes_pro_route",ids);
             remapCandidates(row,ids);
         }
         for (var product : configs.path("products")) {
@@ -226,10 +237,10 @@ final class EdhrRecipe {
         if (configs.path("productBoms").isObject()) configs.set("productBoms",bomKeys);
         for (var row : configs.path("scheduleConfigs")) {
             ((ObjectNode)row).remove("copiedFromConfigId");
-            remap(row,"itemId","mes_md_item",ids);
-            remap(row,"calendarRuleId","mes_pro_schedule_calendar_rule",ids);
+            remapRef(row,"itemId","mes_md_item",ids);
+            remapRef(row,"calendarRuleId","mes_pro_schedule_calendar_rule",ids);
             for (var field : List.of("creator","updater")) if(row.hasNonNull(field))
-                ((ObjectNode)row).put(field,Long.toString(ids.get("system_users",Long.parseLong(row.get(field).asText()))));
+                ((ObjectNode)row).put(field,Long.toString(ids.get("system_users",refId(row,field,"scheduleConfigs"))));
         }
         if (configs.path("scheduleConfigs").isObject()) keys(configs,"scheduleConfigs",old -> ids.get("mes_pro_route_process",old));
         for (var group : List.of("batchUseConfigs","scheduleUseConfigs")) {
@@ -270,10 +281,10 @@ final class EdhrRecipe {
             return target;
         });
         remapBatchRanges(result,commonVersions);
-        remap(result,"regulationId","mes_qa_inspection_regulation",ids);
-        remap(result,"dccProjectCodeId","dcc_project_code",ids);
+        remapRef(result,"regulationId","mes_qa_inspection_regulation",ids);
+        remapRef(result,"dccProjectCodeId","dcc_project_code",ids);
         for (var process:result.path("processes")) for (var item:process.path("items"))
-            for (var equipment:equipmentOptions(result,item)) remap(equipment,"equipmentId",MACHINE,ids);
+            for (var equipment:equipmentOptions(result,item)) remapRef(equipment,"equipmentId",MACHINE,ids);
         return result.toString();
     }
 
@@ -312,7 +323,7 @@ final class EdhrRecipe {
         require(parent.get(field).isObject(),"快照不是编号映射："+field);
         ObjectNode next=JSON.createObjectNode();
         parent.get(field).fields().forEachRemaining(e -> {
-            String key=Long.toString(mapping.applyAsLong(Long.parseLong(e.getKey())));
+            String key=Long.toString(mapping.applyAsLong(decimalId(e.getKey(),field+" 的键")));
             require(!next.has(key),"目标快照编号重复："+field);
             next.set(key,e.getValue());
         });
@@ -320,10 +331,12 @@ final class EdhrRecipe {
     }
     static void array(JsonNode row,String key,LongUnaryOperator mapping) {
         if (!row.hasNonNull(key)) return;
-        require(row.get(key).isArray(), "快照不是编号数组：" + key);
         ArrayNode mapped=JSON.createArrayNode();
-        for (var old : row.get(key)) mapped.add(mapping.applyAsLong(positive(old)));
+        for (long old : references(row,key,"快照")) mapped.add(mapping.applyAsLong(old));
         ((ObjectNode)row).set(key,mapped);
+    }
+    static void remapRef(JsonNode row,String key,String table,Ids ids) {
+        if (row.hasNonNull(key)) ((ObjectNode)row).put(key,ids.get(table,refId(row,key,table)));
     }
     static void remap(JsonNode row,String key,String table,Ids ids) {
         if (row.hasNonNull(key)) ((ObjectNode)row).put(key,ids.get(table,id(row,key)));
@@ -338,10 +351,35 @@ final class EdhrRecipe {
         require(node.isObject(),"快照必须是 JSON 对象");
         return (ObjectNode)node;
     }
-    static long positive(JsonNode n) {
-        require(n.isIntegralNumber() && n.canConvertToLong() && n.longValue()>0,"快照存在无效编号");
+    // Formal route, process, product and BOM identities must remain JSON integers.
+    static long id(JsonNode row,String key) { return positive(row.path(key),key); }
+    private static long positive(JsonNode n,String path) {
+        require(n.isIntegralNumber() && n.canConvertToLong() && n.longValue()>0,
+                "快照编号无效："+path+"（"+n.getNodeType()+"，应为 64 位正整数）");
         return n.longValue();
     }
-    static long id(JsonNode n,String key) { return positive(n.path(key)); }
+
+    // Business references can be serialized as decimal strings to avoid JS precision loss.
+    // Never coerce blank, fractional, padded or overflowing values with asLong/getLong.
+    private static long decimalId(String text,String path) {
+        require(text.matches("[1-9][0-9]{0,18}") && (text.length()<19 || text.compareTo(Long.toString(Long.MAX_VALUE))<=0),
+                "快照编号无效："+path+"（STRING，应为 64 位正整数的十进制文本）");
+        return Long.parseLong(text);
+    }
+    private static long reference(JsonNode value,String path) {
+        return value.isTextual() ? decimalId(value.textValue(),path) : positive(value,path);
+    }
+    static long refId(JsonNode row,String key,String context) {
+        return reference(row.path(key),context+"."+key);
+    }
+    static List<Long> references(JsonNode row,String key,String context) {
+        if (!row.hasNonNull(key)) return List.of();
+        JsonNode values=row.get(key);
+        String path=context+"."+key;
+        require(values.isArray(),"快照不是编号数组："+path);
+        List<Long> result=new ArrayList<>(values.size());
+        for (int i=0;i<values.size();i++) result.add(reference(values.get(i),path+"["+i+"]"));
+        return result;
+    }
     static void require(boolean ok, String message) { if (!ok) throw new ErpOperationRejectedException(message); }
 }
