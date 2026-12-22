@@ -47,7 +47,15 @@ public interface DccRegistrationCertificateQueryMapper {
             @Param("limit") int limit,
             @Param("offset") int offset);
 
+    @SelectProvider(type = SqlProvider.class, method = "selectClassifications")
+    List<java.util.Map<String, String>> selectClassifications(@Param("tenantId") Long tenantId,
+        @Param("query") DccRegistrationCertificatePageQuery query);
+
     final class SqlProvider {
+        public static String selectClassifications() {
+            return script("SELECT DISTINCT JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) AS certificateType, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') AS classification " + from(), currentWhere(), "");
+        }
+
 
         private SqlProvider() {
         }
@@ -150,68 +158,88 @@ public interface DccRegistrationCertificateQueryMapper {
         private static final String REMINDER_PRIORITY_SORT_EXPRESSION = reminderPrioritySortExpression();
 
         private static String currentOrderBy() {
-            String stableOrder = ", c.owner_company_id ASC, CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) ASC, c.id ASC, v.version_no ASC";
-            return "<choose>" + factsSorts(stableOrder, true)
-                    + currentSortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_OWNER_COMPANY_NAME, SORT_ORDER_ASC, OWNER_COMPANY_NAME_SORT_EXPRESSION,
-                    textBlankLast(OWNER_COMPANY_NAME_SORT_EXPRESSION), stableOrder)
-                    + currentSortWhen(SORT_FIELD_OWNER_COMPANY_NAME, SORT_ORDER_DESC, OWNER_COMPANY_NAME_SORT_EXPRESSION,
-                    textBlankLast(OWNER_COMPANY_NAME_SORT_EXPRESSION), stableOrder)
-                    + currentSortWhen(SORT_FIELD_PRODUCT_NAME, SORT_ORDER_ASC, "s.product_name",
-                    textBlankLast("s.product_name"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_PRODUCT_NAME, SORT_ORDER_DESC, "s.product_name",
-                    textBlankLast("s.product_name"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_CLASSIFICATION, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_CLASSIFICATION, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null')"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_PROJECT_CODE, SORT_ORDER_ASC, "CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END",
-                    textBlankLast("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_PROJECT_CODE, SORT_ORDER_DESC, "CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END",
-                    textBlankLast("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_VERSION_NO, SORT_ORDER_ASC, "v.version_no",
-                    nullLast("v.version_no"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_VERSION_NO, SORT_ORDER_DESC, "v.version_no",
-                    nullLast("v.version_no"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_STATUS, SORT_ORDER_ASC, "v.status",
-                    textBlankLast("v.status"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_STATUS, SORT_ORDER_DESC, "v.status",
-                    textBlankLast("v.status"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_HAS_PROJECT_CODE, SORT_ORDER_ASC, PROJECT_CODE_EXISTS_SORT_EXPRESSION,
-                    nullLast(PROJECT_CODE_EXISTS_SORT_EXPRESSION), stableOrder)
-                    + currentSortWhen(SORT_FIELD_HAS_PROJECT_CODE, SORT_ORDER_DESC, PROJECT_CODE_EXISTS_SORT_EXPRESSION,
-                    nullLast(PROJECT_CODE_EXISTS_SORT_EXPRESSION), stableOrder)
-                    + currentSortWhen(SORT_FIELD_HAS_REGISTRATION_FILE, SORT_ORDER_ASC,
-                    REGISTRATION_FILE_EXISTS_SORT_EXPRESSION,
-                    nullLast(REGISTRATION_FILE_EXISTS_SORT_EXPRESSION), stableOrder)
-                    + currentSortWhen(SORT_FIELD_HAS_REGISTRATION_FILE, SORT_ORDER_DESC,
-                    REGISTRATION_FILE_EXISTS_SORT_EXPRESSION,
-                    nullLast(REGISTRATION_FILE_EXISTS_SORT_EXPRESSION), stableOrder)
-                    + currentSortWhen(SORT_FIELD_APPROVAL_DATE, SORT_ORDER_ASC, "CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) END AS DATE)",
-                    nullLast("CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) END AS DATE)"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_APPROVAL_DATE, SORT_ORDER_DESC, "CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) END AS DATE)",
-                    nullLast("CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) END AS DATE)"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_EFFECTIVE_DATE, SORT_ORDER_ASC, "CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) END AS DATE)",
-                    nullLast("CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) END AS DATE)"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_EFFECTIVE_DATE, SORT_ORDER_DESC, "CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) END AS DATE)",
-                    nullLast("CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')) END AS DATE)"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_EXPIRY_DATE, SORT_ORDER_ASC, "CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE)",
-                    nullLast("CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE)"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_EXPIRY_DATE, SORT_ORDER_DESC, "CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE)",
-                    nullLast("CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE)"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_REMINDER, SORT_ORDER_ASC, REMINDER_PRIORITY_SORT_EXPRESSION,
-                    NO_EMPTY_RANK, stableOrder)
-                    + currentSortWhen(SORT_FIELD_REMINDER, SORT_ORDER_DESC, REMINDER_PRIORITY_SORT_EXPRESSION,
-                    NO_EMPTY_RANK, stableOrder)
-                    + currentSortWhen(SORT_FIELD_REMARK, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.remark')), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.remark')), 'null')"), stableOrder)
-                    + currentSortWhen(SORT_FIELD_REMARK, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.remark')), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.remark')), 'null')"), stableOrder)
-                    + "<otherwise> ORDER BY " + currentExpiredPriority() + " ASC" + stableOrder + "</otherwise>"
-                    + "</choose>";
+            String stable = ", CASE WHEN v.create_time IS NULL THEN 1 ELSE 0 END ASC, v.create_time DESC, v.id DESC";
+            // Rank the full result before every user sort and LIMIT, using the same date as the reminder.
+            String expired = "CASE WHEN " + fact("certificateType") + " IN ('DOMESTIC', 'CE') AND "
+                    + dateFact("expiryDate") + " &lt; #{query.businessDate} THEN 1 ELSE 0 END ASC";
+            StringBuilder result = new StringBuilder("<choose>");
+            currentExpressions().forEach((key, expression) -> {
+                // 筛选使用提醒代码，排序沿用业务紧急程度。FDA 等不适用记录仍排在组末。
+                String sortValue = SORT_FIELD_REMINDER.equals(key) ? REMINDER_PRIORITY_SORT_EXPRESSION : expression;
+                for (String direction : List.of("asc", "desc")) {
+                    result.append("<when test=\"query.sortField == '").append(key)
+                        .append("' and query.sortOrder == '").append(direction).append("'\"> ORDER BY ")
+                        .append(expired).append(", ").append(textBlankLast(expression)).append(" ASC, ")
+                        .append(sortValue).append(" ").append(direction).append(stable).append("</when>");
+                }
+            });
+            result.append(factsSorts(stable).replace(" ORDER BY ", " ORDER BY " + expired + ", "));
+            return result.append("<otherwise> ORDER BY ").append(expired).append(stable).append("</otherwise></choose>").toString();
+        }
+
+        public static java.util.Map<String, String> currentExpressions() {
+            java.util.Map<String, String> fields = new java.util.LinkedHashMap<>();
+            for (String key : List.of("certificateType", "classification", "productNameEn", "notifiedBodyCode", "submissionType", "kpNumber", "productCode", "listingNumber", "listingDate", "customerHeld", "customerName", "factoryRegistrationStatus", "firstObtainedDate", "approvalDate", "effectiveDate", "expiryDate")) {
+                fields.put(key, key.endsWith("Date") ? dateFact(key) : "NULLIF(" + fact(key) + ", '')");
+            }
+            fields.put("productName", "s.product_name");
+            fields.put("ownerCompanyId", "c.owner_company_id");
+            fields.put("ownerCompanyName", OWNER_COMPANY_NAME_SORT_EXPRESSION);
+            fields.put("status", "v.status");
+            fields.put("versionNo", "v.version_no");
+            fields.put("hasProjectCode", PROJECT_CODE_EXISTS_SORT_EXPRESSION);
+            fields.put("hasRegistrationFile", REGISTRATION_FILE_EXISTS_SORT_EXPRESSION);
+            fields.put("entrustedProduction", "s.entrusted_production");
+            fields.put("projectCode", "CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END");
+            fields.put("certificateNo", "CASE WHEN " + fields.get("certificateType") + " = 'DOMESTIC' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateNo')), 'null') END");
+            fields.put("ceCertificateNo", "CASE WHEN " + fields.get("certificateType") + " = 'CE' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null') END");
+            fields.put("reminder", REMINDER_STATE_EXPRESSION);
+            // CE 首次批准日期与国内首次获证日期共用快照字段，类型限制各自独立。
+            fields.put("firstApprovalDate", fields.get("firstObtainedDate"));
+            // Type-specific values never sort or filter stale fields from other certificate types.
+            for (String key : List.copyOf(fields.keySet())) {
+                String types = switch (key) {
+                    case "certificateNo", "firstObtainedDate" -> "'DOMESTIC'";
+                    case "ceCertificateNo", "notifiedBodyCode", "firstApprovalDate" -> "'CE'";
+                    case "submissionType", "kpNumber", "productCode", "approvalDate", "listingNumber", "listingDate", "customerHeld", "customerName", "factoryRegistrationStatus" -> "'FDA'";
+                    case "productNameEn" -> "'CE','FDA'";
+                    case "projectCode", "entrustedProduction", "effectiveDate", "expiryDate", "reminder" -> "'DOMESTIC','CE'";
+                    default -> null;
+                };
+                if (types != null) fields.put(key, "CASE WHEN " + fields.get("certificateType") + " IN (" + types + ") THEN " + fields.get(key) + " END");
+            }
+            return fields;
+        }
+
+        private static String combinedFilters() {
+            StringBuilder sql = new StringBuilder();
+            currentExpressions().forEach((key, expression) -> {
+                String values = "query.combinedFilters." + key;
+                sql.append("<if test=\"query.combinedFilters != null and ").append(values).append(" != null and !").append(values).append(".isEmpty()\"> AND (");
+                if ("classification".equals(key)) {
+                    sql.append("<foreach collection=\"").append(values).append("\" item=\"value\" separator=\" OR \"> CONCAT(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')), '|', ")
+                        .append(expression).append(") = #{value}</foreach>");
+                } else if ("ceCertificateNo".equals(key)) {
+                    sql.append("JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND EXISTS (WITH RECURSIVE ce (idx) AS (SELECT 0 WHERE JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) &gt; 0 UNION ALL SELECT idx + 1 FROM ce WHERE idx + 1 &lt; JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates'))) SELECT 1 FROM ce WHERE <foreach collection=\"")
+                        .append(values).append("\" item=\"value\" separator=\" OR \">NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CONCAT('$.ceCertificates[', ce.idx, '].certificateNo'))), 'null') LIKE CONCAT('%', #{value}, '%')</foreach>)");
+                } else {
+                    boolean exact = List.of("certificateType", "ownerCompanyId", "classification", "status", "submissionType", "entrustedProduction", "customerHeld", "factoryRegistrationStatus", "reminder").contains(key);
+                    String target = expression;
+                    if ("reminder".equals(key)) target = "CASE WHEN " + expression + " IN ('NONE','CLEARED') THEN 'NORMAL' ELSE " + expression + " END";
+                    if ("entrustedProduction".equals(key)) target = "CASE WHEN " + expression + " = 1 THEN 'true' WHEN " + expression + " = 0 THEN 'false' END";
+                    sql.append("<foreach collection=\"").append(values).append("\" item=\"value\" separator=\" OR \">")
+                        .append(target).append(exact ? " = #{value}" : " LIKE CONCAT('%', #{value}, '%')").append("</foreach>");
+                }
+                sql.append(")</if>");
+                if (key.endsWith("Date")) {
+                    for (String bound : List.of("Start", "End")) {
+                        String parameter = "query.combinedFilters." + key + bound;
+                        sql.append("<if test=\"query.combinedFilters != null and ").append(parameter).append(" != null\"> AND ")
+                            .append(expression).append("Start".equals(bound) ? " &gt;= " : " &lt;= ").append("CAST(#{").append(parameter).append("[0]} AS DATE)</if>");
+                    }
+                }
+            });
+            return sql.toString();
         }
 
         private static String oldIndexOrderBy() {
@@ -250,44 +278,40 @@ public interface DccRegistrationCertificateQueryMapper {
         }
 
         private static String factsSorts(String stableOrder) {
-            return factsSorts(stableOrder, false);
-        }
-
-        private static String factsSorts(String stableOrder, boolean expiredLast) {
             String result = "";
             for (String field : List.of("certificateType", "certificateStatus", "productNameEn", "productCode", "kpNumber", "submissionType", "approvalLetterStatus", "factoryRegistrationStatus", "listingDate", "certificateHolder", "registrationLink", "tradeName", "notifiedBodyCode", "regulationCode", "listingNumber", "customerHeld", "customerName", "ownProduct", "changeDescription", "firstObtainedDate", "approvalDate", "effectiveDate", "expiryDate", "remark")) {
                 String expression = "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + field + "')), 'null')";
-                result += sortWhen(expiredLast, field, SORT_ORDER_ASC, expression, textBlankLast(expression), stableOrder);
-                result += sortWhen(expiredLast, field, SORT_ORDER_DESC, expression, textBlankLast(expression), stableOrder);
+                result += sortWhen(field, SORT_ORDER_ASC, expression, textBlankLast(expression), stableOrder);
+                result += sortWhen(field, SORT_ORDER_DESC, expression, textBlankLast(expression), stableOrder);
             }
-            result += sortWhen(expiredLast, "registrantName",SORT_ORDER_ASC,"s.registrant_name",textBlankLast("s.registrant_name"),stableOrder);
-            result += sortWhen(expiredLast, "registrantName",SORT_ORDER_DESC,"s.registrant_name",textBlankLast("s.registrant_name"),stableOrder);
-            result += sortWhen(expiredLast, "modelSpecification",SORT_ORDER_ASC,"s.model_specification",textBlankLast("s.model_specification"),stableOrder);
-            result += sortWhen(expiredLast, "modelSpecification",SORT_ORDER_DESC,"s.model_specification",textBlankLast("s.model_specification"),stableOrder);
-            result += sortWhen(expiredLast, "structureComposition",SORT_ORDER_ASC,"s.structure_composition",textBlankLast("s.structure_composition"),stableOrder);
-            result += sortWhen(expiredLast, "structureComposition",SORT_ORDER_DESC,"s.structure_composition",textBlankLast("s.structure_composition"),stableOrder);
-            result += sortWhen(expiredLast, "intendedUse",SORT_ORDER_ASC,"s.intended_use",textBlankLast("s.intended_use"),stableOrder);
-            result += sortWhen(expiredLast, "intendedUse",SORT_ORDER_DESC,"s.intended_use",textBlankLast("s.intended_use"),stableOrder);
-            result += sortWhen(expiredLast, "technicalRequirements",SORT_ORDER_ASC,"s.technical_requirements",textBlankLast("s.technical_requirements"),stableOrder);
-            result += sortWhen(expiredLast, "technicalRequirements",SORT_ORDER_DESC,"s.technical_requirements",textBlankLast("s.technical_requirements"),stableOrder);
-            result += sortWhen(expiredLast, "residenceAddress",SORT_ORDER_ASC,"s.residence_address",textBlankLast("s.residence_address"),stableOrder);
-            result += sortWhen(expiredLast, "residenceAddress",SORT_ORDER_DESC,"s.residence_address",textBlankLast("s.residence_address"),stableOrder);
-            result += sortWhen(expiredLast, "productionAddress",SORT_ORDER_ASC,"s.production_address",textBlankLast("s.production_address"),stableOrder);
-            result += sortWhen(expiredLast, "productionAddress",SORT_ORDER_DESC,"s.production_address",textBlankLast("s.production_address"),stableOrder);
-            result += sortWhen(expiredLast, "entrustedProduction",SORT_ORDER_ASC,"s.entrusted_production",textBlankLast("s.entrusted_production"),stableOrder);
-            result += sortWhen(expiredLast, "entrustedProduction",SORT_ORDER_DESC,"s.entrusted_production",textBlankLast("s.entrusted_production"),stableOrder);
-            result += sortWhen(expiredLast, "selfProduction",SORT_ORDER_ASC,"s.self_production",textBlankLast("s.self_production"),stableOrder);
-            result += sortWhen(expiredLast, "selfProduction",SORT_ORDER_DESC,"s.self_production",textBlankLast("s.self_production"),stableOrder);
-            result += sortWhen(expiredLast, "entrustedEnterpriseName",SORT_ORDER_ASC,"CAST(s.entrusted_enterprises_json AS CHAR)",textBlankLast("CAST(s.entrusted_enterprises_json AS CHAR)"),stableOrder);
-            result += sortWhen(expiredLast, "entrustedEnterpriseName",SORT_ORDER_DESC,"CAST(s.entrusted_enterprises_json AS CHAR)",textBlankLast("CAST(s.entrusted_enterprises_json AS CHAR)"),stableOrder);
-            result += sortWhen(expiredLast, "ceRevision",SORT_ORDER_ASC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')"),stableOrder);
-            result += sortWhen(expiredLast, "ceRevision",SORT_ORDER_DESC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')"),stableOrder);
-            result += sortWhen(expiredLast, "ceCertificateNo",SORT_ORDER_ASC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')"),stableOrder);
-            result += sortWhen(expiredLast, "ceCertificateNo",SORT_ORDER_DESC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')"),stableOrder);
-            result += sortWhen(expiredLast, "ceIssueDate",SORT_ORDER_ASC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')"),stableOrder);
-            result += sortWhen(expiredLast, "ceIssueDate",SORT_ORDER_DESC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')"),stableOrder);
-            result += sortWhen(expiredLast, "projectCode",SORT_ORDER_ASC,"CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END",textBlankLast("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"),stableOrder);
-            result += sortWhen(expiredLast, "projectCode",SORT_ORDER_DESC,"CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END",textBlankLast("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"),stableOrder);
+            result += sortWhen("registrantName",SORT_ORDER_ASC,"s.registrant_name",textBlankLast("s.registrant_name"),stableOrder);
+            result += sortWhen("registrantName",SORT_ORDER_DESC,"s.registrant_name",textBlankLast("s.registrant_name"),stableOrder);
+            result += sortWhen("modelSpecification",SORT_ORDER_ASC,"s.model_specification",textBlankLast("s.model_specification"),stableOrder);
+            result += sortWhen("modelSpecification",SORT_ORDER_DESC,"s.model_specification",textBlankLast("s.model_specification"),stableOrder);
+            result += sortWhen("structureComposition",SORT_ORDER_ASC,"s.structure_composition",textBlankLast("s.structure_composition"),stableOrder);
+            result += sortWhen("structureComposition",SORT_ORDER_DESC,"s.structure_composition",textBlankLast("s.structure_composition"),stableOrder);
+            result += sortWhen("intendedUse",SORT_ORDER_ASC,"s.intended_use",textBlankLast("s.intended_use"),stableOrder);
+            result += sortWhen("intendedUse",SORT_ORDER_DESC,"s.intended_use",textBlankLast("s.intended_use"),stableOrder);
+            result += sortWhen("technicalRequirements",SORT_ORDER_ASC,"s.technical_requirements",textBlankLast("s.technical_requirements"),stableOrder);
+            result += sortWhen("technicalRequirements",SORT_ORDER_DESC,"s.technical_requirements",textBlankLast("s.technical_requirements"),stableOrder);
+            result += sortWhen("residenceAddress",SORT_ORDER_ASC,"s.residence_address",textBlankLast("s.residence_address"),stableOrder);
+            result += sortWhen("residenceAddress",SORT_ORDER_DESC,"s.residence_address",textBlankLast("s.residence_address"),stableOrder);
+            result += sortWhen("productionAddress",SORT_ORDER_ASC,"s.production_address",textBlankLast("s.production_address"),stableOrder);
+            result += sortWhen("productionAddress",SORT_ORDER_DESC,"s.production_address",textBlankLast("s.production_address"),stableOrder);
+            result += sortWhen("entrustedProduction",SORT_ORDER_ASC,"s.entrusted_production",textBlankLast("s.entrusted_production"),stableOrder);
+            result += sortWhen("entrustedProduction",SORT_ORDER_DESC,"s.entrusted_production",textBlankLast("s.entrusted_production"),stableOrder);
+            result += sortWhen("selfProduction",SORT_ORDER_ASC,"s.self_production",textBlankLast("s.self_production"),stableOrder);
+            result += sortWhen("selfProduction",SORT_ORDER_DESC,"s.self_production",textBlankLast("s.self_production"),stableOrder);
+            result += sortWhen("entrustedEnterpriseName",SORT_ORDER_ASC,"CAST(s.entrusted_enterprises_json AS CHAR)",textBlankLast("CAST(s.entrusted_enterprises_json AS CHAR)"),stableOrder);
+            result += sortWhen("entrustedEnterpriseName",SORT_ORDER_DESC,"CAST(s.entrusted_enterprises_json AS CHAR)",textBlankLast("CAST(s.entrusted_enterprises_json AS CHAR)"),stableOrder);
+            result += sortWhen("ceRevision",SORT_ORDER_ASC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')"),stableOrder);
+            result += sortWhen("ceRevision",SORT_ORDER_DESC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].revision')), 'null')"),stableOrder);
+            result += sortWhen("ceCertificateNo",SORT_ORDER_ASC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')"),stableOrder);
+            result += sortWhen("ceCertificateNo",SORT_ORDER_DESC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null')"),stableOrder);
+            result += sortWhen("ceIssueDate",SORT_ORDER_ASC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')"),stableOrder);
+            result += sortWhen("ceIssueDate",SORT_ORDER_DESC,"NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')",textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].issueDate')), 'null')"),stableOrder);
+            result += sortWhen("projectCode",SORT_ORDER_ASC,"CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END",textBlankLast("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"),stableOrder);
+            result += sortWhen("projectCode",SORT_ORDER_DESC,"CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END",textBlankLast("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"),stableOrder);
             return result;
         }
 
@@ -298,24 +322,6 @@ public interface DccRegistrationCertificateQueryMapper {
                     + "' and query.sortOrder == '" + order + "'\">"
                     + " ORDER BY " + emptyRankExpression + " ASC, " + expression + " " + direction + stableOrder
                     + "</when>";
-        }
-
-        private static String currentSortWhen(String field, String order, String expression, String emptyRankExpression, String stableOrder) {
-            return sortWhen(true, field, order, expression, emptyRankExpression, stableOrder);
-        }
-
-        private static String sortWhen(boolean expiredLast, String field, String order, String expression,
-                                       String emptyRankExpression, String stableOrder) {
-            String clause = sortWhen(field, order, expression, emptyRankExpression, stableOrder);
-            if (!expiredLast) return clause;
-            int orderBy = clause.indexOf(" ORDER BY ");
-            String expiredPriority = " " + currentExpiredPriority() + " ASC, ";
-            return clause.substring(0, orderBy + 10) + expiredPriority + clause.substring(orderBy + 10);
-        }
-
-        private static String currentExpiredPriority() {
-            return "CASE WHEN " + fact("certificateType") + " IN ('DOMESTIC', 'CE') AND "
-                    + dateFact("expiryDate") + " &lt; #{query.businessDate} THEN 1 ELSE 0 END";
         }
 
         private static String textBlankLast(String expression) {
@@ -363,7 +369,7 @@ public interface DccRegistrationCertificateQueryMapper {
 
         private static String pageScript(String select, String where, String suffix) {
             // Only CE array searches need more than MySQL's default 1000 recursive rows.
-            String ceHint = "<if test=\"query != null and ((query.ceCertificateNo != null and query.ceCertificateNo != '') or (query.ceRevision != null and query.ceRevision != '') or query.ceIssueStart != null or query.ceIssueEnd != null)\">"
+            String ceHint = "<if test=\"query != null and ((query.ceCertificateNo != null and query.ceCertificateNo != '') or (query.ceRevision != null and query.ceRevision != '') or query.ceIssueStart != null or query.ceIssueEnd != null or (query.combinedFilters != null and query.combinedFilters.ceCertificateNo != null))\">"
                     + " /*+ SET_VAR(cte_max_recursion_depth=4294967295) */ </if>";
             return script(select.replaceFirst("SELECT", "SELECT" + ceHint), where + "<if test=\"query.listFilterWrapper != null and !query.listFilterWrapper.emptyOfNormal\"> AND (${query.listFilterWrapper.sqlSegment}) </if>", suffix);
         }
@@ -410,7 +416,7 @@ public interface DccRegistrationCertificateQueryMapper {
 
         private static String dateFact(String key) {
             String value = "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "'))";
-            return "CAST(CASE WHEN " + value + " = 'null' THEN NULL ELSE " + value + " END AS DATE)";
+            return "CAST(CASE WHEN " + value + " IN ('null', '') THEN NULL ELSE " + value + " END AS DATE)";
         }
 
         private static String fact(String key) {
@@ -443,7 +449,8 @@ public interface DccRegistrationCertificateQueryMapper {
                                )
                              THEN TRUE ELSE FALSE
                            END AS has_pending_renewal,
-                           CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) END AS DATE) AS first_obtained_date,
+                           CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) IN ('null', '') THEN NULL
+                                     ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.firstObtainedDate')) END AS DATE) AS first_obtained_date,
                            s.facts_json,
                            EXISTS (SELECT 1 FROM dcc_registration_certificate_audit hi
                                    WHERE hi.tenant_id=c.tenant_id AND hi.certificate_id=c.id
@@ -593,7 +600,7 @@ public interface DccRegistrationCertificateQueryMapper {
         }
 
         private static String filters() {
-            return factsFilters() + """
+            return combinedFilters() + factsFilters() + """
                     <if test="query != null">
                       <if test="query.ownerCompanyId != null">
                         AND c.owner_company_id = #{query.ownerCompanyId}

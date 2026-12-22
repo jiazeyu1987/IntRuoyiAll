@@ -92,6 +92,7 @@ import cn.iocoder.yudao.module.dcc.service.preview.DccControlledPreviewAccessSer
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
 import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenExpectedContext;
 import cn.iocoder.yudao.module.dcc.service.token.DccPreviewSourceIdentity;
 import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenService;
@@ -183,6 +184,15 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_
 public class DccControlledFileQueryServiceImpl implements DccControlledFileQueryService {
     @Override
     public boolean canDownloadLibraryOriginal(Long id) {
+        return canDownloadLibraryAsset(id, true);
+    }
+
+    @Override
+    public boolean canDownloadLibraryEditable(Long id) {
+        return canDownloadLibraryAsset(id, false);
+    }
+
+    private boolean canDownloadLibraryAsset(Long id, boolean original) {
         Long actor = cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId();
         Long tenant = TenantContextHolder.getTenantId();
         if (id == null || actor == null || tenant == null || TenantContextHolder.isIgnore()) return false;
@@ -191,7 +201,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 && Objects.equals(tenant, file.getTenantId())
                 && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                 && permissionSupport.isLibrary(file.getDccProjectCodeId())
-                && permissionSupport.hasFilePermission(file, actor, DccFileCategoryPermissionActionEnum.DOWNLOAD);
+                && hasLibraryAssetPermission(actor, file, original);
+    }
+
+    private boolean hasLibraryAssetPermission(Long actor, DccControlledFileDO file, boolean original) {
+        return permissionSupport.hasFilePermission(file, actor, DccFileCategoryPermissionActionEnum.DOWNLOAD)
+                || original && file.getOriginalFileId() != null && qmsFolderAccess.canRead(actor, file);
     }
     private record LibraryOriginalRead(Long actor, Long controlledId, Long tenant, String version, Long storageId) {
         boolean matches(Long userId, DccControlledFileDO file) {
@@ -523,6 +538,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccControlledFileDetailAuthorizationGuard detailAuthorizationGuard;
     @Resource
     private DccProjectAccessService projectAccessService;
+    @org.springframework.context.annotation.Lazy
+    @Resource
+    private DccQmsFolderAccessService qmsFolderAccess;
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
     @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFilePlacementMapper projectFilePlacementMapper;
@@ -754,34 +772,57 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || request.getQuickFilter()!=null || request.getRecognitionStatus()!=null || request.getBatchRecognitionTaskId()!=null)
             throw new IllegalArgumentException("invalid full browser scope or unsupported mixed filter");
         Long tenant=TenantContextHolder.getRequiredTenantId();
-        boolean manager=directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
+        var browseProject = request.getDccProjectCodeId() == null ? null : projectCodeMapper.selectById(request.getDccProjectCodeId());
+        boolean qms = DccQmsFolderAccessService.isEnabledQms(browseProject);
+        var browse = qms ? qmsFolderAccess.requireBrowse(userId, browseProject) : null;
+        var grants = qms ? browse.scope() : DccQmsFolderAccessService.Scope.EMPTY;
+        boolean restricted = qms && !browse.fullProject();
+        if (restricted && request.getProjectFolderId() != null && !browse.canSeeFolder(request.getProjectFolderId()))
+            throw exception(DCC_PROJECT_ACCESS_DENIED);
+        if (restricted && (grants.downloadIds().isEmpty() || request.getProjectFolderId() != null
+                && !grants.downloadIds().contains(request.getProjectFolderId()))) return PageResult.empty(0L);
+        boolean manager = !restricted && directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
         var matrix=new LinkedHashMap<Long,Boolean>();
         var blacklist=browserSettingsService.getBlacklistedExtensionPatterns();
-        Set<Long> assignedFileIds=resolveActiveAssignedControlledFileIds(userId);
         Map<DccAccessTypeEnum,Set<Long>> directoryAccess=new EnumMap<>(DccAccessTypeEnum.class);
-        Set<Long> recipientFileIds=new HashSet<>(Objects.requireNonNull(
+        Set<Long> recipientFileIds=restricted ? Set.of() : new HashSet<>(Objects.requireNonNull(
                 distributionRecipientMapper.selectActiveElectronicControlledFileIdsByUserId(tenant,userId),
                 "activeElectronicRecipientFileIds"));
-        var permission=browserSqlAuthorization.scope(userId,manager,assignedFileIds,true,true,blacklist);
-        boolean folderUnion="PROJECT_FOLDER".equals(request.getBrowserScope());
+        var permission = restricted ? browserSqlAuthorization.qmsFolders(grants, blacklist)
+                : browserSqlAuthorization.scope(userId,manager,resolveActiveAssignedControlledFileIds(userId),true,true,blacklist);
+        // Fixed references can point outside the folder. They still require full project access.
+        boolean folderUnion=!restricted && "PROJECT_FOLDER".equals(request.getBrowserScope());
         if (folderUnion) projectReferences.assertListContext(userId,request.getDccProjectCodeId(),request.getProjectFolderId());
         var filters=cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(request,
                 folderUnion ? cn.iocoder.yudao.module.dcc.dal.mysql.file.DccBrowserListFilterSql.folderUnionFields()
                         : cn.iocoder.yudao.module.dcc.dal.mysql.file.DccBrowserListFilterSql.projectFields());
-        long total=folderUnion ? projectBrowserMapper.countFolderUnion(tenant,request,permission,filters)
-                : projectBrowserMapper.countScoped(tenant,request,permission,filters);
-        if (total==0) return PageResult.empty(0L);
         long offset=Math.multiplyExact((long)request.getPageNo()-1,request.getPageSize());
-        var selected=folderUnion ? projectBrowserMapper.selectFolderUnionPage(tenant,request,permission,filters,request.getPageSize(),offset)
-                : projectBrowserMapper.selectScopedPage(tenant,request,permission,filters,request.getPageSize(),offset);
+        long total;
+        List<DccControlledFileSelectorRecord> selected;
+        if (qms) {
+            var matches=folderUnion
+                    ? projectBrowserMapper.selectFolderUnionList(tenant,request,permission,filters)
+                    : projectBrowserMapper.selectScopedList(tenant,request,permission,filters);
+            total=matches.size();
+            selected=DccQmsClauseOrder.page(matches,offset,request.getPageSize());
+        } else {
+            total=folderUnion ? projectBrowserMapper.countFolderUnion(tenant,request,permission,filters)
+                    : projectBrowserMapper.countScoped(tenant,request,permission,filters);
+            if (total==0) return PageResult.empty(0L);
+            selected=folderUnion ? projectBrowserMapper.selectFolderUnionPage(tenant,request,permission,filters,request.getPageSize(),offset)
+                    : projectBrowserMapper.selectScopedPage(tenant,request,permission,filters,request.getPageSize(),offset);
+        }
+        if (total==0) return PageResult.empty(0L);
         var referenceIds=selected.stream().map(DccControlledFileSelectorRecord::getReferenceId).filter(Objects::nonNull).toList();
         var referenceRows=referenceIds.isEmpty() ? Map.<Long,cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.ReferenceListView>of()
                 : projectReferences.listSelected(userId,request.getDccProjectCodeId(),request.getProjectFolderId(),referenceIds).stream()
                     .collect(Collectors.toMap(row -> row.reference().id(),Function.identity()));
-        var directoryMap=buildEnabledDirectoryMap();
+        var directoryMap=restricted ? Map.<Long,DccFileDirectoryDO>of() : buildEnabledDirectoryMap();
         var rows=selected.stream().map(file -> {
             if (!Objects.equals(tenant,file.getTenantId()))
                 throw new IllegalStateException("full browser returned an invalid tenant identity");
+            boolean granted = grants.includes(file);
+            if (restricted && !granted) throw new IllegalStateException("QMS folder grant does not match the selected version");
             if (file.getReferenceId()!=null) {
                 var reference=Objects.requireNonNull(referenceRows.get(file.getReferenceId()),"fixed reference page projection");
                 if (!Objects.equals(file.getId(),reference.selectedVersion().controlledFileId())
@@ -790,14 +831,20 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 var response=new DccControlledFileRespVO();response.setId(file.getId());response.setTenantId(tenant);
                 response.setReferenceProjection(reference);return response;
             }
-            if (!canAccessQuery(userId,file,request,manager,matrix,directoryAccess,recipientFileIds,Boolean.TRUE))
-                throw new IllegalStateException("SQL browse authorization differs from formal row authorization");            var row=toBrowserRespVO(userId,file,manager,blacklist,matrix,directoryMap);
+            if (!restricted && !canAccessQuery(userId,file,request,manager,matrix,directoryAccess,recipientFileIds,Boolean.TRUE))
+                throw new IllegalStateException("SQL browse authorization differs from formal row authorization");
+            var row = restricted ? grantedFolderRow(file) : toBrowserRespVO(userId,file,manager,blacklist,matrix,directoryMap);
+            if (granted) {
+                row.setCanDownloadOriginal(file.getOriginalFileId() != null);
+                row.setCanPreview(resolvePreviewArtifactProjection(file).file() != null);
+            }
             if (row.getVersionHistory() != null) {
                 row.setVersionHistory(row.getVersionHistory().stream()
                         .filter(history -> !DccControlledFileStatusEnum.REJECTED.getStatus().equals(history.getStatus()))
                         .toList());
             }
-            row.setTenantId(tenant);row.setLatestControlledFileId(file.getLatestControlledFileId());
+            row.setTenantId(tenant);
+            if (!restricted) row.setLatestControlledFileId(file.getLatestControlledFileId());
             row.setCurrentActiveControlledFileId(file.getCurrentActiveControlledFileId());
             row.setProjectName(file.getProjectName());row.setProjectFolderId(file.getProjectFolderId());row.setProjectFolderName(file.getProjectFolderName());
             row.setSourceOriginalFileName(file.getSourceOriginalFileName());row.setRevisionChangeType(file.getRevisionChangeType());
@@ -815,6 +862,20 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return row;
         }).toList();
         return new PageResult<>(rows,total);
+    }
+
+    /** A folder grant exposes only the current browser row, without workflow or version history. */
+    private DccControlledFileRespVO grantedFolderRow(DccControlledFileSelectorRecord file) {
+        var row = new DccControlledFileRespVO();
+        row.setFolderGrantOnly(true);
+        row.setId(file.getId());
+        row.setMasterId(file.getMasterId());
+        row.setDccProjectCodeId(file.getDccProjectCodeId());
+        row.setFileName(file.getFileName());
+        row.setFileNumber(file.getFileNumber());
+        row.setVersionNo(file.getVersionNo());
+        row.setStatus(file.getStatus());
+        return row;
     }
 
     @Override
@@ -2708,7 +2769,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         var file = controlledFileMapper.selectById(id);
         if (file == null) throw exception(CONTROLLED_FILE_NOT_EXISTS);
         try {
-            detailAuthorizationGuard.requireBodyRead(actor, file, context);
+            detailAuthorizationGuard.requirePreviewBodyRead(actor, file, context);
         } catch (ServiceException denied) {
             if (deniedAudit != null && denied.getCode() == CONTROLLED_FILE_ACCESS_DENIED.getCode())
                 recordAccess(file.getId(), actor, DccAccessTypeEnum.PREVIEW, false, "ACCESS_DENIED", deniedAudit);
@@ -2873,7 +2934,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || !Objects.equals(file.getTenantId(), TenantContextHolder.getRequiredTenantId())
                 || Boolean.TRUE.equals(file.getDeleted())
                 || !DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
-                || !permissionSupport.hasFilePermission(file, userId, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                || !hasLibraryAssetPermission(userId, file, true))
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         return readDownloadBinary(userId, file, confirmed, normalized, audit, false, true);
     }
@@ -2995,8 +3056,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     file.getVersionNo(), file.getProcessInstanceId(), tokenPayload.getPurpose(), accessEvent.getId(),
                     accessEvent.getAccessEventCode(), watermarkTrace.getTraceCode());
             return detailAuthorizationGuard.withVerifiedOfficeReadActor(subject, () -> {
-                detailAuthorizationGuard.requireBodyRead(tokenPayload.getUserId(), file, DccControlledFileBodyReadContext.daily(id));
-                return readValidatedOnlyOfficePreviewBinary(file, tokenPayload, accessEvent, watermarkTrace, officeAuditContext);
+                var daily = DccControlledFileBodyReadContext.daily(id);
+                detailAuthorizationGuard.requirePreviewBodyRead(tokenPayload.getUserId(), file, daily);
+                bodyReadContext.set(daily);
+                try {
+                    return readValidatedOnlyOfficePreviewBinary(file, tokenPayload, accessEvent, watermarkTrace, officeAuditContext);
+                } finally {
+                    bodyReadContext.remove();
+                }
             });
         }
         if (DccControlledFileStatusEnum.PENDING_SUPERVISOR_REVIEW.getStatus().equals(file.getStatus())
@@ -3131,7 +3198,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             case CONVERT -> false;
             case DOWNLOAD -> libraryOriginalRead.get() != null
                     ? libraryOriginalRead.get().matches(userId, file)
-                        && decideDownloadBinary(userId, file, file.getOriginalFileId()).allowed()
+                        && decideLibraryOriginalDownload(userId, file).allowed()
                     : attachmentBusinessRead.get() == null ? decideDownloadBinary(userId, file).allowed()
                     : matchesAttachmentBusinessRead(userId, file, operation) && (DccArchiveAccessService.isArchived(file)
                         ? attachmentService.listAttachments(file.getId()).stream().anyMatch(a ->
@@ -3380,7 +3447,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             requireBusinessFileAccess(BusinessFileAccessOperation.DOWNLOAD, userId, sourceFileId,
                     TenantContextHolder.getRequiredTenantId(), null, auditContext, null);
         }
-        DccDownloadPolicyDecision policyDecision = decideDownloadBinary(userId, file, sourceFileId);
+        DccDownloadPolicyDecision policyDecision = original ? decideLibraryOriginalDownload(userId, file)
+                : decideDownloadBinary(userId, file, sourceFileId);
         if (!policyDecision.allowed()) {
             recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false,
                     "ACCESS_DENIED", auditContext);
@@ -3586,6 +3654,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public boolean canViewFileName(Long userId, DccControlledFileDO file) {
         if (detailAuthorizationGuard.canReadProjectReference(userId, file)) return true;
+        return canViewSourceFileName(userId, file);
+    }
+
+    @Override
+    public boolean canViewSourceFileName(Long userId, DccControlledFileDO file) {
         return userId != null && file != null && isWithinAssignedFileScope(userId, file)
                 && canAccessQuery(userId, file, new DccControlledFilePageReqVO(),
                 directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
@@ -3744,8 +3817,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (DccArchiveAccessService.isArchived(file)) return archiveAccess.canRead(userId, file);
         var context = bodyReadContext.get();
         if (context != null && accessType == DccAccessTypeEnum.PREVIEW) {
-            detailAuthorizationGuard.requireBodyRead(userId, file, context);
-            if (context.intent() != DccControlledFileBodyReadContext.Intent.DAILY)
+            boolean folderGrant = detailAuthorizationGuard.requirePreviewBodyRead(userId, file, context);
+            if (folderGrant || context.intent() != DccControlledFileBodyReadContext.Intent.DAILY)
                 return resolvePreviewReferenceId(file) != null;
         }
         if (accessType == DccAccessTypeEnum.PREVIEW && detailAuthorizationGuard.canReadProjectReference(userId, file)) return true;
@@ -3919,6 +3992,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private DccDownloadPolicyDecision decideDownloadBinary(Long userId, DccControlledFileDO file,
                                                            boolean hasDirectoryManagementPermission) {
         return decideDownloadBinary(userId, file, file.getPublishedFileId(), hasDirectoryManagementPermission);
+    }
+
+    // Only the original endpoint and its exact, bound business-file read may use a QMS folder grant.
+    private DccDownloadPolicyDecision decideLibraryOriginalDownload(Long userId, DccControlledFileDO file) {
+        var decision = decideDownloadBinary(userId, file, file.getOriginalFileId());
+        if (decision.allowed() || file.getOriginalFileId() == null || !qmsFolderAccess.canRead(userId, file)) return decision;
+        return downloadPolicyService.decide(new DccDownloadPolicyContext(
+                file.getId(), file.getStatus(), file.getOriginalFileId(), true, true));
     }
 
     private DccDownloadPolicyDecision decideDownloadBinary(Long userId, DccControlledFileDO file,

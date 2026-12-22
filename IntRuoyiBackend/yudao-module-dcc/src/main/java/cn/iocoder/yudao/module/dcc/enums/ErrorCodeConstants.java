@@ -166,6 +166,7 @@ public interface ErrorCodeConstants {
             "Controlled file directory deletion blocked because NAS transfer task is still active");
     ErrorCode CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED = new ErrorCode(1_080_000_124,
             "Only doc control can update controlled file metadata");
+    ErrorCode CONTROLLED_FILE_IDENTITY_UPDATE_INVALID = new ErrorCode(1_080_000_680, "文件信息修改失败：{}");
     ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_CONFIG_MISSING = new ErrorCode(1_080_000_125,
             "DCC product name recognition Codex CLI config is missing: {}");
     ErrorCode CONTROLLED_FILE_PRODUCT_NAME_RECOGNITION_SOURCE_MISSING = new ErrorCode(1_080_000_126,

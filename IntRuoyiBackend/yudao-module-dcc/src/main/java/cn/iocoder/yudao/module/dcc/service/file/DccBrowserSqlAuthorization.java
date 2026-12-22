@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import jakarta.annotation.Resource;
@@ -50,6 +51,31 @@ public class DccBrowserSqlAuthorization {
         return scope(actor,manager,assigned,projectBrowser,readableRequired,blacklist,"permission");
     }
 
+    /** Used only by the QMS library browser, never by the reference, history or export queries. */
+    public QueryWrapper<Object> qmsFolders(DccQmsFolderAccessService.Scope grants, List<String> blacklist) {
+        var scope = new QueryWrapper<>();
+        scope.setParamAlias("permission");
+        scope.eq("f.tenant_id", TenantContextHolder.getRequiredTenantId())
+                .eq("f.dcc_project_code_id", grants.projectId())
+                .eq("p.library_scope", "QMS").eq("p.status", "ENABLE")
+                .apply("m.dcc_project_code_id=f.dcc_project_code_id AND m.current_active_controlled_file_id=f.id")
+                .eq("f.status", "ACTIVE").isNotNull("f.activated_time").isNotNull("f.controlled_time");
+        in(scope, "folder.id", grants.downloadIds());
+        excludeBlacklisted(scope, blacklist);
+        return scope;
+    }
+
+    private static void excludeBlacklisted(QueryWrapper<Object> scope, List<String> blacklist) {
+        for (String raw : blacklist) {
+            if (raw == null || raw.trim().isEmpty()) continue;
+            String extension = raw.trim().toLowerCase(Locale.ROOT);
+            if (extension.startsWith("*")) extension = extension.substring(1);
+            if (!extension.startsWith(".")) extension = "." + extension;
+            String filename="LOWER(TRIM(CASE WHEN f.source_original_file_name IS NOT NULL THEN f.source_original_file_name WHEN NULLIF(TRIM(f.file_name),'') IS NOT NULL THEN f.file_name ELSE COALESCE(f.title,'') END))";
+            scope.apply("NOT (LOCATE('.',"+filename+")>0 AND CONCAT('.',REGEXP_REPLACE("+filename+",'^.*[.]',''))={0})", extension);
+        }
+    }
+
     private QueryWrapper<Object> scope(Long actor, boolean manager, Set<Long> assigned, boolean projectBrowser,
                                        boolean readableRequired, List<String> blacklist, String parameterAlias) {
         if (actor == null || actor <= 0 || TenantContextHolder.isIgnore())
@@ -67,14 +93,7 @@ public class DccBrowserSqlAuthorization {
                     .or(x -> in(x, "f.id", assigned)));
             else if (!assigned.isEmpty()) in(scope, "f.id", assigned);
         }
-        for (String raw : blacklist) {
-            if (raw == null || raw.trim().isEmpty()) continue;
-            String extension = raw.trim().toLowerCase(Locale.ROOT);
-            if (extension.startsWith("*")) extension = extension.substring(1);
-            if (!extension.startsWith(".")) extension = "." + extension;
-            String filename="LOWER(TRIM(CASE WHEN f.source_original_file_name IS NOT NULL THEN f.source_original_file_name WHEN NULLIF(TRIM(f.file_name),'') IS NOT NULL THEN f.file_name ELSE COALESCE(f.title,'') END))";
-            scope.apply("NOT (LOCATE('.',"+filename+")>0 AND CONCAT('.',REGEXP_REPLACE("+filename+",'^.*[.]',''))={0})", extension);
-        }
+        excludeBlacklisted(scope, blacklist);
         if (manager && (projectBrowser || assigned == null || !assigned.isEmpty())) return scope;
         var editable = categories.editableCategoryIds(actor);
         var readableByEdit = categories.readableByEditCategoryIds(actor);

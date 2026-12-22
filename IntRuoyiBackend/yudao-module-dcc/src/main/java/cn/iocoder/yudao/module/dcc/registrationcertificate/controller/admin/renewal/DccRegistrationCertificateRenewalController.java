@@ -64,7 +64,7 @@ public class DccRegistrationCertificateRenewalController {
                 reqVO.getApprovalDate(), reqVO.getEffectiveDate(), reqVO.getExpiryDate(),
                 reqVO.getCategoryChanged(), reqVO.getCertificateNo(), reqVO.getClassification(), reqVO.getFile(),
                 reqVO.getAttachments(), reqVO.getCeProductProofFiles(), reqVO.getCeDocFiles(), reqVO.getCeIfuFiles(), reqVO.getCeOtherFiles(),
-                reqVO.getVoidOriginalCertificate(), reqVO.getVoidChangeIds()))
+                reqVO.getVoidOriginalCertificate(), reqVO.getVoidChangeIds(), reqVO.getDomesticModelFiles(), reqVO.getDomesticTechnicalFiles(), reqVO.getDomesticOtherFiles()))
                 .requestId();
         approvalService.startNativeApproval(
                 tenantId, actorId, new DccRegistrationCertificateApprovalStartCommand(requestId));

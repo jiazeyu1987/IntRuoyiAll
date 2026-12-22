@@ -174,11 +174,21 @@ class DccControlledFileHistoricalImportServiceTest {
         var folders=mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper.class);
         var departments=mock(cn.iocoder.yudao.module.system.service.dept.DeptService.class);
         var realEdit=importAuthorization(projects,authorization);
+        var parent=new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectFolderDO();
+        parent.setId(40L);parent.setProjectCodeId(10L);parent.setParentId(0L);parent.setName("0 QM");parent.setSortOrder(0);parent.setActive(true);
+        var child=new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectFolderDO();
+        child.setId(41L);child.setProjectCodeId(10L);child.setParentId(40L);child.setName("作废");child.setSortOrder(1);child.setActive(false);
+        when(folders.listByProject(10L)).thenReturn(List.of(parent,child));
         wire("projects",projects,"categories",categoryMapper,"categoryAccess",authorization.categories,
                 "projectAccess",authorization.access,"importPermission",realEdit,"folders",folders,"deptService",departments);
         assertFalse(authorization.categories.hasCategoryPermission(20L,88L,
                 cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.EDIT));
         var options=service.options(88L,10L);
+        assertEquals(List.of(40L),options.folders().stream().map(DccControlledFileHistoricalImportService.Folder::id).toList());
+        if ("QMS".equals(scope)) {
+            assertEquals(2,options.qmsFolders().size());
+            assertEquals(new DccControlledFileHistoricalImportService.QmsFolder(41L,10L,40L,"作废",1,false),options.qmsFolders().get(1));
+        } else assertTrue(options.qmsFolders().isEmpty());
         assertEquals(List.of(20L),options.fileTypes().stream().map(DccControlledFileHistoricalImportService.FileType::categoryId).toList());
         assertTrue(options.projects().isEmpty(),"library rows cannot appear under PROJECT choices");
         assertTrue(service.options(88L,null).projects().isEmpty());

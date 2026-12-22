@@ -3,7 +3,7 @@ package cn.iocoder.yudao.module.dcc.registrationcertificate;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
-import cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.bpm.api.event.BpmProcessInstanceStatusEvent;
 import cn.iocoder.yudao.module.bpm.enums.task.BpmProcessInstanceStatusEnum;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -35,7 +35,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 
-import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,17 +44,16 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY;
-import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVAL_PERMISSION;
-import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVAL_TASK_DEFINITION_KEY;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.PROCESS_DEFINITION_KEY;
-import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.UPLOAD_APPROVAL_PERMISSION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.util.ReflectionTestUtils.invokeMethod;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
@@ -123,211 +122,157 @@ class DccRegistrationCertificateBpmIntegrationTest {
     }
 
     @Test
-    void startUsesNativeOnlyWithStableBusinessKeyAndSelfReviewExclusion() {
-        DccRegistrationCertificateAccessRequestDO request = submittedRequest();
-        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(new LinkedHashSet<>(List.of(1L, ACTOR_ID, 120L, 110L)));
+    void localStartPersistsStableBusinessKeyAndExcludesSelfAndSuperAdmin() {
         when(permissionApi.hasAnyRoles(1L, "super_admin")).thenReturn(true);
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-1001");
-        doAnswer(invocation -> {
-            DccRegistrationCertificateBpmBindingDO binding = invocation.getArgument(0);
-            binding.setId(9001L);
-            return 1;
-        }).when(bindingMapper).insert(any(DccRegistrationCertificateBpmBindingDO.class));
-        when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
-
-        DccRegistrationCertificateApprovalResult result = service.startNativeApproval(
-                TENANT_ID, ACTOR_ID,
-                new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
-
-        assertEquals("proc-1001", result.processInstanceId());
-        assertEquals("BPM_BOUND", result.status());
-        assertEquals("BPM_BOUND", request.getStatus());
-        assertEquals("proc-1001", request.getBpmProcessInstanceId());
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> captor = ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
-        BpmProcessInstanceCreateReqDTO bpmRequest = captor.getValue();
-        assertEquals(PROCESS_DEFINITION_KEY, bpmRequest.getProcessDefinitionKey());
-        assertEquals("DCC_REG_CERT_ACCESS:1001", bpmRequest.getBusinessKey());
-        assertEquals(List.of(110L, 120L), bpmRequest.getStartUserSelectAssignees().get(APPROVAL_TASK_DEFINITION_KEY));
-        assertEquals(REQUEST_ID, bpmRequest.getVariables().get("requestId"));
+        var saved = startAndRead(submittedRequest(), List.of(1L, ACTOR_ID, 120L, 110L), List.of(110L, 120L));
+        assertEquals("VIEW_OLD_CERTIFICATE", saved.getRequestType());
         verify(permissionApi, atLeastOnce()).hasAnyRoles(1L, "super_admin");
+        var denied = assertThrows(ServiceException.class, () ->
+                service.requireApprovalDetailRequest(TENANT_ID, 1L, REQUEST_ID, "DCC-LOCAL:1001"));
+        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode(), denied.getCode());
     }
 
     @Test
-    void startDownloadRequestIncludesRegistrationManagerRoleCandidatesWhenScopeIsNarrow() {
-        DccRegistrationCertificateAccessRequestDO request = submittedDownloadRequest();
-        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION)).thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(new LinkedHashSet<>(List.of(ACTOR_ID, 1490L, 1L)));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-download-1001");
-        when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
-        when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
-
-        service.startNativeApproval(TENANT_ID, ACTOR_ID,
-                new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
-
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> captor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
-        assertEquals(List.of(1L, 1490L), captor.getValue().getStartUserSelectAssignees()
-                .get(APPROVAL_TASK_DEFINITION_KEY));
-        assertEquals("DOWNLOAD_FILE", captor.getValue().getVariables().get("requestType"));
+    void downloadUsesAllEligibleRoleMembersWithoutCompanyScopeExpansion() {
+        var saved = startAndRead(submittedDownloadRequest(), List.of(ACTOR_ID, 1490L, 1L), List.of(1L, 1490L));
+        assertEquals("DOWNLOAD_FILE", saved.getRequestType());
+        assertEquals(10L, saved.getOwnerCompanyId());
+        verifyNoInteractions(companyScopeApi);
     }
 
     @Test
-    void startUsesUploadApprovalPermissionForUploadRequests() {
-        DccRegistrationCertificateAccessRequestDO request = submittedUploadRequest();
-        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), UPLOAD_APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(new LinkedHashSet<>(List.of(ACTOR_ID, 120L)));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-upload-1001");
-        when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
-        when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
+    void uploadPreservesCertificateSummaryForTheAssignedReviewer() {
+        var saved = startAndRead(submittedUploadRequest(), List.of(ACTOR_ID, 120L), List.of(120L));
+        assertCertificateSummary(saved, "UPLOAD_CERTIFICATE", "注册证上传审批 国械注准20263000001");
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(121L));
+        // 已离开审批角色和后来才加入角色的用户，都不能凭这条绑定查看审批详情。
+        for (long id : List.of(120L, 121L)) {
+            var denied = assertThrows(ServiceException.class, () ->
+                    service.requireApprovalDetailRequest(TENANT_ID, id, REQUEST_ID, "DCC-LOCAL:1001"));
+            assertEquals(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode(), denied.getCode());
+        }
+    }
 
-        DccRegistrationCertificateApprovalResult result = service.startNativeApproval(
-                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
-
-        assertEquals("proc-upload-1001", result.processInstanceId());
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> captor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
-        Map<String, Object> variables = captor.getValue().getVariables();
-        assertEquals("注册证上传审批 国械注准20263000001", captor.getValue().getName());
+    @Test
+    void downloadPreservesCertificateNumberAndLegacyTitleFields() {
+        var saved = startAndRead(submittedDownloadRequest(), List.of(ACTOR_ID, 120L), List.of(120L));
+        assertEquals("DOWNLOAD_FILE", saved.getRequestType());
+        assertEquals("request-1001", saved.getRequestKey());
+        var detail = JsonUtils.parseObject(saved.getDetailJson(), Map.class);
+        assertEquals("国械注准20263000001", detail.get("certificateNo"));
+        assertEquals(List.of(990819182), detail.get("businessFileIds"));
+        Map<String, Object> variables = new LinkedHashMap<>();
+        variables.put("requestType", saved.getRequestType());
+        variables.put("requestKey", saved.getRequestKey());
+        invokeMethod(DccRegistrationCertificateApprovalService.class,
+                "addRegistrationCertificateAccessSummaryVariables", variables, saved);
+        String name = invokeMethod(DccRegistrationCertificateApprovalService.class,
+                "buildRegistrationCertificateAccessApprovalName", variables);
+        assertEquals("注册证下载审批 示例医疗器械有限公司 一次性使用无菌导管", name);
         assertEquals("国械注准20263000001", variables.get("certificateNo"));
-        assertEquals("III类", variables.get("classification"));
-        assertEquals("一次性使用无菌导管", variables.get("productName"));
-        assertEquals("示例医疗器械有限公司", variables.get("ownerCompanyName"));
-        verify(permissionApi).hasAnyPermissionsInRoles(List.of(8L), UPLOAD_APPROVAL_PERMISSION);
-        verify(permissionApi, atLeastOnce()).getUserRoleIdListByRoleIds(List.of(8L));
-        verify(companyScopeApi, never()).resolveRecipientUserIds(eq(10L), any(Collection.class), eq(UPLOAD_APPROVAL_PERMISSION));
+        assertEquals("DOWNLOAD_FILE", variables.get("requestType"));
+        assertEquals("request-1001", variables.get("requestKey"));
     }
 
     @Test
-    void startDownloadApprovalCarriesCertificateNoIntoNativeNameAndVariables() {
-        DccRegistrationCertificateAccessRequestDO request = submittedDownloadRequest();
-        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(new LinkedHashSet<>(List.of(ACTOR_ID, 120L)));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-download-1001");
-        when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
-        when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
-
-        service.startNativeApproval(
-                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
-
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> captor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
-        BpmProcessInstanceCreateReqDTO bpmRequest = captor.getValue();
-        assertEquals("注册证下载审批 示例医疗器械有限公司 一次性使用无菌导管", bpmRequest.getName());
-        assertEquals("国械注准20263000001", bpmRequest.getVariables().get("certificateNo"));
-        assertEquals("DOWNLOAD_FILE", bpmRequest.getVariables().get("requestType"));
-        assertEquals("request-1001", bpmRequest.getVariables().get("requestKey"));
-    }
-
-    @Test
-    void startCarriesRenewalOperationIntoNativeApprovalVariables() {
-        DccRegistrationCertificateAccessRequestDO request = submittedUploadRequest();
+    void renewalRetainsOperationAndCertificateSummaryAfterLocalBinding() {
+        var request = submittedUploadRequest();
         request.setDetailJson(registrationCertificateDetail("RENEWAL_CERTIFICATE"));
-        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), UPLOAD_APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(new LinkedHashSet<>(List.of(ACTOR_ID, 120L)));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-renewal-1001");
-        when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
-        when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
-
-        service.startNativeApproval(
-                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
-
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> captor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
-        Map<String, Object> variables = captor.getValue().getVariables();
-        assertEquals("注册证延续审批 国械注准20263000001", captor.getValue().getName());
-        assertEquals("RENEWAL_CERTIFICATE", variables.get("requestOperation"));
-        assertEquals("国械注准20263000001", variables.get("certificateNo"));
-        assertEquals("III类", variables.get("classification"));
-        assertEquals("一次性使用无菌导管", variables.get("productName"));
-        assertEquals("示例医疗器械有限公司", variables.get("ownerCompanyName"));
+        var saved = startAndRead(request, List.of(ACTOR_ID, 120L), List.of(120L));
+        assertCertificateSummary(saved, "RENEWAL_CERTIFICATE", "注册证延续审批 国械注准20263000001");
     }
 
     @Test
-    void startCarriesChangeOperationCertificateSummaryIntoNativeApprovalVariables() {
-        DccRegistrationCertificateAccessRequestDO request = submittedUploadRequest();
+    void changeRetainsOperationAndCertificateSummaryAfterLocalBinding() {
+        var request = submittedUploadRequest();
         request.setDetailJson(registrationCertificateDetail("CHANGE_CERTIFICATE"));
-        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), UPLOAD_APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(new LinkedHashSet<>(List.of(ACTOR_ID, 120L)));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-change-1001");
-        when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
-        when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
-
-        service.startNativeApproval(
-                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
-
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> captor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
-        Map<String, Object> variables = captor.getValue().getVariables();
-        assertEquals("CHANGE_CERTIFICATE", variables.get("requestOperation"));
-        assertEquals("国械注准20263000001", variables.get("certificateNo"));
-        assertEquals("III类", variables.get("classification"));
-        assertEquals("一次性使用无菌导管", variables.get("productName"));
-        assertEquals("示例医疗器械有限公司", variables.get("ownerCompanyName"));
+        var saved = startAndRead(request, List.of(ACTOR_ID, 120L), List.of(120L));
+        assertCertificateSummary(saved, "CHANGE_CERTIFICATE", "注册证变更审批 国械注准20263000001");
     }
 
     @Test
-    void approvedNativeContractCannotBeOverriddenByCallerSuppliedProcessRoleOrPermission() {
-        DccRegistrationCertificateAccessRequestDO request = submittedRequest();
+    void callerCannotOverrideLocalModeApproverRoleOrCandidateList() {
+        assertEquals(List.of("requestId"), Arrays.stream(DccRegistrationCertificateApprovalStartCommand.class
+                .getRecordComponents()).map(java.lang.reflect.RecordComponent::getName).toList());
+        var request = submittedRequest();
+        request.setDetailJson("""
+                {"approvalMode":"BPM","candidateUserIds":[99,130],"approverRoleCode":"super_admin",
+                 "processDefinitionKey":"other-process","permission":"other-permission"}
+                """);
+        startAndRead(request, List.of(120L), List.of(120L));
+        verify(roleApi, atLeastOnce()).getRoleByCode("dcc_registration_certificate_approver");
+        verify(permissionApi, atLeastOnce()).getUserRoleIdListByRoleIds(List.of(8L));
+        assertThrows(ServiceException.class, () ->
+                service.requireApprovalDetailRequest(TENANT_ID, 130L, REQUEST_ID, "DCC-LOCAL:1001"));
+    }
+
+    private DccRegistrationCertificateAccessRequestDO startAndRead(
+            DccRegistrationCertificateAccessRequestDO request, List<Long> members, List<Long> expected) {
+        String originalDetail = request.getDetailJson();
         when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L)))
-                .thenReturn(Set.of(120L));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-fixed-contract");
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(new LinkedHashSet<>(members));
         when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
         when(requestMapper.updateById(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
-
-        service.startNativeApproval(TENANT_ID, ACTOR_ID,
+        var result = service.startNativeApproval(TENANT_ID, ACTOR_ID,
                 new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
 
-        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor =
-                ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
-        verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), bpmCaptor.capture());
-        assertEquals(PROCESS_DEFINITION_KEY, bpmCaptor.getValue().getProcessDefinitionKey());
-        assertEquals(List.of(120L), bpmCaptor.getValue().getStartUserSelectAssignees()
-                .get(APPROVAL_TASK_DEFINITION_KEY));
+        assertEquals(REQUEST_ID, result.requestId());
+        assertEquals("DCC_REG_CERT_ACCESS:1001", result.businessKey());
+        assertEquals("DCC-LOCAL:1001", result.processInstanceId());
+        assertEquals("BPM_BOUND", result.status());
+        assertEquals(List.of(), result.grantIds());
+        var bindingCaptor = ArgumentCaptor.forClass(DccRegistrationCertificateBpmBindingDO.class);
+        verify(bindingMapper).insert(bindingCaptor.capture());
+        var binding = bindingCaptor.getValue();
+        assertEquals(REQUEST_ID, binding.getRequestId());
+        assertEquals(TENANT_ID, binding.getTenantId());
+        assertEquals(result.businessKey(), binding.getBusinessKey());
+        assertEquals(result.processInstanceId(), binding.getBpmProcessInstanceId());
+        assertEquals("RUNNING", binding.getStatus());
+        assertEquals(java.time.LocalDateTime.of(2026, 10, 30, 10, 0), binding.getCreatedAt());
+        Map<?, ?> snapshot = JsonUtils.parseObject(binding.getDetailJson(), Map.class);
+        assertEquals("LOCAL", snapshot.get("approvalMode"));
+        List<?> ids = (List<?>) snapshot.get("candidateUserIds");
+        assertEquals(expected, ids.stream().map(id -> Long.valueOf(id.toString())).toList());
+        var requestCaptor = ArgumentCaptor.forClass(DccRegistrationCertificateAccessRequestDO.class);
+        verify(requestMapper).updateById(requestCaptor.capture());
+        var saved = requestCaptor.getValue();
+        assertEquals(REQUEST_ID, saved.getId());
+        assertEquals(ACTOR_ID, saved.getRequesterUserId());
+        assertEquals("BPM_BOUND", saved.getStatus());
+        assertEquals(result.processInstanceId(), saved.getBpmProcessInstanceId());
+        assertEquals(originalDetail, saved.getDetailJson());
+        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(binding);
+        when(requestMapper.selectById(REQUEST_ID)).thenReturn(saved);
+        for (Long id : expected) {
+            assertSame(saved, service.requireApprovalDetailRequest(TENANT_ID, id, REQUEST_ID, result.processInstanceId()));
+        }
+        assertSame(saved, service.requireApprovalDetailRequest(TENANT_ID, ACTOR_ID, REQUEST_ID, result.processInstanceId()));
+        verifyNoInteractions(bpmProcessInstanceApi, companyScopeApi);
+        return saved;
+    }
 
-        verify(permissionApi, atLeastOnce()).hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION);
-        verify(permissionApi, atLeastOnce()).getUserRoleIdListByRoleIds(List.of(8L));
-        verify(companyScopeApi, never()).resolveRecipientUserIds(any(), any(), any());
+    private static void assertCertificateSummary(DccRegistrationCertificateAccessRequestDO saved,
+                                                  String operation, String expectedTitle) {
+        assertEquals("UPLOAD_CERTIFICATE", saved.getRequestType());
+        var detail = JsonUtils.parseObject(saved.getDetailJson(), Map.class);
+        assertEquals(operation, detail.get("operation"));
+        assertEquals("国械注准20263000001", detail.get("certificateNo"));
+        assertEquals("III类", detail.get("classification"));
+        assertEquals("一次性使用无菌导管", detail.get("productName"));
+        assertEquals("示例医疗器械有限公司", detail.get("ownerCompanyName"));
+        // 历史流程标题工具独立验证，本地绑定不创建外部流程。
+        Map<String, Object> variables = new LinkedHashMap<>();
+        invokeMethod(DccRegistrationCertificateApprovalService.class,
+                "addRegistrationCertificateSummaryVariables", variables, saved);
+        String title = invokeMethod(DccRegistrationCertificateApprovalService.class,
+                "buildRegistrationCertificateApprovalName", variables);
+        assertEquals(expectedTitle, title);
+        assertEquals(operation, variables.get("requestOperation"));
+        assertEquals("国械注准20263000001", variables.get("certificateNo"));
+        assertEquals("III类", variables.get("classification"));
+        assertEquals("一次性使用无菌导管", variables.get("productName"));
+        assertEquals("示例医疗器械有限公司", variables.get("ownerCompanyName"));
     }
 
     @Test
@@ -336,7 +281,7 @@ class DccRegistrationCertificateBpmIntegrationTest {
                         .DccRegistrationCertificateAccessRequestController.class.getDeclaredConstructors())
                 .anyMatch(constructor -> Arrays.asList(constructor.getParameterTypes())
                         .contains(DccRegistrationCertificateApprovalService.class)),
-                "access request submission must invoke the approved Native BPM adapter after durable request persistence");
+                "access request submission must use the registration approval service after durable request persistence");
         try {
             var submit = cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest
                     .DccRegistrationCertificateAccessRequestController.class.getDeclaredMethod(
@@ -344,7 +289,7 @@ class DccRegistrationCertificateBpmIntegrationTest {
                             cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest.vo
                                     .DccRegistrationCertificateAccessRequestSubmitReqVO.class);
             assertTrue(submit.isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class),
-                    "access request persistence and Native BPM binding must share one rollback boundary");
+                    "access request persistence and approval binding must share one rollback boundary");
         } catch (NoSuchMethodException ex) {
             throw new AssertionError(ex);
         }
@@ -372,87 +317,100 @@ class DccRegistrationCertificateBpmIntegrationTest {
     @Test
     void emptyCandidatesFailClosedBeforeBpmCreate() {
         when(requestMapper.selectById(REQUEST_ID)).thenReturn(submittedRequest());
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(ACTOR_ID));
-
-        ServiceException error = assertThrows(ServiceException.class, () -> service.startNativeApproval(
-                TENANT_ID, ACTOR_ID,
-                new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID)));
-
-        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY.getCode(), error.getCode());
-        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(), any());
+        assertStartRejected(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY.getCode());
         verify(bindingMapper, never()).insert(any(DccRegistrationCertificateBpmBindingDO.class));
     }
 
     @Test
-    void nativeCreateFailureReturnsBusinessErrorAndDoesNotPersistBinding() {
+    void disabledOrMismatchedApproverRolePreventsBinding() {
         when(requestMapper.selectById(REQUEST_ID)).thenReturn(submittedRequest());
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
-        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(120L));
-        IllegalStateException outage = new IllegalStateException("BPM unavailable");
-        doThrow(outage).when(bpmProcessInstanceApi)
-                .createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class));
-
-        ServiceException thrown = assertThrows(ServiceException.class, () -> service.startNativeApproval(
-                TENANT_ID, ACTOR_ID,
-                new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID)));
-
-        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode(), thrown.getCode());
-        assertTrue(thrown.getCause() == outage);
+        var disabled = approverRole();
+        disabled.setStatus(CommonStatusEnum.DISABLE.getStatus());
+        var other = approverRole();
+        other.setCode("super_admin");
+        when(roleApi.getRoleByCode(APPROVER_ROLE_CODE)).thenReturn(disabled, other, null);
+        for (int i = 0; i < 3; i++) {
+            assertStartRejected(REGISTRATION_CERTIFICATE_ACCESS_BPM_CANDIDATE_EMPTY.getCode());
+        }
+        verifyNoInteractions(permissionApi);
         verify(bindingMapper, never()).insert(any(DccRegistrationCertificateBpmBindingDO.class));
     }
 
     @Test
-    void concurrentDuplicateCancelsLoserNativeProcessAndReplaysWinner() {
-        DccRegistrationCertificateAccessRequestDO request = submittedRequest();
-        DccRegistrationCertificateAccessRequestDO winnerRequest = submittedRequest();
+    void localBindingInsertMustAffectExactlyOneRow() {
+        var request = submittedRequest();
+        when(requestMapper.selectById(REQUEST_ID)).thenReturn(request);
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(120L));
+        when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(0, 2);
+        assertStartRejected(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode());
+        assertStartRejected(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode());
+        assertEquals("SUBMITTED", request.getStatus());
+        org.junit.jupiter.api.Assertions.assertNull(request.getBpmProcessInstanceId());
+    }
+
+    @Test
+    void localBindingFailurePropagatesOriginalFailureAndDoesNotUpdateRequest() {
+        when(requestMapper.selectById(REQUEST_ID)).thenReturn(submittedRequest());
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(120L));
+        var failure = new IllegalStateException("binding storage unavailable");
+        doThrow(failure).when(bindingMapper).insert(any(DccRegistrationCertificateBpmBindingDO.class));
+        var thrown = assertThrows(IllegalStateException.class, () -> service.startNativeApproval(
+                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID)));
+        assertSame(failure, thrown);
+        verify(requestMapper, never()).updateById(any(DccRegistrationCertificateAccessRequestDO.class));
+        verifyNoInteractions(bpmProcessInstanceApi, companyScopeApi);
+    }
+
+    private void assertStartRejected(Integer expectedCode) {
+        var thrown = assertThrows(ServiceException.class, () -> service.startNativeApproval(
+                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID)));
+        assertEquals(expectedCode, thrown.getCode());
+        verify(requestMapper, never()).updateById(any(DccRegistrationCertificateAccessRequestDO.class));
+        verifyNoInteractions(bpmProcessInstanceApi, companyScopeApi);
+    }
+
+    @Test
+    void concurrentDuplicateReplaysCommittedWinnerWithoutCreatingOrCancellingAnExternalProcess() {
+        var request = submittedRequest();
+        var winnerRequest = submittedRequest();
         winnerRequest.setStatus("BPM_BOUND");
         winnerRequest.setBpmProcessInstanceId("proc-winner");
-        DccRegistrationCertificateBpmBindingDO winner = runningBinding();
+        var winner = runningBinding();
         winner.setBpmProcessInstanceId("proc-winner");
         when(requestMapper.selectById(REQUEST_ID)).thenReturn(request, winnerRequest);
         when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null, winner);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(120L));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-loser");
         doThrow(new DuplicateKeyException("winner committed"))
                 .when(bindingMapper).insert(any(DccRegistrationCertificateBpmBindingDO.class));
 
-        DccRegistrationCertificateApprovalResult result = service.startNativeApproval(
-                TENANT_ID, ACTOR_ID,
+        var result = service.startNativeApproval(TENANT_ID, ACTOR_ID,
                 new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID));
 
         assertEquals("proc-winner", result.processInstanceId());
-        verify(bpmProcessInstanceApi).cancelProcessInstance(
-                ACTOR_ID, "proc-loser", "注册证访问审批绑定重复");
+        assertEquals("DCC_REG_CERT_ACCESS:1001", result.businessKey());
+        assertEquals("BPM_BOUND", result.status());
+        assertEquals("SUBMITTED", request.getStatus());
+        verify(requestMapper, never()).updateById(any(DccRegistrationCertificateAccessRequestDO.class));
+        verifyNoInteractions(bpmProcessInstanceApi, companyScopeApi);
     }
 
     @Test
-    void persistenceFailureAfterNativeStartCancelsProcessAndPropagatesOriginalFailure() {
+    void updateFailurePropagatesOriginalFailureWithinLocalTransaction() throws NoSuchMethodException {
         when(requestMapper.selectById(REQUEST_ID)).thenReturn(submittedRequest());
-        when(bindingMapper.selectByRequestId(TENANT_ID, REQUEST_ID)).thenReturn(null);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION))
-                .thenReturn(true);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(Set.of(120L));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any(BpmProcessInstanceCreateReqDTO.class)))
-                .thenReturn("proc-rollback");
         when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
-        IllegalStateException databaseFailure = new IllegalStateException("request update failed");
+        var databaseFailure = new IllegalStateException("request update failed");
         doThrow(databaseFailure).when(requestMapper).updateById(any(DccRegistrationCertificateAccessRequestDO.class));
-
-        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> service.startNativeApproval(
-                TENANT_ID, ACTOR_ID,
-                new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID)));
-
-        assertTrue(thrown == databaseFailure);
-        verify(bpmProcessInstanceApi).cancelProcessInstance(
-                ACTOR_ID, "proc-rollback", "注册证访问审批数据保存失败");
+        var thrown = assertThrows(IllegalStateException.class, () -> service.startNativeApproval(
+                TENANT_ID, ACTOR_ID, new DccRegistrationCertificateApprovalStartCommand(REQUEST_ID)));
+        assertSame(databaseFailure, thrown);
+        var transaction = DccRegistrationCertificateApprovalService.class.getMethod("startNativeApproval",
+                Long.class, Long.class, DccRegistrationCertificateApprovalStartCommand.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertTrue(Arrays.asList(transaction.rollbackFor()).contains(Exception.class));
+        verify(bindingMapper).insert(any(DccRegistrationCertificateBpmBindingDO.class));
+        verifyNoInteractions(bpmProcessInstanceApi, companyScopeApi);
     }
 
     @Test

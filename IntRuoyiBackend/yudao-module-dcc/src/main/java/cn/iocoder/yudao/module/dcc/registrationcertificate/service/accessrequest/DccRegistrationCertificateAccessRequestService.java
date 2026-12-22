@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
@@ -58,7 +59,6 @@ public class DccRegistrationCertificateAccessRequestService {
     private static final String STATUS_SUBMITTED = "SUBMITTED";
     private static final String FILE_STATUS_REQUESTED = "REQUESTED";
     private static final String FILE_KIND_REGISTRATION_CERTIFICATE = "REGISTRATION_CERTIFICATE";
-    private static final String FILE_KIND_CHANGE_APPROVAL = "CHANGE_APPROVAL";
     private static final String FILE_OWNER_TYPE_VERSION = "VERSION";
     private static final String FILE_OWNER_TYPE_CHANGE = "CHANGE";
     private static final String FILE_STATUS_BOUND = "BOUND";
@@ -357,12 +357,14 @@ public class DccRegistrationCertificateAccessRequestService {
                     || !FILE_STATUS_BOUND.equals(file.getStatus())) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_NOT_STAGED);
             }
-            if (isVersionRegistrationFile(file)) {
+            if (!DccRegistrationCertificateFileKind.supports(file.getOwnerType(), file.getFileKind())) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_OWNER_CONFLICT);
+            }
+            if (FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())) {
                 validateVersionFile(tenantId, certificate, file);
-            } else if (isChangeApprovalFile(file)) {
+            } else if (FILE_OWNER_TYPE_CHANGE.equals(file.getOwnerType())) {
                 validateChangeApprovalFile(tenantId, certificate, file);
-            } else if ("SUPPORTING_DOCUMENT".equals(file.getOwnerType())
-                    && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(file.getFileKind())) {
+            } else if ("SUPPORTING_DOCUMENT".equals(file.getOwnerType())) {
                 Integer matches = jdbcTemplate.queryForObject("""
                         SELECT COUNT(*) FROM dcc_registration_certificate_supporting_document sd
                         JOIN dcc_registration_certificate_version v ON v.id=sd.version_id AND v.tenant_id=sd.tenant_id AND v.certificate_id=sd.certificate_id AND v.deleted=0
@@ -375,16 +377,6 @@ public class DccRegistrationCertificateAccessRequestService {
             files.add(file);
         }
         return files;
-    }
-
-    private boolean isVersionRegistrationFile(DccRegistrationCertificateFileDO file) {
-        return FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind());
-    }
-
-    private boolean isChangeApprovalFile(DccRegistrationCertificateFileDO file) {
-        return FILE_OWNER_TYPE_CHANGE.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_CHANGE_APPROVAL,"CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind());
     }
 
     private void validateVersionFile(

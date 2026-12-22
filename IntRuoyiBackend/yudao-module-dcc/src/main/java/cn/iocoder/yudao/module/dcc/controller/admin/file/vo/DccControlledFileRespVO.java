@@ -160,6 +160,9 @@ public class DccControlledFileRespVO {
     private String checkedOutReason;
     private Boolean canPreview;
     private Boolean canDownload;
+    private Boolean canDownloadOriginal;
+    /** Only the protected body viewer is available, without the project detail and history screens. */
+    private Boolean folderGrantOnly;
     private Boolean canDownloadReadOnly;
     private Boolean canDownloadEditable;
 

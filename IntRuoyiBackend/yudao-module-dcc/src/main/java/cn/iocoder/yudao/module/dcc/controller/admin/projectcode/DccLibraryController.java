@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.projectcode;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.service.projectcode.DccQmsFolderAccessService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService;
 import jakarta.annotation.Resource;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,6 +19,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class DccLibraryController {
     @Resource private DccProjectCodeMapper projects;
     @Resource private DccProjectAccessService access;
+    @Resource private DccQmsFolderAccessService qmsAccess;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccProjectFolderMaintenanceService folders;
     public record Library(Long id, String projectName, String projectCode, String status, String libraryScope, boolean canEdit) {}
 
@@ -33,8 +35,13 @@ public class DccLibraryController {
     @GetMapping
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:import')")
     public CommonResult<Library> get(@RequestParam String scope) {
-        var p=require(scope);var actor=getLoginUserId();access.assertProjectViewerOrAbove(actor,p.getId());
-        return success(new Library(p.getId(),p.getProjectName(),p.getProjectCode(),p.getStatus(),p.getLibraryScope(),access.hasProjectEditorOrOwner(actor,p.getId())));
+        var p = require(scope);
+        var actor = getLoginUserId();
+        boolean fullProject = true;
+        if ("QMS".equals(scope)) fullProject = qmsAccess.requireBrowse(actor, p).fullProject();
+        else access.assertProjectViewerOrAbove(actor, p.getId());
+        return success(new Library(p.getId(), p.getProjectName(), p.getProjectCode(), p.getStatus(),
+                p.getLibraryScope(), fullProject && access.hasProjectEditorOrOwner(actor, p.getId())));
     }
     @PutMapping("/folders")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")

@@ -18,6 +18,7 @@ import java.util.List;
 
 public interface DccControlledFileQueryService {
     boolean canDownloadLibraryOriginal(Long id);
+    boolean canDownloadLibraryEditable(Long id);
 
     DccDownloadFileBinary readCheckoutDownloadFile(Long userId, Long id, Long attachmentId,
             Boolean confirmed, String requestId, DccRequestAuditContext audit);
@@ -63,6 +64,9 @@ public interface DccControlledFileQueryService {
     boolean canReadDetail(Long userId, DccControlledFileDO file);
 
     boolean canViewFileName(Long userId, DccControlledFileDO file);
+
+    /** Visibility in the source list, excluding grants obtained only through fixed references. */
+    boolean canViewSourceFileName(Long userId, DccControlledFileDO file);
 
     DccControlledFileRespVO checkoutControlledFile(Long userId, Long id);
 

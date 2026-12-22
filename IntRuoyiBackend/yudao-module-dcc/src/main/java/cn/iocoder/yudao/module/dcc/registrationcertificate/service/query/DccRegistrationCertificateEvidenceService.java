@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.registrationcertificate.service.query;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import java.util.Map;
+import java.util.List;
 
 /** Read only after the caller has passed the selected version's detail authorization. */
 @Service
@@ -12,22 +13,32 @@ public class DccRegistrationCertificateEvidenceService {
     private final JdbcTemplate jdbc;
     public DccRegistrationCertificateEvidenceService(JdbcTemplate jdbc) { this.jdbc=jdbc; }
     public Map<String,Object> getEvidence(Long tenantId,Long certificateId,Long versionId) {
-        var snapshots=jdbc.queryForList("""
-            SELECT id,revision_no AS revisionNo,facts_json AS factsJson,product_name AS productName,
+        return Map.of("snapshots", snapshots(tenantId, versionId), "files", files(tenantId, certificateId, versionId),
+                "applications", applications(tenantId, certificateId, versionId));
+    }
+
+    List<Map<String,Object>> snapshots(Long tenantId, Long versionId) {
+        // Database creation metadata uses the database session clock, not the business datetime zone.
+        return jdbc.queryForList("""
+            SELECT id,version_id AS versionId,revision_no AS revisionNo,facts_json AS factsJson,product_name AS productName,
                    registrant_name AS registrantName,model_specification AS modelSpecification,
                    structure_composition AS structureComposition,intended_use AS intendedUse,
                    technical_requirements AS technicalRequirements,residence_address AS residenceAddress,
                    production_address AS productionAddress,entrusted_production AS entrustedProduction,
                    self_production AS selfProduction,entrusted_enterprises_json AS entrustedEnterprisesJson,
-                   effective_at AS effectiveAt,create_time AS recordedAt,
+                   effective_at AS effectiveAt,UNIX_TIMESTAMP(create_time) * 1000.0 AS recordedAt,
                    EXISTS(SELECT 1 FROM dcc_registration_certificate_audit a
                      WHERE a.tenant_id=s.tenant_id AND a.snapshot_id=s.id
                        AND a.event_type='HISTORICAL_IMPORT' AND a.result='SUCCESS') AS historicalImport
               FROM dcc_registration_certificate_snapshot s WHERE tenant_id=? AND version_id=? AND deleted=0
              ORDER BY revision_no DESC,id DESC
             """,tenantId,versionId);
-        var files=jdbc.queryForList("""
-            SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName,f.bound_at AS boundAt
+    }
+
+    List<Map<String,Object>> files(Long tenantId, Long certificateId, Long versionId) {
+        return jdbc.queryForList("""
+            SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName,f.bound_at AS boundAt,
+                   f.owner_type AS ownerType, f.owner_id AS ownerId, f.status AS fileStatus
               FROM dcc_registration_certificate_file f
              WHERE f.tenant_id=? AND f.deleted=0 AND f.status='BOUND'
                AND ((f.owner_type='VERSION' AND f.owner_id=?) OR
@@ -42,6 +53,9 @@ public class DccRegistrationCertificateEvidenceService {
                        AND sd.status='EFFECTIVE' AND sd.deleted=0)))
              ORDER BY f.bound_at,f.id
             """,tenantId,versionId,versionId,certificateId,versionId,certificateId);
+    }
+
+    List<Map<String,Object>> applications(Long tenantId, Long certificateId, Long versionId) {
         var applications=jdbc.queryForList("""
             SELECT r.id,r.request_type AS requestType,r.status,r.requester_user_id AS requesterUserId,
                    u.nickname AS requesterName,r.requested_at AS requestedAt,r.completed_at AS completedAt,
@@ -51,14 +65,21 @@ public class DccRegistrationCertificateEvidenceService {
               LEFT JOIN system_users u ON u.id=r.requester_user_id AND u.tenant_id=r.tenant_id AND u.deleted=0
               LEFT JOIN dcc_registration_certificate_bpm_binding b ON b.request_id=r.id AND b.tenant_id=r.tenant_id AND b.deleted=0
              WHERE r.tenant_id=? AND r.certificate_id=? AND r.request_type='UPLOAD_CERTIFICATE' AND r.deleted=0
-               AND EXISTS (SELECT 1 FROM dcc_registration_certificate_access_request_file rf
+               AND (EXISTS (SELECT 1 FROM dcc_registration_certificate_change ch
+                      WHERE ch.tenant_id=r.tenant_id AND ch.certificate_id=r.certificate_id AND ch.deleted=0
+                        AND ch.source_version_id=? AND ch.approval_request_id=r.id)
+                 OR (JSON_UNQUOTE(JSON_EXTRACT(r.detail_json,'$.operation'))='MODIFY_CERTIFICATE_ATTRIBUTES'
+                     AND EXISTS (SELECT 1 FROM dcc_registration_certificate_snapshot s
+                       WHERE s.tenant_id=r.tenant_id AND s.version_id=? AND s.deleted=0
+                         AND TRIM(CAST(s.id AS CHAR(20)))=JSON_UNQUOTE(JSON_EXTRACT(r.detail_json,'$.snapshotId'))))
+                 OR EXISTS (SELECT 1 FROM dcc_registration_certificate_access_request_file rf
                 JOIN dcc_registration_certificate_file bf ON bf.id=rf.business_file_id AND bf.tenant_id=rf.tenant_id AND bf.deleted=0
                 WHERE rf.tenant_id=r.tenant_id AND rf.request_id=r.id AND rf.deleted=0
                  AND ((bf.owner_type='VERSION' AND bf.owner_id=?) OR
                   (bf.owner_type='CHANGE' AND EXISTS(SELECT 1 FROM dcc_registration_certificate_change ch
-                   WHERE ch.tenant_id=bf.tenant_id AND ch.id=bf.owner_id AND ch.source_version_id=? AND ch.deleted=0))))
+                   WHERE ch.tenant_id=bf.tenant_id AND ch.id=bf.owner_id AND ch.source_version_id=? AND ch.certificate_id=r.certificate_id AND ch.deleted=0)))))
              ORDER BY r.requested_at DESC,r.id DESC
-            """,tenantId,certificateId,versionId,versionId);
+            """,tenantId,certificateId,versionId,versionId,versionId,versionId);
         for (var application : applications) {
             // Task-local opinions are the authoritative audit trail for both existing and new applications.
             Object processId = application.get("bpmProcessInstanceId");
@@ -99,7 +120,8 @@ public class DccRegistrationCertificateEvidenceService {
                 }
             }
             application.put("files",jdbc.queryForList("""
-                SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName,rf.status
+                SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName,rf.status,
+                       f.owner_type AS ownerType,f.owner_id AS ownerId,f.status AS fileStatus
                  FROM dcc_registration_certificate_access_request_file rf
                  JOIN dcc_registration_certificate_file f ON f.id=rf.business_file_id AND f.tenant_id=rf.tenant_id AND f.deleted=0
                  WHERE rf.tenant_id=? AND rf.request_id=? AND rf.deleted=0 ORDER BY rf.id
@@ -111,6 +133,6 @@ public class DccRegistrationCertificateEvidenceService {
                  WHERE i.tenant_id=? AND ch.approval_request_id=? ORDER BY i.id
                 """,tenantId,application.get("id")));
         }
-        return Map.of("snapshots",snapshots,"files",files,"applications",applications);
+        return applications;
     }
 }

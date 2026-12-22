@@ -5,6 +5,15 @@ import java.time.LocalDateTime;
 import java.util.List;
 @Mapper
 public interface DccSourceNameReservationMapper {
+    // The legacy proof seals the master's number and each registered version's version_no.
+    @Select("""
+            SELECT COUNT(*) FROM dcc_legacy_source_name_evidence
+            WHERE tenant_id = #{tenant} AND legacy_master_id = #{master}
+              AND (#{numberChanged} = 1 OR controlled_file_id = #{file})
+            """)
+    long countAffectedLegacyEvidence(@Param("tenant") Long tenant, @Param("master") Long master,
+                                     @Param("file") Long file, @Param("numberChanged") boolean numberChanged);
+
     @Select("SELECT * FROM dcc_source_name_reservation WHERE tenant_id=#{tenant} AND modern_master_id=#{master} AND reservation_kind='MODERN' AND active=1 ORDER BY source_name_key FOR UPDATE")
     List<DccSourceNameReservationDO> lockModernNames(@Param("tenant") Long tenant,@Param("master") Long master);
     @Select("SELECT * FROM dcc_source_name_reservation WHERE tenant_id=#{tenant} AND source_name_key=#{key} FOR UPDATE")

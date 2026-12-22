@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import type { ProjectFolder } from './projectAttributes'
 
 export interface ControlledImportProject {
   id: number | string
@@ -7,6 +8,7 @@ export interface ControlledImportProject {
 }
 
 export interface ControlledImportOptions {
+  qmsFolders: ProjectFolder[]
   projects: ControlledImportProject[]
   folders: Array<{ id: number | string; parentId: number | string; name: string }>
   fileTypes: Array<{ categoryId: number | string; fileTypeTaxonomyId: number | string; label: string; uploadBlocker?: string | null }>

@@ -50,14 +50,17 @@ const renderer = vue.createRenderer({
 })
 const text = n => (n.type === '#comment' ? '' : n.text) + n.children.map(text).join('')
 const findAll = (n, type) => [...(n.type === type ? [n] : []), ...n.children.flatMap(child => findAll(child, type))]
-function mount(c, props) {
+function mount(c, props, formApi) {
   const target = node('root'), errors = []
   const app = renderer.createApp(c, props)
   app.config.warnHandler = () => {}
   app.config.errorHandler = error => { errors.push(error) }
   app.directive('loading', {})
   for (const tag of ['ContentWrap', 'el-dialog', 'el-select', 'el-option', 'el-radio-group', 'el-radio', 'el-input', 'el-button', 'el-alert', 'el-form', 'el-form-item', 'el-descriptions', 'el-descriptions-item', 'el-tag', 'el-collapse', 'el-collapse-item', 'el-checkbox', 'el-date-picker', 'el-empty']) {
-    app.component(tag, { inheritAttrs: false, setup: (_, context) => () => vue.h(tag, context.attrs, [context.slots.default?.(), context.slots.footer?.()]) })
+    app.component(tag, { inheritAttrs: false, setup: (_, context) => {
+      if (tag === 'el-form' && formApi) context.expose(formApi)
+      return () => vue.h(tag, context.attrs, [context.slots.default?.(), context.slots.footer?.()])
+    } })
   }
   app.component('el-table', { props: ['data'], setup: (p, { slots }) => { vue.provide('rows', vue.toRef(p, 'data')); return () => vue.h('el-table', {}, slots.default?.()) } })
   app.component('el-table-column', { inheritAttrs: false, setup: (_, context) => {
@@ -153,6 +156,68 @@ test('mounted project folder table shows draft and formal versions and emits the
     await flush(); noRawDraft(mounted); assert.match(text(mounted.root), /A\/1/)
     findAll(mounted.root, 'el-button').find(n => text(n) === '浏览').props.onClick()
     assert.equal(events[0].controlledFileId, FILE); assert.equal(events[0].versionNo, 'A/1-2')
+  } finally { mounted.unmount() }
+})
+
+test('the document control button edits only an active source, never a draft, history or fixed reference', () => {
+  const active = { ...candidate(SECOND, 'B/4'), status: 'ACTIVE', controlled: true, executable: true }
+  const history = { ...candidate('123', 'A/1'), status: 'SUPERSEDED' }
+  for (const allowed of [false, true]) {
+    const events = []
+    const mounted = mount(component('browser/ProjectFolderFileTable.vue'), {
+      files: [candidate(), history, active], usage: {}, keyword: '', readOnly: true, loading: false,
+      references: [{ reference: { id: '61' }, selectedVersion: { ...active, controlledFileId: '456' } }],
+      canReference: false, canModifyIdentity: file => allowed && file.status === 'ACTIVE',
+      onModify: file => events.push(file)
+    })
+    try {
+      assert.deepEqual(mounted.errors, [])
+      const buttons = findAll(mounted.root, 'el-button').filter(n => text(n) === '修改')
+      assert.equal(buttons.length, allowed ? 1 : 0)
+      if (allowed) {
+        buttons[0].props.onClick()
+        assert.equal(events[0].controlledFileId, SECOND)
+      }
+    } finally { mounted.unmount() }
+  }
+})
+
+test('the identity editor preserves original values, blocks duplicate saves and keeps failed edits open', async () => {
+  const file = { ...candidate(FILE, 'B/4'), status: 'ACTIVE' }
+  const calls = [], events = []
+  const api = { updateControlledFileIdentity: async (id, data) => {
+    calls.push({ id, data })
+    if (calls.length === 1) throw new Error('文件编号已重复')
+  } }
+  const mounted = mount(component('browser/ControlledFileIdentityDialog.vue', {
+    '@/api/dcc/controlledFile/identity': api
+  }), {
+    file, modelValue: true, 'onUpdate:modelValue': value => events.push(value), onSaved: () => events.push('saved')
+  }, { validate: async () => true })
+  try {
+    const inputs = findAll(mounted.root, 'el-input')
+    assert.deepEqual(inputs.map(n => n.props.modelValue), [file.fileName, file.fileNumber, 'B/4'])
+    const save = findAll(mounted.root, 'el-button').find(n => text(n) === '保存')
+    assert.equal(save.props.disabled, true)
+    inputs[0].props['onUpdate:modelValue']('新名称.pdf')
+    inputs[1].props['onUpdate:modelValue']('INT/PD')
+    inputs[2].props['onUpdate:modelValue']('B/5')
+    await flush()
+    assert.equal(save.props.disabled, false)
+    await Promise.all([save.props.onClick(), save.props.onClick()])
+    await flush()
+    assert.deepEqual(calls, [{ id: FILE, data: {
+      fileName: '新名称.pdf', fileNumber: 'INT/PD', versionNo: 'B/5',
+      expectedFileName: file.fileName, expectedFileNumber: file.fileNumber, expectedVersionNo: 'B/4'
+    } }])
+    assert.deepEqual(events, [])
+    assert.equal(findAll(mounted.root, 'el-alert')[0].props.title, '文件编号已重复')
+    assert.equal(inputs[0].props.modelValue, '新名称.pdf')
+    inputs[1].props['onUpdate:modelValue']('INT/PD-2')
+    await save.props.onClick()
+    assert.equal(calls[1].data.fileNumber, 'INT/PD-2')
+    assert.deepEqual(events, [false, 'saved'])
+    assert.deepEqual(mounted.errors, [])
   } finally { mounted.unmount() }
 })
 

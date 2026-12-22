@@ -880,6 +880,8 @@ export const getControlledFileRelationPermissions = async (
 interface ProjectBrowserRow extends Omit<SelectorRow, 'latestControlledFileId' | 'currentActiveControlledFileId'> {
   referenceProjection?: unknown
   canEditFile?: boolean
+  canDownloadOriginal?: boolean
+  folderGrantOnly?: boolean
   latestControlledFileId?: Identity | null
   currentActiveControlledFileId?: Identity | null
   fileName: string
@@ -933,6 +935,8 @@ export const loadDccProjectBrowserPage = async (
   const list = response.list.filter(row => row.referenceProjection == null).map((row): FileCandidate => {
     const id = identity(row.id), masterId = identity(row.masterId), rowProjectId = identity(row.dccProjectCodeId)
     const rowFolderId = row.projectFolderId == null ? null : identity(row.projectFolderId)
+    const currentActiveControlledFileId = row.currentActiveControlledFileId == null
+      ? null : identity(row.currentActiveControlledFileId)
     if (
       identity(row.tenantId) !== tenant || versions.has(id) ||
       typeof row.controlled !== 'boolean' || typeof row.pendingEffect !== 'boolean' ||
@@ -943,21 +947,21 @@ export const loadDccProjectBrowserPage = async (
       (row.pendingEffect && (!row.controlled || row.executable)) ||
       (row.executable && (!row.controlled || row.status !== 'ACTIVE')) ||
       (options.status !== undefined && row.status !== options.status) ||
-      (latestVersionOnly && (row.currentActiveControlledFileId == null || identity(row.currentActiveControlledFileId) !== id ||
+      (latestVersionOnly && (currentActiveControlledFileId !== id ||
         row.status !== 'ACTIVE' || row.controlled !== true || row.executable !== true || row.pendingEffect !== false)) ||
       (projectId !== undefined && rowProjectId !== projectId) ||
       (directory && rowFolderId !== folderId)
     ) throw new Error('项目文件响应包含失配的版本、项目或权限事实')
     if (row.latestControlledFileId != null) identity(row.latestControlledFileId)
-    if (row.currentActiveControlledFileId != null) identity(row.currentActiveControlledFileId)
     versions.add(id)
     return {
-      tenantId: tenant, controlledFileId: id, masterId, projectId: rowProjectId,
+      tenantId: tenant, controlledFileId: id, currentActiveControlledFileId, masterId, projectId: rowProjectId,
       projectName: row.projectName, projectFolderId: rowFolderId,
       folderName: row.projectFolderName || '未记录',
       fileName: row.fileName, fileNumber: row.fileNumber, versionNo: row.versionNo,
       status: row.status, controlled: row.controlled, pendingEffect: row.pendingEffect,
-      executable: row.executable, canPreview: row.canPreview, canEditFile: row.canEditFile
+      executable: row.executable, canPreview: row.canPreview, canEditFile: row.canEditFile,
+      canDownloadOriginal: row.canDownloadOriginal, folderGrantOnly: row.folderGrantOnly
     }
   })
   return { list, total: response.total, referenceRows }

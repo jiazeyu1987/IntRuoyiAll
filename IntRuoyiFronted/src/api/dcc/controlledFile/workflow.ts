@@ -2604,6 +2604,10 @@ export const deleteWithdrawnControlledFile = async (id: number | string): Promis
   return await request.delete({ url: `/dcc/controlled-files/${id}/withdrawn-flow` })
 }
 
+export const deleteControlledFileFromBrowser = async (id: number | string): Promise<boolean> => {
+  return await request.delete({ url: `/dcc/controlled-files/${id}/browser-entry` })
+}
+
 export const resubmitWithdrawnControlledFile = async (id: number | string): Promise<number> => {
   return await request.post({ url: `/dcc/controlled-files/${id}/resubmit` })
 }

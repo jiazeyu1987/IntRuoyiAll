@@ -4,6 +4,9 @@
     class="registration-certificate-renewal-dialog"
     data-testid="registration-certificate-renewal-dialog"
     destroy-on-close
+    :close-on-click-modal="!saving"
+    :close-on-press-escape="!saving"
+    :show-close="!saving"
     title="延续注册证"
     width="860px"
     @closed="handleClosed"
@@ -64,7 +67,7 @@
           </el-form-item>
         </el-col>
         <el-col v-if="!isCeRenewal" :span="12" :xs="24">
-          <el-form-item label="类别否变更" prop="categoryChanged">
+          <el-form-item label="产品分类是否变更" prop="categoryChanged">
             <el-select
               v-model="form.categoryChanged"
               placeholder="请选择"
@@ -123,28 +126,26 @@
           </el-form-item>
         </el-col>
         <el-col v-if="isCeRenewal" :span="24" :xs="24">
-          <UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件-产品证明信" hint="选择文件" />
-          <div class="renewal-upload-category"><div class="renewal-upload-category__heading">其他上传文件</div><div class="renewal-upload-category__rows is-columns">
-            <UploadMaterialSlot prototype grouped stacked v-model="ceDocFiles" title="DoC（符合性声明）" hint="选择文件" />
-            <UploadMaterialSlot prototype grouped stacked v-model="ceIfuFiles" title="IFU（使用说明书）" hint="选择文件" />
-            <UploadMaterialSlot prototype grouped stacked v-model="ceOtherFiles" title="其他文件" hint="选择文件" />
-          </div></div>
+          <OptionalCeMaterials v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/>
         </el-col>
         <el-col v-else :span="24" :xs="24">
-          <UploadMaterialSlot v-model="attachments" title="延续附件" hint="可选，支持多个文件" />
+          <UploadMaterialSlot v-model="domesticModelFiles" title="型号规格表" hint="选传，支持多个文件"/>
+          <UploadMaterialSlot v-model="domesticTechnicalFiles" title="技术要求" hint="选传，支持多个文件"/>
+          <UploadMaterialSlot v-model="domesticOtherFiles" title="其他" hint="选传，支持多个文件"/>
         </el-col>
         <el-col v-if="!isCeRenewal" :span="24" :xs="24">
           <el-divider content-position="left">延续生效时的作废选择</el-divider>
           <el-checkbox v-model="voidOriginalCertificate">延续生效后作废原注册证</el-checkbox>
           <div class="renewal-void-list">
             <el-checkbox v-for="item in appliedChanges" :key="item.changeId" v-model="voidChangeIds" :value="String(item.changeId)">
-              作废变更批件 #{{ item.changeId }}（{{ item.approvalDate || '日期未记录' }} · {{ item.itemType || '注册证变更' }}）
+              作废变更批件 #{{ item.changeId }}（{{ renewalDateLabel(item.approvalDate) }} · {{ item.itemType ? formatRegistrationCertificateChangeType(item.itemType) : '注册证变更' }} · {{ item.originalFileName || (item.carried ? '沿用批件，原版本文件名不可见' : '未记录文件名') }}）
             </el-checkbox>
           </div>
           <el-alert title="此处只记录选择；原证和变更批件会等续证到达生效日后再作废。" type="info" :closable="false" />
         </el-col>
       </el-row>
     </el-form>
+
     <el-alert v-if="historyError || submitError" :title="historyError || submitError" type="error" show-icon :closable="false" />
 
     <template #footer>
@@ -156,15 +157,18 @@
 
 <script setup lang="ts">
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
+import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
 import {
   submitRegistrationCertificateRenewal,
   getRegistrationCertificateHistory,
   type DccRegistrationCertificateHistoryItemVO,
   type DccRegistrationCertificatePageItemVO
 } from '@/api/dcc/registrationCertificate'
+import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
 import { parseFacts } from '../shared/facts'
+import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
 import {
@@ -193,16 +197,27 @@ const historyError = ref('')
 const fileList = ref<UploadUserFile[]>([])
 const selectedFile = ref<File | null>(null)
 const attachments = ref<UploadUserFile[]>([])
+const domesticModelFiles=ref<UploadUserFile[]>([]),domesticTechnicalFiles=ref<UploadUserFile[]>([]),domesticOtherFiles=ref<UploadUserFile[]>([])
 const ceProductProofFiles = ref<UploadUserFile[]>([])
 const ceDocFiles = ref<UploadUserFile[]>([])
 const ceIfuFiles = ref<UploadUserFile[]>([])
 const ceOtherFiles = ref<UploadUserFile[]>([])
 const voidOriginalCertificate = ref(false)
 const voidChangeIds = ref<string[]>([])
-const historyRows = ref<DccRegistrationCertificateHistoryItemVO[]>([])
+type RenewalChange = Pick<DccRegistrationCertificateHistoryItemVO, 'changeId' | 'changeStatus' | 'approvalDate' | 'originalFileName'> & { carried?: boolean; itemType?: DccRegistrationCertificateHistoryItemVO['itemType'] }
+const historyRows = ref<RenewalChange[]>([])
+let historyRequest = 0
 const appliedChanges = computed(() => [...new Map(historyRows.value
   .filter((item) => item.changeId != null && item.changeStatus === 'APPLIED')
   .map((item) => [String(item.changeId), item])).values()])
+const renewalDateLabel = (value: unknown) => {
+  if (Array.isArray(value) && value.length === 3 && value.every(part => Number.isInteger(Number(part)))) {
+    const [year, month, day] = value.map(Number)
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  }
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  return '\u65e5\u671f\u672a\u8bb0\u5f55'
+}
 const REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS = ['三类', '二类', '一类'] as const
 const RENEWAL_DATE_ORDER_MESSAGE = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const RENEWAL_APPROVAL_DATE_MESSAGE = '批准日期不能晚于当前日期'
@@ -225,19 +240,52 @@ const currentCertificateNo = computed(() => {
     ? facts.ceCertificates?.at(-1)?.certificateNo ?? ''
     : certificate.value.certificateNo
 })
-watch(() => [props.modelValue, props.certificate], () => {
-  if (props.modelValue && isCeRenewal.value) form.certificateNo = currentCertificateNo.value
-  if (props.modelValue && props.certificate && !isCeRenewal.value) {
-    const certificateId = props.certificate.certificateId
-    const versionId = props.certificate.versionId
-    historyLoading.value = true
-    historyError.value = ''
-    submitError.value = ''
-    historyRows.value = []
-    void getRegistrationCertificateHistory(certificateId, versionId)
-      .then((rows) => { if (props.certificate?.certificateId === certificateId) historyRows.value = rows })
-      .catch((error) => { if (props.certificate?.certificateId === certificateId) historyError.value = resolveRegistrationCertificateUserMessage(error, '读取历史变更批件失败') })
-      .finally(() => { if (props.certificate?.certificateId === certificateId) historyLoading.value = false })
+const retainedApprovals = async (certificateId: string | number, versionId: string | number, ids: Array<string | number>) => {
+  const retained = new Set(ids.map(String))
+  const archive = await getRegistrationArchive(certificateId, versionId)
+  const decisions = archive.domesticDecisions.filter((row) => retained.has(String(row.changeId)))
+  if (new Set(decisions.map((row) => String(row.changeId))).size !== retained.size) {
+    throw new Error('沿用批件记录不完整，请刷新注册证后重试')
+  }
+  const active = decisions.filter((row) => row.status === 'APPLIED')
+  // 仅在原版本允许查看时读取其文件名，批件日期和状态来自当前延续记录。
+  const visible = new Set(archive.relatedVersionIds.map(String))
+  const sources = [...new Set(active.map((row) => String(row.sourceVersionId)).filter((id) => visible.has(id)))]
+  const history = (await Promise.all(sources.map((id) => getRegistrationCertificateHistory(certificateId, id)))).flat()
+  const visibleRows = new Map(history.filter((row) => row.changeStatus === 'APPLIED' && row.originalFileName)
+    .map((row) => [String(row.changeId), row]))
+  return active.map((row) => ({
+    changeId: row.changeId, changeStatus: row.status, approvalDate: row.approvalDate,
+    originalFileName: visibleRows.get(String(row.changeId))?.originalFileName,
+    itemType: visibleRows.get(String(row.changeId))?.itemType, carried: true
+  }))
+}
+
+watch(() => [props.modelValue, props.certificate], async (_, previous) => {
+  if (props.modelValue && previous) resetForm()
+  const request = ++historyRequest
+  historyRows.value = []
+  historyLoading.value = false
+  historyError.value = ''
+  voidChangeIds.value = []
+  voidOriginalCertificate.value = false
+  if (!props.modelValue || !props.certificate) return
+  if (isCeRenewal.value) {
+    form.certificateNo = currentCertificateNo.value
+    return
+  }
+  const { certificateId, versionId, factsJson } = props.certificate
+  historyLoading.value = true
+  submitError.value = ''
+  try {
+    const rows = await getRegistrationCertificateHistory(certificateId, versionId)
+    const ids = parseFacts(factsJson).domesticChangeIds
+    const carried = ids?.length ? await retainedApprovals(certificateId, versionId, ids) : []
+    if (request === historyRequest) historyRows.value = [...carried, ...rows]
+  } catch (error) {
+    if (request === historyRequest) historyError.value = resolveRegistrationCertificateUserMessage(error, '读取历史变更批件失败')
+  } finally {
+    if (request === historyRequest) historyLoading.value = false
   }
 }, { immediate: true })
 
@@ -311,7 +359,7 @@ const rules = reactive<FormRules>({
     { required: true, message: '请选择有效期至', trigger: 'change' },
     { validator: validateRenewalDateOrder, trigger: 'change' }
   ],
-  categoryChanged: [{ required: true, message: '请选择类别否变更', trigger: 'change' }],
+  categoryChanged: [{ required: true, message: '请选择产品分类是否变更', trigger: 'change' }],
   certificateNo: [
     {
       validator: (_rule, value: string, callback) => {
@@ -339,6 +387,7 @@ const rules = reactive<FormRules>({
 })
 
 const resetForm = () => {
+  ++historyRequest
   submissionKey.clear()
   submitError.value = ''
   form.approvalDate = ''
@@ -350,6 +399,7 @@ const resetForm = () => {
   fileList.value = []
   selectedFile.value = null
   attachments.value = []
+  domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticOtherFiles.value=[]
   ceProductProofFiles.value = []
   ceDocFiles.value = []
   ceIfuFiles.value = []
@@ -363,7 +413,7 @@ const resetForm = () => {
 }
 
 const handleClosed = () => {
-  resetForm()
+  if (!props.modelValue) resetForm()
 }
 
 const handleFileChange = (uploadFile: UploadFile, uploadFiles: UploadFiles) => {
@@ -385,6 +435,16 @@ const handleCategoryChanged = () => {
 }
 
 const submit = async () => {
+  if (saving.value || !props.modelValue) return
+  saving.value = true
+  try {
+    await submitRenewal(historyRequest)
+  } finally {
+    saving.value = false
+  }
+}
+
+const submitRenewal = async (request: number) => {
   if (!isCeRenewal.value && (historyLoading.value || historyError.value)) return
   submitError.value = ''
   if (props.certificate && parseFacts(props.certificate.factsJson).certificateType === 'FDA') {
@@ -393,7 +453,7 @@ const submit = async () => {
   }
   if (!formRef.value) return
   const valid = await formRef.value.validate(() => undefined)
-  if (!valid) return
+  if (!valid || request !== historyRequest || !props.modelValue) return
   if (!props.certificate) {
     message.error('缺少当前注册证行，无法提交延续申请')
     return
@@ -438,26 +498,25 @@ const submit = async () => {
   if (isCeRenewal.value) {
     if (![appendFiles('ceProductProofFiles', ceProductProofFiles.value), appendFiles('ceDocFiles', ceDocFiles.value),
       appendFiles('ceIfuFiles', ceIfuFiles.value), appendFiles('ceOtherFiles', ceOtherFiles.value)].every(Boolean)) return
-  } else if (!appendFiles('attachments', attachments.value)) return
+  } else if (![appendFiles('domesticModelFiles',domesticModelFiles.value),appendFiles('domesticTechnicalFiles',domesticTechnicalFiles.value),appendFiles('domesticOtherFiles',domesticOtherFiles.value)].every(Boolean)) return
 
-  saving.value = true
   try {
     await submitRegistrationCertificateRenewal(
       props.certificate.certificateId,
       payload,
       submissionKey.get()
     )
+    if (request !== historyRequest) return
     submissionKey.clear()
     message.success('延续注册证已提交注册部经理审批')
     dialogVisible.value = false
     emit('saved')
   } catch (error) {
+    if (request !== historyRequest) return
     const messageText = resolveRegistrationCertificateUserMessage(error, '提交延续申请失败')
     submitError.value = messageText.includes('流程定义不存在')
       ? '未找到注册证延续审批流程。请联系流程配置负责人核对延续流程及业务绑定后重试。'
       : messageText
-  } finally {
-    saving.value = false
   }
 }
 </script>
@@ -467,8 +526,6 @@ const submit = async () => {
   .renewal-upload-category { margin: 12px 0; }
   .renewal-upload-category__heading { margin: 2px 0 7px; color: var(--el-text-color-primary); font-size: 13px; }
   .renewal-upload-category__rows { padding: 0; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
-  .renewal-upload-category__rows.is-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .renewal-upload-category__rows.is-columns > :last-child { border-right: 0; }
 }
 .registration-certificate-renewal-dialog.el-dialog {
   max-width: calc(100vw - 24px);
@@ -513,9 +570,6 @@ const submit = async () => {
 }
 
 @media (max-width: 720px) {
-  .registration-certificate-renewal-dialog .renewal-upload-category__rows.is-columns { grid-template-columns: minmax(0, 1fr); }
-  .registration-certificate-renewal-dialog .renewal-upload-category__rows.is-columns > * { border-right: 0; border-bottom: 1px solid #e2e8f0; }
-  .registration-certificate-renewal-dialog .renewal-upload-category__rows.is-columns > :last-child { border-bottom: 0; }
   .registration-certificate-renewal-dialog {
     .el-dialog__body {
       padding: 20px 16px !important;
