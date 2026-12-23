@@ -24,7 +24,8 @@ assert.match(dialog, /String\(current\.versionId\) !== String\(props\.versionId\
 assert.match(dialog, /:disabled="saving \|\| loading \|\| resolving \|\| !detail" @click="submit"/)
 assert.match(dialog, /snapshotChanges\.value = \{ \.\.\.current, \.\.\.frozen\?\.input\?\.snapshotChanges \}/)
 assert.match(dialog, /getRegistrationCertificateEvidence\(id, current\.versionId\)/)
-assert.match(dialog, /approvedKFiles\(await getRegistrationArchive\(id, current\.versionId\)/)
+assert.match(dialog, /facts\.certificateType === 'FDA'\s+\? approvedFdaFiles/)
+assert.match(dialog, /approvedFdaFiles\(await getRegistrationArchive\(id, current\.versionId\)/)
 assert.doesNotMatch(dialog, /voidRegistrationCertificate|选择办理类型|v-model="form\.changeTypes"/)
 for (const [key, field] of Object.entries({
   PRODUCT_NAME: 'productName', MODEL_SPECIFICATION: 'modelSpecification',

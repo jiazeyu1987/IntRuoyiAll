@@ -163,7 +163,7 @@
 import { computed, ref, watch } from 'vue'
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { checkPermi, checkRole } from '@/utils/permission'
-import { approvedKFiles, clearInactiveFdaFields } from '../change/fdaChange'
+import { approvedFdaFiles, clearInactiveFdaFields } from '../change/fdaChange'
 import ChangeFormFrame from '../change/ChangeFormFrame.vue'
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import ModifyMaterials from './ModifyMaterials.vue'
@@ -509,8 +509,8 @@ watch(
       voidIds.value = []
       decisions.value = []
       if (!isFiling(facts)) {
-        const files = is510k(facts)
-          ? approvedKFiles(await getRegistrationArchive(id, current.versionId), current, facts)
+        const files = facts.certificateType === 'FDA'
+          ? approvedFdaFiles(await getRegistrationArchive(id, current.versionId), current, facts)
           : (await getRegistrationCertificateEvidence(id, current.versionId)).files
         if (run !== generation) return
         approvedFiles.value = files

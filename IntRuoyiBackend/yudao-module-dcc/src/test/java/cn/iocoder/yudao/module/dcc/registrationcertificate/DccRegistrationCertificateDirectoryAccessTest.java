@@ -94,5 +94,25 @@ class DccRegistrationCertificateDirectoryAccessTest {
         var expected = new DccRegistrationCertificateCatalogSelectionService.Detail(7L, "来源", "一级", "二级", "01", "产品", "0007");
         assertEquals(List.of(expected), service.details(1L, List.of(7L,9L,10L)));
         assertTrue(service.details(1L, List.of()).isEmpty());
+
+        jdbc.execute("""
+                INSERT INTO dcc_product_catalog_node VALUES
+                  (1,5,1,4,'直接挂来源','02'),(1,6,2,4,'无二级','03'),
+                  (1,7,1,3,'直挂二级',null),(1,8,7,4,'无一级','04'),
+                  (1,9,90,4,'跨租户','05'),(2,90,0,1,'其他来源',null),
+                  (1,10,99,4,'断链','06'),(1,11,4,4,'同级父节点','07')
+                """);
+        jdbc.execute("""
+                INSERT INTO dcc_product_catalog VALUES
+                  (1,10,5,'0010',0),(1,11,6,'0011',0),(1,12,8,'0012',0),
+                  (1,13,9,'0013',0),(1,14,10,'0014',0),(1,15,11,'0015',0)
+                """);
+        var historical = service.details(1L, List.of(10L, 11L, 12L, 13L, 14L, 15L));
+        assertEquals(3, historical.size());
+        assertEquals(Set.of(
+                new DccRegistrationCertificateCatalogSelectionService.Detail(10L, "来源", null, null, "02", "直接挂来源", "0010"),
+                new DccRegistrationCertificateCatalogSelectionService.Detail(11L, "来源", "一级", null, "03", "无二级", "0011"),
+                new DccRegistrationCertificateCatalogSelectionService.Detail(12L, "来源", null, "直挂二级", "04", "无一级", "0012")),
+                Set.copyOf(historical));
     }
 }

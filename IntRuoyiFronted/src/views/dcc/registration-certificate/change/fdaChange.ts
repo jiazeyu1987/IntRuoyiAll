@@ -1,6 +1,7 @@
 import type { DccRegistrationCertificateDetailVO } from '@/api/dcc/registrationCertificate'
 import type { Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { is510k, parseFacts, type CertificateFacts } from '../shared/facts'
+import { materialView, snapshotFor } from '../detail/materials'
 
 // 只处理本次提交的副本，用户切回原选项时仍可恢复未提交的草稿。
 export function clearInactiveFdaFields(facts: CertificateFacts) {
@@ -28,7 +29,7 @@ const same = (a: Id, b: Id) => String(a) === String(b)
 
 // Use the same effective selection as the detail view and merged PDF. Legacy
 // snapshots may still contain raw references to files from a previous K number.
-export function approvedKFiles(
+export function approvedFdaFiles(
   archive: RegistrationArchive,
   detail: DccRegistrationCertificateDetailVO,
   approved: CertificateFacts
@@ -37,6 +38,16 @@ export function approvedKFiles(
   if (version.status !== 'CURRENT' || !same(version.id, detail.versionId) ||
       !same(snapshotId, detail.snapshotId)) {
     throw new Error('注册证版本或快照已变化，请重新打开变更表单')
+  }
+  if (!is510k(approved)) {
+    // The evidence endpoint also returns previous submissions, including retired 510(k) originals.
+    const snapshot = snapshotFor(archive, snapshotId)
+    const current = parseFacts(snapshot.factsJson)
+    if (current.certificateType !== 'FDA' || current.submissionType !== approved.submissionType)
+      throw new Error('当前快照与已批准的 FDA 提交类型不一致，请重新打开变更表单')
+    const applicable = materialView([archive], archive, snapshot, false).current
+    const ids = new Set(applicable.map(file => String(file.id)))
+    return files.filter(file => ids.has(String(file.id)))
   }
   const selection = fdaSelections.find(item => same(item.snapshotId, snapshotId))
   if (!selection || selection.kpNumber !== approved.kpNumber) {

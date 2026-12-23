@@ -99,7 +99,7 @@ import { getUploadEntrustedEnterprises, getRegistrationCertificateDetail, getReg
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import FdaChangeDraftBar from './FdaChangeDraft.vue'
 import type { FdaChangeDraft } from './fdaChangeDraft'
-import { approvedKFiles, clearInactiveFdaFields, kMaterialKinds, type KMaterialKind } from './fdaChange'
+import { approvedFdaFiles, clearInactiveFdaFields, kMaterialKinds, type KMaterialKind } from './fdaChange'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-CHANGE')
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
@@ -284,10 +284,10 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
   retainedFiles.value=filing.value ? [] : source.files.map(file=>({...file,retained:true}))
  }
  const approved = approvedFacts.value
- if (is510k(approved)) {
+ if (approved.certificateType === 'FDA') {
    const archive = await getRegistrationArchive(certificateId, data.versionId)
    if (current !== generation) return
-   approvedFiles.value = approvedKFiles(archive, data, approved)
+   approvedFiles.value = approvedFdaFiles(archive, data, approved)
  } else if (!isFiling(approved)) {
    const evidence = await getRegistrationCertificateEvidence(certificateId, data.versionId)
    if (current !== generation) return

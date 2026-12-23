@@ -374,7 +374,7 @@ for (const type of ['TRADITIONAL_510K','ABBREVIATED_510K','SPECIAL_510K']) {
 }
 
 test('FDA 重新使用原 K 号时与变更表单一致，旧号其他附件仅留在当时快照', () => {
-  const { approvedKFiles } = load('change/fdaChange')
+  const { approvedFdaFiles } = load('change/fdaChange')
   const a = fda('TRADITIONAL_510K')
   const original = a.snapshots[0]
   const other = 'FDA_PRODUCT_DESCRIPTION_OTHER'
@@ -391,7 +391,7 @@ test('FDA 重新使用原 K 号时与变更表单一致，旧号其他附件仅�
   }
   const intermediate = switchK(21, 'K2', true)
   const latest = switchK(22, 'K1', false)
-  const approved = approvedKFiles(a, { versionId: a.version.id, snapshotId: latest.id }, parseFacts(latest.factsJson))
+  const approved = approvedFdaFiles(a, { versionId: a.version.id, snapshotId: latest.id }, parseFacts(latest.factsJson))
   strict.deepEqual(approved.map(f => f.id), [2200, 2201, 2202])
   strict.deepEqual(view(a).current.map(f => f.id), approved.map(f => f.id))
   strict.equal(view(a).all.find(f => f.id === 1004).status, '退出关联')
@@ -407,6 +407,25 @@ test('PMA 转 510(k) 后只显示新号三件，PMA 批准信和 Labeling 留在
   a.fdaSelections.push(selection(101, 'K2', [2100, 2101, 2102]))
   strict.deepEqual(view(a).current.map(f => f.id), [2100, 2101, 2102])
   strict.deepEqual(view(a, [a], true, original).current.map(f => f.id), [1000, 1001, 1002])
+})
+
+test('510(k) 切换为豁免或 PMA 后，修改页只使用详情当前适用的材料，原三件仅保留在历史', () => {
+  const { approvedFdaFiles } = load('change/fdaChange')
+  for (const submissionType of ['EXEMPT', 'PMA']) {
+    const a = archive('FDA', { submissionType: 'TRADITIONAL_510K', kpNumber: 'K1' })
+    addFiles(a, [initial, kinds[1], kinds[2]])
+    const prior = a.snapshots[0]
+    a.fdaSelections.push(selection(prior.id, 'K1', [1000,1001,1002]))
+    addChange(a, 21, ['CHANGE_APPROVAL', kinds[1], 'FDA_PRODUCT_DESCRIPTION_LABELING'],
+      { submissionType, kpNumber: submissionType === 'PMA' ? 'P2' : undefined })
+    const detail = { versionId:a.version.id, snapshotId:a.snapshotId }
+    const facts = parseFacts(a.snapshots.find(s=>s.id===a.snapshotId).factsJson)
+    const files = approvedFdaFiles(a, detail, facts)
+    strict.deepEqual(files.map(f=>f.id), submissionType === 'PMA' ? [2100,2101,2102] : [2101,2102])
+    strict.deepEqual(view(a,[a],true,prior).current.map(f=>f.id),[1000,1001,1002])
+    strict.throws(()=>approvedFdaFiles(a, { ...detail, snapshotId:prior.id }, facts), /版本或快照已变化/)
+    strict.throws(()=>approvedFdaFiles(a, detail, { ...facts, submissionType:submissionType==='PMA'?'EXEMPT':'PMA' }), /提交类型不一致/)
+  }
 })
 
 test('FDA 工作簿只记录编号时，当前与历史均保留原号且不推断为 PMA 或 510(k)',()=>{

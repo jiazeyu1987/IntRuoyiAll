@@ -34,6 +34,11 @@ class DccRegistrationCertificateListCombinationSqlTest {
 
     @Test void combinedCeQuerySurvivesTheActualTenantSqlParser() {
         for (Class<?> entity : List.of(
+            cn.iocoder.yudao.module.dcc.dal.dataobject.productcatalog.DccProductCatalogDO.class,
+            cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.class,
+            cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectProductRelationDO.class,
+            cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectProductCreateRequestDO.class,
+            cn.iocoder.yudao.module.dcc.dal.dataobject.relation.DccDataRelationDO.class,
             cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO.class,
             cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO.class,
             cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO.class)) {
@@ -49,6 +54,19 @@ class DccRegistrationCertificateListCombinationSqlTest {
             assertFalse(rewritten.contains("ce.tenant_id"));
             assertTrue(rewritten.contains("cte_max_recursion_depth"));
             assertDoesNotThrow(() -> net.sf.jsqlparser.parser.CCJSqlParserUtil.parse(rewritten));
+
+            var catalog = new XMLLanguageDriver().createSqlSource(new Configuration(), SqlProvider.selectCatalogMatches(), Map.class);
+            var query = DccRegistrationCertificatePageQuery.builder().directoryId(0L)
+                    .combinedFilters(Map.of("classification", List.of("CE|Class IIa", "FDA|Class II"),
+                            "ceCertificateNo", List.of("CE-2"), "catalogProductCode", List.of("0313140101")))
+                    .sortField("catalogProductCode").sortOrder("asc").build();
+            var catalogSql = catalog.getBoundSql(Map.of("tenantId", 1L, "companyIds", List.of(10L), "query", query))
+                    .getSql().replaceAll("\\s+", " ");
+            String catalogRewritten = interceptor.parserSingle(catalogSql, null);
+            assertTrue(catalogRewritten.contains("product.tenant_id = 1"));
+            assertTrue(catalogRewritten.contains("rel.tenant_id = c.tenant_id"));
+            assertFalse(catalogRewritten.contains("ce.tenant_id"));
+            assertDoesNotThrow(() -> net.sf.jsqlparser.parser.CCJSqlParserUtil.parse(catalogRewritten));
         } finally {
             if (previous == null) cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
             else cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(previous);

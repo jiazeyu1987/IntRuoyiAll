@@ -18,13 +18,16 @@ public class DccRegistrationCertificateCatalogSelectionService {
     // Only resolve IDs from a certificate or request snapshot after the owning resource has been authorized.
     public List<Detail> details(Long tenant, Collection<Long> ids) {
         if (ids.isEmpty()) return List.of();
+        // Imported products may link directly to a source, or skip one category level.
         return new NamedParameterJdbcTemplate(jdbc).query("""
                 SELECT p.id, n1.name, n2.name, n3.name, n4.product_sequence, n4.name, p.product_code
                   FROM dcc_product_catalog p
                   JOIN dcc_product_catalog_node n4 ON n4.tenant_id=p.tenant_id AND n4.id=p.directory_node_id AND n4.depth=4
-                  JOIN dcc_product_catalog_node n3 ON n3.tenant_id=p.tenant_id AND n3.id=n4.parent_id AND n3.depth=3
-                  JOIN dcc_product_catalog_node n2 ON n2.tenant_id=p.tenant_id AND n2.id=n3.parent_id AND n2.depth=2
-                  JOIN dcc_product_catalog_node n1 ON n1.tenant_id=p.tenant_id AND n1.id=n2.parent_id AND n1.depth=1 AND n1.parent_id=0
+             LEFT JOIN dcc_product_catalog_node n3 ON n3.tenant_id=p.tenant_id AND n3.id=n4.parent_id AND n3.depth=3
+             LEFT JOIN dcc_product_catalog_node n2 ON n2.tenant_id=p.tenant_id AND n2.depth=2
+                   AND n2.id=COALESCE(n3.parent_id,n4.parent_id)
+                  JOIN dcc_product_catalog_node n1 ON n1.tenant_id=p.tenant_id AND n1.depth=1 AND n1.parent_id=0
+                   AND n1.id=COALESCE(n2.parent_id,n3.parent_id,n4.parent_id)
                  WHERE p.tenant_id=:tenant AND p.deleted=0 AND p.id IN (:ids)
                 """, Map.of("tenant", tenant, "ids", ids), (rs, index) -> new Detail(rs.getLong(1),
                 rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7)));

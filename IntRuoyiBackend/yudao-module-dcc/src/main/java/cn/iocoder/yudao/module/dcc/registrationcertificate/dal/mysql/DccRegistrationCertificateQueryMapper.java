@@ -80,17 +80,37 @@ public interface DccRegistrationCertificateQueryMapper {
         private SqlProvider() {
         }
 
-        // Explicit snapshot selection, including [], supersedes the legacy project bindings.
-        // A CASE containing EXISTS in the JOIN makes the tenant SQL parser backtrack on classification filters.
+        // A project can corroborate a detail already selected in this version, never add one.
+        // Historical BOUND rows survive project edits. An explicit selection (including []) still limits them.
+        private static final String SNAPSHOT_PROJECTS = "COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), "
+                + "JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'))";
         public static final String CATALOG_MATCH = """
                 ((JSON_EXTRACT(s.facts_json, '$.catalogDetailIds') IS NULL
-                    AND EXISTS (SELECT 1 FROM dcc_registration_certificate_product b
-                                 WHERE b.tenant_id=c.tenant_id AND b.certificate_id=c.id
-                                   AND b.product_catalog_id=product.id AND b.state='BOUND'))
-                 OR (JSON_EXTRACT(s.facts_json, '$.catalogDetailIds') IS NOT NULL
-                    AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.catalogDetailIds'), TRIM(CAST(product.id AS CHAR(20))))=1
-                      OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.catalogDetailIds'), JSON_QUOTE(TRIM(CAST(product.id AS CHAR(20)))))=1)))
-                """;
+                    OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.catalogDetailIds'), TRIM(CAST(product.id AS CHAR(20))))=1
+                    OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.catalogDetailIds'), JSON_QUOTE(TRIM(CAST(product.id AS CHAR(20)))))=1)
+                 AND (EXISTS (SELECT 1 FROM dcc_registration_certificate_product b
+                               WHERE b.tenant_id=c.tenant_id AND b.certificate_id=c.id
+                                 AND b.product_catalog_id=product.id AND b.state='BOUND')
+                   OR (JSON_EXTRACT(s.facts_json, '$.catalogDetailIds') IS NOT NULL AND EXISTS (
+                       SELECT 1 FROM (
+                           SELECT tenant_id, project_code_id, product_catalog_id
+                             FROM dcc_data_relation
+                            WHERE deleted=0 AND relation_status='CONFIRMED'
+                           UNION ALL
+                           SELECT r.tenant_id, r.project_code_id, r.product_catalog_id
+                             FROM dcc_project_product_relation r
+                             JOIN dcc_project_product_create_request q ON q.id=r.request_id AND q.tenant_id=r.tenant_id
+                              AND q.deleted=0 AND q.status='COMPLETED' AND q.generated_project_code_id=r.project_code_id
+                              AND q.generated_product_catalog_id=r.product_catalog_id AND q.relation_id=r.id
+                            WHERE r.deleted=0 AND r.relation_status='ACTIVE'
+                       ) rel
+                       JOIN dcc_project_code pj ON pj.tenant_id=rel.tenant_id AND pj.id=rel.project_code_id AND pj.deleted=0
+                       WHERE rel.tenant_id=c.tenant_id AND rel.product_catalog_id=product.id
+                         AND (JSON_CONTAINS(%1$s, TRIM(CAST(pj.id AS CHAR(20))))=1
+                           OR JSON_CONTAINS(%1$s, JSON_QUOTE(TRIM(CAST(pj.id AS CHAR(20)))))=1
+                           OR (%1$s IS NULL AND pj.id=c.project_code_id))
+                   ))))
+                """.formatted(SNAPSHOT_PROJECTS);
 
         public static String selectCatalogMatches() {
             String projection = """

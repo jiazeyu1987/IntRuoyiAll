@@ -218,6 +218,13 @@ test('new upload refuses removed certificate fields before calling the submissio
   }finally{c.app.unmount()}
  }
 })
+const approvedFdaArchive = facts => ({
+ version:{ id:200, status:'CURRENT', versionType:'INITIAL_CERTIFICATE' }, snapshotId:50,
+ snapshots:[{id:50,versionId:200,revisionNo:1,factsJson:JSON.stringify(facts)}],
+ applications:[],changes:[],domesticDecisions:[],fdaSelections:[],
+ files:['REGISTRATION_CERTIFICATE','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING'].map(
+   (fileKind,index)=>({fileKind,id:index+1,originalName:fileKind+'.pdf',ownerType:'VERSION',ownerId:200,fileStatus:'BOUND'}))
+})
 const current=()=>({certificateId:100,versionId:200,rowVersion:8,factsJson:JSON.stringify(domestic()),productName:'目前正式产品',modelSpecification:'型号',entrustedProduction:false,selfProduction:true,entrustedEnterprisesJson:'[]'})
 test('all certificate types submit actual field changes and optional notes without a change selector',async()=>{
  const source=fs.readFileSync('src/views/dcc/registration-certificate/change/ChangeDialog.vue','utf8')
@@ -227,7 +234,7 @@ test('all certificate types submit actual field changes and optional notes witho
  assert.match(template,/<label>其他变更说明<\/label><textarea v-model="other"/)
  for(const type of ['DOMESTIC','CE','FDA']){
    const original=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01',notifiedBodyCode:'0123'}:{certificateType:type,ownProduct:false,classification:'Class II',tradeName:'无',submissionType:'EXEMPT',regulationCode:'21 CFR 870.1330',listingNumber:'D498215',listingDate:'2026-01-01',customerHeld:false,factoryRegistrationStatus:'ACTIVE',changeDescription:'本次变更说明'}
-  const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original)}),getRegistrationCertificateEvidence:async()=>({files:type==='FDA'?[{fileKind:'FDA_PRODUCT_DESCRIPTION_SUMMARY'},{fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING'}]:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
+  const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),snapshotId:50,factsJson:JSON.stringify(original)}),getRegistrationArchive:async()=>approvedFdaArchive(original),getRegistrationCertificateEvidence:async()=>({files:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
   try{
    c.props.modelValue=true;await drain();c.state.files=[raw('change.pdf')];c.state.approvalDate='2026-11-01'
    c.state.files=[raw('change.pdf')];c.state.other='  ';await c.state.submit();assert.match(c.state.error,/请至少修改一项内容/);assert.equal(calls.length,0)
@@ -249,7 +256,8 @@ test('changing only classification preselects legacy values and sends the new la
     {tradeName:'无',submissionType:'EXEMPT',customerHeld:false,factoryRegistrationStatus:'ACTIVE',regulationCode:'21 CFR 870.1330',listingNumber:'D498215',listingDate:'2026-01-01'}
   const factsJson=JSON.stringify({...initial,certificateType:type,ownProduct:false,classification:legacy})
   const calls=[], c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{
-    getRegistrationCertificateDetail:async()=>({...current(),factsJson}),
+    getRegistrationCertificateDetail:async()=>({...current(),snapshotId:50,factsJson}),
+    getRegistrationArchive:async()=>approvedFdaArchive(JSON.parse(factsJson)),
     getRegistrationCertificateEvidence:async()=>({files:[{fileKind:'FDA_PRODUCT_DESCRIPTION_SUMMARY'},{fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING'}]}),
     submitRegistrationCertificateChange:async(id,data)=>calls.push(data)
   })
@@ -481,7 +489,7 @@ test('two historical project bindings for one product stay intact without any ap
 
 test('PMA requires both submission files even when both exist on the certificate, and requires fresh notes for new files',async()=>{
   const original={certificateType:'FDA',ownProduct:false,classification:'Class II',tradeName:'无',submissionType:'PMA',kpNumber:'P00001',regulationCode:'21 CFR 870.1330',listingNumber:'D498215',listingDate:'2026-01-01',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',changeDescription:'历史说明'}
- const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original)}),getRegistrationCertificateEvidence:async()=>({files:[{fileKind:'FDA_PRODUCT_DESCRIPTION_SUMMARY'},{fileKind:'FDA_PRODUCT_DESCRIPTION_LABELING'}]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
+ const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),snapshotId:50,factsJson:JSON.stringify(original)}),getRegistrationArchive:async()=>approvedFdaArchive(original),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
  try{c.props.modelValue=true;await drain();assert.deepEqual(c.state.fields.map(f=>f.key),['PRODUCT_NAME']);c.state.files=[raw('letter-1.pdf'),raw('letter-2.pdf')];c.state.approvalDate=''
  assert.equal(c.state.materialName('CHANGE_APPROVAL'),'批准信函')
  assert.equal(c.state.materialName('FDA_PRODUCT_DESCRIPTION_SUMMARY'),'Summary')
@@ -789,13 +797,13 @@ test('驳回重提等待材料回填完成才能显示和提交，关闭后迟�
  }
 })
 
-const modificationFixture = async (original) => {
+const modificationFixture = async (original, archive) => {
  const calls=[]
  const api={
   getRegistrationCertificateDetail:async()=>({...current(),certificateId:100,versionId:200,snapshotId:50,status:'CURRENT',
    ownerCompanyId:10,ownerCompanyName:'本公司',projectCodeId:11,factsJson:JSON.stringify(original)}),
   getRegistrationCertificateEvidence:async()=>({files:[]}),
-  getRegistrationArchive:async()=>({version:{status:'CURRENT',id:200},snapshotId:50,
+  getRegistrationArchive:async()=>archive ?? ({version:{status:'CURRENT',id:200},snapshotId:50,
    fdaSelections:[{snapshotId:50,kpNumber:original.kpNumber,parts:[]}],files:[]}),
   getRegistrationCertificateHistory:async()=>[],
   getAttributeCompanies:async()=>[{id:10,name:'本公司'}],getAttributeProjects:async()=>[{id:11,projectCode:'P11'}]
@@ -813,6 +821,18 @@ const heldK = () => ({certificateType:'FDA',ownProduct:true,classification:'Clas
  kpNumber:'K123456',regulationCode:'21 CFR 870.1330',listingNumber:'D498215',listingDate:'2026-01-01',customerHeld:true,
  customerName:'客户甲',certificateHolder:'Holder A',approvalDate:'2025-12-01',approvalLetterStatus:'VALID',
  factoryRegistrationStatus:'ACTIVE',productCode:'DYB',projectCodeIds:[11]})
+
+test('审批后重开 FDA 豁免修改，只回填详情适用的 Summary 和 Labeling',async()=>{
+ const {kpNumber,approvalDate,approvalLetterStatus,...original}=heldK()
+ original.submissionType='EXEMPT'
+ const archive=approvedFdaArchive(original)
+ const {state,app,calls}=await modificationFixture(original,archive)
+ try{
+  assert.deepEqual(state.approvedFiles.map(file=>file.fileKind),['FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING'])
+  assert.equal(calls.length,0)
+  assert.equal(archive.files.length,3)
+ }finally{app.unmount()}
+})
 
 test('修改 FDA 从 510(k) 切换豁免可恢复草稿，提交不带旧审批字段、客户持证信息或临时文件',async()=>{
  const original=heldK()
