@@ -15,8 +15,8 @@ const businessTime = {}
 new Function('exports', transpile(fs.readFileSync('src/utils/businessTime.ts', 'utf8')))(businessTime)
 const creationComponent = {}
 new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : id === '@/utils/businessTime' ? businessTime : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
-async function render(model, section, inspectStatus) {
-  const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section })) })
+async function render(model, section, inspectStatus, options = {}) {
+  const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section, ...options })) })
   if (inspectStatus) {
     // SSR 不会给 v-for 的原生 option 输出 selected，直接读取 Vue 绑定到下拉框的指令。
     const inspect = node => {
@@ -132,7 +132,9 @@ test('creation and change share the layout and Chinese date picker', async () =>
   assert.match(source, /v-model="facts.productNameEn"[^>]*maxlength="4096"/)
   assert.ok(source.indexOf('产品英文名称') < source.indexOf('产品名称备注'))
   assert.match(source, /请输入产品名称备注[^>]*maxlength="255"/)
-  assert.match(source,/class="certificate-creation-dialog"/);assert.match(source,/creationForm.css/)
+  const frame=file.startsWith('upload/') ? source : fs.readFileSync(base+'change/ChangeFormFrame.vue','utf8')
+  if (frame !== source) assert.match(source, /<ChangeFormFrame/)
+  assert.match(frame,/class="certificate-creation-dialog"/);assert.match(frame,/creationForm.css/)
   for(const section of ['attributes','certificate','supplement'])assert.match(source,new RegExp('<CreationFactsFields[^>]*section="'+section+'"'))
   assert.doesNotMatch(source,/拆分为「审批信息」|横向并排上传|支持点击选择或拖拽/)
  }
@@ -184,4 +186,45 @@ test('国内和 CE 只允许选择特殊状态，日期按上海自然日展示�
   const fda = await render({ ...facts.emptyFacts(), certificateType: 'FDA' }, 'certificate')
   assert.ok(!fda.includes('creation-certificateStatus'))
   assert.ok(fda.includes('creation-approvalLetterStatus'))
+})
+
+test('修改与变更共用页面，回填前隐藏字段并锁定提交，按类型显示原证信息', async () => {
+ const base='src/views/dcc/registration-certificate/'
+ const frame=fs.readFileSync(base+'change/ChangeFormFrame.vue','utf8')
+ assert.match(frame, /<slot v-if="ready"/)
+ for (const file of ['change/ChangeDialog.vue','modify/ModifyDialog.vue']) {
+   const page=fs.readFileSync(base+file,'utf8')
+   assert.match(page, /<ChangeFormFrame[^>]*:ready="!!detail && !loading"/)
+   assert.match(page, /:disabled="saving\s*\|\|[^"]*loading[^"]*"/)
+   for (const section of ['attributes','certificate','supplement'])
+     assert.match(page, new RegExp('<CreationFactsFields[^>]*section="'+section+'"'))
+ }
+ const edit=(data, section='certificate')=>render(data,section,null,{approved:true,modifying:true})
+ const domestic=await edit({certificateType:'DOMESTIC',classification:'第二类'})
+ for(const key of ['certificateNo','approvalDate','firstObtainedDate','effectiveDate','expiryDate','registrationLink','certificateStatus'])
+   assert.ok(domestic.includes('data-field="'+key+'"'),key)
+ assert.match(domestic,/原证批准日期/)
+ const filing=await edit({certificateType:'DOMESTIC',classification:'第一类'})
+ assert.match(filing,/备案编号/)
+ assert.doesNotMatch(filing,/expiryDate|原证批准日期/)
+ const ce=await edit({certificateType:'CE',classification:'Class III',notifiedBodyCode:'9999',
+   ceCertificates:['EU_QMS','EU_TD'].map(certificateType=>({certificateType,revision:'Rev.00',certificateNo:certificateType}))})
+ assert.match(ce,/9999（历史值）/)
+ assert.match(ce,/EU QMS[\s\S]*EU TD/)
+ assert.equal(ce.match(/value="Rev.00"/g).length,2)
+ const fda={certificateType:'FDA',classification:'Class II',customerHeld:false,submissionType:'EXEMPT'}
+ assert.doesNotMatch(await edit(fda),/kpNumber|approvalDate|approvalLetterStatus/)
+ assert.doesNotMatch(await edit(fda,'attributes'),/customerName|certificateHolder/)
+ assert.match(await edit({...fda,customerHeld:true},'attributes'),/customerName[\s\S]*certificateHolder/)
+ assert.match(await edit({...fda,submissionType:'PMA'}),/kpNumber[\s\S]*approvalLetterStatus/)
+})
+
+test('修改只读显示当前行的目录产品编码，切换无关联行不保留前值，不写入提交', () => {
+ const base='src/views/dcc/registration-certificate/'
+ const page=fs.readFileSync(base+'index/index.vue','utf8')
+ const dialog=fs.readFileSync(base+'modify/ModifyDialog.vue','utf8')
+ assert.match(page, /<ModifyDialog[^>]*:catalog-product-code="selectedModifyProductCode"/)
+ assert.match(page, /selectedModifyProductCode\.value = row\.catalogProductCode\s+showModifyDialog\.value = true/)
+ assert.match(dialog, /v-if="catalogProductCode"[^>]*>当前行产品编码 · {{ catalogProductCode }}/)
+ assert.doesNotMatch(dialog.slice(dialog.indexOf('const submit =')), /catalogProductCode/)
 })

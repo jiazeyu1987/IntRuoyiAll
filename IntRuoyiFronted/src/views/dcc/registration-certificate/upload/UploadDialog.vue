@@ -211,11 +211,22 @@ const searchProjectCodes=async(keyword='')=>{
   if(version===projectSearchVersion)projectLoading.value=false
  }
 }
-const revalidateProjects = async () => {
+const revalidateProjects = async (restoring = false) => {
  const version = ++projectSearchVersion
  projectLoading.value = true
  try {
-  const rows = await getUploadProjectCodes({ sourceRequestId: props.requestId })
+  const rows = restoring ? [...projects.value] : await getUploadProjectCodes({ sourceRequestId: props.requestId })
+  if (restoring) {
+   // 重提时保留初次查询的候选。未命中的原项目须按 ID 重新鉴权，不能从产品快照拼出名称。
+   const listed = new Set(rows.map(row => String(row.id)))
+   const missing = projectCodeIds.value.filter(id => !listed.has(String(id)))
+   // selectedProjectCandidates 每次最多校验 100 个项目。
+   for (let i = 0; i < missing.length; i += 100) {
+    const selected = await getUploadProjectCodes({ sourceRequestId: props.requestId, ids: missing.slice(i, i + 100) })
+    if (version !== projectSearchVersion) return
+    rows.unshift(...selected)
+   }
+  }
   if (version !== projectSearchVersion) return
   const available = new Set(rows.map(item => String(item.id)))
   if (props.taskProject && !available.has(String(props.taskProject.id))) {
@@ -230,7 +241,8 @@ const revalidateProjects = async () => {
   }
  } catch (cause) {
   if (version !== projectSearchVersion) return
-  projects.value = []
+  // 驳回重提时，首轮已授权的可选项目仍可用于重新选择。
+  if (!restoring) projects.value = []
   projectCodeIds.value = []
   const reason = cause instanceof Error ? cause.message : String(cause)
   error.value = localValidationError.value = '系统项目代码核验失败，请重新选择。' + reason
@@ -258,7 +270,8 @@ watch([companyId, productName, () => projectCodeIds.value.join(','), () => facts
   () => facts.value.firstObtainedDate, () => facts.value.effectiveDate, () => facts.value.expiryDate,
   () => facts.value.customerHeld, () => facts.value.customerName, () => facts.value.certificateHolder,
   () => facts.value.ownProduct, entrustedProduction, selfProduction, () => entrustedEnterpriseIds.value.join(',')], () => {
-  if (!localValidationError.value || error.value !== localValidationError.value) return
+  // 回填生产方式等字段时，不能清掉前一步的项目核验错误。
+  if (hydrating.value || !localValidationError.value || error.value !== localValidationError.value) return
   localValidationError.value = invalidDates.value
   error.value = localValidationError.value
 }, { flush: 'sync' })
@@ -370,7 +383,7 @@ watch([() => props.modelValue, () => props.requestId], async ([visible, requestI
  companyId.value = draft.ownerCompanyId
  projectCodeIds.value = systemProjectIds(facts.value, draft.projectCodeId)
  if (projectCodeIds.value.length) {
-  await revalidateProjects()
+  await revalidateProjects(true)
   if (current !== generation) return
  }
  if(!companies.value.some(c=>String(c.id)===String(companyId.value)))companies.value.push({id:companyId.value!,name:frozen.ownerCompanyName})

@@ -23,7 +23,7 @@ const names = [
   'REGISTRATION_CERTIFICATE_MANAGER_ROLE', 'canChangeRegistrationCertificate',
   'canRenewRegistrationCertificate', 'canDeleteRegistrationCertificate', 'deletingCertificate',
   'isCurrentColumnVisible', 'getCurrentColumnWidthString', 'openDetail', 'openRow',
-  'openModify', 'mayRenew', 'selectedModifyId', 'selectedModifyVersion', 'showModifyDialog'
+  'openModify', 'mayRenew', 'selectedModifyId', 'selectedModifyVersion', 'selectedModifyProductCode', 'showModifyDialog'
 ]
 const ast = ts.createSourceFile('index.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declarations = ast.statements.filter(node => ts.isVariableStatement(node) &&

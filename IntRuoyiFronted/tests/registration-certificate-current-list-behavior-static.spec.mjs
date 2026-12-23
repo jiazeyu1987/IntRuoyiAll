@@ -160,6 +160,20 @@ test('single modify action checks permissions, type, pending requests and select
   assert.match(index, /v-if="canDeleteRegistrationCertificate"[\s\S]*?@click="handleDeleteCertificate\(\)"/)
 })
 
+test('modify reads only the selected catalog row and clears its code on an unbound row', async () => {
+  const bound = row('DOMESTIC', { catalogProductCode: '0313140101', projectCode: 'IDI' })
+  const { actions, buttons } = await panel(bound, [], [change])
+  buttons[0].click()
+  assert.equal(actions.selectedModifyProductCode.value, '0313140101')
+  actions.openModify({ ...bound, catalogProductCode: '0313140102' })
+  assert.equal(actions.selectedModifyProductCode.value, '0313140102')
+  actions.openModify(row('FDA', { projectCode: 'IDI', productCode: 'DYB' }))
+  assert.equal(actions.selectedModifyProductCode.value, undefined)
+  actions.openModify({ ...bound, hasPendingChange: true })
+  assert.equal(actions.selectedModifyProductCode.value, undefined)
+  assert.match(index, /<ModifyDialog\b[^>]*:catalog-product-code="selectedModifyProductCode"/)
+})
+
 test('ordinary row click saves context and routes the selected version without acting on controls', async () => {
   const record = row('DOMESTIC')
   const { actions, persists, routes } = await panel(record)

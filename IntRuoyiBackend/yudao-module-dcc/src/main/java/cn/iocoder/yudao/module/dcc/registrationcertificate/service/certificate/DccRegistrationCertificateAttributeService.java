@@ -270,6 +270,7 @@ public class DccRegistrationCertificateAttributeService {
         }
         var target = DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(source));
         target.validate();
+        target.validateCeFields(current);
         if (normalized.containsKey("modelSpecifications")) {
             if (Objects.equals(current.getModelSpecifications(), target.getModelSpecifications())) normalized.remove("modelSpecifications");
             else normalized.put("modelSpecifications", target.getModelSpecifications());

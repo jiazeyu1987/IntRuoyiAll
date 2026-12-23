@@ -56,7 +56,7 @@ const fillDomestic = state => {
 const flush = async () => { await new Promise(setImmediate); await vue.nextTick() }
 
 function mount(apiOverrides = {}, props = {}) {
-  const api = { getUploadOwnerCompanies: async () => [], getUploadProjectCodes: async () => [], getUploadProjectProduct: async () => assert.fail('项目选填时不能自动解析目录产品'), ...apiOverrides }
+  const api = { getUploadOwnerCompanies: async () => [], getUploadProjectCodes: async () => [{ id: '501', projectCode: 'IDI' }, { id: '502', projectCode: 'P502' }], getUploadProjectProduct: async () => assert.fail('选择系统项目时不能自动解析目录产品'), ...apiOverrides }
   const run = source => {
     const module = { exports: {} }
     const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -64,7 +64,7 @@ function mount(apiOverrides = {}, props = {}) {
       if (id === 'vue') return vue
       if (id.includes('registrationCertificate')) return api
       if (id === '@/utils/uuid') return run(fs.readFileSync(path.resolve(__dirname, '../../src/utils/uuid.ts'), 'utf8'))
-      if (id.endsWith('/facts') || id.endsWith('/submissionKey')) {
+      if (id.endsWith('/facts') || id.endsWith('/submissionKey') || id.endsWith('/systemProjects')) {
         return run(fs.readFileSync(path.resolve(path.dirname(filename), id + '.ts'), 'utf8'))
       }
       if (id.endsWith('.vue')) return { __esModule: true, default: { render: () => null } }
@@ -187,6 +187,7 @@ test('办理任务保留预设项目和任务身份，名称由用户填写，�
     assert.equal(state.facts.projectProduct, undefined)
     assert.equal(state.hydrating, false)
     fillDomestic(state)
+    await flush()
     state.productName = '任务产品'
     state.projectCodeIds = ['502']
     await state.submit()
@@ -226,7 +227,7 @@ test('从我的申请重提办理任务时仍校验原任务的首项目，不�
   const calls = []
   const original = '2121453181393523290'
   const { state, app, open } = mount({
-    getUploadProjectCodes: async params => params.ids ? [{ id: original, projectCode: 'ID-01' }] : [],
+    getUploadProjectCodes: async () => [{ id: original, projectCode: 'ID-01' }, { id: '800', projectCode: 'ID-02' }],
     getMyRegistrationCertificateUpload: async () => ({
       request: { detailJson: JSON.stringify({ handlingTaskId: '733',
         draft: { productName: '证载产品', ownerCompanyId: '1', projectCodeId: original },
@@ -235,7 +236,9 @@ test('从我的申请重提办理任务时仍校验原任务的首项目，不�
   }, { requestId: '109' })
   try {
     open(); await flush()
+    assert.deepEqual(Array.from(state.projectCodeIds), [original])
     fillDomestic(state)
+    await flush()
     state.projectCodeIds = ['800']
     await state.submit()
     assert.match(state.error, /必须保留任务所属项目/)
@@ -262,7 +265,7 @@ test('驳回后重提非瑛泰产品时保留原产品名称', async () => {
   app.unmount()
 })
 
-test('驳回重提一次补齐分页外项目真实名称，保留大Long字符串', async () => {
+test('驳回重提按原申请核验选项外的项目，保留长整型 ID 字符串', async () => {
   const id = '2121453181393523290', calls = []
   const { state, app, open } = mount({
     getUploadProjectCodes: async params => { calls.push(params); return params.ids ? [{ id, projectCode: 'REAL-733', projectName: '真实项目' }] : [{ id: '1', projectCode: 'OLD' }] },
@@ -310,4 +313,32 @@ test('项目搜索忽略过期响应，保留已选名称且只由最新请求�
   assert.deepEqual(Array.from(state.projects, p => p.projectCode), ['LATEST', 'SELECTED'])
   assert.equal(state.projects[1].projectName, '已选项目')
   app.unmount()
+})
+
+test('重提的项目已失效时显示核验错误，不从旧产品恢复或选择首项', async () => {
+  const { state, app, open } = mount({
+    getUploadProjectCodes: async ({ ids }) => {
+      if (ids) throw new Error('原项目已停用')
+      return [{ id: '502', projectCode: 'OTHER' }]
+    },
+    getMyRegistrationCertificateUpload: async () => ({
+      request: { detailJson: JSON.stringify({
+        draft: { productName: '证载中文名', ownerCompanyId: '1', projectCodeId: '501',
+          entrustedProduction: false, selfProduction: true, entrustedEnterpriseIds: [] },
+        factsJson: JSON.stringify({ certificateType: 'DOMESTIC', ownProduct: true, projectCodeIds: ['501'] })
+      }) }, files: []
+    })
+  }, { requestId: '728' })
+  try {
+    open()
+    await flush()
+    assert.match(state.error, /系统项目代码核验失败.*原项目已停用/)
+    assert.deepEqual(Array.from(state.projectCodeIds), [])
+    assert.equal(state.productName, '证载中文名')
+    assert.equal(state.hydrating, false)
+    assert.deepEqual(Array.from(state.projects, p => String(p.id)), ['502'])
+    state.projectCodeIds = ['502']
+    await flush()
+    assert.equal(state.error, '')
+  } finally { app.unmount() }
 })

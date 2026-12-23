@@ -13,7 +13,10 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.DccFolderTemplat
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.DccProjectAttributesController;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.*;
+import cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessServiceImpl;
+import cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductCreateFailureService;
+import cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductCreateStateService;
 import cn.iocoder.yudao.module.dcc.service.projectcode.attributes.*;
 import cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -31,7 +34,6 @@ import org.junit.jupiter.api.*;
 import org.springframework.context.annotation.*;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.*;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +45,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** 实际MVC绑定、方法授权、领域服务、H2 Mapper与统一审计落库；不启动服务/浏览器。 */
-@Import({cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService.class,
+@Import({DccW01ProjectProductJdbcFixture.class,
+        cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator.class,
+        cn.iocoder.yudao.module.dcc.service.category.DccFileTypeConfigurationService.class,
+        cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectReviewerRoleService.class,
         cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectReviewerConfigurationService.class,DccProjectAttributesController.class, DccFolderTemplateController.class,
         DccProjectAttributesService.class, DccProjectLeaderService.class, DccProjectConfigurationAuditService.class,
         cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductAuditService.class,
@@ -67,6 +72,12 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductActorSupport projectActors;
     @Resource javax.sql.DataSource reviewerDataSource;
+    @Resource private DccProjectProductIdentityClaimMapper claims;
+    @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductAuditService productAudit;
+    @Resource private cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditLedgerSequenceMapper sequences;
+    @Resource private cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditPolicyActivationMapper activations;
+    @MockitoBean private cn.iocoder.yudao.module.dcc.service.category.DccFileCategoryAdminService categoryService;
+    @MockitoBean private cn.iocoder.yudao.module.dcc.service.category.DccCategoryApprovalMatrixAdminService matrixService;
     @org.junit.jupiter.api.BeforeEach void configuredReviewerFixture() {
         new org.springframework.jdbc.core.JdbcTemplate(reviewerDataSource).update("INSERT INTO dcc_project_reviewer_config(tenant_id,reviewer_user_id,reviewer_username,reviewer_nickname,version_no,updated_by,change_reason) VALUES(1,1,'admin','显式配置测试审核人',1,1,'测试正式配置')");
     }
@@ -89,6 +100,8 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
     private cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileTypeTaxonomyMapper taxonomyRows;
     @Resource private cn.iocoder.yudao.module.dcc.controller.admin.projectcode.DccProjectProductCreateController productController;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductCreateServiceImpl productService;
+    @Resource private DccProjectProductCreateStateService productState;
+    @Resource private DccProjectProductCreateFailureService productFailures;
     @Resource private DccProjectProductCreateRequestMapper productRequests;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean private DccProjectCodeMapper projects;
     @Resource private DccProjectAccessRuleMapper accessRules;
@@ -106,6 +119,11 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
     private MockMvc mvc;
 
     @BeforeEach void setupHttp() {
+        DccProjectProductRegressionFixture.activateLedger(sequences, activations, "BCC-ISOLATED-TEST");
+        DccProjectProductRegressionFixture.roles(reviewerDataSource, permissions);
+        new org.springframework.jdbc.core.JdbcTemplate(reviewerDataSource).update(
+                "INSERT INTO system_users(id,tenant_id,username,nickname,status) VALUES(7,1,'dcc-b-test','正式负责人',0)");
+        when(projectActors.canUpdate(1L)).thenReturn(true);
         when(users.getUser(1L)).thenReturn(new AdminUserRespDTO().setId(1L).setTenantId(1L).setStatus(0).setUsername("admin").setNickname("显式配置测试审核人"));
         var user = new AdminUserRespDTO(); user.setId(7L); user.setTenantId(1L); user.setStatus(0); user.setNickname("正式负责人"); user.setUsername("dcc-b-test");
         when(users.getUser(7L)).thenReturn(user);
@@ -121,17 +139,17 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         mvc = MockMvcBuilders.standaloneSetup(attributesController, folderController, taxonomyController, productController)
                 .setControllerAdvice(new GlobalExceptionHandler("dcc-b-test", apiErrorLogs)).build();
     }
-    @AfterEach void clearLogin() { SecurityContextHolder.clearContext(); }
+    @AfterEach void clearLogin() { DccProjectProductRegressionFixture.cleanup(reviewerDataSource); }
     private DccProjectAttributes value(String market) {
         return new DccProjectAttributes(List.of(market), null, "Y", "N", "N", null);
     }
     private Long project() {
         var row = DccProjectCodeDO.builder().projectName("真实保存测试").projectCode("B-HTTP")
-                .status("ENABLE").projectLeaderUserId(7L).defaultAttributesJson(attributes.encode(value("NMPA"))).build();
+                .status("ENABLE").projectLeaderUserId(7L).projectLeader("正式负责人").defaultAttributesJson(attributes.encode(value("NMPA"))).build();
         row.setTenantId(1L); projects.insert(row);
         var rule = new DccProjectAccessRuleDO(); rule.setDccProjectCodeId(row.getId()); rule.setTenantId(1L);
-        rule.setSubjectType("USER"); rule.setSubjectId(7L); rule.setAccessLevel("EDIT"); rule.setActive(true);
-        rule.setChangeReason("B隔离测试正式编制权限");
+        rule.setSubjectType("USER"); rule.setSubjectId(7L); rule.setAccessLevel("OWNER"); rule.setActive(true);
+        rule.setChangeReason("B隔离测试正式项目负责人");
         accessRules.insert(rule);
         return row.getId();
     }
@@ -144,8 +162,13 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         policy.setRetentionClass("ISOLATED_TEST"); policy.setTestIds("B-HTTP"); policy.setOwner("B-test");
         policy.setApplicability("GXP"); policy.setActive(true); policies.insert(policy);
     }
-    private String configuration(String market) {
-        return JsonUtils.toJsonString(Map.of("projectLeaderUserId", 7L, "defaultAttributes", value(market), "changeReason", "正式修改项目默认"));
+    private String configuration(Long id, String market) throws Exception {
+        var response = mvc.perform(get("/dcc/project-codes/{id}/attributes/configuration", id))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.configurationToken").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+        String token = com.jayway.jsonpath.JsonPath.read(response, "$.data.configurationToken");
+        return JsonUtils.toJsonString(Map.of("projectLeaderUserId", 7L, "defaultAttributes", value(market),
+                "changeReason", "正式修改项目默认", "expectedConfigurationToken", token));
     }
     @Test void reviewerConfigurationHttpRequiresRolePersistsAuditAndReturnsExactLongIdentity() throws Exception {
         new org.springframework.jdbc.core.JdbcTemplate(reviewerDataSource).update("DELETE FROM dcc_project_reviewer_config");
@@ -176,9 +199,13 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         policy("dcc.project-attributes.configure", "DCC_PROJECT_CONFIGURATION");
         Long project = project();
         mvc.perform(put("/dcc/project-codes/{id}/attributes/configuration", project)
-                        .contentType("application/json").content(configuration("CE")))
+                        .contentType("application/json").content(configuration(project, "CE")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data").value(true));
         assertEquals(value("CE"), attributes.defaults(projects.selectById(project)));
+        var owners = accessRules.selectListByProjectCodeId(project);
+        assertEquals(1, owners.size());
+        assertEquals("OWNER", owners.get(0).getAccessLevel());
+        assertEquals(7L, owners.get(0).getSubjectId());
         for (String type : List.of("UPLOAD", "REVISION", "OBSOLETE")) {
             mvc.perform(get("/dcc/project-codes/{id}/attributes/defaults", project).param("applicationType", type))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
@@ -195,7 +222,7 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
     @Test void missingFormalAuditPolicyRollsBackActualHttpConfiguration() throws Exception {
         Long project = project();
         mvc.perform(put("/dcc/project-codes/{id}/attributes/configuration", project)
-                        .contentType("application/json").content(configuration("FDA")))
+                        .contentType("application/json").content(configuration(project, "FDA")))
                 .andExpect(jsonPath("$.code").value(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.GXP_AUDIT_POLICY_NOT_FOUND.getCode()));
         assertEquals(value("NMPA"), attributes.defaults(projects.selectById(project)));
         assertTrue(events.selectList().isEmpty());
@@ -218,12 +245,12 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         Long project = project();
         when(permissions.hasAnyPermissions(7L, "dcc:project-code:update")).thenReturn(false);
         mvc.perform(put("/dcc/project-codes/{id}/attributes/configuration", project)
-                        .contentType("application/json").content(configuration("FDA")))
+                        .contentType("application/json").content(configuration(project, "FDA")))
                 .andExpect(jsonPath("$.code").value(403));
         assertEquals(value("NMPA"), attributes.defaults(projects.selectById(project)));
         assertTrue(events.selectList().isEmpty());
         when(permissions.hasAnyPermissions(7L, "dcc:project-code:update")).thenReturn(true);
-        String invalid = configuration("FDA").replace("\"targetMarkets\":[\"FDA\"]", "\"targetMarkets\":[\"NA\",\"FDA\"]");
+        String invalid = configuration(project, "FDA").replace("\"targetMarkets\":[\"FDA\"]", "\"targetMarkets\":[\"NA\",\"FDA\"]");
         mvc.perform(put("/dcc/project-codes/{id}/attributes/configuration", project)
                         .contentType("application/json").content(invalid))
                 .andExpect(jsonPath("$.code").value(DccProjectAttributeErrors.INVALID.getCode()));
@@ -236,7 +263,7 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         String before=JsonUtils.toJsonString(projects.selectById(project));
         doReturn(0).when(projects).update(isNull(),any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
         mvc.perform(put("/dcc/project-codes/{id}/attributes/configuration",project)
-                        .contentType("application/json").content(configuration("FDA")))
+                        .contentType("application/json").content(configuration(project, "FDA")))
                 .andExpect(jsonPath("$.code").value(DccProjectAttributeErrors.WRITE_INCOMPLETE.getCode()))
                 .andExpect(jsonPath("$.data").doesNotExist());
         assertEquals(before,JsonUtils.toJsonString(projects.selectById(project)));
@@ -260,14 +287,21 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         mvc.perform(get("/dcc/project-codes/{id}/folders", unrelated.getId()))
                 .andExpect(jsonPath("$.code").value(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_PROJECT_ACCESS_DENIED.getCode()));
     }
+    // H2 单测中未启用生产租户拦截器，父类型和写入锁查询按当前租户取数。
+    private void assignTaxonomyTenant(Long id) {
+        assertEquals(1, new org.springframework.jdbc.core.JdbcTemplate(reviewerDataSource).update(
+                "UPDATE dcc_file_type_taxonomy SET tenant_id=? WHERE id=? AND tenant_id=0",
+                cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(), id));
+    }
     @Test void taxonomyMaintenanceHttpChecksUniqueMappingWithManagementPermission() throws Exception {
-        when(permissions.hasAnyPermissions(7L, "dcc:controlled-file:submit", "dcc:controlled-file:category:manage")).thenReturn(true);
+        when(permissions.hasAnyPermissions(7L, "dcc:controlled-file:edit", "dcc:controlled-file:submit", "dcc:controlled-file:category:manage")).thenReturn(true);
         Long parent = null;
         for (int level = 1; level <= 3; level++) {
             var input = new cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileTypeTaxonomySaveReqVO();
             input.setParentId(parent); input.setCode("B-HTTP-MAP-" + level); input.setName("类别映射" + level);
             input.setActive(true); input.setSort(level);
             parent = taxonomies.createTaxonomy(input);
+            assignTaxonomyTenant(parent);
         }
         Long typeId = parent;
         var category = cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder().approvalSourceMode("PUBLIC_MATRIX")
@@ -282,7 +316,7 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         categories.insert(ambiguous);
         mvc.perform(get("/dcc/file-type-taxonomies/{id}/active-category", typeId))
                 .andExpect(jsonPath("$.code").value(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_FILE_TEMPLATE_CATEGORY_INVALID.getCode()));
-        when(permissions.hasAnyPermissions(7L, "dcc:controlled-file:submit", "dcc:controlled-file:category:manage")).thenReturn(false);
+        when(permissions.hasAnyPermissions(7L, "dcc:controlled-file:edit", "dcc:controlled-file:submit", "dcc:controlled-file:category:manage")).thenReturn(false);
         mvc.perform(get("/dcc/file-type-taxonomies/{id}/active-category", typeId)).andExpect(jsonPath("$.code").value(403));
         assertEquals(2, categories.selectList().size(), "只读映射检查不能写回类别或矩阵");
     }
@@ -311,6 +345,7 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         mvc.perform(post("/dcc/file-type-taxonomies").contentType("application/json").content(payload))
                 .andExpect(jsonPath("$.code").value(0));
         Long id=taxonomyRows.selectList().get(0).getId();
+        assignTaxonomyTenant(id);
         doReturn(0).when(taxonomyRows).updateById(any(cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileTypeTaxonomyDO.class));
         input.setName("未实际保存的名称");
         mvc.perform(put("/dcc/file-type-taxonomies/{id}",id).contentType("application/json").content(JsonUtils.toJsonString(input)))
@@ -337,12 +372,11 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         input.setProjectName("重提HTTP项目"); input.setProjectCode("HTTP-REJECT-B");
         input.setProjectLeaderUserId(7L); input.setFolderTemplateId(templateId); input.setDefaultAttributes(value("CE"));
         input.setProductCode("HTTP-REJECT-PR"); input.setProductName("重提HTTP产品"); input.setClassification("一类");input.setCreationReason("正式新建申请原因");
-        mvc.perform(post("/dcc/project-product-requests/create").contentType("application/json").content(JsonUtils.toJsonString(input)))
-                .andExpect(jsonPath("$.code").value(0));
-        Long originalId = productRequests.selectList().get(0).getId();
-        var reviewer = new AdminUserRespDTO(); reviewer.setId(1L); reviewer.setStatus(0); reviewer.setUsername("admin"); reviewer.setTenantId(1L);reviewer.setNickname("显式配置测试审核人");
-        when(users.getUser(1L)).thenReturn(reviewer);
+        Long originalId = DccProjectProductRegressionFixture.historical(reviewerDataSource, folderService,
+                productRequests, claims, productAudit, input, 7L, users.getUser(1L));
+        DccProjectProductRegressionFixture.login(1L);
         productService.review(1L, originalId, "原审批规则驳回", false);
+        DccProjectProductRegressionFixture.login(7L);
         input.setDefaultAttributes(value("FDA")); input.setResubmissionReason("按驳回意见补齐后重提");
         mvc.perform(post("/dcc/project-product-requests/{id}/resubmit", originalId).contentType("application/json").content(JsonUtils.toJsonString(input)))
                 .andExpect(jsonPath("$.code").value(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.GXP_AUDIT_POLICY_NOT_FOUND.getCode()));
@@ -355,8 +389,8 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         assertEquals(value("CE"), attributes.readValue(productRequests.selectById(originalId).getDefaultAttributesJson()));
         assertEquals(value("FDA"), attributes.readValue(next.getDefaultAttributesJson()));
         mvc.perform(get("/dcc/project-product-requests/pending")).andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data[0].previousRequestId").value(originalId))
-                .andExpect(jsonPath("$.data[1].resubmittedRequestId").value(next.getId()))
+                .andExpect(jsonPath("$.data[0].previousRequestId").value(originalId.toString()))
+                .andExpect(jsonPath("$.data[1].resubmittedRequestId").value(next.getId().toString()))
                 .andExpect(jsonPath("$.data[1].rejectReason").value("原审批规则驳回"));
         mvc.perform(post("/dcc/project-product-requests/{id}/resubmit", originalId).contentType("application/json").content(JsonUtils.toJsonString(input)))
                 .andExpect(jsonPath("$.code").value(DccProjectAttributeErrors.REJECTED_REQUEST_REWORK_INVALID.getCode()));
@@ -368,6 +402,7 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
     @Test void initialCreateAndRetryHttpRequireTheirOwnReasonsAndPersistLedgerFact() throws Exception {
         when(permissions.hasAnyPermissions(7L,"dcc:project-code:create")).thenReturn(true);
         policy("dcc.folder-template.save","DCC_FOLDER_TEMPLATE");policy("dcc.project-product.create","DCC_PROJECT_PRODUCT_REQUEST");
+        policy("dcc.project-product.complete","DCC_PROJECT_PRODUCT_REQUEST");
         mvc.perform(put("/dcc/folder-templates").contentType("application/json").content(templatePayload(null,null)))
                 .andExpect(jsonPath("$.code").value(0));
         var input=new cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.productcreate.DccProjectProductCreateReqVO();
@@ -376,18 +411,47 @@ class DccProjectConfigurationHttpPersistenceTest extends BaseDbUnitTest {
         input.setProductCode("HTTP-AUDIT-PR");input.setProductName("审计HTTP产品");input.setClassification("一类");
         input.setRemark("只能是备注");input.setResubmissionReason("只能是重提原因");
         mvc.perform(post("/dcc/project-product-requests/create").contentType("application/json").content(JsonUtils.toJsonString(input)))
-                .andExpect(jsonPath("$.code").value(DccProjectAttributeErrors.INVALID.getCode()));
+                .andExpect(jsonPath("$.code").value(DccProjectAttributeErrors.CHANGE_REASON_INVALID.getCode()));
         assertTrue(productRequests.selectList().isEmpty());
         input.setCreationReason("用户填写的独立新建原因");
         mvc.perform(post("/dcc/project-product-requests/create").contentType("application/json").content(JsonUtils.toJsonString(input)))
                 .andExpect(jsonPath("$.code").value(0));
         Long id=productRequests.selectList().get(0).getId();
         assertEquals("用户填写的独立新建原因",productRequests.selectById(id).getCreationReason());
+        assertEquals("COMPLETED", productRequests.selectById(id).getStatus());
+        assertEquals("DIRECT_CREATE_V1", productRequests.selectById(id).getReviewContract());
         var event=events.selectList().stream().filter(row->"dcc.project-product.create".equals(row.getOperationId())).findFirst().orElseThrow();
         assertEquals(7L,event.getActorId());assertEquals("用户填写的独立新建原因",event.getReason());
-        int count=events.selectList().size();
-        mvc.perform(post("/dcc/project-product-requests/{id}/retry-write",id).contentType("application/json").content("{\"reason\":\" \"}"))
-                .andExpect(jsonPath("$.code").value(400));
-        assertEquals(count,events.selectList().size());
+        int count = events.selectList().size();
+        String retry = "/dcc/project-product-requests/{id}/retry-write";
+        mvc.perform(post(retry, id).contentType("application/json").content("{\"reason\":\"重试\"}"))
+                .andExpect(jsonPath("$.code").value(ErrorCodeConstants.DCC_PROJECT_PRODUCT_CREATE_ADMIN_REQUIRED.getCode()));
+        when(permissions.hasAnyPermissions(1L, "dcc:project-code:update")).thenReturn(true);
+        when(projectActors.isApprover(1L)).thenReturn(true);
+        DccProjectProductRegressionFixture.login(1L);
+        mvc.perform(post(retry, id).contentType("application/json").content("{\"reason\":\"重试\"}"))
+                .andExpect(jsonPath("$.code").value(ErrorCodeConstants.DCC_PROJECT_PRODUCT_CREATE_STATUS_INVALID.getCode()));
+        assertEquals(count, events.selectList().size());
+
+        // 只有原两阶段流程中写入失败的申请才会进入重试原因校验。
+        for (String action : List.of("review", "approve", "write-failed", "retry")) {
+            policy("dcc.project-product." + action, "DCC_PROJECT_PRODUCT_REQUEST");
+        }
+        DccProjectProductRegressionFixture.login(7L);
+        input.setProjectName("历史重试项目"); input.setProjectCode("HTTP-RETRY-P");
+        input.setProductCode("HTTP-RETRY-PR"); input.setProductName("历史重试产品");
+        Long oldId = DccProjectProductRegressionFixture.historical(reviewerDataSource, folderService,
+                productRequests, claims, productAudit, input, 7L, users.getUser(1L));
+        DccProjectProductRegressionFixture.login(1L);
+        productService.review(1L, oldId, "历史审核通过", true);
+        productState.markApprovalDecision(1L, oldId, "历史批准写入", true);
+        productFailures.markWriteFailed(oldId, "TEST_ERROR", "原申请写入失败");
+        var failed = productRequests.selectById(oldId);
+        assertEquals("WRITE_FAILED", failed.getStatus());
+        int beforeRetry = events.selectList().size();
+        mvc.perform(post(retry, oldId).contentType("application/json").content("{\"reason\":\" \"}"))
+                .andExpect(jsonPath("$.code").value(DccProjectAttributeErrors.CHANGE_REASON_INVALID.getCode()));
+        assertEquals(JsonUtils.toJsonString(failed), JsonUtils.toJsonString(productRequests.selectById(oldId)));
+        assertEquals(beforeRetry, events.selectList().size());
     }
 }

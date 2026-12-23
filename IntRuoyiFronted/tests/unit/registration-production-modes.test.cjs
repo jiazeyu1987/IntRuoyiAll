@@ -13,6 +13,7 @@ function load(source, imports) {
 }
 const noImports = id => { throw Error('Unexpected import: ' + id) }
 const facts = load(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8'), noImports)
+const systemProjects = load(fs.readFileSync('src/views/dcc/registration-certificate/shared/systemProjects.ts', 'utf8'), noImports)
 const uuid = load(fs.readFileSync('src/utils/uuid.ts', 'utf8'), noImports)
 const submissionKey = load(fs.readFileSync('src/views/dcc/registration-certificate/shared/submissionKey.ts', 'utf8'), id => {
   assert.equal(id, '@/utils/uuid')
@@ -26,6 +27,7 @@ async function setup(type) {
   const component = load(script, id => {
     if (id === 'vue') return vue
     if (id === '../shared/facts') return facts
+    if (id === '../shared/systemProjects') return systemProjects
     if (id === '../shared/submissionKey') return submissionKey
     if (id === '@/api/dcc/registrationCertificate') return {
       submitRegistrationCertificateUpload: async payload => { submissions.push(payload) }
@@ -46,7 +48,11 @@ async function setup(type) {
     certificateStatus: 'VALID', firstObtainedDate: '2025-01-01',
     effectiveDate: '2025-01-01', expiryDate: '2030-12-31'
   })
-  if (type === 'CE') state.facts.approvalDate = '2025-01-01'
+  if (type === 'CE') Object.assign(state.facts, {
+    approvalDate: '2025-01-01', productNameEn: 'Production Test', notifiedBodyCode: '0123',
+    ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-PRODUCTION' }]
+  })
+  state.projectCodeIds = ['3011']
   state.companyId = 501
   state.productName = '生产方式测试产品'
   state.files = [{ name: 'certificate.pdf', raw: new Blob(['certificate'], { type: 'application/pdf' }) }]

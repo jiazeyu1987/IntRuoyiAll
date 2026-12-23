@@ -1,20 +1,9 @@
 <template>
-  <el-dialog v-model="visible" data-testid="registration-certificate-change-dialog" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '变更驳回修改重提' : filing ? '备案凭证变更' : '注册证变更'" width="980px">
-    <template #header>
-      <div class="certificate-creation-heading">
-        <div class="certificate-creation-title"><h1>{{ requestId ? '变更驳回修改重提' : filing ? '备案凭证变更' : '注册证变更' }}</h1><span class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
-        <button type="button" class="certificate-close" aria-label="关闭" :disabled="saving" @click="visible=false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
-      </div>
-      <div class="certificate-type-bar"><span class="certificate-type-label"><span class="required-mark">*</span>注册证类型</span>
-        <div class="certificate-type-tabs" role="tablist" aria-label="注册证类型">
-          <button type="button" role="tab" :aria-selected="facts.certificateType === 'DOMESTIC'" :class="{ 'is-active': facts.certificateType === 'DOMESTIC' }" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg><span>国内</span><small>NMPA</small></button>
-          <button type="button" role="tab" :aria-selected="facts.certificateType === 'CE'" :class="{ 'is-active': facts.certificateType === 'CE' }" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>CE</span><small>EU CE</small></button>
-          <button type="button" role="tab" :aria-selected="facts.certificateType === 'FDA'" :class="{ 'is-active': facts.certificateType === 'FDA' }" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg><span>FDA</span><small>US FDA</small></button>
-        </div>
-      </div>
-    </template>
-    <div v-loading="loading" class="registration-certificate-upload-body">
-
+  <ChangeFormFrame
+    v-model="visible" data-testid="registration-certificate-change-dialog"
+    :title="requestId ? '变更驳回修改重提' : filing ? '备案凭证变更' : '注册证变更'"
+    :certificate-type="facts.certificateType" :ready="!!detail && !loading" :loading="loading" :saving="saving"
+  >
       <form v-if="detail" data-testid="registration-certificate-change-form" novalidate @submit.prevent="submit">
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct == null ? '待补全产品归属' : facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
@@ -84,7 +73,6 @@ v-else-if="missingApprovedKinds.length" type="warning" :closable="false" show-ic
    </div>
 </section>
       </form>
-    </div>
     <el-dialog v-model="previewOpen" title="当前已批准材料" width="90%" append-to-body destroy-on-close><ProtectedPdfViewer v-if="previewSource" :preview-source="previewSource"/></el-dialog>
     <template #footer>
       <el-alert v-if="error" data-testid="registration-certificate-change-action-error" :title="error" type="error" :closable="false" class="mb-12px"/>
@@ -95,9 +83,10 @@ v-if="detail && is510k(facts)" ref="draftBar"
           :collect="collectDraft" :apply="restoreDraft" @busy="draftBusy = $event" />
         <span v-else class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息{{ filing ? '' : '及材料' }}后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="visible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading||draftBusy" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
     </template>
-  </el-dialog>
+  </ChangeFormFrame>
 </template>
 <script setup lang="ts">
+import ChangeFormFrame from './ChangeFormFrame.vue'
 const parseChangeData = (text: string, label: string) => {
  try { return JSON.parse(text) } catch (cause) {
   console.error('注册证变更数据解析失败', { label, errorType: cause instanceof Error ? cause.name : typeof cause })
@@ -172,12 +161,13 @@ const kHint = (kind: KMaterialKind) => {
 const kSlotError = (kind: KMaterialKind) =>
   materialValidationAttempted.value && missingKFiles.value.includes(kind) ? '请上传' + fileLabels[kind] : ''
 const materialValidationAttempted=ref(false)
+const hasApprovalMaterial = computed(() => !!files.value[0]?.raw || selectedRetained.value.some(file =>
+  file.fileKind === 'CHANGE_APPROVAL' ||
+  (facts.value.certificateType === 'CE' && file.fileKind === 'REGISTRATION_CERTIFICATE')
+))
 const primaryMaterialError = computed(() => {
-  if (filing.value || !materialValidationAttempted.value || is510k(facts.value) || files.value[0]?.raw) return ''
+  if (filing.value || !materialValidationAttempted.value || is510k(facts.value) || hasApprovalMaterial.value) return ''
   const ce = facts.value.certificateType === 'CE'
-  const retained = retainedFiles.value.some(file => file.retained &&
-    (file.fileKind === 'CHANGE_APPROVAL' || (ce && file.fileKind === 'REGISTRATION_CERTIFICATE')))
-  if (retained) return ''
   if (facts.value.certificateType === 'FDA' && facts.value.submissionType === 'PMA') return '请上传批准信函'
   return ce ? '请上传证书文件' : '请上传变更批件文件'
 })
@@ -362,7 +352,7 @@ watch([() => values.PRODUCT_NAME, () => facts.value.certificateNo, () => facts.v
   localValidationError.value = ''
 }, { flush: 'sync' })
 const submit=async()=>{
- if (saving.value || draftBusy.value) return
+ if (saving.value || loading.value || draftBusy.value) return
  const current = generation
  materialValidationAttempted.value=true;error.value='';try{
  if(!detail.value)throw new Error('当前正式信息未加载')
@@ -400,7 +390,9 @@ const submit=async()=>{
  if(JSON.stringify(originalFacts)!==JSON.stringify(submittedFacts))changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)
  for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')){if(!values[field.key].trim())throw new Error(`${field.label}变更值不能为空`);changes[field.key]=values[field.key].trim()}
  if(facts.value.certificateType!=='FDA'&&relation()!==initialRelation){if(entrusted.value===undefined||self.value===undefined)throw new Error('请选择是否委托生产和是否自行生产');const names=entrusted.value ? enterpriseRows() : [];if(entrusted.value&&!names.length)throw new Error('请填写受托企业');changes.PRODUCTION_RELATION='生产关系';data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?names:[]))}
+ // 只提交批件的申请被驳回后，该批件尚未归档。重提可沿用或替换，不能把已批准原件算作新变更。
  const hasSupportingFiles = hasDescriptionFiles
+   || (!!props.requestId && !filing.value && !is510k(facts.value) && hasApprovalMaterial.value)
    || (is510k(facts.value) && (files.value.length > 0 || retainedKinds.has('FDA_SE_LETTER')))
    || [attachments,modelSpecificationFiles,technicalRequirementFiles,otherChangeFiles,
      ceProductProofFiles,ceDocFiles,ceIfuFiles,ceOtherFiles].some(list=>list.value.length>0)
@@ -440,7 +432,6 @@ const submit=async()=>{
  }
 }
 </script>
-<style src="../upload/creationForm.css"></style>
 <style scoped>
 .k-note { color: var(--el-text-color-secondary); font-size: 13px; margin: 0 0 10px; }
 .ce-model-change { margin-bottom: 18px; }

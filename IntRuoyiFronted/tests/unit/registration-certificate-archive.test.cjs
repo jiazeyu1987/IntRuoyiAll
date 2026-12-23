@@ -213,6 +213,31 @@ test('CE 双证可按类别定位并保留各自的编号，产品清单证明�
     }
   } finally { c.app.unmount() }
 })
+test('CE 空列不显示也不可搜索，留档与详情使用同一行的有效编号和日期', async () => {
+  const a=archive('CE',{ceCertificates:[
+    {revision:' Rev.00 ',certificateNo:' CE-A ',issueDate:'—'},
+    {revision:'Rev.01',certificateNo:'--',issueDate:' '},
+    {revision:'—',certificateNo:'',issueDate:null}
+  ]})
+  addFiles(a,[initial])
+  const c=await mountWorkspace(a)
+  try {
+    strict.deepEqual(c.state.data.revisionColumns.map(col=>col.label),['Rev.','证书编号'])
+    const table=c.walk(c.state.fieldScroll).find(el=>el.type==='table')
+    strict.deepEqual(c.walk(table).filter(el=>el.type==='th').map(c.label),['Rev.','证书编号'])
+    strict.deepEqual(c.walk(table).filter(el=>el.type==='td').map(el=>c.label(el).trim()),['Rev.00','CE-A 复制','Rev.01',''])
+    const saved=c.instances.ArchiveSnapshots.rows[0].fields.filter(f=>f.label==='CE 证书记录')
+    strict.deepEqual(saved.map(f=>f.text),['Rev.00 · CE-A','Rev.01'])
+    for (const key of ['证书类别','签发日期','--']) {
+      c.state.keyword=key
+      await c.flush()
+      strict.equal(c.state.matching.length,0,key)
+    }
+    c.state.keyword='CE-A'
+    await c.flush()
+    strict.deepEqual(c.state.matching[0].revisions.map(row=>row.revision),[' Rev.00 '])
+  } finally { c.app.unmount() }
+})
 test('CE 新建 keeps optional Rev. rows paired and proof letter in history only',()=>{
   const a=archive('CE',ceFacts)
   addFiles(a,[initial,'CE_DOC','CE_IFU','CE_OTHER_FILE','CE_PRODUCT_PROOF_LETTER'])
@@ -384,6 +409,16 @@ test('PMA 转 510(k) 后只显示新号三件，PMA 批准信和 Labeling 留在
   strict.deepEqual(view(a, [a], true, original).current.map(f => f.id), [1000, 1001, 1002])
 })
 
+test('FDA 工作簿只记录编号时，当前与历史均保留原号且不推断为 PMA 或 510(k)',()=>{
+  const imported=archive('FDA',{kpNumber:'K012345',submissionType:null})
+  for (const historical of [false,true]) {
+    const data=fields(imported,historical)
+    strict.deepEqual(data.heading.find(item=>item.key==='number'),{key:'number',label:'K/P号',text:'K012345'})
+    strict.equal(flat(data).submissionType,undefined)
+  }
+  const missing=archive('FDA',{kpNumber:'—'})
+  strict.equal(fields(missing,true).heading.some(item=>item.key==='number'),false)
+})
 test('PMA and exempt do not expose 510(k) status or sections, customer holder is conditional',()=>{
   const a=archive('FDA',{submissionType:'PMA',customerHeld:false,customerName:'hide',kpNumber:'P001'})
   addFiles(a,[initial,kinds[1],'FDA_PRODUCT_DESCRIPTION_LABELING'])
@@ -481,6 +516,36 @@ test('an old project identifier cannot result in the live project text being dis
   strict.equal(flat(prior).projectCode,undefined)
   strict.equal(prior.unrecordedProjects,true)
   strict.equal(flat(prior).ownerCompanyName,'历史公司')
+})
+test('复用同一快照的补录不改变历史公司的名称、项目代码和当时适用材料',()=>{
+  const a=archive('DOMESTIC',{projectCode:null,projectCodeIds:[101]})
+  addFiles(a,[initial])
+  a.applications[0].detailJson=JSON.stringify({operation:'UPLOAD_CERTIFICATE',ownerCompanyName:'历史公司',projectCodes:['原项目']})
+  a.changes.push({id:21,requestId:2100,sourceSnapshotId:'100',resultingSnapshotId:100,status:'APPLIED',appliedAt:at+9000})
+  a.applications.push({id:2100,status:'APPROVED',detailJson:JSON.stringify({
+    operation:'CHANGE_CERTIFICATE',ownerCompanyName:'后来公司',projectCodes:['后来项目']}),files:[]})
+  a.files.push(file(2100,'CHANGE',21,'CHANGE_APPROVAL'))
+  const saved=flat(fields(a,true))
+  strict.equal(saved.ownerCompanyName,'历史公司')
+  strict.equal(saved.projectCode,'原项目')
+  strict.deepEqual(view(a,[a],true).current.map(row=>row.id),[1000])
+})
+test('历史项目代码按当时的项目选择回显，空选择与未留存的旧绑定分开处理',()=>{
+  const original=archive('DOMESTIC',{projectCode:null,projectProducts:[{projectCodeId:101},{projectCodeId:'101'}],
+    projectProduct:{projectCodeId:102}})
+  addFiles(original,[initial])
+  const previous=original.snapshots[0]
+  const next=snapshot(10,101,2,{...parseFacts(previous.factsJson),projectCodeIds:[]})
+  original.snapshots.unshift(next)
+  original.snapshotId=101
+  original.modifications.push({eventType:'MODIFY_CERTIFICATE_ATTRIBUTES',snapshotId:101,detailJson:JSON.stringify({
+    snapshotId:100,before:{projectCodeIds:['101',102],projectCodes:['旧甲','旧乙']},after:{projectCodeIds:[],projectCodes:[]}})})
+  strict.equal(flat(fields(original,true,previous)).projectCode,'旧甲、旧乙')
+  strict.equal(flat(fields(original,true,next)).projectCode,undefined)
+  strict.equal(fields(original,true,next).unrecordedProjects,false)
+  previous.factsJson=JSON.stringify({...parseFacts(previous.factsJson),projectCodeIds:[103]})
+  strict.equal(flat(fields(original,true,previous)).projectCode,undefined)
+  strict.equal(fields(original,true,previous).unrecordedProjects,true)
 })
 test('两行摘要只保留适用字段，委托和自行生产分别读取，长名称和代码保留原文', () => {
   const company = '受托企业全称'.repeat(22)
@@ -684,6 +749,9 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
       }
       if (id==='@/api/dcc/registrationCertificate/archive') return api
       if (id.endsWith('.svg?url')) return { default:id }
+      if (id==='../shared/CatalogProductPicker.vue') return {default:{inheritAttrs:false,setup(_,ctx){
+        return ()=>vue.h('catalog-table',ctx.attrs)
+      }}}
       if (id==='../workflow/ActionPanel.vue') {
         const panel=component('ActionPanel')
         return {default:{inheritAttrs:false,setup(_,ctx){
@@ -1325,6 +1393,33 @@ test('a dedicated access link requires the existing upload role or create permis
   }finally{c.app.unmount()}
 })
 
+test('只读目录只显示接口授权给本证、本快照的明细，历史不借用当前绑定', async()=>{
+  const a=archive('DOMESTIC',{catalogDetailIds:[90]})
+  addFiles(a,[initial])
+  addChange(a,21,['CHANGE_APPROVAL'])
+  const mount=detail=>mountWorkspace(a,[],undefined,false,undefined,{detail})
+  const unauthorized=await mount({})
+  try { strict.equal(unauthorized.nodes('catalog-table').length,0) } finally { unauthorized.app.unmount() }
+  const c=await mount({catalogDetailIds:[91,92]})
+  try {
+    const props=c.nodes('catalog-table')[0].props
+    strict.deepEqual(props['model-value'],[91,92])
+    strict.ok(Object.hasOwn(props,'readonly'))
+    strict.equal(Object.keys(props).some(key=>key.startsWith('onUpdate')),false)
+    c.state.switchSnapshot('10/100')
+    await c.flush()
+    strict.equal(c.nodes('catalog-table').length,0)
+    await c.click('返回当前详情')
+    strict.deepEqual(c.nodes('catalog-table')[0].props['model-value'],[91,92])
+  } finally { c.app.unmount() }
+  a.version.status='OLD'
+  const old=await mount({catalogDetailIds:[90]})
+  try {
+    strict.deepEqual(old.nodes('catalog-table')[0].props['model-value'],[90])
+    strict.match(old.label(old.state.fieldScroll),/关联关系取自本次留档/)
+    strict.equal(old.buttons('追加产品').length,0)
+  } finally { old.app.unmount() }
+})
 test('opening the request on an old certificate preserves the old version, query and historical facts',async()=>{
   const a=archive('DOMESTIC',{certificateNo:'历史编号'})
   a.version.status='OLD'

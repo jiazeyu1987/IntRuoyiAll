@@ -1,309 +1,171 @@
 <template>
-  <el-dialog
-    v-model="visible"
-    :title="filing ? '修改备案凭证' : '修改注册证'"
-    width="min(1080px, 95vw)"
-    :close-on-click-modal="!saving"
-    :show-close="!saving"
-    destroy-on-close
+  <ChangeFormFrame
+    v-model="visible" data-testid="registration-certificate-modify-dialog"
+    :title="requestId ? '修改驳回重提' : filing ? '修改备案凭证' : '修改注册证'"
+    :certificate-type="certificateType" :ready="!!detail && !loading" :loading="loading" :saving="saving"
   >
-    <div v-loading="loading">
-      <el-alert
-        :title="
-          filing
-            ? '由注册部经理审批，通过前保留原备案信息。生产方式调整按原变更流程审批。'
-            : '提交后由注册部经理审批，通过后生效；审批前原注册证数据保持不变。'
-        "
-        type="info"
-        :closable="false"
-      />
-      <el-form v-if="detail" label-width="155px" :disabled="saving" class="mt-16px">
-        <el-descriptions :column="2" border class="mb-16px">
-          <el-descriptions-item label="注册证类型">{{
-            certificateType === 'DOMESTIC' ? '国内' : certificateType
-          }}</el-descriptions-item>
-          <el-descriptions-item label="当前版本"
-            >第 {{ detail.versionNo }} 版 · 快照 {{ detail.snapshotRevision }}</el-descriptions-item
-          >
-        </el-descriptions>
-        <fieldset :disabled="!canChange" class="assignment">
-          <template v-if="canChange">
-          <el-form-item label="数据所属公司" required>
-            <el-select
-              v-model="companyId"
-              filterable
-              remote
-              :remote-method="searchCompanies"
-              class="w-full"
-            >
-              <el-option
-                v-for="item in companies"
-                :key="item.id"
-                :value="String(item.id)"
-                :label="item.name"
-              />
+    <template #version>
+      <span v-if="detail" class="certificate-section-subtitle">第 {{ detail.versionNo }} 版 · 快照 {{ detail.snapshotRevision }}</span>
+    </template>
+    <el-form v-if="detail && !loading" label-position="top" :disabled="saving" novalidate @submit.prevent>
+      <section class="certificate-section">
+        <div class="certificate-section-heading">
+          <div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div>
+          <div>
+            <span v-if="catalogProductCode" class="current-code">当前行产品编码 · {{ catalogProductCode }}</span>
+            <span class="certificate-ownership-badge">{{ ownProduct == null ? '待补全产品归属' : ownProduct ? '瑛泰产品' : '其他产品' }}</span>
+          </div>
+        </div>
+        <div class="certificate-field-grid columns-3 assignment">
+          <div class="field-wrap">
+            <label for="modify-owner"><span class="required-mark">*</span>产品归属</label>
+            <select id="modify-owner" v-model="ownProduct" class="form-control" aria-label="产品归属" :disabled="!canChange || saving">
+              <option :value="true">瑛泰产品</option><option :value="false">其他产品</option>
+            </select>
+          </div>
+          <el-form-item label="数据所属公司" required class="field-wrap">
+            <el-select v-model="companyId" :disabled="!canChange" filterable remote :remote-method="searchCompanies">
+              <el-option v-for="item in companies" :key="item.id" :value="String(item.id)" :label="item.name" />
             </el-select>
           </el-form-item>
-          <el-form-item label="产品归属" required
-            ><el-radio-group v-model="ownProduct"
-              ><el-radio :value="true">瑛泰产品</el-radio
-              ><el-radio :value="false">其他产品</el-radio></el-radio-group
-            ></el-form-item
-          >
-          </template>
-          <el-form-item label="系统项目代码" required :error="projectError">
+          <el-form-item label="系统项目代码" required :error="projectError" class="field-wrap">
             <span v-if="!canChange">{{ detail.projectCode || '未填写，请联系有修改权限的人员补选' }}</span>
             <el-select
-              v-else
-              id="modify-system-project"
-              ref="projectSelect"
-              v-model="projectIds"
-              clearable
-              multiple
-              filterable
-              remote
-              :remote-method="searchProjects"
-              :loading="resolving"
-              class="w-full"
+              v-else id="modify-system-project" ref="projectSelect" v-model="projectIds"
+              clearable multiple filterable remote :remote-method="searchProjects" :loading="resolving"
             >
               <el-option
-                v-for="item in projects"
-                :key="item.id"
-                :value="String(item.id)"
+                v-for="item in projects" :key="item.id" :value="String(item.id)"
                 :label="[item.projectCode, item.projectName].filter(Boolean).join(' - ')"
               />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="canChange && !filing && !ownProduct && before.projectCode" label="实际项目代码">
-            <el-input v-model="projectCode" maxlength="128" />
+          <el-form-item v-if="!filing && !ownProduct && before.projectCode" label="实际项目代码" class="field-wrap">
+            <el-input v-model="projectCode" :readonly="!canChange" maxlength="128" />
           </el-form-item>
-        </fieldset>
-        <el-form-item v-if="filing" label="产品分类">第一类</el-form-item>
-        <template v-for="field in selectedFactFields" :key="field">
-          <el-form-item :label="labelFor(field)">
-            <span
-              v-if="
-                field === 'certificateStatus' &&
-                ['VALID', 'EXPIRED'].includes(beforeFacts.certificateStatus)
-              "
-              >{{
-                optionsFor(field).find((item) => item.value === factsChanges[field])?.label
-              }}</span
-            >
-            <el-select
-              v-else-if="optionsFor(field).length"
-              v-model="factsChanges[field]"
-              class="w-full"
-              clearable
-            >
-              <el-option
-                v-for="option in optionsFor(field)"
-                :key="String(option.value)"
-                :label="option.label"
-                :value="option.value"
-              />
-            </el-select>
-            <div
-              v-else-if="field === 'ceCertificates'"
-              class="w-full"
-              data-testid="modify-ce-certificates"
-            >
-              <div
-                v-for="(row, index) in factsChanges.ceCertificates"
-                :key="index"
-                class="ce-certificate-row" :class="{ 'has-type': row.certificateType }"
-              >
-                <span v-if="row.certificateType">{{ ceCertificateLabel(row.certificateType) }}</span>
-                <el-input
-                  v-model="row.revision"
-                  aria-label="Rev.版本"
-                  placeholder="Rev.版本（必填）"
-                />
-                <el-input
-                  v-model="row.certificateNo"
-                  aria-label="证书编号"
-                  placeholder="证书编号"
-                  maxlength="128"
-                />
-                <el-date-picker
-                  v-model="row.issueDate"
-                  type="date"
-                  aria-label="签发日期"
-                  placeholder="签发日期"
-                  value-format="YYYY-MM-DD"
-                />
-                <el-button v-if="!row.certificateType" type="danger" text @click="factsChanges.ceCertificates.splice(index, 1)"
-                  >删除</el-button
-                >
-              </div>
-              <el-button v-if="!beforeFacts.ceCertificates?.some(row => row.certificateType)" @click="factsChanges.ceCertificates.push({ revision: 'Rev.00' })"
-                >添加 Rev. 记录</el-button
-              >
-            </div>
-            <div
-              v-else-if="field === 'modelSpecifications'"
-              class="w-full"
-              data-testid="modify-ce-models"
-            >
-              <div
-                v-for="(_, index) in factsChanges.modelSpecifications"
-                :key="index"
-                class="flex gap-8px mb-8px"
-              >
-                <el-input
-                  v-model="factsChanges.modelSpecifications[index]"
-                  aria-label="型号规格"
-                  placeholder="填写一种型号规格"
-                />
-                <el-button
-                  type="danger"
-                  text
-                  @click="factsChanges.modelSpecifications.splice(index, 1)"
-                  >删除</el-button
-                >
-              </div>
-              <el-button @click="factsChanges.modelSpecifications.push('')">添加型号</el-button>
-            </div>
-            <el-date-picker
-              v-else-if="field.endsWith('Date')"
-              v-model="factsChanges[field]"
-              type="date"
-              value-format="YYYY-MM-DD"
-              format="YYYY-MM-DD"
-              class="w-full"
-            />
-            <el-input
-              v-else-if="
-                field === 'remark' ||
-                field === 'changeDescription' ||
-                field === 'otherContentDescription'
-              "
-              v-model="factsChanges[field]"
-              type="textarea"
-              maxlength="1024"
-            />
-            <el-input
-              v-else
-              v-model="factsChanges[field]"
-              :maxlength="field === 'certificateNo' ? 128 : 4096"
-            />
-          </el-form-item>
-          <div v-if="factChanged(field)" class="modify-field-diff">
-            <div><span>修改前</span>{{ formatAttributeValue(beforeFacts[field], field) }}</div>
-            <div><span>修改后</span>{{ formatAttributeValue(factsChanges[field], field) }}</div>
+        </div>
+        <div class="certificate-product-readout" :class="{ 'is-external': !ownProduct }">
+          <div v-if="certificateType !== 'DOMESTIC'" class="certificate-product-name">
+            <label for="modify-product-name-en"><span v-if="certificateType === 'CE'" class="required-mark">*</span>产品英文名称</label>
+            <input id="modify-product-name-en" v-model="factsChanges.productNameEn" class="form-control" maxlength="4096" placeholder="请输入产品英文名称" :readonly="!canChange" :aria-required="certificateType === 'CE'" />
           </div>
-        </template>
-
-        <template v-for="item in selectedSnapshotFields" :key="item">
-          <el-form-item :label="snapshotFieldLabel(item)">
-            <el-select
-              v-if="item === 'entrustedProduction' || item === 'selfProduction'"
-              v-model="snapshotChanges[item]"
-              class="w-full"
-              ><el-option label="是" :value="true" /><el-option label="否" :value="false"
-            /></el-select>
-            <template v-else-if="item === 'entrustedEnterprisesJson'">
-              <el-input
-                v-if="certificateType === 'CE'"
-                v-model="enterpriseNames"
-                type="textarea"
-                placeholder="每行一个受托企业"
-                @input="updateEnterprises"
-              />
-              <el-select
-                v-else
-                v-model="enterpriseIds"
-                multiple
-                filterable
-                remote
-                :remote-method="searchEnterprises"
-                @change="updateEnterprises"
-              >
-                <el-option
-                  v-for="e in enterprises"
-                  :key="e.id"
-                  :value="String(e.id)"
-                  :label="e.name"
-                />
-              </el-select>
-            </template>
-            <el-input
-              v-else
-              v-model="snapshotChanges[item]"
-              :placeholder="
-                item === 'productName' && certificateType !== 'DOMESTIC' ? '请输入产品名称备注' : ''
-              "
-              :type="
-                [
-                  'structureComposition',
-                  'technicalRequirements',
-                  'intendedUse',
-                  'entrustedEnterprisesJson'
-                ].includes(item)
-                  ? 'textarea'
-                  : 'text'
-              "
-              :rows="3"
-              :maxlength="item === 'productName' ? 255 : 4096"
-            />
-          </el-form-item>
-          <div v-if="snapshotChanged(item)" class="modify-field-diff">
-            <div><span>修改前</span>{{ formatAttributeValue((detail as any)?.[item], item) }}</div>
-            <div><span>修改后</span>{{ formatAttributeValue(snapshotChanges[item], item) }}</div>
+          <div class="certificate-product-name">
+            <label for="modify-product-name"><span class="required-mark">*</span>{{ snapshotFieldLabel('productName') }}</label>
+            <input id="modify-product-name" v-model="snapshotChanges.productName" class="form-control" :placeholder="'请输入' + snapshotFieldLabel('productName')" maxlength="255" :readonly="!canChange" />
           </div>
-        </template>
-        <ModifyMaterials
-          v-if="!filing"
-          :can-renew="canRenew"
-          :can-change="canChange"
-          :facts="targetFacts"
-          :files="approvedFiles"
-          v-model="materialChanges"
-        />
-        <el-form-item
-          v-if="!filing && certificateType !== 'FDA' && !renewing && hasFiles"
-          label="本次批件批准日期"
-          required
-        >
-          <el-date-picker v-model="batchApproval" value-format="YYYY-MM-DD" />
-        </el-form-item>
+        </div>
+      </section>
+      <section class="certificate-section">
+        <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '产品分类与生产方式' : '主体与产品属性' }}</h2></div></div>
+        <CreationFactsFields v-model="factsChanges" section="attributes" approved modifying :locked-fields="lockedFields" />
+        <div v-if="certificateType !== 'FDA'" class="certificate-field-grid columns-2 certificate-production-row">
+          <div v-for="key in ['entrustedProduction', 'selfProduction']" :key="key" class="field-wrap">
+            <label><span class="required-mark">*</span>{{ snapshotFieldLabel(key) }}</label>
+            <div class="certificate-pill-group" role="radiogroup" :aria-label="snapshotFieldLabel(key)">
+              <button
+                v-for="value in [true, false]" :key="String(value)" type="button" role="radio"
+                :aria-checked="snapshotChanges[key] === value" :class="{ 'is-selected': snapshotChanges[key] === value }"
+                :disabled="!canChange || saving" @click="snapshotChanges[key] = value"
+              ><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
+            </div>
+          </div>
+        </div>
+        <div v-if="certificateType !== 'FDA' && snapshotChanges.entrustedProduction" class="field-wrap certificate-entrusted-enterprise">
+          <label><span class="required-mark">*</span>受托企业名称</label>
+          <el-input v-if="certificateType === 'CE'" v-model="enterpriseNames" :readonly="!canChange" type="textarea" placeholder="每行一个受托企业" @input="updateEnterprises" />
+          <el-select v-else v-model="enterpriseIds" :disabled="!canChange" multiple filterable remote :remote-method="searchEnterprises" @change="updateEnterprises">
+            <el-option v-for="e in enterprises" :key="e.id" :label="e.name" :value="String(e.id)" />
+          </el-select>
+        </div>
+      </section>
+      <section class="certificate-section">
+        <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '备案凭证信息' : certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2></div></div>
+        <CreationFactsFields v-model="factsChanges" section="certificate" approved modifying :locked-fields="lockedFields" />
+        <div v-if="certificateType === 'CE' && beforeFacts.effectiveDate" class="field-wrap mt-12px">
+          <label for="modify-ce-effective">生效日期（原记录）</label>
+          <input id="modify-ce-effective" class="form-control" readonly :value="beforeFacts.effectiveDate" />
+        </div>
+      </section>
+      <ModifyMaterials
+        v-if="!filing" :can-renew="canRenew" :can-change="canChange"
+        :facts="targetFacts" :new-k-number="newKNumber" :files="approvedFiles" v-model="materialChanges"
+      />
+      <section v-if="!filing" class="certificate-section">
+        <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div>
+        <div v-if="certificateType === 'DOMESTIC' && beforeFacts.tradeName" class="field-wrap mb-16px">
+          <label for="modify-trade">商品名（原记录）</label>
+          <input id="modify-trade" class="form-control" readonly :value="beforeFacts.tradeName" />
+        </div>
+        <div v-if="certificateType === 'CE' && detail.modelSpecification" class="field-wrap mb-16px">
+          <label for="modify-original-model">型号规格文字（原记录）</label>
+          <textarea id="modify-original-model" class="form-control" readonly :value="detail.modelSpecification"></textarea>
+        </div>
+        <div v-if="certificateType === 'CE'" class="field-wrap mb-16px" data-testid="modify-ce-models">
+          <label>型号规格</label>
+          <div v-for="(_, index) in factsChanges.modelSpecifications" :key="index" class="flex gap-8px mb-8px">
+            <el-input v-model="factsChanges.modelSpecifications![index]" aria-label="型号规格" :readonly="!canChange" placeholder="填写一种型号规格" />
+            <el-button v-if="canChange" type="danger" text @click="factsChanges.modelSpecifications?.splice(index, 1)">删除</el-button>
+          </div>
+          <el-button v-if="canChange" @click="factsChanges.modelSpecifications?.push('')">添加型号规格</el-button>
+          <span v-else-if="!factsChanges.modelSpecifications?.length">未填写</span>
+        </div>
+        <div class="certificate-field-grid columns-2">
+          <div v-for="item in supplementFields" :key="item" class="field-wrap">
+            <label :for="'modify-' + item">{{ snapshotFieldLabel(item) }}</label>
+            <textarea
+              :id="'modify-' + item" v-model="snapshotChanges[item]" class="form-control"
+              :readonly="!canChange" rows="2" maxlength="4096"
+            ></textarea>
+          </div>
+        </div>
+        <CreationFactsFields v-model="factsChanges" class="mt-16px" section="supplement" approved modifying :locked-fields="lockedFields" />
+      </section>
+      <section class="certificate-section">
+        <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>本次变更补充信息</h2></div></div>
+        <div class="certificate-field-grid columns-2">
+          <div v-if="!filing && certificateType !== 'FDA' && !renewing && hasFiles" class="field-wrap">
+            <label for="modify-batch-approval"><span class="required-mark">*</span>本次批件批准日期</label>
+            <el-date-picker id="modify-batch-approval" v-model="batchApproval" value-format="YYYY-MM-DD" />
+          </div>
+          <template v-if="!filing">
+            <div v-for="field in ['changeDescription','otherContentDescription']" :key="field" class="field-wrap">
+              <label :for="'modify-' + field">{{ field === 'changeDescription' ? '变更描述' : '其他变更说明' }}</label>
+              <textarea :id="'modify-' + field" v-model="factsChanges[field]" :readonly="!canChange" class="form-control" rows="3" maxlength="4096"></textarea>
+            </div>
+          </template>
+        </div>
         <template v-if="renewing && certificateType === 'DOMESTIC'">
-          <el-alert
-            title="未选作废的有效批件随新证沿用，原文件保留在历史版本中。"
-            type="info"
-            :closable="false"
-          />
+          <el-alert title="未选作废的有效批件随新证沿用，原文件保留在历史版本中。" type="info" :closable="false" />
           <el-checkbox v-model="voidOriginal">作废原注册证</el-checkbox>
-          <el-checkbox-group v-model="voidIds"
-            ><el-checkbox v-for="item in decisions" :key="item.id" :value="item.id"
-              >作废{{ item.label }}</el-checkbox
-            ></el-checkbox-group
-          >
+          <el-checkbox-group v-model="voidIds">
+            <el-checkbox v-for="item in decisions" :key="item.id" :value="item.id">作废{{ item.label }}</el-checkbox>
+          </el-checkbox-group>
         </template>
-        <el-form-item v-if="!versionChange" label="修改原因" required
-          ><el-input v-model="reason" type="textarea" maxlength="1024" show-word-limit
-        /></el-form-item>
-        <AttributeComparison :before="before" :after="after" />
-      </el-form>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-16px" />
-    </div>
-    <template #footer
-      ><el-button :disabled="saving" @click="visible = false">取消</el-button
-      ><el-button
-        type="primary"
-        :loading="saving"
-        :disabled="loading || resolving || !detail"
-        @click="submit"
-        >提交经理审批</el-button
-      ></template
-    >
-  </el-dialog>
+        <el-form-item v-if="!versionChange" label="修改原因" required class="field-wrap mt-12px">
+          <el-input v-model="reason" type="textarea" maxlength="1024" show-word-limit />
+        </el-form-item>
+        <AttributeComparison :before="before" :after="after" :facts="beforeFacts" :submission="comparison" />
+      </section>
+    </el-form>
+    <template #footer>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px" />
+      <div class="certificate-footer">
+        <span class="certificate-footer-hint">提交后由注册部经理审批，审批通过后生效。</span>
+        <div class="certificate-footer-actions">
+          <button type="button" class="certificate-button" :disabled="saving" @click="visible = false">取消</button>
+          <button type="button" class="certificate-button is-primary" :disabled="saving || loading || resolving || !detail" @click="submit">{{ saving ? '正在提交...' : '提交经理审批' }}</button>
+        </div>
+      </div>
+    </template>
+  </ChangeFormFrame>
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { checkPermi, checkRole } from '@/utils/permission'
 import { approvedKFiles } from '../change/fdaChange'
+import ChangeFormFrame from '../change/ChangeFormFrame.vue'
+import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import ModifyMaterials from './ModifyMaterials.vue'
 import { changePayload, type MaterialChanges } from './modifyMaterials'
 import { buildRenewalPayload, loadRenewalDecisions } from './renewalPayload'
@@ -322,14 +184,12 @@ import {
 } from '@/api/dcc/registrationCertificate'
 import {
   type CertificateFacts,
+  emptyFacts,
   isFiling,
-  ceCertificateLabel,
-  validateCeCreationFacts,
+  createCeClassificationSwitch,
+  validateCeFields,
   validateFacts,
   validateCustomerHolder,
-  formatAttributeValue,
-  factLabels,
-  factOptions,
   fieldsFor,
   parseFacts
 } from '../shared/facts'
@@ -344,6 +204,7 @@ const props = defineProps<{
   modelValue: boolean
   certificateId?: number | string
   versionId?: number | string
+  catalogProductCode?: string
   requestId?: number | string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [boolean]; saved: [] }>()
@@ -365,8 +226,13 @@ const companies = ref<any[]>([]),
   projects = ref<any[]>([]),
   before = ref<any>()
 const certificateType = ref<'DOMESTIC' | 'CE' | 'FDA'>('DOMESTIC'),
-  beforeFacts = ref<Record<string, any>>({}),
-  factsChanges = ref<Record<string, any>>({})
+  beforeFacts = ref<CertificateFacts>(emptyFacts()),
+  factsChanges = ref<CertificateFacts>(emptyFacts())
+let switchCeCategory = createCeClassificationSwitch()
+watch(() => [factsChanges.value, factsChanges.value.classification] as const, ([draft], [previous, category]) => {
+  if (draft !== previous) switchCeCategory = createCeClassificationSwitch()
+  else if (draft.certificateType === 'CE') switchCeCategory(draft as CertificateFacts, category)
+})
 const snapshotChanges = ref<Record<string, any>>({})
 const snapshotFieldOptions = [
   { key: 'productName', label: '产品中文名称' },
@@ -381,17 +247,17 @@ const snapshotFieldOptions = [
   { key: 'selfProduction', label: '是否自行生产', types: ['DOMESTIC', 'CE'] },
   { key: 'entrustedEnterprisesJson', label: '受托企业信息', types: ['DOMESTIC', 'CE'] }
 ]
-const snapshotFieldLabel = (key: string) =>
-  key === 'productName' && certificateType.value !== 'DOMESTIC'
-    ? '产品名称备注'
-    : (snapshotFieldOptions.find((item) => item.key === key)?.label ?? key)
+const snapshotFieldLabel = (key: string) => {
+  if (key === 'productName' && certificateType.value !== 'DOMESTIC') return '产品名称备注'
+  if (key === 'registrantName' && certificateType.value === 'CE') return '持证人名称'
+  if (key === 'residenceAddress') return certificateType.value === 'CE' ? '持证人地址' : '住所'
+  if (key === 'intendedUse') return certificateType.value === 'CE' ? '预期用途' : '适用范围'
+  return snapshotFieldOptions.find((item) => item.key === key)?.label ?? key
+}
 const filing = computed(() => isFiling(beforeFacts.value))
-const labelFor = (field: string) =>
-  filing.value && field === 'certificateNo' ? '备案编号' : factLabels[field] || field
-const optionsFor = (field: string) =>
-  factOptions(field, certificateType.value).filter(
-    (option) => field !== 'classification' || option.value !== '第一类'
-  )
+const supplementFields = computed(() => certificateType.value === 'FDA' || filing.value ? [] :
+  snapshotFieldOptions.filter(({key, types}) => !types && key !== 'productName' &&
+    !(key === 'modelSpecification' && certificateType.value === 'CE')).map(({key}) => key))
 const canChange =
   checkPermi(['dcc:registration-certificate:change:submit']) ||
   checkRole(['dcc_registration_certificate_upload'])
@@ -476,6 +342,10 @@ const selectedFactFields = computed(() => {
     )
   })
 })
+const lockedFields = computed(() =>
+  fieldsFor(certificateType.value).filter((key) => !selectedFactFields.value.includes(key) ||
+    (key === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(beforeFacts.value.certificateStatus ?? '')))
+)
 const factChanged = (key: string) =>
   !equalValue(
     factsChanges.value[key],
@@ -483,6 +353,15 @@ const factChanged = (key: string) =>
   )
 const snapshotChanged = (key: string) =>
   !equalValue(snapshotChanges.value[key], (detail.value as any)?.[key])
+const comparison = computed(() => ({
+  snapshotBefore: detail.value,
+  input: {
+    factsChanges: Object.fromEntries(selectedFactFields.value.filter(factChanged)
+      .map((key) => [key, factsChanges.value[key] ?? null])),
+    snapshotChanges: Object.fromEntries(selectedSnapshotFields.value.filter(snapshotChanged)
+      .map((key) => [key, snapshotChanges.value[key] ?? '']))
+  }
+}))
 const targetFacts = computed<CertificateFacts>(() => ({
   ...beforeFacts.value,
   certificateType: certificateType.value,
@@ -491,6 +370,8 @@ const targetFacts = computed<CertificateFacts>(() => ({
     selectedFactFields.value.filter(factChanged).map((key) => [key, factsChanges.value[key]])
   )
 }))
+const newKNumber = computed(() => is510k(targetFacts.value) &&
+  (!is510k(beforeFacts.value) || targetFacts.value.kpNumber !== beforeFacts.value.kpNumber))
 const sameIds = (a: Array<string | number>, b: Array<string | number>) =>
   equalValue(a.map(String).sort(), b.map(String).sort())
 const productionChanged = computed(() =>
@@ -670,7 +551,7 @@ watch(
   }
 )
 const submit = async () => {
-  if (!detail.value || saving.value) return
+  if (!detail.value || saving.value || loading.value || resolving.value) return
   error.value = ''
   try {
     if (!companyId.value) throw new Error('请选择数据所属公司')
@@ -688,16 +569,8 @@ const submit = async () => {
       ownProduct.value !== before.value.ownProduct ||
       !sameIds(before.value.projectCodeIds, projectIds.value) ||
       (!filing.value && !ownProduct.value && (before.value.projectCode ?? '') !== projectCode.value.trim())
-    const factsPayload = Object.fromEntries(
-      selectedFactFields.value
-        .filter(factChanged)
-        .map((key) => [key, factsChanges.value[key] ?? null])
-    )
-    const snapshotPayload = Object.fromEntries(
-      selectedSnapshotFields.value
-        .filter(snapshotChanged)
-        .map((key) => [key, snapshotChanges.value[key] ?? ''])
-    )
+    const factsPayload = { ...comparison.value.input.factsChanges }
+    const snapshotPayload = comparison.value.input.snapshotChanges
     if ('productName' in snapshotPayload && !snapshotPayload.productName.trim())
       throw new Error('请填写' + snapshotFieldLabel('productName'))
     if (
@@ -754,7 +627,7 @@ const submit = async () => {
       if (!filing.value && ['effectiveDate', 'expiryDate'].some(factChanged))
         throw new Error('仅凭有效期变化无法区分日期纠错和延续，缺少新证原件或批件，未提交')
       if (certificateType.value === 'FDA') validateCustomerHolder(next)
-      if (original.certificateType === 'CE' && original.ceCertificates?.some(row => row.certificateType)) validateCeCreationFacts(next)
+      validateCeFields(next, original)
       if (filing.value || 'ceCertificates' in factsPayload || 'modelSpecifications' in factsPayload) {
         validateFacts(next)
         if ('modelSpecifications' in factsPayload) factsPayload.modelSpecifications = next.modelSpecifications
@@ -787,50 +660,15 @@ const submit = async () => {
 }
 </script>
 <style scoped>
-.assignment {
-  border: 0;
-  padding: 0;
-  min-width: 0;
-}
-.ce-certificate-row {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) 170px auto;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.ce-certificate-row.has-type { grid-template-columns: 80px 124px minmax(0, 1fr) 170px; }
-.ce-certificate-row :deep(.el-date-editor.el-input) {
-  width: 100%;
-}
-.modify-field-diff {
-  display: grid;
-  gap: 6px;
-  margin: -10px 0 18px 130px;
-  padding: 8px 12px;
-  color: var(--el-text-color-regular);
-  background: var(--el-fill-color-light);
-  border-radius: 4px;
-  font-size: 13px;
-  line-height: 1.6;
+.current-code {
+  font-size: 12px;
+  color: #475569;
   overflow-wrap: anywhere;
 }
-.modify-field-diff > div {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
+.assignment :deep(.el-form-item) {
+  margin-bottom: 0;
 }
-.modify-field-diff span {
-  color: var(--el-text-color-secondary);
-}
-.modify-field-diff > div:last-child {
-  color: var(--el-color-primary);
-}
-@media (max-width: 760px) {
-  .ce-certificate-row, .ce-certificate-row.has-type {
-    grid-template-columns: 1fr 1fr;
-  }
-  .modify-field-diff {
-    margin-left: 0;
-  }
+.assignment :deep(.el-form-item.is-error) {
+  margin-bottom: 16px;
 }
 </style>

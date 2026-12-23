@@ -1342,6 +1342,7 @@
     "20261221_edhr_review_prepare_retirement.sql",
     "20261221_mes_edhr_release_opinion_4000.sql",
     "20261221_mes_manager_release_task_entitlements.sql",
+    "20261222_dcc_registration_certificate_long_term_grants.sql",
     "20261223_dcc_product_catalog_directory.sql",
     "20261221_dcc_registration_certificate_form_materials.sql",
     "20261223_dcc_registration_certificate_ce_product_list_proof.sql",

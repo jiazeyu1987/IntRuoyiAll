@@ -132,13 +132,30 @@ export function hasCeCertificateRows(facts: CertificateFacts) {
   const rows = facts.ceCertificates ?? []
   return facts.classification === 'Class III'
     ? rows.length === 2 && ceDualTypes.every(type => rows.some(row => row.certificateType === type))
-    : rows.length === 1
+    : rows.length === 1 && !rows[0].certificateType
 }
 
-export function validateCeCreationFacts(facts: CertificateFacts) {
-  if (!facts.productNameEn?.trim()) throw new Error('请填写产品英文名称')
-  if (!ceBodyCodes.includes(facts.notifiedBodyCode)) throw new Error('请选择公告机构代码')
-  if (!hasCeCertificateRows(facts)) {
+// An edit must not clear required data. Unchanged historical gaps may stay as they are.
+export function validateCeFields(facts: CertificateFacts, before?: CertificateFacts) {
+  if (facts.certificateType !== 'CE') return
+  if ((!before || facts.productNameEn !== before.productNameEn) && !facts.productNameEn?.trim())
+    throw new Error('请填写产品英文名称')
+  if ((!before || facts.notifiedBodyCode !== before.notifiedBodyCode) && !ceBodyCodes.includes(facts.notifiedBodyCode))
+    throw new Error('请选择公告机构代码')
+  let historicalRevisions = false
+  if (before) {
+    const rows = facts.ceCertificates ?? []
+    const original = before.ceCertificates ?? []
+    const standard = isStandardClassification('CE', facts.classification)
+    if (facts.classification !== before.classification && !standard)
+      throw new Error('请选择当前注册证类型对应的产品分类')
+    if ((facts.classification === 'Class III') === (before.classification === 'Class III')) {
+      if (!standard || JSON.stringify(rows) === JSON.stringify(original)) return
+      historicalRevisions = facts.classification !== 'Class III' && original.length > 1 &&
+        rows.length === original.length && [...original, ...rows].every(row => !row.certificateType)
+    }
+  }
+  if (!historicalRevisions && !hasCeCertificateRows(facts)) {
     throw new Error(facts.classification === 'Class III'
       ? 'Class III 必须分别填写 EU QMS 和 EU TD 两条证书记录'
       : '请填写一条CE证书记录')
@@ -155,7 +172,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
     if (facts[field] != null) throw new Error(`新建${facts.certificateType === 'DOMESTIC' ? '国内' : facts.certificateType}注册证不支持${field === 'modelSpecifications' ? '型号规格' : factLabels[field]}字段`)
   }
   if (facts.certificateType === 'CE') {
-    validateCeCreationFacts(facts)
+    validateCeFields(facts)
     if (!facts.approvalDate) throw new Error('请填写批准日期')
     const message = dateOrderError(facts, true)
     if (message) throw new Error(message)
@@ -285,7 +302,7 @@ export const validateChangeFacts = (facts: CertificateFacts, before: Certificate
   if (isFiling(before) !== isFiling(facts)) throw new Error('已批准的备案凭证和注册证不能互转')
   if (typeof facts.ownProduct !== 'boolean') throw new Error('请在产品与归属中选择产品归属')
   if (facts.certificateType === 'CE' && facts.productCode !== before.productCode) throw new Error('CE注册证不支持产品代码字段')
-  if (before.certificateType === 'CE' && before.ceCertificates?.some(row => row.certificateType)) validateCeCreationFacts(facts)
+  validateCeFields(facts, before)
   validateFacts(facts)
   const modelsChanged = facts.certificateType === 'CE' && JSON.stringify(facts.modelSpecifications) !== JSON.stringify(before.modelSpecifications)
   const approvalChanged = facts.certificateType === 'FDA' && (newProductDescriptions || ['submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate'].some(key => facts[key] !== before[key]))
@@ -300,5 +317,17 @@ export function initializeCeCertificates(facts: CertificateFacts): void {
       rows.find(row => row.certificateType === certificateType) ?? { certificateType, revision: 'Rev.00' })
   } else if (rows.length !== 1 || rows[0].certificateType) {
     facts.ceCertificates = [{ revision: 'Rev.00' }]
+  }
+}
+
+// Keep single and dual drafts separate. Only the visible rows belong to the submitted facts.
+export function createCeClassificationSwitch() {
+  let otherRows: CertificateFacts['ceCertificates']
+  return (facts: CertificateFacts, previous: string) => {
+    if ((facts.classification === 'Class III') === (previous === 'Class III')) return
+    const current = facts.ceCertificates
+    facts.ceCertificates = otherRows
+    otherRows = current
+    if (!facts.ceCertificates) initializeCeCertificates(facts)
   }
 }

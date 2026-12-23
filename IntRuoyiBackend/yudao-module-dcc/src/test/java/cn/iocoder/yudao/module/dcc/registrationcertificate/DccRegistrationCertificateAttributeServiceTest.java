@@ -118,6 +118,41 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
         assertFalse(capture.getValue().getEntrustedProduction());
         assertFalse(capture.getValue().getSelfProduction());
     }
+    @Test void ceAttributeCorrectionsGuardSingleRecordAndApproveIndependentSameRevisionRows() {
+        original.setFactsJson("""
+                {"certificateType":"CE","ownProduct":true,"projectCodeIds":[100],"classification":"Class IIa",
+                 "productNameEn":"Device","notifiedBodyCode":"0123","certificateNo":"CE-1",
+                 "approvalDate":"2026-01-01","expiryDate":"2030-01-01",
+                 "ceCertificates":[{"revision":"Rev.00","certificateNo":"CE-1"}]}
+                """);
+        for (var invalid : List.<Map<String,Object>>of(
+                Map.of("ceCertificates",List.of()), Map.of("productNameEn"," "),
+                Map.of("notifiedBodyCode","9999"), Map.of("classification","Class III"))) {
+            assertThrows(ServiceException.class, () -> service.submit(1L,99L,1L,"invalid-ce",
+                    new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(100L),null,"核对",null,invalid)));
+        }
+        verify(requests,never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+        var records = List.of(Map.of("certificateType","EU_QMS","revision","Rev.00","certificateNo","QMS-1"),
+                Map.of("certificateType","EU_TD","revision","Rev.00","certificateNo","TD-2","issueDate","2026-03-04"));
+        var input = new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(100L),null,"分类更正",null,
+                Map.of("classification","Class III","ceCertificates",records));
+        assertEquals(9L,service.submit(1L,99L,1L,"ce-dual",input));
+        approved(); writes(); service.approve(1L,88L,9L);
+        var capture=ArgumentCaptor.forClass(DccRegistrationCertificateSnapshotDO.class);
+        verify(snapshots).insert(capture.capture());
+        var result = DccRegistrationCertificateFacts.parse(capture.getValue().getFactsJson());
+        assertEquals("Class III",result.getClassification());
+        assertEquals(2,result.getCeCertificates().size());
+        for (int i=0;i<2;i++) {
+            var row = result.getCeCertificates().get(i);
+            assertEquals(records.get(i).get("certificateType"),row.getCertificateType());
+            assertEquals("Rev.00",row.getRevision());
+            assertEquals(records.get(i).get("certificateNo"),row.getCertificateNo());
+            assertEquals(records.get(i).get("issueDate"),java.util.Objects.toString(row.getIssueDate(),null));
+        }
+        assertEquals("CE-1",DccRegistrationCertificateFacts.parse(original.getFactsJson()).getCertificateNo());
+    }
+
     @Test void ceCorrectionRetainsPairsAndOriginalSnapshot() {
         original.setFactsJson(original.getFactsJson().replace("DOMESTIC", "CE"));
         var records = List.of(Map.of("revision","Rev.01","certificateNo","CE-01","issueDate","2025-01-02"),

@@ -97,8 +97,8 @@ test('沿用批件缺记录时明确阻止提交且不能保留上一次选择',
     await c.state.submit();assert.equal(submitted,0)
   } finally {c.app.unmount()}
 })
-const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[],getUploadEntrustedEnterprises:async()=>[],...extra})
-async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
+const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[{id:11,projectCode:"P-11"}],getUploadEntrustedEnterprises:async()=>[],...extra})
+async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;await drain();s.projectCodeIds=['11'];s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
 const managerPermissions=['dcc:registration-certificate:access-request:approve','dcc:registration-certificate:upload:create','dcc:registration-certificate:query-current']
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
 
@@ -268,6 +268,7 @@ test('CE always shows DOC, IFU and other in order and preserves each group when 
 })
 
 const ce=()=>({certificateType:'CE',ownProduct:false,classification:'Class IIa',tradeName:'测试商品名',approvalDate:'2026-01-01',expiryDate:'2031-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1'},{revision:'2',issueDate:'2026-01-02'}]})
+const ceUpload=()=>({...ce(),productNameEn:'CE Product',notifiedBodyCode:'0123',ceCertificates:[{revision:'Rev.00',certificateNo:'CE-1'}]})
 for(const scene of ['upload','change','renewal'])test(`CE ${scene}: primary required, optional DOC/IFU/other retain exact categories without contract or quotation`,async()=>{
  const calls=[],original=ce()
  const props=scene==='upload'?{modelValue:false}:{modelValue:false,certificate:{certificateId:100,versionId:200,rowVersion:8,factsJson:JSON.stringify(original)}}
@@ -276,7 +277,7 @@ for(const scene of ['upload','change','renewal'])test(`CE ${scene}: primary requ
  const c=mount(path,props,api)
  try{
   c.props.modelValue=true;await drain()
-  if(scene==='upload'){c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,original)}
+  if(scene==='upload'){c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,ceUpload())}
   if(scene==='change'){c.state.values.PRODUCT_NAME='CE新产品';c.state.approvalDate='2026-01-03';assert.equal(c.state.currentFiles[0].fileKind,'CE_PRODUCT_PROOF_LETTER')}
   if(scene==='renewal'){c.state.formRef={validate:async()=>true};c.state.form.approvalDate='2026-01-03';c.state.form.expiryDate='2032-01-01';c.state.form.certificateNo='CE-2'}
   await c.state.submit();assert.equal(calls.length,0,'missing primary must prevent submission')
@@ -531,7 +532,7 @@ for (const [original,primary,kind] of [
   [ce(), 'REGISTRATION_CERTIFICATE', 'CE_DOC'],
   [fda(), undefined, 'FDA_SE_LETTER']
 ]) {
-  test(`驳回后仅保留原申请的 ${kind} 也能按原材料变更重提，取消选择则拦截空提交`,async()=>{
+  test(`驳回后保留原申请的 ${kind} 可按材料变更重提，取消全部本次材料则拦截空提交`,async()=>{
     const calls=[]
     const draft={productName:'原产品',entrustedProduction:false,selfProduction:true,entrustedEnterprisesJson:'[]'}
     const frozen={operation:'CHANGE_CERTIFICATE',draft,factsJson:JSON.stringify(original),approvalDate:'2026-01-03'}
@@ -551,10 +552,17 @@ for (const [original,primary,kind] of [
       assert.equal(c.state.error,'')
       const replacement=c.state.retainedFiles.find(file=>file.id===97)
       assert.equal(replacement.retained,true)
+      // 驳回材料均未生效。只取消辅件时，已选中的本次主件仍算变更。
       replacement.retained=false
+      const main=c.state.retainedFiles.find(file=>file.id===96)
+      if (primary) {
+        assert.ok(main?.retained)
+        main.retained=false
+      }
       await c.state.submit()
-      assert.match(c.state.error,/请至少修改一项内容/)
+      assert.match(c.state.error,primary ? /请上传变更批件文件|请上传证书文件/ : /请至少修改一项内容/)
       assert.equal(calls.length,0)
+      if (main) main.retained=true
       replacement.retained=true
       await c.state.submit()
       assert.equal(c.state.error,'')
@@ -599,7 +607,7 @@ test('FDA 驳回后沿用 Indications for Use 仍要填写本次说明，保留�
 
 for (const [type,status] of [['DOMESTIC','VALID'],['CE','EXPIRED'],['DOMESTIC','REVOKED'],['CE','SUSPENDED']]) {
   test(`${type} 变更从详情回填 ${status} 时只提交人工特殊状态`,async()=>{
-    const calls=[], facts={...(type==='CE'?ce():domestic()),certificateStatus:status}
+    const calls=[], facts={...(type==='CE'?ceUpload():domestic()),certificateStatus:status}
     const c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{
       getRegistrationCertificateDetail:async()=>({certificateId:100,versionId:200,rowVersion:8,productName:'原产品',factsJson:JSON.stringify(facts),entrustedProduction:false,selfProduction:true,entrustedEnterprisesJson:'[]'}),
       getRegistrationCertificateEvidence:async()=>({files:[]}),
@@ -626,7 +634,7 @@ for (const [type,status] of [['DOMESTIC','VALID'],['CE','EXPIRED'],['DOMESTIC','
     try {
       c.props.modelValue=true;await drain()
       c.state.facts.certificateType=type;await drain()
-      await fillUpload(c.state,{...(type==='CE'?ce():domestic()),certificateStatus:status})
+      await fillUpload(c.state,{...(type==='CE'?ceUpload():domestic()),certificateStatus:status})
       c.state.files=[raw('certificate.pdf')]
       if(type==='DOMESTIC'){
         c.state.domesticTechnicalFiles=[raw('technical.pdf')]
@@ -781,7 +789,7 @@ test('late domestic enterprise lookup cannot restore a rejected draft into a new
 
 const rejectedUpload = (id, facts, kinds) => ({
   request:{status:'REJECTED',detailJson:JSON.stringify({
-    draft:{productName:'产品'+id,ownerCompanyId:10,entrustedProduction:false,selfProduction:true},
+    draft:{productName:'产品'+id,ownerCompanyId:10,projectCodeId:11,entrustedProduction:false,selfProduction:true},
     factsJson:JSON.stringify(facts)
   })},
   files:kinds.map((fileKind,i)=>({id:id+i,fileKind,originalName:id+'-'+i+'.pdf'}))
@@ -794,7 +802,7 @@ for (const fail of [false,true]) {
     const c=mount('upload/UploadDialog.vue',{modelValue:false,requestId:11},uploadApi({
       getMyRegistrationCertificateUpload: id=>id===11
         ? new Promise((resolve,reject)=>{release=()=>fail?reject(new Error('旧申请失败')):resolve(rejectedUpload(11,domestic(),['REGISTRATION_CERTIFICATE']))})
-        : Promise.resolve(rejectedUpload(21,ce(),['REGISTRATION_CERTIFICATE','CE_DOC'])),
+        : Promise.resolve(rejectedUpload(21,ceUpload(),['REGISTRATION_CERTIFICATE','CE_DOC'])),
       submitRegistrationCertificateUpload:async data=>calls.push(data)
     }))
     try{
@@ -826,7 +834,7 @@ test('驳回新建切换证件类型，不能拿国内证和国内附件提交 C
     c.props.modelValue=true;await drain()
     assert.equal(c.state.retainedFiles.length,3)
     c.state.facts.certificateType='CE';await drain()
-    Object.assign(c.state.facts,ce());c.state.productName='新产品'
+    Object.assign(c.state.facts,ceUpload());c.state.projectCodeIds=['11'];c.state.productName='新产品'
     c.state.selfProduction=true;c.state.entrustedProduction=false
     await c.state.submit()
     assert.equal(calls.length,0)

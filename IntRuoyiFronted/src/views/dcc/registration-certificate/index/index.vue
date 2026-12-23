@@ -88,7 +88,7 @@
                 class="registration-certificate-current-list"
                 :table-key="CURRENT_TABLE_KEY" :query-model="queryParams" :show-query-form="false"
                 :columns="currentColumns" :total="total"
-                :page="queryParams.pageNo" :limit="queryParams.pageSize"
+                :page="queryParams.pageNo" :limit="queryParams.pageSize" page-size-managed-by-parent
                 @pagination="loadCurrentPagination"
                 v-model:sort-state="currentSortState" @sort-change="handleCurrentSortChange"
               >
@@ -250,7 +250,7 @@
         </div>
       </el-tab-pane>
 
-      <el-tab-pane v-if="canUploadRegistrationCertificate || canChangeRegistrationCertificate" name="applications" label="我的上传申请"><MyApplications v-if="activeTab==='applications'"/></el-tab-pane>
+      <el-tab-pane v-if="canReadOwnApplications" name="applications" label="我的上传申请"><MyApplications v-if="activeTab==='applications'"/></el-tab-pane>
     </el-tabs>
   </ContentWrap>
 
@@ -259,7 +259,7 @@
     v-model="showUploadDialog"
     @saved="handleUploadSaved"
   />
-  <ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" :version-id="selectedModifyVersion" @saved="loadPage" />
+  <ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" :version-id="selectedModifyVersion" :catalog-product-code="selectedModifyProductCode" @saved="loadPage" />
   <RegistrationCertificateReminderConfigDialog ref="reminderConfigDialogRef" />
 </template>
 
@@ -270,7 +270,6 @@ import { useCatalogLayout } from './useCatalogLayout'
 import { buildDirectory } from './directoryModel'
 import { getRegistrationCatalogPage, type CatalogDirectory, type CatalogPage } from '@/api/dcc/registrationCertificate/catalog'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
-import { readPreference } from '@/hooks/web/useOperationPreferences'
 
 import { isFiling, parseFacts } from '../shared/facts'
 import ListFilters from './ListFilters.vue'
@@ -427,6 +426,7 @@ const showUploadDialog = ref(false)
 const showModifyDialog = ref(false)
 const selectedModifyId = ref<number|string>()
 const selectedModifyVersion = ref<number|string>()
+const selectedModifyProductCode = ref<string>()
 const reminderConfigDialogRef = ref<InstanceType<typeof RegistrationCertificateReminderConfigDialog>>()
 
 type RegistrationCertificatePageQuery = DccRegistrationCertificatePageReqVO &
@@ -458,7 +458,10 @@ appliedExportQuery.value = cloneExportQuery(queryParams)
 const currentSortState = ref<RegistrationCertificateSortState>({})
 const canUploadRegistrationCertificate = computed(() =>
   checkPermi(['dcc:registration-certificate:upload:create']) ||
-  checkRole([REGISTRATION_CERTIFICATE_MANAGER_ROLE])
+  checkRole(['dcc_registration_certificate_upload'])
+)
+const canReadOwnApplications = computed(() =>
+  checkPermi(['dcc:registration-certificate:upload:create', 'dcc:registration-certificate:change:submit'])
 )
 const canRenewRegistrationCertificate = computed(() =>
   checkPermi(['dcc:registration-certificate:renewal:upload']) ||
@@ -483,11 +486,6 @@ const { columns: currentColumns, tableKey: CURRENT_TABLE_KEY, saving: currentCol
  save: saveCurrentColumnConfig, drag: handleCurrentHeaderDragend,
  loadError: currentColumnLoadError, loading: columnLoading, load: loadColumns
 } = useCurrentListColumns(appliedExportQuery, canReadDirectory.value)
-// Resolve the first request before mounting the table. Its mount-time defaults must not replace a restored page.
-if (!layout.restored) {
-  const size = readPreference(`list.size.${encodeURIComponent(CURRENT_TABLE_KEY.value + ':page')}`)
-  if (size) queryParams.pageSize = Number(size)
-}
 const isCurrentColumnVisible = (key: string) => currentColumns.value.some(column=>column.key===key && column.visible)
 const getCurrentColumnWidthString = (key: string, fallback?: number) => String(currentColumns.value.find(column=>column.key===key)?.width??fallback??'')
 
@@ -869,6 +867,7 @@ const openModify = (row: DccRegistrationCertificatePageItemVO) => {
     (!canChangeRegistrationCertificate.value && !mayRenew(row))) return
   selectedModifyId.value = row.certificateId
   selectedModifyVersion.value = row.versionId
+  selectedModifyProductCode.value = row.catalogProductCode
   showModifyDialog.value = true
 }
 
@@ -1048,7 +1047,14 @@ watch(
 .registration-certificate-current-table :deep(td.el-table__cell) { padding: 8px 0; }
 .registration-certificate-current-table.dense :deep(td.el-table__cell) { padding: 3px 0; }
 .registration-certificate-current-table :deep(.table-touch-column-resize::after) { display: none; }
-.registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal) { height: 9px; opacity: 1; }
+/* UnifiedListTemplate 默认隐藏滚动条，宽表需要保留底部的横向拖动入口。 */
+.registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal) {
+  display: block;
+  height: 12px;
+  opacity: 1;
+  --el-scrollbar-opacity: 0.65;
+  --el-scrollbar-hover-opacity: 0.9;
+}
 .registration-certificate-current-table :deep(.el-scrollbar__bar.is-vertical) { width: 8px; }
 .product-line { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
 .number-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }

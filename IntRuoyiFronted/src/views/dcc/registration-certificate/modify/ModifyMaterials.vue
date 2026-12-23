@@ -1,5 +1,8 @@
 <template>
-  <section>
+  <section class="certificate-section">
+    <div class="certificate-section-heading">
+      <div><span class="certificate-section-mark"></span><h2>当前已批准材料</h2></div>
+    </div>
     <el-alert
       title="未替换的原件继续保留。移除本次选择的文件不会删除历史材料。"
       type="info"
@@ -16,19 +19,38 @@
         ></el-table-column
       >
     </el-table>
+  </section>
+  <section class="certificate-section">
+    <div class="certificate-section-heading">
+      <div><span class="certificate-section-mark"></span><h2>上传材料</h2></div>
+      <span v-if="canRenew" class="certificate-section-subtitle">变更和延续请分别提交</span>
+    </div>
+    <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA', 'is-domestic': facts.certificateType === 'DOMESTIC' }">
+      <UploadMaterialSlot
+        v-if="primary" :required="newKNumber" prototype :title="primary.label" hint="选择文件"
+        :model-value="modelValue.file || []" @update:model-value="update('file', $event)"
+      />
+      <UploadMaterialSlot
+        v-if="canRenew && !primary" title="延续新证原件" single prototype hint="选择新证原件"
+        :model-value="modelValue.renewalFile || []" @update:model-value="update('renewalFile', $event)"
+      />
+      <div v-if="attachments.length" class="upload-category">
+        <div class="upload-category__heading">
+          {{ facts.certificateType === 'FDA' ? '产品描述文件' : modelValue.renewalFile?.length ? '延续附件' : '变更附件' }}
+          <span class="upload-category__hint">支持多选或拖拽</span>
+        </div>
+        <div class="upload-category__rows">
+          <UploadMaterialSlot
+            v-for="slot in attachments" :key="slot.key" :title="slot.label" grouped prototype hint="选择文件"
+            :required="isRequired(slot.key)"
+            :model-value="modelValue[slot.key] || []" @update:model-value="update(slot.key, $event)"
+          />
+        </div>
+      </div>
+    </div>
     <UploadMaterialSlot
-      v-if="canRenew"
-      title="延续新证原件"
-      single
-      :model-value="modelValue.renewalFile || []"
-      @update:model-value="update('renewalFile', $event)"
-    />
-    <UploadMaterialSlot
-      v-for="slot in slots"
-      :key="slot.key"
-      :title="slot.label"
-      :model-value="modelValue[slot.key] || []"
-      @update:model-value="update(slot.key, $event)"
+      v-if="canRenew && primary" title="延续新证原件" single class="mt-12px"
+      :model-value="modelValue.renewalFile || []" @update:model-value="update('renewalFile', $event)"
     />
     <div v-for="slot in changed" :key="slot.key" class="my-8px">
       <template v-if="slot.key === 'file' && facts.certificateType === 'DOMESTIC'">
@@ -65,6 +87,7 @@ import { materialSlots, type MaterialChanges, type MaterialUpload } from './modi
 const props = defineProps<{
   canRenew: boolean
   canChange: boolean
+  newKNumber: boolean
   facts: CertificateFacts
   files: Array<{ id: number | string; fileKind: string; originalName: string }>
   modelValue: MaterialChanges
@@ -99,6 +122,12 @@ const slots = computed(() => {
     { key: 'domesticOtherFiles', label: '其他' }
   ]
 })
+const primary = computed(() => slots.value.find(slot => slot.key === 'file'))
+const attachments = computed(() => slots.value.filter(slot => slot.key !== 'file'))
+const isRequired = (key: string) =>
+  (props.newKNumber && ['fdaSummaryFiles', 'fdaIndicationsFiles'].includes(key)) ||
+  (props.facts.submissionType === 'PMA' && slots.value.some(slot => props.modelValue[slot.key]?.length) &&
+    ['fdaSummaryFiles', 'fdaLabelingFiles'].includes(key))
 const changed = computed(() =>
   [...slots.value, { key: 'renewalFile', label: '延续新证原件' }].filter(
     (s) => props.modelValue[s.key]?.length

@@ -20,7 +20,7 @@ assert.match(
 )
 assert.match(
   renewalService,
-  /if \(!command\.effectiveDate\(\)\.isAfter\(businessClock\.businessDate\(\)\)\) \{[\s\S]*activationService\.activateDueCandidate\(/,
+  /if \(ceRenewal \|\| !command\.effectiveDate\(\)\.isAfter\(businessClock\.businessDate\(\)\)\) \{[\s\S]*activationService\.activateDueCandidate\(/,
   'a renewal due on or before the business date must activate in the formalization transaction'
 )
 assert.match(
@@ -39,23 +39,15 @@ assert.match(
   'future-effective renewals must remain pending'
 )
 
-const renewalPermission = `v-hasPermi="['dcc:registration-certificate:renewal:upload']"`
-const renewalPermissionIndex = list.indexOf(renewalPermission)
-assert.notEqual(renewalPermissionIndex, -1, 'the formal renewal permission must exist')
-const renewalButtonStart = list.lastIndexOf('<el-button', renewalPermissionIndex)
-const renewalButtonEnd = list.indexOf('</el-button>', renewalPermissionIndex)
-assert.ok(renewalButtonStart >= 0 && renewalButtonEnd > renewalPermissionIndex,
-  'the renewal button block must be complete')
-const renewalButton = list.slice(renewalButtonStart, renewalButtonEnd + '</el-button>'.length)
-assert.match(
-  renewalButton,
-  /v-if="row\.status === 'CURRENT'"/,
-  'the list must expose renewal for every formally current version'
-)
-assert.doesNotMatch(
-  renewalButton,
-  /versionNo/,
-  'a renewed current version must not lose renewal because its version number is greater than one'
-)
+const eligibility = list.slice(list.indexOf('const mayRenew ='), list.indexOf('const openDetail ='))
+assert.match(list, /const canRenewRegistrationCertificate = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\) \|\|\s*checkRole\(\['dcc_registration_certificate_upload'\]\)/)
+assert.match(list, /row\.status === 'CURRENT' && \(canChangeRegistrationCertificate \|\| mayRenew\(row\)\)"\s+link[^>]*:disabled="row\.hasPendingChange \|\| row\.hasPendingRenewal \|\| !currentQuerySucceeded"\s+@click\.stop="openModify\(row\)">修改/)
+assert.match(eligibility, /row\.status === 'CURRENT' && !isFiling\(parseFacts\(row\.factsJson\)\) &&\s*parseFacts\(row\.factsJson\)\.certificateType !== 'FDA' && canRenewRegistrationCertificate\.value/)
+assert.match(eligibility, /!canChangeRegistrationCertificate\.value && !mayRenew\(row\)[\s\S]*selectedModifyVersion\.value = row\.versionId[\s\S]*showModifyDialog\.value = true/)
+assert.doesNotMatch(eligibility, /versionNo/, 'renewal is allowed on subsequent current versions')
+const dialog = read(listPath.replace('index/index.vue', 'modify/ModifyDialog.vue'))
+assert.match(dialog, /const renewing = computed\(\(\) => !!materialChanges\.value\.renewalFile\?\.length\)/)
+assert.match(dialog, /if \(renewing\.value\) \{\s*if \(!canRenew\.value \|\| Object\.keys\(snapshotPayload\)\.length\)[\s\S]*buildRenewalPayload\([\s\S]*await submitRegistrationCertificateRenewal\(current\.certificateId, data, submissionKey\.get\(\)\)/)
+assert.doesNotMatch(dialog, /versionNo\s*(?:[<>]=?|[!=]+=)\s*1/)
 
 console.log('registration certificate repeat renewal static contract passed')

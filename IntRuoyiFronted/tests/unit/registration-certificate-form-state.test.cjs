@@ -234,8 +234,10 @@ test('all certificate types submit actual field changes and optional notes witho
    c.state.files=[raw('change.pdf')];c.state.values.PRODUCT_NAME='修改后的产品';await c.state.submit();assert.equal(c.state.error,'');assert.deepEqual(calls[0].getAll('changeTypes'),['PRODUCT_NAME']);assert.equal(calls[0].get('structuredValues[PRODUCT_NAME]'),'修改后的产品');assert.equal(calls[0].get('otherDescription'),null)
    c.state.files=[raw('change.pdf')];c.state.values.PRODUCT_NAME=current().productName;c.state.other='  其他变更事实  ';await c.state.submit();assert.equal(c.state.error,'');assert.deepEqual(calls[1].getAll('changeTypes'),['CERTIFICATE_INFORMATION','OTHER_CONTENT']);assert.equal(JSON.parse(calls[1].get('structuredValues[CERTIFICATE_INFORMATION]')).otherContentDescription,'其他变更事实');assert.equal(calls[1].get('otherDescription'),'其他变更事实')
    if(type==='CE'){
-    c.state.facts.notifiedBodyCode=' ';await c.state.submit();assert.match(c.state.error,/请填写公告机构代码/);assert.equal(calls.length,2)
-    c.state.facts.notifiedBodyCode='0456';await c.state.submit();assert.equal(c.state.error,'');assert.equal(JSON.parse(calls[2].get('structuredValues[CERTIFICATE_INFORMATION]')).notifiedBodyCode,'0456')
+    for (const invalid of [' ', '0456']) {
+      c.state.facts.notifiedBodyCode=invalid;await c.state.submit();assert.match(c.state.error,/请选择公告机构代码/);assert.equal(calls.length,2)
+    }
+    c.state.facts.notifiedBodyCode='2797';await c.state.submit();assert.equal(c.state.error,'');assert.equal(JSON.parse(calls[2].get('structuredValues[CERTIFICATE_INFORMATION]')).notifiedBodyCode,'2797')
    }
   }finally{c.app.unmount()}
  }
@@ -269,6 +271,45 @@ test('rejected CHANGE request opens change dialog, not first upload form',async(
  try{await drain();await c.state.retry({id:42,detailJson:JSON.stringify({operation:'CHANGE_CERTIFICATE'})});assert.equal(c.state.error,'');assert.equal(c.state.changing,true);assert.equal(c.state.editing,false);assert.equal(c.state.renewing,false);assert.equal(c.state.sourceId,42)
  }finally{c.app.unmount()}
 })
+test('a rejected attachment-only change may retain or replace its own primary, never reuse an approved file', async () => {
+  for (const replace of [false, true]) {
+    const calls = []
+    const frozen = { operation: 'CHANGE_CERTIFICATE', factsJson: current().factsJson,
+      draft: current(), approvalDate: '2026-10-01' }
+    const c = mount('change/ChangeDialog.vue', { modelValue: false, requestId: '42' }, {
+      getMyRegistrationCertificateUpload: async () => ({
+        request: { status: 'REJECTED', certificateId: 100, detailJson: JSON.stringify(frozen) },
+        files: [{ id: 7, fileKind: 'CHANGE_APPROVAL', originalName: '本次批件.pdf' }]
+      }),
+      getRegistrationCertificateDetail: async () => current(),
+      getRegistrationCertificateEvidence: async () => ({
+        files: [{ id: 8, fileKind: 'CHANGE_APPROVAL', originalName: '已生效批件.pdf' }]
+      }),
+      submitRegistrationCertificateChange: async (id, data) => calls.push(data)
+    })
+    try {
+      c.props.modelValue = true
+      await drain()
+      c.state.retainedFiles[0].retained = false
+      await c.state.submit()
+      assert.match(c.state.error, /请上传变更批件文件/)
+      assert.equal(calls.length, 0)
+      if (replace) c.state.files = [raw('替换批件.pdf')]
+      else c.state.retainedFiles[0].retained = true
+      await c.state.submit()
+      assert.equal(c.state.error, '')
+      assert.equal(calls.length, 1)
+      assert.equal(calls[0].get('sourceRequestId'), '42')
+      assert.equal(calls[0].get('expectedRowVersion'), '8')
+      assert.deepEqual(calls[0].getAll('retainedFileIds'), replace ? [] : ['7'])
+      assert.equal(calls[0].has('file'), replace)
+      assert.deepEqual(calls[0].getAll('changeTypes'), ['CERTIFICATE_INFORMATION'])
+      assert.equal(calls[0].get('approvalDate'), frozen.approvalDate)
+      assert.equal(calls[0].get('structuredValues[PRODUCT_NAME]'), null)
+    } finally { c.app.unmount() }
+  }
+})
+
 test('rejected change restores submitted facts and values, retains approval file, submits latest row version',async()=>{
  const calls=[],facts=domestic(),frozen={operation:'CHANGE_CERTIFICATE',factsJson:JSON.stringify(facts),draft:{...current(),productName:'拒绝当次产品',modelSpecification:'拒绝当次未改型号'},structuredValues:{PRODUCT_NAME:'拒绝当次产品'},approvalDate:'2026-10-01',otherDescription:'拒绝当次说明'}
  const c=mount('change/ChangeDialog.vue',{modelValue:false,requestId:'42'},{getMyRegistrationCertificateUpload:async()=>({request:{status:'REJECTED',certificateId:100,detailJson:JSON.stringify(frozen)},files:[{id:7,fileKind:'CHANGE_APPROVAL',originalName:'批件.pdf'}]}),getRegistrationCertificateDetail:async()=>current(),getRegistrationCertificateEvidence:async()=>({files:[{fileKind:'REGISTRATION_CERTIFICATE',originalName:'已批准原证.pdf'},{fileKind:'CERTIFICATE_ATTACHMENT',originalName:'已批准附件.pdf'},{fileKind:'FDA_PRODUCT_DESCRIPTION',originalName:'已批准描述.pdf'}]}),submitRegistrationCertificateChange:async(id,data)=>calls.push([id,data])})
@@ -698,4 +739,52 @@ test('a company switch removes unavailable projects, preserving certificate name
     assert.equal(s.productName,'测试产品')
     assert.deepEqual([s.facts.productNameEn,s.facts.tradeName,s.facts.productCode,s.facts.remark],['Main','Brand','ABC','general'])
   } finally {c.app.unmount()}
+})
+
+
+test('驳回重提等待材料回填完成才能显示和提交，关闭后迟到的回填不能覆盖新表单', async () => {
+ for (const change of [true,false]) {
+  let finishFirst, finishSecond, count=0
+  const first=new Promise(resolve=>{finishFirst=resolve})
+  const second=new Promise(resolve=>{finishSecond=resolve})
+  const calls=[]
+  const c=mount(change?'change/ChangeDialog.vue':'modify/ModifyDialog.vue',{modelValue:false,requestId:'42'},{
+   getMyRegistrationCertificateUpload:async id=>{
+    const productName='驳回产品'+id
+    const input={ownerCompanyId:10,projectCodeIds:[11],reason:'复核',snapshotChanges:{productName}}
+    const frozen=change?{operation:'CHANGE_CERTIFICATE',factsJson:current().factsJson,draft:{...current(),productName},
+      structuredValues:{PRODUCT_NAME:productName},approvalDate:'2026-10-01'}:{operation:'MODIFY_CERTIFICATE_ATTRIBUTES',input}
+    return {request:{certificateId:100,status:'REJECTED',detailJson:JSON.stringify(frozen)},files:[]}
+   },
+   getRegistrationCertificateDetail:async()=>({...current(),ownerCompanyId:10,status:'CURRENT',projectCodeId:11}),
+   getRegistrationCertificateEvidence:()=>++count===1?first:second,
+   getAttributeCompanies:async()=>[],getAttributeProjects:async()=>[{id:11,projectCode:'P11'}],
+   submitCertificateAttributes:async()=>calls.push('modify'),submitRegistrationCertificateChange:async()=>calls.push('change')
+  },['dcc:registration-certificate:change:submit'])
+  try {
+   c.props.modelValue=true
+   await drain()
+   assert.equal(count,1)
+   assert.equal(c.state.loading,true)
+   assert.equal(c.state.detail,undefined)
+   await c.state.submit()
+   assert.equal(c.state.error,'')
+   assert.deepEqual(calls,[])
+   c.props.modelValue=false
+   await drain()
+   c.props.requestId='43'
+   c.props.modelValue=true
+   await drain()
+   assert.equal(count,2)
+   finishSecond({files:[{originalName:'新材料.pdf',fileKind:'REGISTRATION_CERTIFICATE'}]})
+   await drain()
+   finishFirst({files:[{originalName:'旧材料.pdf',fileKind:'REGISTRATION_CERTIFICATE'}]})
+   await drain()
+   assert.equal(c.state.error,'')
+   assert.equal(c.state.loading,false)
+   assert.equal(c.state.detail.certificateId,100)
+   assert.equal(change?c.state.values.PRODUCT_NAME:c.state.snapshotChanges.productName,'驳回产品43')
+   assert.equal(c.state.approvedFiles[0].originalName,'新材料.pdf')
+  } finally { c.app.unmount() }
+ }
 })

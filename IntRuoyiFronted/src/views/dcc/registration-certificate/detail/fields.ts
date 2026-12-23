@@ -41,6 +41,13 @@ const clean = (value: unknown) => {
 }
 const visible = (item: Field) => !!item.text
 const joined = (values?: string[]) => values?.map(clean).filter(Boolean).join('、')
+type CeRecord = NonNullable<Group['revisions']>[number]
+const ceColumns: { key: keyof CeRecord; label: string; text: (row: CeRecord) => string }[] = [
+  { key: 'certificateType', label: '证书类别', text: row => ceCertificateLabel(row.certificateType) },
+  { key: 'revision', label: 'Rev.', text: row => clean(row.revision) },
+  { key: 'certificateNo', label: '证书编号', text: row => clean(row.certificateNo) },
+  { key: 'issueDate', label: '签发日期', text: row => clean(date(row.issueDate)) }
+]
 function snapshotEnterpriseNames(snapshot: ArchiveSnapshot) {
   if (snapshot.enterpriseNames?.length) return joined(snapshot.enterpriseNames)
   const raw = clean(snapshot.entrustedEnterprisesJson)
@@ -74,21 +81,36 @@ const knownChanges = (a: RegistrationArchive, target: ArchiveSnapshot) => a.modi
   .filter(m => m.eventType === 'MODIFY_CERTIFICATE_ATTRIBUTES')
   .map(m => ({ data: JSON.parse(m.detailJson), revision: snapshotFor(a, m.snapshotId).revisionNo }))
   .filter(m => m.revision <= target.revisionNo).sort((x, y) => y.revision - x.revision)
+// Match boundProjectCodeIds on the server. An explicit empty selection supersedes older product bindings.
+function snapshotProjectIds(f: CertificateFacts) {
+  const ids = f.projectCodeIds ?? [...(f.projectProducts ?? []), f.projectProduct]
+    .map(product => product?.projectCodeId).filter(id => id != null)
+  return [...new Set(ids.map(String))]
+}
 function frozenNames(a: RegistrationArchive, s: ArchiveSnapshot, f: CertificateFacts) {
-  const change = a.changes.find(c => same(c.resultingSnapshotId, s.id))
+  const change = a.changes.find(c => same(c.resultingSnapshotId, s.id) && !same(c.sourceSnapshotId, s.id))
   const exact = a.applications.find(app => same(app.id, change?.requestId))
   const modification = knownChanges(a, s)[0]?.data
   const creation = appData(versionRequest(a))
-  const matchingIds = (ids: Id[] = []) => ids.map(String).join(',') === (f.projectCodeIds ?? []).map(String).join(',')
+  const projectIds = snapshotProjectIds(f)
+  const matchingIds = (ids: Id[] = []) => ids.length === projectIds.length &&
+    ids.every((id, index) => String(id) === projectIds[index])
   const original = a.modifications.filter(m => m.eventType === 'MODIFY_CERTIFICATE_ATTRIBUTES')
     .map(m => JSON.parse(m.detailJson)).find(m => same(m.snapshotId, s.id))?.before
   const selection = original ?? modification?.after
   const submitted = appData(exact)
+  let projectCode = clean(f.projectCode)
+  if (!projectCode && f.projectCodeIds?.length !== 0) {
+    if (submitted.projectCodes) projectCode = joined(submitted.projectCodes) ?? ''
+    else if (selection) {
+      if (matchingIds(selection.projectCodeIds)) projectCode = joined(selection.projectCodes) ?? ''
+    } else if (creation.projectCodes && matchingIds(snapshotProjectIds(parseFacts(versionSnapshot(a).factsJson)))) {
+      projectCode = joined(creation.projectCodes) ?? ''
+    }
+  }
   return {
     ownerCompanyName: submitted.ownerCompanyName ?? (selection ? selection.ownerCompanyName : creation.ownerCompanyName),
-    projectCode: clean(f.projectCode) || joined(submitted.projectCodes) || (selection
-      ? matchingIds(selection.projectCodeIds) ? joined(selection.projectCodes) : undefined
-      : joined(creation.projectCodes))
+    projectCode
   }
 }
 export function ceRecords(a: RegistrationArchive, f: CertificateFacts) {
@@ -111,15 +133,17 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const exempt = fda && facts.submissionType === 'EXEMPT'
   const customerHeld = fda && facts.customerHeld === true
   const revisionRows = ceRecords(a, facts).filter(row => clean(row.revision) || clean(row.certificateNo) || clean(row.issueDate))
+  const revisionColumns = ceColumns.filter(column => revisionRows.some(row => column.text(row)))
   const number = clean(fda ? exempt ? undefined : facts.kpNumber
     : ce && revisionRows.length ? revisionRows[revisionRows.length - 1].certificateNo : facts.certificateNo) || undefined
-  const numberLabel = filing ? '备案编号' : fda ? (is510k(facts) ? 'K 号' : 'P 号') : ce ? '证书编号' : '注册证号'
+  // Imported workbooks can preserve a number without specifying the submission type.
+  const fdaLabel = is510k(facts) ? 'K 号' : facts.submissionType === 'PMA' ? 'P 号' : factLabels.kpNumber
+  const numberLabel = filing ? '备案编号' : fda ? fdaLabel : ce ? '证书编号' : '注册证号'
   const english = type === 'DOMESTIC' ? '' : clean(facts.productNameEn)
   const title = english || clean(s.productName)
   const subtitle = english ? clean(s.productName) : ''
   const names = active ? detail : frozenNames(a, s, facts)
-  const unrecordedProjects = !active && !clean(names.projectCode) && !!(facts.projectCodeIds?.length ||
-    facts.projectProduct?.projectCodeId || facts.projectProducts?.some(p => p.projectCodeId))
+  const unrecordedProjects = !active && !clean(names.projectCode) && snapshotProjectIds(facts).length > 0
   const fact = (key: string, label?: string) => field(facts, key, facts[key], label)
   const snapshot = (key: keyof ArchiveSnapshot, label?: string) => field(facts, key, s[key], label)
 
@@ -186,7 +210,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
     { key: 'number', label: numberLabel, text: number ?? '' },
     { key: 'status', label: '证件状态', text: status }
   ].filter(visible)
-  return { title, subtitle, type, number, numberLabel, status, facts, heading, summaryRows, groups, revisionRows, unrecordedProjects }
+  return { title, subtitle, type, number, numberLabel, status, facts, heading, summaryRows, groups, revisionRows, revisionColumns, unrecordedProjects }
 }
 
 // The current detail carries the initial audit, including after renewal. For an

@@ -56,6 +56,71 @@ class DccRegistrationCertificateFactsCeRequirementsTest {
         assertThrows(ServiceException.class, facts::validateCreation);
     }
 
+    @Test void completeSingleCertificateCannotLoseItsRequiredFactsOnChange() {
+        var before = valid("Class IIa");
+        var changed = valid("Class IIa");
+        changed.setProductNameEn(" ");
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(before));
+        changed.setProductNameEn("Device");
+        changed.setNotifiedBodyCode(null);
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(before));
+        changed.setNotifiedBodyCode("2797");
+        changed.setCeCertificates(List.of());
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(before));
+        changed.setCeCertificates(List.of(certificate(null, " ")));
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(before));
+        changed.setCeCertificates(List.of(certificate("EU_TD", "TD-1")));
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(before));
+        changed.setCeCertificates(List.of(certificate(null, "NEW")));
+        assertDoesNotThrow(() -> changed.validateChangeFrom(before));
+    }
+
+    @Test void changingCategoryRequiresMatchingRecordsInBothDirections() {
+        var single = valid("Class IIa");
+        var dual = valid("Class III");
+        var changed = valid("Class IIa");
+        changed.setClassification("Class III");
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(single));
+        assertDoesNotThrow(() -> dual.validateChangeFrom(single));
+        changed.setCeCertificates(dual.getCeCertificates());
+        changed.setClassification("Class IIa");
+        assertThrows(ServiceException.class, () -> changed.validateChangeFrom(dual));
+        assertDoesNotThrow(() -> single.validateChangeFrom(dual));
+    }
+
+    @Test void unrelatedChangesPreserveHistoricalGapsButChangedFieldsAreValidated() {
+        var before = valid("Class III");
+        before.setProductNameEn(null);
+        before.setNotifiedBodyCode("legacy");
+        before.setCeCertificates(List.of(certificate(null, "old")));
+        var next = DccRegistrationCertificateFacts.parse(before.toJson());
+        next.setRemark("备注修正");
+        assertDoesNotThrow(() -> next.validateChangeFrom(before));
+        next.setNotifiedBodyCode("0000");
+        assertThrows(ServiceException.class, () -> next.validateChangeFrom(before));
+        next.setNotifiedBodyCode("0123");
+        assertDoesNotThrow(() -> next.validateChangeFrom(before));
+        next.setCeCertificates(List.of(certificate(null, "new")));
+        assertThrows(ServiceException.class, () -> next.validateChangeFrom(before));
+    }
+
+    @Test void preserveOldSingleCertificateRevisionHistoryWithoutAllowingNewExtraRows() {
+        var before = valid("Class I");
+        before.setCeCertificates(List.of(certificate(null, "C1"), certificate(null, "C2")));
+        var next = valid("Class I");
+        next.setCeCertificates(List.of(certificate(null, "C1"), certificate(null, "C2A")));
+        assertDoesNotThrow(() -> next.validateChangeFrom(before));
+        assertThrows(ServiceException.class, next::validateCreation);
+        next.setCeCertificates(List.of(certificate(null, "C1"), certificate(null, "C2A"), certificate(null, "C3")));
+        assertThrows(ServiceException.class, () -> next.validateChangeFrom(before));
+        before.setCeCertificates(null);
+        next.setCeCertificates(null);
+        next.setClassification("Class Is");
+        assertDoesNotThrow(() -> next.validateChangeFrom(before));
+        next.setClassification("Class III");
+        assertThrows(ServiceException.class, () -> next.validateChangeFrom(before));
+    }
+
     private static DccRegistrationCertificateFacts valid(String classification) {
         var facts = new DccRegistrationCertificateFacts();
         facts.setCertificateType("CE");

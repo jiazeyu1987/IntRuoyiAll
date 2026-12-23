@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import lombok.Data;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 
@@ -96,30 +97,51 @@ public class DccRegistrationCertificateFacts {
             validateFilingInput(toJson());
         }
         validate();
-        validateCeCreation();
+        validateCeFields(null);
         DccRegistrationCertificateClassification.requireStandard(certificateType, classification);
         if ("CE".equals(certificateType) && !blank(productCode))
             throw invalidParamException("CE注册证不支持产品代码字段");
     }
 
-    private void validateCeCreation() {
-        if ("CE".equals(certificateType)) {
-            if (blank(productNameEn)) throw invalidParamException("请填写产品英文名");
-            if (!Set.of("0123", "2797", "2764").contains(notifiedBodyCode == null ? "" : notifiedBodyCode))
-                throw invalidParamException("请选择公告机构代码0123、2797或2764");
-            boolean classThree = "Class III".equals(DccRegistrationCertificateClassification.label("CE", classification));
-            if (ceCertificates == null || ceCertificates.size() != (classThree ? 2 : 1))
-                throw invalidParamException(classThree ? "Class III须填写EU QMS和EU TD两条证书记录" : "请填写一条CE证书记录");
-            Set<String> types = new java.util.HashSet<>();
-            for (int index = 0; index < ceCertificates.size(); index++) {
-                CeCertificate certificate = ceCertificates.get(index);
-                if (certificate == null || blank(certificate.revision) || blank(certificate.certificateNo))
-                    throw invalidParamException("CE证书版本和编号不能为空");
-                if (classThree && (!Set.of("EU_QMS", "EU_TD").contains(certificate.certificateType == null ? "" : certificate.certificateType)
-                        || !types.add(certificate.certificateType)))
-                    throw invalidParamException("Class III须分别填写EU QMS和EU TD证书");
-                validateLength(certificate.certificateNo, 128, "第" + (index + 1) + "条CE证书编号");
+    /** Historical CE records can lack fields. Validate edits without requiring unrelated backfills. */
+    public void validateCeFields(DccRegistrationCertificateFacts before) {
+        if (!"CE".equals(certificateType)) return;
+        if ((before == null || !Objects.equals(productNameEn, before.productNameEn)) && blank(productNameEn))
+            throw invalidParamException("请填写产品英文名");
+        if ((before == null || !Objects.equals(notifiedBodyCode, before.notifiedBodyCode))
+                && (notifiedBodyCode == null || !Set.of("0123", "2797", "2764").contains(notifiedBodyCode)))
+            throw invalidParamException("请选择公告机构代码0123、2797或2764");
+
+        String category = DccRegistrationCertificateClassification.label("CE", classification);
+        boolean classThree = "Class III".equals(category);
+        boolean historicalRevisions = false;
+        if (before != null) {
+            String original = DccRegistrationCertificateClassification.label("CE", before.classification);
+            if (!Objects.equals(category, original))
+                DccRegistrationCertificateClassification.requireStandard("CE", classification);
+            if (classThree == "Class III".equals(original)) {
+                if (Objects.equals(ceCertificates, before.ceCertificates)) return;
+                // Ambiguous historical classifications such as "II" have no prescribed row count.
+                String key = "CE|" + category.replace(" ", "").toUpperCase(java.util.Locale.ROOT);
+                if (!DccRegistrationCertificateClassification.LABELS.containsKey(key)) return;
+                // Keep old single-certificate revision histories editable without adding records.
+                historicalRevisions = !classThree && before.ceCertificates != null && before.ceCertificates.size() > 1
+                        && ceCertificates != null && ceCertificates.size() == before.ceCertificates.size()
+                        && before.ceCertificates.stream().allMatch(row -> row != null && blank(row.certificateType));
             }
+        }
+        if (!historicalRevisions && (ceCertificates == null || ceCertificates.size() != (classThree ? 2 : 1)))
+            throw invalidParamException(classThree ? "Class III须填写EU QMS和EU TD两条证书记录" : "请填写一条CE证书记录");
+        Set<String> types = new java.util.HashSet<>();
+        for (CeCertificate certificate : ceCertificates) {
+            if (certificate == null || blank(certificate.revision) || blank(certificate.certificateNo))
+                throw invalidParamException("CE证书版本和编号不能为空");
+            if (classThree && (certificate.certificateType == null
+                    || !Set.of("EU_QMS", "EU_TD").contains(certificate.certificateType)
+                    || !types.add(certificate.certificateType)))
+                throw invalidParamException("Class III须分别填写EU QMS和EU TD证书");
+            if (!classThree && !blank(certificate.certificateType))
+                throw invalidParamException("单证分类不能沿用Class III证书类别");
         }
     }
 
@@ -131,9 +153,7 @@ public class DccRegistrationCertificateFacts {
         if (!java.util.Objects.equals(before.fdaFileReferences, fdaFileReferences))
             throw invalidParamException("FDA材料引用由系统按变更申请维护");
         validate();
-        if ("CE".equals(before.certificateType) && before.ceCertificates != null
-                && before.ceCertificates.stream().anyMatch(c -> c != null && !blank(c.certificateType)))
-            validateCeCreation();
+        validateCeFields(before);
         boolean modelsChanged = "CE".equals(certificateType) && !java.util.Objects.equals(before.modelSpecifications, modelSpecifications);
         boolean approvalChanged = isFda() && (!java.util.Objects.equals(before.submissionType, submissionType)
                 || !java.util.Objects.equals(before.kpNumber, kpNumber) || !java.util.Objects.equals(before.regulationCode, regulationCode)

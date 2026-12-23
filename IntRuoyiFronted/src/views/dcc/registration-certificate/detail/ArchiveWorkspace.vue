@@ -85,8 +85,10 @@
               <button v-for="item in topMatches" :key="item.key" class="link" @click="locateTop(item.key)">{{ item.label }}</button>
             </div>
             <div v-else-if="keyword.trim() && !matching.length" class="empty">未找到匹配字段。</div>
-            <CatalogProductPicker v-if="same(snapshot.id, detail.snapshotId) && detail.catalogDetailIds?.length && !keyword.trim()"
-              :model-value="detail.catalogDetailIds" readonly />
+            <template v-if="same(archive.version.id, detail.versionId) && same(snapshot.id, detail.snapshotId) && detail.catalogDetailIds?.length && !keyword.trim()">
+              <div v-if="historical" class="note">关联关系取自本次留档，产品名称和分类取自当前目录。</div>
+              <CatalogProductPicker :model-value="detail.catalogDetailIds" readonly />
+            </template>
             <section v-for="g in matching" :key="g.title" :ref="el => setGroup(g.title, el)" class="panel">
               <div class="panelhead"><strong>{{ g.title }}</strong></div>
               <div v-if="g.fields.length" class="fields">
@@ -106,13 +108,13 @@
               </div>
               <div v-if="g.revisions?.length" class="tablewrap">
                 <table>
-                  <thead><tr><th>证书类别</th><th>Rev.</th><th>证书编号</th><th>签发日期</th></tr></thead>
+                  <thead><tr><th v-for="column in data.revisionColumns" :key="column.key">{{ column.label }}</th></tr></thead>
                   <tbody>
                     <tr v-for="(row, i) in g.revisions" :key="i">
-                      <td>{{ ceCertificateLabel(row.certificateType) || '—' }}</td>
-                      <td>{{ row.revision }}</td>
-                      <td>{{ row.certificateNo }} <button v-if="row.certificateNo" class="link" @click="copy(row.certificateNo)">复制</button></td>
-                      <td>{{ date(row.issueDate) }}</td>
+                      <td v-for="column in data.revisionColumns" :key="column.key">
+                        {{ column.text(row) }}
+                        <button v-if="column.key === 'certificateNo' && column.text(row)" class="link" @click="copy(column.text(row))">复制</button>
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -195,9 +197,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import CatalogProductPicker from '../shared/CatalogProductPicker.vue'
 import { getRegistrationArchive, type FileSource, type Id, type RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
-import { formatRegistrationCertificateDate as date } from '../shared/state'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
-import { ceCertificateLabel, isFiling } from '../shared/facts'
+import { isFiling } from '../shared/facts'
 import { appData, beforeActivation, materialView, same, snapshotFor, type Material } from './materials'
 import { archiveFields, buildFields, type Field } from './fields'
 import { fieldMaterials } from './fieldMaterials'
@@ -330,10 +331,10 @@ const locateTop = (key: string) => {
 const matching = computed(() => {
   const groups = data.value?.groups ?? []
   if (!query.value) return groups
+  const columns = data.value?.revisionColumns ?? []
   return groups.map(group => {
     if (matches(group.title)) return group
-    const revisions = group.revisions?.filter(row => matches('证书类别 Rev. 证书编号 签发日期') ||
-      matches([ceCertificateLabel(row.certificateType), row.revision, row.certificateNo, date(row.issueDate)].join(' ')))
+    const revisions = group.revisions?.filter(row => columns.some(column => matches(column.label) || matches(column.text(row))))
     return { ...group, fields: group.fields.filter(hit), revisions }
   }).filter(group => group.fields.length || group.revisions?.length)
 })

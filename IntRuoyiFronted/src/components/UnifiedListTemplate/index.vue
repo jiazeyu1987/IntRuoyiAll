@@ -135,6 +135,7 @@
       :limit="resolvedLimit"
       :storage-key="`${tableKey}:${isDialogList ? 'dialog' : 'page'}`"
       :default-page-size="defaultPageSize"
+      :page-size-managed-by-parent="pageSizeManagedByParent"
       :layout="paginationLayout"
       :disabled="serverFilter && (queryLoading || columnFilter.loading.value)"
       @update:page="updatePage"
@@ -263,6 +264,7 @@ const props = withDefaults(
     listRows?: any[]
     columnFilterDefinitions?: ListColumnFilterDefinition[]
     paginationLayout?: string
+    pageSizeManagedByParent?: boolean
     total?: number
     page?: number
     limit?: number
@@ -316,7 +318,7 @@ const defaultPageSize = isDialogList ? 10 : 20
 const localPage = ref(1)
 const localLimit = ref(defaultPageSize)
 onBeforeMount(() => {
-  if (props.limit !== defaultPageSize) emit('update:limit', defaultPageSize)
+  if (!props.pageSizeManagedByParent && props.limit !== defaultPageSize) emit('update:limit', defaultPageSize)
 })
 const columnFilteringEnabled = computed(
   () => props.serverFilter || props.filterRows !== undefined || !!props.loadFilterRows || props.rows !== undefined

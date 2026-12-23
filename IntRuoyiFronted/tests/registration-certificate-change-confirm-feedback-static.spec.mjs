@@ -2,19 +2,30 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const source = readFileSync(join(process.cwd(), 'src/views/dcc/registration-certificate/change/ChangeDialog.vue'), 'utf8').replace(/\r\n/g, '\n')
+const read = path => readFileSync(join(process.cwd(), 'src/views/dcc/registration-certificate', path), 'utf8')
+const retry = read('change/ChangeDialog.vue')
+const modify = read('modify/ModifyDialog.vue')
 
-assert.match(source, /data-testid="registration-certificate-change-action-error"/, 'change dialog must expose a stable inline error area')
-assert.match(source, /请选择变更批件批准日期/, 'missing approval date must have a visible business validation message')
-assert.match(source, /const actionError = ref\(''\)/, 'change dialog must keep visible action error state')
-assert.match(source, /actionError\.value = resolveRegistrationCertificateUserMessage\(error, '提交变更申请失败'\)/, 'submit failures must populate the inline action error')
-assert.match(source, /v-if="actionError"[\s\S]*data-testid="registration-certificate-change-action-error"/, 'inline error area must render when confirmation fails')
-assert.match(source, /const submit = async \(\) => \{[\s\S]*actionError\.value = ''[\s\S]*payload = buildChangePayload\(\)[\s\S]*saving\.value = true/, 'confirmation must validate before entering saving state')
-assert.match(source, /payload = buildChangePayload\(\)[\s\S]*catch \(error\) \{[\s\S]*message\.error\(actionError\.value\)[\s\S]*return[\s\S]*saving\.value = true/, 'local validation failures must show feedback and stay in the dialog')
-assert.match(source, /payload, `DCC-REG-CERT-CHANGE-\$\{generateUUID\(\)\}`/, 'confirmation must keep the formal change submission call')
-assert.match(source, /catch \(error\) \{[\s\S]*message\.error\(actionError\.value\)[\s\S]*throw error/, 'confirmation failures must remain visible and observable')
-assert.doesNotMatch(source, />作废证书<\/el-button>/, 'change dialog must not expose certificate void action')
-assert.doesNotMatch(source, /voidRegistrationCertificate/, 'change dialog must not submit certificate void requests')
-assert.doesNotMatch(source, /const voidCertificate = async/, 'change dialog must not keep the removed void handler')
+assert.match(read('index/index.vue'), /@click\.stop="openModify\(row\)"[\s\S]*<ModifyDialog v-model="showModifyDialog"/)
+assert.match(read('upload/MyApplications.vue'), /operation\s*===\s*'CHANGE_CERTIFICATE'\)\s*changing\.value\s*=\s*true/)
+assert.match(retry, /<el-alert v-if="error" data-testid="registration-certificate-change-action-error"/)
+assert.match(read('modify/modifyMaterials.ts'), /if\s*\(!approval\)\s*throw new Error\('请填写本次批件批准日期'\)/)
+
+for (const [dialog, key] of [[retry, 'CHANGE'], [modify, 'MODIFY']]) {
+  const submit = dialog.match(/const submit\s*=\s*async\s*\(\)\s*=>\s*\{([\s\S]*?)<\/script>/)?.[1]
+  assert.ok(submit, key + ' must have a submit handler')
+  assert.match(dialog, /@click="submit"/)
+  assert.match(dialog, /<el-alert v-if="error"[^>]*:title="error" type="error"/, 'show local and server errors inline')
+  assert.ok(dialog.includes("createSubmissionKey('DCC-REG-CERT-" + key + "')"))
+  assert.match(submit, /saving\.value[^\n]*return[\s\S]*error\.value\s*=\s*''[\s\S]*try\s*\{/)
+  assert.match(submit, /await submitRegistrationCertificateChange\([^,]+,\s*data,\s*submissionKey\.get\(\)\)[\s\S]*submissionKey\.clear\(\)[\s\S]*visible\.value\s*=\s*false[\s\S]*emit\('saved'\)/)
+  const failure = submit.slice(submit.lastIndexOf('catch (e)'))
+  assert.match(failure, /error\.value\s*=\s*e instanceof Error \? e\.message : String\(e\)[\s\S]*finally\s*\{\s*saving\.value\s*=\s*false/)
+  assert.doesNotMatch(failure, /visible\.value\s*=\s*false|emit\('saved'\)|submissionKey\.clear\(\)/, 'allow correction and retry after failure')
+  assert.doesNotMatch(dialog, /作废证书<\/el-button>|voidRegistrationCertificate|const voidCertificate\s*=/)
+}
+assert.match(retry, /if\s*\(!approvalDate\.value\)\s*throw new Error\('请填写变更批件批准日期'\)[\s\S]*saving\.value\s*=\s*true/)
+assert.match(retry, /localValidationError\.value\s*=\s*!saving\.value\s*\?\s*error\.value\s*:\s*''/)
+assert.match(modify, /const data = changePayload\([\s\S]*?batchApproval\.value[\s\S]*?await submitRegistrationCertificateChange\(/)
 
 console.log('PASS: registration certificate change confirm feedback static contract')

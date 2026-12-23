@@ -22,11 +22,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
-import { ceCertificateLabel } from '../shared/facts'
 import { buildFields } from './fields'
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import { same } from './materials'
-import { formatRegistrationCertificateDate as date } from '../shared/state'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 const props = defineProps<{ detail: Detail; archives: RegistrationArchive[]; activeVersion: Id; activeSnapshot: Id; historical: boolean; options: { key: string; action: string }[] }>()
 const expanded = ref('')
@@ -48,7 +46,7 @@ const rows = computed(() => {
         ...data.groups.flatMap(group => [
           ...group.fields,
           ...(group.revisions ?? []).map((row, i) => ({ key: 'rev-' + i, label: 'CE 证书记录',
-            text: [ceCertificateLabel(row.certificateType), row.revision, row.certificateNo, row.issueDate && date(row.issueDate)].filter(Boolean).join(' · ') }))
+            text: data.revisionColumns.map(column => column.text(row)).filter(Boolean).join(' · ') }))
         ])
       ]
       const key = [archive.version.id, snapshot.id].join('/')
