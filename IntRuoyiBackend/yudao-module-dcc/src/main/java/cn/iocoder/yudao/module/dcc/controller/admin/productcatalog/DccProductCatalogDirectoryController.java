@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.productcatalog;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateQueryService;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService.Edit;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService.Move;
@@ -24,9 +25,9 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 @Validated
 public class DccProductCatalogDirectoryController {
 
-    private static final String READ = "@ss.hasPermission('dcc:project-code:query')"
-            + " and @ss.hasPermission('dcc:registration-certificate:query-current')";
-    private static final String EDIT = READ + " and @ss.hasPermission('dcc:project-code:update')";
+    private static final String MANAGE = DccRegistrationCertificateQueryService.DIRECTORY_READ
+            + " and @ss.hasPermission('dcc:project-code:query')";
+    private static final String EDIT = MANAGE + " and @ss.hasPermission('dcc:project-code:update')";
     private final DccProductCatalogDirectoryService directory;
 
     public DccProductCatalogDirectoryController(DccProductCatalogDirectoryService directory) {
@@ -34,7 +35,7 @@ public class DccProductCatalogDirectoryController {
     }
 
     @PostMapping
-    @PreAuthorize(READ + " and @ss.hasPermission('dcc:project-code:create')")
+    @PreAuthorize(MANAGE + " and @ss.hasPermission('dcc:project-code:create')")
     public CommonResult<Long> create(@Valid @RequestBody Edit edit) {
         return success(directory.create(edit));
     }
@@ -60,7 +61,7 @@ public class DccProductCatalogDirectoryController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize(READ + " and @ss.hasPermission('dcc:project-code:delete')")
+    @PreAuthorize(MANAGE + " and @ss.hasPermission('dcc:project-code:delete')")
     public CommonResult<Boolean> delete(@Positive @PathVariable("id") long id) {
         directory.delete(id);
         return success(true);

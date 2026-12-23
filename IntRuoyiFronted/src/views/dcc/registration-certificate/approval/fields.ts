@@ -4,16 +4,20 @@ import { productionLabel, isFiling, creationFieldsFor, fieldsFor, type Certifica
 // Match the fields on UploadDialog / ChangeDialog, including their conditional FDA fields.
 export const approvalFactFields = (facts: CertificateFacts, operation: string): string[] => {
   if (isFiling(facts)) return ['classification', 'certificateNo', 'approvalDate']
-  const visibleHolder = (field: string) => field !== 'certificateHolder' || facts.certificateType !== 'FDA' || facts.customerHeld === true
+  const visible = (field: string) => {
+    if (facts.certificateType !== 'FDA') return true
+    if (field === 'certificateHolder') return facts.customerHeld === true
+    return facts.submissionType !== 'EXEMPT' || !['kpNumber', 'approvalDate', 'approvalLetterStatus'].includes(field)
+  }
   const customerFields = facts.certificateType === 'FDA' && facts.customerHeld === true ? ['customerName'] : []
   if (!['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE'].includes(operation)) {
-    return [...fieldsFor(facts.certificateType), ...customerFields].filter(visibleHolder)
+    return [...fieldsFor(facts.certificateType), ...customerFields].filter(visible)
   }
   return [
     ...creationFieldsFor(facts.certificateType),
     ...customerFields,
     ...(operation === 'CHANGE_CERTIFICATE' ? ['changeDescription', 'otherContentDescription'] : [])
-  ].filter(field => visibleHolder(field) && !(facts.certificateType === 'FDA' && facts.submissionType === 'EXEMPT' && ['kpNumber', 'approvalDate', 'approvalLetterStatus'].includes(field)))
+  ].filter(visible)
 }
 
 export const approvalSnapshotFields = (facts: CertificateFacts, operation: string, entrustedProduction?: boolean): string[] => {
@@ -21,8 +25,8 @@ export const approvalSnapshotFields = (facts: CertificateFacts, operation: strin
   const fields = ['productName']
   if (facts.certificateType === 'FDA') return fields
   if (!isFiling(facts) && operation === 'CHANGE_CERTIFICATE') fields.push(...(facts.certificateType === 'CE'
-    ? ['intendedUse', 'structureComposition', 'residenceAddress', 'productionAddress', 'registrantName']
-    : ['modelSpecification', 'structureComposition', 'intendedUse', 'residenceAddress', 'productionAddress', 'registrantName']))
+    ? ['intendedUse', 'structureComposition', 'technicalRequirements', 'residenceAddress', 'productionAddress', 'registrantName']
+    : ['modelSpecification', 'structureComposition', 'technicalRequirements', 'intendedUse', 'residenceAddress', 'productionAddress', 'registrantName']))
   return [...fields, 'selfProduction', 'entrustedProduction', ...(entrustedProduction === true ? ['entrustedEnterprisesJson'] : [])]
 }
 

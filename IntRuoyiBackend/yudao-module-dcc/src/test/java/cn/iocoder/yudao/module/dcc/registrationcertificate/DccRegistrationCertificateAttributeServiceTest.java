@@ -118,6 +118,45 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
         assertFalse(capture.getValue().getEntrustedProduction());
         assertFalse(capture.getValue().getSelfProduction());
     }
+    @Test void fdaSubmissionTypeChangesCannotBypassMaterialApproval() {
+        original.setFactsJson("""
+                {"certificateType":"FDA","ownProduct":true,"classification":"Class II","projectCodeIds":[100],
+                 "tradeName":"Device","submissionType":"TRADITIONAL_510K","kpNumber":"K260001",
+                 "regulationCode":"21 CFR 870","listingNumber":"D1","listingDate":"2026-01-01",
+                 "approvalLetterStatus":"VALID","factoryRegistrationStatus":"ACTIVE","customerHeld":false}
+                """);
+        var input = new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(100L),null,
+                "修改提交类型",null,Map.of("submissionType","EXEMPT"));
+        var failure = assertThrows(ServiceException.class, () -> service.submit(1L,99L,1L,"fda-exempt",input));
+        assertTrue(failure.getMessage().contains("注册提交类型"));
+        verify(requests,never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+    }
+
+    @Test void ceRevisionAppendIsReviewedAndKeepsPreviousSnapshotAndDates() {
+        original.setFactsJson("""
+                {"certificateType":"CE","ownProduct":true,"projectCodeIds":[100],"classification":"Class III",
+                 "productNameEn":"Device","notifiedBodyCode":"0123","certificateNo":"TD-1",
+                 "approvalDate":"2026-01-01","expiryDate":"2030-01-01",
+                 "ceCertificates":[{"certificateType":"EU_QMS","revision":"Rev.00","certificateNo":"QMS-1"},
+                                   {"certificateType":"EU_TD","revision":"Rev.00","certificateNo":"TD-1","issueDate":"2026-01-02"}]}
+                """);
+        var rows = List.of(Map.of("certificateType","EU_QMS","revision","Rev.00","certificateNo","QMS-1"),
+                Map.of("certificateType","EU_TD","revision","Rev.00","certificateNo","TD-1","issueDate","2026-01-02"),
+                Map.of("certificateType","EU_QMS","revision","Rev.01","certificateNo","QMS-2","issueDate","2026-02-03"),
+                Map.of("certificateType","EU_TD","revision","Rev.01","certificateNo","TD-2"));
+        var input = new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(100L),null,
+                "增加证书版本",null,Map.of("ceCertificates",rows));
+        assertEquals(9L, service.submit(1L,99L,1L,"ce-add",input));
+        verify(snapshots,never()).insert(any(DccRegistrationCertificateSnapshotDO.class));
+        approved(); writes(); service.approve(1L,88L,9L);
+        var capture = ArgumentCaptor.forClass(DccRegistrationCertificateSnapshotDO.class);
+        verify(snapshots).insert(capture.capture());
+        var result = JsonUtils.parseObject(capture.getValue().getFactsJson(),Map.class);
+        assertEquals(rows,result.get("ceCertificates"));
+        assertEquals("TD-2",result.get("certificateNo"));
+        assertEquals(2,DccRegistrationCertificateFacts.parse(original.getFactsJson()).getCeCertificates().size());
+    }
+
     @Test void ceAttributeCorrectionsGuardSingleRecordAndApproveIndependentSameRevisionRows() {
         original.setFactsJson("""
                 {"certificateType":"CE","ownProduct":true,"projectCodeIds":[100],"classification":"Class IIa",

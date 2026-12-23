@@ -150,8 +150,19 @@ export interface DccRegistrationCertificateOldIndexItemVO {
   status: DccRegistrationCertificateStatus
 }
 
+export interface RegistrationCatalogDetail {
+  id: number | string
+  source: string
+  categoryOne: string
+  categoryTwo: string
+  sequence?: string
+  name: string
+  productCode?: string
+}
+
 export interface DccRegistrationCertificateDetailVO {
   catalogDetailIds?: Array<number | string>
+  catalogDetails?: RegistrationCatalogDetail[]
   hasPendingChange?: boolean
   hasPendingRenewal?: boolean
   factsJson?: string

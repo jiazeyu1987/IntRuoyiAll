@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.query;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCatalogSelectionService;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -26,6 +27,7 @@ public class DccRegistrationCertificateDetail {
     private Long productMasterId;
     private String factsJson;
     private java.util.List<Long> catalogDetailIds;
+    private java.util.List<DccRegistrationCertificateCatalogSelectionService.Detail> catalogDetails;
     private String productName;
     private Long projectCodeId;
     private String projectCode;

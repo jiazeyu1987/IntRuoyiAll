@@ -121,7 +121,32 @@ test('CE Class III shows both required records and the three allowed notified bo
   assert.deepEqual([...body[1].matchAll(/<option value="(\d+)"/g)].map(match => match[1]), ['0123', '2797', '2764'])
   assert.match(html, /EU QMS.*EU TD/s)
   assert.equal((html.match(/value="Rev.00"/g) ?? []).length, 2)
-  assert.doesNotMatch(html, /添加证书记录|删除/)
+  assert.match(html, /添加 EU QMS 记录/)
+  assert.match(html, /添加 EU TD 记录/)
+  assert.doesNotMatch(html, /删除/)
+})
+
+test('CE creation and modification expose add for each certificate and protect its last row', async () => {
+  for (const modifying of [false, true]) {
+    const single = { certificateType: 'CE', classification: 'Class IIa',
+      ceCertificates: [{ certificateType: null, revision: 'Rev.00', certificateNo: 'single' }] }
+    const initial = await render(single, 'certificate', undefined, { modifying })
+    assert.match(initial, /添加Rev\.记录/)
+    assert.doesNotMatch(initial, /删除|添加 EU/)
+    single.ceCertificates.push({ revision: 'Rev.01', certificateNo: 'second' })
+    const additional = await render(single, 'certificate', undefined, { modifying })
+    assert.equal((additional.match(/class="certificate-delete-revision"/g) ?? []).length, 2)
+    const dual = { certificateType: 'CE', classification: 'Class III', ceCertificates: [
+      { certificateType: 'EU_QMS', revision: 'Rev.00' }, { certificateType: 'EU_TD', revision: 'Rev.00' },
+      { certificateType: 'EU_QMS', revision: 'Rev.01' }
+    ] }
+    const revisions = await render(dual, 'certificate', undefined, { modifying })
+    assert.match(revisions, /删除第1条Rev\.记录/)
+    assert.doesNotMatch(revisions, /删除第2条Rev\.记录/)
+    assert.match(revisions, /删除第3条Rev\.记录/)
+    const locked = await render(dual, 'certificate', undefined, { modifying, lockedFields: ['ceCertificates'] })
+    assert.doesNotMatch(locked, /添加 EU|删除第/)
+  }
 })
 
 test('creation and change share the layout and Chinese date picker', async () => {

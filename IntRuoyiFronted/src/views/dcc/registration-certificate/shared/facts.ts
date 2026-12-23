@@ -126,13 +126,38 @@ export const dateOrderError = (facts: CertificateFacts, creation = false) => {
 }
 
 export const ceBodyCodes = ['0123', '2797', '2764']
-const ceDualTypes = ['EU_QMS', 'EU_TD'] as const
+export const ceDualTypes = ['EU_QMS', 'EU_TD'] as const
 
 export function hasCeCertificateRows(facts: CertificateFacts) {
   const rows = facts.ceCertificates ?? []
   return facts.classification === 'Class III'
-    ? rows.length === 2 && ceDualTypes.every(type => rows.some(row => row.certificateType === type))
-    : rows.length === 1 && !rows[0].certificateType
+    ? rows.every(row => row.certificateType && ceDualTypes.includes(row.certificateType)) &&
+      ceDualTypes.every(type => rows.some(row => row.certificateType === type))
+    : rows.length > 0 && rows.every(row => !row.certificateType)
+}
+
+// A certificate can have several revisions. QMS and TD have separate revision histories.
+export function ceRecordError(facts: CertificateFacts, before?: CertificateFacts): string {
+  if (!hasCeCertificateRows(facts)) {
+    return facts.classification === 'Class III'
+      ? 'Class III 的 EU QMS 和 EU TD 证书各需至少一条记录'
+      : '请填写至少一条CE证书记录，单证分类不能使用 EU QMS 或 EU TD 类别'
+  }
+  const seen = new Map<string, number>()
+  for (const [index, row] of (facts.ceCertificates ?? []).entries()) {
+    const revision = row.revision?.trim()
+    if (!revision) return `请填写第${index + 1}条CE证书Rev.`
+    if (!row.certificateNo?.trim()) return `请填写第${index + 1}条CE证书编号`
+    const key = (row.certificateType ?? '') + ':' + revision
+    const count = (seen.get(key) ?? 0) + 1
+    seen.set(key, count)
+    // Old snapshots may already contain duplicates. Editing their numbers must remain possible.
+    if (count > 1 && count > (before?.ceCertificates ?? []).filter(old =>
+      (old.certificateType ?? '') === (row.certificateType ?? '') && old.revision?.trim() === revision).length) {
+      return `第${index + 1}条${ceCertificateLabel(row.certificateType) || 'CE'}证书的 Rev. 重复，请填写不同版本`
+    }
+  }
+  return ''
 }
 
 // An edit must not clear required data. Unchanged historical gaps may stay as they are.
@@ -142,7 +167,6 @@ export function validateCeFields(facts: CertificateFacts, before?: CertificateFa
     throw new Error('请填写产品英文名称')
   if ((!before || facts.notifiedBodyCode !== before.notifiedBodyCode) && !ceBodyCodes.includes(facts.notifiedBodyCode))
     throw new Error('请选择公告机构代码')
-  let historicalRevisions = false
   if (before) {
     const rows = facts.ceCertificates ?? []
     const original = before.ceCertificates ?? []
@@ -151,18 +175,10 @@ export function validateCeFields(facts: CertificateFacts, before?: CertificateFa
       throw new Error('请选择当前注册证类型对应的产品分类')
     if ((facts.classification === 'Class III') === (before.classification === 'Class III')) {
       if (!standard || JSON.stringify(rows) === JSON.stringify(original)) return
-      historicalRevisions = facts.classification !== 'Class III' && original.length > 1 &&
-        rows.length === original.length && [...original, ...rows].every(row => !row.certificateType)
     }
   }
-  if (!historicalRevisions && !hasCeCertificateRows(facts)) {
-    throw new Error(facts.classification === 'Class III'
-      ? 'Class III 必须分别填写 EU QMS 和 EU TD 两条证书记录'
-      : '请填写一条CE证书记录')
-  }
-  for (const [index, row] of (facts.ceCertificates ?? []).entries()) {
-    if (!row.certificateNo?.trim()) throw new Error(`请填写第${index + 1}条CE证书编号`)
-  }
+  const message = ceRecordError(facts, before)
+  if (message) throw new Error(message)
 }
 
 export const validateCreationFacts = (facts: CertificateFacts) => {
@@ -313,9 +329,12 @@ export function initializeCeCertificates(facts: CertificateFacts): void {
   if (facts.certificateType !== 'CE') return
   const rows = facts.ceCertificates ?? []
   if (facts.classification === 'Class III') {
-    facts.ceCertificates = ceDualTypes.map(certificateType =>
-      rows.find(row => row.certificateType === certificateType) ?? { certificateType, revision: 'Rev.00' })
-  } else if (rows.length !== 1 || rows[0].certificateType) {
+    const dual = rows.filter(row => row.certificateType && ceDualTypes.includes(row.certificateType))
+    for (const certificateType of ceDualTypes) {
+      if (!dual.some(row => row.certificateType === certificateType)) dual.push({ certificateType, revision: 'Rev.00' })
+    }
+    facts.ceCertificates = dual
+  } else if (!rows.length || rows.some(row => row.certificateType)) {
     facts.ceCertificates = [{ revision: 'Rev.00' }]
   }
 }

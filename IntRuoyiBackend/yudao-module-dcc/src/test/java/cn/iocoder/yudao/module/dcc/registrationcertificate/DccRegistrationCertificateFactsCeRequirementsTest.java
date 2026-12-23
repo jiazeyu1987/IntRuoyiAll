@@ -33,6 +33,48 @@ class DccRegistrationCertificateFactsCeRequirementsTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Class I", "Class Is", "Class Im", "Class Ir", "Class IIa", "Class IIb"})
+    void acceptsFurtherRevisionsOfTheSingleCertificate(String classification) {
+        var before = valid(classification);
+        var after = valid(classification);
+        var second = certificate(null, "CE-2");
+        second.setRevision("Rev.01");
+        second.setIssueDate(LocalDate.of(2026, 2, 1));
+        after.setCeCertificates(List.of(after.getCeCertificates().get(0), second));
+        assertDoesNotThrow(after::validateCreation);
+        assertDoesNotThrow(() -> after.validateChangeFrom(before));
+        var stored = DccRegistrationCertificateFacts.parse(after.toJson()).getCeCertificates();
+        assertEquals(after.getCeCertificates(), stored);
+        assertNull(stored.get(0).getIssueDate());
+        second.setRevision(" Rev.00 ");
+        assertThrows(ServiceException.class, after::validateCreation);
+        assertThrows(ServiceException.class, () -> after.validateChangeFrom(before));
+    }
+
+    @Test void classThreeKeepsBothHistoriesAndChecksEachNewRow() {
+        var before = valid("Class III");
+        var after = valid("Class III");
+        var qms = certificate("EU_QMS", "QMS-2");
+        var td = certificate("EU_TD", "TD-2");
+        qms.setRevision("Rev.01");
+        td.setRevision("Rev.01");
+        td.setIssueDate(LocalDate.of(2026, 3, 5));
+        var first = before.getCeCertificates();
+        after.setCeCertificates(List.of(first.get(0), first.get(1), qms, td));
+        assertDoesNotThrow(after::validateCreation);
+        assertDoesNotThrow(() -> after.validateChangeFrom(before));
+        assertEquals(after.getCeCertificates(), DccRegistrationCertificateFacts.parse(after.toJson()).getCeCertificates());
+        td.setCertificateNo(" ");
+        assertThrows(ServiceException.class, after::validateCreation);
+        td.setCertificateNo("TD-2");
+        td.setRevision("Rev.00");
+        assertThrows(ServiceException.class, () -> after.validateChangeFrom(before));
+        after.setCeCertificates(List.of(first.get(0), qms));
+        assertThrows(ServiceException.class, after::validateCreation);
+        assertThrows(ServiceException.class, () -> after.validateChangeFrom(before));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"0123", "2797", "2764"})
     void acceptsOnlySupportedNotifiedBodies(String code) {
         var facts = valid("Class IIa");
@@ -104,7 +146,7 @@ class DccRegistrationCertificateFactsCeRequirementsTest {
         assertThrows(ServiceException.class, () -> next.validateChangeFrom(before));
     }
 
-    @Test void preserveOldSingleCertificateRevisionHistoryWithoutAllowingNewExtraRows() {
+    @Test void preserveImportedDuplicateRevisionsWithoutIncreasingTheirCount() {
         var before = valid("Class I");
         before.setCeCertificates(List.of(certificate(null, "C1"), certificate(null, "C2")));
         var next = valid("Class I");

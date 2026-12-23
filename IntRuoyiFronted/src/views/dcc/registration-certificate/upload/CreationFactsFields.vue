@@ -44,28 +44,37 @@ id="creation-classification" v-model="model.classification" :disabled="lockedFie
     <div v-if="section === 'certificate' && model.certificateType === 'CE'" class="certificate-revisions" :data-testid="modifying ? 'modify-ce-certificates' : undefined">
       <div class="certificate-revision-heading">
         <label><span class="required-mark">*</span>证书Rev.记录</label>
-        <button
-          v-if="!expectedCount || (historicalCeRows && (model.ceCertificates?.length ?? 0) < expectedCount)" type="button"
-          class="certificate-add-revision" @click="addMissingRow">添加证书记录</button>
+        <div v-if="!revisionsLocked" class="certificate-revision-actions">
+          <template v-if="dualCe">
+            <button v-for="type in ceDualTypes" :key="type" type="button" class="certificate-add-revision"
+              @click="addRevision(type)"><span aria-hidden="true">＋</span>添加 {{ ceCertificateLabel(type) }} 记录</button>
+          </template>
+          <button v-else type="button" class="certificate-add-revision" @click="addRevision()">
+            <span aria-hidden="true">＋</span>添加Rev.记录
+          </button>
+        </div>
       </div>
-      <div class="certificate-revision-table">
+      <div v-if="!revisionsLocked && (model.ceCertificates?.length ?? 0) > (dualCe ? 2 : 1)" class="certificate-revision-note">
+        {{ dualCe ? 'EU QMS 和 EU TD 可以使用相同版本。同一类别的 Rev. 请勿重复。' : '同一张证书的 Rev. 请勿重复。' }}
+      </div>
+      <div ref="revisionTable" class="certificate-revision-table">
         <table>
-          <thead><tr><th>证书类别</th><th>Rev.（必填）</th><th>证书编号（必填）</th><th>签发日期（可留空）</th></tr></thead>
+          <thead><tr><th>证书类别</th><th>Rev.（必填）</th><th>证书编号（必填）</th><th>签发日期（可留空）</th><th v-if="canRemoveAny" class="revision-operation">操作</th></tr></thead>
           <tbody>
             <tr v-for="(row, index) in model.ceCertificates" :key="index" class="ce-certificate-row">
               <td>
-                <select v-if="historicalCeRows && model.classification === 'Class III'" v-model="row.certificateType" class="form-control" aria-label="证书类别">
+                <select v-if="historicalCeRows && dualCe && !revisionsLocked" v-model="row.certificateType" class="form-control" aria-label="证书类别">
                   <option :value="undefined">请选择类别</option><option value="EU_QMS">EU QMS</option><option value="EU_TD">EU TD</option>
                 </select>
                 <span v-else>{{ ceCertificateLabel(row.certificateType) || 'CE 证书' }}</span>
-                <button
-                  v-if="(model.ceCertificates?.length ?? 0) > expectedCount || (expectedCount === 1 && row.certificateType)"
-                  type="button" class="certificate-delete-revision"
-                  @click="model.ceCertificates?.splice(index, 1)">删除</button>
               </td>
-              <td><input v-model="row.revision" class="form-control" placeholder="Rev.00" required :aria-label="`第${index + 1}条Rev.`"/></td>
-              <td><input v-model="row.certificateNo" class="form-control" placeholder="请输入证书编号" required maxlength="128" :aria-label="`第${index + 1}条证书编号`"/></td>
-              <td><el-date-picker v-model="row.issueDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-label="`第${index + 1}条签发日期`"/></td>
+              <td><input v-model="row.revision" :readonly="revisionsLocked" class="form-control" placeholder="Rev.00" required :aria-label="`第${index + 1}条Rev.`"/></td>
+              <td><input v-model="row.certificateNo" :readonly="revisionsLocked" class="form-control" placeholder="请输入证书编号" required maxlength="128" :aria-label="`第${index + 1}条证书编号`"/></td>
+              <td><el-date-picker v-model="row.issueDate" :disabled="revisionsLocked" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-label="`第${index + 1}条签发日期`"/></td>
+              <td v-if="canRemoveAny" class="revision-operation">
+                <button v-if="canRemoveRevision(row)" type="button" class="certificate-delete-revision"
+                  :aria-label="`删除第${index + 1}条Rev.记录`" @click="model.ceCertificates?.splice(index, 1)">删除</button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -74,18 +83,31 @@ id="creation-classification" v-model="model.classification" :disabled="lockedFie
   </div></el-config-provider>
 </template>
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { formatBusinessDateTime } from '@/utils/businessTime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { ceCertificateLabel, hasCeCertificateRows, createCeClassificationSwitch, initializeCeCertificates, isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
+import { ceCertificateLabel, ceDualTypes, hasCeCertificateRows, createCeClassificationSwitch, initializeCeCertificates, isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[]; approved?: boolean; modifying?: boolean }>()
-const expectedCount = computed(() => model.value.classification === 'Class III' ? 2 : props.modifying && !isStandardClassification('CE', model.value.classification) ? 0 : 1)
+type CeRow = NonNullable<CertificateFacts['ceCertificates']>[number]
+const dualCe = computed(() => model.value.classification === 'Class III')
+const revisionsLocked = computed(() => props.lockedFields?.includes('ceCertificates'))
 const historicalCeRows = computed(() => !hasCeCertificateRows(model.value))
-const addMissingRow = () => {
+const revisionTable = ref<HTMLElement>()
+const addRevision = async (certificateType?: CeRow['certificateType']) => {
   model.value.ceCertificates ??= []
-  model.value.ceCertificates.push({ revision: 'Rev.00' })
+  model.value.ceCertificates.push(certificateType ? { certificateType, revision: 'Rev.00' } : { revision: 'Rev.00' })
+  await nextTick()
+  const input = revisionTable.value?.querySelector<HTMLInputElement>('tbody tr:last-child input[placeholder="Rev.00"]')
+  input?.focus()
+  input?.select()
 }
+const canRemoveRevision = (row: CeRow) => {
+  if (revisionsLocked.value) return false
+  if (dualCe.value ? !row.certificateType : !!row.certificateType) return true
+  return model.value.ceCertificates?.some(other => other !== row && (other.certificateType ?? '') === (row.certificateType ?? ''))
+}
+const canRemoveAny = computed(() => model.value.ceCertificates?.some(canRemoveRevision))
 const filing = computed(() => isFiling(model.value))
 const classifications = computed(() => classificationOptions(model.value.certificateType)
   .filter(value => !props.approved || filing.value || value !== '第一类'))

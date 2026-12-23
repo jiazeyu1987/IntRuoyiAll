@@ -788,3 +788,183 @@ test('驳回重提等待材料回填完成才能显示和提交，关闭后迟�
   } finally { c.app.unmount() }
  }
 })
+
+const modificationFixture = async (original) => {
+ const calls=[]
+ const api={
+  getRegistrationCertificateDetail:async()=>({...current(),certificateId:100,versionId:200,snapshotId:50,status:'CURRENT',
+   ownerCompanyId:10,ownerCompanyName:'本公司',projectCodeId:11,factsJson:JSON.stringify(original)}),
+  getRegistrationCertificateEvidence:async()=>({files:[]}),
+  getRegistrationArchive:async()=>({version:{status:'CURRENT',id:200},snapshotId:50,
+   fdaSelections:[{snapshotId:50,kpNumber:original.kpNumber,parts:[]}],files:[]}),
+  getRegistrationCertificateHistory:async()=>[],
+  getAttributeCompanies:async()=>[{id:10,name:'本公司'}],getAttributeProjects:async()=>[{id:11,projectCode:'P11'}]
+ }
+ for(const name of ['submitRegistrationCertificateRenewal','submitRegistrationCertificateChange','submitCertificateAttributes'])
+   api[name]=async(id,data)=>calls.push({name,id,data})
+ const c=mount('modify/ModifyDialog.vue',{modelValue:false,certificateId:100},api,
+   ['dcc:registration-certificate:change:submit','dcc:registration-certificate:renewal:upload'])
+ c.props.modelValue=true
+ await drain()
+ assert.equal(c.state.error,'')
+ return {...c,calls}
+}
+const heldK = () => ({certificateType:'FDA',ownProduct:true,classification:'Class II',tradeName:'TEST',submissionType:'TRADITIONAL_510K',
+ kpNumber:'K123456',regulationCode:'21 CFR 870.1330',listingNumber:'D498215',listingDate:'2026-01-01',customerHeld:true,
+ customerName:'客户甲',certificateHolder:'Holder A',approvalDate:'2025-12-01',approvalLetterStatus:'VALID',
+ factoryRegistrationStatus:'ACTIVE',productCode:'DYB',projectCodeIds:[11]})
+
+test('修改 FDA 从 510(k) 切换豁免可恢复草稿，提交不带旧审批字段、客户持证信息或临时文件',async()=>{
+ const original=heldK()
+ const {state:s,app,calls}=await modificationFixture(original)
+ try{
+  s.materialChanges={file:[raw('SE.pdf')],fdaIndicationsFiles:[raw('indications.pdf')]}
+  s.factsChanges.submissionType='EXEMPT'
+  s.factsChanges.customerHeld=false
+  await drain()
+  assert.deepEqual(s.materialChanges,{})
+  const inactive=['kpNumber','approvalDate','approvalLetterStatus','customerName','certificateHolder']
+  for(const key of inactive){
+   assert.equal(s.selectedFactFields.includes(key),false)
+   assert.equal(s.displayedComparison.input.factsChanges[key],null)
+   assert.equal(key in s.targetFacts,false)
+  }
+  s.factsChanges.submissionType=original.submissionType
+  s.factsChanges.customerHeld=true
+  await drain()
+  assert.deepEqual(s.targetFacts,original)
+  assert.deepEqual(s.displayedComparison.input.factsChanges,{})
+  s.factsChanges.submissionType='EXEMPT'
+  s.factsChanges.customerHeld=false
+  s.factsChanges.changeDescription='本次改为豁免'
+  await drain()
+  s.materialChanges={file:[raw('letter.pdf')],fdaSummaryFiles:[raw('summary.pdf')],fdaLabelingFiles:[raw('label.pdf')]}
+  await s.submit()
+  assert.equal(s.error,'')
+  assert.equal(calls.length,1)
+  const {name,data}=calls[0]
+  assert.equal(name,'submitRegistrationCertificateChange')
+  const payload=JSON.parse(data.get('structuredValues[CERTIFICATE_INFORMATION]'))
+  assert.equal(payload.submissionType,'EXEMPT')
+  assert.equal(payload.productCode,'DYB')
+  assert.deepEqual(payload.projectCodeIds,[11])
+  assert.equal(payload.customerHeld,false)
+  for(const key of inactive)assert.equal(key in payload,false,key)
+  assert.equal(data.has('fdaIndicationsFiles'),false)
+  assert.equal(data.has('approvalDate'),false)
+  assert.deepEqual(s.beforeFacts,original)
+ }finally{app.unmount()}
+})
+
+test('FDA 仅改非客户持证时归属更正只发送开关，审批的豁免字段不显示旧批准数据', async()=>{
+ const {state:s,app,calls}=await modificationFixture(heldK())
+ try{
+  s.factsChanges.customerHeld=false
+  s.reason='改为非客户持证'
+  await s.submit()
+  assert.equal(s.error,'')
+  assert.equal(calls[0].name,'submitCertificateAttributes')
+  assert.deepEqual(calls[0].data.factsChanges,{customerHeld:false})
+  const {approvalFactFields}=loadTs('src/views/dcc/registration-certificate/approval/fields.ts')
+  for(const op of ['UPLOAD_CERTIFICATE','CHANGE_CERTIFICATE','MODIFY_CERTIFICATE_ATTRIBUTES']){
+   const keys=approvalFactFields({...heldK(),submissionType:'EXEMPT'},op)
+   for(const field of ['kpNumber','approvalDate','approvalLetterStatus'])assert.equal(keys.includes(field),false)
+   for(const field of ['productCode','customerName','certificateHolder','listingDate'])assert.ok(keys.includes(field))
+  }
+ }finally{app.unmount()}
+})
+
+test('国内二、三类分别走变更批件和延续，原证日期、本次批件日期、作废选择分开提交',async()=>{
+ for(const classification of ['第二类','第三类'])for(const renew of [true,false]){
+  const facts={...domestic(),classification,approvalDate:'2025-01-01',effectiveDate:'2025-02-01',projectCodeIds:[11]}
+  const {state:s,app,calls}=await modificationFixture(facts)
+  try{
+   if(renew){
+    s.factsChanges.approvalDate='2026-01-01'
+    s.factsChanges.effectiveDate='2026-02-01'
+    s.factsChanges.expiryDate='2031-02-01'
+    s.voidOriginal=classification==='第三类'
+    s.materialChanges={renewalFile:[raw('renew.pdf')]}
+   }else{
+    s.materialChanges={file:[raw('batch.pdf')]}
+    s.batchApproval='2026-04-02'
+   }
+   await s.submit()
+   assert.equal(s.error,'')
+   assert.equal(calls.length,1)
+   const {data,name}=calls[0]
+   assert.equal(name,renew?'submitRegistrationCertificateRenewal':'submitRegistrationCertificateChange')
+   assert.equal(data.get('approvalDate'),renew?'2026-01-01':'2026-04-02')
+   assert.equal(data.get('voidOriginalCertificate'),renew?String(classification==='第三类'):null)
+   if(renew)assert.equal(data.get('expiryDate'),'2031-02-01')
+   else assert.equal(JSON.parse(data.get('structuredValues[CERTIFICATE_INFORMATION]')).approvalDate,'2025-01-01')
+   assert.deepEqual(s.beforeFacts,facts)
+  }finally{app.unmount()}
+ }
+})
+
+test('驳回重提由 510(k) 切至豁免或 PMA，引用只取已批准快照，不能代替本次材料', async () => {
+ for (const submissionType of ['EXEMPT','PMA']) {
+  const refs={FDA_SE_LETTER:[801],FDA_INDICATIONS_FOR_USE:[802]}
+  const original={...heldK(),fdaFileReferences:refs}
+  const target={...heldK(),submissionType,changeDescription:'替换批准信息'}
+  if(submissionType==='EXEMPT'){
+   delete target.kpNumber
+   delete target.approvalDate
+   delete target.approvalLetterStatus
+  }else target.kpNumber='P2026001'
+  const frozen={operation:'CHANGE_CERTIFICATE',draft:current(),factsJson:JSON.stringify(target)}
+  const calls=[]
+  const c=mount('change/ChangeDialog.vue',{modelValue:false,requestId:'42'},{
+   getMyRegistrationCertificateUpload:async()=>({request:{status:'REJECTED',certificateId:100,detailJson:JSON.stringify(frozen)},
+    files:['CHANGE_APPROVAL','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING'].map((fileKind,i)=>({id:i+7,fileKind,originalName:'新材料'+i+'.pdf'}))}),
+   getRegistrationCertificateDetail:async()=>({...current(),snapshotId:50,factsJson:JSON.stringify(original)}),
+   getRegistrationArchive:async()=>({version:{status:'CURRENT',id:200},snapshotId:50,
+    fdaSelections:[{snapshotId:50,kpNumber:original.kpNumber,parts:[]}],files:[]}),
+   submitRegistrationCertificateChange:async(id,data)=>calls.push(data)
+  })
+  try{
+   c.props.modelValue=true
+   await drain()
+   const s=c.state
+   assert.equal(s.error,'')
+   assert.deepEqual(s.facts.fdaFileReferences,refs)
+   await s.submit()
+   assert.equal(s.error,'')
+   const payload=JSON.parse(calls[0].get('structuredValues[CERTIFICATE_INFORMATION]'))
+   assert.deepEqual(payload.fdaFileReferences,refs)
+   assert.deepEqual(calls[0].getAll('retainedFileIds'),['7','8','9'])
+   assert.equal(payload.submissionType,submissionType)
+   if(submissionType==='EXEMPT')for(const key of ['kpNumber','approvalDate','approvalLetterStatus'])assert.equal(key in payload,false)
+   else assert.equal(payload.kpNumber,'P2026001')
+  }finally{c.app.unmount()}
+ }
+})
+
+test('国内二三类和 CE 带批件修改产品技术要求，驳回后回填申请值，重提和审批保留该项',async()=>{
+ const {approvalSnapshotFields}=loadTs('src/views/dcc/registration-certificate/approval/fields.ts')
+ for(const model of [domestic(),{...domestic(),classification:'第三类'},
+  {certificateType:'CE',ownProduct:true,classification:'Class IIa',productNameEn:'Device A',notifiedBodyCode:'0123',
+   approvalDate:'2024-01-01',expiryDate:'2030-01-01',ceCertificates:[{revision:'Rev.00',certificateNo:'C-001'}]}]){
+  const original={...current(),factsJson:JSON.stringify(model),technicalRequirements:'已批准技术要求'}
+  const draft={...original,technicalRequirements:'本次修改技术要求'}
+  const frozen={operation:'CHANGE_CERTIFICATE',draft,factsJson:original.factsJson,approvalDate:'2026-01-01'}
+  const calls=[]
+  const c=mount('change/ChangeDialog.vue',{modelValue:false,requestId:'42'},{
+   getMyRegistrationCertificateUpload:async()=>({request:{status:'REJECTED',certificateId:100,detailJson:JSON.stringify(frozen)},
+    files:[{id:7,fileKind:'CHANGE_APPROVAL',originalName:'已提交.pdf'}]}),
+   getRegistrationCertificateDetail:async()=>original,getRegistrationCertificateEvidence:async()=>({files:[]}),
+   submitRegistrationCertificateChange:async(id,data)=>calls.push(data)
+  })
+  try{
+   c.props.modelValue=true
+   await drain()
+   assert.equal(c.state.error,'')
+   assert.equal(c.state.values.TECHNICAL_REQUIREMENTS,draft.technicalRequirements)
+   assert.ok(approvalSnapshotFields(model,'CHANGE_CERTIFICATE').includes('technicalRequirements'))
+   await c.state.submit()
+   assert.equal(c.state.error,'')
+   assert.equal(calls[0].get('structuredValues[TECHNICAL_REQUIREMENTS]'),draft.technicalRequirements)
+  }finally{c.app.unmount()}
+ }
+})

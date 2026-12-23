@@ -4,13 +4,13 @@
       <div><span class="certificate-section-mark"></span><h2>当前已批准材料</h2></div>
     </div>
     <el-alert
-      title="未替换的原件继续保留。移除本次选择的文件不会删除历史材料。"
+      :title="materialHint"
       type="info"
       :closable="false"
     />
     <el-table :data="files" empty-text="当前版本没有材料">
       <el-table-column label="材料类型">
-        <template #default="{ row }">{{ certificateMaterialLabel(facts, row.fileKind) }}</template>
+        <template #default="{ row }">{{ certificateMaterialLabel(original, row.fileKind) }}</template>
       </el-table-column>
       <el-table-column prop="originalName" label="原文件" />
       <el-table-column label="查看"
@@ -27,7 +27,7 @@
     </div>
     <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA', 'is-domestic': facts.certificateType === 'DOMESTIC' }">
       <UploadMaterialSlot
-        v-if="primary" :required="newKNumber" prototype :title="primary.label" hint="选择文件"
+        v-if="primary" :required="newKNumber || (versionChange && facts.certificateType === 'FDA' && !is510k(facts))" prototype :title="primary.label" hint="选择文件"
         :model-value="modelValue.file || []" @update:model-value="update('file', $event)"
       />
       <UploadMaterialSlot
@@ -76,7 +76,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { certificateMaterialLabel, type CertificateFacts } from '../shared/facts'
+import { certificateMaterialLabel, is510k, type CertificateFacts } from '../shared/facts'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import {
@@ -87,6 +87,8 @@ import { materialSlots, type MaterialChanges, type MaterialUpload } from './modi
 const props = defineProps<{
   canRenew: boolean
   canChange: boolean
+  original: CertificateFacts
+  versionChange: boolean
   newKNumber: boolean
   facts: CertificateFacts
   files: Array<{ id: number | string; fileKind: string; originalName: string }>
@@ -124,10 +126,21 @@ const slots = computed(() => {
 })
 const primary = computed(() => slots.value.find(slot => slot.key === 'file'))
 const attachments = computed(() => slots.value.filter(slot => slot.key !== 'file'))
-const isRequired = (key: string) =>
-  (props.newKNumber && ['fdaSummaryFiles', 'fdaIndicationsFiles'].includes(key)) ||
-  (props.facts.submissionType === 'PMA' && slots.value.some(slot => props.modelValue[slot.key]?.length) &&
-    ['fdaSummaryFiles', 'fdaLabelingFiles'].includes(key))
+const materialHint = computed(() => {
+  if (props.newKNumber) return '更换 K 号须重新上传 SE Letter、510(k) Summary 和 Indications for Use。原件保留在历史记录中。'
+  if (props.versionChange && props.facts.certificateType === 'FDA' && !is510k(props.facts)) {
+    return props.facts.submissionType === 'PMA'
+      ? 'PMA 本次须上传批准信函、Summary 和 Labeling。'
+      : '本次须上传批准信函，并补齐当前版本缺少的 Summary 和 Labeling。'
+  }
+  return '未替换的原件继续保留。移除本次选择的文件不会删除历史材料。'
+})
+const isRequired = (key: string) => {
+  if (props.newKNumber) return ['fdaSummaryFiles', 'fdaIndicationsFiles'].includes(key)
+  if (!props.versionChange || props.facts.certificateType !== 'FDA' || is510k(props.facts)) return false
+  if (!['fdaSummaryFiles', 'fdaLabelingFiles'].includes(key)) return false
+  return props.facts.submissionType === 'PMA' || !props.files.some(file => fileKeys[file.fileKind] === key)
+}
 const changed = computed(() =>
   [...slots.value, { key: 'renewalFile', label: '延续新证原件' }].filter(
     (s) => props.modelValue[s.key]?.length

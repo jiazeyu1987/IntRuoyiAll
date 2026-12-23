@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.registrationcertificate.domain;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import lombok.Data;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -114,7 +115,6 @@ public class DccRegistrationCertificateFacts {
 
         String category = DccRegistrationCertificateClassification.label("CE", classification);
         boolean classThree = "Class III".equals(category);
-        boolean historicalRevisions = false;
         if (before != null) {
             String original = DccRegistrationCertificateClassification.label("CE", before.classification);
             if (!Objects.equals(category, original))
@@ -124,25 +124,41 @@ public class DccRegistrationCertificateFacts {
                 // Ambiguous historical classifications such as "II" have no prescribed row count.
                 String key = "CE|" + category.replace(" ", "").toUpperCase(java.util.Locale.ROOT);
                 if (!DccRegistrationCertificateClassification.LABELS.containsKey(key)) return;
-                // Keep old single-certificate revision histories editable without adding records.
-                historicalRevisions = !classThree && before.ceCertificates != null && before.ceCertificates.size() > 1
-                        && ceCertificates != null && ceCertificates.size() == before.ceCertificates.size()
-                        && before.ceCertificates.stream().allMatch(row -> row != null && blank(row.certificateType));
             }
         }
-        if (!historicalRevisions && (ceCertificates == null || ceCertificates.size() != (classThree ? 2 : 1)))
-            throw invalidParamException(classThree ? "Class III须填写EU QMS和EU TD两条证书记录" : "请填写一条CE证书记录");
+        if (ceCertificates == null || ceCertificates.isEmpty())
+            throw invalidParamException("请填写至少一条CE证书记录");
+
+        // A certificate category has its own revision history. Existing duplicates in an
+        // imported snapshot can be corrected, but may not be introduced or multiplied.
+        var previous = new HashMap<String, Integer>();
+        if (before != null && before.ceCertificates != null) {
+            for (CeCertificate row : before.ceCertificates) {
+                if (row != null && !blank(row.revision)) previous.merge(ceRevisionKey(row), 1, Integer::sum);
+            }
+        }
+        var revisions = new HashMap<String, Integer>();
         Set<String> types = new java.util.HashSet<>();
         for (CeCertificate certificate : ceCertificates) {
             if (certificate == null || blank(certificate.revision) || blank(certificate.certificateNo))
                 throw invalidParamException("CE证书版本和编号不能为空");
-            if (classThree && (certificate.certificateType == null
-                    || !Set.of("EU_QMS", "EU_TD").contains(certificate.certificateType)
-                    || !types.add(certificate.certificateType)))
-                throw invalidParamException("Class III须分别填写EU QMS和EU TD证书");
-            if (!classThree && !blank(certificate.certificateType))
+            if (classThree) {
+                if (certificate.certificateType == null || !Set.of("EU_QMS", "EU_TD").contains(certificate.certificateType))
+                    throw invalidParamException("Class III须分别填写EU QMS和EU TD证书");
+                types.add(certificate.certificateType);
+            } else if (!blank(certificate.certificateType)) {
                 throw invalidParamException("单证分类不能沿用Class III证书类别");
+            }
+            String key = ceRevisionKey(certificate);
+            if (revisions.merge(key, 1, Integer::sum) > previous.getOrDefault(key, 1))
+                throw invalidParamException("同一类别的CE证书Rev.版本不能重复");
         }
+        if (classThree && types.size() != 2)
+            throw invalidParamException("Class III的EU QMS和EU TD证书各需至少一条记录");
+    }
+
+    private static String ceRevisionKey(CeCertificate row) {
+        return (blank(row.certificateType) ? "" : row.certificateType) + ":" + row.revision.trim();
     }
 
     public void validateChangeFrom(DccRegistrationCertificateFacts before) {

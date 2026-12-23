@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCatalogSelectionService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +19,8 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 public class DccRegistrationCertificateApprovalDetailController {
     private final DccRegistrationCertificateApprovalService approvals;
     private final JdbcTemplate jdbc;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateCatalogSelectionService catalogSelections;
     public DccRegistrationCertificateApprovalDetailController(DccRegistrationCertificateApprovalService approvals,
                                                              JdbcTemplate jdbc) {
         this.approvals = approvals;
@@ -103,6 +106,10 @@ public class DccRegistrationCertificateApprovalDetailController {
                     ? JsonUtils.parseObject(dates.get(0), Map.class).get("approvalDate") : null);
         }
         result.put("submission", submission);
+        var ids = catalogIds(submission);
+        if (!ids.isEmpty() && catalogSelections.canReadApprovalDetails(getLoginUserId())) {
+            result.put("catalogDetails", catalogSelections.details(tenantId, ids));
+        }
         if ("DOWNLOAD_FILE".equals(request.getRequestType())) {
             result.put("certificateId", request.getCertificateId());
             // Keep the actual source snapshot. Only a formally retained change can use the renewal's access scope.
@@ -149,5 +156,21 @@ public class DccRegistrationCertificateApprovalDetailController {
              WHERE i.tenant_id=? AND c.approval_request_id=? ORDER BY i.id
             """, tenantId, requestId));
         return success(result);
+    }
+
+    private static java.util.Set<Long> catalogIds(Map<String, Object> submission) {
+        var ids = new java.util.LinkedHashSet<Long>();
+        Object facts = submission.get("draft") instanceof Map<?, ?> draft && draft.get("factsJson") != null
+                ? draft.get("factsJson") : submission.get("factsJson");
+        if (facts instanceof String json && !json.isBlank()
+                && JsonUtils.parseObject(json, Map.class).get("catalogDetailIds") instanceof java.util.List<?> before) {
+            before.forEach(id -> ids.add(Long.valueOf(id.toString())));
+        }
+        if (submission.get("input") instanceof Map<?, ?> input
+                && input.get("factsChanges") instanceof Map<?, ?> changes
+                && changes.get("catalogDetailIds") instanceof java.util.List<?> after) {
+            after.forEach(id -> ids.add(Long.valueOf(id.toString())));
+        }
+        return ids;
     }
 }

@@ -99,7 +99,7 @@ import { getUploadEntrustedEnterprises, getRegistrationCertificateDetail, getReg
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import FdaChangeDraftBar from './FdaChangeDraft.vue'
 import type { FdaChangeDraft } from './fdaChangeDraft'
-import { approvedKFiles, kMaterialKinds, type KMaterialKind } from './fdaChange'
+import { approvedKFiles, clearInactiveFdaFields, kMaterialKinds, type KMaterialKind } from './fdaChange'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-CHANGE')
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
@@ -120,7 +120,7 @@ const domesticFields=[{key:'PRODUCT_NAME',prop:'productName',label:'产品中文
 const foreignName={...domesticFields[0],label:'产品名称备注'}
 const fields=computed(()=>facts.value.certificateType==='FDA'?[foreignName]:facts.value.certificateType==='CE'?[foreignName,{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
 const registrantField={key:'REGISTRANT_NAME',prop:'registrantName',label:'注册人名称'}
-const changeFields=computed(()=>filing.value?[domesticFields[0]]:facts.value.certificateType==='FDA'?fields.value:[...fields.value,registrantField])
+const changeFields=computed(()=>filing.value?[domesticFields[0]]:facts.value.certificateType==='FDA'?fields.value:[...fields.value,domesticFields[4],registrantField])
 const lockedFields=computed(()=>[...(filing.value ? ['classification'] : []),'certificateType','ownProduct','projectProduct','projectCode'])
 const values=reactive<Record<string,string>>({}),entrusted=ref<boolean>(),self=ref<boolean>(),enterpriseNames=ref(''),approvalDate=ref(''),other=ref(''),files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),modelSpecificationFiles=ref<UploadUserFile[]>([]),technicalRequirementFiles=ref<UploadUserFile[]>([]),otherChangeFiles=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const retainedFiles=ref<Array<{id:number|string;fileKind:string;originalName:string;retained:boolean}>>([])
@@ -274,8 +274,9 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
       throw new Error('原申请的 K 号与材料关联不一致，请核对后重试')
     }
     rejectedK.value = facts.value.kpNumber
-    facts.value.fdaFileReferences = approvedFacts.value.fdaFileReferences
   }
+  // 重提时以当前已批准的引用为准，不能把驳回草稿当作已归档材料。
+  if (facts.value.certificateType === 'FDA') facts.value.fdaFileReferences = approvedFacts.value.fdaFileReferences
   for(const field of changeFields.value)values[field.key]=String(frozen.draft[field.prop]??'')
   entrusted.value=frozen.draft.entrustedProduction;self.value=frozen.draft.selfProduction
   const names=parseChangeData(frozen.draft.entrustedEnterprisesJson, '原申请受托企业信息');if(!Array.isArray(names))throw new Error('原申请受托企业数据无效');enterpriseIds.value=names.filter(item=>item.enterpriseId!=null).map(item=>String(item.enterpriseId));enterpriseOptionsFromSnapshot(names);enterpriseNames.value=names.map(item=>item.enterpriseName).join('\n')
@@ -379,6 +380,7 @@ const submit=async()=>{
  const submittedFacts = filing.value ? filingFacts(facts.value) : JSON.parse(JSON.stringify(facts.value))
  // 当前有效性来自详情查询，过期或跨日不构成人工变更。
  for (const row of [originalFacts, submittedFacts]) {
+  clearInactiveFdaFields(row)
   delete row.catalogDetailIds
   delete row.projectProduct
   delete row.projectProducts

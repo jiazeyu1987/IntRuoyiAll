@@ -99,7 +99,7 @@ const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
-import { ceBodyCodes, hasCeCertificateRows, certificateMaterialLabel, isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, dateOrderError, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
+import { ceBodyCodes, ceRecordError, certificateMaterialLabel, isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, dateOrderError, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
 const props = defineProps<{modelValue:boolean;requestId?:number|string;handlingTaskId?:number|string;taskProject?:{id:string;projectCode:string;projectName:string}}>()
 const emit = defineEmits<{'update:modelValue':[boolean]; saved:[]}>()
 let submitted = false
@@ -158,9 +158,8 @@ const completion = computed(() => {
  const present = (value: unknown) => value !== undefined && value !== null && (typeof value === 'string' ? !!value.trim() : true)
  const checks = [present(facts.value.certificateType), present(facts.value.ownProduct), present(companyId.value), hasSelectedProjects.value, !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType, facts.value.classification).map(field => present(facts.value[field]))]
  if (facts.value.certificateType === 'CE') {
-  const rows = facts.value.ceCertificates ?? []
   checks.push(present(facts.value.productNameEn), ceBodyCodes.includes(facts.value.notifiedBodyCode))
-  checks.push(hasCeCertificateRows(facts.value) && rows.every(row => present(row.revision) && present(row.certificateNo)))
+  checks.push(!ceRecordError(facts.value))
  }
  if (requiresKpNumber(facts.value)) checks.push(!!facts.value.kpNumber?.trim())
  if (facts.value.certificateType !== 'FDA') {

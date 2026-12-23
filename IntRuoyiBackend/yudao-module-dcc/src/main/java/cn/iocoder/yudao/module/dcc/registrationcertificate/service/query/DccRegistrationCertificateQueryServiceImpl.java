@@ -178,7 +178,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
     }
 
     @Override
-    @PreAuthorize("#p2 == null or #p2.directoryId == null or @ss.hasPermission('dcc:project-code:query')")
+    @PreAuthorize("#p2 == null or #p2.directoryId == null or (" + DIRECTORY_READ + ")")
     public List<DccRegistrationCertificatePageItem> getExportRows(Long tenantId, Long actorId,
             DccRegistrationCertificatePageQuery query, List<Long> versionIds, int limit) {
         var normalized = normalize(query);

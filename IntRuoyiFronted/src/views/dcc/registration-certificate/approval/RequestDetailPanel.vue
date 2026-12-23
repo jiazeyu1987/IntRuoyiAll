@@ -45,11 +45,11 @@
       </el-descriptions>
       <template v-if="canReadCatalog && facts?.catalogDetailIds?.length">
         <div class="mt-16px">{{ detail.submission?.input?.factsChanges?.catalogDetailIds ? '修改前' : '申请时' }}</div>
-        <CatalogProductPicker :model-value="facts.catalogDetailIds" readonly />
+        <CatalogProductPicker :model-value="facts.catalogDetailIds" :details="detail.catalogDetails" readonly />
       </template>
       <template v-if="canReadCatalog && detail.submission?.input?.factsChanges?.catalogDetailIds">
         <div class="mt-16px">修改后</div>
-        <CatalogProductPicker :model-value="detail.submission.input.factsChanges.catalogDetailIds" readonly />
+        <CatalogProductPicker :model-value="detail.submission.input.factsChanges.catalogDetailIds" :details="detail.catalogDetails" readonly />
         <span v-if="!detail.submission.input.factsChanges.catalogDetailIds.length">无关联产品</span>
       </template>
       <el-table v-if="modifiedFactRows.length" :data="modifiedFactRows" border class="mt-16px">

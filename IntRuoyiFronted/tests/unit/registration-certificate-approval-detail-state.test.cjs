@@ -127,12 +127,13 @@ test('creation and change use their complete snapshot fields and pass readonly b
  for(const operation of ['UPLOAD_CERTIFICATE','CHANGE_CERTIFICATE']){
   const data=snapshot();data.submission.operation=operation
   data.submission.draft.factsJson=JSON.stringify({certificateType:'DOMESTIC',ownProduct:true})
-  Object.assign(data.submission.draft,{entrustedProduction:true,selfProduction:false,entrustedEnterprisesJson:'[{"enterpriseName":"受托企业甲"}]',modelSpecification:'未改动的型号',structureComposition:'未改动的结构'})
+  Object.assign(data.submission.draft,{entrustedProduction:true,selfProduction:false,entrustedEnterprisesJson:'[{"enterpriseName":"受托企业甲"}]',modelSpecification:'未改动的型号',structureComposition:'未改动的结构',technicalRequirements:'本次变更的产品技术要求'})
   const c=mount(async()=>data)
   try{await drain();const labels=c.nodes('el-descriptions-item').map(n=>n.props.label)
    assert.equal(labels.includes('型号规格'),operation==='CHANGE_CERTIFICATE')
    assert.equal(labels.includes('结构组成'),operation==='CHANGE_CERTIFICATE')
-   assert.equal(labels.includes('技术要求'),false)
+   assert.equal(labels.includes('技术要求'),operation==='CHANGE_CERTIFICATE')
+   assert.equal(c.text().includes('本次变更的产品技术要求'),operation==='CHANGE_CERTIFICATE')
    assert.ok(c.text().includes('受托企业甲'))
    if(operation==='CHANGE_CERTIFICATE')for(const value of ['未改动的型号','未改动的结构'])assert.ok(c.text().includes(value))
    const props=c.nodes('facts')[0].props;assert.equal(props['approval-operation'],operation);assert.ok('approval-readonly' in props);assert.ok('readonly' in props)

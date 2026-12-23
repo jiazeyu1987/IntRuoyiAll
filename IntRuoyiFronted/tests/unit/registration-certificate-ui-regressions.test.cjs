@@ -90,7 +90,10 @@ test('共用流程节点按实际申请类型展示，访问流程保持原标�
 
 function readMaterialLabels(file) {
   if (file === 'approval/RequestDetailPanel.vue' || file === 'modify/ModifyMaterials.vue') {
-    assert.match(read(certificateRoot + file), /certificateMaterialLabel\(facts, row\.fileKind\)/)
+    // 已批准的文件沿用原证类别，不能随尚未提交的新 FDA 类型改名。
+    assert.match(read(certificateRoot + file), file === 'modify/ModifyMaterials.vue'
+      ? /certificateMaterialLabel\(original, row\.fileKind\)/
+      : /certificateMaterialLabel\(facts, row\.fileKind\)/)
     const facts = {}
     new Function('exports', transpile(read(certificateRoot + 'shared/facts.ts')))(facts)
     return { labels: new Proxy({}, {get: (_, kind) => facts.certificateMaterialLabel(undefined, kind)}) }

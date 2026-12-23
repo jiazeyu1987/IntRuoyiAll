@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
@@ -10,6 +11,28 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class DccRegistrationCertificateCatalogSelectionService {
     private final JdbcTemplate jdbc;
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissions;
+
+    public record Detail(long id, String source, String categoryOne, String categoryTwo,
+                         String sequence, String name, String productCode) {}
+
+    // Only resolve IDs from a certificate or request snapshot after the owning resource has been authorized.
+    public List<Detail> details(Long tenant, Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return new NamedParameterJdbcTemplate(jdbc).query("""
+                SELECT p.id, n1.name, n2.name, n3.name, n4.product_sequence, n4.name, p.product_code
+                  FROM dcc_product_catalog p
+                  JOIN dcc_product_catalog_node n4 ON n4.tenant_id=p.tenant_id AND n4.id=p.directory_node_id AND n4.depth=4
+                  JOIN dcc_product_catalog_node n3 ON n3.tenant_id=p.tenant_id AND n3.id=n4.parent_id AND n3.depth=3
+                  JOIN dcc_product_catalog_node n2 ON n2.tenant_id=p.tenant_id AND n2.id=n3.parent_id AND n2.depth=2
+                  JOIN dcc_product_catalog_node n1 ON n1.tenant_id=p.tenant_id AND n1.id=n2.parent_id AND n1.depth=1 AND n1.parent_id=0
+                 WHERE p.tenant_id=:tenant AND p.deleted=0 AND p.id IN (:ids)
+                """, Map.of("tenant", tenant, "ids", ids), (rs, index) -> new Detail(rs.getLong(1),
+                rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7)));
+    }
+
+    public boolean canReadApprovalDetails(Long actor) {
+        return canRead(actor) && permissions.hasAnyPermissions(actor, "dcc:registration-certificate:query-current");
+    }
 
     public List<Long> boundIds(Long tenant, Long certificateId) {
         return jdbc.queryForList("""

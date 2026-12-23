@@ -2,6 +2,20 @@ import type { DccRegistrationCertificateDetailVO } from '@/api/dcc/registrationC
 import type { Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { is510k, parseFacts, type CertificateFacts } from '../shared/facts'
 
+// 只处理本次提交的副本，用户切回原选项时仍可恢复未提交的草稿。
+export function clearInactiveFdaFields(facts: CertificateFacts) {
+  if (facts.certificateType !== 'FDA') return
+  if (facts.submissionType === 'EXEMPT') {
+    delete facts.kpNumber
+    delete facts.approvalDate
+    delete facts.approvalLetterStatus
+  }
+  if (facts.customerHeld === false) {
+    delete facts.customerName
+    delete facts.certificateHolder
+  }
+}
+
 export const kMaterialKinds = [
   'FDA_SE_LETTER',
   'FDA_PRODUCT_DESCRIPTION_SUMMARY',

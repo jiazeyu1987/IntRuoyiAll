@@ -83,7 +83,9 @@
 .certificate-creation-dialog .certificate-fda-panel-heading strong { padding: 2px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; color: #334155; font-size: 11px; font-weight: 600; }
 .certificate-creation-dialog .certificate-fda-panel-heading > span { color: #94a3b8; font-size: 11px; }
 .certificate-creation-dialog .certificate-revisions { padding-top: 4px; }
-.certificate-creation-dialog .certificate-revision-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.certificate-creation-dialog .certificate-revision-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.certificate-creation-dialog .certificate-revision-note { margin-bottom: 8px; font-size: 12px; color: #475569; }
+.certificate-creation-dialog .certificate-revision-heading { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .certificate-creation-dialog .certificate-revision-heading label { font-size: 12px; font-weight: 500; color: #334155; }
 .certificate-creation-dialog .certificate-add-revision { display: flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #22b3a2; border-radius: 8px; color: #1a9e8e; background: #fff; font-size: 12px; font-weight: 500; }
 .certificate-creation-dialog .certificate-add-revision:hover { background: #ebf9f7; }
@@ -92,7 +94,8 @@
 .certificate-creation-dialog .certificate-revision-table th { padding: 10px 12px; background: #f8fafc; color: #475569; font-size: 12px; font-weight: 500; }
 .certificate-creation-dialog .certificate-revision-table th:first-child { width: 112px; }
 .certificate-creation-dialog .certificate-revision-table th:nth-child(2) { width: 130px; }
-.certificate-creation-dialog .certificate-revision-table th:last-child { width: 180px; }
+.certificate-creation-dialog .certificate-revision-table th:nth-child(4) { width: 180px; }
+.certificate-creation-dialog .certificate-revision-table .revision-operation { width: 70px; text-align: center; white-space: nowrap; }
 .certificate-creation-dialog .certificate-revision-table td { padding: 8px; border-top: 1px solid #f1f5f9; }
 .certificate-creation-dialog .certificate-revision-table .form-control { height: 32px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 .certificate-creation-dialog .certificate-revision-table .certificate-revision-empty { padding: 28px; color: #94a3b8; text-align: center; font-size: 12px; }

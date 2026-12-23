@@ -346,7 +346,12 @@ const currentTableRef = ref<{ clearSelection: () => void; sort: (prop: string, o
 let synchronizingCurrentSort = false
 const currentQuerySucceeded = ref(false)
 const appliedExportQuery = ref<DccRegistrationCertificatePageReqVO>({})
-const canReadDirectory = computed(() => checkPermi(['dcc:project-code:query']))
+const canReadDirectory = computed(() =>
+  checkPermi(['dcc:registration-certificate:query-current']) &&
+  userStore.getRoles.some(role =>
+    role === REGISTRATION_CERTIFICATE_MANAGER_ROLE || role === 'dcc_project_code_admin'
+  )
+)
 const layout = useCatalogLayout(appliedExportQuery)
 const { workspace, panel, view, width, available, dragging, startDrag, move, endDrag, resize,
   doubleClick, toggle, scroll, rememberTree } = layout

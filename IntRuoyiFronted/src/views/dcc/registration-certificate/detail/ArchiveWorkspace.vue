@@ -87,7 +87,7 @@
             <div v-else-if="keyword.trim() && !matching.length" class="empty">未找到匹配字段。</div>
             <template v-if="same(archive.version.id, detail.versionId) && same(snapshot.id, detail.snapshotId) && detail.catalogDetailIds?.length && !keyword.trim()">
               <div v-if="historical" class="note">关联关系取自本次留档，产品名称和分类取自当前目录。</div>
-              <CatalogProductPicker :model-value="detail.catalogDetailIds" readonly />
+              <CatalogProductPicker :model-value="detail.catalogDetailIds" :details="detail.catalogDetails" readonly />
             </template>
             <section v-for="g in matching" :key="g.title" :ref="el => setGroup(g.title, el)" class="panel">
               <div class="panelhead"><strong>{{ g.title }}</strong></div>

@@ -231,6 +231,9 @@ public class DccRegistrationCertificateAttributeService {
             current.validateCustomerHolder();
             return Map.of();
         }
+        if (current.isFda() && changes.containsKey("submissionType")
+                && !Objects.equals(current.getSubmissionType(), changes.get("submissionType")))
+            throw invalidParamException("FDA注册提交类型变更须通过原注册证的变更流程提交");
         if ("FDA".equals(current.getCertificateType()) && changes.containsKey("kpNumber"))
             throw invalidParamException("FDA K/P号变更须通过原注册证的变更流程提交");
         if ("CE".equals(current.getCertificateType()) && changes.containsKey("productCode"))

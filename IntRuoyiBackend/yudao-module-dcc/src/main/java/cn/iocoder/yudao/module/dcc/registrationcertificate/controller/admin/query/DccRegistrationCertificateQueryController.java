@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.query.vo.DccRegistrationCertificatePageReqVO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCatalogSelectionService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.history.DccRegistrationCertificateHistoryItem;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.history.DccRegistrationCertificateHistoryService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateDetail;
@@ -42,7 +43,7 @@ public class DccRegistrationCertificateQueryController {
     @jakarta.annotation.Resource
     private DccRegistrationCertificateArchiveService archiveService;
     @jakarta.annotation.Resource
-    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCatalogSelectionService catalogSelections;
+    private DccRegistrationCertificateCatalogSelectionService catalogSelections;
     private final DccRegistrationCertificateQueryService queryService;
     private final DccRegistrationCertificateHistoryService historyService;
 
@@ -80,7 +81,7 @@ public class DccRegistrationCertificateQueryController {
 
     @GetMapping("/catalog-page")
     @Operation(summary = "按产品目录查询当前注册证明细、树计数及去重证件数")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current') and @ss.hasPermission('dcc:project-code:query')")
+    @PreAuthorize(DccRegistrationCertificateQueryService.DIRECTORY_READ)
     public CommonResult<DccRegistrationCertificateCatalogPage> getCatalogPage(
             @Valid DccRegistrationCertificatePageReqVO reqVO, HttpServletRequest request) {
         return success(queryService.getCatalogPage(TenantContextHolder.getRequiredTenantId(), getLoginUserId(),
@@ -125,6 +126,9 @@ public class DccRegistrationCertificateQueryController {
             var ids = facts.getCatalogDetailIds();
             if (ids == null && "CURRENT".equals(detail.getStatus())) ids = catalogSelections.boundIds(tenant, id);
             detail.setCatalogDetailIds(ids);
+            if (ids != null && !ids.isEmpty()) {
+                detail.setCatalogDetails(catalogSelections.details(tenant, ids));
+            }
         }
         return success(detail);
     }

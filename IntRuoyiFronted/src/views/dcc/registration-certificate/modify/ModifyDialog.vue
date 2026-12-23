@@ -88,7 +88,7 @@
       </section>
       <ModifyMaterials
         v-if="!filing" :can-renew="canRenew" :can-change="canChange"
-        :facts="targetFacts" :new-k-number="newKNumber" :files="approvedFiles" v-model="materialChanges"
+        :facts="targetFacts" :original="beforeFacts" :version-change="versionChange" :new-k-number="newKNumber" :files="approvedFiles" v-model="materialChanges"
       />
       <section v-if="!filing" class="certificate-section">
         <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div>
@@ -144,7 +144,7 @@
         <el-form-item v-if="!versionChange" label="修改原因" required class="field-wrap mt-12px">
           <el-input v-model="reason" type="textarea" maxlength="1024" show-word-limit />
         </el-form-item>
-        <AttributeComparison :before="before" :after="after" :facts="beforeFacts" :submission="comparison" />
+        <AttributeComparison :before="before" :after="after" :facts="beforeFacts" :submission="displayedComparison" />
       </section>
     </el-form>
     <template #footer>
@@ -163,7 +163,7 @@
 import { computed, ref, watch } from 'vue'
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { checkPermi, checkRole } from '@/utils/permission'
-import { approvedKFiles } from '../change/fdaChange'
+import { approvedKFiles, clearInactiveFdaFields } from '../change/fdaChange'
 import ChangeFormFrame from '../change/ChangeFormFrame.vue'
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import ModifyMaterials from './ModifyMaterials.vue'
@@ -362,14 +362,29 @@ const comparison = computed(() => ({
       .map((key) => [key, snapshotChanges.value[key] ?? '']))
   }
 }))
-const targetFacts = computed<CertificateFacts>(() => ({
-  ...beforeFacts.value,
-  certificateType: certificateType.value,
-  ownProduct: ownProduct.value,
-  ...Object.fromEntries(
-    selectedFactFields.value.filter(factChanged).map((key) => [key, factsChanges.value[key]])
-  )
-}))
+const targetFacts = computed<CertificateFacts>(() => {
+  const target = {
+    ...beforeFacts.value,
+    ownProduct: ownProduct.value,
+    ...Object.fromEntries(selectedFactFields.value.filter(factChanged)
+      .map((key) => [key, factsChanges.value[key]]))
+  }
+  if (target.certificateType === 'FDA') clearInactiveFdaFields(target)
+  return target
+})
+const displayedComparison = computed(() => {
+  const draft = comparison.value
+  if (certificateType.value !== 'FDA') return draft
+  const changes = { ...draft.input.factsChanges }
+  const cleared = [
+    ...(factChanged('submissionType') && targetFacts.value.submissionType === 'EXEMPT'
+      ? ['kpNumber', 'approvalDate', 'approvalLetterStatus'] : []),
+    ...(factChanged('customerHeld') && targetFacts.value.customerHeld === false
+      ? ['customerName', 'certificateHolder'] : [])
+  ]
+  for (const key of cleared) if (beforeFacts.value[key] != null) changes[key] = null
+  return { ...draft, input: { ...draft.input, factsChanges: changes } }
+})
 const newKNumber = computed(() => is510k(targetFacts.value) &&
   (!is510k(beforeFacts.value) || targetFacts.value.kpNumber !== beforeFacts.value.kpNumber))
 const sameIds = (a: Array<string | number>, b: Array<string | number>) =>
@@ -383,7 +398,7 @@ const versionChange = computed(
   () =>
     hasFiles.value ||
     productionChanged.value ||
-    (certificateType.value === 'FDA' && ['kpNumber', 'submissionType'].some(factChanged))
+    (certificateType.value === 'FDA' && ['kpNumber', 'submissionType'].some(key => selectedFactFields.value.includes(key) && factChanged(key)))
 )
 watch(
   () => [factsChanges.value.kpNumber, factsChanges.value.submissionType],

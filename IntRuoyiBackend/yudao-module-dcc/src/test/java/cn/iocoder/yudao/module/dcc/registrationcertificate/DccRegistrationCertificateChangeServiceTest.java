@@ -15,6 +15,8 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -690,6 +692,60 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         org.junit.jupiter.api.Assertions.assertTrue(jdbcTemplate.queryForMap("SELECT approval_date FROM dcc_registration_certificate_change WHERE approval_request_id=?",requestId).get("approval_date") == null);
         String detail = text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?",requestId);
         org.junit.jupiter.api.Assertions.assertFalse(JsonUtils.parseObject(detail,Map.class).containsKey("approvalDate"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EXEMPT", "PMA"})
+    void leaving510kRemovesOnlyInactiveFieldsAndDoesNotReplaceApprovedEvidence(String submissionType) {
+        var source = seed510k();
+        source.setApprovalDate(LocalDate.of(2026, 1, 5));
+        source.setFdaFileReferences(Map.of("FDA_SE_LETTER", List.of(4001L),
+                "FDA_PRODUCT_DESCRIPTION_SUMMARY", List.of(4002L), "FDA_INDICATIONS_FOR_USE", List.of(4003L)));
+        source.setRegistrationLink("https://example.com/approved");
+        source.setCatalogDetailIds(List.of(719L, 720L));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", source.toJson());
+        var target = DccRegistrationCertificateFacts.parse(source.toJson());
+        target.setSubmissionType(submissionType);
+        target.setChangeDescription("本次注册提交类型调整");
+        if ("PMA".equals(submissionType)) target.setKpNumber("P260001");
+
+        var tampered = DccRegistrationCertificateFacts.parse(target.toJson());
+        tampered.setFdaFileReferences(Map.of("FDA_SE_LETTER", List.of(7999L)));
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(pmaChange(tampered.toJson(), true, true)));
+        var missing = JsonUtils.parseObject(target.toJson(), Map.class);
+        missing.remove("registrationLink");
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(
+                pmaChange(JsonUtils.toJsonString(missing), true, true)));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_change"));
+        Long request = service.submitChangeForApproval(pmaChange(target.toJson(), true, true));
+        var detail = JsonUtils.parseObject(text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", request), Map.class);
+        assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
+        assertEquals(detail.get("factsJson"), ((Map<?, ?>)detail.get("draft")).get("factsJson"));
+        assertEquals(detail.get("factsJson"), ((Map<?, ?>)detail.get("structuredValues")).get("CERTIFICATE_INFORMATION"));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        var result = service.approveChangeRequest(1L, 55L, request, "leave-k-approved");
+        String applied = text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?", result.resultingSnapshotId());
+        for (String json : List.of((String)detail.get("factsJson"), applied)) {
+            var facts = DccRegistrationCertificateFacts.parse(json);
+            assertEquals(submissionType, facts.getSubmissionType());
+            assertEquals(null, facts.getFdaFileReferences());
+            assertEquals(source.getRegistrationLink(), facts.getRegistrationLink());
+            assertEquals(source.getProjectCodeIds(), facts.getProjectCodeIds());
+            assertEquals(source.getCatalogDetailIds(), facts.getCatalogDetailIds());
+            if ("EXEMPT".equals(submissionType)) {
+                var record = JsonUtils.parseObject(json, Map.class);
+                for (String key : List.of("kpNumber", "approvalDate", "approvalLetterStatus"))
+                    assertTrue(!record.containsKey(key), key);
+            } else {
+                assertEquals("P260001", facts.getKpNumber());
+                assertEquals(source.getApprovalDate(), facts.getApprovalDate());
+                assertEquals("VALID", facts.getApprovalLetterStatus());
+            }
+        }
+        var unchanged = DccRegistrationCertificateFacts.parse(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
+        assertEquals(source.getFdaFileReferences(), unchanged.getFdaFileReferences());
+        assertEquals(source.getKpNumber(), unchanged.getKpNumber());
+        assertEquals(3, count("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE id IN (4001,4002,4003) AND status='BOUND' AND owner_id=2001"));
     }
 
     private DccRegistrationCertificateChangeCommand pmaChange(String facts, boolean summary, boolean labeling) {
