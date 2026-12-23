@@ -43,13 +43,18 @@ const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStat
 test('二次延续只列出有效沿用和当前批件，按授权读取原版本文件名并按 ID 去重', async () => {
   const visits = [], submitted = []
   const certificate = { certificateId:100, versionId:200, rowVersion:8,
-    factsJson:JSON.stringify({...domestic(), domesticChangeIds:['901',902,903]}) }
+    factsJson:JSON.stringify({...domestic(), domesticChangeIds:['901',902,903,906]}) }
   const c = mount('renewal/RenewalDialog.vue', {modelValue:true, certificate}, {
     getRegistrationArchive: async (id, version) => {
       assert.equal(id,100); assert.equal(version,200)
-      return {relatedVersionIds:[198], domesticDecisions:[
+      return {relatedVersionIds:[198], files:[
+        {id:41,ownerType:'CHANGE',ownerId:906,originalName:'F.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND',accessVersionId:'200'},
+        {id:42,ownerType:'CHANGE',ownerId:902,originalName:'other-version.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND',accessVersionId:199},
+        {id:43,ownerType:'CHANGE',ownerId:902,originalName:'void.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'VOIDED',accessVersionId:200}
+      ], domesticDecisions:[
         {changeId:901,sourceVersionId:198,approvalDate:'2026-01-01',status:'APPLIED'},
         {changeId:'902',sourceVersionId:199,approvalDate:'2026-02-01',status:'APPLIED'},
+        {changeId:906,sourceVersionId:199,approvalDate:'2026-02-02',status:'APPLIED'},
         {changeId:903,sourceVersionId:197,status:'VOIDED'}, {changeId:900,sourceVersionId:197,status:'APPLIED'}
       ]}
     },
@@ -65,9 +70,10 @@ test('二次延续只列出有效沿用和当前批件，按授权读取原版�
     await drain()
     assert.equal(c.state.historyError,'')
     assert.deepEqual(visits,['200','198'])
-    assert.deepEqual(c.state.appliedChanges.map(row=>String(row.changeId)),['901','902','904'])
+    assert.deepEqual(c.state.appliedChanges.map(row=>String(row.changeId)),['901','902','906','904'])
     assert.equal(c.state.appliedChanges[0].originalFileName,'A.pdf')
     assert.equal(c.state.appliedChanges[1].originalFileName,undefined)
+    assert.equal(c.state.appliedChanges[2].originalFileName,'F.pdf')
     assert.equal(c.state.appliedChanges[1].approvalDate,'2026-02-01')
     c.state.formRef={validate:async()=>true}
     Object.assign(c.state.form,{approvalDate:'2026-02-02',effectiveDate:'2026-02-03',expiryDate:'2031-01-01'})

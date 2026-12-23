@@ -29,9 +29,7 @@ assert.match(service, /MesReleaseFlowStatus\.RELEASED[\s\S]*"已上市放行"/, 
 assert.match(api, /activeOrderStatus\?: TeamLeaderActiveOrderStatusSummaryRespVO/, '前端 API 类型必须包含 activeOrderStatus。')
 assert.match(edhrPage, /<ActiveOrderSubmissionDetailPanel/, 'eDHR 详情页必须复用活跃订单详情公共面板。')
 assert.match(activeOrderPage, /<ActiveOrderSubmissionDetailPanel/, '生产组长活跃订单详情页必须复用活跃订单详情公共面板。')
-assert.match(detailPanel, /data-active-order-current-status/, '公共详情面板必须有当前状态展示节点。')
-assert.match(detailPanel, /detail\.activeOrderStatus\?\.statusLabel/, '公共详情面板必须展示后端返回的状态文本。')
-const summary = detailPanel.slice(detailPanel.indexOf('class="team-leader-workbench__active-order-detail-summary"'), detailPanel.indexOf('<el-tabs'))
-assert.match(summary, /工艺路线[\s\S]*data-active-order-detail-record-boundary[\s\S]*data-active-order-current-status[\s\S]*工序数/, '批记录状态必须位于顶部摘要的工艺路线与工序数之间。')
+assert.doesNotMatch(detailPanel, /data-active-order-current-status|data-active-order-detail-record-boundary/, '页签上方不再展示批记录状态')
+assert.match(detailPanel, /const activeOrderDossierMutationLockReason[\s\S]*?props\.detail\?\.activeOrderStatus\?\.status/, '资料修改限制仍依据后端状态判断')
 
 console.log('PASS active-order-detail-current-status-static')

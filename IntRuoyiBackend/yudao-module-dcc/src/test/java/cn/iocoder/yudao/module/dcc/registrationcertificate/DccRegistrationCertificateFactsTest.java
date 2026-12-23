@@ -103,13 +103,16 @@ class DccRegistrationCertificateFactsTest {
   assertDoesNotThrow(facts::validate);var saved=DccRegistrationCertificateFacts.parse(facts.toJson());
   assertNull(saved.getEffectiveDate());assertNull(saved.getExpiryDate());assertEquals("Customer A",saved.getCertificateHolder());
  }
- @Test void customerHeldFlagAndCertificateHolderAreIndependent(){
+ @Test void fdaCustomerRequiresBothNameAndHolderAndClearsBothWhenDisabled(){
   var facts=base("FDA");facts.setCustomerHeld(true);facts.setCustomerName("客户甲");
   facts.setCustomerName(null);assertEquals("客户持证时请填写客户名称",assertThrows(ServiceException.class,facts::validateCreation).getMessage());
-  facts.setCustomerName("客户甲");assertDoesNotThrow(facts::validateCreation);
-  facts.setCertificateHolder("510(k) holder");assertDoesNotThrow(facts::validateCreation);
+  facts.setCustomerName("客户甲");facts.setCertificateHolder("  ");
+  assertTrue(assertThrows(ServiceException.class,facts::validateCreation).getMessage().contains("持证主体"));
+  facts.setCertificateHolder(" 510(k) holder ");assertDoesNotThrow(facts::validateCreation);
   assertEquals("510(k) holder",DccRegistrationCertificateFacts.parse(facts.toJson()).getCertificateHolder());
   assertEquals("客户甲",DccRegistrationCertificateFacts.parse(facts.toJson()).getCustomerName());
+  facts.setCustomerHeld(false);facts.validateCreation();
+  assertNull(facts.getCertificateHolder());assertNull(facts.getCustomerName());
  }
  @Test void ceRevisionNumberAndIssueDateAreIndependentlyOptional(){
   var facts=base("CE");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setExpiryDate(LocalDate.of(2030,1,1));var first=new DccRegistrationCertificateFacts.CeCertificate();first.setRevision("Rev.0");

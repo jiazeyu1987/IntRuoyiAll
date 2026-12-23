@@ -39,6 +39,7 @@ public class ProcessPoolTimelineEventReadDO {
     private Long qaProcessId;
     private String qaProcessCode;
     private String qaProcessName;
+    private String qaRegulationOwnerModule;
     private String templateType;
     private String templateTypeName;
     private Long workOrderId;

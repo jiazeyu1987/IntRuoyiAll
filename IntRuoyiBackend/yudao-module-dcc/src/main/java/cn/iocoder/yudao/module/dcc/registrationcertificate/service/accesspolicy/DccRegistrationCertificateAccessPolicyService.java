@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO;
@@ -145,7 +146,7 @@ public class DccRegistrationCertificateAccessPolicyService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         }
         DccRegistrationCertificateVersionDO version = versionMapper.selectById(resolveVersionId(tenantId, file));
-        if (version == null || !Objects.equals(version.getTenantId(), tenantId)) {
+        if (version == null || !Objects.equals(version.getTenantId(), tenantId) || "VOIDED".equals(version.getStatus())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         }
         DccRegistrationCertificateDO certificate = requireLiveCertificate(tenantId, version.getCertificateId());
@@ -235,7 +236,7 @@ public class DccRegistrationCertificateAccessPolicyService {
         }
         DccRegistrationCertificateVersionDO version = versionMapper.selectById(resolveVersionId(tenantId, file));
         if (version == null || !Objects.equals(version.getTenantId(), tenantId)
-                || !Objects.equals(version.getCertificateId(), grant.getCertificateId())) {
+                || "VOIDED".equals(version.getStatus()) || !Objects.equals(version.getCertificateId(), grant.getCertificateId())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         }
         DccRegistrationCertificateDO certificate = requireLiveCertificate(tenantId, grant.getCertificateId());
@@ -301,6 +302,8 @@ public class DccRegistrationCertificateAccessPolicyService {
             if (versionId == null) throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
             return versionId;
         }
+        Long current = DccRegistrationCertificateRetainedApproval.accessVersionId(jdbcTemplate, tenantId, file.getId());
+        if (current != null) return current;
         return jdbcTemplate.query("""
                 SELECT source_version_id FROM dcc_registration_certificate_change
                  WHERE tenant_id = ? AND id = ? AND status = 'APPLIED' AND deleted = 0

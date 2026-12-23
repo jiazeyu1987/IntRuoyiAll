@@ -25,13 +25,30 @@
             <el-select v-if="optionsFor(field).length" v-model="factsChanges[field]" class="w-full" clearable>
               <el-option v-for="option in optionsFor(field)" :key="String(option.value)" :label="option.label" :value="option.value" />
             </el-select>
-            <el-select v-else-if="field === 'modelSpecifications'" v-model="factsChanges[field]" class="w-full" multiple filterable allow-create default-first-option />
-            <el-input v-else-if="field === 'ceCertificates'" v-model="complexFactsChanges[field]" type="textarea" :rows="4" placeholder="按 JSON 数组填写 Rev.、证书编号和签发日期" />
+            <div v-else-if="field === 'ceCertificates'" class="w-full" data-testid="modify-ce-certificates">
+              <div v-for="(row, index) in factsChanges.ceCertificates" :key="index" class="ce-certificate-row">
+                <el-input v-model="row.revision" aria-label="Rev.版本" placeholder="Rev.版本（必填）" />
+                <el-input v-model="row.certificateNo" aria-label="证书编号" placeholder="证书编号" maxlength="128" />
+                <el-date-picker v-model="row.issueDate" type="date" aria-label="签发日期" placeholder="签发日期" value-format="YYYY-MM-DD" />
+                <el-button type="danger" text @click="factsChanges.ceCertificates.splice(index,1)">删除</el-button>
+              </div>
+              <el-button @click="factsChanges.ceCertificates.push({revision:''})">添加 Rev. 记录</el-button>
+            </div>
+            <div v-else-if="field === 'modelSpecifications'" class="w-full" data-testid="modify-ce-models">
+              <div v-for="(_, index) in factsChanges.modelSpecifications" :key="index" class="flex gap-8px mb-8px">
+                <el-input v-model="factsChanges.modelSpecifications[index]" aria-label="型号规格" placeholder="填写一种型号规格" />
+                <el-button type="danger" text @click="factsChanges.modelSpecifications.splice(index,1)">删除</el-button>
+              </div>
+              <el-button @click="factsChanges.modelSpecifications.push('')">添加型号</el-button>
+            </div>
             <el-date-picker v-else-if="field.endsWith('Date')" v-model="factsChanges[field]" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" class="w-full" />
             <el-input v-else-if="field === 'remark' || field === 'changeDescription' || field === 'otherContentDescription'" v-model="factsChanges[field]" type="textarea" maxlength="1024" />
             <el-input v-else v-model="factsChanges[field]" :maxlength="field === 'certificateNo' ? 128 : 4096" />
           </el-form-item>
-          <div class="modify-field-diff"><span>{{ labelFor(field) }}</span><del>{{ displayFact(beforeFacts[field]) }}</del><strong>{{ displayFact(factsChanges[field]) }}</strong></div>
+          <div class="modify-field-diff">
+            <div><span>修改前</span>{{ formatAttributeValue(beforeFacts[field],field) }}</div>
+            <div><span>修改后</span>{{ formatAttributeValue(factsChanges[field],field) }}</div>
+          </div>
         </template>
         <el-form-item label="选择录入字段">
           <el-select v-model="selectedSnapshotFields" multiple filterable class="w-full" placeholder="选择一个或多个原录入字段">
@@ -43,7 +60,10 @@
             <el-select v-if="item === 'entrustedProduction' || item === 'selfProduction'" v-model="snapshotChanges[item]" class="w-full"><el-option label="是" :value="true"/><el-option label="否" :value="false"/></el-select>
             <el-input v-else v-model="snapshotChanges[item]" :type="['structureComposition','technicalRequirements','intendedUse','entrustedEnterprisesJson'].includes(item) ? 'textarea' : 'text'" :rows="3" maxlength="4096" />
           </el-form-item>
-          <div class="modify-field-diff"><span>{{ snapshotFieldLabel(item) }}</span><del>{{ displayFact((detail as any)?.[item]) }}</del><strong>{{ displayFact(snapshotChanges[item]) }}</strong></div>
+          <div class="modify-field-diff">
+            <div><span>修改前</span>{{ formatAttributeValue((detail as any)?.[item],item) }}</div>
+            <div><span>修改后</span>{{ formatAttributeValue(snapshotChanges[item],item) }}</div>
+          </div>
         </template>
         <el-form-item label="修改原因" required><el-input v-model="reason" type="textarea" maxlength="1024" show-word-limit /></el-form-item>
         <AttributeComparison :before="before" :after="after" />
@@ -56,7 +76,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getRegistrationCertificateDetail, getMyRegistrationCertificateUpload, getAttributeCompanies, getAttributeProjects, getAttributeProjectProduct, submitCertificateAttributes, type DccRegistrationCertificateDetailVO, type DccRegistrationCertificateProjectProduct } from '@/api/dcc/registrationCertificate'
-import { isFiling, validateFacts, factLabels, factOptions, fieldsFor, parseFacts } from '../shared/facts'
+import { type CertificateFacts, isFiling, validateFacts, validateCustomerHolder, formatAttributeValue, factLabels, factOptions, fieldsFor, parseFacts } from '../shared/facts'
 import { createSubmissionKey } from '../shared/submissionKey'
 import AttributeComparison from './AttributeComparison.vue'
 const props=defineProps<{modelValue:boolean;certificateId?:number|string;requestId?:number|string}>()
@@ -65,7 +85,7 @@ const visible=computed({get:()=>props.modelValue,set:(value)=>emit('update:model
 const loading=ref(false),saving=ref(false),resolving=ref(false),error=ref('')
 const detail=ref<DccRegistrationCertificateDetailVO>(),companyId=ref(''),ownProduct=ref(true),projectIds=ref<string[]>([]),projectCode=ref(''),reason=ref('')
 const companies=ref<any[]>([]),projects=ref<any[]>([]),products=ref<DccRegistrationCertificateProjectProduct[]>([]),before=ref<any>()
-const certificateType=ref<'DOMESTIC'|'CE'|'FDA'>('DOMESTIC'),beforeFacts=ref<Record<string,any>>({}),selectedFactFields=ref<string[]>([]),factsChanges=ref<Record<string,any>>({}),complexFactsChanges=ref<Record<string,string>>({})
+const certificateType=ref<'DOMESTIC'|'CE'|'FDA'>('DOMESTIC'),beforeFacts=ref<Record<string,any>>({}),selectedFactFields=ref<string[]>([]),factsChanges=ref<Record<string,any>>({})
 const selectedSnapshotFields=ref<string[]>([]),snapshotChanges=ref<Record<string,string>>({})
 const snapshotFieldOptions=[{key:'productName',label:'产品中文名称'},{key:'registrantName',label:'注册人名称'},{key:'modelSpecification',label:'型号规格'},{key:'structureComposition',label:'结构组成'},{key:'intendedUse',label:'适用范围 / 预期用途'},{key:'technicalRequirements',label:'产品技术要求'},{key:'residenceAddress',label:'住所 / 持证人地址'},{key:'productionAddress',label:'生产地址'},{key:'entrustedProduction',label:'是否委托生产',types:['DOMESTIC','CE']},{key:'selfProduction',label:'是否自行生产',types:['DOMESTIC','CE']},{key:'entrustedEnterprisesJson',label:'受托企业信息',types:['DOMESTIC','CE']}]
 const snapshotFieldLabel=(key:string)=>snapshotFieldOptions.find(item=>item.key===key)?.label??key
@@ -73,8 +93,31 @@ const filing = computed(() => isFiling(beforeFacts.value))
 const labelFor = (field: string) => filing.value && field === 'certificateNo' ? '备案编号' : factLabels[field] || field
 const optionsFor = (field: string) => factOptions(field, certificateType.value)
   .filter(option => field !== 'classification' || option.value !== '第一类')
-const editableFacts=computed(()=>filing.value ? ['certificateNo', 'approvalDate'] : [...fieldsFor(certificateType.value), ...(certificateType.value === 'FDA' && (selectedFactFields.value.includes('customerHeld') ? factsChanges.value.customerHeld === true : beforeFacts.value.customerHeld === true) ? ['customerName'] : [])].filter((field)=>field!=='ownProduct'&&field!=='projectCodeIds'&&field!=='projectProducts'&&field!=='projectProduct'&&field!=='historicalSheet'&&field!=='historicalRow'&&field!=='historicalValues'&&!(certificateType.value==='FDA'&&field==='kpNumber')))
-const displayFact=(value:any)=>value===undefined||value===null||value===''?'（空）':typeof value==='object'?JSON.stringify(value):String(value)
+const customerHeld = computed(() => certificateType.value === 'FDA' &&
+  (selectedFactFields.value.includes('customerHeld') ? factsChanges.value.customerHeld : beforeFacts.value.customerHeld) === true)
+const editableFacts = computed(() => {
+  if (filing.value) return ['certificateNo', 'approvalDate']
+  const fields = fieldsFor(certificateType.value)
+  if (certificateType.value === 'CE') fields.push('ceCertificates', 'modelSpecifications')
+  if (certificateType.value !== 'FDA') return fields
+  if (customerHeld.value) fields.push('customerName')
+  return fields.filter(field => field !== 'kpNumber' && (field !== 'certificateHolder' || customerHeld.value))
+})
+watch(selectedFactFields, fields => {
+  for (const key of fields) {
+    if (Object.prototype.hasOwnProperty.call(factsChanges.value, key)) continue
+    const original = beforeFacts.value[key]
+    if (key === 'ceCertificates') factsChanges.value[key] = (original ?? []).map((row: object) => ({...row}))
+    else if (key === 'modelSpecifications') factsChanges.value[key] = [...(original ?? [])]
+    else factsChanges.value[key] = original
+  }
+})
+watch(customerHeld, held => {
+  if (held || loading.value || certificateType.value !== 'FDA') return
+  selectedFactFields.value = selectedFactFields.value.filter(field => !['customerName', 'certificateHolder'].includes(field))
+  delete factsChanges.value.customerName
+  delete factsChanges.value.certificateHolder
+})
 const submissionKey=createSubmissionKey('DCC-REG-CERT-MODIFY')
 const after=computed(()=>({ownerCompanyName:companies.value.find(c=>String(c.id)===companyId.value)?.name,ownProduct:ownProduct.value,projectCodeIds:filing.value||ownProduct.value?projectIds.value:[],projectCode:filing.value||ownProduct.value?undefined:projectCode.value,products:filing.value||ownProduct.value?products.value:[],projectLabels:projects.value.filter(p=>projectIds.value.includes(String(p.id))).map(p=>p.projectCode).join('、')}))
 const searchCompanies=async(keyword='')=>{try{const rows=await getAttributeCompanies(keyword);companies.value=[...new Map([...companies.value.filter(c=>String(c.id)===companyId.value),...rows].map(c=>[String(c.id),c])).values()]}catch(e){error.value=String(e)}}
@@ -96,7 +139,7 @@ watch(()=>props.modelValue,async(show)=>{
   if(current.status!=='CURRENT'||current.hasPendingChange||current.hasPendingRenewal)throw new Error('仅可修改没有待审批或待生效事项的现行注册证')
   const facts=parseFacts(current.factsJson)
   certificateType.value=facts.certificateType;beforeFacts.value={...facts};
-  const savedChanges=frozen?.input?.factsChanges??{};selectedFactFields.value=Object.keys(savedChanges);factsChanges.value={...savedChanges};complexFactsChanges.value={};if(savedChanges.ceCertificates!==undefined)complexFactsChanges.value.ceCertificates=JSON.stringify(savedChanges.ceCertificates,null,2)
+  const savedChanges=frozen?.input?.factsChanges??{};selectedFactFields.value=Object.keys(savedChanges);factsChanges.value={...savedChanges}
   const savedSnapshotChanges=frozen?.input?.snapshotChanges??{};selectedSnapshotFields.value=Object.keys(savedSnapshotChanges);snapshotChanges.value={...savedSnapshotChanges}
   before.value={ownerCompanyName:current.ownerCompanyName,ownProduct:facts.ownProduct,projectCodeIds:facts.projectCodeIds??[],projectCode:facts.projectCode,products:facts.projectProducts??(facts.projectProduct?[facts.projectProduct]:[])}
   companyId.value=String(frozen?.input.ownerCompanyId??current.ownerCompanyId);ownProduct.value=frozen?.input.ownProduct??facts.ownProduct
@@ -109,17 +152,29 @@ watch(()=>props.modelValue,async(show)=>{
   if(run===generation)detail.value=current
  }catch(e){if(run===generation)error.value=e instanceof Error?e.message:String(e)}finally{if(run===generation)loading.value=false}
 })
-watch([companyId, reason], () => {
-  if (filing.value && error.value === '请填写公司和修改原因' && companyId.value && reason.value.trim()) error.value = ''
+const hasRequiredInfo = computed(() => !!companyId.value && !!reason.value.trim() &&
+  (filing.value || (ownProduct.value ? projectIds.value.length > 0 : !!projectCode.value.trim())))
+watch(hasRequiredInfo, complete => {
+  if (complete && ['请填写公司和修改原因','请填写公司、项目代码和修改原因'].includes(error.value)) error.value = ''
 }, { flush: 'sync' })
 const submit=async()=>{
  error.value='';if(!detail.value)return
  try{
-  if (filing.value && (!companyId.value || !reason.value.trim())) throw new Error('请填写公司和修改原因')
-  if(!companyId.value||!reason.value.trim()||!filing.value && (ownProduct.value?!projectIds.value.length:!projectCode.value.trim()))throw new Error('请填写公司、项目代码和修改原因')
+  if (!hasRequiredInfo.value) throw new Error(filing.value ? '请填写公司和修改原因' : '请填写公司、项目代码和修改原因')
   saving.value=true
-  const factsChangesPayload=Object.fromEntries(selectedFactFields.value.map((field)=>[field,field==='ceCertificates'?JSON.parse(complexFactsChanges.value[field] || '[]'):factsChanges.value[field] ?? null]))
-  if(certificateType.value==='FDA' && (factsChangesPayload.customerHeld ?? beforeFacts.value.customerHeld) === true && !String(factsChangesPayload.customerName ?? beforeFacts.value.customerName ?? '').trim())throw new Error('客户持证时请填写客户名称')
+  const factsChangesPayload=Object.fromEntries(selectedFactFields.value.map(field=>[field,factsChanges.value[field] ?? null]))
+  if (certificateType.value === 'FDA') {
+    validateCustomerHolder({ ...beforeFacts.value, ...factsChangesPayload })
+    if (factsChangesPayload.customerHeld === false) {
+      factsChangesPayload.customerName = null
+      factsChangesPayload.certificateHolder = null
+    }
+  }
+  if (certificateType.value === 'CE' && ('ceCertificates' in factsChangesPayload || 'modelSpecifications' in factsChangesPayload)) {
+    const next: CertificateFacts = { ...beforeFacts.value, ...factsChangesPayload, certificateType: certificateType.value, ownProduct: ownProduct.value }
+    validateFacts(next)
+    if ('modelSpecifications' in factsChangesPayload) factsChangesPayload.modelSpecifications = next.modelSpecifications
+  }
   const snapshotChangesPayload=Object.fromEntries(selectedSnapshotFields.value.map((field)=>[field,snapshotChanges.value[field]??'']))
   if (filing.value) {
     if (factsChangesPayload.certificateNo != null) factsChangesPayload.certificateNo = factsChangesPayload.certificateNo.trim()
@@ -134,3 +189,32 @@ const submit=async()=>{
  }catch(e){error.value=e instanceof Error?e.message:String(e)}finally{saving.value=false}
 }
 </script>
+<style scoped>
+.ce-certificate-row {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) 170px auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ce-certificate-row :deep(.el-date-editor.el-input) { width: 100%; }
+.modify-field-diff {
+  display: grid;
+  gap: 6px;
+  margin: -10px 0 18px 130px;
+  padding: 8px 12px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.modify-field-diff > div { display: grid; grid-template-columns: 54px minmax(0, 1fr); }
+.modify-field-diff span { color: var(--el-text-color-secondary); }
+.modify-field-diff > div:last-child { color: var(--el-color-primary); }
+@media (max-width: 760px) {
+  .ce-certificate-row { grid-template-columns: 1fr 1fr; }
+  .modify-field-diff { margin-left: 0; }
+}
+</style>

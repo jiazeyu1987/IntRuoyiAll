@@ -116,6 +116,20 @@ public class DccRegistrationCertificateFacts {
             throw invalidParamException(modelsChanged ? "CE型号调整必须填写本次调整说明" : "新增或替代FDA批准信息必须填写本次变更描述");
     }
 
+    public void validateCustomerHolder() {
+        if (!isFda()) return;
+        if (Boolean.TRUE.equals(customerHeld) && blank(customerName))
+            throw invalidParamException("客户持证时请填写客户名称");
+        if (Boolean.TRUE.equals(customerHeld)) {
+            if (blank(certificateHolder)) throw invalidParamException("客户持证时请填写 510(k) / PMA Holder（持证主体）");
+            customerName = customerName.trim();
+            certificateHolder = certificateHolder.trim();
+        } else {
+            customerName = null;
+            certificateHolder = null;
+        }
+    }
+
     public void validate() {
         if (!Set.of("DOMESTIC", "CE", "FDA").contains(certificateType == null ? "" : certificateType))
             throw invalidParamException("请选择国内、CE或FDA注册证类型");
@@ -141,10 +155,7 @@ public class DccRegistrationCertificateFacts {
                 throw invalidParamException("请填写K/P号");
             if (blank(regulationCode) || blank(listingNumber) || listingDate == null)
                 throw invalidParamException("请填写FDA法规监管代码、列名编号和列名日期");
-            if (Boolean.TRUE.equals(customerHeld) && blank(customerName))
-                throw invalidParamException("客户持证时请填写客户名称");
-            if (Boolean.TRUE.equals(customerHeld)) customerName = customerName.trim();
-            else customerName = null;
+            validateCustomerHolder();
             if ((!"EXEMPT".equals(submissionType) && !Set.of("VALID", "REVOKED").contains(approvalLetterStatus == null ? "" : approvalLetterStatus))
                     || !Set.of("ACTIVE", "INACTIVE").contains(factoryRegistrationStatus == null ? "" : factoryRegistrationStatus)
                     || customerHeld == null) throw invalidParamException("请填写FDA批准信函状态、工厂登记状态及是否客户持证");

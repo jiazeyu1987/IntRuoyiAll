@@ -101,6 +101,26 @@ class ProcessPoolTimelineQueryTest {
                 page.getList().get(0).getProcessInspectionAggregatedAt());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "MES_QA_COMMON, 初包装过程检验规程, 小包装",
+            "MES_QA_COMMON, 大中包装过程检验规程, 中大包装",
+            "MES_QA_COMMON, 初包装, 小包装",
+            "MES_QA_COMMON, 大中包装, 中大包装",
+            "MES_QA_COMMON, 光固Ⅱ, 光固Ⅱ",
+            "MES_QA, 初包装, 初包装",
+            "MES_QA, 大中包装过程检验规程, 大中包装过程检验规程"
+    })
+    void pqcPageAndDetailShowTheSameProcessName(String owner, String original, String displayed) {
+        var source = event(3001L, "2026-07-30T10:30:00", 2001L, null, 9001L, "PQC_SIMPLIFIED", 30001L)
+                .setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION)
+                .setProcessName(null).setQaRegulationOwnerModule(owner).setQaProcessName(original);
+        var timeline = service(mapper(source));
+        assertEquals(displayed, timeline.getTimelinePage(pageReq()).getList().get(0).getProcessName());
+        assertEquals(displayed, timeline.getTimelineDetail(source.getId()).getProcessName());
+        assertEquals(original, source.getQaProcessName());
+    }
+
     @Test
     void shouldDisplayPqcQaProcessWhenRouteProcessIsMissing() {
         ProcessPoolTimelineTestSupport.InMemoryTimelineReadMapper mapper = mapper(

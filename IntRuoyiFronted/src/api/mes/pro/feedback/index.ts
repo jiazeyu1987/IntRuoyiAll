@@ -260,6 +260,7 @@ export interface FrontlineDeviceRouteProcessVO {
   workstationCode?: string
   workstationName?: string
   submittedQuantity: number
+  lastSubmittedQuantity?: number | null
   totalLossQuantity: number
   outputSubmittedQuantities: Record<string, number>
   lastOutputQuantities: Record<string, number>

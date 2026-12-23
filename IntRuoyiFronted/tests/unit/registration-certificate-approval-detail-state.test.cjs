@@ -27,7 +27,7 @@ function mount(get,downloads={}){
   if(id==='vue')return vue
   if(id==='@/config/axios')return {default:{get}}
   if(id==='@/utils/permission')return {checkPermi:()=>true}
-  if(id==='@/utils/filt'||id==='@/api/dcc/registrationCertificate')return downloads
+  if(id==='@/utils/filt'||id==='@/api/dcc/registrationCertificate'||id==='@/api/dcc/registrationCertificate/archive')return downloads
   if(id.endsWith('/facts'))return facts
   if(id==='./fields')return approvalFields
   if(id==='@/api/common/filePreview')return previewApi
@@ -97,6 +97,26 @@ test('仅已批准且当前有授权的文件可下载，保存后刷新授权',
  panel.app.unmount()
 })
 
+test('domestic renewal displays the submitted choices without deriving selections from current data',async()=>{
+ for(const [original,ids,expected] of [
+  [true,[78,'9007199254740993'],'作废原注册证，作废变更批件 #78、#9007199254740993'],
+  [false,[],'原注册证不作废，未选择作废变更批件'],
+  [undefined,[],'作废选择记录不完整'],[true,undefined,'作废选择记录不完整']
+ ]){
+  const data=snapshot()
+  data.submission.draft.factsJson=JSON.stringify({certificateType:'DOMESTIC',classification:'第二类',domesticChangeIds:[42]})
+  Object.assign(data.submission,{operation:'RENEWAL_CERTIFICATE',voidOriginalCertificate:original,voidChangeIds:ids})
+  const c=mount(async()=>data)
+  try{
+   await drain()
+   assert.ok(c.nodes('el-descriptions-item').some(n=>n.props.label==='延续生效时的处置选择'))
+   assert.ok(c.text().includes(expected));assert.ok(!c.text().includes('#42'))
+  }finally{c.app.unmount()}
+ }
+ assert.equal(approvalFields.renewalDisposition({certificateType:'CE'},{operation:'RENEWAL_CERTIFICATE'}),'')
+ assert.equal(approvalFields.renewalDisposition({certificateType:'DOMESTIC'},{operation:'CHANGE_CERTIFICATE'}),'')
+})
+
 test('actual approval render uses current frozen draft facts, all file kinds and change before/after',async()=>{
  const c=mount(async()=>snapshot())
  try{await drain();const text=c.text();for(const expected of ['本次冻结产品','冻结注册人','FDA-冻结号','批准信函.pdf','本次附件.pdf','产品描述.pdf','变更前产品','变更后产品','2026-11-18 00:37:55'])assert.ok(text.includes(expected),expected);assert.ok(!text.includes('旧顶层数据'));assert.equal(c.nodes('facts')[0].props.facts.certificateType,'FDA');assert.equal(c.nodes('el-button').length,3);assert.ok(!text.includes('下载'))}finally{c.app.unmount()}
@@ -157,4 +177,66 @@ test('actual change rendering decodes nested facts JSON and localized CE revisio
  data.changes=[{itemType:'CERTIFICATE_INFORMATION',beforeValueJson:JSON.stringify({value:JSON.stringify(before)}),afterValueJson:JSON.stringify({value:JSON.stringify(after)})}]
  const c=mount(async()=>data)
  try{await drain();const rendered=c.nodes('table')[0];const text=n=>n.text+n.children.map(text).join(' '),content=text(rendered);for(const expected of ['证件状态：暂停','证件状态：有效','是否瑛泰产品：是','是否瑛泰产品：否','证书Rev.记录','Rev. 1','Rev. 2','证书编号：CE-OLD','签发日期：未填写','签发日期：2026-10-30'])assert.ok(content.includes(expected),expected);assert.ok(!content.includes('factsJson'));assert.ok(!content.includes('SUSPENDED'));assert.ok(!content.includes('certificateStatus'));assert.ok(!content.includes('{"'))}finally{c.app.unmount()}
+})
+
+const headerDownload=c=>c.nodes('el-button').find(n=>/ZIP（|下载原件/.test(c.text(n)))
+const downloadRequest=()=>({...snapshot(),certificateId:183,requestType:'DOWNLOAD_FILE',status:'APPROVED',
+ files:[{id:507,versionId:192,sourceSnapshotId:903,originalName:'主证.pdf'},
+        {id:508,versionId:192,originalName:'说明书.pdf'},
+        {id:506,versionId:191,sourceSnapshotId:899,originalName:'主证.pdf'}]})
+test('批准单一次下载 ZIP，只包含本单的现行和历史同名原件，忙时禁止重复点击',async()=>{
+ const data=downloadRequest(),calls=[],saved=[],pending=deferred()
+ const c=mount(async()=>data,{
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[507,508,506,999].map(businessFileId=>({businessFileId,canDownload:true})),
+  downloadRegistrationZip:async(...args)=>{calls.push(args);return pending.promise},
+  downloadByData:(_,name)=>saved.push(name)
+ })
+ try{
+  await drain()
+  const button=headerDownload(c)
+  assert.match(c.text(button),/全部下载 ZIP（3 份）/)
+  assert.equal(c.nodes('el-button').filter(n=>c.text(n).trim()==='下载').length,3)
+  const first=button.props.onClick()
+  await drain()
+  assert.equal(button.props.disabled,true)
+  await button.props.onClick()
+  assert.deepEqual(calls,[[183,[
+   {businessFileId:507,versionId:192,sourceSnapshotId:903},
+   {businessFileId:508,versionId:192,sourceSnapshotId:undefined},
+   {businessFileId:506,versionId:191,sourceSnapshotId:899}
+  ]]])
+  pending.resolve({blob:new Blob(['zip'],{type:'application/zip'}),fileName:'注册证材料.zip'})
+  await first
+  assert.deepEqual(saved,['注册证材料.zip'])
+ }finally{c.app.unmount()}
+})
+test('部分失效仅打包仍有权的文件，下载失败不保存，刷新剩一件后直下原件',async()=>{
+ let ids=[507,506]
+ const saved=[],calls=[]
+ const c=mount(async()=>downloadRequest(),{
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>ids.map(businessFileId=>({businessFileId,canDownload:true})),
+  downloadRegistrationZip:async(_,files)=>{calls.push(files.map(f=>f.businessFileId));ids=[506];throw Error('授权已变更')},
+  downloadRegistrationCertificateFile:async id=>{calls.push(id);ids=[];return {blob:new Blob(['pdf']),fileName:'主证.pdf'}},
+  downloadByData:(_,name)=>saved.push(name)
+ })
+ try{
+  await drain()
+  assert.match(c.text(),/当前可下载 2 份/)
+  await headerDownload(c).props.onClick()
+  await drain()
+  assert.deepEqual(saved,[])
+  assert.match(c.text(),/授权已变更/)
+  assert.match(c.text(headerDownload(c)),/下载原件/)
+  await headerDownload(c).props.onClick()
+  await drain()
+  assert.deepEqual(calls,[[507,506],506])
+  assert.deepEqual(saved,['主证.pdf'])
+  assert.equal(headerDownload(c),undefined)
+ }finally{c.app.unmount()}
+})
+test('在审、驳回、撤回、非下载申请不显示统一下载入口',async()=>{
+ for(const state of [{status:'BPM_BOUND'},{status:'REJECTED'},{status:'WITHDRAWN'},{requestType:'UPLOAD'}]){
+  const c=mount(async()=>({...downloadRequest(),...state}),{getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:507,canDownload:true}]})
+  try{await drain();assert.equal(headerDownload(c),undefined)}finally{c.app.unmount()}
+ }
 })

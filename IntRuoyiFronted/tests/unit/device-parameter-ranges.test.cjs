@@ -159,7 +159,7 @@ test('production checks the selected device for material and direct submissions 
   const page = handlers('feedback/FrontlineFixedTemplatePanel.vue', [
     'isNumericProductionParameter', 'isBooleanParameter', 'isTextStandardParameter', 'isSelectParameter',
     'normalizeProductionParameter', 'toFiniteProductionParameterNumber', 'resolveProductionParameterStatus',
-    'ensureProductionDeviceParameters', 'updateProductionDeviceParameter',
+    'ensureProductionDeviceParameters', 'updateProductionDeviceParameter', 'isRoomTemperatureWashParameter',
     'getProductionSubmittableParameters', 'findProductionDeviceCardById', 'formatProductionDeviceValidationLabel',
     'hasProductionRequiredParameterReading', 'findMissingProductionDeviceParameters',
     'buildProductionDeviceParameterReadingsFromDraft'

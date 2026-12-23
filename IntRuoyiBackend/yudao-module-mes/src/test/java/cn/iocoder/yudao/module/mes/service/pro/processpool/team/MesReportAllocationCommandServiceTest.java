@@ -1398,6 +1398,32 @@ class MesReportAllocationCommandServiceTest {
     }
 
     @Test
+    void closeWrongEmployeeReturnRequiresOriginalLeaderAndDisplayedRoundWithoutRecalculatingQuantity() {
+        var event = event();
+        var review = signedApprovedReview().setReviewStatus("REJECTED").setLeaderUserId(3001L);
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(review);
+        var displayed = MesProductionDisplayedContextFixture.displayed(service, 1001L);
+        var handoff = (cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService)
+                ReflectionTestUtils.getField(service, "handoffService");
+        var task = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO().setId(510L);
+        when(handoff.requireWrongEmployeeReturn(event, review, 3001L)).thenReturn(task);
+        review.setLeaderUserId(3002L);
+        assertThrows(ServiceException.class, () -> service.closeWrongEmployeeReturn(1001L, 3001L, displayed, "pin"));
+        review.setLeaderUserId(3001L).setId(7402L);
+        assertThrows(ServiceException.class, () -> service.closeWrongEmployeeReturn(1001L, 3001L, displayed, "pin"));
+        verify(signatureService, never()).recordTeamLeaderReviewSignature(any(), any(), any(), any(), any(), any());
+        review.setId(displayed.getReviewId()).setReviewRound(1).setSupersededReviewId(7300L);
+        var withdrawal = MesProductionDisplayedContextFixture.displayed(service, 1001L);
+        assertThrows(ServiceException.class, () -> service.closeWrongEmployeeReturn(1001L, 3001L, withdrawal, "pin"));
+        review.setReviewRound(0).setSupersededReviewId(null);
+        service.closeWrongEmployeeReturn(1001L, 3001L, displayed, "pin");
+        verify(handoff).cancelWrongEmployeeReturn(task, 3001L, 9901L);
+        verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+        verify(quantityFragmentService, never()).rebuildForVersion(any(), org.mockito.ArgumentMatchers.anyInt(), any());
+    }
+
+    @Test
     void shouldRejectProductionSubmissionBeforeWritingWhenAnyAllocationWasReleased() {
         MesProProcessPoolEventDO event = event();
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(activeOrder(8101L, 9001L));

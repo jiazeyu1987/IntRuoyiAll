@@ -47,6 +47,12 @@ public class MesProcessPoolSubmissionReviewDO extends TenantBaseDO {
     private String simulationStage;
     private String simulationRunId;
 
+    // 撤回批准会替代上一轮批准。普通驳回（含更正后再次驳回）不要求原员工再改。
+    public boolean withdrawsProductionApproval() {
+        return "PRODUCTION".equals(leaderType) && STATUS_REJECTED.equals(reviewStatus)
+                && supersededReviewId != null && sourceRevisionId == null;
+    }
+
     public static boolean hasApprovedReviewEvidence(MesProcessPoolSubmissionReviewDO review) {
         return review != null
                 && review.getId() != null

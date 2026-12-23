@@ -10,7 +10,10 @@
  </el-table>
  <el-dialog v-model="showDetail" title="本次申请留档" width="900px"><el-descriptions v-if="selectedModification" :column="1" border><el-descriptions-item label="修改原因">{{ selectedModification.input.reason }}</el-descriptions-item></el-descriptions><AttributeComparison
 v-if="selectedModification" :before="selectedModification.before" :after="selectedModification.after"
-      :filing-facts="isFiling(selectedFacts) ? selectedFacts : undefined" :submission="selectedModification" />
+      :facts="selectedFacts" :submission="selectedModification" />
+    <el-descriptions v-if="disposition" :column="1" border class="mt-12px">
+      <el-descriptions-item label="延续生效时的处置选择">{{ disposition }}</el-descriptions-item>
+    </el-descriptions>
     <el-descriptions v-if="selectedFacts && isFiling(selectedFacts)" :column="2" border class="mt-12px">
       <el-descriptions-item v-for="field in filingSubmissionFields(selectedFacts, selectedSubmission)" :key="field.key" :label="field.label">{{ field.value || '—' }}</el-descriptions-item>
     </el-descriptions>
@@ -25,7 +28,7 @@ v-if="selectedModification" :before="selectedModification.before" :after="select
 <script setup lang="ts">
 import ModifyDialog from '../modify/ModifyDialog.vue'
 import AttributeComparison from '../modify/AttributeComparison.vue'
-import {onMounted,ref}from 'vue'
+import {computed,onMounted,ref}from 'vue'
 import {checkPermi} from '@/utils/permission'
 import RenewalDialog from '../renewal/RenewalDialog.vue'
 import type {DccRegistrationCertificateDetailVO} from '@/api/dcc/registrationCertificate'
@@ -34,13 +37,14 @@ import FactsFields from '../shared/FactsFields.vue'
 import UploadDialog from './UploadDialog.vue'
 import ChangeDialog from '../change/ChangeDialog.vue'
 import { isFiling, parseFacts, type CertificateFacts } from '../shared/facts'
-import { filingSubmissionFields } from '../approval/fields'
+import { filingSubmissionFields, renewalDisposition } from '../approval/fields'
 const selectedSubmission = ref<any>()
 import {formatRegistrationCertificateWorkflowStatus} from '../shared/state'
 import {formatApplicationCertificateType,formatApplicationFileReview,formatApplicationSubmittedAt} from '../shared/applicationDisplay'
 const modifying=ref(false),selectedModification=ref<any>()
 const renewing=ref(false),renewalCertificate=ref<DccRegistrationCertificateDetailVO>()
 const requests=ref<any[]>([]),loading=ref(false),error=ref(''),editing=ref(false),changing=ref(false),sourceId=ref<number|string>(),showDetail=ref(false),selectedFacts=ref<CertificateFacts>(),selectedFiles=ref<any[]>([])
+const disposition = computed(() => renewalDisposition(selectedFacts.value, selectedSubmission.value))
 const parseApplicationContent=(text:string,label:string)=>{
  try{return JSON.parse(text)}catch(cause){
   console.error(`注册证申请${label}解析失败`,cause)

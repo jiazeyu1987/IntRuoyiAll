@@ -6,6 +6,31 @@ import java.util.Map;
 /** SQL expressions for the leader submission list, applied before the count and LIMIT. */
 public final class MesSubmissionListFilters {
     private MesSubmissionListFilters() {}
+
+    // 工序列在分页之前筛选，匹配时间线展示的名称。仅筛选该列时才查询检验规程。
+    private static String processDisplayName() {
+        return """
+                COALESCE(
+                    NULLIF((SELECT x.name FROM mes_pro_process x
+                            WHERE x.id=pool_event.process_id AND x.tenant_id=pool_event.tenant_id AND x.deleted=0),''),
+                    CASE WHEN pool_event.event_type='PQC_INSPECTION' THEN (
+                        SELECT CASE
+                            WHEN r.owner_module='MES_QA_COMMON' AND TRIM(p.process_name) IN ('初包装','初包装过程检验规程') THEN '小包装'
+                            WHEN r.owner_module='MES_QA_COMMON' AND TRIM(p.process_name) IN ('大中包装','大中包装过程检验规程') THEN '中大包装'
+                            ELSE NULLIF(p.process_name,'') END
+                        FROM mes_qa_inspection_regulation_process p
+                        LEFT JOIN mes_qa_inspection_regulation_version v
+                            ON v.id=p.regulation_version_id AND v.tenant_id=p.tenant_id AND v.deleted=0
+                        LEFT JOIN mes_qa_inspection_regulation r
+                            ON r.id=v.regulation_id AND r.tenant_id=p.tenant_id AND r.deleted=0
+                        WHERE p.id=pool_event.qa_process_id AND p.tenant_id=pool_event.tenant_id AND p.deleted=0
+                    ) END,
+                    NULLIF((SELECT x.code FROM mes_pro_process x
+                            WHERE x.id=pool_event.process_id AND x.tenant_id=pool_event.tenant_id AND x.deleted=0),''),
+                    '--')
+                """;
+    }
+
     private static final String GROUP_SCOPE = "g.tenant_id=pool_event.tenant_id AND g.deleted=0 AND g.event_type='PQC_INSPECTION' AND JSON_VALID(g.raw_payload) AND JSON_UNQUOTE(JSON_EXTRACT(g.raw_payload,'$.pqcSubmissionGroupId'))=JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload,'$.pqcSubmissionGroupId'))";
     private static final String GROUPED = "pool_event.event_type='PQC_INSPECTION' AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload,'$.pqcSubmissionGroupId')),'') IS NOT NULL AND (SELECT COUNT(*) FROM mes_pro_process_pool_event g WHERE " + GROUP_SCOPE + ")>1";
     private static final String FIRST_PAYLOAD = "(SELECT g.raw_payload FROM mes_pro_process_pool_event g WHERE " + GROUP_SCOPE + " ORDER BY g.id LIMIT 1)";
@@ -88,7 +113,7 @@ public final class MesSubmissionListFilters {
             Map.entry("roundNo", ListFilterQueryUtils.text("CAST(pqc_task.round_no AS CHAR)")),
             Map.entry("submittedAt", ListFilterQueryUtils.dateTime("pool_event.server_submit_time")),
             Map.entry("approvedAt", ListFilterQueryUtils.dateTime("latest_submission_review.reviewed_at")),
-            Map.entry("process", ListFilterQueryUtils.text("COALESCE(NULLIF((SELECT x.name FROM mes_pro_process x WHERE x.id=pool_event.process_id AND x.tenant_id=pool_event.tenant_id AND x.deleted=0),''),NULLIF((SELECT x.code FROM mes_pro_process x WHERE x.id=pool_event.process_id AND x.tenant_id=pool_event.tenant_id AND x.deleted=0),''),'--')")),
+            Map.entry("process", ListFilterQueryUtils.normalizedText("LOWER(TRIM(" + processDisplayName() + "))")),
             Map.entry("workOrder", ListFilterQueryUtils.text("COALESCE(NULLIF(work_order.code,''),NULLIF(work_order.name,''),'--')")),
             Map.entry("product", ListFilterQueryUtils.text("COALESCE(NULLIF((SELECT p.code FROM mes_md_item p WHERE p.id=work_order.product_id AND p.tenant_id=pool_event.tenant_id AND p.deleted=0),''),NULLIF((SELECT p.name FROM mes_md_item p WHERE p.id=work_order.product_id AND p.tenant_id=pool_event.tenant_id AND p.deleted=0),''),'--')")),
             Map.entry("reviewStatus", ListFilterQueryUtils.text("CASE latest_submission_review.review_status WHEN 'APPROVED' THEN '正确' WHEN 'REJECTED' THEN '不正确' ELSE '待判定' END")),

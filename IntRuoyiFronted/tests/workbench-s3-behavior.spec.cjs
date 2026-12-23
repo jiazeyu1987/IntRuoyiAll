@@ -4,6 +4,32 @@ const test=require('node:test')
 const {fixture,deferred,tick,descriptor,dir,row,read,compile}=require('./helpers/workbench-s3-fixture.cjs')
 
 const productionReleaseItem=()=>({id:'9007199254740993',taskType:'PQC_PRODUCTION_RELEASE',businessScopeType:'RELEASE_APPLICATION',businessScopeId:'9223372036854775807',actionUrl:'/mes/production-release/pqc?applicationId=9223372036854775807&releaseMode=review'})
+for (const reason of [
+  'Unable to preload CSS for /assets/PqcProductionReleasePage-old.css',
+  'Failed to fetch dynamically imported module: http://example.test/assets/PqcProductionReleasePage-old.js'
+]) test('PQC workbench explains how to refresh when the release page fails to load: ' + reason, async () => {
+  const item = productionReleaseItem()
+  item.actionUrl = '/mes/production-release/pqc?applicationId=' + item.businessScopeId
+  const f = fixture({ mes: true, item, open: async () => assert.fail('unexpected batch form') })
+  try {
+    f.bindings.useRouter = () => ({ push: async route => {
+      f.routes.push(route)
+      throw new Error(reason)
+    } })
+    const page = f.createPage()
+    await page.loadWorkbench()
+    await page.openTodo(page.todoRows.value[0])
+    assert.deepEqual(f.routes, [{
+      path: '/mes/production-release/pqc',
+      query: { applicationId: item.businessScopeId, workTaskId: item.id }
+    }])
+    assert.equal(f.messages.length, 1)
+    assert.match(f.messages[0], /页面文件加载失败.*Ctrl\+F5.*刷新整个页面/)
+    assert.doesNotMatch(f.messages[0], /\/assets\/|无法直接识别/)
+  } finally {
+    f.scope.stop()
+  }
+})
 test('Profile detail action reaches formal production release navigator and preserves exact original payload',async()=>{
  const item=Object.freeze(productionReleaseItem()),f=fixture({mes:true,item,open:async()=>assert.fail('release detail must not open a batch form')})
  try{
@@ -462,7 +488,7 @@ test('actual Axios response interceptor rejects S3 401 without authentication re
  const createApiError=Function(...Object.keys(errorMessages),'return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))(...Object.values(errorMessages))
  let refreshes=0,replays=0
  const deps={...errorMessages,ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
-  createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),isRefreshToken:false,getRefreshToken:()=> 'refresh',refreshToken:async()=>{refreshes++;return {data:{code:0,data:{accessToken:'a',refreshToken:'r'}}}},
+  createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),isRefreshToken:false,getTenantId:()=>1,getRefreshToken:()=> 'refresh',refreshToken:async()=>{refreshes++;return {data:{code:0,data:{accessToken:'a',refreshToken:'r'}}}},
   setRefreshedToken(){},getAccessToken:()=> 'a',requestList:[],service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
  const handler=Function(...Object.keys(deps),compile('const callback='+callback+';')+';return callback;')(...Object.values(deps))
  await assert.rejects(handler({data:{code:401,msg:'登录过期'},headers:{},config:{skipAuthRefreshReplay:true,ignoreErrorMessage:true}}),e=>e.code===401)
@@ -557,9 +583,20 @@ test('actual Menu/store focus and visibility refresh without page; page takes so
 test('actual request and response rejection diagnostics redact workbench config/token and preserve rejection',async()=>{
  const ts=require('typescript'),source=read('src/config/axios/service.ts'),ast=ts.createSourceFile('service.ts',source,ts.ScriptTarget.Latest,true)
  const callbacks=[];const walk=node=>{if(ts.isCallExpression(node)&&['service.interceptors.request.use','service.interceptors.response.use'].includes(node.expression.getText(ast)))callbacks.push(node.arguments[1].getText(ast));ts.forEachChild(node,walk)};walk(ast)
- for(const callback of callbacks){const logs=[],error={message:'Network Error',config:{skipAuthRefreshReplay:true,ignoreErrorMessage:true,params:{queryVersion:'secret-token'},headers:{Authorization:'secret-auth'}}}
-  const handler=Function('localizeRequestError','console','useI18n','ElMessage','assertRequestContextCurrent','return '+compile('const handler='+callback).replace(/^const handler = /,'').replace(/;\s*$/,''))(errorMessages.localizeRequestError,{error:(...args)=>logs.push(args),log:(...args)=>logs.push(args)},()=>({t:x=>x}),{error:()=>assert.fail()},actualRequestContextGuard(ts,ast))
-  await assert.rejects(handler(error),e=>e===error);assert.equal(JSON.stringify(logs).includes('secret'),false);assert.equal(logs.length,1)
+ assert.equal(callbacks.length,2)
+ const diagnostics=ast.statements.filter(node=>ts.isVariableStatement(node) &&
+  node.declarationList.declarations.some(d=>['diagnosticRequestStartedAt','diagnosticRequestPath','logTransportFailure'].includes(d.name.getText(ast)))
+ ).map(node=>node.getText(ast)).join('\n')
+ for(const [index,callback] of callbacks.entries()){
+  const logs=[],error={message:'Network Error',config:{baseURL:'https://example.test',url:'/workbench?queryVersion=secret-token',skipAuthRefreshReplay:true,ignoreErrorMessage:true,params:{queryVersion:'secret-token'},headers:{Authorization:'secret-auth'}}}
+  const handler=Function('localizeRequestError','console','useI18n','ElMessage','assertRequestContextCurrent',
+   compile(diagnostics+'\nconst handler='+callback)+';return handler;'
+  )(errorMessages.localizeRequestError,{error:(...args)=>logs.push(args),log:(...args)=>logs.push(args)},()=>({t:x=>x}),{error:()=>assert.fail()},actualRequestContextGuard(ts,ast))
+  await assert.rejects(handler(error),e=>e===error)
+  assert.equal(JSON.stringify(logs).includes('secret'),false)
+  assert.equal(logs.length,index===0?1:2)
+  assert.equal(logs.at(-1)[1],'WORKBENCH_REQUEST_FAILED')
+  if(index===1) assert.equal(logs[0][1].path,'/workbench')
  }
 })
 

@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaProcessDisplayName;
 import org.springframework.stereotype.Service;
 
 import java.util.Collection;
@@ -188,7 +189,8 @@ public class MesPqcLeaderActiveTaskServiceImpl implements MesPqcLeaderActiveTask
                 .setQaVersionNo(qaVersion.getVersionNo())
                 .setQaProcessId(qaProcess.getId())
                 .setQaProcessCode(qaProcess.getProcessCode())
-                .setQaProcessName(qaProcess.getProcessName())
+                .setQaProcessName(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON.equals(regulation.getOwnerModule())
+                        ? QaProcessDisplayName.forCommonRegulation(qaProcess.getProcessName()) : qaProcess.getProcessName())
                 .setRouteId(route.getId())
                 .setRouteCode(route.getCode())
                 .setRouteName(route.getName())

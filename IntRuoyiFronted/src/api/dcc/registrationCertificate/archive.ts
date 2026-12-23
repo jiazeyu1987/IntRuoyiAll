@@ -13,6 +13,9 @@ export interface ArchiveFile {
   fileStatus: string
   status?: string
   boundAt?: Time
+  // 续证沿用的变更原件保留真实来源快照，只在该续证的权限范围内提供。
+  sourceSnapshotId?: Id
+  accessVersionId?: Id
 }
 export interface ArchiveSnapshot {
   id: Id

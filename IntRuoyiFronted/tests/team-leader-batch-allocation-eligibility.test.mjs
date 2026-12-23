@@ -16,6 +16,9 @@ const harness = () => {
   const context = {
     isProductionLeader: { value: true },
     isProductionReportHistoryTab: { value: false },
+    handoffReadOnly: { value: false },
+    checkPermi: () => true,
+    currentUser: { getUser: { id: 20 } },
     route: { query: {} },
     isPqcFormHistoryTab: { value: false },
     ALL_PQC_RANGES: 0,
@@ -28,7 +31,7 @@ const harness = () => {
     [
       'isProductionReportOpen', 'canManageProductionReport', 'canApproveProductionSubmission',
       'canReviewSubmission', 'isSubmissionHead', 'approvalRangeKey', 'inApprovalRange',
-      'canBatchApproveSubmission', 'requireProductionDisplayedReview'
+      'isSubmissionOrderFrozen', 'canWithdrawProductionApproval', 'canBatchApproveSubmission', 'requireProductionDisplayedReview'
     ].map(extract).join('\n') +
     '\nglobalThis.canSelect = canBatchApproveSubmission; globalThis.displayedReview = requireProductionDisplayedReview',
     { compilerOptions: { target: ts.ScriptTarget.ES2020 } }
@@ -59,6 +62,10 @@ test('only explicitly unlocked and unprocessed production reports qualify in a w
   h.route.query.handoffReadOnly = undefined
   h.isProductionReportHistoryTab.value = true
   assert.equal(h.canSelect(pending), false)
+  const own = { ...pending, submissionReviewStatus: 'APPROVED', submissionReviewLeaderUserId: 20 }
+  assert.equal(h.canSelect(own), true)
+  assert.equal(h.canSelect({ ...own, submissionReviewLeaderUserId: 21 }), false)
+  assert.equal(h.canSelect({ ...own, temporaryFrozen: true }), false)
 })
 
 test('PQC selection still uses its own review conditions without production allocations', () => {

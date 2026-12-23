@@ -532,8 +532,18 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
                   (tenant_id,activation_event_id,source_event_id,certificate_id,source_sequence,applied_sequence,replay_result,detail_json)
                 VALUES(1,802,1043,501,2,1,'APPLIED','{}')
                 """);
+        document(2,"CHANGE",41,"CHANGE_APPROVAL",pdf("voided",1));
+        byte[] retained = pdf("retained",1);
+        document(3,"CHANGE",42,"CHANGE_APPROVAL",retained);
+        document(4,"CHANGE",42,"CHANGE_OTHER_FILE",pdf("retained-attachment",1));
+        change(44,701,701,null,"APPLIED");
+        document(5,"CHANGE",44,"CHANGE_APPROVAL",pdf("not-retained",1));
+        document(6,"CHANGE",43,"CHANGE_APPROVAL",pdf("deleted",1));
+        jdbc.update("UPDATE dcc_registration_certificate_file SET deleted=1 WHERE id=6");
         var after = archive.load(1L,99L,detail);
-        assertTrue(after.files().isEmpty());
+        assertEquals(List.of(3L,4L),after.files().stream().map(row -> ((Number)row.get("id")).longValue()).toList());
+        assertTrue(after.files().stream().allMatch(row -> ((Number)row.get("sourceSnapshotId")).longValue()==701L
+                && !row.containsKey("activatedFacts") && !row.containsKey("latestFacts")));
         assertTrue(after.relatedVersionIds().isEmpty());
         assertEquals(702L,after.renewal().targetSnapshotId());
         assertEquals(703L,after.renewal().activatedSnapshotId());
@@ -546,5 +556,18 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         assertTrue(after.domesticDecisions().get(2).replayed());
         assertFalse(after.domesticDecisions().get(1).replayed());
         assertThrows(ServiceException.class,() -> policy.assertFilePreviewAllowed(1L,99L,501L,601L,clock.now()));
+        var context = new DccRequestAuditContext("127.0.0.1","unit-test","retained-change");
+        assertThrows(ServiceException.class,() -> delivery.downloadAtSource(1L,99L,3L,detail,701L,"no-grant",context));
+        manager();
+        for (long id : List.of(1L,2L,5L,6L)) {
+            assertThrows(ServiceException.class,() -> delivery.download(1L,99L,id,"voided-"+id,context));
+        }
+        assertThrows(ServiceException.class,() -> delivery.downloadAtSource(1L,99L,3L,detail,703L,"wrong-snapshot",context));
+        assertArrayEquals(retained, delivery.downloadAtSource(1L,99L,3L,detail,701L,"retained",context).bytes());
+        insertSnapshot(704,602,3,"{\"certificateType\":\"DOMESTIC\",\"domesticChangeIds\":[44]}");
+        updatePointer(704);
+        assertTrue(archive.load(1L,99L,detail).files().isEmpty());
+        assertThrows(ServiceException.class,() -> delivery.download(1L,99L,3L,"withdrawn",context));
+        assertThrows(ServiceException.class,() -> delivery.download(1L,99L,5L,"never-retained",context));
     }
 }

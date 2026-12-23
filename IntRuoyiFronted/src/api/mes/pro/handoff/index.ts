@@ -12,6 +12,7 @@ export interface HandoffTask {
   status: string; actionUrl: string; reason: string; createTime: string
 }
 export interface OwnHandoffTask extends HandoffTask {
+  approvalWithdrawn: boolean
   notificationDeliveryEnabled: boolean
   notificationReceiptAvailable: boolean
 }

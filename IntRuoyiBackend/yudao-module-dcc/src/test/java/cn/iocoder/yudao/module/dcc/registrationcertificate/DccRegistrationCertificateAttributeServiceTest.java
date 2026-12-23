@@ -94,6 +94,42 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
         assertFalse(capture.getValue().getEntrustedProduction());
         assertFalse(capture.getValue().getSelfProduction());
     }
+    @Test void ceCorrectionRetainsPairsAndOriginalSnapshot() {
+        original.setFactsJson(original.getFactsJson().replace("DOMESTIC", "CE"));
+        var records = List.of(Map.of("revision","Rev.01","certificateNo","CE-01","issueDate","2025-01-02"),
+                              Map.of("revision","Rev.02","certificateNo","CE-02","issueDate","2026-03-04"));
+        var input = new DccRegistrationCertificateAttributeService.Input(3,6L,false,List.of(),"EXTERNAL","核对证书和型号",null,
+                Map.of("ceCertificates",records, "modelSpecifications",List.of(" A ","B")));
+        assertEquals(9L, service.submit(1L,99L,1L,"ce-records",input));
+        var review=JsonUtils.parseObject(saved.getDetailJson(),DccRegistrationCertificateAttributeService.Submission.class);
+        assertEquals(records, review.input().factsChanges().get("ceCertificates"));
+        assertEquals(List.of("A","B"), review.input().factsChanges().get("modelSpecifications"));
+        approved();writes();service.approve(1L,88L,9L);
+        var capture=ArgumentCaptor.forClass(DccRegistrationCertificateSnapshotDO.class);
+        verify(snapshots).insert(capture.capture());
+        var facts=JsonUtils.parseObject(capture.getValue().getFactsJson(),Map.class);
+        assertEquals(records,facts.get("ceCertificates"));
+        assertEquals("CE-02",facts.get("certificateNo"));
+        assertEquals(List.of("A","B"),facts.get("modelSpecifications"));
+        assertEquals("CN-001",DccRegistrationCertificateFacts.parse(original.getFactsJson()).getCertificateNo());
+        assertEquals(111L,original.getId());
+    }
+
+    @Test void ceCorrectionRejectsDuplicateModelsAndRevisionsAndForeignFields() {
+        var field = Map.<String,Object>of("ceCertificates",List.of(Map.of("revision","R1")));
+        assertThrows(ServiceException.class,()->service.submit(1L,99L,1L,"no-domestic",
+                new DccRegistrationCertificateAttributeService.Input(3,6L,false,List.of(),"EXTERNAL","测试",null,field)));
+        original.setFactsJson(original.getFactsJson().replace("DOMESTIC","CE"));
+        for (var invalid : List.<Map<String,Object>>of(
+                Map.of("ceCertificates",List.of(Map.of("revision","R1"),Map.of("revision"," R1 "))),
+                Map.of("ceCertificates",List.of(Map.of("revision"," "))),
+                Map.of("modelSpecifications",List.of("A"," A ")),Map.of("modelSpecifications",List.of(" ")))) {
+            assertThrows(ServiceException.class,()->service.submit(1L,99L,1L,"invalid",
+                    new DccRegistrationCertificateAttributeService.Input(3,6L,false,List.of(),"EXTERNAL","测试",null,invalid)));
+        }
+        verify(requests,never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+    }
+
     @Test void approvalReplacesBindingsAndPreservesNameAndHistory() {
         String previous=original.getFactsJson();service.submit(1L,99L,1L,"key",external());approved();writes();
         service.approve(1L,88L,9L);

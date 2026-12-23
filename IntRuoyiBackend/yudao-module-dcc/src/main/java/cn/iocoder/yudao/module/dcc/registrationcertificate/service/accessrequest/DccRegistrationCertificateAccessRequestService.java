@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -395,9 +396,12 @@ public class DccRegistrationCertificateAccessRequestService {
             var file = bound.get(id);
             if (file == null || !DccRegistrationCertificateFileKind.supports(file.getOwnerType(), file.getFileKind())) continue;
             var source = source(tenantId, certificate.getId(), file);
-            if (source == null || isBlank(source.productName())
-                    || !("CURRENT".equals(source.status()) || "OLD".equals(source.status()))) continue;
-            boolean allowed = visible.computeIfAbsent(source.versionId(), versionId -> {
+            if (source == null || isBlank(source.productName())) continue;
+            Long retainedBy = "CHANGE".equals(file.getOwnerType()) && !"CURRENT".equals(source.status())
+                    ? DccRegistrationCertificateRetainedApproval.accessVersionId(jdbcTemplate, tenantId, file.getId()) : null;
+            if (retainedBy == null && !("CURRENT".equals(source.status()) || "OLD".equals(source.status()))) continue;
+            Long accessVersionId = retainedBy == null ? source.versionId() : retainedBy;
+            boolean allowed = visible.computeIfAbsent(accessVersionId, versionId -> {
                 var version = versionMapper.selectById(versionId);
                 if (version == null || !tenantId.equals(version.getTenantId())
                         || !certificate.getId().equals(version.getCertificateId())) return false;
@@ -422,6 +426,7 @@ public class DccRegistrationCertificateAccessRequestService {
             String revision = sha256Hex(JsonUtils.toJsonString(java.util.Arrays.asList(
                     tenantId, certificate.getId(), certificate.getCurrentVersionId(), source.versionId(),
                     source.status(), source.sourceSnapshotId(), source.latestSnapshotId(), file.getId(),
+                    retainedBy, retainedBy == null ? null : certificate.getCurrentSnapshotId(),
                     file.getOwnerType(), file.getOwnerId(), file.getFileKind(), file.getInfraFileId(),
                     file.getSha256(), file.getOriginalName(), file.getBoundAt())));
             result.put(id, new Material(file, source.versionId(), source.sourceSnapshotId(),

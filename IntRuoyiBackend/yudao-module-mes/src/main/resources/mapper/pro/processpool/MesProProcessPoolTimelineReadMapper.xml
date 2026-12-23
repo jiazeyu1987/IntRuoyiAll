@@ -86,6 +86,7 @@
         pool_event.qa_process_id AS qaProcessId,
         qa_process.process_code AS qaProcessCode,
         qa_process.process_name AS qaProcessName,
+        qa_regulation.owner_module AS qaRegulationOwnerModule,
         pool_event.template_type AS templateType,
         pool_event.template_type AS templateTypeName,
         pool_event.work_order_id AS workOrderId,
@@ -128,7 +129,16 @@
               AND release_application.active_order_id = pqc_task.active_order_id
               AND release_application.deleted = 0
         ) THEN TRUE ELSE FALSE END AS released,
-        CASE WHEN pool_event.event_type = 'PRODUCTION_SUBMIT' AND EXISTS (
+        CASE WHEN pool_event.event_type = 'PRODUCTION_SUBMIT' AND latest_submission_review.review_status = 'REJECTED'
+             AND NOT EXISTS (
+                SELECT 1 FROM mes_active_order_handoff_task pending_return
+                WHERE pending_return.tenant_id = pool_event.tenant_id AND pending_return.deleted = 0
+                  AND pending_return.source_id = pool_event.id AND pending_return.round_id = latest_submission_review.review_id
+                  AND pending_return.status = 'TODO' AND pending_return.notification_only = 0
+                  AND ((pending_return.task_type = 'PRODUCTION_REVIEW' AND pending_return.source_type = 'PROCESS_POOL_EVENT_REJECTED_REVIEW')
+                    OR (pending_return.task_type = 'PRODUCTION_RETURN' AND pending_return.source_type = 'PROCESS_POOL_EVENT'))
+             ) THEN TRUE
+        WHEN pool_event.event_type = 'PRODUCTION_SUBMIT' AND EXISTS (
             SELECT 1
             FROM mes_pro_process_pool_event submitted
             LEFT JOIN mes_pro_process_pool_report_allocation current_line
@@ -411,6 +421,22 @@
         <if test="ew != null and !ew.emptyOfNormal">
             AND (${ew.sqlSegment})
         </if>
+    </sql>
+
+    <!-- 使用提交时的工序版本识别通用规程，历史记录不依赖当前订单或最新发布版本。 -->
+    <sql id="TimelineQaProcessJoins">
+        LEFT JOIN mes_qa_inspection_regulation_process qa_process
+          ON qa_process.id = pool_event.qa_process_id
+         AND qa_process.tenant_id = pool_event.tenant_id
+         AND qa_process.deleted = 0
+        LEFT JOIN mes_qa_inspection_regulation_version qa_version
+          ON qa_version.id = qa_process.regulation_version_id
+         AND qa_version.tenant_id = pool_event.tenant_id
+         AND qa_version.deleted = 0
+        LEFT JOIN mes_qa_inspection_regulation qa_regulation
+          ON qa_regulation.id = qa_version.regulation_id
+         AND qa_regulation.tenant_id = pool_event.tenant_id
+         AND qa_regulation.deleted = 0
     </sql>
 
     <sql id="TimelineAuthorityJoins">
@@ -775,10 +801,7 @@
           ON process.id = pool_event.process_id
          AND process.tenant_id = pool_event.tenant_id
          AND process.deleted = 0
-        LEFT JOIN mes_qa_inspection_regulation_process qa_process
-          ON qa_process.id = pool_event.qa_process_id
-         AND qa_process.tenant_id = pool_event.tenant_id
-         AND qa_process.deleted = 0
+        <include refid="TimelineQaProcessJoins"/>
         LEFT JOIN mes_md_workstation workstation
           ON workstation.id = pool_event.workstation_id
          AND workstation.tenant_id = pool_event.tenant_id
@@ -866,10 +889,7 @@
           ON process.id = pool_event.process_id
          AND process.tenant_id = pool_event.tenant_id
          AND process.deleted = 0
-        LEFT JOIN mes_qa_inspection_regulation_process qa_process
-          ON qa_process.id = pool_event.qa_process_id
-         AND qa_process.tenant_id = pool_event.tenant_id
-         AND qa_process.deleted = 0
+        <include refid="TimelineQaProcessJoins"/>
         LEFT JOIN mes_md_workstation workstation
           ON workstation.id = pool_event.workstation_id
          AND workstation.tenant_id = pool_event.tenant_id

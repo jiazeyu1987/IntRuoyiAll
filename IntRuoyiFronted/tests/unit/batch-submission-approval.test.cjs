@@ -121,6 +121,74 @@ test('PQC batch sends exact identities and displayed review context through sign
   h.dispose()
 })
 
+const approvedReport = id => ({
+  ...row(id), submissionReviewStatus: 'APPROVED',
+  expectedReviews: [{ ...row(id).expectedReviews[0], reviewStatus: 'APPROVED', reviewId: 100 + id }]
+})
+const withdrawal = options => harness({
+  leaderType: 'PRODUCTION', reviewStatus: 'WITHDRAWAL', rows: [1, 2].map(approvedReport),
+  review: async payload => payload.eventId + 200, ...options
+})
+
+test('批量撤回共用原因和一次输入的签名，逐条绑定原批准版本，不调用批准或普通误报处理', async () => {
+  const h = withdrawal()
+  h.reviewRemark.value = '  '
+  await h.submit()
+  h.reviewRemark.value = '  复核后请修改数量  '
+  h.signaturePassword.value = ''
+  await h.submit()
+  assert.deepEqual(h.calls, [])
+  h.signaturePassword.value = 'credential'
+  h.pendingRows.value[0].clearanceConfirmed = false
+  await Promise.all([h.submit(), h.submit()])
+  assert.deepEqual(h.calls, h.props.rows.map(item => ['review', {
+    eventId: item.id, leaderType: 'PRODUCTION', reviewStatus: 'REJECTED',
+    reviewRemark: '复核后请修改数量', expectedReview: item.expectedReviews[0], signaturePassword: 'credential'
+  }, { ignoreErrorMessage: true }]))
+  assert.deepEqual(h.events.map(([name]) => name), ['withdrawn', 'update:modelValue'])
+  assert.deepEqual(h.published.map(item => item.id), [1, 2])
+  assert.deepEqual(h.successes, ['已撤回 2 条报工'])
+  assert.equal(h.signaturePassword.value, '')
+  assert.equal(h.reviewRemark.value, '')
+  h.dispose()
+})
+
+test('批量撤回在首次提交前拦截错选角色或任一条失效的原批准', async () => {
+  for (const change of [{ reviewId: 0 }, { reviewStatus: 'REJECTED' }, { eventId: 9 }, { allocationVersion: null }]) {
+    const h = withdrawal()
+    Object.assign(h.pendingRows.value[1].expectedReviews[0], change)
+    h.reviewRemark.value = '请改正'
+    await h.submit()
+    assert.deepEqual(h.calls, [])
+    assert.equal(h.errors.length, 1)
+    h.dispose()
+  }
+  const h = withdrawal({ leaderType: 'PQC' })
+  h.reviewRemark.value = '请改正'
+  await h.submit()
+  assert.deepEqual(h.calls, [])
+  assert.match(h.errors[0], /仅支持批量撤回生产报工/)
+  h.dispose()
+})
+
+test('撤回部分失败后停止，保留原因并要求重新签名，只处理剩余记录', async () => {
+  let attempt = 0
+  const h = withdrawal({ rows: [1, 2, 3].map(approvedReport), review: async () => ++attempt === 2 ? null : 123 })
+  h.reviewRemark.value = '请改正'
+  await h.submit()
+  assert.match(h.errors[0], /已撤回 1 条.*未确认撤回结果/)
+  assert.deepEqual(h.pendingRows.value.map(item => item.id), [2, 3])
+  assert.equal(h.signaturePassword.value, '')
+  assert.equal(h.reviewRemark.value, '请改正')
+  assert.deepEqual(h.events.map(([name]) => name), ['withdrawn'])
+  h.signaturePassword.value = 'second-credential'
+  await h.submit()
+  assert.deepEqual(h.calls.map(([, payload]) => payload.eventId), [1, 2, 2, 3])
+  assert.deepEqual(h.published.map(item => item.id), [1, 2, 3])
+  assert.equal(h.props.modelValue, false)
+  h.dispose()
+})
+
 test('PQC batch rejection signs each selected record with the same reason and its own group context', async () => {
   const rows = [row(1), row(2)]
   rows[0].expectedReviews.push(...row(3).expectedReviews)

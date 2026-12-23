@@ -76,7 +76,10 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
       for (const section of ['attributes', 'certificate', 'supplement']) sections.push(await render(model, section))
       const grouped = sections.flatMap(labels)
       const expected = facts.creationFieldsFor(certificateType).map(field => facts.factLabels[field])
-      if (certificateType === 'FDA') expected.push('客户名称')
+      if (certificateType === 'FDA') {
+        expected[expected.indexOf('证件持证主体')] = '510(k) / PMA Holder（持证主体）'
+        expected.push('客户名称')
+      }
       if (certificateType === 'CE') expected[expected.indexOf('首次获证日期')] = 'Initial Issue Date（首次获证日期，可选）'
       if (certificateType === 'CE') expected.push('证书Rev.记录')
       assert.deepEqual(grouped.toSorted(), expected.toSorted())

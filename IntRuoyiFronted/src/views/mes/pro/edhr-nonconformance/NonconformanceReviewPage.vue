@@ -1,7 +1,6 @@
 <template>
   <ContentWrap :class="{ 'edhr-record-viewport': !orderDetailVisible && activeTab !== 'review', 'edhr-ncr-review-viewport': !orderDetailVisible && activeTab === 'review' }">
     <ActiveOrderDetailLayout v-if="orderDetailVisible" data-edhr-ncr-active-order-detail>
-      <el-button data-edhr-ncr-active-order-detail-back @click="closeOrderDetail">返回</el-button>
       <ActiveOrderSubmissionDetailPanel
         :detail="orderDetail"
         :focus-pqc-event-id="orderDetailReview?.sourceType === SOURCE_TYPE_PQC_SUBMISSION ? orderDetailReview.sourceId : undefined"
@@ -21,6 +20,7 @@
           />
         </template>
       </ActiveOrderSubmissionDetailPanel>
+      <el-button data-edhr-ncr-active-order-detail-back @click="closeOrderDetail">返回</el-button>
     </ActiveOrderDetailLayout>
     <div v-show="!orderDetailVisible" class="edhr-ncr" data-edhr-ncr-page>
 

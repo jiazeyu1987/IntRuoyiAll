@@ -77,7 +77,8 @@ v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItem
           </template>
           <el-button
             v-if="canRequestFileDownload && (!accessLink || closedTarget)"
-            type="primary" plain class="mt-12px" :aria-expanded="accessExpanded"
+            type="primary" plain :class="{ 'mt-12px': !requestPicker || !authorizedIds.length }"
+            :aria-expanded="accessExpanded"
             @click="accessExpanded ? closeDownload(false) : openDownload()"
           >{{ accessExpanded ? '收起申请' : '下载申请' }}{{ selectedRequests.length ? '（' + selectedRequests.length + '）' : '' }}</el-button>
           <span v-if="checkedIds.size" class="ml-12px">已选 {{ checkedIds.size }} 份

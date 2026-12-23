@@ -80,16 +80,19 @@ test('creation schema and validation reject removed fields while change validati
   }
 })
 
-test('FDA customer-held flag and certificate holder remain independent facts', async () => {
+test('FDA requires a holder only when the certificate is customer-held', async () => {
   const customerHeld = await render('FDA', true, { modelValue: { certificateType: 'FDA', ownProduct: false, classification: 'Class II', customerHeld: true, customerName: '客户甲', certificateHolder: '持有人乙' }, creationSection: 'attributes' })
   const notCustomerHeld = await render('FDA', true, { modelValue: { certificateType: 'FDA', ownProduct: false, classification: 'Class II', customerHeld: false }, creationSection: 'attributes' })
-  assert.ok(customerHeld.includes('证件持证主体'))
-  assert.ok(notCustomerHeld.includes('证件持证主体'))
+  assert.ok(customerHeld.includes('510(k) / PMA Holder（持证主体）'))
+  assert.ok(!notCustomerHeld.includes('持证主体'))
   const valid = { certificateType: 'FDA', ownProduct: false, classification: 'Class II', tradeName: '无', submissionType: 'EXEMPT', customerHeld: true, customerName: '客户甲', certificateHolder: '持有人乙', regulationCode: '21 CFR 870.1330', listingNumber: 'D498215', listingDate: '2026-01-01', factoryRegistrationStatus: 'ACTIVE' }
   assert.doesNotThrow(() => facts.validateCreationFacts(valid))
-  assert.doesNotThrow(() => facts.validateCreationFacts({ ...valid, certificateHolder: '' }))
+  assert.throws(() => facts.validateCreationFacts({ ...valid, certificateHolder: '  ' }), /持证主体/)
   assert.throws(() => facts.validateCreationFacts({ ...valid, customerName: '  ' }), /客户名称/)
-  assert.doesNotThrow(() => facts.validateCreationFacts({ ...valid, customerHeld: false, customerName: undefined }))
+  const hidden = { ...valid, customerHeld: false }
+  assert.doesNotThrow(() => facts.validateCreationFacts(hidden))
+  assert.equal(hidden.certificateHolder, undefined)
+  assert.equal(hidden.customerName, undefined)
   assert.ok((await render('FDA', true, { modelValue: valid, creationSection: 'attributes' })).includes('客户名称'))
   assert.ok(!(await render('FDA', true, { modelValue: { ...valid, customerHeld: false }, creationSection: 'attributes' })).includes('客户名称'))
 })

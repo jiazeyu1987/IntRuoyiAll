@@ -50,7 +50,7 @@ export function renewalDecisions(a: RegistrationArchive, archives: RegistrationA
     const decision = a.domesticDecisions.find(c => same(c.changeId, id))
     const prior = archives.find(item => item.changes.some(c => same(c.id, id)))
     const change = prior?.changes.find(c => same(c.id, id))
-    const names = prior?.files.filter(f => f.ownerType === 'CHANGE' && same(f.ownerId, id) && f.fileKind === 'CHANGE_APPROVAL')
+    const names = (prior ?? a).files.filter(f => f.ownerType === 'CHANGE' && same(f.ownerId, id) && f.fileKind === 'CHANGE_APPROVAL')
       .map(f => f.originalName).join('、')
     const removed = voided.some(v => same(v, id))
     const state = decision?.status ?? change?.status
@@ -58,7 +58,7 @@ export function renewalDecisions(a: RegistrationArchive, archives: RegistrationA
       : removed ? state === 'VOIDED' ? '已作废' : '作废结果未核实'
         : retained.some(v => same(v, id)) ? '生效时沿用' : '未记录处理结果'
     const when = date(decision?.approvalDate ?? change?.approvalDate)
-    rows.push(['变更批件', when, names || '未返回可查看原件', active && decision?.replayed ? '待生效期间新增' : '', status]
+    rows.push(['变更批件', when, names || (removed && state === 'VOIDED' ? '原件已作废' : '未返回可查看原件'), active && decision?.replayed ? '待生效期间新增' : '', status]
       .filter(Boolean).join(' · '))
   }
   return rows

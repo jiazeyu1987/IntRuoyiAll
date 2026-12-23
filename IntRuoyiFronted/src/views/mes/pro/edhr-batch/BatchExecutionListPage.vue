@@ -300,7 +300,6 @@
         <div><dt>批号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
       </dl>
       <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
-      <ReleaseOrderExceptions v-if="!marketRehearsal" :order-exceptions="releaseContext?.orderExceptions" />
       <MarketReleaseNegativeDecision
         v-if="releaseContext && !releaseLoading && !releaseResultUncertain && !releaseCompletedReadOnly"
         :active="releaseDialogVisible"
@@ -897,7 +896,6 @@ import {
   type EdhrRehearsalReadinessResult
 } from '@/api/mes/pro/edhr/batchExecution'
 import { getApprovalReviewPreview, reviewApprovalTask, type ApprovalReviewPreview, type ApprovalDecisionReceipt } from '@/api/approval-center'
-import ReleaseOrderExceptions from '../production-release/components/ReleaseOrderExceptions.vue'
 import MarketReleaseReceipt from './components/MarketReleaseReceipt.vue'
 import MarketReleaseNegativeDecision from '@/views/mes/pro/production-release/components/MarketReleaseNegativeDecision.vue'
 import { getMarketReleaseAccess } from '@/api/mes/pro/edhr/marketReleaseHandover'

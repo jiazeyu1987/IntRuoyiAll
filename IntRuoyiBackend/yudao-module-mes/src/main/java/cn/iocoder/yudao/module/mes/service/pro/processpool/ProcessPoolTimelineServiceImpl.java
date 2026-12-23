@@ -9,9 +9,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPo
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelinePageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackMaterialDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineReportAllocationReadDO;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaProcessDisplayName;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.extern.slf4j.Slf4j;
@@ -664,7 +666,8 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
             return event.getProcessName();
         }
         if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())) {
-            return event.getQaProcessName();
+            return MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON.equals(event.getQaRegulationOwnerModule())
+                    ? QaProcessDisplayName.forCommonRegulation(event.getQaProcessName()) : event.getQaProcessName();
         }
         return event.getProcessName();
     }

@@ -28,7 +28,6 @@
     :close-on-press-escape="false"
   >
     <div v-loading="loading">
-      <ReleaseOrderExceptions :order-exceptions="receipt?.orderExceptions" />
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <el-alert
         :title="
@@ -72,7 +71,6 @@
   </Dialog>
 </template>
 <script setup lang="ts">
-import ReleaseOrderExceptions from './ReleaseOrderExceptions.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { generateUUID } from '@/utils'

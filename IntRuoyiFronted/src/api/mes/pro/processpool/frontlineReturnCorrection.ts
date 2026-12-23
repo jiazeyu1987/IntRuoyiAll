@@ -8,6 +8,7 @@ type RequestContextOptions = { ignoreErrorMessage?: boolean; isRequestContextCur
 
 export type ReturnLeaderType = 'PRODUCTION' | 'PQC'
 export interface OwnReturnRow {
+  approvalWithdrawn: boolean
   returnTaskId: string
   eventId: number
   activeOrderId: number

@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict')
 const { declaration, loadPanelFunctions } = require('./frontline-production-panel.cjs')
 const materials = [
-  { materialName: '甲', outputQuantity: 10, lossQuantity: 2 },
-  { materialName: '乙', outputQuantity: 6, lossQuantity: 1 }
+  { materialName: '弹簧', outputQuantity: 2000, lossQuantity: 2 },
+  { materialName: '杠杆', outputQuantity: 1000, lossQuantity: 1 }
 ]
 const { buildProductionFormalSubmitConfirmation } = loadPanelFunctions(
   ['buildProductionFormalSubmitConfirmation', 'resolveProductionLossQuantity', 'buildProductionLossDetailsForSubmitScope'],
@@ -17,7 +17,7 @@ const { buildProductionFormalSubmitConfirmation } = loadPanelFunctions(
 )
 assert.equal(
   buildProductionFormalSubmitConfirmation(materials).text,
-  '本次折算工序进度：6，损耗合计：3\n甲：实际产出10，损耗2\n乙：实际产出6，损耗1'
+  '弹簧 2000个\n杠杆 1000个'
 )
 const payload = declaration('buildFrontlineFormalSubmitPayload')
 assert.match(payload, /selectedDevices: submittedSelectedDevices/)

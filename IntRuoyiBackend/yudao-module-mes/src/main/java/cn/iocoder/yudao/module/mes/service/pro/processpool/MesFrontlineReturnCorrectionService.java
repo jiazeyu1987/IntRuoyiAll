@@ -80,7 +80,8 @@ public class MesFrontlineReturnCorrectionService {
     public record ReturnRow(String returnTaskId, Long eventId, Long activeOrderId, Long workOrderId,
                             Long routeId, Long routeProcessId, Long processId, Long actualEmployeeId,
                             Long rejectedReviewId, Long expectedRevisionId,
-                            String workOrderCode, String formName, String rejectionReason, LocalDateTime rejectedAt) { }
+                            String workOrderCode, String formName, String rejectionReason, LocalDateTime rejectedAt,
+                            boolean approvalWithdrawn) { }
     public record ProductionFields(BigDecimal outputQuantity,
             List<MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand> materialDetails,
             List<MesProcessPoolProductionReportCorrectionCommand.LossDetailCommand> lossDetails,
@@ -287,7 +288,7 @@ public class MesFrontlineReturnCorrectionService {
         return new ReturnRow(c.returnTaskId(),c.event().getId(),c.activeOrderId(),c.event().getWorkOrderId(),
                 c.event().getRouteId(),c.event().getRouteProcessId(),c.event().getProcessId(),c.event().getActualEmployeeId(),
                 c.review().getId(),c.expectedRevisionId(),
-                order.getCode(),name,c.review().getReviewRemark(),c.review().getReviewedAt());
+                order.getCode(),name,c.review().getReviewRemark(),c.review().getReviewedAt(), c.review().withdrawsProductionApproval());
     }
 
     private ProductionFields productionFields(MesProProcessPoolEventDO event) {

@@ -50,7 +50,7 @@ function harness(mode = 'production', permissions = ['mes:pro-feedback:query']) 
   const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,openSelected,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy,newLossReasonIds,productionLossTotal,resetCorrection};`)(...Object.values(context))
   return { panel, reads, writes, emits, setDetail: value => { detail = value }, setSave: fn => { save = fn } }
 }
-test('生产页直接打开原报工，不提供历史列表、手动选择或绕过整改的入口', () => {
+test('生产页仅对撤回批准自动打开更正，原退回通知仍显示原驳回信息', () => {
   const compiled = compileTemplate({ source: descriptor.template.content, filename, id: 'own-return' })
   assert.deepEqual(compiled.errors, [])
   const walk = node => [node, ...(node.children || []).flatMap(walk)]
@@ -61,10 +61,13 @@ test('生产页直接打开原报工，不提供历史列表、手动选择或�
   assert.match(parent.scriptSetup.content, /openSelected\(row\)/)
   for (const view of [descriptor, leader]) {
     assert.doesNotMatch(view.template.content, /查看详情|驳回详情|return-rejection-detail/)
-    assert.match(view.template.content, /驳回原因/)
-    assert.match(view.template.content, /驳回人/)
+    assert.match(view.template.content, /撤回原因/)
+    assert.match(view.template.content, /撤回人/)
     assert.match(view.template.content, /formatDateTimeValue/)
   }
+  assert.match(descriptor.template.content, /approvalWithdrawn \? '撤回原因' : '驳回原因'/)
+  assert.match(descriptor.template.content, /approvalWithdrawn \? '撤回人' : '驳回人'/)
+  assert.doesNotMatch(leader.template.content, /报工已驳回/)
   assert.ok(walk(parent.template.ast).some(n => n.type === 1 && n.props.some(p => p.type === 6 && p.name === 'data-production-fullscreen-toggle')))
 })
 test('production home action retains readable 18px text after the actual stage scaling', () => {

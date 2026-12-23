@@ -18,6 +18,9 @@ const ast = ts.createSourceFile(
 const names = [
   'productionScrapQuantity',
   'normalizeProductionQuantity',
+  'assertProductionWholeQuantity',
+  'productionMaterialOutputQuantity',
+  'tryResolveProductionProgressQuantity',
   'updateProductionOutputQuantity',
   'adjustProductionOutputQuantity',
   'getProductionDefectQuantity',
@@ -47,14 +50,18 @@ const code = ts.transpileModule(selected.map((d) => `const ${d.getText(ast)}`).j
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 }).outputText
 
-function harness(materials = false, output = 10, loss = 2) {
+function harness(materials = false, output = 10, loss = 2, missingParameters = []) {
   const deps = {
     computed,
     configuredProductionMaterials: ref(
-      materials ? [{ key: '100', materialId: 100, materialName: '正式输出物料' }] : []
+      materials ? [{ key: '100', materialId: 100, materialName: '正式输出物料', quantityFactor: 1 }] : []
     ),
     configuredDefectReasons: ref([{ key: '7', reasonId: 7, reasonCode: 'SCRATCH', label: '划伤' }]),
-    productionDraft: reactive({ outputQuantity: output }),
+    submittedProductionQuantity: ref(output),
+    reportAnyOutput: ref(false),
+    switchProductionMaterial() {},
+    showFrontlineError: message => deps.errors.push(message),
+    errors: [],
     productionDefectDraft: reactive({ 7: loss }),
     productionMaterialDrafts: reactive({
       100: {
@@ -65,7 +72,7 @@ function harness(materials = false, output = 10, loss = 2) {
       }
     }),
     persistActiveProductionMaterialDraft() {},
-    findMissingProductionDeviceParameters: () => [],
+    findMissingProductionDeviceParameters: () => missingParameters,
     buildProductionSelectedDevicesFromKeys: () => [],
     buildProductionDeviceParameterReadingsFromDraft: () => [],
     visibleDeviceCards: ref([]),
@@ -128,7 +135,9 @@ for (const materials of [false, true]) {
     test(`${materials ? 'material' : 'no-material'} submission keeps qualified ${output} and independent loss ${loss}`, () => {
       const { panel } = harness(materials, output, loss)
       const details = panel.assertProductionSubmissionReady()
-      const payload = panel.buildFrontlineFormalSubmitPayload({ fieldValues: {} }, details)
+      const pending = panel.buildProductionFormalSubmitConfirmation(details)
+      assert.equal(pending.text, `完成数量：${output}个`)
+      const payload = panel.buildFrontlineFormalSubmitPayload({ fieldValues: {} }, pending)
       assert.equal(payload.feedbackPayload.outputQuantity, output)
       assert.equal(payload.feedbackPayload.lossQuantity, loss)
       assert.equal(payload.feedbackPayload.laborScrapQuantity, loss)
@@ -139,40 +148,38 @@ for (const materials of [false, true]) {
       ])
       assert.equal(panel.buildProductionFieldValues(details).output, output)
       assert.equal(panel.buildProductionFieldValues(details).scrap, loss)
-      const summary = panel.buildProductionFormalSubmitConfirmation(details)
-      assert.match(summary, new RegExp(`完成数量合计：${output}件`))
-      assert.match(summary, new RegExp(`损耗数量合计：${loss}件`))
-      assert.match(summary, /完成数量为合格产出，损耗另计/)
       if (materials) {
         assert.equal(payload.materialDetails[0].outputQuantity, output)
         assert.equal(payload.materialDetails[0].lossQuantity, loss)
       }
     })
   }
-  test(`${materials ? 'material' : 'no-material'} zero and negative completion still cannot submit`, () => {
-    for (const output of [0, -1]) {
+  test(`${materials ? 'material' : 'no-material'} rejects invalid completion before confirmation`, () => {
+    for (const output of materials ? [-1, 1.5] : [0, -1]) {
       const { panel } = harness(materials, output, 2)
-      assert.throws(() => panel.assertProductionSubmissionReady(), /完成数量.*大于 0/)
+      assert.throws(() => panel.assertProductionSubmissionReady(), materials ? /完成数量必须为非负整数/ : /报工生产数量.*大于 0/)
     }
   })
 }
 test('actual quantity inputs keep nonnegative integer bounds without a completion-based loss cap', () => {
-  const { panel, deps } = harness(false, 1, 0)
-  panel.updateProductionOutputQuantity({ target: { value: '-2' } })
-  assert.equal(deps.productionDraft.outputQuantity, 0)
-  panel.adjustProductionOutputQuantity(-1)
-  assert.equal(deps.productionDraft.outputQuantity, 0)
-  for (const value of ['Infinity', '-Infinity', 'NaN']) {
-    panel.updateProductionOutputQuantity({ target: { value } })
-    assert.equal(deps.productionDraft.outputQuantity, 0)
-    assert.throws(() => panel.assertProductionSubmissionReady(), /完成数量.*大于 0/)
+  const { panel, deps } = harness(true, 1, 0)
+  panel.adjustProductionOutputQuantity('100', -2)
+  assert.equal(deps.productionMaterialDrafts['100'].outputQuantity, 0)
+  for (const value of ['-2', 'Infinity', '-Infinity', 'NaN']) {
+    panel.updateProductionOutputQuantity('100', { target: { value, valueAsNumber: Number(value) } })
+    assert.throws(() => panel.assertProductionSubmissionReady(), /完成数量必须为非负整数/)
   }
-  panel.updateProductionOutputQuantity({ target: { value: '1' } })
+  panel.updateProductionOutputQuantity('100', { target: { value: '1', valueAsNumber: 1 } })
   panel.updateProductionDefectQuantity('7', { target: { value: '3.8' } })
+  assert.equal(panel.productionScrapQuantity.value, 0)
+  panel.updateProductionDefectQuantity('7', { target: { value: '3' } })
   assert.equal(panel.productionScrapQuantity.value, 3)
   panel.adjustProductionDefectQuantity('7', 1)
   assert.equal(panel.productionScrapQuantity.value, 4)
   panel.updateProductionDefectQuantity('7', { target: { value: '-9' } })
+  assert.equal(deps.errors.length, 2)
+  assert.equal(panel.productionScrapQuantity.value, 4)
+  panel.updateProductionDefectQuantity('7', { target: { value: '0' } })
   panel.adjustProductionDefectQuantity('7', -1)
   assert.equal(panel.productionScrapQuantity.value, 0)
 })
@@ -183,38 +190,24 @@ test('loss payload uses only formal configured reasons and positive detail quant
   ])
   assert.deepEqual(panel.buildProductionLossDetailsFromDraft({ 7: 0 }), [])
 })
-test('multiple materials keep existing minimum qualified progress and independent loss sum', () => {
-  const { panel } = harness(true)
+test('multiple materials show actual output while progress uses the maximum converted quantity', () => {
+  const { panel, deps } = harness(true)
+  deps.configuredProductionMaterials.value[0].quantityFactor = 2
+  deps.configuredProductionMaterials.value.push({ materialId: 101, materialName: '杠杆', quantityFactor: 1 })
   const details = [
-    { outputQuantity: 10, lossQuantity: 2 },
-    { outputQuantity: 7, lossQuantity: 9 }
+    { materialId: 100, materialName: '弹簧', outputQuantity: 10, lossQuantity: 2 },
+    { materialId: 101, materialName: '杠杆', outputQuantity: 7, lossQuantity: 9 }
   ]
-  assert.equal(panel.resolveProductionProgressQuantity(details), 7)
-  assert.equal(panel.resolveProductionLossQuantity(details), 11)
+  const pending = panel.buildProductionFormalSubmitConfirmation(details)
+  assert.equal(pending.text, '弹簧 10个\n杠杆 7个')
+  assert.equal(pending.quantities.outputQuantity, 7)
+  assert.equal(pending.quantities.lossQuantity, 11)
 })
 test('missing signature password and required device parameters still block real payload/readiness', () => {
   const { panel, deps } = harness()
   deps.productionSignaturePassword.value = ' '
-  assert.throws(() => panel.buildFrontlineFormalSubmitPayload({}, []), /签名密码/)
-  const validatorSource = ts.transpileModule(
-    `const validator = ${selected.find((d) => d.name.getText(ast) === 'assertProductionSubmissionReady').initializer.getText(ast)}`,
-    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
-  ).outputText
-  const validator = Function(
-    'persistActiveProductionMaterialDraft',
-    'buildProductionMaterialDetailsPayload',
-    'configuredProductionMaterials',
-    'productionDraft',
-    'productionScrapQuantity',
-    'findMissingProductionDeviceParameters',
-    `${validatorSource};return validator`
-  )(
-    () => {},
-    () => [],
-    deps.configuredProductionMaterials,
-    deps.productionDraft,
-    panel.productionScrapQuantity,
-    () => ['温度']
-  )
-  assert.throws(() => validator(), /请填写设备参数：温度/)
+  const pending = panel.buildProductionFormalSubmitConfirmation(panel.assertProductionSubmissionReady())
+  assert.throws(() => panel.buildFrontlineFormalSubmitPayload({}, pending), /电子签名凭据/)
+  const missing = harness(false, 10, 2, ['温度'])
+  assert.throws(() => missing.panel.assertProductionSubmissionReady(), /请填写设备参数：温度/)
 })

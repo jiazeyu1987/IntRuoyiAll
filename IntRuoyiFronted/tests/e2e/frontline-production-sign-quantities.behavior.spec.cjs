@@ -74,9 +74,9 @@ function prepare({ output, defects = {}, materials = [], anyOutput = false }) {
   }
 }
 
-test('普通报工：116 产出和 1 其他损耗独立展示，等待签名时草稿变化不改写本次数量', () => {
+test('普通报工只展示完成数量，等待签名时草稿变化不改写产出和损耗', () => {
   const { state, text, signedPayload } = prepare({ output: 116, defects: { 1: 1, 2: 0, 99: 100 } })
-  assert.equal(text, '本次实际产出：116，损耗合计：1\n损耗明细：其他损耗：1')
+  assert.equal(text, '完成数量：116个')
   state.submittedProductionQuantity.value = 999
   state.productionDefectDraft[1] = 88
   state.draft.fieldValues.output = 999
@@ -89,12 +89,12 @@ test('普通报工：116 产出和 1 其他损耗独立展示，等待签名时�
   assert.equal(payload.recordbookPayload.entryContent.defects[1], 1)
 })
 
-test('零损耗明确列零，无虚构明细；缺少原因名称时仍能核对正式编码或编号', () => {
+test('零损耗和多项损耗均不展示，签名后仍按实际损耗提交', () => {
   const zero = prepare({ output: 15 })
-  assert.equal(zero.text, '本次实际产出：15，损耗合计：0')
+  assert.equal(zero.text, '完成数量：15个')
   assert.equal(zero.signedPayload().feedbackPayload.lossDetails.length, 0)
   const multiple = prepare({ output: 1, defects: { 2: 1, 3: 4, 4: 2 } })
-  assert.equal(multiple.text, '本次实际产出：1，损耗合计：7\n损耗明细：划伤：1、R03：4、损耗原因编号 4：2')
+  assert.equal(multiple.text, '完成数量：1个')
   assert.equal(multiple.signedPayload().feedbackPayload.lossQuantity, 7)
 })
 
@@ -103,14 +103,16 @@ const material = (id, outputQuantity, loss, quantityFactor) => ({
   materialSpecification: `${id}型`, quantityFactor, outputQuantity, defectQuantities: { 2: loss }
 })
 
-test('多物料：折算进度不叠加，按规格列各自行损耗，同一原因不跨物料重复计入', () => {
+test('单物料展示实际完成数量，提交时仍按系数折算工序进度', () => {
+  const { text, signedPayload } = prepare({ materials: [material(1, 2000, 1, 2)] })
+  assert.equal(text, '完成数量：2000个')
+  assert.equal(signedPayload().feedbackPayload.outputQuantity, 1000)
+})
+
+test('多物料只逐行列出名称和实际数量，同名物料的产出和损耗仍分别提交', () => {
   const materials = [material(1, 11, 2, 2), material(2, 6, 1, 1)]
   const { text, signedPayload } = prepare({ materials, output: 999, defects: { 2: 2 } })
-  assert.equal(text, [
-    '本次折算工序进度：6，损耗合计：3',
-    '压力表 / P1 / 1型：实际产出11，损耗2（划伤：2）',
-    '压力表 / P2 / 2型：实际产出6，损耗1（划伤：1）'
-  ].join('\n'))
+  assert.equal(text, '压力表 11个\n压力表 6个')
   materials[0].outputQuantity = 100
   materials[1].defectQuantities[2] = 100
   const { feedbackPayload, materialDetails } = signedPayload()
@@ -120,13 +122,11 @@ test('多物料：折算进度不叠加，按规格列各自行损耗，同一�
   assert.deepEqual(Array.from(materialDetails, d => [d.outputQuantity, d.lossQuantity]), [[11, 2], [6, 1]])
 })
 
-test('任选一种：未产出行按正式值显示零，零产出行的真实损耗不漏报', () => {
+test('任选一种时只显示有产出的数量，零产出行的真实损耗不漏报', () => {
   const materials = [material(1, 0, 3, 1), material(2, 6, 0, 0.2)]
   const { text, signedPayload } = prepare({ materials, anyOutput: true })
-  assert.equal(text, [
-    '本次折算工序进度：30，损耗合计：3',
-    '压力表 / P1 / 1型：实际产出0，损耗3（划伤：3）',
-    '压力表 / P2 / 2型：实际产出6，损耗0'
-  ].join('\n'))
-  assert.equal(signedPayload().feedbackPayload.lossQuantity, 3)
+  assert.equal(text, '完成数量：6个')
+  const { feedbackPayload } = signedPayload()
+  assert.equal(feedbackPayload.outputQuantity, 30)
+  assert.equal(feedbackPayload.lossQuantity, 3)
 })

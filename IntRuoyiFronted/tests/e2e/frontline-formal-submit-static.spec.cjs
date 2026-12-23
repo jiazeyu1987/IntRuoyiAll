@@ -79,7 +79,9 @@ assert.match(
   /BigInt\(detail\.outputQuantity\) \* factorDenominator \/ factorNumerator/,
   'the frontend process quantity must be derived from output quantities and their coefficients.'
 )
-assert.match(panel, /configuredProductionMaterials\.length === 0[\s\S]*本次报工生产数量/,
+assert.match(panel, /const directProductionProgress = computed\(\(\) => \{\s*const process = deviceState\.selectedProcess\s*if \([^\n]*\|\| configuredProductionMaterials\.value\.length\) \{\s*return undefined/,
+  'direct quantity entry must be disabled when output materials exist.')
+assert.match(panel, /v-if="directProductionProgress"[\s\S]*?aria-label="本次报工生产数量"\s+data-submitted-production-quantity/,
   'manual process quantity must only be shown when the process has no output materials.')
 assert.doesNotMatch(panel, /未填写的产出数量按|工序数量按各物料产出数量|损耗和设备对应物料/,
   'the output list must not display calculation or material context notes.')
@@ -169,8 +171,8 @@ assert.match(
 )
 assert.match(
   panel,
-  /await\s+ProFeedbackApi\.frontlineSubmit\(formalPayload,\s*\{[\s\S]*?isRequestContextCurrent:\s*isCurrent[\s\S]*?submissionStatus !== \'SUBMITTED\'[\s\S]*resetProductionSubmissionDraft\(\)/,
-  'submit action must start a clean independent draft only after the formal endpoint succeeds.'
+  /const requireProductionReceipt = [^\n]+\{\s*if \(result\?\.submissionStatus !== 'SUBMITTED' \|\| !result\.processPoolEventId\) \{\s*throw /,
+  'production must reject a receipt without a submitted status and a process pool event.'
 )
 assert.match(
   panel,
@@ -205,6 +207,11 @@ const productionSubmitHandler = panel.match(
   /const handleProductionFormalSubmit\s*=\s*async\s*\(\)\s*=>\s*\{[\s\S]*?(?=\nconst handleValidate)/
 )?.[0]
 assert.ok(productionSubmitHandler, 'production formal submit handler must be implemented.')
+assert.match(
+  productionSubmitHandler,
+  /await\s+ProFeedbackApi\.frontlineSubmit\(formalPayload,\s*\{[\s\S]*?isRequestContextCurrent:\s*isCurrent[\s\S]*?submitResult = requireProductionReceipt\(result\)[\s\S]*?resetProductionSubmissionDraft\(\)/,
+  'submit action must start a clean independent draft only after validating the formal receipt.'
+)
 assert.doesNotMatch(
   productionSubmitHandler,
   /FrontlineTemplateApi\.validatePayload/,

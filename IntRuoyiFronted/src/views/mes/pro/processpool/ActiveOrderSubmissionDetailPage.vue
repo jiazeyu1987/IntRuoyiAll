@@ -44,10 +44,8 @@
             @saved="onMaterialsSaved"
           />
         </template>
-        <template #summary-actions>
-          <el-button data-team-leader-active-order-detail-back @click="goBack">返回</el-button>
-        </template>
       </ActiveOrderSubmissionDetailPanel>
+      <el-button data-team-leader-active-order-detail-back @click="goBack">返回</el-button>
     </ActiveOrderDetailLayout>
   </ContentWrap>
 </template>

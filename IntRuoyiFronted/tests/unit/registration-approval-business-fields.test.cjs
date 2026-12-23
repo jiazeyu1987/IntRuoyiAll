@@ -36,13 +36,17 @@ async function render(model, operation) {
 for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   test(`${certificateType}: creation and change show complete business fields as plain text`, async () => {
     const model = { certificateType, ownProduct: true, submissionType: 'PMA', customerHeld: true, customerName: '客户甲', changeDescription: '本次调整说明', otherContentDescription: '其他变更内容', modelSpecifications: ['CE型号甲'], ceCertificates: [{ revision: 'Rev.03', certificateNo: 'CE-123', issueDate: '2026-12-17' }] }
+    if (certificateType === 'FDA') model.certificateHolder = '审批持证主体甲'
     const creation = await render(model, 'UPLOAD_CERTIFICATE')
     assert.doesNotMatch(creation, /变更描述|其他内容说明|本次调整说明|其他变更内容|CE型号甲/)
     const change = await render(model, 'CHANGE_CERTIFICATE')
-    for (const expected of ['变更描述', '其他内容说明', '本次调整说明', '其他变更内容', '产品分类', '证件持证主体', '未填写']) assert.ok(change.includes(expected), expected)
+    const holderLabel = certificateType === 'FDA' ? '510(k) / PMA Holder（持证主体）' : '证件持证主体'
+    for (const expected of ['变更描述', '其他内容说明', '本次调整说明', '其他变更内容', '产品分类', holderLabel, '未填写']) assert.ok(change.includes(expected), expected)
     if (certificateType === 'CE') for (const html of [creation, change]) for (const value of ['Rev.03', 'CE-123', '2026-12-17']) assert.ok(html.includes(value), value)
     if (certificateType === 'CE') assert.ok(change.includes('CE型号甲'))
-    if (certificateType === 'FDA') assert.ok(change.includes('客户甲'))
+    if (certificateType === 'FDA') for (const html of [creation, change]) {
+      for (const value of [holderLabel, '审批持证主体甲', '客户甲']) assert.ok(html.includes(value), value)
+    }
     const snapshot = fields.approvalSnapshotFields(model, 'CHANGE_CERTIFICATE', true)
     assert.ok(snapshot.includes('productName'))
     assert.equal(snapshot.includes('registrantName'), certificateType !== 'FDA')
@@ -52,10 +56,10 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   })
 }
 test('FDA exemption and customer ownership follow the application conditions', async () => {
-  const model = { certificateType: 'FDA', ownProduct: false, submissionType: 'EXEMPT', customerHeld: false, kpNumber: '应隐藏的KP', approvalDate: '2026-12-17', approvalLetterStatus: 'VALID', customerName: '应隐藏的客户' }
+  const model = { certificateType: 'FDA', ownProduct: false, submissionType: 'EXEMPT', customerHeld: false, kpNumber: '应隐藏的KP', approvalDate: '2026-12-17', approvalLetterStatus: 'VALID', customerName: '应隐藏的客户', certificateHolder: '应隐藏的持证主体' }
   for (const operation of ['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE']) {
     const html = await render(model, operation)
-    assert.doesNotMatch(html, /K\/P号|批准日期|批准信函状态|应隐藏/)
+    assert.doesNotMatch(html, /K\/P号|批准日期|批准信函状态|应隐藏|持证主体|客户名称/)
     assert.ok(html.includes('豁免'))
     assert.ok(html.includes('工厂登记状态'))
   }

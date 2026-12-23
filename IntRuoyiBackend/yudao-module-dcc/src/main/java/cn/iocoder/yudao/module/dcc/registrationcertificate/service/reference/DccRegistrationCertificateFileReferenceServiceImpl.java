@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.reference;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -195,6 +196,8 @@ public class DccRegistrationCertificateFileReferenceServiceImpl
                     WHERE sd.tenant_id=? AND sd.id=? AND sd.business_file_id=? AND sd.document_type=? AND sd.status='EFFECTIVE' AND sd.deleted=0
                     """, rs -> rs.next() ? rs.getLong(1) : null, file.getTenantId(), file.getOwnerId(), file.getId(), file.getFileKind());
         }
+        Long current = DccRegistrationCertificateRetainedApproval.accessVersionId(jdbcTemplate, file.getTenantId(), file.getId());
+        if (current != null) return current;
         return jdbcTemplate.query("""
                 SELECT source_version_id FROM dcc_registration_certificate_change
                  WHERE tenant_id = ? AND id = ? AND status = 'APPLIED' AND deleted = 0

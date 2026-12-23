@@ -361,6 +361,7 @@ public class MesFrontlineDeviceAccountController {
         respVO.setLossCoefficient(process.lossCoefficient());
         respVO.setTargetQuantity(process.targetQuantity());
         respVO.setSubmittedQuantity(process.submittedQuantity());
+        respVO.setLastSubmittedQuantity(process.lastSubmittedQuantity());
         respVO.setTotalLossQuantity(process.totalLossQuantity());
         respVO.setOutputSubmittedQuantities(process.outputSubmittedQuantities());
         respVO.setLastOutputQuantities(process.lastOutputQuantities());

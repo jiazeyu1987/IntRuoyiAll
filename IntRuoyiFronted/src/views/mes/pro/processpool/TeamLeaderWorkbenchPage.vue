@@ -628,6 +628,14 @@
           @click="openBatchReview('REJECTED')"
         >批量驳回</el-button>
         <el-button
+          v-if="showBatchWithdrawal"
+          type="danger"
+          plain
+          :disabled="loading || !selectedApprovalRows.length"
+          data-production-report-batch-withdraw
+          @click="openBatchReview('WITHDRAWAL')"
+        >批量撤回批准</el-button>
+        <el-button
           v-if="showProductionReportModule || showProductionReportHistoryModule || activeLeaderTab === 'PQC'"
           :loading="loading"
           @click="getSubmissionList"
@@ -654,7 +662,7 @@
           @selection-change="selectedApprovalRows = $event.filter(canBatchApproveSubmission).map(submissionEvent)"
         >
           <el-table-column
-            v-if="showBatchApproval"
+            v-if="showBatchApproval || showBatchWithdrawal"
             type="selection"
             width="48"
             :selectable="canBatchApproveSubmission"
@@ -1316,6 +1324,32 @@
               <span data-pqc-leader-history-approved-at>
                 {{ formatDateTime(row.submissionReviewedAt) }}
               </span>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="isProductionReportHistoryTab && resolveRows(submissionList).some(row => canWithdrawProductionApproval(row) || canCloseWrongEmployeeReturn(row))"
+            label="操作"
+            prop="operation"
+            width="138"
+            fixed="right"
+            align="center"
+          >
+            <template #default="{ row }">
+              <el-button
+                v-if="canWithdrawProductionApproval(row)"
+                link
+                type="danger"
+                :disabled="loading || reviewSubmitting"
+                :data-production-report-withdraw-event-id="String(row.id)"
+                @click="openProductionReject(row, 'WITHDRAWAL')"
+              >撤回批准</el-button>
+              <el-button
+                v-else-if="canCloseWrongEmployeeReturn(row)"
+                link
+                type="danger"
+                :disabled="loading || reviewSubmitting"
+                @click="openProductionReject(row, 'CLOSE_WRONG_EMPLOYEE')"
+              >结束误报整改</el-button>
             </template>
           </el-table-column>
           <el-table-column
@@ -3492,6 +3526,7 @@
     :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : row.outputQuantity"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
+    @withdrawn="refreshBatchApprovedSubmissions"
     @rejected="getSubmissionList"
   />
 
@@ -3502,6 +3537,30 @@
     class="team-leader-workbench__review-dialog"
     data-team-leader-review-dialog
   >
+    <template v-if="(reviewDialogMode === 'WITHDRAWAL' || reviewDialogMode === 'CLOSE_WRONG_EMPLOYEE') && reviewEvent">
+      <el-descriptions :column="2" border class="mb-12px">
+        <el-descriptions-item label="生产订单">{{ reviewEvent.workOrderCode }}</el-descriptions-item>
+        <el-descriptions-item label="工序">{{ reviewEvent.processName || reviewEvent.processCode }}</el-descriptions-item>
+        <el-descriptions-item label="员工">{{ reviewEvent.actualEmployeeUserName }}</el-descriptions-item>
+        <el-descriptions-item label="报工数量">{{ resolveSubmissionCompletionQuantity(reviewEvent) }}</el-descriptions-item>
+      </el-descriptions>
+      <el-alert
+        v-if="reviewDialogMode === 'CLOSE_WRONG_EMPLOYEE'"
+        type="warning"
+        show-icon
+        :closable="false"
+        class="mb-16px"
+        title="仅在选错员工时使用。签名后将结束这笔整改，原报工保留驳回记录，不计产量。实际员工已报工的，请勿重复提交。"
+      />
+      <el-alert
+        v-else
+        type="warning"
+        show-icon
+        :closable="false"
+        class="mb-16px"
+        title="仅撤回这条报工的批准。系统将扣回这条报工计入的生产进度，保留原批准记录。一线生产修改并签名重提后，需要你重新审批。"
+      />
+    </template>
     <el-form :model="reviewForm" label-width="92px">
       <el-form-item v-if="reviewDialogMode === 'REVIEW'" label="判定结果">
         <el-select v-model="reviewForm.reviewStatus" data-team-leader-review-status>
@@ -3509,17 +3568,24 @@
           <el-option label="不正确" value="REJECTED" />
         </el-select>
       </el-form-item>
+      <el-alert
+        v-if="reviewDialogMode === 'REJECTION'"
+        title="驳回后这笔报工不计产量，生产作业页不会提示更正。请线下联系实际员工，确认后重新报工。"
+        type="info"
+        :closable="false"
+      />
       <el-form-item
-        v-if="reviewDialogMode !== 'APPROVAL'"
+        v-if="reviewDialogMode !== 'APPROVAL' && reviewDialogMode !== 'CLOSE_WRONG_EMPLOYEE'"
         :label="
-          reviewDialogMode === 'REJECTION' ? '驳回原因' : '复核说明'
+          reviewDialogMode === 'WITHDRAWAL' ? '撤回原因' : reviewDialogMode === 'REJECTION' ? '驳回原因' : '复核说明'
         "
+        :required="reviewForm.reviewStatus === 'REJECTED'"
       >
         <el-input
           v-model="reviewForm.reviewRemark"
           type="textarea"
           :rows="4"
-          maxlength="1000"
+          :maxlength="1000"
           show-word-limit
         />
       </el-form-item>
@@ -4106,6 +4172,7 @@ import {
   resetTemporaryTeamEmployeeSignaturePassword,
   resetTemporaryTeamEmployeeSignaturePin,
   reviewTeamLeaderSubmission,
+  closeWrongEmployeeReturn,
   saveTeamProcessDefectReason,
   saveTeamProcessConfigDeviceBinding,
   saveTeamProcessConfigDeviceParameterRule,
@@ -4589,7 +4656,7 @@ const lossReasonDialogMode = ref<'idle' | 'create' | 'edit'>('idle')
 const lossReasonMaintenanceRouteProcessId = ref<number>()
 const lossReasonEditingReasonId = ref<number>()
 const productionReportApproveIdempotencyState = ref<{ requestIdentity: string; key: string }>()
-const reviewDialogMode = ref<'REVIEW' | 'REJECTION' | 'APPROVAL'>('REVIEW')
+const reviewDialogMode = ref<'REVIEW' | 'REJECTION' | 'APPROVAL' | 'WITHDRAWAL' | 'CLOSE_WRONG_EMPLOYEE'>('REVIEW')
 const configuredDefectReasonOptions = ref<
   Array<{ reasonType: string; reasonCode: string; reasonName: string }>
 >([])
@@ -4706,7 +4773,8 @@ const productionReportHistoryDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'approvedBy', label: '处理人', minWidth: 140 },
   { key: 'approvedAt', label: '处理时间', minWidth: 160 },
   { key: 'reviewStatus', label: '处理结果', minWidth: 120 },
-  { key: 'reviewRemark', label: '处理说明', minWidth: 220 }
+  { key: 'reviewRemark', label: '处理说明', minWidth: 220 },
+  { key: 'operation', label: '操作', width: 110, hideable: false, business: false }
 ]
 const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'submittedAt', label: '提交时间', minWidth: 160 },
@@ -4861,7 +4929,9 @@ const dailyClosePendingReviewCount = computed(
     ).length
 )
 const dailyCloseRejectedCount = computed(
-  () => submissionList.value.filter((row) => row.submissionReviewStatus === 'REJECTED').length
+  () => submissionList.value.filter((row) =>
+    row.submissionReviewStatus === 'REJECTED' && row.productionReportLocked !== true
+  ).length
 )
 const dailyCloseOpenItemCount = computed(
   () =>
@@ -4885,7 +4955,7 @@ const dailyCloseSummaryCards = computed(() => [
     key: 'rejected-review',
     label: '复核不正确',
     value: dailyCloseRejectedCount.value,
-    hint: '复核退回后需先修正或重新确认'
+    hint: '仅统计仍可办理的退回记录，普通驳回请线下核对'
   },
   {
     key: 'active-orders',
@@ -4988,13 +5058,19 @@ const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
 const batchApprovalVisible = ref(false)
-const batchReviewStatus = ref<SubmissionReviewStatus>('APPROVED')
-const openBatchReview = (status: SubmissionReviewStatus) => {
-  if (isProductionLeader.value && !selectedApprovalRows.value.every(canApproveProductionSubmission)) {
+type BatchReviewAction = SubmissionReviewStatus | 'WITHDRAWAL'
+const batchReviewStatus = ref<BatchReviewAction>('APPROVED')
+const openBatchReview = (status: BatchReviewAction) => {
+  const selected = selectedApprovalRows.value
+  if (status === 'WITHDRAWAL') {
+    if (!selected.length || !selected.every(canWithdrawProductionApproval)) {
+      ElMessage.warning('所选报工已不可撤回，请刷新后重新选择')
+      return
+    }
+  } else if (isProductionLeader.value && !selected.every(canApproveProductionSubmission)) {
     ElMessage.warning('所选报工已不可批准，请刷新后重新选择')
     return
-  }
-  if (!selectedApprovalRows.value.length || !selectedApprovalRows.value.every(inApprovalRange)) {
+  } else if (!selected.length || !selected.every(inApprovalRange)) {
     ElMessage.warning('请重新勾选当前检验范围内的提交')
     return
   }
@@ -5002,6 +5078,8 @@ const openBatchReview = (status: SubmissionReviewStatus) => {
   batchApprovalVisible.value = true
 }
 const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
+const showBatchWithdrawal = computed(() => showProductionReportHistoryModule.value &&
+  !handoffReadOnly.value && checkPermi(['mes:pro-process-pool-team-leader:review']))
 const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
   (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
@@ -5022,10 +5100,12 @@ const clearApprovalSelection = () => {
   selectedApprovalRows.value = []
   approvalTable.value?.clearSelection()
 }
-const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
-  isProductionLeader.value
-    ? canApproveProductionSubmission(row)
-    : inApprovalRange(row) && isSubmissionHead(row) && canReviewSubmission(row)
+const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) => {
+  if (isProductionLeader.value) {
+    return isProductionReportHistoryTab.value ? canWithdrawProductionApproval(row) : canApproveProductionSubmission(row)
+  }
+  return inApprovalRange(row) && isSubmissionHead(row) && canReviewSubmission(row)
+}
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
@@ -5037,6 +5117,24 @@ watch([activeLeaderTab, activeProductionModuleTab, activePqcModuleTab], () => {
 
 const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   canManageProductionReport(row) && row.submissionReviewStatus !== 'REJECTED'
+
+// 历史可见范围大于本人复核范围。只有原批准人可以签名撤回，历史页不开放普通驳回或修改。
+const canWithdrawProductionApproval = (row: ProcessPoolTimelineEventVO) =>
+  isProductionReportHistoryTab.value && !handoffReadOnly.value &&
+  checkPermi(['mes:pro-process-pool-team-leader:review']) &&
+  currentUser.getUser.id > 0 && String(row.submissionReviewLeaderUserId) === String(currentUser.getUser.id) &&
+  Boolean(row.id) && row.submissionReviewStatus === 'APPROVED' &&
+  isProductionReportOpen(row) && !isSubmissionOrderFrozen(row) &&
+  !row.released && !row.reportAllocations?.some(line => line.released)
+
+const canCloseWrongEmployeeReturn = (row: ProcessPoolTimelineEventVO) =>
+  isProductionReportHistoryTab.value && !handoffReadOnly.value &&
+  checkPermi(['mes:pro-process-pool-team-leader:review']) &&
+  currentUser.getUser.id > 0 && String(row.submissionReviewLeaderUserId) === String(currentUser.getUser.id) &&
+  Boolean(row.id) && row.submissionReviewStatus === 'REJECTED' &&
+  row.expectedReviews?.some(review => String(review.eventId) === String(row.id) &&
+    review.reviewStatus === 'REJECTED' && review.reviewRound === 0) === true &&
+  isProductionReportOpen(row) && !isSubmissionOrderFrozen(row) && !row.released && !row.reportAllocations?.length
 
 const hasSubmissionOperation = (row: ProcessPoolTimelineEventVO) =>
   // 非生产报工保留详情入口；生产报工显示批准或驳回操作。
@@ -5059,11 +5157,15 @@ const formatSubmissionSourceEventIds = (row: ProcessPoolTimelineEventVO) => {
 }
 
 const reviewDialogTitle = computed(() => {
+  if (reviewDialogMode.value === 'CLOSE_WRONG_EMPLOYEE') return '员工选错，结束误报整改'
+  if (reviewDialogMode.value === 'WITHDRAWAL') return '撤回生产报工批准'
   if (reviewDialogMode.value === 'APPROVAL') return '批准生产报工'
   if (reviewDialogMode.value === 'REJECTION') return '驳回生产报工'
   return '复核员工提交'
 })
 const reviewDialogSubmitText = computed(() => {
+  if (reviewDialogMode.value === 'CLOSE_WRONG_EMPLOYEE') return '签名并结束整改'
+  if (reviewDialogMode.value === 'WITHDRAWAL') return '签名并撤回批准'
   if (reviewDialogMode.value === 'APPROVAL') return '签名并批准'
   if (reviewDialogMode.value === 'REJECTION') return '确认驳回'
   return '提交复核'
@@ -8862,7 +8964,12 @@ const openDetail = async (event: ProcessPoolTimelineEventVO) => {
 }
 
 const leaderReviewGuard = createFormalActionGuard(() => JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, reviewEvent.value?.id, reviewDialogMode.value]))
-const resetLeaderReviewContext = () => { leaderReviewGuard.invalidate(); reviewSubmitting.value = false; reviewForm.reviewSignaturePassword = ''; reviewForm.clearanceConfirmed = true }
+const resetLeaderReviewContext = () => {
+  leaderReviewGuard.invalidate()
+  reviewSubmitting.value = false
+  reviewForm.reviewSignaturePassword = ''
+  reviewForm.clearanceConfirmed = true
+}
 watch(reviewVisible, resetLeaderReviewContext, { flush: 'sync' })
 watch(() => route.fullPath, () => { resetLeaderReviewContext(); reviewVisible.value = false }, { flush: 'sync' })
 onBeforeUnmount(resetLeaderReviewContext)
@@ -8918,15 +9025,21 @@ const openPqcSubmissionNonconformanceReview = (row: ProcessPoolTimelineEventVO) 
   })
 }
 
-const openProductionReject = (event: ProcessPoolTimelineEventVO) => {
+const openProductionReject = (event: ProcessPoolTimelineEventVO, mode: 'REJECTION' | 'WITHDRAWAL' | 'CLOSE_WRONG_EMPLOYEE' = 'REJECTION') => {
   if (!requireWritableHandoff()) return
-  resetLeaderReviewContext()
   requirePositiveNumber(event.id, '工序池提交事件编号不能为空')
-  if (!canRejectProductionSubmission(event)) {
-    ElMessage.error('已放行或已处理的生产报工不能驳回')
+  const withdrawing = mode === 'WITHDRAWAL'
+  if (mode === 'CLOSE_WRONG_EMPLOYEE') {
+    if (!canCloseWrongEmployeeReturn(event)) {
+      ElMessage.error('该报工无法结束整改，请刷新后核对')
+      return
+    }
+  } else if (withdrawing ? !canWithdrawProductionApproval(event) : !canRejectProductionSubmission(event)) {
+    ElMessage.error(withdrawing ? '当前报工不能撤回批准，请刷新后核对' : '已放行或已处理的生产报工不能驳回')
     return
   }
-  reviewDialogMode.value = 'REJECTION'
+  resetLeaderReviewContext()
+  reviewDialogMode.value = mode
   reviewEvent.value = structuredClone(toRaw(event))
   reviewForm.reviewStatus = 'REJECTED'
   reviewForm.reviewRemark = ''
@@ -8979,10 +9092,15 @@ const submitReview = async () => {
   }
   const status = reviewForm.reviewStatus
   const productionLeader = isProductionLeader.value
+  const withdrawing = mode === 'WITHDRAWAL'
+  if (withdrawing && (!reviewEvent.value || !canWithdrawProductionApproval(reviewEvent.value))) {
+    ElMessage.error('当前报工不能撤回批准，请刷新后核对')
+    return
+  }
   const eventId = requirePositiveNumber(reviewEvent.value?.id, '工序池提交事件编号不能为空')
   const approvalEvent = approvalInvalidation.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', eventId)
-  if (status === 'REJECTED' && !reviewForm.reviewRemark.trim()) {
-    ElMessage.error('退回复核必须填写复核说明')
+  if (mode !== 'CLOSE_WRONG_EMPLOYEE' && status === 'REJECTED' && !reviewForm.reviewRemark.trim()) {
+    ElMessage.error(withdrawing ? '请填写撤回原因，说明需要修改的内容' : '退回复核必须填写复核说明')
     return
   }
   reviewSubmitting.value = true
@@ -9006,13 +9124,26 @@ const submitReview = async () => {
         reviewRemark,
         ...buildReviewSignaturePayload()
       })
-    } else if (mode === 'REJECTION') {
+    } else if (mode === 'CLOSE_WRONG_EMPLOYEE') {
+      const expectedReview = requireProductionDisplayedReview()
+      if (!reviewEvent.value || !canCloseWrongEmployeeReturn(reviewEvent.value) ||
+          expectedReview.reviewStatus !== 'REJECTED' || !(expectedReview.reviewId > 0)) {
+        throw new Error('原驳回记录已变化，请刷新后核对')
+      }
+      const closed = await closeWrongEmployeeReturn({ eventId, expectedReview, ...buildReviewSignaturePayload() })
+      if (closed !== true) throw new Error('未确认整改已结束，请刷新核对')
+    } else if (mode === 'REJECTION' || withdrawing) {
+      // 撤回追加一轮签名退回，保留原批准和本次查看的版本，避免撤回已变化的报工。
+      const expectedReview = requireProductionDisplayedReview()
+      if (withdrawing && (expectedReview.reviewStatus !== 'APPROVED' || !(expectedReview.reviewId > 0))) {
+        throw new Error('原批准记录已变化，请刷新后核对')
+      }
       const reviewSignaturePayload = buildReviewSignaturePayload()
       await reviewTeamLeaderSubmission({
         leaderType: 'PRODUCTION',
         eventId,
         reviewStatus: 'REJECTED',
-        expectedReview: requireProductionDisplayedReview(),
+        expectedReview,
         reviewRemark,
         ...reviewSignaturePayload
       })
@@ -9030,20 +9161,19 @@ const submitReview = async () => {
     writeCompleted = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
     if (!isCurrent()) return
-    ElMessage.success(
-      mode === 'APPROVAL'
-        ? '生产报工已批准'
-        : mode === 'REJECTION'
-          ? '生产报工已驳回'
-          : leaderType === 'PQC' && status === 'APPROVED'
-            ? '已批准 1 条检验记录'
-            : '复核已提交'
-    )
+    const successMessage = {
+      APPROVAL: '生产报工已批准',
+      WITHDRAWAL: '已撤回批准，报工已退回一线生产修改',
+      CLOSE_WRONG_EMPLOYEE: '误报整改已结束，原报工仍为驳回状态',
+      REJECTION: '生产报工已驳回，请线下联系实际员工核对',
+      REVIEW: leaderType === 'PQC' && status === 'APPROVED' ? '已批准 1 条检验记录' : '复核已提交'
+    }
+    ElMessage.success(successMessage[mode])
     reviewVisible.value = false
     isCurrent = leaderReviewGuard.capture()
     if (
       productionLeader &&
-      (status === 'APPROVED' || mode === 'REJECTION')
+      (status === 'APPROVED' || mode === 'REJECTION' || withdrawing)
     ) {
       await Promise.all([getSubmissionList(), loadActiveOrders()])
     } else {
@@ -9051,20 +9181,14 @@ const submitReview = async () => {
     }
   } catch (error) {
     if (!isCurrent()) return
-    ElMessage.error(
-      resolveErrorMessage(
-        error,
-        mode === 'APPROVAL'
-          ? writeCompleted ? '生产报工已批准，但列表刷新失败' : '生产报工批准失败'
-          : writeCompleted
-          ? mode === 'REJECTION'
-              ? '生产报工已驳回，但列表刷新失败'
-              : '复核已提交，但列表刷新失败'
-          : mode === 'REJECTION'
-            ? '生产报工驳回失败'
-            : '复核提交失败'
-      )
-    )
+    const failureMessage = {
+      APPROVAL: writeCompleted ? '生产报工已批准，但列表刷新失败' : '生产报工批准失败',
+      WITHDRAWAL: writeCompleted ? '已撤回批准，但列表刷新失败' : '撤回批准失败',
+      CLOSE_WRONG_EMPLOYEE: writeCompleted ? '误报整改已结束，但列表刷新失败' : '结束误报整改失败',
+      REJECTION: writeCompleted ? '生产报工已驳回，但列表刷新失败' : '生产报工驳回失败',
+      REVIEW: writeCompleted ? '复核已提交，但列表刷新失败' : '复核提交失败'
+    }
+    ElMessage.error(resolveErrorMessage(error, failureMessage[mode]))
   } finally {
     if (isCurrent()) reviewSubmitting.value = false
   }
@@ -10045,15 +10169,15 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
               : '确认按实际完成数量申请完工吗？系统会先检查报工和复核记录，通过后提交生产放行审核。')
           ])
         ])] : []),
-        h(ActiveOrderCompletionExceptions, { result: preview, confirming: true })
+        ...(preview.simulationLossReviewKey
+          ? [h('strong', '请确认模拟报工没有损耗后再提交。模拟记录仅用于测试，不替代正式生产签名。')]
+          : [])
       ]),
       confirmIncompleteProgress ? '确认完工' : '提交生产放行申请',
       {
         type: 'warning',
         customClass: 'active-order-completion-confirm',
-        confirmButtonText: preview.simulationLossReviewKey
-          ? '确认模拟零损耗并提交'
-          : preview.orderExceptions.length ? '确认异常并继续' : action,
+        confirmButtonText: preview.simulationLossReviewKey ? '确认模拟零损耗并提交' : action,
         cancelButtonText: '取消'
       }
     )
@@ -10270,7 +10394,7 @@ const confirmSimulationCompletion = async (row: TeamLeaderActiveOrderRespVO, tit
     return null
   }
   const key = preview.simulationLossReviewKey
-  await ElMessageBox.confirm(h('div', [h('p', text), h(ActiveOrderCompletionExceptions, { result: preview })]), title, {
+  await ElMessageBox.confirm(text, title, {
     type: 'warning', customClass: 'active-order-completion-confirm',
     confirmButtonText: key ? '确认模拟零损耗并继续' : action, cancelButtonText: '取消'
   })

@@ -26,7 +26,7 @@ const harness = () => {
     syncProductionDeviceParameterDraft() {}, syncProductionDeviceMeteringValidityDraft() {}
   }
   const script = between('const activeProductionDevice = computed(', 'const isProductionSelfCheckNarrativeDevice =') +
-    '\nObject.assign(globalThis, { activeProductionDevice, showProductionDeviceParameters, toggleProductionDeviceSelection })'
+    '\nObject.assign(globalThis, { activeProductionDevice, selectedProductionDeviceCards, showProductionDeviceParameters, toggleProductionDeviceSelection })'
   runInNewContext(stripTypeScriptTypes(script), runtime)
   return { runtime, washer, dryer, alternate }
 }
@@ -35,12 +35,13 @@ test('switching to an already selected dryer preserves both devices and their en
   const { runtime: r, washer, dryer } = harness()
   const parameters = structuredClone(r.deviceParameterDraft), metering = structuredClone(r.deviceMeteringValidityDraft)
   assert.equal(r.activeProductionDevice.value, washer)
-  r.showProductionDeviceParameters(dryer)
+  assert.deepEqual(r.selectedProductionDeviceCards.value, [washer, dryer])
+  r.showProductionDeviceParameters(dryer.key)
   assert.equal(r.activeProductionDevice.value, dryer)
   assert.deepEqual(r.selectedProductionDeviceKeys.value, ['washer', 'dryer'])
   assert.deepEqual(r.deviceParameterDraft, parameters)
   assert.deepEqual(r.deviceMeteringValidityDraft, metering)
-  r.showProductionDeviceParameters(washer)
+  r.showProductionDeviceParameters(washer.key)
   assert.equal(r.activeProductionDevice.value, washer)
   assert.deepEqual(r.deviceParameterDraft, parameters)
   assert.deepEqual(r.deviceMeteringValidityDraft, metering)
@@ -48,18 +49,21 @@ test('switching to an already selected dryer preserves both devices and their en
 
 test('the parameter action cannot select an unused device or change the active device during submission', () => {
   const { runtime: r, dryer, alternate } = harness()
-  r.showProductionDeviceParameters(alternate)
+  r.showProductionDeviceParameters(alternate.key)
   assert.equal(r.selectedProductionDeviceKey.value, 'washer')
   assert.deepEqual(r.selectedProductionDeviceKeys.value, ['washer', 'dryer'])
   r.payloadLoading.value = true
-  r.showProductionDeviceParameters(dryer)
+  r.showProductionDeviceParameters(dryer.key)
+  r.toggleProductionDeviceSelection(dryer)
+  r.toggleProductionDeviceSelection(alternate)
+  assert.deepEqual(r.selectedProductionDeviceKeys.value, ['washer', 'dryer'])
   assert.equal(r.selectedProductionDeviceKey.value, 'washer')
   assert.deepEqual(r.deviceParameterDraft.dryer, { temperature: 60, time: 3 })
 })
 
 test('explicitly deselecting a device still removes its draft and activates the remaining device', () => {
   const { runtime: r, dryer, washer } = harness()
-  r.showProductionDeviceParameters(dryer)
+  r.showProductionDeviceParameters(dryer.key)
   r.toggleProductionDeviceSelection(dryer)
   assert.deepEqual([...r.selectedProductionDeviceKeys.value], ['washer'])
   assert.equal(r.activeProductionDevice.value, washer)
@@ -75,22 +79,24 @@ test('single-choice device selection still replaces only its own device group', 
   assert.equal(r.activeProductionDevice.value, alternate)
 })
 
-test('device codes switch parameters and checkboxes select devices without a separate parameter row', () => {
+test('the entire card toggles selection except the metering box, and parameter switching stays separate', () => {
   const { descriptor, errors } = parse(source, { filename })
   assert.deepEqual(errors, [])
   const script = compileScript(descriptor, { id: 'production-device-switch-test' })
   const template = compileTemplate({ source: descriptor.template.content, filename, id: 'production-device-switch-test', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
-  const button = descriptor.template.content.match(/<button\s[^>]*class="device-tab"[^>]*>/)?.[0]
-  assert.ok(button)
-  assert.match(button, /:disabled="payloadLoading"/)
-  assert.match(button, /:aria-label="`\$\{device.label\}设备参数`"/)
-  assert.match(button, /:aria-pressed="selectedProductionDeviceKey === device.key"/)
-  assert.match(button, /@click="selectedProductionDeviceKeys.includes\(device.key\)\s*\? showProductionDeviceParameters\(device\)\s*: toggleProductionDeviceSelection\(device\)"/)
+  const card = between('class="frontline-production-device-card device-tab-card"', 'class="frontline-production-device-empty')
+  assert.match(card, /^[^>]*@click="toggleProductionDeviceSelection\(device\)"/)
+  assert.equal(card.match(/@click/g).length, 2)
+  assert.match(card, /<label @click.stop>\s*<input[^>]*data-frontline-device-metering-validity[^>]*\/>\s*<span[^>]*>✓<\/span>\s*<\/label>\s*<em>在计量效期内<\/em>/)
+  const picker = between('v-if="selectedProductionDeviceCards.length > 1"', '</select>')
+  assert.match(picker, /:disabled="payloadLoading"/)
+  assert.match(picker, /@change="showProductionDeviceParameters\(/)
+  assert.match(picker, /v-for="device in selectedProductionDeviceCards"/)
   const checkbox = descriptor.template.content.match(/<button\s[^>]*class="device-tab-selection"[^>]*>/)?.[0]
   assert.ok(checkbox)
   assert.match(checkbox, /role="checkbox"/)
   assert.match(checkbox, /:aria-checked="selectedProductionDeviceKeys.includes\(device.key\)"/)
-  assert.match(checkbox, /@click="toggleProductionDeviceSelection\(device\)"/)
+  assert.match(checkbox, /:disabled="payloadLoading"/)
   assert.doesNotMatch(descriptor.template.content, /填写参数|data-frontline-production-device-parameters/)
 })

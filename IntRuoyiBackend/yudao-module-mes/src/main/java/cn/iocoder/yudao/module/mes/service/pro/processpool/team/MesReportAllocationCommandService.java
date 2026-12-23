@@ -809,6 +809,36 @@ public class MesReportAllocationCommandService {
         return rejectedReview.getId();
     }
 
+    /** 已驳回的误报只取消原整改，不再次驳回、重算产量或改写原签名。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void closeWrongEmployeeReturn(Long eventId, Long leaderUserId, MesSubmissionReviewExpectedContext expected,
+                                         String signaturePassword) {
+        gxpAuditService.acquireLedgerLock();
+        adminUserApi.lockSignatureIdentity(leaderUserId);
+        var event = requireEvent(eventId, true);
+        if (!MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionSubmitEvent");
+        }
+        scopeService.assertCanAccessEmployee(leaderUserId, "PRODUCTION", event.getActualEmployeeId());
+        assertScope(event, leaderUserId, "PRODUCTION");
+        validateDisplayedProductionContext(event, readStateForReview(event), expected);
+        var review = reviewMapper.selectLatestByEventIdForUpdate(eventId);
+        if (review == null || !"REJECTED".equals(review.getReviewStatus())
+                || !Integer.valueOf(0).equals(review.getReviewRound()) || review.getSupersededReviewId() != null
+                || !Objects.equals(leaderUserId, review.getLeaderUserId())
+                || returnCorrectionResolver.find(event, review) != null
+                || !allocationMapper.selectListByEventIdForUpdate(eventId).isEmpty()) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "生产");
+        }
+        nonconformanceReviewService.ensureWorkOrderNotFrozen(event.getWorkOrderId(), "结束误报整改");
+        assertActiveOrdersOpenForProduction(Set.of(requireSubmittedActiveOrderId(event)), Map.of());
+        var task = handoffService.requireWrongEmployeeReturn(event, review, leaderUserId);
+        Long signatureId = signatureService.recordTeamLeaderReviewSignature(leaderUserId, signaturePassword,
+                "员工选错，结束报工整改。报工编号 " + eventId + "，驳回编号 " + review.getId() + "，待办编号 " + task.getId(),
+                "PROCESS_POOL_EVENT", eventId, "生产组长结束误报整改");
+        handoffService.cancelWrongEmployeeReturn(task, leaderUserId, signatureId);
+    }
+
     private void appendAllocationGxpAudit(String operationId, MesProProcessPoolEventDO event,
                                           Integer beforeVersion, List<Map<String, Object>> beforeAllocations,
                                           Integer afterVersion, List<MesProcessPoolReportAllocationDO> allocations,

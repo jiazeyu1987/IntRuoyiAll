@@ -153,7 +153,8 @@ test('国内延续 distinguishes pending choices, void A, keep B, replay C and c
   strict.equal(relation.length,4)
   strict.ok(relation[0].includes('已作废') && relation[1].includes('已作废'))
   strict.ok(relation[2].includes('生效时沿用') && relation[3].includes('待生效期间新增'))
-  strict.equal(renewalDecisions(next,[next]).filter(s=>s.includes('未返回可查看原件')).length,3)
+  strict.equal(renewalDecisions(next,[next]).filter(s=>s.includes('未返回可查看原件')).length,2)
+  strict.match(renewalDecisions(next,[next])[1],/原件已作废/)
   strict.ok(view(next).notices.some(s=>s.includes('2 项')))
   strict.equal(view(next).notices.filter(s=>s.includes('2025-06-24')).length,2)
   strict.ok(view(next).notices.some(s=>s.includes('待生效期间新增')))
@@ -170,6 +171,23 @@ test('国内延续 distinguishes pending choices, void A, keep B, replay C and c
   strict.equal(rows(view(next,all),'renewal').length,4)
   strict.equal(view(next,all).current.find(f=>f.id===1110).treatment,'沿用')
   strict.equal(buildRecords(v,all).find(r=>r.title==='延续').fields.find(f=>f.label==='产品分类是否变更').value,'否')
+  const carried = old.files.filter(f=>f.ownerType==='CHANGE').map(f=>({...f, accessVersionId:11,sourceSnapshotId:102}))
+  next.files.push(...carried,
+    {...file(2222,'CHANGE',22,'CHANGE_OTHER_FILE'),accessVersionId:11,sourceSnapshotId:102},
+    {...file(2111,'CHANGE',21,'CHANGE_APPROVAL'),accessVersionId:11,sourceSnapshotId:101},
+    {...file(4444,'CHANGE',44,'CHANGE_APPROVAL'),accessVersionId:11,sourceSnapshotId:104})
+  const currentOnly=view(next)
+  strict.deepEqual(currentOnly.current.filter(f=>f.section==='批件').map(f=>f.ownerId),[22,23])
+  strict.equal(currentOnly.current.find(f=>f.id===2222).treatment,'沿用')
+  strict.equal(currentOnly.current.find(f=>f.id===2222).sourceSnapshotId,102)
+  strict.equal(currentOnly.all.some(f=>[2111,4444].includes(f.id)),false)
+  strict.equal(currentOnly.notices.length,0)
+  strict.equal(renewalDecisions(next,[next]).some(s=>s.includes('未返回可查看原件')),false)
+  strict.equal(view(next,all).current.filter(f=>f.section==='批件').length,2)
+  strict.equal(view(next,[next],true,next.snapshots[1]).current.some(f=>f.ownerType==='CHANGE'),false)
+  const retainedCatalog=downloadCatalog([next]).files.filter(f=>f.source.includes('变更批件 #'))
+  strict.equal(retainedCatalog.length,3)
+  strict.ok(retainedCatalog.every(f=>!f.historical && f.materialStatus==='当前适用 · 沿用'))
 })
 
 const ceFacts = { productNameEn:'English Name', tradeName:'Trademark', notifiedBodyCode:'2189', productCode:'ARCHIVE-ONLY',

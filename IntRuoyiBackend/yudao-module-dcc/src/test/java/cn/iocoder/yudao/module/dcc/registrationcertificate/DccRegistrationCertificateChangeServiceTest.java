@@ -622,15 +622,30 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         seedCurrentCertificate();
         var fda=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();fda.setCertificateType("FDA");fda.setOwnProduct(false);fda.setClassification("Class II");fda.setTradeName("产品");fda.setSubmissionType("PMA");fda.setKpNumber("P123");fda.setRegulationCode("21 CFR 880.XXXX");fda.setListingNumber("L123");fda.setListingDate(LocalDate.of(2026,1,1));fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setChangeDescription("历史说明");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001",fda.toJson());
-        var c=new DccRegistrationCertificateChangeCommand(1L,99L,"fda-description","trace-fda",1001L,3,null,Map.of("CERTIFICATE_INFORMATION",fda.toJson()),null,null,null,null,null,changeFile("approval"),null,java.util.List.of(),java.util.List.of(changeFile("description")));
+        var c = pmaChange(fda.toJson(), true, true);
         assertThrows(ServiceException.class,()->service.submitChangeForApproval(c));
         assertEquals(0,count("SELECT COUNT(*) FROM dcc_registration_certificate_change"));
         fda.setChangeDescription("新增规格沿用原P号");
-        var updated=new DccRegistrationCertificateChangeCommand(1L,99L,"fda-description","trace-fda",1001L,3,null,Map.of("CERTIFICATE_INFORMATION",fda.toJson()),null,null,null,null,null,changeFile("approval"),null,java.util.List.of(),java.util.List.of(changeFile("description")));
+        for (boolean summary : List.of(true, false)) {
+            var missing = pmaChange(fda.toJson(), summary, !summary);
+            var failure = assertThrows(ServiceException.class, () -> service.submitChangeForApproval(missing));
+            assertTrue(failure.getMessage().contains(summary ? "Labeling" : "Summary"));
+            assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_change"));
+            assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request WHERE certificate_id=1001"));
+        }
+        var updated = pmaChange(fda.toJson(), true, true);
         Long requestId = service.submitChangeForApproval(updated);
         org.junit.jupiter.api.Assertions.assertTrue(jdbcTemplate.queryForMap("SELECT approval_date FROM dcc_registration_certificate_change WHERE approval_request_id=?",requestId).get("approval_date") == null);
         String detail = text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?",requestId);
         org.junit.jupiter.api.Assertions.assertFalse(JsonUtils.parseObject(detail,Map.class).containsKey("approvalDate"));
+    }
+
+    private DccRegistrationCertificateChangeCommand pmaChange(String facts, boolean summary, boolean labeling) {
+        return new DccRegistrationCertificateChangeCommand(1L, 99L, "fda-description", "trace-fda", 1001L,
+                3, null, Map.of("CERTIFICATE_INFORMATION", facts), null, null, null, null, null,
+                changeFile("approval"), null, List.of(), List.of(), null, List.of(), List.of(),
+                summary ? List.of(changeFile("summary")) : List.of(),
+                labeling ? List.of(changeFile("labeling")) : List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     @Test
