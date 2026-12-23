@@ -56,11 +56,12 @@
               <el-button
                 v-if="canDeleteRegistrationCertificate"
                 type="danger"
-                :disabled="selectedCurrentPage.length === 0 || loading"
-                :loading="deletingCertificate"
+                :disabled="selectedCertificates.length === 0 || !currentQuerySucceeded || loading"
+                :loading="selectingAll || deletingCertificate"
                 @click="handleDeleteCertificate()"
               >
                 <Icon icon="ep:delete" class="mr-5px" />删除
+                <span v-if="selectedCertificates.length">（{{ selectedCertificates.length }}）</span>
               </el-button>
             </template>
 
@@ -68,7 +69,8 @@
               <div class="registration-certificate-current-table-scroll-region">
                 <el-table
                   ref="currentTableRef"
-                  v-loading="loading || deletingCertificate"
+                  v-loading="loading || selectingAll || deletingCertificate"
+                  :element-loading-text="selectingAll ? '正在勾选所有页的注册证' : ''"
                   class="registration-certificate-current-table"
                   data-user-table-column-explicit
                   :data-user-table-key="CURRENT_TABLE_KEY"
@@ -84,7 +86,27 @@
                   @sort-change="handleTemplateSortChange"
                   @selection-change="handleCertificateSelectionChange"
                 >
-                <el-table-column type="selection" :reserve-selection="true" width="55" fixed="left" />
+                <el-table-column v-if="canDeleteRegistrationCertificate" width="55" fixed="left" align="center">
+                  <template #header>
+                    <el-checkbox
+                      aria-label="全选当前查询结果（含所有页）"
+                      title="全选当前查询结果（含所有页）"
+                      :model-value="allCertificatesSelected"
+                      :indeterminate="selectedCertificates.length > 0 && !allCertificatesSelected"
+                      :disabled="!currentQuerySucceeded || !total || selectingAll || deletingCertificate"
+                      @change="toggleAllCertificates"
+                    />
+                  </template>
+                  <template #default="{ row }">
+                    <el-checkbox
+                      :aria-label="`选择注册证 ${row.certificateNo || row.certificateId}`"
+                      :model-value="selectedVersionIds.has(String(row.versionId))"
+                      :disabled="!currentQuerySucceeded || selectingAll || deletingCertificate"
+                      @change="toggleCertificate(row, $event)"
+                    />
+                  </template>
+                </el-table-column>
+                <el-table-column v-else type="selection" :reserve-selection="true" width="55" fixed="left" />
                 <el-table-column
                   v-for="column in currentColumns.filter(item => item.visible && item.key !== 'actions')"
                   :key="column.key"
@@ -150,7 +172,7 @@
                         v-if="canDeleteRegistrationCertificate"
                         link
                         type="danger"
-                        :disabled="deletingCertificate || row.hasPendingChange || row.hasPendingRenewal"
+                        :disabled="deletingCertificate || selectingAll || !currentQuerySucceeded || row.hasPendingChange || row.hasPendingRenewal"
                         @click="handleDeleteCertificate(row)"
                       >删除</el-button>
                     </div>
@@ -444,11 +466,11 @@ const oldQueryError = ref('')
 const loading = currentRequest.loading
 const oldLoading = oldRequest.loading
 const list = ref<DccRegistrationCertificatePageItemVO[]>([])
-const selectedCertificates = ref<DccRegistrationCertificatePageItemVO[]>([])
-const selectedCurrentPage = computed(() => {
-  const ids = new Set(list.value.map(row => String(row.versionId)))
-  return selectedCertificates.value.filter(row => ids.has(String(row.versionId)))
-})
+type CertificateSelection = Pick<DccRegistrationCertificatePageItemVO,
+  'certificateId' | 'versionId' | 'certificateNo' | 'productName' | 'rowVersion'>
+const selectedCertificates = ref<CertificateSelection[]>([])
+const selectingAll = ref(false)
+const selectedVersionIds = computed(() => new Set(selectedCertificates.value.map(row => String(row.versionId))))
 const currentTableRef = ref<{ clearSelection: () => void; sort: (prop: string, order: string) => void; clearSort: () => void }>()
 let synchronizingCurrentSort = false
 const currentQuerySucceeded = ref(false)
@@ -460,10 +482,63 @@ const exportDisabledReason = computed(() => loading.value ? '正在查询'
 const deletingCertificate = ref(false)
 const message = useMessage()
 const handleCertificateSelectionChange = (rows: DccRegistrationCertificatePageItemVO[]) => {
+  if (canDeleteRegistrationCertificate.value) return
   selectedCertificates.value = [...new Map(rows.map(row => [String(row.versionId), row])).values()]
 }
 const oldList = ref<DccRegistrationCertificateOldIndexItemVO[]>([])
 const total = ref(0)
+const allCertificatesSelected = computed(() =>
+  total.value > 0 && selectedVersionIds.value.size === total.value &&
+  list.value.every(row => selectedVersionIds.value.has(String(row.versionId)))
+)
+const toggleCertificate = (row: CertificateSelection, checked: boolean | string | number) => {
+  if (checked) selectedCertificates.value.push(row)
+  else selectedCertificates.value = selectedCertificates.value.filter(item => String(item.versionId) !== String(row.versionId))
+}
+const toggleAllCertificates = async (checked: boolean | string | number) => {
+  if (selectingAll.value || deletingCertificate.value || !currentQuerySucceeded.value) return
+  selectedCertificates.value = []
+  if (!checked) return
+  const expected = total.value
+  if (list.value.length === expected) {
+    selectedCertificates.value = [...list.value]
+    return
+  }
+
+  // 先固定所有页的 ID 和版本，删除后分页位置会改变。
+  const generation = currentRequest.generation.value
+  const query = cloneExportQuery(appliedExportQuery.value)
+  const pageSize = 100
+  const rows = new Map<string, CertificateSelection>()
+  const changed = '注册证列表已变化，请重新查询后全选'
+  selectingAll.value = true
+  try {
+    for (let pageNo = 1; rows.size < expected; pageNo++) {
+      const page = await getRegistrationCertificatePage({ ...query, pageNo, pageSize })
+      if (generation !== currentRequest.generation.value) return
+      if (page.total !== expected || page.list.length !== Math.min(pageSize, expected - rows.size)) {
+        throw new Error(changed)
+      }
+      for (const { certificateId, versionId, certificateNo, productName, rowVersion } of page.list) {
+        const key = String(certificateId)
+        if (rows.has(key)) throw new Error(changed)
+        rows.set(key, { certificateId, versionId, certificateNo, productName, rowVersion })
+      }
+    }
+    for (const row of list.value) {
+      const match = rows.get(String(row.certificateId))
+      if (!match || String(match.versionId) !== String(row.versionId) || match.rowVersion !== row.rowVersion) {
+        throw new Error(changed)
+      }
+    }
+    selectedCertificates.value = [...rows.values()]
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '全选注册证失败，请重新查询')
+    throw error
+  } finally {
+    selectingAll.value = false
+  }
+}
 const oldTotal = ref(0)
 const showUploadDialog = ref(false)
 const showRenewalDialog = ref(false)
@@ -829,26 +904,42 @@ const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO) => {
 }
 
 const handleDeleteCertificate = async (row?: (typeof list.value)[number]) => {
-  if (!canDeleteRegistrationCertificate.value) return
-  const rows = row ? [row] : [...selectedCurrentPage.value]
-  if (rows.length === 0 || deletingCertificate.value) return
+  if (!canDeleteRegistrationCertificate.value || !currentQuerySucceeded.value ||
+      deletingCertificate.value || selectingAll.value) return
+  const rows = row ? [row] : [...selectedCertificates.value]
+  if (rows.length === 0) return
+  const generation = currentRequest.generation.value
   deletingCertificate.value = true
   try {
     try {
       const target = rows.length === 1
         ? `注册证（ID：${rows[0].certificateId}，产品：${rows[0].productName}，编号：${rows[0].certificateNo == null || rows[0].certificateNo === '' ? '未填写' : rows[0].certificateNo}）`
-        : `选中的 ${rows.length} 条注册证`
+        : allCertificatesSelected.value
+          ? `当前查询结果中的全部 ${rows.length} 条注册证（含所有页）`
+          : `选中的 ${rows.length} 条注册证（含跨页勾选）`
       await message.delConfirm(`确认删除${target}吗？删除后从列表移除，历史版本、附件和审计证据仍保留。多选时逐条处理，失败项仍保留在列表中。`)
     } catch (error) {
       if (error === 'cancel' || error === 'close') return
       throw error
     }
-    const results = await Promise.allSettled(rows.map((row) =>
-      deleteRegistrationCertificate(row.certificateId, row.rowVersion, createSecureUuid())
-    ))
-    const failures = results.flatMap((result, index) => result.status === 'rejected'
-      ? [{ certificateNo: rows[index].certificateNo, reason: result.reason }]
-      : [])
+    if (generation !== currentRequest.generation.value || !canDeleteRegistrationCertificate.value) {
+      message.error('查询结果或权限已变化，请重新确认删除范围')
+      return
+    }
+    const commands = rows.map(item => ({ item, key: createSecureUuid() }))
+    const failures: { certificateNo: string; reason: unknown }[] = []
+    const batchSize = 6
+    for (let start = 0; start < commands.length; start += batchSize) {
+      const batch = commands.slice(start, start + batchSize)
+      const results = await Promise.allSettled(batch.map(({ item, key }) =>
+        deleteRegistrationCertificate(item.certificateId, item.rowVersion, key)
+      ))
+      results.forEach((result, index) => {
+        if (result.status !== 'rejected') return
+        const item = batch[index].item
+        failures.push({ certificateNo: item.certificateNo || String(item.certificateId), reason: result.reason })
+      })
+    }
     const deletedCount = rows.length - failures.length
     if (failures.length > 0) {
       message.error(`已删除 ${deletedCount} 条，${failures.length} 条删除失败：${failures.map((item) => item.certificateNo).join('、')}。历史证据已保留。`)
@@ -856,7 +947,10 @@ const handleDeleteCertificate = async (row?: (typeof list.value)[number]) => {
     if (deletedCount > 0) {
       currentTableRef.value?.clearSelection()
       selectedCertificates.value = []
-      if (list.value.length === deletedCount && queryParams.pageNo > 1) queryParams.pageNo -= 1
+      if (generation === currentRequest.generation.value) {
+        const lastPage = Math.max(1, Math.ceil((total.value - deletedCount) / queryParams.pageSize))
+        queryParams.pageNo = Math.min(queryParams.pageNo, lastPage)
+      }
       await loadPage()
       await loadOldIndexPage()
     }

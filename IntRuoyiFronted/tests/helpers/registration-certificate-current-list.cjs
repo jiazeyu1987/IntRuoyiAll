@@ -33,7 +33,7 @@ const js = ts.transpileModule(declarations.map(item => item.getText(ast)).join('
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 }).outputText
 const setup = new Function('currentColumns', 'userStore', 'checkPermi', 'checkRole', 'router',
-  'ElMessage', 'ref', 'computed', js + '\nreturn {' + names.join(',') + '}')
+  'ElMessage', 'ref', 'computed', 'parseFacts', 'isFiling', js + '\nreturn {' + names.join(',') + '}')
 
 const columnsFor = api => load(base + 'index/useCurrentListColumns.ts', {
   vue, './listModel': model, '@/api/system/userTableColumnConfig': api
@@ -77,15 +77,17 @@ async function renderCurrentList({ types = [], row, cell, roles = [], permission
         required => required.some(code => permissions.includes(code)),
         required => required.some(role => roles.includes(role)),
         { push: target => routes.push(target) }, { warning: text => warnings.push(text) },
-        vue.ref, vue.computed)
+        vue.ref, vue.computed, facts.parseFacts, facts.isFiling)
       return {
-        ...actions, ...state, parseFacts: facts.parseFacts, cellValue: model.cellValue,
+        ...actions, ...state, parseFacts: facts.parseFacts, isFiling: facts.isFiling, cellValue: model.cellValue,
         currentColumns: current.columns, sortColumnAttrs: item => ({ sortable: item.sortable }),
+        currentQuerySucceeded: true, selectingAll: false,
         handleDeleteCertificate: item => deletes.push(item)
       }
     },
     render
   })
+  app.component('el-checkbox', require('element-plus').ElCheckbox)
   app.component('el-table-column', (props, { slots }) => {
     columns.push({ ...props })
     const key = props.fixed === 'right' ? 'actions' : props.prop
