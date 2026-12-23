@@ -1344,7 +1344,8 @@
     "20261221_mes_manager_release_task_entitlements.sql",
     "20261223_dcc_product_catalog_directory.sql",
     "20261221_dcc_registration_certificate_form_materials.sql",
-    "20261223_dcc_registration_certificate_ce_product_list_proof.sql"
+    "20261223_dcc_registration_certificate_ce_product_list_proof.sql",
+    "20261223_dcc_registration_certificate_project_identity.sql"
   ],
   "migrationScopes": [
     {

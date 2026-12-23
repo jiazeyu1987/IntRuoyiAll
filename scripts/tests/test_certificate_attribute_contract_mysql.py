@@ -1,8 +1,9 @@
 """Run the current certificate migration/contract against isolated real MySQL.
 
 No target servers, business data, ports or persistent volumes are used.
-Requires the existing mysql:8.0.39 image. Run directly with Python.
+Run directly with Python using a locally installed MySQL 8.0 image (--image).
 """
+import argparse
 import json
 import re
 import subprocess
@@ -14,9 +15,14 @@ ROOT = Path(__file__).resolve().parents[2]
 SQL = ROOT / 'IntRuoyiBackend/sql/mysql'
 NAME = 'codex-certificate-contract-' + uuid.uuid4().hex[:10]
 LABEL = 'certificate-attribute-contract-1212'
-IMAGE = 'mysql:8.0.39'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--image', choices=['mysql:8.0.39', 'mysql:8.0.40'], default='mysql:8.0.39')
+IMAGE = parser.parse_args().image
 CONTRACT = (SQL / 'database-contracts/dcc-certificate-retained-delete.sql').read_text('utf-8')
-MIGRATION = (SQL / '20261211_dcc_registration_certificate_attribute_modification.sql').read_text('utf-8')
+PREVIOUS = (SQL / '20261211_dcc_registration_certificate_attribute_modification.sql').read_text('utf-8')
+MIGRATION_ID = '20261223_dcc_registration_certificate_project_identity'
+MIGRATION = (SQL / (MIGRATION_ID + '.sql')).read_text('utf-8')
+PREFLIGHT = (SQL / 'target-preflight' / (MIGRATION_ID + '.preflight.sql')).read_text('utf-8')
 OLD_MIGRATION = (SQL / '20261127_dcc_registration_certificate_retained_delete.sql').read_text('utf-8')
 MASTER = 'trg_dcc_reg_cert_master_immutable_bu'
 old_trigger = re.search(r'CREATE TRIGGER ' + MASTER + r'\b.*?END\$\$', OLD_MIGRATION, re.S).group()
@@ -45,15 +51,16 @@ def contract_status():
 subprocess.run(['docker', 'image', 'inspect', IMAGE], check=True, capture_output=True)
 container_id = subprocess.check_output([
     'docker', 'run', '--detach', '--name', NAME, '--network', 'none', '--memory', '1g',
-    '--cpus', '2', '--tmpfs', '/var/lib/mysql:rw,size=536870912', '--label', 'intruoyi.task=' + LABEL,
+    '-e', 'MYSQL_INITDB_SKIP_TZINFO=1', '--cpus', '2', '--tmpfs', '/var/lib/mysql:rw,size=536870912', '--label', 'intruoyi.task=' + LABEL,
     '-e', 'MYSQL_ALLOW_EMPTY_PASSWORD=yes', IMAGE, '--innodb-redo-log-capacity=67108864'
 ]).decode().strip()
 try:
-    for _ in range(120):
+    deadline = time.monotonic() + 900
+    while time.monotonic() < deadline:
         ping = subprocess.run(['docker', 'exec', NAME, 'mysqladmin', '-uroot', 'ping'], capture_output=True)
         if ping.returncode == 0 and subprocess.check_output(['docker', 'exec', NAME, 'cat', '/proc/1/comm']).strip() == b'mysqld':
             break
-        time.sleep(.5)
+        time.sleep(2)
     else:
         raise RuntimeError('Isolated MySQL did not become ready')
     query('''CREATE DATABASE fixture; USE fixture;
@@ -66,7 +73,7 @@ CREATE TABLE dcc_registration_certificate_version (id BIGINT,tenant_id BIGINT,st
 CREATE TABLE dcc_registration_certificate_snapshot (id BIGINT,tenant_id BIGINT,version_id BIGINT,deleted TINYINT,facts_json JSON);
 CREATE TABLE dcc_registration_certificate_access_request (id BIGINT,tenant_id BIGINT,certificate_id BIGINT,deleted TINYINT,status VARCHAR(32),request_type VARCHAR(64),detail_json JSON);
 CREATE TABLE dcc_registration_certificate_bpm_binding (tenant_id BIGINT,request_id BIGINT,status VARCHAR(32));
-CREATE TABLE dcc_project_code (id BIGINT,tenant_id BIGINT,product_master_id BIGINT,deleted TINYINT);
+CREATE TABLE dcc_project_code (id BIGINT,tenant_id BIGINT,product_master_id BIGINT,deleted TINYINT,library_scope VARCHAR(24),status VARCHAR(24));
 CREATE TABLE dcc_registration_certificate_audit (
  tenant_id BIGINT,owner_company_id BIGINT,certificate_id BIGINT,version_id BIGINT,snapshot_id BIGINT,
  event_key VARCHAR(64),event_type VARCHAR(64),actor_id BIGINT,result VARCHAR(32),result_code VARCHAR(32),detail_json JSON,
@@ -93,16 +100,85 @@ CREATE TABLE dcc_registration_certificate_audit (
     fixture('DELIMITER $$\n' + old_trigger + '\nDELIMITER ;')
     assert contract_status() == 'DATABASE_CONTRACT_FAIL:dcc-certificate-retained-delete'
     checks.append('old master trigger is rejected by the current release contract')
+    # This is a real approved project reassignment. Both product snapshots and the
+    # original certificate master stay intact even when the new project's master differs.
+    def reassign(master, expected, *, old=None, updated=None, reviewed=None,
+                 approval='APPROVED', tenant=7, project_status='ENABLE', scope='PROJECT',
+                 project_tenant=7, revision=5, request_status='APPROVED', new_master=None, project_master='30'):
+        base = {'projectCodeIds': [50], 'ownProduct': True,
+                'projectProducts': [], 'catalogDetailIds': [701, 702]}
+        base.update(old or {})
+        after = dict(base, projectCodeIds=[51])
+        after.update(updated or {})
+        if base.get('projectProducts') is None:
+            del base['projectProducts']
+            if 'projectProducts' not in (updated or {}):
+                del after['projectProducts']
+        choice = {'ownerCompanyId': 8, 'ownProduct': True, 'projectCodeIds': [51],
+                  'products': base.get('projectProducts')}
+        choice.update(reviewed or {})
+        request = {'operation': 'MODIFY_CERTIFICATE_ATTRIBUTES', 'snapshotId': 300,
+                   'input': {'expectedRowVersion': revision, 'projectCodeIds': [51]},
+                   'before': {'products': base.get('projectProducts'), 'projectCodeIds': [50]},
+                   'after': choice}
+        sql = f"""
+START TRANSACTION;
+INSERT INTO dcc_registration_certificate VALUES(2,7,8,{master},50,'2025-12-01',0,'ACTIVE',5,3000,NULL,300,'55',NOW(),'55');
+INSERT INTO dcc_project_code VALUES(51,{project_tenant},{project_master},0,'{scope}','{project_status}');
+INSERT INTO dcc_registration_certificate_snapshot VALUES
+ (300,7,3000,0,'{json.dumps(base)}'),(301,7,3000,0,'{json.dumps(after)}');
+INSERT INTO dcc_registration_certificate_access_request
+ VALUES(2,{tenant},2,0,'{request_status}','UPLOAD_CERTIFICATE','{json.dumps(request)}');
+INSERT INTO dcc_registration_certificate_bpm_binding VALUES(7,2,'{approval}');
+UPDATE dcc_registration_certificate SET project_code_id=51,product_master_id={new_master or master},
+ current_snapshot_id=301,row_version=6 WHERE id=2;
+SELECT project_code_id,product_master_id,current_snapshot_id,row_version FROM dcc_registration_certificate WHERE id=2;
+ROLLBACK;
+"""
+        result = fixture(sql, rejected=not expected)
+        if expected:
+            assert result == f'51\t{master}\t301\t6', result
+
+    assert fixture(PREFLIGHT).endswith(':UNSUPPORTED_MASTER_TRIGGER')
+    fixture(PREVIOUS)
+    assert contract_status() == 'DATABASE_CONTRACT_FAIL:dcc-certificate-retained-delete'
+    reassign('NULL', False)
+    reassign('20', False)
+    checks.append('12/11 blocks a valid reassignment with a different or missing original master')
+    assert fixture(PREFLIGHT) == 'TARGET_PREFLIGHT_PASS:' + MIGRATION_ID
     fixture(MIGRATION)
+    assert fixture(PREFLIGHT).endswith(':UNSUPPORTED_MASTER_TRIGGER')
     assert contract_status() == 'DATABASE_CONTRACT_PASS:dcc-certificate-retained-delete'
     checks.append('actual migration produces the exact current contract')
     fixture(MIGRATION.replace("b.status='APPROVED'", "b.status='PENDING'"))
     assert contract_status() == 'DATABASE_CONTRACT_FAIL:dcc-certificate-retained-delete'
     fixture(MIGRATION)
     checks.append('changing the required approval state is rejected')
+    reassign('NULL', True)
+    reassign('NULL', True, project_master='NULL')
+    reassign('NULL', True, old={'projectProducts': None, 'projectProduct': {'id': 52}})
+    reassign('20', True, old={'catalogDetailIds': None, 'projectProducts': []})
+    reassign('20', True, old={'catalogDetailIds': [], 'projectProducts': [{'id': 52}]})
+    reassign('20', True, old={'catalogDetailIds': [701], 'projectProduct': {'id': 52}})
+    reassign('20', True, old={'projectProducts': [{'id': 52}, {'id': 53}]})
+    checks.append('a project change retains null and non-null masters, legacy products and zero, one or several catalog selections')
+    for kwargs in [
+        {'old': {'catalogDetailIds': None}, 'updated': {'catalogDetailIds': []}},
+        {'tenant': 8}, {'project_tenant': 8}, {'scope': 'GENERAL'}, {'project_status': 'DISABLE'},
+        {'approval': 'PENDING'}, {'request_status': 'SUBMITTED'}, {'revision': 4},
+        {'new_master': '27'}, {'new_master': '30'}, {'reviewed': {'products': [{'id': 52}]}},
+        {'updated': {'catalogDetailIds': []}}, {'updated': {'projectProduct': {'id': 52}}},
+        {'updated': {'projectProducts': [{'id': 52}]}}, {'updated': {'ownProduct': False}},
+        {'updated': {'projectCodeIds': [50]}},
+        {'old': {'projectProducts': [{'id': 52}]}, 'updated': {'projectProducts': []}, 'reviewed': {'products': []}},
+    ]:
+        reassign('20', False, **kwargs)
+    reassign('NULL', False, project_master='NULL', project_tenant=8)
+    reassign('NULL', False, project_master='NULL', updated={'catalogDetailIds': []})
+    checks.append('unauthorized, stale, inactive, cross-tenant and changed relationship attempts are rejected')
     fixture('''INSERT INTO dcc_registration_certificate VALUES(1,1,10,20,30,'2000-01-01',0,'ACTIVE',1,100,NULL,1000,'55',NOW(),'55');
 INSERT INTO dcc_registration_certificate_version VALUES(100,1,'ACTIVE',0);
-INSERT INTO dcc_project_code VALUES(30,1,20,0),(31,1,21,0);
+INSERT INTO dcc_project_code VALUES(30,1,20,0,'PROJECT','ENABLE'),(31,1,21,0,'PROJECT','ENABLE');
 INSERT INTO dcc_registration_certificate_snapshot VALUES(1000,1,100,0,'{}'),(1001,1,100,0,'{"ownProduct":true,"projectCodeIds":[31],"projectProducts":[{"id":21}]}');
 ''')
     correction = 'UPDATE dcc_registration_certificate SET owner_company_id=11,product_master_id=21,project_code_id=31,current_snapshot_id=1001,row_version=2 WHERE id=1;'
