@@ -27,8 +27,10 @@
         <el-descriptions-item label="申请状态">{{ statusLabels[detail.status] || detail.status }}</el-descriptions-item>
         <el-descriptions-item label="申请时间（北京时间）">{{ formatRegistrationCertificateDateTime(detail.requestedAt) }}</el-descriptions-item>
         <el-descriptions-item v-if="!isFiling(facts)" label="所属公司">{{ detail.submission?.ownerCompanyName || '未填写' }}</el-descriptions-item>
+        <el-descriptions-item v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" label="申请时的产品名称">{{ detail.submission.productName || '未记录' }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.requestType === 'DOWNLOAD_FILE'" label="注册证名称">{{ detail.submission?.certificateName }}</el-descriptions-item>
         <el-descriptions-item label="申请说明">{{ detail.purpose || '未填写' }}</el-descriptions-item>
+        <el-descriptions-item v-if="disposition" label="延续生效时的处置选择" :span="2">{{ disposition }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.rejectReason" label="驳回原因">{{ detail.rejectReason }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.withdrawReason" label="撤回原因">{{ detail.withdrawReason }}</el-descriptions-item>
       </el-descriptions>
@@ -62,7 +64,7 @@
         <el-table-column label="变更后"><template #default="{row}"><div class="value-text">{{ formatRegistrationCertificateChangeValue(row.itemType,row.afterValueJson) }}</div></template></el-table-column>
       </el-table>
       <el-table v-if="!isFiling(facts) || detail.files.length" :data="detail.files" border class="mt-16px" empty-text="本次申请没有文件材料">
-        <el-table-column label="材料类型" width="160"><template #default="{row}">{{ fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
+        <el-table-column label="材料类型" width="160"><template #default="{row}">{{ pmaMaterialLabel(facts, row.fileKind) || fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
         <el-table-column prop="originalName" label="文件名" />
         <el-table-column label="操作" width="160">
           <template #default="{ row }">
@@ -85,8 +87,8 @@ import { onActivated, onDeactivated } from 'vue'
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
-import { approvalSnapshotFields, filingSubmissionFields } from './fields'
-import { isFiling, parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'
+import { approvalSnapshotFields, filingSubmissionFields, renewalDisposition } from './fields'
+import { isFiling, parseFacts, factLabels, factOptions, pmaMaterialLabel, type CertificateType } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, resolveRegistrationCertificateUserMessage } from '../shared/state'
 import { checkPermi } from '@/utils/permission'
@@ -106,6 +108,7 @@ const facts = computed(() => {
   const json = draft.value?.factsJson || detail.value?.submission?.factsJson
   return json ? parseFacts(json) : undefined
 })
+const disposition = computed(() => renewalDisposition(facts.value, detail.value?.submission))
 const modifiedFactRows = computed(() => {
   const submission = detail.value?.submission
   if (submission?.operation !== 'MODIFY_CERTIFICATE_ATTRIBUTES') return []

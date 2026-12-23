@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.file;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -168,11 +169,16 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             DccRegistrationCertificateDO certificate = requireCertificate(tenantId, version.getCertificateId());
             boolean pinned = sourceSnapshotId != null;
             if (detail != null) {
-                if (!certificate.getId().equals(detail.getCertificateId()) || !version.getId().equals(detail.getVersionId())
+                // The original snapshot stays on the change's source version, even after a renewal.
+                boolean retained = "CHANGE".equals(businessFile.getOwnerType()) && !version.getId().equals(detail.getVersionId())
+                        && Objects.equals(certificate.getCurrentVersionId(), detail.getVersionId())
+                        && detail.getVersionId() != null && detail.getVersionId().equals(
+                                DccRegistrationCertificateRetainedApproval.accessVersionId(jdbcTemplate, tenantId, businessFileId));
+                if (!certificate.getId().equals(detail.getCertificateId()) || (!version.getId().equals(detail.getVersionId()) && !retained)
                         || (pinned && "SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType()))) {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
                 }
-                accessPolicyService.assertFilePreviewAllowed(tenantId, userId, certificate.getId(), version.getId(), now);
+                accessPolicyService.assertFilePreviewAllowed(tenantId, userId, certificate.getId(), detail.getVersionId(), now);
             }
             var snapshot = requireFileSnapshot(tenantId, version, businessFile, pinned);
             if (pinned && !sourceSnapshotId.equals(snapshot.getId())) {

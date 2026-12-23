@@ -91,6 +91,7 @@ export const submissionTypes = [
   { value: 'ABBREVIATED_510K', label: 'Abbreviated 510(k)' }
 ]
 export const factLabels: Record<string, string> = {
+  ceCertificates: 'CE 证书记录（Rev.、证书编号、签发日期）', modelSpecifications: '型号规格列表', entrustedEnterprisesJson: '受托企业信息',
   projectCode:'项目代码',ownProduct:'是否瑛泰产品', ceRevision:'首条证书Rev.',ceCertificateNo:'首条证书编号',ceIssueDate:'首条证书签发日期',entrustedProduction:'是否委托生产',selfProduction:'是否自行生产',entrustedEnterpriseName:'受托企业',structureComposition:'结构组成',intendedUse:'适用范围／预期用途',technicalRequirements:'产品技术要求',residenceAddress:'住所／持证人地址',registrantName:'注册人名称',modelSpecification:'型号规格',productionAddress:'生产地址',certificateHolder: '证件持证主体', certificateType: '注册证类型', certificateStatus: '证件状态', registrationLink: '注册证链接', classification: '产品分类',
   productName: '产品中文名称', productNameEn: '产品英文名称', productCode: '产品代码', tradeName: '商品名', notifiedBodyCode: '公告机构代码',
   submissionType: '注册提交类型', kpNumber: 'K/P号', regulationCode: '法规监管代码', approvalDate: '批准日期',
@@ -115,6 +116,14 @@ export const creationFieldsFor = (type: CertificateType) => [
 ]
 export const requiredFactFieldsFor = (type: CertificateType, classification?: string): string[] =>
   isFiling({ certificateType: type, classification }) ? ['classification', 'certificateNo', 'approvalDate'] : ['classification', ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []), ...(type === 'CE' ? ['approvalDate', 'expiryDate'] : []), ...(type === 'FDA' ? ['tradeName', 'submissionType', 'regulationCode', 'listingNumber', 'listingDate', 'customerHeld', 'factoryRegistrationStatus'] : [])]
+export const dateOrderError = (facts: CertificateFacts, creation = false) => {
+  if (isFiling(facts)) return ''
+  if (creation && facts.certificateType === 'CE' && facts.approvalDate && facts.expiryDate && facts.approvalDate >= facts.expiryDate) return '批准日期必须早于有效期至'
+  if (facts.effectiveDate && facts.expiryDate && facts.effectiveDate >= facts.expiryDate) return '生效日期必须早于有效期至'
+  if (facts.firstObtainedDate && facts.effectiveDate && facts.firstObtainedDate > facts.effectiveDate) return '首次获证日期不能晚于生效日期'
+  return ''
+}
+
 export const validateCreationFacts = (facts: CertificateFacts) => {
   if (isFiling(facts)) return validateFacts(facts)
   const removed = ['changeDescription', ...(facts.certificateType === 'DOMESTIC' ? ['approvalDate'] : []), ...(facts.certificateType === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
@@ -123,7 +132,8 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
   }
   if (facts.certificateType === 'CE') {
     if (!facts.approvalDate) throw new Error('请填写批准日期')
-    if (facts.expiryDate && facts.approvalDate >= facts.expiryDate) throw new Error('批准日期必须早于有效期至')
+    const message = dateOrderError(facts, true)
+    if (message) throw new Error(message)
   }
   validateFacts(facts)
 }
@@ -137,8 +147,37 @@ export const factOptions = (field: string, type: CertificateType): Array<{label:
   if (field === 'customerHeld') return [{value:true,label:'是'},{value:false,label:'否'}]
   return []
 }
+const pmaLabels: Record<string, string> = {
+  REGISTRATION_CERTIFICATE: '批准信函',
+  CHANGE_APPROVAL: '批准信函',
+  FDA_PRODUCT_DESCRIPTION_SUMMARY: 'Summary',
+  FDA_PRODUCT_DESCRIPTION_LABELING: 'Labeling'
+}
+export const pmaMaterialLabel = (facts: CertificateFacts | undefined, kind: string): string | undefined =>
+  facts?.certificateType === 'FDA' && facts.submissionType === 'PMA' ? pmaLabels[kind] : undefined
+
 export const is510k = (facts: CertificateFacts) => facts.certificateType === 'FDA' && ['TRADITIONAL_510K', 'SPECIAL_510K', 'ABBREVIATED_510K'].includes(facts.submissionType)
 export const requiresKpNumber = (facts: CertificateFacts) => facts.certificateType === 'FDA' && !!facts.submissionType && facts.submissionType !== 'EXEMPT'
+export function formatAttributeValue(value: unknown, field: string): string {
+  if (value == null || value === '') return '（空）'
+  if (typeof value === 'boolean') return value ? '是' : '否'
+  if (Array.isArray(value)) {
+    if (field === 'ceCertificates') {
+      return value.map(row => [row.revision || '未填版本', row.certificateNo || '未填编号', row.issueDate || '未填签发日期'].join(' / ')).join('；') || '（空）'
+    }
+    return value.join('；') || '（空）'
+  }
+  return String(value)
+}
+
+export function validateCustomerHolder(facts: Record<string, unknown>) {
+  if (facts.customerHeld !== true) return
+  if (typeof facts.customerName !== 'string' || !facts.customerName.trim()) throw new Error('客户持证时请填写客户名称')
+  if (typeof facts.certificateHolder !== 'string' || !facts.certificateHolder.trim()) {
+    throw new Error('客户持证时请填写 510(k) / PMA Holder（持证主体）')
+  }
+}
+
 export const validateFacts = (facts: CertificateFacts) => {
   if (isFiling(facts)) {
     if (typeof facts.ownProduct !== 'boolean') throw new Error('请选择产品归属')
@@ -158,7 +197,13 @@ export const validateFacts = (facts: CertificateFacts) => {
   }
   if (requiresKpNumber(facts) && (typeof facts.kpNumber !== 'string' || !facts.kpNumber.trim())) throw new Error('请填写K/P号')
   if (facts.certificateType === 'FDA' && facts.submissionType !== 'EXEMPT' && !facts.approvalLetterStatus) throw new Error('请填写FDA批准信函状态')
-  if (facts.certificateType === 'FDA' && facts.customerHeld === true && (typeof facts.customerName !== 'string' || !facts.customerName.trim())) throw new Error('客户持证时请填写客户名称')
+  if (facts.certificateType === 'FDA') {
+    validateCustomerHolder(facts)
+    if (facts.customerHeld === false) {
+      delete facts.customerName
+      delete facts.certificateHolder
+    }
+  }
   const required = requiredFactFieldsFor(facts.certificateType)
   for (const field of required) if (facts[field] === undefined || facts[field] === null || facts[field] === '') throw new Error(`请填写${factLabels[field]}`)
   if (!isStandardClassification(facts.certificateType, facts.classification)) throw new Error('请选择当前注册证类型对应的产品分类')
@@ -169,8 +214,8 @@ export const validateFacts = (facts: CertificateFacts) => {
   }
   const revisions = new Set<string>()
   for (const row of facts.ceCertificates ?? []) { if (!row.revision?.trim() || revisions.has(row.revision.trim())) throw new Error('CE证书Rev.须填写且不能重复'); revisions.add(row.revision.trim()) }
-  if (facts.effectiveDate && facts.expiryDate && facts.effectiveDate >= facts.expiryDate) throw new Error('生效日期必须早于有效期至')
-  if (facts.firstObtainedDate && facts.effectiveDate && facts.firstObtainedDate > facts.effectiveDate) throw new Error('首次获证日期不能晚于生效日期')
+  const message = dateOrderError(facts)
+  if (message) throw new Error(message)
 }
 
 export const validateChangeFacts = (facts: CertificateFacts, before: CertificateFacts, newProductDescriptions = false) => {

@@ -96,7 +96,9 @@ public class DccRegistrationCertificateAttributeService {
         if(Objects.equals(before.ownerCompanyId(),after.ownerCompanyId()) && Objects.equals(before.ownProduct(),after.ownProduct())
                 && new HashSet<>(before.projectCodeIds()).equals(new HashSet<>(after.projectCodeIds()))
                 && Objects.equals(normalize(before.projectCode()),after.projectCode()) && factsChanges.isEmpty() && snapshotChanges.isEmpty()) throw invalidParamException("请至少修改一项内容");
-        var detail=new Submission(OPERATION,input,before,after,snapshot.getFactsJson(),snapshot.getProductName(),facts.getClassification(),
+        var reviewed = new Input(input.expectedRowVersion(), input.ownerCompanyId(), input.ownProduct(),
+                input.projectCodeIds(), input.projectCode(), input.reason(), input.sourceRequestId(), factsChanges, snapshotChanges);
+        var detail=new Submission(OPERATION,reviewed,before,after,snapshot.getFactsJson(),snapshot.getProductName(),facts.getClassification(),
                 facts.isFda()?facts.getKpNumber():facts.getCertificateNo(),before.ownerCompanyName(),snapshot.getId(),hash,snapshotValues(snapshot));
         var request=DccRegistrationCertificateAccessRequestDO.builder().ownerCompanyId(certificate.getOwnerCompanyId())
                 .certificateId(id).requesterUserId(actor).requestType("UPLOAD_CERTIFICATE").requestKey(requestKey)
@@ -123,7 +125,17 @@ public class DccRegistrationCertificateAttributeService {
         if(!Objects.equals(after,detail.after())) throw invalidParamException("公司或项目产品信息已变化，请重新申请");
         // Preserve all unrelated and historical fields, including fields unknown to the typed facts DTO.
         Map<String,Object> facts=new LinkedHashMap<>(JsonUtils.parseObject(original.getFactsJson(),Map.class));
-        facts.putAll(normalizeFactsChanges(current, detail.input().factsChanges()));
+        var corrections = normalizeFactsChanges(current, detail.input().factsChanges());
+        facts.putAll(corrections);
+        if (current.isFda() && Boolean.FALSE.equals(facts.get("customerHeld"))) {
+            facts.remove("customerName");
+            facts.remove("certificateHolder");
+        }
+        if (corrections.containsKey("ceCertificates")) {
+            var records = DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(facts)).getCeCertificates();
+            if (records.isEmpty()) facts.remove("certificateNo");
+            else facts.put("certificateNo", records.get(records.size() - 1).getCertificateNo());
+        }
         facts.put("ownProduct",after.ownProduct()); facts.put("projectCodeIds",after.projectCodeIds());
         facts.put("projectProducts",after.products()); facts.remove("projectProduct");
         facts.put("projectCode",after.projectCode());
@@ -196,7 +208,10 @@ public class DccRegistrationCertificateAttributeService {
     }
 
     private Map<String, Object> normalizeFactsChanges(DccRegistrationCertificateFacts current, Map<String, Object> changes) {
-        if (changes == null || changes.isEmpty()) return Map.of();
+        if (changes == null || changes.isEmpty()) {
+            current.validateCustomerHolder();
+            return Map.of();
+        }
         if ("FDA".equals(current.getCertificateType()) && changes.containsKey("kpNumber"))
             throw invalidParamException("FDA K/P号变更须通过原注册证的变更流程提交");
         if ("CE".equals(current.getCertificateType()) && changes.containsKey("productCode"))
@@ -207,12 +222,15 @@ public class DccRegistrationCertificateAttributeService {
                 "submissionType", "kpNumber", "regulationCode", "approvalDate", "listingNumber", "listingDate",
                 "customerHeld", "customerName", "approvalLetterStatus", "factoryRegistrationStatus", "changeDescription", "otherContentDescription",
                 "certificateNo", "classification", "remark", "firstObtainedDate", "effectiveDate", "expiryDate"));
+        if (!"CE".equals(current.getCertificateType())) editable.removeAll(Set.of("ceCertificates", "modelSpecifications"));
         if (current.isFiling()) editable = Set.of("certificateNo", "approvalDate");
         Map<String, Object> normalized = new LinkedHashMap<>();
         for (var entry : changes.entrySet()) {
             String field = entry.getKey();
             if (!editable.contains(field)) throw invalidParamException("修改字段不支持：" + field);
             Object updated = entry.getValue();
+            if (("ceCertificates".equals(field) || "modelSpecifications".equals(field)) && !(updated instanceof List<?>))
+                throw invalidParamException("CE证书记录和型号规格须按列表填写");
             if (current.isFiling() && updated instanceof String text) updated = text.trim();
             if (Objects.deepEquals(source.get(field), updated)) continue;
             if ("classification".equals(field)) {
@@ -226,6 +244,20 @@ public class DccRegistrationCertificateAttributeService {
         }
         var target = DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(source));
         target.validate();
+        if (normalized.containsKey("modelSpecifications")) {
+            if (Objects.equals(current.getModelSpecifications(), target.getModelSpecifications())) normalized.remove("modelSpecifications");
+            else normalized.put("modelSpecifications", target.getModelSpecifications());
+        }
+        if (normalized.containsKey("ceCertificates")) normalized.put("ceCertificates", target.getCeCertificates());
+        if (target.isFda()) {
+            if (Boolean.FALSE.equals(target.getCustomerHeld())) {
+                normalized.remove("customerName");
+                normalized.remove("certificateHolder");
+            } else {
+                if (normalized.containsKey("customerName")) normalized.put("customerName", target.getCustomerName());
+                if (normalized.containsKey("certificateHolder")) normalized.put("certificateHolder", target.getCertificateHolder());
+            }
+        }
         if (target.isFiling() && target.getApprovalDate().isAfter(clock.businessDate()))
             throw invalidParamException("批准日期不能晚于当前日期");
         return Collections.unmodifiableMap(normalized);

@@ -143,7 +143,8 @@
         <el-col v-if="!isCeRenewal" :span="24" :xs="24">
           <el-divider content-position="left">延续生效时的作废选择</el-divider>
           <el-checkbox v-model="voidOriginalCertificate">延续生效后作废原注册证</el-checkbox>
-          <div class="renewal-void-list">
+          <div v-if="historyLoading" role="status">正在读取可供选择的变更批件…</div>
+          <div v-else class="renewal-void-list">
             <el-checkbox v-for="item in appliedChanges" :key="item.changeId" v-model="voidChangeIds" :value="String(item.changeId)">
               作废变更批件 #{{ item.changeId }}（{{ renewalDateLabel(item.approvalDate) }} · {{ item.itemType ? formatRegistrationCertificateChangeType(item.itemType) : '注册证变更' }} · {{ item.originalFileName || (item.carried ? '沿用批件，原版本文件名不可见' : '未记录文件名') }}）
             </el-checkbox>
@@ -255,7 +256,10 @@ const retainedApprovals = async (certificateId: string | number, versionId: stri
     throw new Error('沿用批件记录不完整，请刷新注册证后重试')
   }
   const active = decisions.filter((row) => row.status === 'APPLIED')
-  // 仅在原版本允许查看时读取其文件名，批件日期和状态来自当前延续记录。
+  const originals = new Map(archive.files.filter(file => file.ownerType === 'CHANGE' &&
+    file.fileKind === 'CHANGE_APPROVAL' && file.fileStatus === 'BOUND' &&
+    String(file.accessVersionId) === String(versionId)).map(file => [String(file.ownerId), file.originalName]))
+  // 有权查看原版本时可同时核对变更项目。
   const visible = new Set(archive.relatedVersionIds.map(String))
   const sources = [...new Set(active.map((row) => String(row.sourceVersionId)).filter((id) => visible.has(id)))]
   const history = (await Promise.all(sources.map((id) => getRegistrationCertificateHistory(certificateId, id)))).flat()
@@ -263,7 +267,7 @@ const retainedApprovals = async (certificateId: string | number, versionId: stri
     .map((row) => [String(row.changeId), row]))
   return active.map((row) => ({
     changeId: row.changeId, changeStatus: row.status, approvalDate: row.approvalDate,
-    originalFileName: visibleRows.get(String(row.changeId))?.originalFileName,
+    originalFileName: originals.get(String(row.changeId)) ?? visibleRows.get(String(row.changeId))?.originalFileName,
     itemType: visibleRows.get(String(row.changeId))?.itemType, carried: true
   }))
 }

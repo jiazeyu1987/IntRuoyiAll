@@ -106,14 +106,16 @@ public class DccRegistrationCertificateArchiveService {
                    AND a.event_type IN ('MODIFY_CERTIFICATE_ATTRIBUTES','PRODUCT_BINDING_ADD') ORDER BY a.id
                 """, tenantId, certificateId, versionId);
         var renewal = renewal(tenantId, certificateId, versionId);
+        if ("CURRENT".equals(version.status()) && renewal != null && renewal.activatedSnapshotId() != null) {
+            files.addAll(DccRegistrationCertificateRetainedApproval.files(jdbc, tenantId, certificateId, versionId));
+        }
         return new Archive(version, detail.getSnapshotId(), relatedIds, snapshots, files,
                 evidence.applications(tenantId, certificateId, versionId), changes, grouped.get(false), items, modifications,
                 renewal, decisions(tenantId, certificateId, versionId, renewal, snapshots),
                 selections(versionId, snapshots, files, changes));
     }
 
-    // The target renewal owns the disposition, not the old files. File identities and names are
-    // available exclusively through the authorized source archive, even for retained approvals.
+    // Keep all disposition records, including voided changes. Only retained originals appear in files.
     private List<DomesticDecision> decisions(Long tenantId, Long certificateId, Long versionId,
                                             Renewal renewal, List<Map<String, Object>> snapshots) {
         if (renewal == null) return List.of();

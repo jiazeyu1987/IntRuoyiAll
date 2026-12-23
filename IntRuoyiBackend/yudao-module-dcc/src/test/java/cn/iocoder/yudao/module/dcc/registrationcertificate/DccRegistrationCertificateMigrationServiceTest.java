@@ -247,19 +247,28 @@ class DccRegistrationCertificateMigrationServiceTest extends BaseDbUnitTest {
         var bytes = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(System.getenv("REGISTRATION_IMPORT_SAMPLE")));
         var file = new org.springframework.mock.web.MockMultipartFile("file", "初始化.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
-        var entries = new cn.iocoder.yudao.module.dcc.registrationcertificate.service.historicalimport.RegistrationCertificateWorkbook()
-                .read(file.getInputStream());
+        var workbook = new cn.iocoder.yudao.module.dcc.registrationcertificate.service.historicalimport.RegistrationCertificateWorkbook();
+        var entries = workbook.read(file.getInputStream());
+        int companyDocuments = workbook.readCompanyDocuments(file.getInputStream()).size();
         long id = 80000;
         for (String name : entries.stream().map(e -> e.company()).distinct().toList()) {
             jdbcTemplate.update("INSERT INTO mdm_enterprise (id,enterprise_code,name,type,status,tenant_id,deleted) VALUES (?,?,?,'OWNED_COMPANY','ENABLE',1,0)",
-                    ++id, "REG-" + id, name);
+                    ++id, "IMPORT-REG-" + id, name);
         }
         var importer = new cn.iocoder.yudao.module.dcc.registrationcertificate.service.historicalimport.RegistrationCertificateWorkbookImportService(
                 jdbcTemplate, service, org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator.class));
         var first = importer.importFile(file, 99L);
-        assertEquals(java.util.Map.of("国内注册证",119,"CE证书",43,"FDA证书",19), first.sheetCounts());
+        assertEquals(java.util.Map.of("国内注册证", 119, "CE证书", 43, "FDA证书", 19,
+                "公司证件", companyDocuments), first.sheetCounts());
         assertEquals(181, first.inserted());
-        assertEquals(181, importer.importFile(file,99L).existing());
+        assertEquals(0, first.existing());
+        assertEquals(companyDocuments, first.companyInserted());
+        assertEquals(0, first.companyExisting());
+        var replay = importer.importFile(file, 99L);
+        assertEquals(0, replay.inserted());
+        assertEquals(181, replay.existing());
+        assertEquals(0, replay.companyInserted());
+        assertEquals(companyDocuments, replay.companyExisting());
         assertEquals(181, countWhere("dcc_registration_certificate_snapshot",
                 "entrusted_production IS NULL AND self_production IS NULL"));
         var customerRow = entries.stream().filter(e -> e.sheet().equals("FDA证书") && e.row() == 12)
