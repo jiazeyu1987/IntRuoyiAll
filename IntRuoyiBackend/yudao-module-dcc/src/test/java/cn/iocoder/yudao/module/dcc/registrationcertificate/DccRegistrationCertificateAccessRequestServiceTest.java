@@ -55,6 +55,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_PROJECT_CODE_DISABLED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_PROJECT_CODE_PRODUCT_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -534,6 +535,14 @@ class DccRegistrationCertificateAccessRequestServiceTest extends BaseDbUnitTest 
             var detail = new DccRegistrationCertificateApprovalDetailController(approval, jdbcTemplate).get(requestId, process);
             var files = (List<?>) detail.getData().get("files");
             assertEquals(5, files.size());
+            assertEquals(c.certificateId(), detail.getData().get("certificateId"));
+            for (var item : files) {
+                var row = (java.util.Map<?, ?>) item;
+                Long fileId = ((Number) row.get("id")).longValue();
+                assertEquals(e.equals(fileId) ? old : c.versionId(), ((Number) row.get("versionId")).longValue());
+                assertNotNull(row.get("sourceSnapshotId"));
+                assertFalse(row.containsKey("fileIdentity"));
+            }
             assertEquals(revisions.keySet(), files.stream().map(row ->
                     ((Number) ((java.util.Map<?, ?>) row).get("id")).longValue()).collect(java.util.stream.Collectors.toSet()));
         } finally {

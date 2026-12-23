@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.approval;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -102,13 +103,45 @@ public class DccRegistrationCertificateApprovalDetailController {
                     ? JsonUtils.parseObject(dates.get(0), Map.class).get("approvalDate") : null);
         }
         result.put("submission", submission);
-        result.put("files", jdbc.queryForList("""
-            SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName
-              FROM dcc_registration_certificate_access_request_file rf
-              JOIN dcc_registration_certificate_file f ON f.id=rf.business_file_id
-               AND f.tenant_id=rf.tenant_id AND f.deleted=0
-             WHERE rf.tenant_id=? AND rf.request_id=? AND rf.deleted=0 ORDER BY rf.id
-            """, tenantId, requestId));
+        if ("DOWNLOAD_FILE".equals(request.getRequestType())) {
+            result.put("certificateId", request.getCertificateId());
+            // Keep the actual source snapshot. Only a formally retained change can use the renewal's access scope.
+            var files = jdbc.queryForList("""
+                SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName,
+                       v.id AS versionId,rf.detail_json AS fileIdentity,f.owner_type AS ownerType
+                  FROM dcc_registration_certificate_access_request_file rf
+                  JOIN dcc_registration_certificate_file f ON f.id=rf.business_file_id
+                   AND f.tenant_id=rf.tenant_id AND f.deleted=0
+                  LEFT JOIN dcc_registration_certificate_change ch ON f.owner_type='CHANGE'
+                   AND ch.id=f.owner_id AND ch.tenant_id=f.tenant_id AND ch.certificate_id=? AND ch.deleted=0
+                  LEFT JOIN dcc_registration_certificate_supporting_document sd ON f.owner_type='SUPPORTING_DOCUMENT'
+                   AND sd.id=f.owner_id AND sd.tenant_id=f.tenant_id AND sd.certificate_id=?
+                   AND sd.business_file_id=f.id AND sd.deleted=0
+                  LEFT JOIN dcc_registration_certificate_version v ON v.tenant_id=f.tenant_id
+                   AND v.certificate_id=? AND v.deleted=0 AND v.id=CASE f.owner_type
+                       WHEN 'VERSION' THEN f.owner_id WHEN 'CHANGE' THEN ch.source_version_id
+                       WHEN 'SUPPORTING_DOCUMENT' THEN sd.version_id END
+                 WHERE rf.tenant_id=? AND rf.request_id=? AND rf.deleted=0 ORDER BY rf.id
+                """, request.getCertificateId(), request.getCertificateId(), request.getCertificateId(), tenantId, requestId);
+            for (var file : files) {
+                var identity = JsonUtils.parseObject((String) file.remove("fileIdentity"), Map.class);
+                file.put("sourceSnapshotId", identity.get("sourceSnapshotId"));
+                if ("CHANGE".equals(file.remove("ownerType")) && file.get("versionId") != null) {
+                    Long retainedBy = DccRegistrationCertificateRetainedApproval.accessVersionId(
+                            jdbc, tenantId, ((Number) file.get("id")).longValue());
+                    if (retainedBy != null) file.put("versionId", retainedBy);
+                }
+            }
+            result.put("files", files);
+        } else {
+            result.put("files", jdbc.queryForList("""
+                SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName
+                  FROM dcc_registration_certificate_access_request_file rf
+                  JOIN dcc_registration_certificate_file f ON f.id=rf.business_file_id
+                   AND f.tenant_id=rf.tenant_id AND f.deleted=0
+                 WHERE rf.tenant_id=? AND rf.request_id=? AND rf.deleted=0 ORDER BY rf.id
+                """, tenantId, requestId));
+        }
         result.put("changes", jdbc.queryForList("""
             SELECT i.item_type AS itemType,i.before_value_json AS beforeValueJson,i.after_value_json AS afterValueJson
               FROM dcc_registration_certificate_change_item i
