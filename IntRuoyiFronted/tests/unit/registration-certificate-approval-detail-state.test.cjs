@@ -97,6 +97,26 @@ test('仅已批准且当前有授权的文件可下载，保存后刷新授权',
  panel.app.unmount()
 })
 
+test('domestic renewal displays the submitted choices without deriving selections from current data',async()=>{
+ for(const [original,ids,expected] of [
+  [true,[78,'9007199254740993'],'作废原注册证，作废变更批件 #78、#9007199254740993'],
+  [false,[],'原注册证不作废，未选择作废变更批件'],
+  [undefined,[],'作废选择记录不完整'],[true,undefined,'作废选择记录不完整']
+ ]){
+  const data=snapshot()
+  data.submission.draft.factsJson=JSON.stringify({certificateType:'DOMESTIC',classification:'第二类',domesticChangeIds:[42]})
+  Object.assign(data.submission,{operation:'RENEWAL_CERTIFICATE',voidOriginalCertificate:original,voidChangeIds:ids})
+  const c=mount(async()=>data)
+  try{
+   await drain()
+   assert.ok(c.nodes('el-descriptions-item').some(n=>n.props.label==='延续生效时的处置选择'))
+   assert.ok(c.text().includes(expected));assert.ok(!c.text().includes('#42'))
+  }finally{c.app.unmount()}
+ }
+ assert.equal(approvalFields.renewalDisposition({certificateType:'CE'},{operation:'RENEWAL_CERTIFICATE'}),'')
+ assert.equal(approvalFields.renewalDisposition({certificateType:'DOMESTIC'},{operation:'CHANGE_CERTIFICATE'}),'')
+})
+
 test('actual approval render uses current frozen draft facts, all file kinds and change before/after',async()=>{
  const c=mount(async()=>snapshot())
  try{await drain();const text=c.text();for(const expected of ['本次冻结产品','冻结注册人','FDA-冻结号','批准信函.pdf','本次附件.pdf','产品描述.pdf','变更前产品','变更后产品','2026-11-18 00:37:55'])assert.ok(text.includes(expected),expected);assert.ok(!text.includes('旧顶层数据'));assert.equal(c.nodes('facts')[0].props.facts.certificateType,'FDA');assert.equal(c.nodes('el-button').length,3);assert.ok(!text.includes('下载'))}finally{c.app.unmount()}

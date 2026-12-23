@@ -79,7 +79,7 @@
     </div>
     <template #footer>
       <div class="certificate-footer">
-        <div class="certificate-completion" :class="{ 'is-complete': completion.completed === completion.total }"><span class="certificate-progress-dot"></span><span>必填项已完成</span><strong>{{completion.completed}} / {{completion.total}}</strong><div class="certificate-progress-track" role="progressbar" :aria-valuenow="completion.completed" :aria-valuemax="completion.total" aria-valuemin="0" aria-label="必填项完成进度"><span :style="{ width: `${completion.completed / completion.total * 100}%` }"></span></div><span class="certificate-progress-badge">{{ completion.completed === completion.total ? '可提交审批' : `还差 ${completion.total - completion.completed} 项` }}</span></div>
+        <div class="certificate-completion" :class="{ 'is-complete': readyForApproval }"><span class="certificate-progress-dot"></span><span>必填项进度</span><strong>{{completion.completed}} / {{completion.total}}</strong><div class="certificate-progress-track" role="progressbar" :aria-valuenow="completion.completed" :aria-valuemax="completion.total" aria-valuemin="0" aria-label="必填项完成进度"><span :style="{ width: `${completion.completed / completion.total * 100}%` }"></span></div><span class="certificate-progress-badge">{{ completionHint }}</span></div>
         <div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="dialogVisible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving || hydrating || !!prefillError" @click="submit"><svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{{ saving ? '正在提交...' : '确认提交审批' }}</button></div>
       </div>
     </template>
@@ -95,7 +95,7 @@ const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
-import { isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
+import { isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, dateOrderError, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
 const props = defineProps<{modelValue:boolean;requestId?:number|string;handlingTaskId?:number|string;taskProject?:{id:string;projectCode:string;projectName:string}}>()
 const emit = defineEmits<{'update:modelValue':[boolean]; saved:[]}>()
 let submitted = false
@@ -157,9 +157,19 @@ const completion = computed(() => {
  if (!filing.value) checks.push(!!files.value.length || retainedFiles.value.some(file => file.retained && file.fileKind === 'REGISTRATION_CERTIFICATE'))
  if (facts.value.certificateType === 'FDA') checks.push(!!fdaSummaryFiles.value.length || hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY'), is510k(facts.value) ? !!fdaIndicationsFiles.value.length || hasRetained('FDA_INDICATIONS_FOR_USE') : !!fdaLabelingFiles.value.length || hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING'))
  if(facts.value.certificateType==='FDA'&&facts.value.submissionType!=='EXEMPT')checks.push(present(facts.value.approvalLetterStatus))
- if(facts.value.certificateType==='FDA'&&facts.value.customerHeld===true)checks.push(present(facts.value.customerName))
+ if(facts.value.certificateType==='FDA'&&facts.value.customerHeld===true)checks.push(present(facts.value.customerName),present(facts.value.certificateHolder))
  if(!filing.value&&facts.value.certificateType==='DOMESTIC')checks.push(!!domesticTechnicalFiles.value.length||hasRetained('DOMESTIC_TECHNICAL_REQUIREMENTS'),!!domesticInstructionFiles.value.length||hasRetained('DOMESTIC_INSTRUCTIONS'))
  return { completed: checks.filter(Boolean).length, total: checks.length }
+})
+
+const invalidDates = computed(() => dateOrderError(facts.value, true))
+const readyForApproval = computed(() => completion.value.completed === completion.value.total && !invalidDates.value && !error.value && !prefillError.value && !hydrating.value)
+const completionHint = computed(() => {
+  if (hydrating.value) return '正在加载'
+  const left = completion.value.total - completion.value.completed
+  if (left) return `还差 ${left} 项`
+  if (invalidDates.value) return '请核对日期'
+  return readyForApproval.value ? '可提交审批' : '请核对提示'
 })
 
 const message=useMessage()
@@ -199,9 +209,12 @@ const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(cons
 // A corrected field clears a local form error only. Errors from approval submission must stay visible.
 const localValidationError = ref('')
 watch([companyId, productName, () => facts.value.certificateNo, () => facts.value.approvalDate,
+  () => facts.value.firstObtainedDate, () => facts.value.effectiveDate, () => facts.value.expiryDate,
+  () => facts.value.customerHeld, () => facts.value.customerName, () => facts.value.certificateHolder,
   () => facts.value.ownProduct, entrustedProduction, selfProduction, () => entrustedEnterpriseIds.value.join(',')], () => {
-  if (filing.value && localValidationError.value && error.value === localValidationError.value) error.value = ''
-  localValidationError.value = ''
+  if (!localValidationError.value || error.value !== localValidationError.value) return
+  localValidationError.value = invalidDates.value
+  error.value = localValidationError.value
 }, { flush: 'sync' })
 const submit=async()=>{
  if(saving.value)return
@@ -242,7 +255,7 @@ const submit=async()=>{
   saving.value=true;await submitRegistrationCertificateUpload(payload,submissionKey.get());submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
  }catch(e){
    error.value=e instanceof Error?e.message:String(e)
-   localValidationError.value = filing.value && !saving.value ? error.value : ''
+   localValidationError.value = !saving.value ? error.value : ''
    message.error(error.value)
  }finally{saving.value=false}
 }
@@ -266,7 +279,7 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  materialValidationAttempted.value=false
  error.value=''
  const old=facts.value
-facts.value={certificateType:type,ownProduct:old.ownProduct,classification:'',certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
+facts.value={certificateType:type,ownProduct:old.ownProduct,classification:'',certificateHolder:type==='FDA'||old.certificateType==='FDA'?undefined:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
  projectCodeIds.value=taskProjectId.value != null ? [String(taskProjectId.value)] : [];productName.value=''
  entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[]
 })

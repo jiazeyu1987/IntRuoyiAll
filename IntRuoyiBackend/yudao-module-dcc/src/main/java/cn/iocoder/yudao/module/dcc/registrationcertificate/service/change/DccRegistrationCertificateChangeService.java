@@ -239,12 +239,9 @@ public class DccRegistrationCertificateChangeService {
                 command.expectedRowVersion());
         var currentFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
         if (currentFacts.isFiling()) throw invalidParamException("备案凭证变更须提交审批");
-        if (currentFacts.isFda() && !currentFacts.is510k()) {
-            requireFdaDescriptionCategory(command, retained, state.versionId(), "FDA_PRODUCT_DESCRIPTION_SUMMARY", command.fdaSummaryFiles(), "Summary");
-            requireFdaDescriptionCategory(command, retained, state.versionId(), "FDA_PRODUCT_DESCRIPTION_LABELING", command.fdaLabelingFiles(), "Labeling");
-        }
         var targetFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 command.structuredValues() == null ? state.snapshot().factsJson() : command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION", state.snapshot().factsJson()));
+        validateFdaDescriptions(command, retained, targetFacts, state.versionId());
         if (newKNumber(currentFacts, targetFacts)) throw invalidParamException("更换 K 号请通过变更申请提交审核");
         if (!targetFacts.is510k() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         if (targetFacts.is510k() && (!command.fdaLabelingFiles().isEmpty() || command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty()))
@@ -312,6 +309,7 @@ public class DccRegistrationCertificateChangeService {
         if (current.isFiling()) {
             validateFilingChange(command, state.snapshot(), selection, targetFacts);
         }
+        validateFdaDescriptions(command, retained, targetFacts, state.versionId());
         validateKMaterials(command, state, targetFacts, retained);
         if (!targetFacts.isFiling() && !targetFacts.is510k() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         if (targetFacts.is510k() && (!command.fdaLabelingFiles().isEmpty() || command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty()))
@@ -602,8 +600,11 @@ public class DccRegistrationCertificateChangeService {
     }
 
     private void validateFactsReplacement(SnapshotRow before,Map<String,String> changes) {
-        if(changes==null || !changes.containsKey("CERTIFICATE_INFORMATION")) return;
-        var existing=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(before.factsJson());
+        var existing = DccRegistrationCertificateFacts.parse(before.factsJson());
+        if (changes == null || !changes.containsKey("CERTIFICATE_INFORMATION")) {
+            existing.validateCustomerHolder();
+            return;
+        }
         var replacement=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(changes.get("CERTIFICATE_INFORMATION"));
         replacement.validateChangeFrom(existing);
         if (!replacement.isFda() && Set.of("VALID", "EXPIRED").contains(replacement.getCertificateStatus() == null ? "" : replacement.getCertificateStatus())
@@ -630,6 +631,8 @@ public class DccRegistrationCertificateChangeService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_TYPE_INVALID);
         for (var entry : oldValues.entrySet()) {
             if (entry.getValue() == null || newValues.containsKey(entry.getKey())) continue;
+            if (replacement.isFda() && Boolean.FALSE.equals(replacement.getCustomerHeld())
+                    && ("customerName".equals(entry.getKey()) || "certificateHolder".equals(entry.getKey()))) continue;
             // 详情按业务日期展示有效性，表单不回传系统计算值。特殊状态仍须显式保留。
             if ("certificateStatus".equals(entry.getKey()) && !existing.isFda()
                     && ("VALID".equals(entry.getValue()) || "EXPIRED".equals(entry.getValue()))) continue;
@@ -1027,6 +1030,11 @@ public class DccRegistrationCertificateChangeService {
             return JsonUtils.toJsonString(merged);
         }
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(json);
+        if (facts.isFda() && Boolean.FALSE.equals(facts.getCustomerHeld())) {
+            facts.setCustomerName(null);
+            facts.setCertificateHolder(null);
+            return facts.toJson();
+        }
         if("CE".equals(facts.getCertificateType()) && facts.getCeCertificates()!=null && !facts.getCeCertificates().isEmpty()) {
             facts.setCertificateNo(facts.getCeCertificates().get(facts.getCeCertificates().size()-1).getCertificateNo());
             return facts.toJson();
@@ -1546,9 +1554,18 @@ public class DccRegistrationCertificateChangeService {
         return result;
     }
 
+    private void validateFdaDescriptions(DccRegistrationCertificateChangeCommand command, List<RetainedMaterial> retained,
+                                         DccRegistrationCertificateFacts target, Long versionId) {
+        if (!target.isFda() || target.is510k()) return;
+        // PMA requires this submission's materials, including files explicitly retained from its rejected request.
+        Long reusableVersion = "PMA".equals(target.getSubmissionType()) ? null : versionId;
+        requireFdaDescriptionCategory(command, retained, reusableVersion, "FDA_PRODUCT_DESCRIPTION_SUMMARY", command.fdaSummaryFiles(), "Summary");
+        requireFdaDescriptionCategory(command, retained, reusableVersion, "FDA_PRODUCT_DESCRIPTION_LABELING", command.fdaLabelingFiles(), "Labeling");
+    }
+
     private void requireFdaDescriptionCategory(DccRegistrationCertificateChangeCommand command, List<RetainedMaterial> retained,
                                                Long versionId, String kind, List<MultipartFile> uploaded, String label) {
-        boolean hasCurrent = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE tenant_id=? AND owner_type='VERSION' AND owner_id=? AND file_kind=? AND status='BOUND' AND deleted=0",
+        boolean hasCurrent = versionId != null && jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE tenant_id=? AND owner_type='VERSION' AND owner_id=? AND file_kind=? AND status='BOUND' AND deleted=0",
                 Long.class, command.tenantId(), versionId, kind) > 0;
         boolean hasRetained = retained.stream().anyMatch(material -> kind.equals(material.kind()));
         boolean hasNew = uploaded != null && uploaded.stream().anyMatch(file -> file != null && !file.isEmpty());

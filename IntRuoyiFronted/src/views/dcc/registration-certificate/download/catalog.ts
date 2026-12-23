@@ -41,7 +41,8 @@ export function downloadCatalog(archives: RegistrationArchive[]) {
     const inherited = row.treatment === '沿用'
     return {
       id: row.id, fileKind: row.fileKind, originalName: row.originalName, materialLabel: row.label,
-      source: [operationLabel[operation], inherited ? '沿用' : '', inherited || historical ? original : ''].filter(Boolean).join(' · '),
+      source: row.accessVersionId != null ? '延续 · 沿用 · 变更批件 #' + row.ownerId
+        : [operationLabel[operation], inherited ? '沿用' : '', inherited || historical ? original : ''].filter(Boolean).join(' · '),
       date, historical, groupId, groupName, currentFdaTrio,
       materialStatus: historical ? row.status : inherited ? '当前适用 · 沿用' : '当前适用',
       status: 'BLOCKED',
