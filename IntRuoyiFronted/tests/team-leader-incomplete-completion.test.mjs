@@ -57,7 +57,7 @@ for (const p of [73.3, 100]) test(`zero completion at ${p}% requires confirmatio
       orderExceptions: [{ code: 'PRODUCTION_ZERO_CONFIRMED', message: '清洗工序原始确认数量为 0，待核实。' }]
     })
     await h.c.submitActiveOrderReleaseApplication(row(p, 100))
-    assert.equal(h.dialogs[0][2].confirmButtonText, '确认异常并继续')
+    assert.equal(h.dialogs[0][2].confirmButtonText, '确认完工')
     const text = JSON.stringify(h.dialogs[0][0])
     assert.ok(text.includes('不会补填产量'))
     assert.equal(text.includes('生产或检验尚未全部完成'), p < 100)
@@ -97,10 +97,8 @@ test('完工和申请放行共用一次确认，异常不改变进度标志和�
     assert.deepEqual(previews, [order.id])
     assert.equal(h.dialogs.length, 1)
     const [body, , options] = h.dialogs[0]
-    const display = body.children.find(child => child.tag === h.c.ActiveOrderCompletionExceptions)
-    assert.equal(display.props.result, result)
-    assert.equal(display.props.confirming, true)
-    assert.equal(options.confirmButtonText, '确认异常并继续')
+    assert.doesNotMatch(JSON.stringify(body), /active-order-completion-exceptions|物料数量不一致|完工异常预览/)
+    assert.equal(options.confirmButtonText, progress < 100 ? '确认完工' : '申请放行')
     assert.equal(h.sent.length, 1)
     assert.equal(h.sent[0].activeOrderId, order.id)
     assert.equal(h.sent[0].confirmIncompleteProgress, progress < 100)
@@ -109,7 +107,7 @@ test('完工和申请放行共用一次确认，异常不改变进度标志和�
   }
 })
 
-test('异常确认取消后不写入、不留锁，再次点击重新预览', async () => {
+test('完工确认取消后不写入、不留锁，再次点击重新预览', async () => {
   const h = harness('cancel')
   let reads = 0
   h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => {
@@ -237,7 +235,7 @@ test('93.3%/100%：零数量仅待确认时可继续，混有生产阻断时不�
   assert.equal(h.c.releaseApplicationLocks.size, 0)
   result.productionBlockers = []
   await h.c.submitActiveOrderReleaseApplication(order)
-  assert.equal(h.dialogs[0][2].confirmButtonText, '确认异常并继续')
+  assert.equal(h.dialogs[0][2].confirmButtonText, '确认完工')
   assert.equal(h.sent.length, 1)
   assert.equal(h.sent[0].confirmIncompleteProgress, true)
 })
@@ -266,6 +264,7 @@ test('旧模拟零损耗须明确确认，取消不提交，提交只携带本�
     })
     await h.c.submitActiveOrderReleaseApplication(row(100, 100))
     assert.equal(h.dialogs[0][2].confirmButtonText, '确认模拟零损耗并提交')
+    assert.match(JSON.stringify(h.dialogs[0][0]), /不替代正式生产签名/)
     assert.equal(h.sent.length, action ? 0 : 1)
     if (!action) assert.equal(h.sent[0].simulationLossReviewKey, simulationLossReviewKey)
     assert.equal(h.c.releaseApplicationLocks.size, 0)
@@ -296,6 +295,17 @@ test('重复 P1 沿用当前模拟批次，缺失原批次不得新建替换', a
 })
 
 for (const handler of ['handleGenerateStage1Forms', 'handleSimulateStage2_5']) {
+  test(`${handler} 普通异常不显示在模拟确认弹窗`, async () => {
+    const h = simulationHarness()
+    h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({
+      orderExceptions: [{ code: 'DEVIATION_OPEN', message: '偏差未关闭' }], productionBlockers: []
+    })
+    await h.c[handler](row(100, 100))
+    assert.equal(h.dialogs.length, 1)
+    assert.doesNotMatch(JSON.stringify(h.dialogs[0]), /active-order-completion-exceptions|偏差未关闭|完工异常/)
+    assert.equal(h.sent.length, 1)
+  })
+
   test(`${handler} 工序复核阻断时不进入模拟确认或提交`, async () => {
     const h = simulationHarness(), alerts = []
     h.c.getTeamLeaderActiveOrderCompletionExceptions = async () => ({

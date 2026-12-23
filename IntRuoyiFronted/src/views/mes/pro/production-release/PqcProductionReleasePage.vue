@@ -1,9 +1,6 @@
 <template>
   <ContentWrap>
     <ActiveOrderDetailLayout v-if="detailVisible" data-pqc-production-release-order-detail>
-      <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
-        返回
-      </el-button>
       <el-tabs v-if="rejectedDecision" :key="rejectedDecision.applicationId">
         <el-tab-pane label="生产放行驳回回执">
           <el-descriptions :column="1" border data-pqc-production-release-rejection-receipt>
@@ -21,12 +18,11 @@
           :label="`异常（${rejectedDecision.orderExceptions.length}）`"
           lazy
         >
-          <ReleaseOrderExceptions list :order-exceptions="rejectedDecision.orderExceptions" />
+          <ReleaseOrderExceptions :order-exceptions="rejectedDecision.orderExceptions" />
         </el-tab-pane>
       </el-tabs>
       <ActiveOrderSubmissionDetailPanel
         v-else
-        hide-order-summary
         :detail="orderDetail?.detail"
         :order-exceptions="orderDetail?.orderExceptions"
         :production-material-lists="orderDetail?.productionMaterialLists || []"
@@ -36,6 +32,9 @@
         :read-only="detailReadOnly"
         @retry="retryOrderDetail"
       />
+      <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
+        返回
+      </el-button>
     </ActiveOrderDetailLayout>
     <div v-show="!detailVisible" class="pqc-release-page" data-pqc-production-release-page>
       <el-tabs v-model="activeView" @update:model-value="rememberPreference('record.releaseView', String($event))" class="pqc-release-page__tabs" @tab-change="handleTabChange">
@@ -171,14 +170,10 @@
     >
       <div v-if="selectedRow" class="pqc-release-dialog">
         <el-descriptions :column="1" border>
-          <el-descriptions-item label="工单号"><WorkOrderCodeLink :code="selectedRow.workOrderCode" :work-order-id="selectedRow.workOrderId" /></el-descriptions-item>
+          <el-descriptions-item label="订单号"><WorkOrderCodeLink :code="selectedRow.workOrderCode" :work-order-id="selectedRow.workOrderId" /></el-descriptions-item>
           <el-descriptions-item label="批次号"><ProductionBatchCodeLink :code="selectedRow.batchCode" /></el-descriptions-item>
-          <el-descriptions-item label="申请编号">{{
-            selectedRow.applicationId
-          }}</el-descriptions-item>
         </el-descriptions>
 
-        <ReleaseOrderExceptions v-if="!selectedRow.signatureFlow" :order-exceptions="selectedRow.orderExceptions" />
         <el-alert
           v-if="releaseError"
           :title="releaseError.split('\n诊断信息：')[0]"
@@ -272,8 +267,7 @@ import {
   getPqcProductionReleasePage,
   type MesPqcProductionReleaseDecisionRespVO,
   type MesPqcProductionReleasePageItemRespVO,
-  type MesPqcProductionReleasePageReqVO,
-  type ReleaseOrderException
+  type MesPqcProductionReleasePageReqVO
 } from '@/api/mes/pro/productionRelease'
 import { formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import { useUserStore } from '@/store/modules/user'
@@ -288,7 +282,7 @@ const message = useMessage()
 const userStore = useUserStore()
 const loading = ref(false)
 const loadError = ref('')
-const list = ref<PqcReleaseReviewRow[]>([])
+const list = ref<MesPqcProductionReleasePageItemRespVO[]>([])
 const total = ref(0)
 const detailVisible = ref(false)
 const detailLoading = ref(false)
@@ -307,8 +301,7 @@ const releaseDialogVisible = ref(false)
 const releaseSubmitting = ref(false)
 const releaseError = ref('')
 watch(releaseError,value=>{if(value)workflowLog.blocked()})
-type PqcReleaseReviewRow = MesPqcProductionReleasePageItemRespVO & { orderExceptions?: ReleaseOrderException[] }
-const selectedRow = ref<PqcReleaseReviewRow>()
+const selectedRow = ref<MesPqcProductionReleasePageItemRespVO>()
 const releaseResult = ref<MesPqcProductionReleaseDecisionRespVO>()
 const releaseOutcomeUncertain = ref(false)
 // The Pinia owner survives page instances; every entry is keyed by the exact session/application/task.
@@ -572,7 +565,6 @@ const openPqcReleaseFromRoute = async () => {
   queryParams.pageNo = 1
   try {
     const context = readPqcReleaseRouteContext()
-    let orderExceptions: ReleaseOrderException[] | undefined
     if (!context && listReturnState) {
       if (listReturnState.session === approvalInvalidation.syncSession().key) {
         Object.assign(queryParams, listReturnState.query)
@@ -609,7 +601,6 @@ const openPqcReleaseFromRoute = async () => {
         await loadActiveOrderDetail(context.applicationId)
         return
       }
-      orderExceptions = decision.orderExceptions
       activeView.value = PQC_RELEASE_VIEW_PENDING
     }
     // A subsequent user query cancels this automatic task entry, including late failures.
@@ -635,9 +626,8 @@ const openPqcReleaseFromRoute = async () => {
         await handleDetailBack()
         return
       }
-      orderExceptions = flow.exceptions
     }
-    openReleaseDialog({ ...row, orderExceptions })
+    openReleaseDialog({ ...row })
   } catch (error) {
     if (!isCurrent()) return
     list.value = []
@@ -785,7 +775,7 @@ const selectReleaseForApproval = (row: MesPqcProductionReleasePageItemRespVO) =>
   if (!navigatePqcReleaseSelection(row, 'approval')) void openPqcReleaseFromRoute()
 }
 
-const openReleaseDialog = (row: PqcReleaseReviewRow) => {
+const openReleaseDialog = (row: MesPqcProductionReleasePageItemRespVO) => {
   resetReleaseDialog()
   selectedRow.value = row
   releaseError.value = ''

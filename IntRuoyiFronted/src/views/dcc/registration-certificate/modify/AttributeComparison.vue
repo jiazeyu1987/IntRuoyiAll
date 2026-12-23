@@ -7,18 +7,27 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CertificateFacts } from '../shared/facts'
-const props = defineProps<{ before: any; after: any; filingFacts?: CertificateFacts; submission?: any }>()
+import { factLabels, factOptions, formatAttributeValue, isFiling, type CertificateFacts } from '../shared/facts'
+import { formatEntrustedEnterpriseNames } from '../shared/state'
+const props = defineProps<{ before: any; after: any; facts?: CertificateFacts; submission?: any }>()
 const correctedFields = computed(() => {
   const data = props.submission
-  if (!props.filingFacts || !data?.input) return []
-  const { factsChanges, snapshotChanges } = data.input
-  const fields = [
-    { label: '产品名称', before: data.snapshotBefore?.productName, after: snapshotChanges?.productName },
-    { label: '备案编号', before: props.filingFacts.certificateNo, after: factsChanges?.certificateNo },
-    { label: '批准日期', before: props.filingFacts.approvalDate, after: factsChanges?.approvalDate }
+  const facts = props.facts
+  if (!facts || !data?.input) return []
+  const filing = isFiling(facts)
+  const value = (key: string, raw: unknown) => {
+    if (key === 'entrustedEnterprisesJson' && typeof raw === 'string') return formatEntrustedEnterpriseNames(raw, '无')
+    return factOptions(key, facts.certificateType).find(option => option.value === raw)?.label ?? formatAttributeValue(raw, key)
+  }
+  const corrections = (source: Record<string, unknown>, edits?: Record<string, unknown>) =>
+    Object.entries(edits ?? {}).map(([key, after]) => ({
+      label: filing && key === 'certificateNo' ? '备案编号' : filing && key === 'productName' ? '产品名称' : factLabels[key] || key,
+      before: value(key, source[key]), after: value(key, after)
+    }))
+  return [
+    ...corrections(data.snapshotBefore ?? {}, data.input.snapshotChanges),
+    ...corrections(facts, data.input.factsChanges)
   ]
-  return fields.filter(row => row.after !== undefined)
 })
 const ownership = (value: any) => value === true ? '瑛泰产品' : value === false ? '其他产品' : '未填写'
 const projects = (value: any) => value?.ownProduct || value?.projectCodeIds?.length ? (value.projectLabels || value.projectCodes?.join('、') || value.projectCodeIds?.join('、') || '未关联') : (value?.projectCode || '未填写')

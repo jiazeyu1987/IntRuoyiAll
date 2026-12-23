@@ -1,6 +1,19 @@
 <template>
   <el-card shadow="never" v-loading="loading" data-testid="registration-approval-submission">
-    <template #header>{{ isFiling(facts) ? '本次备案凭证申请' : '本次注册证申请材料' }}</template>
+    <template #header>
+      <div class="request-header">
+        <span>{{ isFiling(facts) ? '本次备案凭证申请' : '本次注册证申请材料' }}</span>
+        <div v-if="downloadable.length" class="request-download">
+          <span v-if="downloadable.length < detail.files.length" class="available-count">
+            本单 {{ detail.files.length }} 份，当前可下载 {{ downloadable.length }} 份
+          </span>
+          <el-button
+            v-if="downloadable.length === 1 || canDownloadZip"
+            type="primary" :loading="busy === 'all'" :disabled="!!busy" @click="downloadAll"
+          >{{ downloadLabel }}</el-button>
+        </div>
+      </div>
+    </template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
     <template v-else-if="detail">
       <el-alert v-if="detail.submission?.historicalApprovalDateSupplement === true" type="warning" :closable="false" title="旧版本批准日期补录：审批只补充该旧版本的缺失日期，旧版仍停用。下方材料为该版原始证件依据。" />
@@ -14,8 +27,10 @@
         <el-descriptions-item label="申请状态">{{ statusLabels[detail.status] || detail.status }}</el-descriptions-item>
         <el-descriptions-item label="申请时间（北京时间）">{{ formatRegistrationCertificateDateTime(detail.requestedAt) }}</el-descriptions-item>
         <el-descriptions-item v-if="!isFiling(facts)" label="所属公司">{{ detail.submission?.ownerCompanyName || '未填写' }}</el-descriptions-item>
+        <el-descriptions-item v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" label="申请时的产品名称">{{ detail.submission.productName || '未记录' }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.requestType === 'DOWNLOAD_FILE'" label="注册证名称">{{ detail.submission?.certificateName }}</el-descriptions-item>
         <el-descriptions-item label="申请说明">{{ detail.purpose || '未填写' }}</el-descriptions-item>
+        <el-descriptions-item v-if="disposition" label="延续生效时的处置选择" :span="2">{{ disposition }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.rejectReason" label="驳回原因">{{ detail.rejectReason }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.withdrawReason" label="撤回原因">{{ detail.withdrawReason }}</el-descriptions-item>
       </el-descriptions>
@@ -49,13 +64,13 @@
         <el-table-column label="变更后"><template #default="{row}"><div class="value-text">{{ formatRegistrationCertificateChangeValue(row.itemType,row.afterValueJson) }}</div></template></el-table-column>
       </el-table>
       <el-table v-if="!isFiling(facts) || detail.files.length" :data="detail.files" border class="mt-16px" empty-text="本次申请没有文件材料">
-        <el-table-column label="材料类型" width="160"><template #default="{row}">{{ fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
+        <el-table-column label="材料类型" width="160"><template #default="{row}">{{ pmaMaterialLabel(facts, row.fileKind) || fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
         <el-table-column prop="originalName" label="文件名" />
         <el-table-column label="操作" width="160">
           <template #default="{ row }">
             <el-button link type="primary" @click="preview(row)">在线查看</el-button>
             <el-button
-v-if="authorized.has(String(row.id))" link type="primary"
+              v-if="authorized.has(String(row.id))" link type="primary"
               :disabled="!!busy" :loading="busy === String(row.id)" @click="download(row.id)">下载</el-button>
           </template>
         </el-table-column>
@@ -72,12 +87,13 @@ import { onActivated, onDeactivated } from 'vue'
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
-import { approvalSnapshotFields, filingSubmissionFields } from './fields'
-import { isFiling, parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'
+import { approvalSnapshotFields, filingSubmissionFields, renewalDisposition } from './fields'
+import { isFiling, parseFacts, factLabels, factOptions, pmaMaterialLabel, type CertificateType } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, resolveRegistrationCertificateUserMessage } from '../shared/state'
 import { checkPermi } from '@/utils/permission'
 import { downloadByData } from '@/utils/filt'
+import { downloadRegistrationZip, type Id } from '@/api/dcc/registrationCertificate/archive'
 import { downloadRegistrationCertificateFile, getRegistrationCertificateFileDownloadGrantStatuses } from '@/api/dcc/registrationCertificate'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
@@ -92,6 +108,7 @@ const facts = computed(() => {
   const json = draft.value?.factsJson || detail.value?.submission?.factsJson
   return json ? parseFacts(json) : undefined
 })
+const disposition = computed(() => renewalDisposition(facts.value, detail.value?.submission))
 const modifiedFactRows = computed(() => {
   const submission = detail.value?.submission
   if (submission?.operation !== 'MODIFY_CERTIFICATE_ATTRIBUTES') return []
@@ -177,6 +194,19 @@ let sequence = 0
 const authorized = ref(new Set<string>())
 const busy = ref('')
 const downloadError = ref('')
+type RequestFile = { id: Id; versionId?: Id; sourceSnapshotId?: Id }
+const canDownloadZip = computed(() => checkPermi(['dcc:registration-certificate:query-current']))
+const downloadable = computed<RequestFile[]>(() => {
+  const request = detail.value
+  if (request?.requestType !== 'DOWNLOAD_FILE' || request.status !== 'APPROVED') return []
+  return request.files.filter((file: RequestFile) => authorized.value.has(String(file.id)))
+})
+const downloadLabel = computed(() => {
+  const count = downloadable.value.length
+  if (count === 1) return '下载原件'
+  return (count === detail.value.files.length ? '全部下载 ZIP' : '下载已授权 ZIP') + '（' + count + ' 份）'
+})
+
 const refreshGrants = async (current: number) => {
   authorized.value.clear()
   const ids = detail.value.files.map((file: { id: number | string }) => file.id)
@@ -189,14 +219,21 @@ const refreshGrants = async (current: number) => {
     if (current === sequence) downloadError.value = resolveRegistrationCertificateUserMessage(e, '下载授权查询失败，请刷新页面')
   }
 }
-const download = async (id: number | string) => {
-  if (busy.value || !authorized.value.has(String(id))) return
+const downloadAll = () => downloadFiles(downloadable.value, 'all')
+const download = (id: Id) => downloadFiles([{ id }], String(id))
+const downloadFiles = async (files: RequestFile[], action: string) => {
+  if (busy.value || !files.length || files.some(file => !authorized.value.has(String(file.id)))) return
   const current = sequence
-  busy.value = String(id)
+  busy.value = action
   downloadError.value = ''
   try {
-    const { blob, fileName } = await downloadRegistrationCertificateFile(id)
-    downloadByData(blob, fileName, blob.type || 'application/octet-stream')
+    const { blob, fileName } = files.length === 1
+      ? await downloadRegistrationCertificateFile(files[0].id)
+      : await downloadRegistrationZip(detail.value.certificateId, files.map(file => {
+          if (!detail.value.certificateId || !file.versionId) throw new Error('申请材料缺少证书版本信息，请刷新后重试。')
+          return { businessFileId: file.id, versionId: file.versionId, sourceSnapshotId: file.sourceSnapshotId }
+        }))
+    if (current === sequence) downloadByData(blob, fileName, blob.type || 'application/octet-stream')
   } catch (e) {
     if (current === sequence) downloadError.value = resolveRegistrationCertificateUserMessage(e, '文件下载失败')
   } finally {
@@ -239,6 +276,9 @@ onActivated(() => {
 })
 </script>
 <style scoped>
+.request-header, .request-download { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.request-header { justify-content: space-between; }
+.available-count { color: var(--el-text-color-secondary); font-size: 14px; }
 .value-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-readonly-fields { pointer-events: none; }
 </style>

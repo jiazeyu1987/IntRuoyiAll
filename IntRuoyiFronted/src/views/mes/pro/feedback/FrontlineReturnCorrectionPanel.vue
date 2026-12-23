@@ -48,11 +48,14 @@
         <section class="return-rejection-banner" role="status" data-own-return-rejection-banner>
           <span class="return-rejection-icon" aria-hidden="true">!</span>
           <div class="return-rejection-copy">
-            <strong>报工已驳回</strong>
+            <strong>{{ draft.row.approvalWithdrawn ? '已撤回批准' : '报工已驳回' }}</strong>
             <span class="return-rejection-divider" aria-hidden="true"></span>
             <div>
-              <p><b>驳回原因：</b>{{ draft.row.rejectionReason }}</p>
-              <small><template v-if="draft.production">驳回人：{{ draft.rejectedByName }}　</template>驳回时间：{{ formatDateTimeValue(draft.row.rejectedAt) }}</small>
+              <p><b>{{ draft.row.approvalWithdrawn ? '撤回原因' : '驳回原因' }}：</b>{{ draft.row.rejectionReason }}</p>
+              <small>
+                <template v-if="draft.production">{{ draft.row.approvalWithdrawn ? '撤回人' : '驳回人' }}：{{ draft.rejectedByName }}　</template>
+                {{ draft.row.approvalWithdrawn ? '撤回时间' : '驳回时间' }}：{{ formatDateTimeValue(draft.row.rejectedAt) }}
+              </small>
             </div>
           </div>
         </section>

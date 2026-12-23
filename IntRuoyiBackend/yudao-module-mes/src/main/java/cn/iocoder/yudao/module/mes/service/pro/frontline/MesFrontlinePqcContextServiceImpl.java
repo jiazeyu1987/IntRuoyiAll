@@ -73,6 +73,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import cn.iocoder.yudao.module.mes.service.qa.regulation.QaBatchRanges;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaProcessDisplayName;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -783,7 +784,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         respVO.setRegulationVersionId(qaSource.getPublishedVersionId());
         respVO.setQaProcessId(qaProcess.getQaProcessId());
         respVO.setQaProcessCode(qaProcess.getProcessCode());
-        respVO.setQaProcessName(resolveQaProcessDisplayName(regulationSourceType, qaProcess.getProcessName()));
+        respVO.setQaProcessName(REGULATION_SOURCE_TYPE_COMMON_PACKAGING.equals(regulationSourceType)
+                ? QaProcessDisplayName.forCommonRegulation(qaProcess.getProcessName()) : qaProcess.getProcessName());
         respVO.setQaProcessSort(qaProcess.getSort());
         respVO.setActiveOrderId(activeOrder.getId());
         respVO.setFinalInspectionApplicable(inspectionItems.stream()
@@ -1336,20 +1338,6 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         orderedProcesses.addAll(productProcesses);
         orderedProcesses.addAll(commonPackagingProcesses);
         return orderedProcesses;
-    }
-
-    private static String resolveQaProcessDisplayName(String regulationSourceType, String processName) {
-        if (!Objects.equals(REGULATION_SOURCE_TYPE_COMMON_PACKAGING, regulationSourceType)) {
-            return processName;
-        }
-        String normalized = StrUtil.trim(processName);
-        if (Objects.equals("初包装", normalized) || Objects.equals("初包装过程检验规程", normalized)) {
-            return "小包装";
-        }
-        if (Objects.equals("大中包装", normalized) || Objects.equals("大中包装过程检验规程", normalized)) {
-            return "中大包装";
-        }
-        return processName;
     }
 
     private static MesFrontlinePqcProcessRespVO.PqcEquipmentOption toPqcEquipmentOptionRespVO(

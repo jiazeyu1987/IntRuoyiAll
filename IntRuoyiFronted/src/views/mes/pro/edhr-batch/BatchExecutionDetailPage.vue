@@ -613,13 +613,6 @@
                 aria-label="详情批记录"
                 data-edhr-source-detail-record
               >
-                <div class="edhr-batch-detail__source-detail-record-head">
-                  <div>
-                    <div class="edhr-batch-detail__section-title">详情批记录</div>
-                    <div class="edhr-batch-detail__muted">正式批记录来源详情</div>
-                  </div>
-                  <el-tag type="info" effect="plain">来源详情</el-tag>
-                </div>
                 <component
                   :is="ActiveOrderSubmissionDetailPanel"
                   :detail="inlineActiveOrderSubmissionDetail"
@@ -7491,13 +7484,6 @@ watch(
   background: #f8fafc;
   border: 1px solid #dbe3ef;
   border-radius: 8px;
-}
-
-.edhr-batch-detail__source-detail-record-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 .edhr-batch-detail__release-stage-next {

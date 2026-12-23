@@ -52,11 +52,10 @@ assert.doesNotMatch(
   /<el-switch[\s\S]*data-production-clearance-confirmations|data-production-clearance-confirmations[\s\S]*<el-switch/,
   'clearance confirmation controls must use checkbox controls, not switch controls.'
 )
-assert.match(
-  submitPanel,
-  /data-production-clearance-detail-trigger[\s\S]*@click="openProductionClearanceConfirmationDetail\(confirmation\.key\)"/,
-  'each short label/details control must open the full description dialog.'
-)
+const trigger = element('frontline-production-clearance-label')
+assert.doesNotMatch(submitPanel, /详情/)
+assert.match(trigger, /aria-haspopup="dialog"/)
+assert.match(trigger, /@click="openProductionClearanceConfirmationDetail\(confirmation\.key\)"\s*>\s*\{\{ confirmation\.label \}\}\s*<\/button>/)
 assert.match(
   panel,
   /v-if="activeProductionClearanceConfirmation[^"]*"[\s\S]*data-production-clearance-confirmation-dialog[\s\S]*role="dialog"[\s\S]*activeProductionClearanceConfirmation\.description/,
@@ -78,7 +77,7 @@ assert.match(
   'recordbook entry content must include clearance confirmation audit data.'
 )
 
-assertStyle('.frontline-production-clearance-confirmation', {
+assertStyle('.frontline-production-submit-panel .frontline-production-clearance-confirmation', {
   'grid-template-columns': 'minmax(0, 1fr) auto',
   'min-width': '0'
 })
@@ -87,9 +86,11 @@ assertStyle('.frontline-production-clearance-checkbox', {
   'grid-template-columns': 'auto auto',
   cursor: 'pointer'
 })
-assertStyle('.frontline-production-submit-panel .frontline-production-clearance-checkbox', {
-  height: '52px',
-  'min-height': '52px'
+assertStyle('.frontline-production-confirmation-card', {
+  'container-type': 'inline-size'
+})
+assertStyle('.frontline-production-clearance-confirmation .frontline-production-clearance-label', {
+  'font-size': 'clamp(28px, 3cqi, 36px)'
 })
 assertStyle('.frontline-production-clearance-confirmation-dialog', {
   'max-height': 'min(76vh, 680px)',

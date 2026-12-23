@@ -405,6 +405,10 @@ const copy = async (value: string) => {
 const preview = (row: Material, rows: Material[]) => emit('preview', row, rows)
 const downloadTarget = (file: Material): { id: Id; versionId: Id; source?: FileSource } => {
   const source = file.source
+  if (file.accessVersionId != null && file.sourceSnapshotId != null) {
+    return { id: file.id, versionId: file.accessVersionId, source: { certificateId: props.detail.certificateId,
+      versionId: file.accessVersionId, sourceSnapshotId: file.sourceSnapshotId } }
+  }
   const pinned = historical.value || !file.applicable || source.archive.version.status === 'OLD' ||
     focus.value || tab.value === 'changes' || tab.value === 'approvals'
   if (pinned && source.operation !== 'support') {

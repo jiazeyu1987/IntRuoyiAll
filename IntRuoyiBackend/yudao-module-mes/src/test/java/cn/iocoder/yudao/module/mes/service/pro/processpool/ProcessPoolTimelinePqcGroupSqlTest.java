@@ -196,6 +196,62 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void historyAndDetailResolveCommonRegulationFromSubmittedProcessWithinTenant() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null);
+            review(db, 1, 201, 101, "APPROVED");
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=301 WHERE id=101");
+                st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_process(id,tenant_id,process_name,regulation_version_id) VALUES(301,1,'初包装过程检验规程',401)");
+                st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_version(id,tenant_id,regulation_id) VALUES(401,1,501)");
+                st.executeUpdate("INSERT INTO mes_qa_inspection_regulation(id,tenant_id,owner_module) VALUES(501,1,'MES_QA_COMMON'),(501,2,'MES_QA')");
+            }
+            var page = request("APPROVED", 1, 20);
+            ((ProcessPoolTimelinePageReqVO) page.get("reqVO")).setPqcFormView("HISTORY");
+            for (var name : List.of("selectTimelinePage", "selectTimelineDetailById")) {
+                Map<String, Object> params = name.equals("selectTimelinePage") ? page : Map.of("id", 101L);
+                var sql = configuration().getMappedStatement(NAMESPACE + "." + name).getBoundSql(params);
+                try (var st = db.prepareStatement(tenantSql(sql))) {
+                    bind(st, sql, params);
+                    try (var rows = st.executeQuery()) {
+                        assertTrue(rows.next(), name);
+                        assertEquals("初包装过程检验规程", rows.getString("qaProcessName"));
+                        assertEquals("MES_QA_COMMON", rows.getString("qaRegulationOwnerModule"));
+                        assertFalse(rows.next(), name);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void pqcProcessFilterUsesDisplayedCommonNamesBeforePagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            for (long id = 101; id <= 103; id++) {
+                event(db, 1, id, null);
+            }
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=id+200");
+                st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_process(id,tenant_id,process_name,regulation_version_id) "
+                        + "VALUES(301,1,'初包装过程检验规程',401),(302,1,'大中包装过程检验规程',401),(303,1,'初包装过程检验规程',402)");
+                st.executeUpdate("INSERT INTO mes_qa_inspection_regulation_version(id,tenant_id,regulation_id) VALUES(401,1,501),(402,1,502)");
+                st.executeUpdate("INSERT INTO mes_qa_inspection_regulation(id,tenant_id,owner_module) VALUES(501,1,'MES_QA_COMMON'),(502,1,'MES_QA')");
+            }
+            for (var expected : Map.of("小包装", 101, "中大包装", 102, "初包装过程检验规程", 103).entrySet()) {
+                var params = new java.util.HashMap<>(request(null, 1, 1));
+                var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+                req.setListFilters("[{\"key\":\"process\",\"operator\":\"eq\",\"value\":\"" + expected.getKey() + "\"}]");
+                params.put("ew", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(req,
+                        cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS));
+                assertEquals(1, productionCount(db, params));
+                assertEquals(List.of(expected.getValue() + ":0:原始记录暂无修改"), productionPageRows(db, params));
+            }
+        }
+    }
+
+    @Test
     void pqcDynamicTaskFiltersBindTaskJoinBeforeCountAndPagination() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);
@@ -322,6 +378,38 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             try (var rows = st.executeQuery()) {
                 rows.next();
                 return rows.getLong(1);
+            }
+        }
+    }
+
+    @Test
+    void rejectedHistoryOnlyAllowsEndingTheCurrentPendingReturn() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null);
+            review(db, 1, 204, 101, "REJECTED");
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET event_type='PRODUCTION_SUBMIT',work_order_id=20,report_output_quantity=1,raw_payload='{\"activeOrderId\":413}'");
+                st.executeUpdate("""
+                        INSERT INTO mes_active_order_handoff_task(id,tenant_id,active_order_id,source_id,round_id,task_type,source_type,status)
+                        VALUES(1,1,413,101,203,'PRODUCTION_REVIEW','PROCESS_POOL_EVENT_REJECTED_REVIEW','TODO'),
+                              (2,2,413,101,204,'PRODUCTION_REVIEW','PROCESS_POOL_EVENT_REJECTED_REVIEW','TODO')
+                        """);
+                var params = productionRequest("REJECTED");
+                ((ProcessPoolTimelinePageReqVO) params.get("reqVO")).setAllocationView("HISTORY");
+                var sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
+                try (var query = db.prepareStatement(tenantSql(sql))) {
+                    bind(query, sql, params);
+                    for (String change : List.of("round_id=203", "round_id=204", "status='CANCELED'")) {
+                        st.executeUpdate("UPDATE mes_active_order_handoff_task SET " + change + " WHERE id=1");
+                        try (var result = query.executeQuery()) {
+                            assertTrue(result.next());
+                            assertEquals("REJECTED", result.getString("submissionReviewStatus"));
+                            assertEquals(!change.equals("round_id=204"), result.getBoolean("productionReportLocked"));
+                            assertFalse(result.next());
+                        }
+                    }
+                }
             }
         }
     }
@@ -478,7 +566,9 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             st.execute("CREATE TABLE mes_pro_process_pool_team_employee_profile(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,display_name VARCHAR(40),employee_name VARCHAR(40))");
             st.execute("CREATE TABLE mes_pqc_inspection_task(id BIGINT,superseded INT NOT NULL DEFAULT 0,tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,inspection_type VARCHAR(40),business_date DATE,shift_code VARCHAR(40),round_no INT,inspection_group_no INT,task_status VARCHAR(40),submitted_event_id BIGINT)");
             st.execute("CREATE TABLE mes_pro_process_pool_active_order(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,joined_at TIMESTAMP,active_status VARCHAR(40),business_status VARCHAR(40),release_decision_id BIGINT,released_at TIMESTAMP)");
-            st.execute("CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,process_code VARCHAR(40),process_name VARCHAR(40))");
+            st.execute("CREATE TABLE mes_qa_inspection_regulation_process(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,process_code VARCHAR(40),process_name VARCHAR(40),regulation_version_id BIGINT)");
+            st.execute("CREATE TABLE mes_qa_inspection_regulation_version(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,regulation_id BIGINT)");
+            st.execute("CREATE TABLE mes_qa_inspection_regulation(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,owner_module VARCHAR(40))");
             st.execute("CREATE TABLE mes_pro_process_pool_pqc_record(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,inspection_result VARCHAR(40),process_inspection_aggregation_status VARCHAR(40),process_inspection_review_id BIGINT,process_inspection_aggregated_at TIMESTAMP)");
             st.execute("CREATE TABLE mes_pro_edhr_batch_execution(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,work_order_id BIGINT,route_id BIGINT,batch_code VARCHAR(40),status INT,attempt_no INT)");
             st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(id BIGINT,tenant_id BIGINT,event_id BIGINT,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL,lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
@@ -1006,7 +1096,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 case "TASK_LEADER_PADDED_RIGHT" -> "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='9 ' WHERE id=501";
                 case "TASK_LEADER_EMPTY" -> "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='' WHERE id=501";
                 case "TASK_LEADER_WHITESPACE" -> "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot=' ' WHERE id=501";
-                case "TASK_DUPLICATED" -> "INSERT INTO mes_active_order_handoff_task SELECT 502,tenant_id,deleted,active_order_id,work_order_id,route_process_id,task_type,source_type,source_id,round_id,candidate_user_snapshot,responsibility_snapshot_json,initiated_by,status FROM mes_active_order_handoff_task WHERE id=501";
+                case "TASK_DUPLICATED" -> "INSERT INTO mes_active_order_handoff_task SELECT 502,tenant_id,deleted,notification_only,active_order_id,work_order_id,route_process_id,task_type,source_type,source_id,round_id,candidate_user_snapshot,responsibility_snapshot_json,initiated_by,status FROM mes_active_order_handoff_task WHERE id=501";
                 default -> throw new IllegalArgumentException("Unknown invalid fixture: " + invalid);
             };
             try (var statement = db.createStatement()) {
@@ -1217,7 +1307,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             statement.execute("ALTER TABLE mes_pro_process_pool_event_revision ADD before_payload VARCHAR(4000)");
             statement.execute("ALTER TABLE mes_pro_process_pool_event_revision ADD change_reason VARCHAR(200)");
             statement.execute("CREATE TABLE system_electronic_signature(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,module_code VARCHAR(30),action_code VARCHAR(40),subject_type VARCHAR(40),actor_id BIGINT,verification_status VARCHAR(30),signed_at TIMESTAMP,canonical_content_json VARCHAR(2000))");
-            statement.execute("CREATE TABLE mes_active_order_handoff_task(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,task_type VARCHAR(40),source_type VARCHAR(40),source_id BIGINT,round_id BIGINT,candidate_user_snapshot VARCHAR(2000),responsibility_snapshot_json VARCHAR(2000),initiated_by BIGINT,status VARCHAR(30))");
+            statement.execute("CREATE TABLE mes_active_order_handoff_task(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,notification_only INT DEFAULT 0,active_order_id BIGINT,work_order_id BIGINT,route_process_id BIGINT,task_type VARCHAR(40),source_type VARCHAR(40),source_id BIGINT,round_id BIGINT,candidate_user_snapshot VARCHAR(2000),responsibility_snapshot_json VARCHAR(2000),initiated_by BIGINT,status VARCHAR(30))");
         }
         return db;
     }

@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -82,7 +83,25 @@ class MesFrontlineActiveOrderProcessServiceTest {
         assertEquals(new BigDecimal("1.1"), process.lossCoefficient());
         assertEquals(new BigDecimal("100.000000"), process.targetQuantity());
         assertEquals(new BigDecimal("0.000000"), process.submittedQuantity());
+        assertNull(process.lastSubmittedQuantity());
         assertEquals(Boolean.FALSE, process.checkFlag());
+    }
+
+    @Test
+    void directReportingShowsLatestSubmittedQuantitySeparatelyFromAllocatedProgress() {
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion());
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(processSnapshot()));
+        var first = productionSubmitEvent().setRawPayload("{\"lossQuantity\":0}");
+        var latest = productionSubmitEvent().setId(8802L).setServerSubmitTime(first.getServerSubmitTime().plusMinutes(1))
+                .setReportOutputQuantity(BigDecimal.TEN).setRawPayload("{\"lossQuantity\":0}");
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(
+                reportAllocation(), reportAllocation().setEventId(latest.getId()).setAllocatedQuantity(new BigDecimal("7"))));
+        when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID, latest.getId()))).thenReturn(List.of(latest, first));
+        var process = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
+        assertEquals(new BigDecimal("47.000000"), process.submittedQuantity());
+        assertEquals(BigDecimal.TEN, process.lastSubmittedQuantity());
+        assertTrue(process.lastOutputQuantities().isEmpty());
     }
 
     @Test

@@ -4,9 +4,9 @@
       <div v-if="group.title" class="certificate-fda-panel-heading"><strong>{{ group.title }}</strong><span>{{ group.subtitle }}</span></div>
       <div v-for="(row, rowIndex) in group.rows" :key="rowIndex" class="certificate-field-grid" :class="`columns-${row.length}`">
         <div v-for="field in row" :key="field" class="field-wrap" :data-field="field">
-          <label :for="`creation-${field}`"><span v-if="required(field)" class="required-mark">*</span>{{ filing && field === 'certificateNo' ? '备案编号' : field === 'projectCode' ? '实际项目代码' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field] }}</label>
+          <label :for="`creation-${field}`"><span v-if="required(field)" class="required-mark">*</span>{{ model.certificateType === 'FDA' && field === 'certificateHolder' ? '510(k) / PMA Holder（持证主体）' : filing && field === 'certificateNo' ? '备案编号' : field === 'projectCode' ? '实际项目代码' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field] }}</label>
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
-            <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = null"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
+            <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="setCustomerHeld(value)"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
           <template v-else-if="field === 'classification'">
             <select
@@ -57,7 +57,14 @@ const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'
 const filing = computed(() => isFiling(model.value))
 const classifications = computed(() => classificationOptions(model.value.certificateType)
   .filter(value => !props.approved || filing.value || value !== '第一类'))
-const required = (field: string) => (field === 'customerName' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType, model.value.classification).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
+const setCustomerHeld = (value: boolean) => {
+  if (!value || !model.value.customerHeld) {
+    delete model.value.customerName
+    delete model.value.certificateHolder
+  }
+  model.value.customerHeld = value
+}
+const required = (field: string) => (['customerName', 'certificateHolder'].includes(field) && model.value.certificateType === 'FDA' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType, model.value.classification).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
 // 有效期当天仍有效。自动值只用于展示，不能写回原证或申请快照。
 const specialStatuses = computed(() =>
   factOptions('certificateStatus', model.value.certificateType).filter(option => !['VALID', 'EXPIRED'].includes(option.value))
@@ -85,7 +92,7 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
   if (props.section === 'attributes') {
     if (type === 'DOMESTIC') return [{ rows: [['certificateHolder', 'classification']] }]
     if (type === 'CE') return [{ rows: [['productNameEn', 'tradeName'], ['classification', 'certificateHolder']] }]
-    return [{ rows: [['productNameEn', 'tradeName'], ['certificateHolder', 'classification'], ['customerHeld'], ...(model.value.customerHeld === true ? [['customerName']] : [])] }]
+    return [{ rows: [['productNameEn', 'tradeName'], ['classification', 'customerHeld'], ...(model.value.customerHeld === true ? [['customerName', 'certificateHolder']] : [])] }]
   }
   if (type === 'DOMESTIC') return [{ rows: [['certificateNo'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink', 'certificateStatus']] }]
   if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate'], ['firstObtainedDate', 'registrationLink', 'certificateStatus']] }]

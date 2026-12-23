@@ -306,6 +306,22 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
       const activated = !(isSame(a) && pending) && relation.activatedSnapshotId && earlierSnapshot(a, relation.activatedSnapshotId)
       const retained = activated ? (parseFacts(activated.factsJson).domesticChangeIds ?? []).map(String) : []
       const voids = (relation.voidChangeIds ?? []).map(String)
+      // A retained approval belongs to its original change. When the source archive is not
+      // visible, attach only the originals released with this renewal to its existing record.
+      if (activated && entry.facts.certificateType === 'DOMESTIC' && a.version.status === 'CURRENT') {
+        for (const file of a.files) {
+          if (file.ownerType !== 'CHANGE' || file.fileStatus !== 'BOUND' || !same(file.accessVersionId, a.version.id) ||
+              file.sourceSnapshotId == null || !retained.includes(String(file.ownerId)) || byFile(file.id)) continue
+          const decision = a.domesticDecisions.find(d => same(d.changeId, file.ownerId))
+          if (decision?.status !== 'APPLIED' || voids.includes(String(file.ownerId))) continue
+          const applicable = isSame(a) && relationIds.includes(String(file.ownerId))
+          const { label, section, order } = classify({ ...entry, operation: 'change' }, file)
+          const row: Material = { ...file, source: entry, label, section, order, applicable, treatment: '沿用',
+            status: applicable ? statusAtTime : '历史留档' }
+          baseRows.push(row)
+          rows.push(row)
+        }
+      }
       const ceRenewal = entry.facts.certificateType === 'CE'
       const source = ceRenewal && archives.find(item => same(item.version.id, relation.sourceVersionId))
       const origin = source && earlierSnapshot(source, relation.sourceSnapshotId)
@@ -325,9 +341,9 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
     return { entry, rows: sortedRows(rows) }
   }).sort(groupSort)
   if (relationIds.length && !pending) {
-    const missing = relationIds.filter(id => !baseRows.some(r => same(r.source.change?.id, id) && r.section === '批件'))
+    const missing = relationIds.filter(id => !baseRows.some(r => r.ownerType === 'CHANGE' && same(r.ownerId, id) && r.section === '批件'))
     if (missing.length) {
-      notices.push('有 ' + missing.length + ' 项沿用批件未返回可查看原件，请核对旧证授权和文件绑定。')
+      notices.push('有 ' + missing.length + ' 项沿用批件未返回可查看原件，请核对批件状态和文件绑定。')
       for (const id of missing) {
         const decision = selected.domesticDecisions.find(d => same(d.changeId, id))
         if (!decision) continue

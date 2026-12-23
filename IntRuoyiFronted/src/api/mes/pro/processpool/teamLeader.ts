@@ -1172,6 +1172,18 @@ export const getTeamLeaderSubmissionDetail = async (id: number, leaderType: Team
   })
 }
 
+export const closeWrongEmployeeReturn = async (data: {
+  eventId: number
+  expectedReview: import('@/api/mes/pro/processpool').SubmissionReviewExpectedContext
+  signaturePassword: string
+}) => {
+  requireReviewSignaturePayload(data)
+  return await request.post<boolean>({
+    url: '/mes/pro/process-pool/team-leader/submission/close-wrong-employee-return',
+    data
+  })
+}
+
 export const reviewTeamLeaderSubmission = async (
   data: TeamLeaderSubmissionReviewReqVO,
   options?: { ignoreErrorMessage?: boolean }

@@ -16,23 +16,14 @@ const detailPanelPath = path.join(
 )
 const detailPanel = fs.readFileSync(detailPanelPath, 'utf8')
 
-assert.match(
+assert.doesNotMatch(
   detailPanel,
-  /<strong>\s*批记录状态\s*<\/strong>/,
-  '详情批记录区域标题必须显示“批记录状态”。'
+  /<strong>\s*批记录状态\s*<\/strong>|<span>当前状态<\/span>|detail\.activeOrderStatus\?\.statusLabel/,
+  '详情页签上方不展示状态标签和状态值'
 )
-assert(
-  !detailPanel.includes('<span>当前状态</span>'),
-  '详情批记录区域不得显示“当前状态”辅助标签。'
-)
-assert(
-  !detailPanel.includes('正式批记录来源详情'),
-  '详情批记录区域不得显示“正式批记录来源详情”辅助文案。'
-)
-assert.match(
-  detailPanel,
-  /detail\.activeOrderStatus\?\.statusLabel/,
-  '详情批记录区域必须保留后端返回的批记录状态值。'
-)
+for (const file of ['edhr-batch/BatchExecutionDetailPage.vue', 'edhr/form-trace/BatchExecutionTraceDrawer.vue']) {
+  const page = fs.readFileSync(path.join(repoRoot, 'IntRuoyiFronted/src/views/mes/pro', file), 'utf8')
+  assert.match(page, /data-edhr-source-detail-record\s*>\s*<(?:ActiveOrderSubmissionDetailPanel|component\s+:is="ActiveOrderSubmissionDetailPanel")/, file + ' 详情区直接展示页签，不插入来源标题、标签或订单号')
+}
 
 console.log('PASS batch-record-status-label-static')

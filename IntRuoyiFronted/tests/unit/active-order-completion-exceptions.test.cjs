@@ -25,11 +25,9 @@ function component(filename, deps) {
 const api = get => load(read('api/mes/pro/processpool/teamLeader.ts'), {
   '@/config/axios': { get }
 }).getTeamLeaderActiveOrderCompletionExceptions
-const Display = component('ActiveOrderCompletionExceptions', {
-  './formatCompletionException': load(read('views/mes/pro/processpool/components/formatCompletionException.ts')),
-  '@/utils/formatTime': load(read('utils/formatTime.ts'))
-})
-const render = (result, confirming = false) => renderToString(vue.h(Display, { result, confirming }))
+const formatter = load(read('views/mes/pro/processpool/components/formatCompletionException.ts'))
+const Display = component('ActiveOrderCompletionExceptions', { './formatCompletionException': formatter })
+const render = result => renderToString(vue.h(Display, { result }))
 const orderExceptions = [
   { code: 'ERP_DIFF', message: '差异数量 3' },
   { code: 'ERP_DIFF', message: '另一项 <b>差异</b>' }
@@ -63,19 +61,20 @@ const previewIssues = [
   { code: 'LOSS_SOURCE_NOT_FORMED', message: '单包装工序（ROUTE_PROCESS #2123251871435498083）：缺少已复核的生产反馈，损耗待核实，不按零损耗计算。' }
 ]
 
-test('预览逐条说明工艺、产量和损耗问题，保留工序名，不显示异常码、编号或数字', async () => {
-  const html = await render({ orderExceptions: previewIssues }, true)
-  assert.match(html, /完工异常预览/)
-  assert.equal(html.match(/<li\b/g).length, previewIssues.length)
-  assert.match(html, /工艺版本与当前版本不同.*光固工序：.*超过.*上限.*硅化工序：.*核对报工数量.*单包装工序：缺少已复核的报工记录/s)
-  assert.doesNotMatch(visibleText(html), /[A-Za-z0-9_#%]|编码|编号/)
-  assert.doesNotMatch(html, /<ol\b/)
-  assert.match(html, /是否继续提交生产放行申请/)
-  assert.match(html, /同步领料记录，可能发现新的差异/)
-  const empty = await render({ orderExceptions: [] }, true)
-  assert.match(empty, /本次预览未发现异常/)
-  assert.match(empty, /同步领料记录/)
-  assert.doesNotMatch(empty, /是否继续|完工人 ID/)
+test('普通异常和空结果都不在完工弹窗显示清单或占位提示', async () => {
+  for (const issues of [previewIssues, []]) {
+    const html = await render({ orderExceptions: issues, productionBlockers: [], lossBlockers: [] })
+    assert.equal(visibleText(html), '')
+    assert.doesNotMatch(html, /<section|<ul|role="alert"/)
+  }
+})
+
+test('详情异常说明保留工序名，不暴露系统编号，不改写原始记录', () => {
+  const original = structuredClone(previewIssues)
+  const text = previewIssues.map(formatter.formatCompletionException).join('')
+  assert.match(text, /工艺版本与当前版本不同.*光固工序：.*超过.*上限.*硅化工序：.*核对报工数量.*单包装工序：缺少已复核的报工记录/s)
+  assert.doesNotMatch(text, /[A-Za-z0-9_#%]|编码|编号/)
+  assert.deepEqual(previewIssues, original)
 })
 
 test('报工、检验、领料和偏差提示不带单号、用量、进度或系统标识', async () => {
@@ -87,20 +86,14 @@ test('报工、检验、领料和偏差提示不带单号、用量、进度或�
     { code: 'DEVIATION_OPEN', message: '偏差 DEV-1 尚未关闭' },
     { code: 'NEW_ISSUE', message: '包装（PRODUCTION_EVENT #112）：请核对签名' }
   ]
-  const text = visibleText(await render({ orderExceptions: issues }, true))
+  const text = issues.map(formatter.formatCompletionException).join('')
   assert.match(text, /尚未通过复核.*计划要求.*必检项目.*领料单.*偏差未关闭.*包装：请核对签名/s)
   assert.doesNotMatch(text, /[A-Za-z0-9_#%]|编码|编号/)
 })
 
-test('回执保留完工时间，异常说明不暴露内部标识，不改写原始记录', async () => {
-  const receipt = { completedAt: '2026-12-19T09:08:07', completedBy: 123 }
-  const html = await render({ ...receipt, orderExceptions: previewIssues })
-  assert.match(html, /完工异常记录/)
-  assert.match(html, /完工时间：2026-12-19 09:08:07/)
-  assert.match(html, /光固工序：.*硅化工序：.*单包装工序：/s)
-  assert.doesNotMatch(html, /完工人|123|ROUTE_|ID|预览|同步领料记录|是否继续/)
-  assert.match(previewIssues[3].message, /ROUTE_PROCESS #2123251871435498083/)
-  assert.match(await render({ ...receipt, orderExceptions: [] }), /完工回执中无异常/)
+test('已完工的普通异常不在弹窗重复展示', async () => {
+  const html = await render({ completedAt: '2026-12-19T09:08:07', completedBy: 123, orderExceptions: previewIssues, productionBlockers: [] })
+  assert.equal(visibleText(html), '')
 })
 
 test('工序提交详情和在制订单详情均不展示或请求完工异常', async () => {
@@ -147,25 +140,27 @@ test('生产阻断清单必须明确返回，缺失或损坏时不能当作允�
 test('零数量由服务端区分：待核实可确认，生产阻断逐工序展示且不提示继续', async () => {
   const zero = { code: 'PRODUCTION_ZERO_CONFIRMED', message: '工序“粗洗”（节点 21，工序 ID 12）的生产完成记录 #323：原始确认数量为 0，待核实。' }
   const review = { orderExceptions: [zero], productionBlockers: [] }
-  const allowed = await render(await api(async () => review)(1), true)
-  assert.match(allowed, /逐项核实后再确认.*粗洗.*有异常也可以提交/s)
+  const allowed = await render(await api(async () => review)(1))
+  assert.equal(visibleText(allowed), '')
   const productionBlockers = [
     { code: 'PRODUCTION_COMPLETION', message: '工序“粗洗”：缺少组长复核确认记录' },
     { code: 'PRODUCTION_COMPLETION', message: '工序“<b>精洗</b>”：复核确认数量必须大于零' }
   ]
   const blocked = await render(await api(async () => ({ ...review, productionBlockers,
-    lossBlockers: [{ code: 'LOSS_SOURCE_INVALID', message: '包装签名错误' }] }))(1), true)
+    lossBlockers: [{ code: 'LOSS_SOURCE_INVALID', message: '包装签名错误' }] }))(1))
   assert.match(blocked, /暂不能完工.*粗洗.*缺少组长复核确认记录.*精洗.*复核确认数量必须大于零/s)
   assert.doesNotMatch(visibleText(blocked), /[A-Za-z0-9_#]/)
-  assert.match(blocked, /包装签名错误.*其他待确认异常.*确认产量为零/s)
+  assert.match(blocked, /包装签名错误/)
+  assert.doesNotMatch(blocked, /其他待确认异常|确认产量为零/)
+  assert.equal(blocked.match(/<li\b/g).length, 3)
   assert.doesNotMatch(blocked, /未发现异常|有异常也可以提交|是否继续|逐项核实后再确认/)
-  const onlyBlockers = await render({ productionBlockers, orderExceptions: [] }, true)
+  const onlyBlockers = await render({ productionBlockers, orderExceptions: [] })
   assert.doesNotMatch(onlyBlockers, /未发现异常|有异常也可以提交|是否继续/)
 })
 
 test('损耗来源阻断与普通异常分开，消息只能作文本显示', async () => {
   const response = { orderExceptions: [], productionBlockers: [], lossBlockers: [{ code: 'LOSS_SOURCE_INVALID', message: '<b>粗洗</b>（PRODUCTION_EVENT #1234）：来源不明' }] }
-  const html = await render(await api(async () => response)(1), true)
+  const html = await render(await api(async () => response)(1))
   assert.match(html, /请先核实损耗记录/)
   assert.match(html, /粗洗：来源不明/)
   assert.doesNotMatch(html, /<b>/)
@@ -179,7 +174,7 @@ test('签名或复核阻止完工时，保留核对步骤，不显示追溯编�
     orderExceptions: [],
     productionBlockers: [{ code: 'PRODUCTION_COMPLETION', message: '工序“精洗”：复核确认数量为3.5，未达到应完成数量6；缺少组长复核确认记录' }],
     lossBlockers: [{ code: 'PRODUCTION_SIGNATURE_REQUIRED', message: '包装（PRODUCTION_EVENT #123）：生产电子签名与正式提交来源或完整性证据不一致（1040760455）。请核对原报工签名和提交记录' }]
-  }, true)
+  })
   const text = visibleText(html)
   assert.match(text, /精洗.*复核产量未达到计划要求.*缺少组长复核确认记录.*包装：报工电子签名未通过核验。请核对原报工签名和提交记录/s)
   assert.doesNotMatch(text, /[A-Za-z0-9_#]|是否继续|未发现异常/)
@@ -193,28 +188,21 @@ test('旧模拟确认标识必须与提示配对，已完成回执不再次确�
     await assert.rejects(api(async () => ({ ...response, productionBlockers: [] }))(1), /模拟损耗核对信息不完整/)
   }
   const preview = await api(async () => ({ orderExceptions: issues, productionBlockers: [], simulationLossReviewKey: key }))(1)
-  assert.match(await render(preview, true), /不替代正式生产签名/)
+  assert.equal(preview.simulationLossReviewKey, key)
+  assert.equal(visibleText(await render(preview)), '')
   const receipt = await api(async () => ({ orderExceptions: issues, productionBlockers: [], completedBy: 1 }))(1)
   assert.doesNotMatch(await render(receipt), /再提交/)
 })
 
-test('缺失工序逐条警示并保留质量审核，混入签名错误时不得提示继续', async () => {
+test('损耗待核实与签名错误同时存在时，只展示阻止提交的签名错误', async () => {
   const pending = ['粗洗', '包装'].map(name => ({
     code: 'LOSS_SOURCE_NOT_FORMED', message: `${name}：缺少已复核的生产反馈，损耗待核实，不按零损耗计算。`
   }))
   const result = await api(async () => ({ orderExceptions: pending, productionBlockers: [], lossBlockers: [] }))(1)
-  const html = await render(result, true)
-  assert.match(html, /completion-exceptions__warning.*role="alert".*完工异常预览/s)
-  assert.match(html, /生产损耗总量还不能确定/)
-  assert.match(html, /粗洗：.*损耗待核实.*包装：.*损耗待核实/s)
-  assert.match(html, /有异常也可以提交，但仍需质量人员审核并签名/)
-  assert.doesNotMatch(html, /模拟损耗|损耗为 0|请先核实损耗记录/)
-  const blocked = await render({ ...result, lossBlockers: [{ code: 'PRODUCTION_SIGNATURE_REQUIRED', message: '签名归属错误' }] }, true)
+  assert.equal(visibleText(await render(result)), '')
+  const blocked = await render({ ...result, lossBlockers: [{ code: 'PRODUCTION_SIGNATURE_REQUIRED', message: '签名归属错误' }] })
   assert.match(blocked, /签名归属错误/)
-  assert.doesNotMatch(blocked, /有异常也可以提交|是否继续/)
-  const receipt = await render({ ...result, completedBy: 11 }, true)
-  assert.match(receipt, /完工异常记录.*损耗待核实/s)
-  assert.doesNotMatch(receipt, /是否继续/)
+  assert.doesNotMatch(blocked, /粗洗|包装|损耗待核实|有异常也可以提交|是否继续/)
 })
 
 const FormalLoss = component('ActiveOrderFormalLossSummary', {

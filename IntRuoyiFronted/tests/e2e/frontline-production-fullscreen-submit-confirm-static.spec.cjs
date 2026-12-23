@@ -9,6 +9,7 @@ const {
 
 const root = element('frontline-operator-panel')
 const source = element('frontline-production-submit-confirmation-modal')
+assert.doesNotMatch(source, /data-production-submit-clearance-summary|productionClearanceConfirmationDraft/)
 assert.ok(root.includes(source), 'Confirmation must be inside the fullscreen panel.')
 assert.doesNotMatch(root, /<Teleport[^>]*>\s*<div\s+v-if="submitConfirmationOpen/)
 assert.match(

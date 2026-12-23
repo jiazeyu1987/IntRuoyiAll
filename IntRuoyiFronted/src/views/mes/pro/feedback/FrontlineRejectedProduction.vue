@@ -1,11 +1,11 @@
 <template>
   <main class="rejected-report" data-production-rejected-report>
-    <section class="rejection" role="status" aria-label="报工已驳回">
-      <strong class="badge"><Icon icon="ep:warning-filled" :size="68" />报工已驳回</strong>
+    <section class="rejection" role="status" aria-label="报工已撤回批准">
+      <strong class="badge"><Icon icon="ep:warning-filled" :size="68" />报工已撤回批准</strong>
       <div class="review">
-        <strong :title="record.event.submissionReviewRemark">驳回原因：{{ record.event.submissionReviewRemark }}</strong>
+        <strong :title="record.event.submissionReviewRemark">撤回原因：{{ record.event.submissionReviewRemark }}</strong>
         <div>
-          <span>驳回人：{{ record.event.submissionReviewLeaderUserName }}</span>
+          <span>撤回人：{{ record.event.submissionReviewLeaderUserName }}</span>
           <time>{{ formatDateTimeValue(record.event.submissionReviewedAt).slice(0, 16) }}</time>
         </div>
       </div>

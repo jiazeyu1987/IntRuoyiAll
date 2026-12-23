@@ -236,13 +236,14 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.frozen(snapshot.getProductionConfigSnapshotJson()),
                 cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityRange.of(snapshot).lower(), progress.quantity(), progress.lossQuantity(),
                 Boolean.TRUE.equals(node.getBoolean("checkFlag")), progress.outputQuantities(),
-                progress.lastOutputQuantities(), MesOutputCompletionRule.REPORT_ANY.equals(
+                progress.lastOutputQuantities(), progress.lastSubmittedQuantity(), MesOutputCompletionRule.REPORT_ANY.equals(
                         JSON.parseObject(snapshot.getProductionConfigSnapshotJson()).getString(MesOutputCompletionRule.MODE)),
                 snapshot.publishedNodeId());
     }
 
     private record ProcessProgress(BigDecimal quantity, BigDecimal lossQuantity,
-                                   Map<Long, BigDecimal> outputQuantities, Map<Long, BigDecimal> lastOutputQuantities) {}
+                                   Map<Long, BigDecimal> outputQuantities, Map<Long, BigDecimal> lastOutputQuantities,
+                                   BigDecimal lastSubmittedQuantity) {}
 
     private static final Comparator<MesProProcessPoolEventDO> SUBMIT_ORDER = Comparator
             .comparing(MesProProcessPoolEventDO::getServerSubmitTime).thenComparing(MesProProcessPoolEventDO::getId);
@@ -286,7 +287,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                     && Objects.equals(identity.processId(), allocation.getProcessId())) {
                 if (allocation.getEventId() == null) throw snapshotInvalid(order.getId(), "损耗统计缺少正式事件编号");
                 ids.add(allocation.getEventId());
-                if (!outputs.isEmpty() && allocation.getAllocatedQuantity().signum() > 0) {
+                if (allocation.getAllocatedQuantity().signum() > 0) {
                     outputEventIds.add(allocation.getEventId());
                 }
             }
@@ -317,7 +318,7 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
         if (!ids.isEmpty()) throw snapshotInvalid(order.getId(), "损耗统计正式事件不存在");
         // 累计计算已校验物料明细。上次取同一笔报工的原始值，包括填报为 0 的行，不按系数折算。
         Map<Long, BigDecimal> lastOutputs = new LinkedHashMap<>();
-        if (latestPayload != null) {
+        if (!outputs.isEmpty() && latestPayload != null) {
             JSONArray details = latestPayload.getJSONArray("materialDetails");
             for (int i = 0; i < details.size(); i++) {
                 JSONObject detail = details.getJSONObject(i);
@@ -325,7 +326,8 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 if (outputs.containsKey(materialId)) lastOutputs.put(materialId, detail.getBigDecimal("outputQuantity"));
             }
         }
-        return new ProcessProgress(quantity, total, outputs, lastOutputs);
+        return new ProcessProgress(quantity, total, outputs, lastOutputs,
+                latest == null ? null : latest.getReportOutputQuantity());
     }
 
     private static boolean hasSubmittedAllocation(

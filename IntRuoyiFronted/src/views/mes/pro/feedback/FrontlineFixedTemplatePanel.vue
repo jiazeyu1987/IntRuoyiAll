@@ -811,10 +811,6 @@
             :disabled="isProductionEmployeeSwitchLocked"
             @click="openPicker('employee')"
           >
-            <svg class="frontline-production-employee-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2" />
-            </svg>
             <span class="top-value">{{ productionProcessLoading ? '加载中…' : selectedEmployeeLabel }}</span>
           </button>
           <span class="frontline-production-header-divider" aria-hidden="true"></span>
@@ -901,8 +897,8 @@
           <button type="button" :disabled="returnReadPending || deviceState.loadingActiveOrders" @click="loadLeaderReturns('refresh')">刷新订单</button>
         </section>
         <section v-else-if="currentOwnReturn" class="production-return-notice" role="status">
-          <h2>上次报工已驳回，请修改后提交</h2>
-          <span>驳回原因：{{ currentOwnReturn.rejectionReason }}</span>
+          <h2>上次报工已撤回批准，请修改后提交</h2>
+          <span>撤回原因：{{ currentOwnReturn.rejectionReason }}</span>
           <button type="button" @click="openCurrentOwnReturn">继续修改</button>
         </section>
         <FrontlineRejectedProduction
@@ -926,7 +922,6 @@
         >
           <section
             class="frontline-work-panel panel quantity-panel frontline-production-quantity-panel"
-            :class="{ 'has-materials': configuredProductionMaterials.length > 0 }"
             aria-label="产品报工"
           >
             <header class="frontline-production-panel-heading">
@@ -943,54 +938,50 @@
                 <span>件</span>
               </div>
             </header>
-            <div v-if="configuredProductionMaterials.length === 0" class="frontline-production-product-table-heading" aria-hidden="true">
-              <span>序号</span>
-              <span>产品名称</span>
-              <span>本次报工（件）</span>
-            </div>
-            <div v-if="configuredProductionMaterials.length === 0" class="frontline-production-product-row">
-              <span class="frontline-production-product-index">01</span>
-              <div class="frontline-production-product-name">
-                <strong>生产数量</strong>
-                <small>订单数量：<span data-production-order-quantity>{{ deviceState.selectedActiveOrder?.quantity }}</span> 件</small>
-              </div>
-              <div class="frontline-production-product-stepper">
-                <button
-                  type="button"
-                  aria-label="本次报工生产数量减少"
-                  :disabled="payloadLoading || submittedProductionQuantity === undefined || submittedProductionQuantity <= 0"
-                  @click="adjustSubmittedProductionQuantity(-1)"
-                >−</button>
-                <input
-                  id="frontlineSubmittedProductionQuantity"
-                  v-model.number="submittedProductionQuantity"
-                  class="value-box"
-                  type="number"
-                  min="0"
-                  step="1"
-                  autocomplete="off"
-                  inputmode="numeric"
-                  data-submitted-production-quantity
-                  :disabled="payloadLoading"
-                />
-                <button
-                  type="button"
-                  aria-label="本次报工生产数量增加"
-                  :disabled="payloadLoading"
-                  @click="adjustSubmittedProductionQuantity(1)"
-                >+</button>
-                <span>件</span>
-              </div>
-            </div>
-            <div v-else class="frontline-production-material-list" aria-label="输出物料产出数量" role="group">
+            <div class="frontline-production-material-list" aria-label="报工数量明细" role="group">
               <div v-if="reportAnyOutput" class="frontline-production-output-choice">
                 每次只填一种，任一种累计达标即可。换填请先清空数量。
               </div>
               <div class="frontline-production-material-heading">
-                <span>物料名称</span>
+                <span>{{ configuredProductionMaterials.length ? '物料名称' : '报工项目' }}</span>
                 <span>累计 / 目标</span>
                 <span title="上次报工数量（件）">上次</span>
                 <span>本次报工（件）</span>
+              </div>
+              <div v-if="directProductionProgress" class="frontline-production-material-row is-current">
+                <label for="frontlineSubmittedProductionQuantity">
+                  <strong>生产数量</strong>
+                  <span data-production-process-progress>{{ directProductionProgress.cumulative }}</span>
+                  <span data-production-last-submitted-quantity>{{ directProductionProgress.last }}</span>
+                </label>
+                <div class="frontline-production-product-stepper">
+                  <button
+                    type="button"
+                    aria-label="本次报工生产数量减少"
+                    :disabled="payloadLoading || submittedProductionQuantity === undefined || submittedProductionQuantity <= 0"
+                    @click="adjustSubmittedProductionQuantity(-1)"
+                  >−</button>
+                  <input
+                    id="frontlineSubmittedProductionQuantity"
+                    v-model.number="submittedProductionQuantity"
+                    class="value-box"
+                    type="number"
+                    min="0"
+                    step="1"
+                    autocomplete="off"
+                    inputmode="numeric"
+                    placeholder="0"
+                    aria-label="本次报工生产数量"
+                    data-submitted-production-quantity
+                    :disabled="payloadLoading"
+                  />
+                  <button
+                    type="button"
+                    aria-label="本次报工生产数量增加"
+                    :disabled="payloadLoading"
+                    @click="adjustSubmittedProductionQuantity(1)"
+                  >+</button>
+                </div>
               </div>
               <div
                 v-for="material in configuredProductionMaterials"
@@ -1121,34 +1112,38 @@
                   <Icon class="frontline-production-device-icon" icon="ep:monitor" :size="30" aria-hidden="true" />
                   <h2>设备选择</h2>
                 </div>
+                <select
+                  v-if="selectedProductionDeviceCards.length > 1"
+                  class="frontline-production-parameter-device"
+                  aria-label="切换工艺参数设备"
+                  :value="selectedProductionDeviceKey"
+                  :disabled="payloadLoading"
+                  @change="showProductionDeviceParameters(($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="device in selectedProductionDeviceCards" :key="device.key" :value="device.key">
+                    参数 · {{ device.label }}
+                  </option>
+                </select>
                 <p>已选 <strong>{{ selectedProductionDeviceKeys.length }}</strong> 台</p>
               </header>
               <div
                 v-if="visibleDeviceCards.length > 0"
                 class="frontline-production-device-tabs device-tabs"
                 :style="{ '--frontline-device-tab-count': visibleDeviceCards.length }"
-                role="tablist"
-                aria-label="设备切换"
+                role="group"
+                aria-label="设备选取"
               >
                 <div
                   v-for="device in visibleDeviceCards"
                   :key="device.key"
                   class="frontline-production-device-card device-tab-card"
                   :class="{ active: selectedProductionDeviceKeys.includes(device.key) }"
+                  @click="toggleProductionDeviceSelection(device)"
                 >
                   <div class="frontline-production-device-header">
-                    <button
-                      class="device-tab"
-                      type="button"
-                      :aria-label="`${device.label}设备参数`"
-                      :aria-pressed="selectedProductionDeviceKey === device.key"
-                      :disabled="payloadLoading"
-                      @click="selectedProductionDeviceKeys.includes(device.key)
-                        ? showProductionDeviceParameters(device)
-                        : toggleProductionDeviceSelection(device)"
-                    >
+                    <div class="device-tab">
                       <span class="device-tab-code">{{ device.label }}</span>
-                    </button>
+                    </div>
                     <button
                       class="device-tab-selection"
                       type="button"
@@ -1156,21 +1151,22 @@
                       :aria-label="`${device.label}设备选取`"
                       :aria-checked="selectedProductionDeviceKeys.includes(device.key)"
                       :disabled="payloadLoading"
-                      @click="toggleProductionDeviceSelection(device)"
                     ></button>
                   </div>
-                  <label class="frontline-production-device-metering-validity">
-                    <input
-                      type="checkbox"
-                      :checked="isProductionDeviceMeteringValid(device.key)"
-                      :disabled="payloadLoading"
-                      :aria-label="device.label + '在计量效期内'"
-                      data-frontline-device-metering-validity
-                      @change="updateProductionDeviceMeteringValidity(device.key, $event)"
-                    />
-                    <span aria-hidden="true">✓</span>
+                  <div class="frontline-production-device-metering-validity">
+                    <label @click.stop>
+                      <input
+                        type="checkbox"
+                        :checked="isProductionDeviceMeteringValid(device.key)"
+                        :disabled="payloadLoading"
+                        :aria-label="device.label + '在计量效期内'"
+                        data-frontline-device-metering-validity
+                        @change="updateProductionDeviceMeteringValidity(device.key, $event)"
+                      />
+                      <span aria-hidden="true">✓</span>
+                    </label>
                     <em>在计量效期内</em>
-                  </label>
+                  </div>
                 </div>
               </div>
               <div
@@ -1239,6 +1235,7 @@
                 <input
                   v-if="isTextStandardParameter(parameter)"
                   class="device-value frontline-production-device-text"
+                  :inputmode="isRoomTemperatureWashParameter(parameter) ? 'decimal' : 'text'"
                   :id="`frontlineProductionDeviceParameter-${parameter.parameterCode}`"
                   :value="getProductionDeviceParameter(activeProductionDevice.key, parameter.parameterCode)"
                   :aria-label="parameter.parameterName || parameter.parameterCode"
@@ -1362,15 +1359,16 @@
                 >
                   +
                 </button>
-                <span v-if="isNumericProductionParameter(parameter)" class="device-unit">
+                <span v-if="isRoomTemperatureWashParameter(parameter)" class="device-unit">°</span>
+                <span v-else-if="isNumericProductionParameter(parameter)" class="device-unit">
                   {{ parameter.unit || '' }}
                 </span>
                 </div>
               </template>
             </div>
           </section>
-          <section class="frontline-work-panel frontline-production-submit-panel" aria-label="提交前确认">
-            <h2>提交前确认</h2>
+          <section class="frontline-production-submit-panel" aria-label="提交前确认">
+            <div class="frontline-production-confirmation-card">
               <div
                 class="frontline-production-clearance-confirmations"
                 data-production-clearance-confirmations
@@ -1385,11 +1383,11 @@
                     type="button"
                     class="frontline-production-clearance-label"
                     data-production-clearance-detail-trigger
+                    aria-haspopup="dialog"
                     :aria-label="`${confirmation.label}完整说明`"
                     @click="openProductionClearanceConfirmationDetail(confirmation.key)"
                   >
-                    <span>{{ confirmation.label }}</span>
-                    <small>详情</small>
+                    {{ confirmation.label }}
                   </button>
                   <label class="frontline-production-clearance-checkbox">
                     <input
@@ -1404,82 +1402,67 @@
                   </label>
                 </div>
               </div>
-              <div
-                class="frontline-inline-error-slot"
-                data-frontline-error-slot
-                :class="{ 'is-visible': Boolean(frontlineErrorMessage) }"
-                role="alert"
-                aria-live="assertive"
-                aria-atomic="true"
+            </div>
+            <div
+              class="frontline-inline-error-slot"
+              data-frontline-error-slot
+              :class="{ 'is-visible': Boolean(frontlineErrorMessage) }"
+              role="alert"
+              aria-live="assertive"
+              aria-atomic="true"
+            >
+              <template v-if="frontlineErrorMessage">
+                <Icon icon="ep:warning-filled" :size="28" aria-hidden="true" />
+                <span data-frontline-error-message>{{ frontlineErrorMessage }}</span>
+                <button
+                  type="button"
+                  data-frontline-error-dismiss
+                  aria-label="关闭错误提示"
+                  @click="clearFrontlineError"
+                >
+                  <Icon icon="ep:close" :size="24" aria-hidden="true" />
+                </button>
+              </template>
+            </div>
+            <footer class="frontline-production-submit-bar bottom">
+              <span v-if="productionReceiptState.error" role="alert">{{ productionReceiptState.error }}</span>
+              <button
+                v-if="productionReceiptUncertain && !payloadLoading"
+                class="frontline-production-submit-button submit-btn"
+                type="button"
+                @click="checkProductionReceipt"
+              >核对原报工</button>
+              <button
+                v-else-if="productionSubmitReadPending && !payloadLoading"
+                class="frontline-production-submit-button submit-btn"
+                type="button"
+                @click="retryProductionSubmitRead"
               >
-                <template v-if="frontlineErrorMessage">
-                  <Icon icon="ep:warning-filled" :size="28" aria-hidden="true" />
-                  <span data-frontline-error-message>{{ frontlineErrorMessage }}</span>
-                  <button
-                    type="button"
-                    data-frontline-error-dismiss
-                    aria-label="关闭错误提示"
-                    @click="clearFrontlineError"
-                  >
-                    <Icon icon="ep:close" :size="24" aria-hidden="true" />
-                  </button>
-                </template>
-              </div>
-              <footer class="frontline-production-submit-bar bottom">
-                <span v-if="productionReceiptState.error" role="alert">{{ productionReceiptState.error }}</span>
-                <button
-                  class="frontline-production-reset-button minor-btn"
-                  type="button"
-                  :disabled="payloadLoading || productionSubmitSuccessOpen || productionSubmitReadPending || productionSubmitWritePending || productionReceiptUncertain"
-                  @click="handleResetProduction"
-                >
-                  <span class="frontline-production-action-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" focusable="false">
-                      <path d="M20 11a8 8 0 0 0-14-5L4 8" />
-                      <path d="M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2" />
-                    </svg>
-                  </span>
-                  <span>重填</span>
-                </button>
-                <button
-                  v-if="productionReceiptUncertain && !payloadLoading"
-                  class="frontline-production-submit-button submit-btn"
-                  type="button"
-                  @click="checkProductionReceipt"
-                >核对原报工</button>
-                <button
-                  v-else-if="productionSubmitReadPending && !payloadLoading"
-                  class="frontline-production-submit-button submit-btn"
-                  type="button"
-                  @click="retryProductionSubmitRead"
-                >
-                  <span class="frontline-production-action-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" focusable="false">
-                      <path d="M20 11a8 8 0 0 0-14-5L4 8" />
-                      <path d="M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2" />
-                    </svg>
-                  </span>
-                  <span>刷新结果</span>
-                </button>
-                <button
-                  v-else
-                  class="frontline-production-submit-button submit-btn"
-                  type="button"
-                  data-production-submit-open-confirmation
-                  :disabled="isSubmitBlocked"
-                  :aria-busy="productionProcessLoading || returnReadPending"
-                  @click="handleValidate()"
-                >
-                  <span class="frontline-production-action-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" focusable="false">
-                      <path d="m5 12 4.5 4.5L19 7" />
-                    </svg>
-                  </span>
-                  <span>
-                    {{ payloadLoading ? '提交中' : submitConfirmationOpen ? '等待确认' : '正式提交' }}
-                  </span>
-                </button>
-              </footer>
+                <span class="frontline-production-action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" focusable="false">
+                    <path d="M20 11a8 8 0 0 0-14-5L4 8" />
+                    <path d="M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2" />
+                  </svg>
+                </span>
+                <span>刷新结果</span>
+              </button>
+              <button
+                v-else
+                class="frontline-production-submit-button submit-btn"
+                type="button"
+                data-production-submit-open-confirmation
+                :aria-label="payloadLoading ? '提交中' : submitConfirmationOpen ? '等待确认' : '正式提交'"
+                :disabled="isSubmitBlocked"
+                :aria-busy="productionProcessLoading || returnReadPending"
+                @click="handleValidate()"
+              >
+                <span class="frontline-production-action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" focusable="false">
+                    <path d="m5 12 4.5 4.5L19 7" />
+                  </svg>
+                </span>
+              </button>
+            </footer>
           </section>
         </main>
       </div>
@@ -1558,11 +1541,6 @@
         <p data-production-submit-confirmation-message>
           {{ productionFormalSubmitConfirmationText }}
         </p>
-        <ul data-production-submit-clearance-summary aria-label="本次清场物料清洁确认状态">
-          <li v-for="confirmation in FRONTLINE_PRODUCTION_CLEARANCE_CONFIRMATIONS" :key="confirmation.key">
-            {{ confirmation.label }}：{{ productionClearanceConfirmationDraft[confirmation.key] ? '已确认' : '未确认' }}
-          </li>
-        </ul>
         <label
           class="frontline-production-submit-confirmation-signature"
           for="frontlineProductionSignaturePassword"
@@ -2506,9 +2484,7 @@ const productionStageStyle = computed(() => {
     '--frontline-production-canvas-height': `${productionCanvasHeight.value}px`,
     '--frontline-production-top-action-font-size': `${42 / scale}px`,
     '--frontline-production-return-action-font-size': `${18 / scale}px`,
-    '--frontline-production-footer-action-font-size': `${54 / scale}px`,
     '--frontline-production-home-font-size': `${22 / scale}px`,
-    '--frontline-production-reset-font-size': `${30 / scale}px`,
     '--frontline-production-submit-font-size': `${36 / scale}px`,
     width: `${PRODUCTION_CANVAS_WIDTH * scale}px`,
     height: `${productionCanvasHeight.value * scale}px`
@@ -2651,6 +2627,24 @@ const formatProductionSubmittedQuantity = (quantity: number) => {
   }
   return String(quantity)
 }
+
+const directProductionProgress = computed(() => {
+  const process = deviceState.selectedProcess
+  if (!deviceState.runtimeConfig || !isFrontlineProductionProcess(process) || configuredProductionMaterials.value.length) {
+    return undefined
+  }
+  const { submittedQuantity, targetQuantity, lastSubmittedQuantity } = process
+  if (targetQuantity == null || !Number.isFinite(targetQuantity) || targetQuantity <= 0) {
+    throw new Error('工序目标数量无效，请刷新订单')
+  }
+  if (submittedQuantity > 0 && lastSubmittedQuantity == null) {
+    throw new Error('上次报工数据缺失，请刷新订单')
+  }
+  return {
+    cumulative: `${formatProductionSubmittedQuantity(submittedQuantity)} / ${targetQuantity}`,
+    last: lastSubmittedQuantity == null ? '—' : formatProductionSubmittedQuantity(lastSubmittedQuantity)
+  }
+})
 
 const productionOutputSubmittedQuantity = (material: ProductionMaterialOption) => {
   const process = deviceState.selectedProcess
@@ -2894,7 +2888,9 @@ let returnReadVersion = 0
 const loadLeaderReturns = async (reason: 'selection' | 'refresh' | 'corrected' = 'selection') => {
   const scope = leaderReturnScope.value
   const version = ++returnReadVersion
-  const refreshQuantity = reason !== 'selection' && isFrontlineProductionProcess(deviceState.selectedProcess)
+  // 普通驳回不会生成待办。切换员工后也要核对累计量，避免沿用驳回前的工序进度。
+  const refreshQuantity = (Boolean(scope) || reason !== 'selection') &&
+    isFrontlineProductionProcess(deviceState.selectedProcess)
   const stillSelected = productionSubmitGuard.capture()
   const isCurrent = () => version === returnReadVersion && scope === leaderReturnScope.value && stillSelected()
   // 普通进入和切回页面时原位核对；整改重提或失败重试时不能展示尚未核实的旧数据。
@@ -2922,7 +2918,8 @@ const loadLeaderReturns = async (reason: 'selection' | 'refresh' | 'corrected' =
     if (!isCurrent()) return
     const records: ProductionReturn[] = []
     for (const task of tasks) {
-      if (!scope || !isProductionReturnTask(task, scope)) continue
+      // 生产作业只自动打开撤回批准的单据。历史普通驳回即使还有待办，也不读取原单明细。
+      if (!scope || !task.approvalWithdrawn || !isProductionReturnTask(task, scope)) continue
       const eventId = Number(task.sourceId)
       if (!Number.isSafeInteger(eventId) || eventId < 1) throw new Error('待整改报工编号无效。')
       const event = await getTeamLeaderSubmissionDetail(eventId, 'PRODUCTION')
@@ -2940,8 +2937,8 @@ const loadLeaderReturns = async (reason: 'selection' | 'refresh' | 'corrected' =
       records.push(record)
     }
     // 驳回已撤销原分配；重提后待办可能为空，仍须读回工序及各物料的累计量。
-    const first = scope && firstProductionReturn(scope, records, rows)
-    if (refreshQuantity || first) {
+    const first = scope && firstProductionReturn(scope, records, rows.filter(row => row.approvalWithdrawn))
+    if (refreshQuantity) {
       if (!(await refreshProductionSelectedProcessSubmittedQuantity(isCurrent, 'sync')) || !isCurrent()) return
     }
     pendingProductionReturn.value = first
@@ -3576,6 +3573,14 @@ const configuredDeviceCards = computed<ProductionDeviceCard[]>(() =>
 const isTextStandardParameter = (parameter: FrontlineRuntimeDeviceParameterVO) =>
   parameter.valueType === 'TEXT_STANDARD'
 
+const isRoomTemperatureWashParameter = (parameter: FrontlineRuntimeDeviceParameterVO) =>
+  isTextStandardParameter(parameter) &&
+  parameter.parameterName?.trim() === '清洗温度' &&
+  (parameter.defaultText?.trim() || parameter.standardText?.trim()) === '室温'
+
+const isWashTemperatureNumber = (value: string) =>
+  /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value))
+
 const isSelectParameter = (parameter: FrontlineRuntimeDeviceParameterVO) =>
   parameter.valueType === 'SELECT'
 
@@ -3661,7 +3666,11 @@ const syncProductionDeviceMeteringValidityDraft = (devices: ProductionDeviceCard
   }
 }
 
-const syncProductionDeviceParameterDraft = (devices: ProductionDeviceCard[], target = deviceParameterDraft) => {
+const syncProductionDeviceParameterDraft = (
+  devices: ProductionDeviceCard[],
+  target = deviceParameterDraft,
+  restoringMemory = false
+) => {
   const visibleKeys = new Set(devices.map((device) => device.key))
   for (const deviceKey of Object.keys(target)) {
     if (!visibleKeys.has(deviceKey)) {
@@ -3677,14 +3686,26 @@ const syncProductionDeviceParameterDraft = (devices: ProductionDeviceCard[], tar
       if (!parameter.parameterCode) {
         continue
       }
-      if (params[parameter.parameterCode] !== undefined) {
-        continue
-      }
+      const current = params[parameter.parameterCode]
       if (isTextStandardParameter(parameter)) {
         const defaultText = parameter.defaultText?.trim() || parameter.standardText?.trim()
-        if (defaultText) {
+        if (isRoomTemperatureWashParameter(parameter)) {
+          if (current === undefined || (restoringMemory && current === '室温')) {
+            params[parameter.parameterCode] = '21'
+          } else if (restoringMemory) {
+            // 之前的报工记忆包含单位，输入框只显示数值。
+            const remembered = String(current).replace(/°$/, '')
+            if (!isWashTemperatureNumber(remembered)) {
+              throw new Error(`设备 ${device.deviceCode} 记住的清洗温度不是有效数字`)
+            }
+            params[parameter.parameterCode] = remembered
+          }
+        } else if (current === undefined && defaultText) {
           params[parameter.parameterCode] = defaultText
         }
+        continue
+      }
+      if (current !== undefined) {
         continue
       }
       if (isSelectParameter(parameter)) {
@@ -3814,6 +3835,7 @@ const loadProductionMaterialDeviceMemory = (
   const raw = localStorage.getItem(version)
   if (raw !== null) {
     const memory = parseProductionMaterialDeviceMemory(raw, version)
+    syncProductionDeviceParameterDraft(visibleDeviceCards.value, memory.deviceParameters, true)
     productionMaterialLastDeviceDrafts[version] = memory
     return memory
   }
@@ -4010,14 +4032,21 @@ const activeProductionDevice = computed(() =>
     : undefined
 )
 
-const showProductionDeviceParameters = (device: ProductionDeviceCard) => {
-  if (payloadLoading.value || !selectedProductionDeviceKeys.value.includes(device.key)) {
+const selectedProductionDeviceCards = computed(() =>
+  visibleDeviceCards.value.filter((device) => selectedProductionDeviceKeys.value.includes(device.key))
+)
+
+const showProductionDeviceParameters = (deviceKey: string) => {
+  if (payloadLoading.value || !selectedProductionDeviceKeys.value.includes(deviceKey)) {
     return
   }
-  selectedProductionDeviceKey.value = device.key
+  selectedProductionDeviceKey.value = deviceKey
 }
 
 const toggleProductionDeviceSelection = (device: ProductionDeviceCard) => {
+  if (payloadLoading.value) {
+    return
+  }
   const selected = new Set(selectedProductionDeviceKeys.value)
   if (selected.has(device.key)) {
     selected.delete(device.key)
@@ -5327,8 +5356,19 @@ const updateProductionDeviceParameter = (
   parameterKey: ProductionDeviceParameterKey,
   event: Event
 ) => {
-  const value = (event.target as HTMLInputElement).value.trim()
+  const input = event.target as HTMLInputElement
   const parameter = activeProductionDevice.value?.parameters.find((item) => item.parameterCode === parameterKey)
+  if (parameter && isRoomTemperatureWashParameter(parameter)) {
+    const params = ensureProductionDeviceParameters(deviceKey)
+    // 允许清空重填和输入小数点，拒绝整次非法输入，避免粘贴时拼出错误温度。
+    if (input.value !== '' && !/^\d+(?:\.\d*)?$/.test(input.value)) {
+      input.value = String(params[parameterKey] ?? '')
+      return
+    }
+    params[parameterKey] = input.value
+    return
+  }
+  const value = input.value.trim()
   // 输入中的负号、小数点不能被即时转为数字，否则无法继续输入负数或小数。
   ensureProductionDeviceParameters(deviceKey)[parameterKey] = value === '' ? undefined
     : parameter?.ranges ? value : normalizeProductionParameter(parameter || { parameterCode: parameterKey, standardText: '' }, value)
@@ -5472,13 +5512,6 @@ const resetProductionSubmissionDraft = () => {
   Object.assign(draft.fieldValues, createFrontlineDefaultValues(context.templateCode))
   payloadPreview.value = undefined
   productionSubmitDraftKey.value = createProductionSubmitDraftKey()
-}
-
-const handleResetProduction = () => {
-  if (productionReceiptUncertain.value || productionSubmitReadPending.value || productionSubmitWritePending.value || payloadLoading.value) return
-  resetProductionSubmissionDraft()
-  quantityDraftId.value = undefined
-  quantityDraftMessage.value = ''
 }
 
 const normalizePqcQuantity = (value?: number) => {
@@ -7902,25 +7935,12 @@ const buildProductionFormalSubmitConfirmation = (materialDetails: ProFrontlineFe
     lossQuantity: resolveProductionLossQuantity(materialDetails),
     lossDetails: buildProductionLossDetailsForSubmitScope(materialDetails)
   }
-  const lossReasons = (details: ProFrontlineLossDetailReqVO[]) =>
-    details.map(({ reasonName, reasonCode, reasonId, quantity }) => {
-      const label = [reasonName?.trim(), reasonCode?.trim()].filter(Boolean).join(' / ')
-      return `${label || `损耗原因编号 ${reasonId}`}：${quantity}`
-    }).join('、')
-  const outputLabel = materialDetails.length ? '本次折算工序进度' : '本次实际产出'
-  const lines = [`${outputLabel}：${quantities.outputQuantity}，损耗合计：${quantities.lossQuantity}`]
-  if (materialDetails.length) {
-    for (const material of materialDetails) {
-      const label = [material.materialName, material.materialCode, material.materialSpecification]
-        .filter(Boolean).join(' / ')
-      const reasons = material.lossDetails?.length ? `（${lossReasons(material.lossDetails)}）` : ''
-      lines.push(`${label}：实际产出${material.outputQuantity}，损耗${material.lossQuantity}${reasons}`)
-    }
-  } else if (quantities.lossDetails.length) {
-    lines.push(`损耗明细：${lossReasons(quantities.lossDetails)}`)
-  }
+  const outputs = materialDetails.filter(material => material.outputQuantity > 0)
+  const text = outputs.length > 1
+    ? outputs.map(material => `${material.materialName} ${material.outputQuantity}个`).join('\n')
+    : `完成数量：${outputs.length === 1 ? outputs[0].outputQuantity : quantities.outputQuantity}个`
   return {
-    text: lines.join('\n'),
+    text,
     quantities,
     materialDetails,
     recordbookFields: { ...draft.fieldValues },
@@ -8067,6 +8087,8 @@ const refreshProductionSelectedProcessSubmittedQuantity = async (
     if (mode === 'sync') {
       // 原位更新数量，不重新选工序，避免触发整改监听或重建员工的填报草稿。
       selectedProcess.submittedQuantity = refreshedProcess.submittedQuantity
+      selectedProcess.targetQuantity = refreshedProcess.targetQuantity
+      selectedProcess.lastSubmittedQuantity = refreshedProcess.lastSubmittedQuantity
       selectedProcess.outputSubmittedQuantities = refreshedProcess.outputSubmittedQuantities
       selectedProcess.lastOutputQuantities = refreshedProcess.lastOutputQuantities
       selectedProcess.reportAnyOutput = refreshedProcess.reportAnyOutput
@@ -9333,7 +9355,14 @@ const buildProductionDeviceParameterReadingsFromDraft = (
       .map<ProFrontlineDeviceParameterReadingReqVO | undefined>((parameter) => {
         const value = parameterValues[parameter.parameterCode]
         if (isTextStandardParameter(parameter)) {
-          const textValue = typeof value === 'string' ? value.trim() : ''
+          let textValue = typeof value === 'string' ? value.trim() : ''
+          if (isRoomTemperatureWashParameter(parameter)) {
+            if (!isWashTemperatureNumber(textValue)) {
+              throw new Error(`设备 ${device.deviceCode} 的清洗温度请填写有效数字`)
+            }
+            // 原工艺为文本标准，未单独配置单位时，报工记录仍需保留度数。
+            if (!parameter.unit?.trim()) textValue += '°'
+          }
           if (!textValue) {
             return undefined
           }

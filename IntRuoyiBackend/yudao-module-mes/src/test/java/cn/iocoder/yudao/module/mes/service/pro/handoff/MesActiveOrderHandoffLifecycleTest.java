@@ -11,7 +11,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInsp
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import javax.sql.DataSource;
 import java.time.LocalDateTime;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,8 +43,80 @@ class MesActiveOrderHandoffLifecycleTest {
   ReflectionTestUtils.setField(owners,"handoffTasks",tasks);ReflectionTestUtils.setField(owners,"orders",orders);
   when(owners.frozenPqcReviewers(any(),any())).thenCallRealMethod();
  }
- @Test void pendingReturnBlocksOnlyNewReportsForTheOriginalEmployeeOrderProcessAndIdentityDomain() {
-  when(tasks.pendingProductionReturns(1L,413L,91L)).thenReturn(List.of(new MesActiveOrderHandoffTaskDO().setSourceId(176L)));
+ @Test void frontlineCanReadWithdrawalFlagsOutsideSubmissionTransaction() {
+  var proxy = new ProxyFactory(service);
+  proxy.setProxyTargetClass(true);
+  var manager = new DataSourceTransactionManager(mock(DataSource.class));
+  proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+  var readService = (MesActiveOrderHandoffService) proxy.getProxy();
+  assertEquals(Set.of(), readService.productionWithdrawalTaskIds(List.of()));
+ }
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(strings={"SYSTEM_USER","MES_EMPLOYEE_PROFILE"})
+ void ordinaryProductionRejectionClosesReviewWithoutCreatingReturn(String domain) {
+  when(owners.submissionIdentity(event)).thenReturn(new MesActiveOrderHandoffOwnerResolver.SubmissionIdentity(domain,342L,342L));
+  when(owners.profileProductionLeader(event)).thenReturn(341L);
+  var rejected=review(700L).setLeaderType("PRODUCTION");
+  when(reviews.selectById(700L)).thenReturn(rejected);
+  when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(rejected);
+  var original=MesActiveOrderHandoffContractTest.review().setRouteProcessId(91L).setTaskType("PRODUCTION_REVIEW")
+      .setRoundId(176L).setCandidateUserSnapshot("341");
+  when(tasks.byIdentity(413L,"PRODUCTION_REVIEW","PROCESS_POOL_EVENT",176L,176L)).thenReturn(original);
+  stubClose(original,341L,700L);
+  service.reviewed(176L,700L);
+  assertEquals("DONE",original.getStatus());
+  verify(tasks,never()).insert(any(MesActiveOrderHandoffTaskDO.class));
+  assertEquals(342L,event.getActualEmployeeId());
+  assertEquals(901L,event.getSignatureId());
+ }
+
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(strings={"SYSTEM_USER","MES_EMPLOYEE_PROFILE","HISTORICAL"})
+ void cancelOnlyOriginalPendingReturnAndPermitNewProduction(String kind) {
+  event.setWorkOrderId(274L);
+  boolean profile="MES_EMPLOYEE_PROFILE".equals(kind);
+  boolean historical="HISTORICAL".equals(kind);
+  if(profile) {
+   when(owners.submissionIdentity(event)).thenReturn(new MesActiveOrderHandoffOwnerResolver.SubmissionIdentity(kind,342L,342L));
+   when(owners.profileProductionLeader(event)).thenReturn(341L);
+  }
+  var rejected=review(700L).setLeaderType("PRODUCTION");
+  var task=new MesActiveOrderHandoffTaskDO().setId(21L).setActiveOrderId(413L).setWorkOrderId(274L)
+      .setRouteProcessId(91L).setSourceId(176L).setRoundId(700L).setStatus("TODO").setRowVersion(0)
+      .setTaskType(historical?"PRODUCTION_RETURN":"PRODUCTION_REVIEW")
+      .setSourceType(historical?"PROCESS_POOL_EVENT":MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW)
+      .setCandidateUserSnapshot(historical?"342":"341")
+      .setResponsibilitySnapshotJson(profile?"{\"correctionOrigin\":\"LEADER_PROFILE_RETURN\"}":"{\"correctionOrigin\":\"LEADER_PRODUCTION_RETURN\"}");
+  task.setTenantId(1L);
+  when(tasks.byIdentity(413L,task.getTaskType(),task.getSourceType(),176L,700L)).thenReturn(task);
+  when(tasks.pendingProductionReturns(1L,413L,91L)).thenAnswer(i->"TODO".equals(task.getStatus())?List.of(task):List.of());
+  when(tasks.lock(21L)).thenReturn(task);
+  when(tasks.selectById(21L)).thenReturn(task);
+  when(tasks.close(eq(1L),eq(21L),eq(0),eq("CANCELED"),eq(341L),eq(9901L),any())).thenAnswer(i->{
+   task.setStatus("CANCELED").setRowVersion(1).setCompletionSourceId(9901L);return 1;
+  });
+  String domain=profile?kind:"SYSTEM_USER";
+  when(reviews.selectBatchIds(List.of(700L))).thenReturn(List.of(rejected));
+  service.requireNoPendingProductionReturn(413L,91L,343L,domain);
+  assertDoesNotThrow(()->service.requireNoPendingProductionReturn(413L,91L,342L,domain));
+  assertEquals("TODO",task.getStatus());
+  assertThrows(RuntimeException.class,()->service.requireWrongEmployeeReturn(event,rejected,349L));
+  assertSame(task,service.requireWrongEmployeeReturn(event,rejected,341L));
+  assertThrows(RuntimeException.class,()->service.cancelWrongEmployeeReturn(task,341L,null));
+  service.cancelWrongEmployeeReturn(task,341L,9901L);
+  assertEquals("CANCELED",task.getStatus());
+  assertEquals("REJECTED",rejected.getReviewStatus());
+  assertThrows(RuntimeException.class,()->service.requireWrongEmployeeReturn(event,rejected,341L));
+  service.requireNoPendingProductionReturn(413L,91L,342L,domain);
+  verify(tasks,never()).insert(any(MesActiveOrderHandoffTaskDO.class));
+ }
+
+ @Test void withdrawnApprovalBlocksOnlyTheOriginalEmployeeOrderProcessAndIdentityDomain() {
+  var task = new MesActiveOrderHandoffTaskDO().setId(21L).setSourceId(176L).setStatus("TODO")
+      .setTaskType("PRODUCTION_REVIEW").setSourceType(MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW).setRoundId(700L);
+  when(tasks.pendingProductionReturns(1L,413L,91L)).thenReturn(List.of(task));
+  var withdrawal = review(700L).setLeaderType("PRODUCTION").setSupersededReviewId(699L).setReviewRound(1);
+  when(reviews.selectBatchIds(List.of(700L))).thenReturn(List.of(withdrawal));
   var denied=assertThrows(RuntimeException.class,()->service.requireNoPendingProductionReturn(413L,91L,342L,"SYSTEM_USER"));
   assertTrue(denied.getMessage().contains("先修改原报工"));
   service.requireNoPendingProductionReturn(413L,91L,343L,"SYSTEM_USER");
@@ -507,10 +584,11 @@ class MesActiveOrderHandoffLifecycleTest {
  @Test void profileReturnHasActionableExactLeaderCorrectionThenIndependentReviewRound(){
   event.setWorkOrderId(274L);when(owners.submissionIdentity(event)).thenReturn(new MesActiveOrderHandoffOwnerResolver.SubmissionIdentity("MES_EMPLOYEE_PROFILE",342L,1L));
   when(owners.profileProductionLeader(event)).thenReturn(341L);
-  var previous=review(700L).setLeaderType("PRODUCTION");when(reviews.selectById(700L)).thenReturn(previous);when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(previous);
+  when(reviews.selectById(699L)).thenReturn(review(699L).setLeaderType("PRODUCTION").setReviewStatus("APPROVED"));
+  var previous=review(700L).setLeaderType("PRODUCTION").setReviewRound(1).setSupersededReviewId(699L);when(reviews.selectById(700L)).thenReturn(previous);when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(previous);
   var original=MesActiveOrderHandoffContractTest.review().setRouteProcessId(91L).setTaskType("PRODUCTION_REVIEW").setRoundId(176L).setCandidateUserSnapshot("341");
   when(tasks.byIdentity(413L,"PRODUCTION_REVIEW","PROCESS_POOL_EVENT",176L,176L)).thenReturn(original);when(tasks.lock(original.getId())).thenReturn(original);when(tasks.selectById(original.getId())).thenReturn(original);
-  when(tasks.close(eq(1L),eq(original.getId()),eq(0),eq("DONE"),eq(341L),eq(700L),any())).thenAnswer(i->{original.setStatus("DONE").setCompletionSourceId(700L).setRowVersion(1);return 1;});
+  original.setStatus("DONE").setCompletionSourceId(699L).setCompletedBy(341L).setRowVersion(1);
   service.reviewed(176L,700L);var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
   var returned=captured.getValue();assertEquals("341",returned.getCandidateUserSnapshot());assertFalse(returned.getNotificationOnly());assertTrue(returned.getResponsibilitySnapshotJson().contains("LEADER_PROFILE_RETURN"));
   when(tasks.selectById(returned.getId())).thenReturn(returned);when(tasks.byIdentity(413L,"PRODUCTION_REVIEW","PROCESS_POOL_EVENT_REJECTED_REVIEW",176L,700L)).thenReturn(returned);when(tasks.lock(returned.getId())).thenReturn(returned);
@@ -604,7 +682,11 @@ class MesActiveOrderHandoffLifecycleTest {
   assertTrue(initialTask.getReason().contains("实际发起人"));
   assertFalse(initialTask.getReason().contains("SYSTEM_USER"));
   assertFalse(initialTask.getReason().contains("EDHR-413"));
-  var rejected=review(176L).setLeaderType("PRODUCTION");when(reviews.selectById(176L)).thenReturn(rejected);when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(rejected);
+  var originalApproval=review(175L).setLeaderType("PRODUCTION").setReviewStatus("APPROVED");
+  when(reviews.selectById(175L)).thenReturn(originalApproval);
+  when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(originalApproval);
+  service.reviewed(176L,175L);
+  var rejected=review(176L).setLeaderType("PRODUCTION").setReviewRound(1).setSupersededReviewId(175L);when(reviews.selectById(176L)).thenReturn(rejected);when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(rejected);
   service.reviewed(176L,176L);service.reviewed(176L,176L);
   var returned=realTasks.byIdentity(413L,"PRODUCTION_REVIEW",MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW,176L,176L);
   assertNotNull(returned);assertEquals("TODO",returned.getStatus());assertTrue(service.navigationContext(returned.getId(),341L).profileLeaderCorrection());

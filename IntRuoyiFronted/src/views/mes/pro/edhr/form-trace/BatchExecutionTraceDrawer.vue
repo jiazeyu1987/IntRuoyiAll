@@ -146,21 +146,6 @@
                   aria-label="详情批记录"
                   data-edhr-source-detail-record
                 >
-                  <div class="edhr-form-trace-batch-trace__source-detail-head">
-                    <div>
-                      <div class="edhr-form-trace-batch-trace__record-title">详情批记录</div>
-                      <div class="edhr-form-trace-batch-trace__muted">
-                        正式批记录来源详情
-                      </div>
-                    </div>
-                    <el-tag type="info" effect="plain">来源详情</el-tag>
-                  </div>
-                  <div class="edhr-form-trace-batch-trace__snapshot-source">
-                    <el-tag type="success" effect="plain">
-                      活跃订单 {{ batchExecutionDetail?.activeOrderId || '--' }}
-                    </el-tag>
-                  </div>
-
                   <ActiveOrderSubmissionDetailPanel
                     v-if="!selectedRecordSubmissionFormError"
                     embedded
@@ -777,13 +762,6 @@ const resolveTraceAttachmentType = (type?: string) => {
   background: #f8fafc;
 }
 
-.edhr-form-trace-batch-trace__source-detail-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .edhr-form-trace-batch-trace__record-header,
 .edhr-form-trace-batch-trace__attachment-head,
 .edhr-form-trace-batch-trace__attachment-item-head {
@@ -798,12 +776,6 @@ const resolveTraceAttachmentType = (type?: string) => {
   color: #172033;
   font-size: 15px;
   font-weight: 700;
-}
-
-.edhr-form-trace-batch-trace__snapshot-source {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .edhr-form-trace-batch-trace__attachment-section {

@@ -26,6 +26,7 @@ function loadModule(path, imports) {
 }
 const codes = loadModule('../src/api/mes/pro/feedbackFrontlineTemplate.ts', {})
 const template = loadModule('../src/views/mes/pro/feedback/frontlineTemplate.ts', codes)
+const { ALL_PQC_RANGES } = loadModule('../src/views/mes/pro/processpool/qaBatchRanges.ts', {})
 
 function panelTest(mode, name, verify) {
   test(name, async () => {
@@ -43,6 +44,8 @@ function panelTest(mode, name, verify) {
       useTagsView: () => ({}), useTagsViewStore: () => ({}), useAppStore: () => ({}),
       onBeforeRouteLeave() {}, onBeforeRouteUpdate() {}, onActivated() {},
       useUserStore: () => ({ getUser: { id: 1 } }),
+      getTenantId: () => 1, getVisitTenantId: () => undefined,
+      ALL_PQC_RANGES,
       useWorkflowInteractionLog: () => ({ saveError: vue.ref(''), saving: vue.ref(false) }),
       useApprovalCenterInvalidationStore: () => ({ syncSession: () => ({ key: 'test-session' }) }),
       createFormalActionGuard: () => ({ invalidate() {} }),
@@ -69,7 +72,7 @@ function panelTest(mode, name, verify) {
           productionDefectDraft, getProductionDefectQuantity, deviceParameterDraft, deviceMeteringValidityDraft,
           visibleDeviceCards, toggleProductionDeviceSelection, activeProductionDevice,
           selectedProductionDeviceKeys, selectedProductionMaterialKey, productionMaterialDrafts,
-          switchProductionMaterial, buildProductionMaterialDetailsPayload, handleResetProduction }
+          switchProductionMaterial, buildProductionMaterialDetailsPayload, resetProductionSubmissionDraft }
       }`)(deps))
       await vue.nextTick()
       if (verify) await verify(page)
@@ -127,7 +130,7 @@ for (const materials of [[], [1, 2]]) {
       assert.deepEqual(details.map(d => [d.outputQuantity, d.lossQuantity, d.deviceParameterReadings[0].value]),
         [[0, 2, 32], [0, 3, 46]])
     }
-    page.handleResetProduction()
+    page.resetProductionSubmissionDraft()
     assert.equal(page.getProductionDefectQuantity('7'), 0)
     assert.equal(page.deviceParameterDraft[9].TEMP, 20)
     page.productionDefectDraft[7] = 4
