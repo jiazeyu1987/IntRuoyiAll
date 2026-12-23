@@ -95,7 +95,9 @@ public class DccRegistrationCertificateUploadController {
         Long tenantId=TenantContextHolder.getRequiredTenantId();
         uploadService.rejectedCertificateId(tenantId,getLoginUserId(),sourceRequestId);
         if (ids != null) return success(uploadService.selectedProjectCandidates(tenantId, getLoginUserId(), ids));
-        return success(projectCodeService.getProjectCodePage(query).getList().stream().map(item->{
+        return success(projectCodeService.getProjectCodePage(getLoginUserId(), query).getList().stream()
+                .filter(item -> !item.isLibrary() && item.getProjectCode() != null && !item.getProjectCode().isBlank())
+                .map(item->{
             java.util.Map<String,Object> row=new java.util.LinkedHashMap<>();
             row.put("id",item.getId());row.put("projectCode",item.getProjectCode());row.put("projectName",item.getProjectName());
             return row;

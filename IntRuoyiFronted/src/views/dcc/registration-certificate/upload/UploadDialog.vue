@@ -16,14 +16,15 @@
     <div v-loading="hydrating" class="registration-certificate-upload-body">
       <form novalidate @submit.prevent="submit">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">三类共用基础关联信息</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">填写所属公司和系统项目代码</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
             <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><select id="creation-ownership" v-model="facts.ownProduct" class="form-control"><option :value="true">瑛泰产品</option><option :value="false">其他</option></select></div>
             <div class="field-wrap"><label for="creation-company"><span class="required-mark">*</span>数据所属公司</label><el-select id="creation-company" data-testid="registration-certificate-upload-owner-company" v-model="companyId" filterable remote :remote-method="searchOwnerCompanies" :loading="companyLoading"><el-option v-for="item in companies" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
-            <div class="field-wrap"><label for="creation-project">系统项目代码（选填）</label><el-select id="creation-project" v-model="projectCodeIds" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" :disabled="item.disabled"><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span><small v-if="item.bindingMessage">（{{ item.bindingMessage }}）</small></el-option></el-select></div>
+            <div class="field-wrap"><label for="creation-project"><span class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" ref="projectSelect" v-model="projectCodeIds" aria-required="true" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" ><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span></el-option></el-select></div>
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
-            <div class="certificate-product-name"><label for="creation-product-name"><span class="required-mark">*</span>产品中文名称</label><input id="creation-product-name" v-model="productName" placeholder="请输入证载产品中文名称" maxlength="255" class="form-control"/></div>
+            <div v-if="facts.certificateType !== 'DOMESTIC'" class="certificate-product-name"><label for="creation-product-name-en"><span v-if="facts.certificateType === 'CE'" class="required-mark">*</span>产品英文名称</label><input id="creation-product-name-en" :aria-required="facts.certificateType === 'CE'" v-model="facts.productNameEn" placeholder="请输入证载产品英文名称" maxlength="4096" class="form-control" /></div>
+            <div class="certificate-product-name"><label for="creation-product-name"><span class="required-mark">*</span>{{ facts.certificateType === 'DOMESTIC' ? '产品中文名称' : '产品名称备注' }}</label><input id="creation-product-name" v-model="productName" :placeholder="facts.certificateType === 'DOMESTIC' ? '请输入证载产品中文名称' : '请输入产品名称备注'" maxlength="255" class="form-control"/></div>
           </div>
         </section>
         <section class="certificate-section">
@@ -53,7 +54,9 @@
             </template>
             <template v-else-if="facts.certificateType === 'CE'">
               <UploadMaterialSlot v-model="files" prototype title="证书" required hint="选择文件" :error-message="primaryMaterialError"/>
-              <OptionalCeMaterials v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles"/>
+              <OptionalCeMaterials v-model:doc="ceDocFiles" v-model:ifu="ceIfuFiles" v-model:other="ceOtherFiles">
+                <UploadMaterialSlot v-model="ceProductListProofFiles" grouped title="产品清单证明信" hint="选传，支持多个文件"/>
+              </OptionalCeMaterials>
 
             </template>
             <template v-else>
@@ -69,7 +72,7 @@
               </div>
             </template>
           </div>
-          <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
+          <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{certificateMaterialLabel(facts, file.fileKind)}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
         </section>
         <section v-if="!filing" class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/>
@@ -80,7 +83,7 @@
     <template #footer>
       <div class="certificate-footer">
         <div class="certificate-completion" :class="{ 'is-complete': readyForApproval }"><span class="certificate-progress-dot"></span><span>必填项进度</span><strong>{{completion.completed}} / {{completion.total}}</strong><div class="certificate-progress-track" role="progressbar" :aria-valuenow="completion.completed" :aria-valuemax="completion.total" aria-valuemin="0" aria-label="必填项完成进度"><span :style="{ width: `${completion.completed / completion.total * 100}%` }"></span></div><span class="certificate-progress-badge">{{ completionHint }}</span></div>
-        <div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="dialogVisible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving || hydrating || !!prefillError" @click="submit"><svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{{ saving ? '正在提交...' : '确认提交审批' }}</button></div>
+        <div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="dialogVisible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving || hydrating || projectLoading || !!prefillError" @click="submit"><svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{{ saving ? '正在提交...' : '确认提交审批' }}</button></div>
       </div>
     </template>
   </el-dialog>
@@ -90,12 +93,13 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { UploadUserFile } from 'element-plus'
 import { getMyRegistrationCertificateUpload, getUploadEntrustedEnterprises, getUploadOwnerCompanies, getUploadProjectCodes, submitRegistrationCertificateUpload,
  type DccRegistrationCertificateUploadCompanyRespVO, type DccRegistrationCertificateUploadEntrustedEnterpriseRespVO, type DccRegistrationCertificateUploadProjectCodeRespVO } from '@/api/dcc/registrationCertificate'
+import { systemProjectIds } from '../shared/systemProjects'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
-import { isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, dateOrderError, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
+import { ceBodyCodes, hasCeCertificateRows, certificateMaterialLabel, isFiling, filingFacts, emptyFacts, parseFacts, validateCreationFacts, dateOrderError, requiredFactFieldsFor, requiresKpNumber, is510k, type CertificateFacts } from '../shared/facts'
 const props = defineProps<{modelValue:boolean;requestId?:number|string;handlingTaskId?:number|string;taskProject?:{id:string;projectCode:string;projectName:string}}>()
 const emit = defineEmits<{'update:modelValue':[boolean]; saved:[]}>()
 let submitted = false
@@ -114,6 +118,7 @@ let originalMaterials: { scope: string; files: typeof retainedFiles.value } | un
 const restoreRetainedFiles = () => {
  if (originalMaterials) retainedFiles.value = originalMaterials.scope === materialScope(facts.value) ? originalMaterials.files : []
 }
+const projectSelect = ref<{ focus: () => void }>()
 const facts=ref(emptyFacts()), productName=ref(''), companyId=ref<number|string>(), projectCodeIds=ref<Array<number|string>>([])
 const filing = computed(() => isFiling(facts.value))
 const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrustedEnterpriseIds=ref<Array<number|string>>([])
@@ -122,7 +127,7 @@ const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),err
 const hydrating=ref(false), prefillError=ref('')
 const originalTaskProjectId = ref<string>()
 const taskProjectId = computed(() => props.taskProject?.id ?? originalTaskProjectId.value)
-const files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
+const files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),ceProductListProofFiles=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const domesticModelFiles=ref<UploadUserFile[]>([]),domesticTechnicalFiles=ref<UploadUserFile[]>([]),domesticInstructionFiles=ref<UploadUserFile[]>([]),domesticOtherFiles=ref<UploadUserFile[]>([]),fdaIndicationsFiles=ref<UploadUserFile[]>([])
 const materialValidationAttempted=ref(false)
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
@@ -146,9 +151,17 @@ const missingMaterial = computed(() => {
 watch(missingMaterial, (message, previous) => {
   if (previous && error.value === previous) error.value = message
 })
+const hasSelectedProjects = computed(() =>
+ projectCodeIds.value.length > 0 && projectCodeIds.value.every(id => id != null && !!String(id).trim())
+)
 const completion = computed(() => {
  const present = (value: unknown) => value !== undefined && value !== null && (typeof value === 'string' ? !!value.trim() : true)
- const checks = [present(companyId.value), !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType, facts.value.classification).map(field => present(facts.value[field]))]
+ const checks = [present(facts.value.certificateType), present(facts.value.ownProduct), present(companyId.value), hasSelectedProjects.value, !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType, facts.value.classification).map(field => present(facts.value[field]))]
+ if (facts.value.certificateType === 'CE') {
+  const rows = facts.value.ceCertificates ?? []
+  checks.push(present(facts.value.productNameEn), ceBodyCodes.includes(facts.value.notifiedBodyCode))
+  checks.push(hasCeCertificateRows(facts.value) && rows.every(row => present(row.revision) && present(row.certificateNo)))
+ }
  if (requiresKpNumber(facts.value)) checks.push(!!facts.value.kpNumber?.trim())
  if (facts.value.certificateType !== 'FDA') {
   checks.push(present(entrustedProduction.value), present(selfProduction.value))
@@ -163,7 +176,7 @@ const completion = computed(() => {
 })
 
 const invalidDates = computed(() => dateOrderError(facts.value, true))
-const readyForApproval = computed(() => completion.value.completed === completion.value.total && !invalidDates.value && !error.value && !prefillError.value && !hydrating.value)
+const readyForApproval = computed(() => !projectLoading.value && completion.value.completed === completion.value.total && !invalidDates.value && !error.value && !prefillError.value && !hydrating.value)
 const completionHint = computed(() => {
   if (hydrating.value) return '正在加载'
   const left = completion.value.total - completion.value.completed
@@ -198,17 +211,50 @@ const searchProjectCodes=async(keyword='')=>{
   if(version===projectSearchVersion)projectLoading.value=false
  }
 }
+const revalidateProjects = async () => {
+ const version = ++projectSearchVersion
+ projectLoading.value = true
+ try {
+  const rows = await getUploadProjectCodes({ sourceRequestId: props.requestId })
+  if (version !== projectSearchVersion) return
+  const available = new Set(rows.map(item => String(item.id)))
+  if (props.taskProject && !available.has(String(props.taskProject.id))) {
+   rows.unshift(props.taskProject)
+   available.add(String(props.taskProject.id))
+  }
+  projects.value = rows
+  const kept = projectCodeIds.value.filter(id => available.has(String(id)))
+  if (kept.length !== projectCodeIds.value.length) {
+   projectCodeIds.value = kept
+   error.value = localValidationError.value = '原项目已失效或无权选择，请重新选择系统项目代码'
+  }
+ } catch (cause) {
+  if (version !== projectSearchVersion) return
+  projects.value = []
+  projectCodeIds.value = []
+  const reason = cause instanceof Error ? cause.message : String(cause)
+  error.value = localValidationError.value = '系统项目代码核验失败，请重新选择。' + reason
+ } finally {
+  if (version === projectSearchVersion) projectLoading.value = false
+ }
+}
+watch(companyId, (value, previous) => {
+ if (!hydrating.value && dialogVisible.value && value !== previous && (previous != null || projectCodeIds.value.length)) {
+  void revalidateProjects()
+ }
+})
 const searchEnterprises = async (keyword = '') => {
  const current = generation
  const found = await getUploadEntrustedEnterprises({ keyword })
  if (current === generation) enterprises.value = found
 }
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
-const resetForm=()=>{submissionKey.clear();originalMaterials=undefined;companies.value=[];enterprises.value=[];companyLoading.value=false;originalTaskProjectId.value=undefined;++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[];error.value=''}
+const resetForm=()=>{submissionKey.clear();originalMaterials=undefined;companies.value=[];enterprises.value=[];companyLoading.value=false;originalTaskProjectId.value=undefined;++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductListProofFiles.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[];error.value=''}
 const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(const file of list){if(!file.raw)throw new Error('上传文件内容丢失，请重新选择');payload.append(key,file.raw)}}
 // A corrected field clears a local form error only. Errors from approval submission must stay visible.
 const localValidationError = ref('')
-watch([companyId, productName, () => facts.value.certificateNo, () => facts.value.approvalDate,
+watch([companyId, productName, () => projectCodeIds.value.join(','), () => facts.value.certificateNo, () => facts.value.approvalDate,
+  () => facts.value.productNameEn, () => facts.value.notifiedBodyCode, () => JSON.stringify(facts.value.ceCertificates),
   () => facts.value.firstObtainedDate, () => facts.value.effectiveDate, () => facts.value.expiryDate,
   () => facts.value.customerHeld, () => facts.value.customerName, () => facts.value.certificateHolder,
   () => facts.value.ownProduct, entrustedProduction, selfProduction, () => entrustedEnterpriseIds.value.join(',')], () => {
@@ -217,12 +263,17 @@ watch([companyId, productName, () => facts.value.certificateNo, () => facts.valu
   error.value = localValidationError.value
 }, { flush: 'sync' })
 const submit=async()=>{
- if(saving.value)return
+ if(saving.value || projectLoading.value)return
  if(hydrating.value){error.value='申请内容正在加载，请等待加载完成后提交。';return}
  if(prefillError.value){error.value=prefillError.value;return}
  materialValidationAttempted.value=true
  error.value=''
  try{
+  if (!hasSelectedProjects.value) {
+    projectSelect.value?.focus()
+    document.getElementById('creation-project')?.scrollIntoView({ block: 'center' })
+    throw new Error('请选择系统项目代码')
+  }
   validateCreationFacts(facts.value)
   // 后端用首项目绑定办理任务，申请中的项目顺序和 multipart 主项目必须一致。
   const selectedProjects = [...projectCodeIds.value]
@@ -231,13 +282,14 @@ const submit=async()=>{
     if (index < 0) throw new Error('必须保留任务所属项目')
     if (index > 0) selectedProjects.unshift(...selectedProjects.splice(index, 1))
   }
-  if(productName.value.trim().length>255)throw new Error('关联产品名称总长度不能超过255个字符')
-  if(!companyId.value||!productName.value.trim())throw new Error('请填写数据所属公司和产品中文名称')
+  if(productName.value.trim().length>255)throw new Error(facts.value.certificateType === 'DOMESTIC' ? '产品中文名称不能超过255个字符' : '产品名称备注不能超过255个字符')
+  if(!companyId.value || !productName.value.trim())throw new Error(facts.value.certificateType === 'DOMESTIC' ? '请填写数据所属公司和产品中文名称' : '请填写数据所属公司和产品名称备注')
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined))throw new Error('请选择是否委托生产和是否自行生产')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
   if (missingMaterial.value) throw new Error(missingMaterial.value)
-  const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));if(!filing.value)retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());if(selectedProjects.length)payload.append('projectCodeId',String(selectedProjects[0]))
+  const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));if(!filing.value)retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());payload.append('projectCodeId',String(selectedProjects[0]))
   const submittedFacts: CertificateFacts = { ...(filing.value ? filingFacts(facts.value) : facts.value), projectCodeIds: selectedProjects }
+  delete submittedFacts.catalogDetailIds
   delete submittedFacts.projectProduct
   delete submittedFacts.projectProducts
   delete submittedFacts.projectCode
@@ -250,7 +302,7 @@ const submit=async()=>{
   if(facts.value.certificateType!=='FDA')entrustedEnterpriseIds.value.forEach(id=>payload.append('entrustedEnterpriseIds',String(id)))
   if (!filing.value) {
       for(const [key,list] of [['domesticModelFiles',domesticModelFiles.value],['domesticTechnicalFiles',domesticTechnicalFiles.value],['domesticInstructionFiles',domesticInstructionFiles.value],['domesticOtherFiles',domesticOtherFiles.value],['fdaIndicationsFiles',fdaIndicationsFiles.value]] as const)appendFiles(payload,key,list)
-      appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='CE'){appendFiles(payload,'ceProductProofFiles',ceProductProofFiles.value);appendFiles(payload,'ceDocFiles',ceDocFiles.value);appendFiles(payload,'ceIfuFiles',ceIfuFiles.value);appendFiles(payload,'ceOtherFiles',ceOtherFiles.value)}if(facts.value.certificateType==='FDA'){appendFiles(payload,'fdaSummaryFiles',fdaSummaryFiles.value);appendFiles(payload,'fdaLabelingFiles',fdaLabelingFiles.value);appendFiles(payload,'fdaOtherFiles',fdaOtherFiles.value)}
+      appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='CE'){appendFiles(payload,'ceProductListProofFiles',ceProductListProofFiles.value);appendFiles(payload,'ceProductProofFiles',ceProductProofFiles.value);appendFiles(payload,'ceDocFiles',ceDocFiles.value);appendFiles(payload,'ceIfuFiles',ceIfuFiles.value);appendFiles(payload,'ceOtherFiles',ceOtherFiles.value)}if(facts.value.certificateType==='FDA'){appendFiles(payload,'fdaSummaryFiles',fdaSummaryFiles.value);appendFiles(payload,'fdaLabelingFiles',fdaLabelingFiles.value);appendFiles(payload,'fdaOtherFiles',fdaOtherFiles.value)}
   }
   saving.value=true;await submitRegistrationCertificateUpload(payload,submissionKey.get());submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
  }catch(e){
@@ -278,15 +330,15 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  restoreRetainedFiles()
  materialValidationAttempted.value=false
  error.value=''
- const old=facts.value
-facts.value={certificateType:type,ownProduct:old.ownProduct,classification:'',certificateHolder:type==='FDA'||old.certificateType==='FDA'?undefined:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='CE'?{ceCertificates:[]}:{})}
+ facts.value={certificateType:type,ownProduct:facts.value.ownProduct,classification:'',...(type==='CE'?{ceCertificates:[]}:{})}
+ localValidationError.value=''
  projectCodeIds.value=taskProjectId.value != null ? [String(taskProjectId.value)] : [];productName.value=''
- entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[]
+ entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductListProofFiles.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];fdaIndicationsFiles.value=[];domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticInstructionFiles.value=[];domesticOtherFiles.value=[]
 })
 
 watch([() => props.modelValue, () => props.requestId], async ([visible, requestId]) => {
  const current = ++generation
- if (!visible) return
+ if (!visible) { ++projectSearchVersion; return }
  resetForm()
  prefillError.value = ''
  hydrating.value = true
@@ -314,13 +366,12 @@ watch([() => props.modelValue, () => props.requestId], async ([visible, requestI
   }
   originalTaskProjectId.value = String(draft.projectCodeId)
  }
- productName.value=draft.productName;companyId.value=draft.ownerCompanyId;projectCodeIds.value=[...new Set([...(facts.value.projectCodeIds??[]),...(facts.value.projectProducts??[]).map(p=>p.projectCodeId)].map(String))]
- if(projectCodeIds.value.length){
-  const selected=await getUploadProjectCodes({ids:projectCodeIds.value,sourceRequestId:props.requestId})
+ productName.value = draft.productName
+ companyId.value = draft.ownerCompanyId
+ projectCodeIds.value = systemProjectIds(facts.value, draft.projectCodeId)
+ if (projectCodeIds.value.length) {
+  await revalidateProjects()
   if (current !== generation) return
-  const selectedIds=new Set(selected.map(project=>String(project.id)))
-  if(projectCodeIds.value.some(id=>!selectedIds.has(String(id))))throw new Error('原申请项目资料不完整，请联系注册部核对')
-  projects.value=[...selected,...projects.value.filter(project=>!selectedIds.has(String(project.id)))]
  }
  if(!companies.value.some(c=>String(c.id)===String(companyId.value)))companies.value.push({id:companyId.value!,name:frozen.ownerCompanyName})
  entrustedProduction.value=draft.entrustedProduction;selfProduction.value=draft.selfProduction;entrustedEnterpriseIds.value=draft.entrustedEnterpriseIds??[]

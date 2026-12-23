@@ -9,7 +9,7 @@
   <el-row :gutter="24" class="certificate-facts-fields">
     <el-col v-if="!isFiling(model) && !approvalReadonly && (!hideEmpty || !readonly || hasFactValue(model.projectCode)) && (!creation || change) && model.ownProduct === false && (!creationSection || creationSection === 'attributes')" :span="12" :xs="24" :md="creationSection ? 8 : 12"><el-form-item label="实际项目代码"><el-input v-model="model.projectCode" :readonly="readonly || lockedFields?.includes('projectCode')" placeholder="填写证件对应的实际项目代码" maxlength="128"/></el-form-item></el-col>
     <el-col v-if="!creationSection" :span="12"><el-form-item label="注册证类型" required><span v-if="approvalReadonly">{{ model.certificateType === 'DOMESTIC' ? '国内' : model.certificateType }}</span><el-select v-else v-model="model.certificateType" @change="model.classification = ''" :disabled="readonly || lockType || lockedFields?.includes('certificateType')"><el-option label="国内" value="DOMESTIC"/><el-option label="CE" value="CE"/><el-option label="FDA" value="FDA"/></el-select></el-form-item></el-col>
-    <el-col v-if="!creationSection && (!hideEmpty || !readonly || hasFactValue(model.ownProduct))" :span="12"><el-form-item label="产品归属" required><span v-if="approvalReadonly">{{ model.ownProduct == null ? '未填写' : model.ownProduct ? '瑛泰产品（关联系统产品）' : '其他（不关联系统产品）' }}</span><el-select v-else v-model="model.ownProduct" :disabled="readonly || lockType || lockedFields?.includes('ownProduct')"><el-option label="瑛泰产品（关联系统产品）" :value="true"/><el-option label="其他（不关联系统产品）" :value="false"/></el-select></el-form-item></el-col>
+    <el-col v-if="!creationSection && (!hideEmpty || !readonly || hasFactValue(model.ownProduct))" :span="12"><el-form-item label="产品归属" required><span v-if="approvalReadonly">{{ model.ownProduct == null ? '未填写' : model.ownProduct ? '瑛泰产品' : '其他' }}</span><el-select v-else v-model="model.ownProduct" :disabled="readonly || lockType || lockedFields?.includes('ownProduct')"><el-option label="瑛泰产品" :value="true"/><el-option label="其他" :value="false"/></el-select></el-form-item></el-col>
     <el-col v-for="field in visibleFields" :key="field" :span="['remark','changeDescription','registrationLink'].includes(field) ? 24 : 12" :xs="creationSection ? 24 : undefined" :sm="['remark','changeDescription','registrationLink'].includes(field) ? 24 : 12" :md="['remark','changeDescription','registrationLink'].includes(field) ? 24 : creationSection ? 8 : 12">
       <el-form-item :required="(['customerName', 'certificateHolder'].includes(field) && model.certificateType === 'FDA' && model.customerHeld === true) || (field === 'kpNumber' && requiresKpNumber(model))  || (!!creationSection && requiredCreationFields.includes(field))" :label="model.certificateType === 'FDA' && field === 'certificateHolder' ? '510(k) / PMA Holder（持证主体）' : field === 'certificateNo' && isFiling(model) ? '备案编号' : historicalRecord && field === 'certificateStatus' ? '证载状态（历史记录）' : readonly && field === 'certificateStatus' ? '证载状态（原记录）' : historicalRecord && field === 'expiryDate' ? '原有效期至' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field]">
         <span v-if="approvalReadonly" class="approval-value">{{ approvalDisplay(field) }}</span>
@@ -35,8 +35,9 @@
     <el-col v-if="model.certificateType === 'CE' && (!creationSection || creationSection === 'certificate') && (!hideEmpty || !readonly || hasFactValue(model.ceCertificates))" :span="24">
       <el-form-item label="证书Rev.记录">
         <div class="w-full"><el-table :data="model.ceCertificates ?? []" border>
+          <el-table-column v-if="model.classification === 'Class III'" label="证书类别" min-width="100"><template #default="{ row }">{{ ceCertificateLabel(row.certificateType) || '未记录' }}</template></el-table-column>
           <el-table-column label="Rev." min-width="100"><template #default="{ row }"><span v-if="approvalReadonly">{{ row.revision || '未填写' }}</span><el-input v-else v-model="row.revision" :readonly="readonly || lockedFields?.includes('ceCertificates')"/></template></el-table-column>
-          <el-table-column label="证书编号（可留空）" min-width="160"><template #default="{ row }"><span v-if="approvalReadonly">{{ row.certificateNo || '未填写' }}</span><el-input v-else v-model="row.certificateNo" :readonly="readonly || lockedFields?.includes('ceCertificates')"/></template></el-table-column>
+          <el-table-column label="证书编号" min-width="160"><template #default="{ row }"><span v-if="approvalReadonly">{{ row.certificateNo || '未填写' }}</span><el-input v-else v-model="row.certificateNo" :readonly="readonly || lockedFields?.includes('ceCertificates')"/></template></el-table-column>
           <el-table-column label="签发日期（可留空）" min-width="180"><template #default="{ row }"><span v-if="approvalReadonly">{{ row.issueDate || '未填写' }}</span><el-date-picker v-else v-model="row.issueDate" :disabled="readonly || lockedFields?.includes('ceCertificates')" type="date" value-format="YYYY-MM-DD"/></template></el-table-column>
           <el-table-column v-if="!readonly && !lockedFields?.includes('ceCertificates')" label="操作" width="70"><template #default="{ $index }"><el-button link type="danger" @click="model.ceCertificates?.splice($index,1)">删除</el-button></template></el-table-column>
         </el-table><el-button v-if="!readonly && !lockedFields?.includes('ceCertificates')" class="mt-8px" @click="addRevision">添加Rev.记录</el-button></div>
@@ -48,7 +49,7 @@
 import { computed } from 'vue'
 import { approvalFactFields } from '../approval/fields'
 import type { CertificateFacts } from './facts'
-import { isFiling, fieldsFor, creationFieldsFor, factLabels, factOptions, requiresKpNumber, hasFactValue } from './facts'
+import { ceCertificateLabel, isFiling, fieldsFor, creationFieldsFor, factLabels, factOptions, requiresKpNumber, hasFactValue } from './facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ approvalReadonly?: boolean; approvalOperation?: string; creationSection?: 'attributes' | 'certificate' | 'supplement'; readonly?: boolean; lockType?: boolean; lockedFields?: string[]; historicalRecord?: boolean; creation?: boolean; change?: boolean; visualState?: string; hideCeModels?: boolean; hideNotes?: boolean; hiddenFields?: string[]; hideEmpty?: boolean }>()
 const attributeFields = ['certificateHolder', 'classification', 'productNameEn', 'tradeName', 'productCode', 'customerHeld', 'customerName']
@@ -68,7 +69,7 @@ const approvalDisplay = (field: string): string => {
   return factOptions(field, model.value.certificateType).find(option => option.value === value)?.label ?? String(value)
 }
 const addModelSpecification = () => { model.value.modelSpecifications ??= []; model.value.modelSpecifications.push('') }
-const addRevision = () => { model.value.ceCertificates ??= []; model.value.ceCertificates.push({revision:''}) }
+const addRevision = () => { model.value.ceCertificates ??= []; model.value.ceCertificates.push({revision:'Rev.00'}) }
 </script>
 
 <style scoped>

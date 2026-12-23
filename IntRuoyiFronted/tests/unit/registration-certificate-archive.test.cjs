@@ -24,7 +24,7 @@ function load(name) {
   return result
 }
 const { materialView, filterGroups, fileIconKind, classify, entriesFor } = load('detail/materials')
-const { buildFields } = load('detail/fields')
+const { archiveFields, buildFields } = load('detail/fields')
 const { buildRecords, renewalDecisions } = load('detail/records')
 const { parseFacts } = load('shared/facts')
 const kinds = ['FDA_SE_LETTER','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_INDICATIONS_FOR_USE']
@@ -76,7 +76,9 @@ const fields = (a, historical=false, s=a.snapshots[0]) => buildFields({
   versionId:a.version.id, snapshotId:a.snapshotId, factsJson:a.snapshots[0].factsJson, ownerCompanyName:'当前公司',
   projectCode:'当前项目', ...initialAudit
 },a,s,historical)
-const flat = data => Object.fromEntries([...data.primary,...data.groups.flatMap(g=>g.fields)].map(f=>[f.key,f.text]))
+const visibleFields = data => [...data.summaryRows.flat(), ...data.groups.flatMap(g => g.fields)]
+const flat = data => Object.fromEntries(visibleFields(data).map(f => [f.key, f.text]))
+const keys = items => items.map(item => item.key)
 const rows = (v,scope,search='',label='') => filterGroups(v,scope,'',search,label).flatMap(g=>g.rows)
 const view = (a, all=[a], hist=false, s=a.snapshots[0]) => materialView(all,a,s,hist)
 
@@ -89,11 +91,11 @@ test('国内新建 preserves text, false, date semantics and distinct business i
   strict.equal(data.title,'中文名')
   strict.equal(info.approvalDate,undefined)
   strict.equal(info.selfProduction,'是')
-  strict.equal(info.entrustedProduction,'否')
-  strict.equal(info.ownProduct,'否')
+  strict.equal(info.entrustedProduction,undefined)
+  strict.equal(info.ownProduct,'其他')
   strict.equal(info.structureComposition,'材料\n结构')
   for(const key of ['projectCode','classification','firstObtainedDate','effectiveDate','expiryDate','registrationLink','modelSpecification',
-    'registrantName','residenceAddress','productionAddress','intendedUse','otherContentDescription','remark','ownerCompanyName','formalizedAt'])
+    'registrantName','residenceAddress','productionAddress','intendedUse','otherContentDescription','remark','ownerCompanyName'])
     strict.ok(info[key] && info[key] !== '—',key)
   strict.equal(v.current.length,6)
   strict.deepEqual(rows(v,'initial').map(r=>r.label),['注册证主件','技术要求','型号规格表','说明书','其他','其他'])
@@ -192,6 +194,25 @@ test('国内延续 distinguishes pending choices, void A, keep B, replay C and c
 
 const ceFacts = { productNameEn:'English Name', tradeName:'Trademark', notifiedBodyCode:'2189', productCode:'ARCHIVE-ONLY',
   ceCertificates:[{revision:'00',certificateNo:'CE-1',issueDate:'2021-01-01'},{revision:'02',certificateNo:'CE-2',issueDate:null}] }
+test('CE 双证可按类别定位并保留各自的编号，产品清单证明信作为上传附件显示', async () => {
+  const ceCertificates = [
+    { certificateType: 'EU_QMS', revision: 'Rev.00', certificateNo: 'QMS-1' },
+    { certificateType: 'EU_TD', revision: 'Rev.00', certificateNo: 'TD-1', issueDate: '2026-01-01' }
+  ]
+  const a = archive('CE', { classification: 'Class III', ceCertificates })
+  addFiles(a, [initial, 'CE_PRODUCT_LIST_PROOF'])
+  strict.deepEqual(fields(a).revisionRows, ceCertificates)
+  strict.deepEqual(rows(view(a), 'initial').map(row => row.label), ['注册证文件', '产品清单证明信'])
+  const c = await mountWorkspace(a)
+  try {
+    for (const [query, expected] of [['证书类别', ceCertificates], ['EU QMS', [ceCertificates[0]]], ['EU TD', [ceCertificates[1]]]]) {
+      c.state.keyword = query
+      await c.flush()
+      strict.deepEqual(c.state.matching.map(group => group.title), ['证件信息'])
+      strict.deepEqual(c.state.matching[0].revisions, expected, query)
+    }
+  } finally { c.app.unmount() }
+})
 test('CE 新建 keeps optional Rev. rows paired and proof letter in history only',()=>{
   const a=archive('CE',ceFacts)
   addFiles(a,[initial,'CE_DOC','CE_IFU','CE_OTHER_FILE','CE_PRODUCT_PROOF_LETTER'])
@@ -211,8 +232,8 @@ test('CE 新建 keeps optional Rev. rows paired and proof letter in history only
   strict.equal(fileIconKind(rows(v,'initial')[1].originalName),'pdf')
   const empty=archive('CE',{...ceFacts,certificateNo:null,ceCertificates:[],firstObtainedDate:null})
   strict.deepEqual(fields(empty).revisionRows,[])
-  strict.equal(flat(fields(empty)).firstObtainedDate,'—')
-  strict.equal(fields(empty).number,null)
+  strict.equal(flat(fields(empty)).firstObtainedDate,undefined)
+  strict.equal(fields(empty).number,undefined)
   strict.equal(view(empty).current.length,0)
 })
 test('CE 变更 distinguishes historical approval, current and former primary and identical names',()=>{
@@ -371,7 +392,9 @@ test('PMA and exempt do not expose 510(k) status or sections, customer holder is
   strict.equal(flat(fields(a)).customerName,undefined)
   const ex=archive('FDA',{submissionType:'EXEMPT',customerHeld:true,kpNumber:'hide',approvalLetterStatus:'VALID'})
   strict.equal(fields(ex).number,undefined)
-  for (const key of ['certificateHolder','approvalDate','approvalLetterStatus','kpNumber']) strict.equal(flat(fields(ex))[key],undefined)
+  // The upload form still captures a customer holder for an exempt submission.
+  strict.equal(flat(fields(ex)).certificateHolder, 'Holder')
+  for (const key of ['approvalDate','approvalLetterStatus','kpNumber']) strict.equal(flat(fields(ex))[key],undefined)
 })
 test('ordinary modification remains separate with frozen before, after, reason and exact approval',()=>{
   const a=archive('DOMESTIC')
@@ -455,10 +478,157 @@ test('an old project identifier cannot result in the live project text being dis
   addFiles(a,[initial])
   strict.equal(flat(fields(a)).projectCode,'当前项目')
   const prior=fields(a,true)
-  strict.equal(flat(prior).projectCode,'—')
+  strict.equal(flat(prior).projectCode,undefined)
   strict.equal(prior.unrecordedProjects,true)
   strict.equal(flat(prior).ownerCompanyName,'历史公司')
 })
+test('两行摘要只保留适用字段，委托和自行生产分别读取，长名称和代码保留原文', () => {
+  const company = '受托企业全称'.repeat(22)
+  for (const [entrusted, names, expected] of [
+    [true, [company, '', ' ', '—', '乙'], ['entrustedProduction','entrustedEnterpriseName']],
+    [1, [], ['entrustedProduction']], [true, [' '], ['entrustedProduction']],
+    [false, ['残留'], []], [0, ['残留'], []], [undefined, ['残留'], []]
+  ]) {
+    const a=archive('DOMESTIC',{approvalDate:null,registrationLink:' https://example.invalid/certificate ',classification:'Ⅱ类'})
+    Object.assign(a.snapshots[0], { entrustedProduction:entrusted, enterpriseNames:names, selfProduction:true })
+    const data=fields(a)
+    strict.deepEqual(keys(data.summaryRows[0]), ['certificateType','classification','certificateHolder',
+      'firstObtainedDate','effectiveDate','expiryDate',...expected])
+    strict.deepEqual(keys(data.summaryRows[1]),['projectCode','registrationLink'])
+    strict.equal(data.summaryRows[1][1].link,'https://example.invalid/certificate')
+    strict.equal(flat(data).classification,'第二类')
+    strict.equal(flat(data).selfProduction,'是')
+    if(expected.length===2)strict.equal(flat(data).entrustedEnterpriseName,company+'、乙')
+    strict.deepEqual(data.groups.map(g=>g.title),['补充说明'])
+    strict.equal(new Set(keys(visibleFields(data))).size,visibleFields(data).length)
+  }
+  const a=archive('DOMESTIC',{firstObtainedDate:'  ',certificateHolder:'—',approvalDate:'2024-04-21'})
+  Object.assign(a.snapshots[0],{entrustedProduction:true,selfProduction:0,
+    entrustedEnterprisesJson:JSON.stringify([{enterpriseName:'原始受托企业'}])})
+  const data=fields(a)
+  strict.equal(flat(data).selfProduction,'否')
+  strict.equal(flat(data).entrustedEnterpriseName,'原始受托企业')
+  strict.deepEqual(keys(data.summaryRows[0]),['certificateType','classification','effectiveDate','expiryDate','entrustedProduction','entrustedEnterpriseName'])
+  strict.deepEqual(keys(data.groups[0].fields),['approvalDate'])
+})
+
+test('历史委托记录只展示已留存的企业名称，空归属不当成瑛泰产品',()=>{
+  const a=archive('DOMESTIC',{ownProduct:' ',projectCode:''})
+  const s=a.snapshots[0]
+  s.entrustedProduction=true
+  for (const entries of [[],[{}],[{enterpriseName:' '},{enterpriseName:'—'}]]) {
+    s.entrustedEnterprisesJson=JSON.stringify(entries)
+    const info=flat(fields(a,true))
+    strict.equal(info.entrustedProduction,'是')
+    strict.equal(info.entrustedEnterpriseName,undefined)
+    strict.equal(info.ownProduct,undefined)
+  }
+  s.entrustedEnterprisesJson=JSON.stringify([{enterpriseName:'甲'}, {}, {enterpriseName:' 乙 '}])
+  strict.equal(flat(fields(a,true)).entrustedEnterpriseName,'甲、乙')
+  s.entrustedEnterprisesJson='{}'
+  strict.throws(()=>fields(a,true),/数据格式无效/)
+  s.entrustedEnterprisesJson='['
+  strict.throws(()=>fields(a,true),SyntaxError)
+})
+
+test('第一类备案只保留备案字段，批准日期与独立的生产方式都可核对',()=>{
+  const a=archive('DOMESTIC',{classification:'第一类',certificateNo:'备案-1',approvalDate:'2025-02-03'})
+  Object.assign(a.snapshots[0],{entrustedProduction:1,enterpriseNames:['备案企业'],selfProduction:0})
+  const data=fields(a)
+  strict.equal(data.numberLabel,'备案编号')
+  strict.deepEqual(data.summaryRows.map(keys),[['certificateType','classification','entrustedProduction','entrustedEnterpriseName'],['projectCode']])
+  strict.deepEqual(data.groups.map(g=>keys(g.fields)),[['approvalDate'],['selfProduction','ownProduct','ownerCompanyName']])
+  strict.equal(flat(data).selfProduction,'否')
+})
+
+test('FDA 系统项目代码和产品代码独立取值，零值和客户持证条件不丢失',()=>{
+  const project='SYSTEM'.repeat(21)
+  for (const [projectCode,productCode,expected] of [
+    [project,'FDA-01',['projectCode','productCode']],[project,null,['projectCode']],
+    ['   ',0,['productCode']],[null,'--',[]]
+  ]) {
+    const a=archive('FDA',{classification:'II',submissionType:'PMA',kpNumber:'P0001',productCode,
+      registrationLink:'javascript:alert(1)',customerHeld:false,customerName:'不展示',listingNumber:'listing',
+      regulationCode:'reg',approvalLetterStatus:'VALID',listingDate:'2025-04-02',factoryRegistrationStatus:'ACTIVE'})
+    const s=a.snapshots[0]
+    const data=buildFields({versionId:a.version.id,snapshotId:s.id,factsJson:s.factsJson,projectCode},a,s,false)
+    strict.equal(data.numberLabel, 'P 号')
+    strict.deepEqual(keys(data.summaryRows[0]),['certificateType','classification'])
+    strict.deepEqual(keys(data.summaryRows[1]),expected)
+    strict.equal(flat(data).classification,'Class II')
+    strict.equal(flat(data).customerHeld,'否')
+    strict.equal(flat(data).customerName,undefined)
+    strict.deepEqual(keys(data.groups[0].fields),['submissionType','regulationCode','approvalDate','approvalLetterStatus',
+      'listingNumber','listingDate','factoryRegistrationStatus','customerHeld'])
+    if (productCode===0) strict.equal(flat(data).productCode,'0')
+    if (projectCode===project) strict.equal(flat(data).projectCode, project)
+  }
+  const a=archive('FDA',{submissionType:'SPECIAL_510K',customerHeld:true,customerName:'客户',certificateHolder:' ',kpNumber:'K9000'})
+  strict.equal(fields(a).numberLabel,'K 号')
+  strict.equal(flat(fields(a)).customerName,'客户')
+  strict.equal(flat(fields(a)).certificateHolder,undefined)
+})
+
+test('CE 只剩 Rev. 与无字段两种情况均不制造空面板和摘要行',async()=>{
+  const a=archive('CE',{...ceFacts,firstObtainedDate:'—',effectiveDate:'',approvalDate:'',expiryDate:'--',
+    tradeName:'',notifiedBodyCode:'',registrationLink:'   ',projectCode:'',ownProduct:null,remark:' ',otherContentDescription:null,
+    modelSpecifications:[' ', '—'],certificateHolder:undefined})
+  const s=a.snapshots[0]
+  for(const key of ['registrantName','modelSpecification','structureComposition','intendedUse','technicalRequirements',
+    'residenceAddress','productionAddress','selfProduction','entrustedProduction']) delete s[key]
+  const info=()=>buildFields({versionId:a.version.id,snapshotId:s.id,factsJson:s.factsJson},a,s,false)
+  strict.deepEqual(info().summaryRows.map(keys),[['certificateType','classification'],[]])
+  strict.deepEqual(info().groups.map(g=>g.title),['证件信息'])
+  strict.deepEqual(info().groups[0].fields,[])
+  strict.equal(info().groups[0].revisions.length,2)
+  s.factsJson=JSON.stringify({...parseFacts(s.factsJson),ceCertificates:[]})
+  strict.deepEqual(info().groups,[])
+  addFiles(a,[initial])
+  const c=await mountWorkspace(a,[],undefined,false,undefined,{detail:{projectCode:null,ownerCompanyName:null}})
+  try {
+    strict.equal(c.nodes('div').some(n=>n.props.class==='nav'||n.props.class==='facts line1'),false)
+    strict.equal(c.nodes('section').some(n=>c.label(n).includes('当前适用材料')),true)
+    await c.click('查看全部材料 ›')
+    strict.equal(c.panel.currentRows.length,1)
+  } finally {c.app.unmount()}
+})
+
+test('历史往返隔离证号、三个日期、原件、审批申请、字段留档和首次建档来源',async()=>{
+  const a=archive('DOMESTIC',{certificateNo:'原证',firstObtainedDate:'2020-02-02',effectiveDate:'2021-03-03',
+    expiryDate:'2025-04-04',projectCode:null,projectProducts:[{productName:'绑定记录'}]})
+  addFiles(a,[initial])
+  Object.assign(a.applications[0],{requesterName:'原上传人',reviewerName:'原上传审批人'})
+  addChange(a,21,['CHANGE_APPROVAL'],{certificateNo:'现证',firstObtainedDate:'2021-09-09',
+    effectiveDate:'2025-09-09',expiryDate:'2030-09-09'})
+  a.applications.push({id:2100,requesterName:'变更申请人',reviewerName:'变更审批人',status:'APPROVED',
+    detailJson:JSON.stringify({operation:'CHANGE_CERTIFICATE'}),files:[]})
+  const c=await mountWorkspace(a)
+  try {
+    c.state.keyword='生效日期'
+    c.state.location='证件信息'
+    c.state.switchSnapshot('10/100')
+    await c.flush()
+    strict.equal(c.state.keyword,'')
+    strict.equal(c.state.location,'')
+    strict.match(c.label(c.state.header),/原证.*2020-02-02.*2021-03-03.*2025-04-04/s)
+    strict.doesNotMatch(c.label(c.state.header), /现证|2030-09-09|项目甲|绑定记录/)
+    strict.equal(c.state.view.current.some(f=>f.id===2100),false)
+    strict.deepEqual(c.state.approvalEvidence.applications.map(item=>item.id),[10000])
+    strict.deepEqual(c.state.auditFields.map(f=>f.text),['原上传人','2025-06-21 09:00:00','原上传审批人','2025-06-21 10:00:00'])
+    strict.equal(c.instances.ArchiveSnapshots.rows.length,1)
+    const saved=c.instances.ArchiveSnapshots.rows[0].fields
+    strict.equal(saved.filter(f=>f.key==='firstObtainedDate').length,1)
+    strict.equal(saved.some(f=>/绑定记录|原上传人|项目甲|现证/.test(f.text)),false)
+    await c.click('返回当前详情')
+    strict.match(c.label(c.state.header),/现证.*2021-09-09.*2025-09-09.*2030-09-09/s)
+    strict.equal(c.state.view.current.some(f=>f.id===2100),true)
+    strict.equal(c.state.approvalEvidence.applications.length,2)
+    strict.equal(c.state.auditFields[0].text,'上传人')
+    delete a.applications[0].reviewerName
+    strict.equal(archiveFields(initialAudit,[a],true).some(f=>f.key==='approver'),false)
+  } finally {c.app.unmount()}
+})
+
 test('all new templates compile with the project Vue compiler',()=>{
   for (const file of fs.readdirSync(path.join(root,'detail')).filter(name=>name.endsWith('.vue'))) {
     const { descriptor, errors }=parse(fs.readFileSync(path.join(root,'detail',file),'utf8'))
@@ -547,16 +717,15 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
     nextSibling(el){const list=el.parent?.children;return list?.[list.indexOf(el)+1] ?? null}
   })
   const detail = {certificateId:501, versionId:a.version.id, snapshotId:a.snapshotId, status:a.version.status, ...initialAudit,
-    factsJson:a.snapshots[0].factsJson, ownerCompanyName:'当前公司', projectCode:'项目甲'}
+    factsJson:a.snapshots[0].factsJson, ownerCompanyName:'当前公司', projectCode:'项目甲', ...access.detail}
   const tab=vue.ref('basic'), authorized=vue.ref(new Set(a.files.map(row=>String(row.id))))
   const host=create('root')
-  let summary
   const listen=event=>(...args)=>events.push([event,...args])
   const app=renderer.createApp(page ? component('index') : {render:()=>vue.h(workspace,{
     detail,activeTab:tab.value,historicalRecord:false,authorized:authorized.value,canDownload:true,busy:'',
     'onUpdate:activeTab':v=>tab.value=v,onDownload:listen('download'),onMerge:listen('merge'),onArchive:listen('archive'),
     onPreview:listen('preview'),onResetPreview:listen('reset'),onLoadError:listen('error')
-  },{summary:values=>{summary=values;return vue.h('div')}})})
+  })})
   tags.add('ContentWrap')
   for(const tag of tags) app.component(tag,{inheritAttrs:false,setup(_,ctx){
     return ()=>vue.h(tag,ctx.attrs,tag==='el-table-column'?[]:[ctx.slots.header?.({titleId:'title'}),ctx.slots.default?.()])
@@ -576,7 +745,7 @@ async function mountWorkspace(a, others=[], lookup, page=false, readHistory=asyn
     button.props.onClick()
     await flush()
   }
-  return {app,instances,events,errors,flush,authorized,tab,summary:()=>summary,buttons,click,route,walk,label,
+  return {app,instances,events,errors,flush,authorized,tab,buttons,click,route,walk,label,
     nodes:tag=>walk(host).filter(el=>el.type===tag),
     state:instances.ArchiveWorkspace,panel:instances.MaterialPanel}
 }
@@ -588,7 +757,7 @@ test('mounted 510(k) workspace pins source downloads, keeps hidden merge parts a
   const c=await mountWorkspace(a)
   try{
     strict.deepEqual(c.errors,[])
-    strict.equal(c.summary().certificateFacts.certificateType,'FDA')
+    strict.equal(c.state.data.facts.certificateType,'FDA')
     strict.equal(c.tab.value,'basic')
     await c.click('查看全部材料 ›')
     strict.equal(c.tab.value,'files')
@@ -628,17 +797,33 @@ test('mounted 510(k) workspace pins source downloads, keeps hidden merge parts a
   }finally{c.app.unmount()}
 })
 
-test('mounted CE search includes the header, company, products and 1:1 revision rows',async()=>{
+test('CE search locates the real header, company and Rev. rows without product or filing entries',async()=>{
   const a=archive('CE',{...ceFacts,ownProduct:true,projectProducts:[{productName:'产品甲',productCode:'TX'}]})
   addFiles(a,[initial])
   const c=await mountWorkspace(a)
   try{
-    strict.equal(c.summary().certificateFacts.firstObtainedDate,'2022-08-02')
-    for(const [q,group] of [['项目甲','顶部信息匹配'],['English','顶部信息匹配'],['当前公司','产品归属与关联'],
-      ['CE-1','证书 Rev. 记录'],['2021-01-01','证书 Rev. 记录'],['产品甲','产品归属与关联']]){
+    const summary = c.nodes('div').filter(n=>n.props.class?.includes('facts line'))
+    strict.equal(summary.length,2)
+    strict.match(c.label(summary[0]),/首次获证日期2022-08-02/)
+    strict.doesNotMatch(c.label(summary[1]), /产品代码|ARCHIVE-ONLY/)
+    for (const [q,key] of [['项目甲','projectCode'],['English','title'],['首次获证日期','firstObtainedDate']]) {
       c.state.keyword=q
       await c.flush()
-      strict.ok(c.state.locations.includes(group),q)
+      strict.deepEqual(keys(c.state.topMatches),[key])
+      strict.equal(c.nodes('div').filter(n=>n.props.id==='leftscroll').some(n=>c.label(n).includes(c.state.topMatches[0].text)),false)
+      strict.equal(c.nodes('div').filter(n=>n.props.class==='nav').length,0)
+    }
+    for (const query of ['产品甲','关联产品','追加产品','上传人','上传审批人','建档信息']) {
+      c.state.keyword=query
+      await c.flush()
+      strict.deepEqual(c.state.topMatches,[])
+      strict.deepEqual(c.state.matching,[])
+    }
+    for(const [q,group] of [['当前公司','补充说明'],['CE-1','证件信息'],['2021-01-01','证件信息']]){
+      c.state.keyword=q
+      await c.flush()
+      strict.deepEqual(c.state.matching.map(g=>g.title),[group],q)
+      if (group === '证件信息') strict.deepEqual(c.state.matching[0].revisions,[ceFacts.ceCertificates[0]])
       const pane=c.state.fieldScroll
       pane.scrollTop=50
       pane.top=30
@@ -813,11 +998,16 @@ test('initial filing and each authorized renewal render distinct formal audit na
   })
   try {
     strict.deepEqual(calls,[])
+    strict.equal(c.buttons('建档信息').length,0)
+    strict.equal(c.state.data.groups.some(g=>g.fields.some(f=>f.key==='uploader')),false)
+    await c.click('审批记录')
     const filing=c.nodes('section').find(n=>c.label(n).includes('建档信息'))
+    strict.equal(filing.parent.parent.props.hidden,false)
+    strict.equal(c.nodes('section').filter(n=>c.label(n).includes('建档信息')).length,1)
     const lines=c.walk(filing).filter(n=>n.type==='div' && n.children.some(child=>child.props.class==='label'))
     strict.deepEqual(lines.map(c.label),['上传人上传人','上传时间（北京时间）2025-06-20 09:00:00','上传审批人主管','首次正式建档时间（北京时间）2025-06-20 13:00:00'])
-    const missing=flat(buildFields({versionId:12,snapshotId:120,factsJson:a.snapshots[0].factsJson},a,a.snapshots[0],false))
-    for(const key of ['uploader','uploadedAt','approver','formalizedAt']) strict.equal(missing[key],'—')
+    strict.deepEqual(archiveFields({},[a],false),[])
+    strict.deepEqual(archiveFields(initialAudit,[a,old],true),[])
     c.tab.value='changes'
     await c.flush()
     strict.deepEqual(calls.sort(),[[501,11],[501,12]])
@@ -895,19 +1085,20 @@ test('snapshot summary keeps historical labels, recorded status, formatted dates
   addChange(a,21,['CHANGE_APPROVAL'],{certificateStatus:'SUSPENDED',expiryDate:[2030,4,5],remark:'新备注'})
   const c=await mountWorkspace(a)
   try{
-    const expiry=()=>c.summary().primary.find(f=>f.key==='expiryDate')
+    const expiry=()=>c.state.data.summaryRows[0].find(f=>f.key==='expiryDate')
     strict.equal(expiry().label,'有效期至')
     strict.equal(expiry().text,'2030-04-05')
     strict.equal(c.state.data.status,'暂停')
     c.state.switchSnapshot('10/100')
     await c.flush()
-    strict.equal(expiry().label,'原有效期至')
+    strict.equal(expiry().label,'有效期至')
     strict.equal(expiry().text,'2025-01-02')
-    strict.equal(c.summary().primary.find(f=>f.key==='effectiveDate').text,'2020-01-03')
+    strict.equal(flat(c.state.data).effectiveDate,'2020-01-03')
     strict.equal(c.state.data.status,'有效')
-    strict.equal(c.summary().certificateFacts.certificateStatus,'VALID')
+    strict.equal(c.state.data.facts.certificateStatus,'VALID')
     const fields=c.nodes('div').filter(n=>n.props.class==='fields').map(c.label).join('\n')
-    strict.match(fields,/受托企业原厂甲、原厂乙/)
+    strict.match(c.label(c.state.header),/受托企业名称原厂甲、原厂乙/)
+    strict.doesNotMatch(fields,/受托企业名称|首次获证日期|原厂甲/)
     strict.match(fields,/备注旧备注/)
     strict.doesNotMatch(fields,/新备注/)
   }finally{c.app.unmount()}

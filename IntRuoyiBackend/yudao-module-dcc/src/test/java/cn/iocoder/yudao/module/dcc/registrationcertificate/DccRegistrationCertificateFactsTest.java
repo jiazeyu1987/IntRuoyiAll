@@ -64,6 +64,7 @@ class DccRegistrationCertificateFactsTest {
      facts.setExpiryDate(filing ? null : LocalDate.of(2030,1,1));
     }
     facts.setClassification(value);
+    if ("CE".equals(type)) ceCreationFields(facts);
     if (allowed.contains(value)) assertDoesNotThrow(facts::validateCreation);
     else assertThrows(ServiceException.class, facts::validateCreation, type + " " + value);
    }
@@ -82,7 +83,7 @@ class DccRegistrationCertificateFactsTest {
  @Test void creationRejectsRemovedFieldsWithoutChangingChangeValidation() {
   var ce=base("CE");ce.setCertificateStatus(null);ce.setExpiryDate(LocalDate.of(2030,1,1));
   assertEquals("CE注册证必须填写批准日期",assertThrows(ServiceException.class,ce::validateCreation).getMessage());
-  ce.setApprovalDate(LocalDate.of(2027,1,1));
+  ce.setApprovalDate(LocalDate.of(2027,1,1));ceCreationFields(ce);
   assertDoesNotThrow(ce::validateCreation);assertNull(ce.getFirstObtainedDate());assertEquals(ce.getApprovalDate(),ce.getEffectiveDate());
   ce.setFirstObtainedDate(LocalDate.of(2025,1,1));assertDoesNotThrow(ce::validateCreation);assertEquals(LocalDate.of(2025,1,1),ce.getFirstObtainedDate());assertEquals(ce.getApprovalDate(),ce.getEffectiveDate());
   ce.setFirstObtainedDate(ce.getApprovalDate().plusDays(1));assertThrows(ServiceException.class,ce::validateCreation);ce.setFirstObtainedDate(null);
@@ -117,7 +118,7 @@ class DccRegistrationCertificateFactsTest {
  @Test void ceRevisionNumberAndIssueDateAreIndependentlyOptional(){
   var facts=base("CE");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setExpiryDate(LocalDate.of(2030,1,1));var first=new DccRegistrationCertificateFacts.CeCertificate();first.setRevision("Rev.0");
   var second=new DccRegistrationCertificateFacts.CeCertificate();second.setRevision("Rev.1");second.setIssueDate(LocalDate.of(2026,10,30));facts.setCeCertificates(List.of(first,second));
-  assertDoesNotThrow(facts::validate);second.setRevision("Rev.0");assertThrows(ServiceException.class,facts::validate);
+  assertDoesNotThrow(facts::validate);second.setRevision("Rev.0");assertDoesNotThrow(facts::validate);
  }
  @Test void dateOrderAndUntrustedLinksAreRejected(){
   var facts=base("DOMESTIC");facts.setCertificateNo("CERT-01");facts.setFirstObtainedDate(LocalDate.of(2026,1,1));facts.setEffectiveDate(LocalDate.of(2026,2,1));facts.setExpiryDate(LocalDate.of(2027,2,1));
@@ -158,7 +159,7 @@ class DccRegistrationCertificateFactsTest {
   var first=new DccRegistrationCertificateFacts.CeCertificate();first.setRevision("Rev.0");first.setCertificateNo("字".repeat(128));
   var last=new DccRegistrationCertificateFacts.CeCertificate();last.setRevision("Rev.1");last.setCertificateNo("VALID");facts.setCeCertificates(List.of(first,last));
   assertDoesNotThrow(facts::validate);first.setCertificateNo("字".repeat(129));
-  assertEquals("第1条CE证书编号长度不能超过128个字符",assertThrows(ServiceException.class,facts::validate).getMessage());
+  assertEquals("CE证书编号长度不能超过128个字符",assertThrows(ServiceException.class,facts::validate).getMessage());
  }
  @Test void changedApprovalOrModelsRequireFreshDescriptionWhileStatusDoesNot() {
   var fda=base("FDA");fda.setSubmissionType("PMA");fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setKpNumber("P1");fda.setChangeDescription("历史说明");
@@ -167,6 +168,14 @@ class DccRegistrationCertificateFactsTest {
   var ce=base("CE");ce.setExpiryDate(LocalDate.of(2030,1,1));ce.setChangeDescription("历史调整");
   var models=DccRegistrationCertificateFacts.parse(ce.toJson());models.setModelSpecifications(List.of("A"));assertThrows(ServiceException.class,()->models.validateChangeFrom(ce));models.setChangeDescription("本次增加A型号");assertDoesNotThrow(()->models.validateChangeFrom(ce));
   models.setOtherContentDescription("其他内容");assertEquals("其他内容",DccRegistrationCertificateFacts.parse(models.toJson()).getOtherContentDescription());
+ }
+ private static void ceCreationFields(DccRegistrationCertificateFacts f) {
+  f.setProductNameEn("Test device");f.setNotifiedBodyCode("0123");
+  var first=new DccRegistrationCertificateFacts.CeCertificate();first.setCertificateNo("CE-1");
+  if("Class III".equals(f.getClassification())){
+   first.setCertificateType("EU_QMS");var second=new DccRegistrationCertificateFacts.CeCertificate();
+   second.setCertificateType("EU_TD");second.setCertificateNo("CE-2");f.setCeCertificates(List.of(first,second));
+  }else f.setCeCertificates(List.of(first));
  }
  private static DccRegistrationCertificateFacts base(String type){var f=new DccRegistrationCertificateFacts();f.setCertificateType(type);f.setOwnProduct(false);f.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");if(!"FDA".equals(type))f.setCertificateStatus("VALID");else{f.setTradeName("无");f.setSubmissionType("EXEMPT");f.setRegulationCode("21 CFR 870.1330");f.setListingNumber("D498215");f.setListingDate(LocalDate.of(2026,1,1));f.setCustomerHeld(false);f.setFactoryRegistrationStatus("ACTIVE");}return f;}
 }

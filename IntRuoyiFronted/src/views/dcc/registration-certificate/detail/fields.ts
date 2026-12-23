@@ -1,6 +1,6 @@
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import type { ArchiveSnapshot, RegistrationArchive, Id } from '@/api/dcc/registrationCertificate/archive'
-import { isFiling, productionLabel, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
+import { ceCertificateLabel, isFiling, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, formatRegistrationCertificateDate as date, formatRegistrationCertificateStatus } from '../shared/state'
 import { appData, beforeActivation, same, snapshotFor, versionRequest, versionSnapshot } from './materials'
@@ -11,7 +11,11 @@ export interface Field {
   text: string
   link?: string
 }
-export interface Group { title: string; fields: Field[] }
+export interface Group {
+  title: string
+  fields: Field[]
+  revisions?: CertificateFacts['ceCertificates']
+}
 export const yesNo = (value?: boolean | number) =>
   value === true || value === 1 ? '是' : value === false || value === 0 ? '否' : '—'
 const states: Record<string, string> = { VALID: '有效', EXPIRED: '已过期', REVOKED: '撤销', SUSPENDED: '暂停' }
@@ -25,15 +29,46 @@ export function fieldText(key: string, value: unknown, facts: CertificateFacts):
     if (v.productCode || v.productName) return [v.productCode, v.productName].filter(Boolean).join(' · ')
     if (v.enterpriseName) return v.enterpriseName
     if (v.revision != null || v.issueDate || v.certificateNo)
-      return ['Rev. ' + (v.revision || '—'), v.certificateNo || '—', date(v.issueDate)].join(' / ')
+      return [ceCertificateLabel(v.certificateType), v.revision || '—', v.certificateNo || '—', date(v.issueDate)].filter(Boolean).join(' / ')
     return '未记录名称'
   }).join('\n')
   return factOptions(key, facts.certificateType).find(option => option.value === value)?.label ?? String(value)
 }
+// Detail fields omit blank placeholders. Comparisons still need the explicit empty side.
+const clean = (value: unknown) => {
+  const text = String(value ?? '').trim()
+  return /^[-—–－]+$/.test(text) ? '' : text
+}
+const visible = (item: Field) => !!item.text
+const joined = (values?: string[]) => values?.map(clean).filter(Boolean).join('、')
+function snapshotEnterpriseNames(snapshot: ArchiveSnapshot) {
+  if (snapshot.enterpriseNames?.length) return joined(snapshot.enterpriseNames)
+  const raw = clean(snapshot.entrustedEnterprisesJson)
+  if (!raw) return ''
+  const entries: unknown = JSON.parse(raw)
+  if (!Array.isArray(entries)) throw new Error('注册证受托生产企业数据格式无效。')
+  // Some older snapshots recorded the production mode without recording a name.
+  return joined(entries.map(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+      (item.enterpriseName != null && typeof item.enterpriseName !== 'string')) {
+      throw new Error('注册证受托生产企业数据格式无效。')
+    }
+    return item.enterpriseName
+  }))
+}
+const safeLink = (text: string) => {
+  if (!/^https?:\/\/[^\s/]/i.test(text) || /\s/.test(text)) return false
+  try {
+    return !!new URL(text).hostname
+  } catch (error) {
+    if (error instanceof TypeError) return false
+    throw error
+  }
+}
 const field = (facts: CertificateFacts, key: string, value: unknown, label?: string): Field => {
-  const text = fieldText(key, value, facts)
+  const text = clean(fieldText(key, value, facts))
   return { key, label: label ?? factLabels[key] ?? key, text,
-    link: key === 'registrationLink' && /^https?:\/\/[^\s]+$/i.test(text) ? text : undefined }
+    link: key === 'registrationLink' && safeLink(text) ? text : undefined }
 }
 const knownChanges = (a: RegistrationArchive, target: ArchiveSnapshot) => a.modifications
   .filter(m => m.eventType === 'MODIFY_CERTIFICATE_ATTRIBUTES')
@@ -48,10 +83,12 @@ function frozenNames(a: RegistrationArchive, s: ArchiveSnapshot, f: CertificateF
   const original = a.modifications.filter(m => m.eventType === 'MODIFY_CERTIFICATE_ATTRIBUTES')
     .map(m => JSON.parse(m.detailJson)).find(m => same(m.snapshotId, s.id))?.before
   const selection = original ?? modification?.after
+  const submitted = appData(exact)
   return {
-    ownerCompanyName: appData(exact).ownerCompanyName ?? selection?.ownerCompanyName ?? creation.ownerCompanyName,
-    projectCode: f.projectCode || appData(exact).projectCodes?.join('、') || (selection && matchingIds(selection.projectCodeIds)
-      ? selection.projectCodes?.join('、') || selection.projectCode : !selection ? creation.projectCodes?.join('、') : undefined)
+    ownerCompanyName: submitted.ownerCompanyName ?? (selection ? selection.ownerCompanyName : creation.ownerCompanyName),
+    projectCode: clean(f.projectCode) || joined(submitted.projectCodes) || (selection
+      ? matchingIds(selection.projectCodeIds) ? joined(selection.projectCodes) : undefined
+      : joined(creation.projectCodes))
   }
 }
 export function ceRecords(a: RegistrationArchive, f: CertificateFacts) {
@@ -70,83 +107,101 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const type = facts.certificateType
   const ce = type === 'CE'
   const fda = type === 'FDA'
+  const filing = isFiling(facts)
   const exempt = fda && facts.submissionType === 'EXEMPT'
-  const revisionRows = ceRecords(a, facts)
-  const number = fda ? exempt ? undefined : facts.kpNumber
-    : ce && revisionRows.length ? revisionRows[revisionRows.length - 1].certificateNo : facts.certificateNo
-  const title = type === 'DOMESTIC' ? s.productName : facts.productNameEn || s.productName
-  const subtitle = type !== 'DOMESTIC' && facts.productNameEn ? s.productName : ''
+  const customerHeld = fda && facts.customerHeld === true
+  const revisionRows = ceRecords(a, facts).filter(row => clean(row.revision) || clean(row.certificateNo) || clean(row.issueDate))
+  const number = clean(fda ? exempt ? undefined : facts.kpNumber
+    : ce && revisionRows.length ? revisionRows[revisionRows.length - 1].certificateNo : facts.certificateNo) || undefined
+  const numberLabel = filing ? '备案编号' : fda ? (is510k(facts) ? 'K 号' : 'P 号') : ce ? '证书编号' : '注册证号'
+  const english = type === 'DOMESTIC' ? '' : clean(facts.productNameEn)
+  const title = english || clean(s.productName)
+  const subtitle = english ? clean(s.productName) : ''
   const names = active ? detail : frozenNames(a, s, facts)
-  const unrecordedProjects = !active && !names.projectCode && !!(facts.projectCodeIds?.length ||
+  const unrecordedProjects = !active && !clean(names.projectCode) && !!(facts.projectCodeIds?.length ||
     facts.projectProduct?.projectCodeId || facts.projectProducts?.some(p => p.projectCodeId))
-  const group = (title: string, fields: Field[]) => ({ title, fields })
   const fact = (key: string, label?: string) => field(facts, key, facts[key], label)
-  const primary = [fact('classification')]
-  const other = [field(facts, 'ownerCompanyName', names.ownerCompanyName, '所属公司'), fact('ownProduct')]
-  const production: Field[] = []
-  const product: Field[] = []
-  if (type !== 'DOMESTIC') product.push(fact('tradeName'))
-  const domesticFiling = isFiling(facts)
-  if (domesticFiling) {
-    primary.push(fact('approvalDate'), field(facts, 'productionMode',
-      productionLabel(s.entrustedProduction, s.selfProduction), '生产方式'))
-    other.push(field(facts, 'projectCode', names.projectCode, '系统项目代码'))
-    if (yesNo(s.entrustedProduction) === '是') production.push(field(facts, 'entrustedEnterpriseName',
-      s.enterpriseNames?.length ? s.enterpriseNames.join('、') : formatEntrustedEnterpriseNames(s.entrustedEnterprisesJson)))
-  } else if (fda) {
-    primary.unshift(fact('submissionType'), fact('productCode'))
-    if (!exempt) primary.push(fact('approvalDate'))
-    primary.push(fact('listingNumber'), fact('listingDate'), fact('customerHeld'), fact('factoryRegistrationStatus'))
-    other.push(field(facts, 'projectCode', names.projectCode), fact('regulationCode'))
-    if (!exempt) other.push(fact('approvalLetterStatus'))
-    if (facts.customerHeld === true) {
-      other.push(fact('customerName'))
-      if (is510k(facts) || facts.submissionType === 'PMA') {
-        other.push(fact('certificateHolder', is510k(facts) ? '510(k) Holder' : 'PMA Holder'))
-      }
-    }
-  } else {
-    primary.unshift(field(facts, 'projectCode', names.projectCode))
-    primary.push(fact('effectiveDate'), fact('expiryDate', historical ? '原有效期至' : undefined))
-    if (ce) primary.push(fact('notifiedBodyCode'))
-    primary.push(field(facts, 'entrustedProduction', yesNo(s.entrustedProduction)))
-    if (!ce || !hasFactValue(facts.firstObtainedDate)) other.push(fact('firstObtainedDate', ce ? '首次批准日期' : '首次获证日期'))
-    if (ce || hasFactValue(facts.approvalDate) || a.version.versionType === 'RENEWAL_CERTIFICATE') other.push(fact('approvalDate'))
-    other.push(fact('certificateHolder'), field(facts, 'registrantName', s.registrantName, ce ? '持证人名称' : '注册人名称'),
-      field(facts, 'residenceAddress', s.residenceAddress, ce ? '持证人地址' : '住所'))
-    if (ce && hasFactValue(facts.modelSpecifications)) product.push(fact('modelSpecifications', '型号规格'))
-    if (!ce || !hasFactValue(facts.modelSpecifications) || (hasFactValue(s.modelSpecification) &&
-        s.modelSpecification !== facts.modelSpecifications?.join('\n'))) {
-      product.push(field(facts, 'modelSpecification', s.modelSpecification, ce && hasFactValue(facts.modelSpecifications) ? '型号规格文字' : '型号规格'))
-    }
-    product.push(field(facts, 'structureComposition', s.structureComposition),
-      field(facts, 'intendedUse', s.intendedUse, ce ? '预期用途' : '适用范围'))
-    if (hasFactValue(s.technicalRequirements)) product.push(field(facts, 'technicalRequirements', s.technicalRequirements))
-    production.push(field(facts, 'selfProduction', yesNo(s.selfProduction)), field(facts, 'productionAddress', s.productionAddress))
-    if (yesNo(s.entrustedProduction) === '是') production.push(field(facts, 'entrustedEnterpriseName',
-      s.enterpriseNames?.length ? s.enterpriseNames.join('、') : formatEntrustedEnterpriseNames(s.entrustedEnterprisesJson)))
+  const snapshot = (key: keyof ArchiveSnapshot, label?: string) => field(facts, key, s[key], label)
+
+  const typeName = filing ? '国内备案凭证' : ce ? 'CE 注册证' : fda ? 'FDA' : '国内注册证'
+  const first = [field(facts, 'certificateType', typeName, '证照类型'), fact('classification', '分级')]
+  if (!filing && (!fda || customerHeld)) first.push(fact('certificateHolder', '持证人'))
+  if (!filing && !fda) first.push(fact('firstObtainedDate'), fact('effectiveDate'), fact('expiryDate'))
+  if (!fda && yesNo(s.entrustedProduction) === '是') {
+    const enterprises = snapshotEnterpriseNames(s)
+    first.push(field(facts, 'entrustedProduction', '是'), field(facts, 'entrustedEnterpriseName', enterprises, '受托企业名称'))
+  }
+  const second = [field(facts, 'projectCode', names.projectCode, '系统项目代码')]
+  if (fda) second.push(fact('productCode'))
+  if (!filing) {
+    const link = fact('registrationLink')
+    if (link.link) second.push(link)
+  }
+  const summaryRows = [first.filter(visible), second.filter(visible)]
+
+  const certificate: Field[] = []
+  if (ce) certificate.push(fact('notifiedBodyCode'))
+  if (fda) certificate.push(fact('submissionType'), fact('regulationCode'))
+  if (!exempt) certificate.push(fact('approvalDate'))
+  if (fda) {
+    if (!exempt) certificate.push(fact('approvalLetterStatus'))
+    certificate.push(fact('listingNumber'), fact('listingDate'), fact('factoryRegistrationStatus'), fact('customerHeld'))
+    if (customerHeld) certificate.push(fact('customerName'))
   }
 
-  if (!domesticFiling) other.push(fact('registrationLink'))
-  const notes = domesticFiling ? [] : [fact('otherContentDescription'), fact('remark')]
-  if (!domesticFiling && hasFactValue(facts.changeDescription)) notes.unshift(fact('changeDescription'))
-  const filing = [
-    field(facts, 'uploader', detail.uploadOperatorName, domesticFiling ? '提交人' : '上传人'),
-    field(facts, 'uploadedAt', dateTime(detail.uploadedAt, '—'), domesticFiling ? '提交时间（北京时间）' : '上传时间（北京时间）'),
-    field(facts, 'approver', detail.uploadApproverName, domesticFiling ? '审批人' : '上传审批人'),
-    field(facts, 'formalizedAt', dateTime(detail.uploadApprovedAt, '—'), '首次正式建档时间（北京时间）')
-  ]
-  const groups = [group('证件信息', other), group('产品信息', product), group('生产信息', production),
-    group('其他说明与备注', notes), group('上传与建档', filing)].filter(g => g.fields.length)
-  const status = domesticFiling ? (historical ? '历史快照' : formatRegistrationCertificateStatus(a.version.status))
+  const supplement: Field[] = []
+  if (!filing) supplement.push(fact('tradeName'))
+  if (!filing && !fda) {
+    const models = ce ? facts.modelSpecifications?.map(clean).filter(Boolean).join('\n') : ''
+    if (models) supplement.push(field(facts, 'modelSpecifications', models, '型号规格'))
+    if (!models || clean(s.modelSpecification) !== models) {
+      supplement.push(snapshot('modelSpecification', models ? '型号规格文字' : '型号规格'))
+    }
+    supplement.push(snapshot('structureComposition'), snapshot('intendedUse', ce ? '预期用途' : '适用范围'),
+      snapshot('technicalRequirements'), snapshot('registrantName', ce ? '持证人名称' : '注册人名称'),
+      snapshot('residenceAddress', ce ? '持证人地址' : '住所'))
+  }
+  if (!fda) supplement.push(field(facts, 'selfProduction', yesNo(s.selfProduction)))
+  if (!fda && !filing) supplement.push(snapshot('productionAddress'))
+  const ownProduct = yesNo(facts.ownProduct)
+  const ownership = ownProduct === '是' ? '瑛泰产品' : ownProduct === '否' ? '其他' : ''
+  supplement.push(field(facts, 'ownProduct', ownership, '产品归属'),
+    field(facts, 'ownerCompanyName', names.ownerCompanyName, '数据所属公司'))
+  if (!filing) supplement.push(fact('changeDescription'), fact('otherContentDescription'), fact('remark'))
+
+  const groups: Group[] = [
+    { title: '证件信息', fields: certificate.filter(visible), revisions: revisionRows },
+    { title: '补充说明', fields: supplement.filter(visible) }
+  ].filter(group => group.fields.length || group.revisions?.length)
+  const status = filing ? (historical ? '历史快照' : formatRegistrationCertificateStatus(a.version.status))
     : beforeActivation(a, s) ? '待生效' : historical
     ? facts.certificateStatus ? fieldText('certificateStatus', facts.certificateStatus, facts) : '当时状态未记录'
     : (facts.certificateStatus === 'SUSPENDED' || facts.certificateStatus === 'REVOKED')
       ? states[facts.certificateStatus]
-      : formatRegistrationCertificateStatus(a.version.status, active ? detail.visualState : undefined, facts.expiryDate)
-  return { title, subtitle, type, number, numberLabel: domesticFiling ? '备案编号' : fda ? (is510k(facts) ? 'K 号' : 'P 号') : ce ? '证书编号' : '注册证号',
-    exempt, status, facts, primary, groups, revisionRows, unrecordedProjects,
-    products: facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : []) }
+      : formatRegistrationCertificateStatus(a.version.status, active ? detail.visualState : undefined,
+        !fda && clean(facts.expiryDate) ? facts.expiryDate : undefined)
+  const heading = [
+    { key: 'title', label: english ? '产品英文名称' : type === 'DOMESTIC' ? '产品中文名称' : '产品名称备注', text: title },
+    { key: 'subtitle', label: '产品名称备注', text: subtitle },
+    { key: 'number', label: numberLabel, text: number ?? '' },
+    { key: 'status', label: '证件状态', text: status }
+  ].filter(visible)
+  return { title, subtitle, type, number, numberLabel, status, facts, heading, summaryRows, groups, revisionRows, unrecordedProjects }
+}
+
+// The current detail carries the initial audit, including after renewal. For an
+// earlier point use only the authorized initial archive, never a change or renewal reviewer.
+export function archiveFields(detail: Detail, archives: RegistrationArchive[], historical: boolean): Field[] {
+  const initial = historical ? archives.find(a => a.version.versionType === 'INITIAL_CERTIFICATE') : undefined
+  const request = initial && versionRequest(initial)
+  const uploaded = historical ? request?.requestedAt : detail.uploadedAt
+  const formalized = historical ? initial?.version.formalizedAt : detail.uploadApprovedAt
+  return [
+    { key: 'uploader', label: '上传人', text: clean(historical ? request?.requesterName : detail.uploadOperatorName) },
+    { key: 'uploadedAt', label: '上传时间（北京时间）', text: clean(uploaded) ? dateTime(uploaded, '') : '' },
+    { key: 'approver', label: '上传审批人', text: clean(historical ? request?.reviewerName : detail.uploadApproverName) },
+    { key: 'formalizedAt', label: '首次正式建档时间（北京时间）', text: clean(formalized) ? dateTime(formalized, '') : '' }
+  ].filter(visible)
 }
 
 export interface Comparison { label: string; before: string; after: string }
@@ -163,7 +218,7 @@ export function compareValues(before: Record<string, any>, after: Record<string,
     const show = (v: any) => key === 'entrustedEnterprisesJson' ? formatEntrustedEnterpriseNames(v) : fieldText(key, v, f)
     const previous = show(before[key])
     const current = show(after[key])
-    const label = isFiling(f) && key === 'certificateNo' ? '备案编号' : key === 'firstObtainedDate' && f.certificateType === 'CE' ? '首次批准日期' : labels[key]
+    const label = isFiling(f) && key === 'certificateNo' ? '备案编号' : labels[key]
     if (previous !== current && !rows.some(r => r.label === label && r.before === previous && r.after === current)) {
       rows.push({ label, before: previous, after: current })
     }

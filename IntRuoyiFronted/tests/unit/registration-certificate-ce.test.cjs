@@ -1,0 +1,10 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript'),path=require('node:path')
+const context={exports:{},console,Intl,Date};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../../src/views/dcc/registration-certificate/shared/facts.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context)
+const {validateCreationFacts:validateFacts,initializeCeCertificates}=context.exports
+const facts=()=>({certificateType:'CE',classification:'Class III',productNameEn:'Device',notifiedBodyCode:'0123',approvalDate:'2026-01-01',expiryDate:'2027-01-01',ceCertificates:[{certificateType:'EU_QMS',revision:'Rev.00',certificateNo:'QMS'},{certificateType:'EU_TD',revision:'Rev.00',certificateNo:'TD'}]})
+test('III accepts same revisions and optional issue dates',()=>assert.doesNotThrow(()=>validateFacts(facts())))
+test('required English name, body and independent certificate numbers',()=>{for(const change of [f=>f.productNameEn=' ',f=>f.notifiedBodyCode='9999',f=>f.ceCertificates[1].certificateNo='',f=>f.ceCertificates[1].certificateType='EU_QMS',f=>f.ceCertificates.pop()]){const f=facts();change(f);assert.throws(()=>validateFacts(f))}})
+test('all other CE classifications require exactly one record',()=>{for(const classification of ['Class I','Class Is','Class Im','Class Ir','Class IIa','Class IIb']){const f=facts();f.classification=classification;assert.throws(()=>validateFacts(f));f.ceCertificates=[{revision:'Rev.00',certificateNo:'CE'}];assert.doesNotThrow(()=>validateFacts(f))}})
+test('new CE certificate initializes revision zero and III has separate records',()=>{const f={certificateType:'CE',classification:'Class I'};initializeCeCertificates(f);assert.equal(f.ceCertificates[0].revision,'Rev.00');f.classification='Class III';initializeCeCertificates(f);assert.equal(f.ceCertificates.length,2);assert.equal(f.ceCertificates[1].certificateType,'EU_TD')})

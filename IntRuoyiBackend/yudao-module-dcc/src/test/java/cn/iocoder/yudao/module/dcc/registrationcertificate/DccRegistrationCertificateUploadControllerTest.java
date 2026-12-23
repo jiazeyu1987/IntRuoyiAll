@@ -85,8 +85,8 @@ class DccRegistrationCertificateUploadControllerTest {
             project.setProjectName("项目" + id);
             return project;
         }).toList();
-        when(projectService.getProjectCodePage(any(DccProjectCodePageReqVO.class))).thenAnswer(invocation -> {
-            DccProjectCodePageReqVO query = invocation.getArgument(0);
+        when(projectService.getProjectCodePage(org.mockito.ArgumentMatchers.eq(22L), any(DccProjectCodePageReqVO.class))).thenAnswer(invocation -> {
+            DccProjectCodePageReqVO query = invocation.getArgument(1);
             assertEquals("ENABLE", query.getStatus());
             assertEquals(keyword == null || keyword.isBlank() ? null : keyword.trim(), query.getKeyword());
             var rows = PageParam.PAGE_SIZE_NONE.equals(query.getPageSize())
@@ -132,7 +132,7 @@ class DccRegistrationCertificateUploadControllerTest {
     }
 
     @Test
-    void filingMultipartStartsApprovalWithNoProjectNoFileAndOnlyTheRecordedDate() throws Exception {
+    void filingMultipartRequiresProjectButNoFileOrExpiryDate() throws Exception {
         var service = mock(DccRegistrationCertificateUploadService.class);
         var approval = mock(DccRegistrationCertificateApprovalService.class);
         var controller = new DccRegistrationCertificateUploadController(service, approval, mock(DccProjectCodeService.class));
@@ -142,12 +142,21 @@ class DccRegistrationCertificateUploadControllerTest {
         TenantContextHolder.setTenantId(11L);
         String facts = """
                 {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":true,
-                 "certificateNo":"备-01","approvalDate":"2026-01-02","projectCodeIds":[]}
+                 "certificateNo":"备-01","approvalDate":"2026-01-02","projectCodeIds":[303]}
                 """;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(22L);
-            MockMvcBuilders.standaloneSetup(controller).build()
-                    .perform(multipart("/dcc/registration-certificates/uploads")
+            var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+            mvc.perform(multipart("/dcc/registration-certificates/uploads")
+                            .header("Idempotency-Key", "MISSING-PROJECT")
+                            .param("companyId", "501").param("productName", "备案产品")
+                            .param("classification", "第一类").param("certificateNo", "备-01")
+                            .param("factsJson", facts.replace("[303]", "[]")).param("entrustedProduction", "true")
+                            .param("selfProduction", "false").param("entrustedEnterpriseIds", "301"))
+                    .andExpect(status().isBadRequest());
+            org.mockito.Mockito.verifyNoInteractions(service, approval);
+            mvc.perform(multipart("/dcc/registration-certificates/uploads")
+                            .param("projectCodeId", "303")
                             .header("Idempotency-Key", "FILING-HTTP")
                             .header("User-Agent", "JUnit filing multipart")
                             .param("companyId", "501").param("productName", "备案产品")
@@ -162,7 +171,8 @@ class DccRegistrationCertificateUploadControllerTest {
         assertEquals(501L, input.companyId());
         assertEquals(List.of(301L), input.entrustedEnterpriseIds());
         assertEquals(facts, input.factsJson());
-        assertTrue(input.projectCodeId() == null && input.file() == null && input.expiryDate() == null && input.effectiveDate() == null);
+        assertEquals(303L, input.projectCodeId());
+        assertTrue(input.file() == null && input.expiryDate() == null && input.effectiveDate() == null);
         verify(approval).startNativeApproval(eq(11L), eq(22L), eq(new DccRegistrationCertificateApprovalStartCommand(33L)));
     }
 
@@ -211,12 +221,12 @@ class DccRegistrationCertificateUploadControllerTest {
     }
 
     @Test
-    void submitRequestRequiresCompanyNameAndUsesFactsToRequireSystemProjectCode() throws Exception {
+    void submitRequestRequiresCompanyAndSystemProjectCode() throws Exception {
         Field projectCodeId = DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("projectCodeId");
         Field companyId = DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("companyId");
         Field productName = DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("productName");
 
-        org.junit.jupiter.api.Assertions.assertFalse(hasAnnotation(projectCodeId, "jakarta.validation.constraints.NotNull"));
+        assertTrue(hasAnnotation(projectCodeId, "jakarta.validation.constraints.NotNull"));
         assertTrue(hasAnnotation(projectCodeId, "jakarta.validation.constraints.Positive"));
         assertTrue(hasAnnotation(companyId, "jakarta.validation.constraints.NotNull"));
         assertTrue(hasAnnotation(companyId, "jakarta.validation.constraints.Positive"));

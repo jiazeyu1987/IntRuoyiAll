@@ -81,8 +81,9 @@ public class DccRegistrationCertificateProductBindingService {
                   c.project_code_id=?
                   OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json,'$.projectCodeIds'),JSON_QUOTE(CAST(? AS CHAR)))=1
                   OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json,'$.projectCodeIds'),CAST(? AS CHAR))=1
-                  OR EXISTS (SELECT 1 FROM dcc_registration_certificate_product b
-                    WHERE b.tenant_id=c.tenant_id AND b.certificate_id=c.id AND b.project_code_id=? AND b.state='BOUND'))
+                  OR (NULLIF(JSON_EXTRACT(s.facts_json,'$.projectCodeIds'),'null') IS NULL
+                      AND EXISTS (SELECT 1 FROM dcc_registration_certificate_product b
+                        WHERE b.tenant_id=c.tenant_id AND b.certificate_id=c.id AND b.project_code_id=? AND b.state='BOUND')))
                 """, Long.class, tenantId, certificateId, projectId, projectId, projectId, projectId) > 0;
     }
 }

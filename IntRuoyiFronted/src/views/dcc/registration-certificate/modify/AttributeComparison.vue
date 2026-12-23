@@ -1,5 +1,5 @@
 <template>
-  <el-table :data="rows" border class="mt-16px">
+  <el-table v-if="rows.length" :data="rows" border class="mt-16px">
     <el-table-column prop="label" label="修改属性" width="140" />
     <el-table-column prop="before" label="修改前" />
     <el-table-column prop="after" label="修改后" />
@@ -21,7 +21,7 @@ const correctedFields = computed(() => {
   }
   const corrections = (source: Record<string, unknown>, edits?: Record<string, unknown>) =>
     Object.entries(edits ?? {}).map(([key, after]) => ({
-      label: filing && key === 'certificateNo' ? '备案编号' : filing && key === 'productName' ? '产品名称' : factLabels[key] || key,
+      label: filing && key === 'certificateNo' ? '备案编号' : key === 'productName' && facts.certificateType !== 'DOMESTIC' ? '产品名称备注' : factLabels[key] || key,
       before: value(key, source[key]), after: value(key, after)
     }))
   return [
@@ -30,13 +30,17 @@ const correctedFields = computed(() => {
   ]
 })
 const ownership = (value: any) => value === true ? '瑛泰产品' : value === false ? '其他产品' : '未填写'
-const projects = (value: any) => value?.ownProduct || value?.projectCodeIds?.length ? (value.projectLabels || value.projectCodes?.join('、') || value.projectCodeIds?.join('、') || '未关联') : (value?.projectCode || '未填写')
+const projects = (value: any) => value?.projectLabels || value?.projectCodes?.join('、') || value?.projectCodeIds?.join('、') || '未填写'
+const projectKey = (value: any) => (value?.projectCodeIds ?? []).map(String).sort().join(',')
 const products = (value: any) => value?.products?.map((p: any) => `${p.productCode} ${p.productName}`).join('；') || '无系统产品关联'
 const rows = computed(() => [
   { label: '数据所属公司', before: props.before?.ownerCompanyName, after: props.after?.ownerCompanyName },
   { label: '产品归属', before: ownership(props.before?.ownProduct), after: ownership(props.after?.ownProduct) },
-  { label: '项目代码', before: projects(props.before), after: projects(props.after) },
-  { label: '关联产品', before: products(props.before), after: products(props.after) },
+  ...(projectKey(props.before) !== projectKey(props.after)
+    ? [{ label: '系统项目代码', before: projects(props.before), after: projects(props.after) }]
+    : []),
+  { label: '实际项目代码', before: props.before?.projectCode || '未填写', after: props.after?.projectCode || '未填写' },
+  { label: '项目绑定产品', before: products(props.before), after: products(props.after) },
   ...correctedFields.value
-])
+].filter(row => row.before !== row.after))
 </script>

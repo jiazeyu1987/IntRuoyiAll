@@ -31,7 +31,7 @@
 .certificate-creation-dialog .certificate-type-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; max-width: 576px; padding: 4px; border: 1px solid rgb(226 232 240 / 80%); border-radius: 12px; background: rgb(241 245 249 / 90%); }
 .certificate-creation-dialog .certificate-type-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: #64748b; font-size: 14px; font-weight: 500; line-height: 20px; }
 .certificate-creation-dialog .certificate-type-tabs button:hover { color: #334155; background: rgb(255 255 255 / 50%); }
-.certificate-creation-dialog .certificate-type-tabs button.is-active { color: #148275; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / 10%), 0 0 0 1px rgb(167 229 221 / 70%); }
+.certificate-creation-dialog .certificate-type-tabs button.is-active { color: #08695d; background: #ccf3eb; outline: 2px solid #148275; box-shadow: 0 1px 3px rgb(15 23 42 / 10%), 0 0 0 1px rgb(167 229 221 / 70%); }
 .certificate-creation-dialog .certificate-type-tabs small { padding: 2px 6px; border-radius: 4px; background: #e2e8f0; color: #64748b; font-size: 10px; font-weight: 600; line-height: 14px; }
 .certificate-creation-dialog .certificate-type-tabs .is-active small { color: #148275; background: #ebf9f7; }
 .certificate-creation-dialog .registration-certificate-upload-body { width: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 20px 24px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
@@ -91,8 +91,8 @@
 .certificate-creation-dialog .certificate-revision-table table { width: 100%; min-width: 520px; border-collapse: collapse; text-align: left; }
 .certificate-creation-dialog .certificate-revision-table th { padding: 10px 12px; background: #f8fafc; color: #475569; font-size: 12px; font-weight: 500; }
 .certificate-creation-dialog .certificate-revision-table th:first-child { width: 112px; }
-.certificate-creation-dialog .certificate-revision-table th:nth-child(3) { width: 176px; }
-.certificate-creation-dialog .certificate-revision-table th:last-child { width: 64px; text-align: center; }
+.certificate-creation-dialog .certificate-revision-table th:nth-child(2) { width: 130px; }
+.certificate-creation-dialog .certificate-revision-table th:last-child { width: 180px; }
 .certificate-creation-dialog .certificate-revision-table td { padding: 8px; border-top: 1px solid #f1f5f9; }
 .certificate-creation-dialog .certificate-revision-table .form-control { height: 32px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 .certificate-creation-dialog .certificate-revision-table .certificate-revision-empty { padding: 28px; color: #94a3b8; text-align: center; font-size: 12px; }

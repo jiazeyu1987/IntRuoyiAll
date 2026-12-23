@@ -37,12 +37,13 @@ export function classificationLabel(type: string | undefined, value: unknown): s
 export interface CertificateFacts {
   certificateType: CertificateType
   ownProduct: boolean
+  catalogDetailIds?: Array<number | string>
   projectCodeIds?: Array<number | string>
   projectProducts?: DccRegistrationCertificateProjectProduct[]
   projectProduct?: DccRegistrationCertificateProjectProduct
   certificateStatus?: string
   modelSpecifications?: string[]
-  ceCertificates?: Array<{ revision: string; certificateNo?: string; issueDate?: string }>
+  ceCertificates?: Array<{ certificateType?: 'EU_QMS' | 'EU_TD'; revision: string; certificateNo?: string; issueDate?: string }>
   [field: string]: any
 }
 export const isFiling = (facts?: { certificateType?: string; classification?: unknown }) =>
@@ -93,7 +94,7 @@ export const submissionTypes = [
 export const factLabels: Record<string, string> = {
   ceCertificates: 'CE 证书记录（Rev.、证书编号、签发日期）', modelSpecifications: '型号规格列表', entrustedEnterprisesJson: '受托企业信息',
   projectCode:'项目代码',ownProduct:'是否瑛泰产品', ceRevision:'首条证书Rev.',ceCertificateNo:'首条证书编号',ceIssueDate:'首条证书签发日期',entrustedProduction:'是否委托生产',selfProduction:'是否自行生产',entrustedEnterpriseName:'受托企业',structureComposition:'结构组成',intendedUse:'适用范围／预期用途',technicalRequirements:'产品技术要求',residenceAddress:'住所／持证人地址',registrantName:'注册人名称',modelSpecification:'型号规格',productionAddress:'生产地址',certificateHolder: '证件持证主体', certificateType: '注册证类型', certificateStatus: '证件状态', registrationLink: '注册证链接', classification: '产品分类',
-  productName: '产品中文名称', productNameEn: '产品英文名称', productCode: '产品代码', tradeName: '商品名', notifiedBodyCode: '公告机构代码',
+  catalogDetailIds: '关联产品明细 ID', productName: '产品中文名称', productNameEn: '产品英文名称', productCode: '产品代码', tradeName: '商品名', notifiedBodyCode: '公告机构代码',
   submissionType: '注册提交类型', kpNumber: 'K/P号', regulationCode: '法规监管代码', approvalDate: '批准日期',
   listingNumber: '列名编号', listingDate: '列名日期', customerHeld: '是否客户持证', customerName: '客户名称',
   approvalLetterStatus: '批准信函状态', factoryRegistrationStatus: '工厂登记状态', certificateNo: '注册证号',
@@ -124,6 +125,29 @@ export const dateOrderError = (facts: CertificateFacts, creation = false) => {
   return ''
 }
 
+export const ceBodyCodes = ['0123', '2797', '2764']
+const ceDualTypes = ['EU_QMS', 'EU_TD'] as const
+
+export function hasCeCertificateRows(facts: CertificateFacts) {
+  const rows = facts.ceCertificates ?? []
+  return facts.classification === 'Class III'
+    ? rows.length === 2 && ceDualTypes.every(type => rows.some(row => row.certificateType === type))
+    : rows.length === 1
+}
+
+export function validateCeCreationFacts(facts: CertificateFacts) {
+  if (!facts.productNameEn?.trim()) throw new Error('请填写产品英文名称')
+  if (!ceBodyCodes.includes(facts.notifiedBodyCode)) throw new Error('请选择公告机构代码')
+  if (!hasCeCertificateRows(facts)) {
+    throw new Error(facts.classification === 'Class III'
+      ? 'Class III 必须分别填写 EU QMS 和 EU TD 两条证书记录'
+      : '请填写一条CE证书记录')
+  }
+  for (const [index, row] of (facts.ceCertificates ?? []).entries()) {
+    if (!row.certificateNo?.trim()) throw new Error(`请填写第${index + 1}条CE证书编号`)
+  }
+}
+
 export const validateCreationFacts = (facts: CertificateFacts) => {
   if (isFiling(facts)) return validateFacts(facts)
   const removed = ['changeDescription', ...(facts.certificateType === 'DOMESTIC' ? ['approvalDate'] : []), ...(facts.certificateType === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
@@ -131,6 +155,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
     if (facts[field] != null) throw new Error(`新建${facts.certificateType === 'DOMESTIC' ? '国内' : facts.certificateType}注册证不支持${field === 'modelSpecifications' ? '型号规格' : factLabels[field]}字段`)
   }
   if (facts.certificateType === 'CE') {
+    validateCeCreationFacts(facts)
     if (!facts.approvalDate) throw new Error('请填写批准日期')
     const message = dateOrderError(facts, true)
     if (message) throw new Error(message)
@@ -138,6 +163,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
   validateFacts(facts)
 }
 export const factOptions = (field: string, type: CertificateType): Array<{label: string; value: any}> => {
+  if (field === 'notifiedBodyCode' && type === 'CE') return ceBodyCodes.map(value => ({ label: value, value }))
   if (field === 'classification') return classificationOptions(type).map(value => ({ label: value, value }))
   if (field === 'certificateStatus') return [{value:'VALID',label:'有效'}, {value:'EXPIRED',label:'失效'}, ...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}]
   if (field === 'submissionType') return submissionTypes
@@ -157,13 +183,50 @@ export const pmaMaterialLabel = (facts: CertificateFacts | undefined, kind: stri
   facts?.certificateType === 'FDA' && facts.submissionType === 'PMA' ? pmaLabels[kind] : undefined
 
 export const is510k = (facts: CertificateFacts) => facts.certificateType === 'FDA' && ['TRADITIONAL_510K', 'SPECIAL_510K', 'ABBREVIATED_510K'].includes(facts.submissionType)
+const fileLabels: Record<string, string> = {
+  REGISTRATION_CERTIFICATE: '注册证',
+  CHANGE_APPROVAL: '变更批件',
+  CERTIFICATE_ATTACHMENT: '附件',
+  FDA_PRODUCT_DESCRIPTION: 'FDA产品描述（历史）',
+  FDA_PRODUCT_DESCRIPTION_SUMMARY: 'FDA产品描述 · Summary',
+  FDA_PRODUCT_DESCRIPTION_LABELING: 'FDA产品描述 · Labeling',
+  FDA_PRODUCT_DESCRIPTION_OTHER: 'FDA产品描述 · 其他文件',
+  CE_PRODUCT_LIST_PROOF: 'CE证书附件 · 产品清单证明信',
+  CE_PRODUCT_PROOF_LETTER: 'CE证书附件 · 产品证明信',
+  CE_DOC: 'CE其他文件 · DoC',
+  CE_IFU: 'CE其他文件 · IFU',
+  CE_OTHER_FILE: 'CE其他文件 · 其他文件',
+  CE_RENEWAL_CONTRACT: 'CE延续合同',
+  CE_RENEWAL_QUOTATION: 'CE延续报价',
+  RENEWAL_ACCEPTANCE_RECEIPT: '续证受理回执',
+  RENEWAL_SUPPLEMENT_NOTICE: '续证补充回执',
+  DOMESTIC_MODEL_SPECIFICATION: '型号规格表',
+  DOMESTIC_TECHNICAL_REQUIREMENTS: '技术要求',
+  DOMESTIC_INSTRUCTIONS: '说明书',
+  DOMESTIC_OTHER_FILE: '其他',
+  CHANGE_MODEL_SPECIFICATION: '型号规格变更对比表',
+  CHANGE_TECHNICAL_REQUIREMENTS: '技术要求变更对比表',
+  CHANGE_OTHER_FILE: '其他',
+  FDA_SE_LETTER: 'Substantially Equivalent (SE) Letter',
+  FDA_INDICATIONS_FOR_USE: 'Indications for Use'
+}
+export const certificateMaterialLabel = (facts: CertificateFacts | undefined, kind: string) => {
+  if (facts && is510k(facts)) {
+    if (['REGISTRATION_CERTIFICATE', 'CHANGE_APPROVAL', 'FDA_SE_LETTER'].includes(kind)) return 'SE Letter'
+    if (kind === 'FDA_PRODUCT_DESCRIPTION_SUMMARY') return '510(k) Summary'
+  }
+  return pmaMaterialLabel(facts, kind) || fileLabels[kind] || kind
+}
 export const requiresKpNumber = (facts: CertificateFacts) => facts.certificateType === 'FDA' && !!facts.submissionType && facts.submissionType !== 'EXEMPT'
+export const ceCertificateLabel = (type?: string) =>
+  type === 'EU_QMS' ? 'EU QMS' : type === 'EU_TD' ? 'EU TD' : ''
+
 export function formatAttributeValue(value: unknown, field: string): string {
   if (value == null || value === '') return '（空）'
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (Array.isArray(value)) {
     if (field === 'ceCertificates') {
-      return value.map(row => [row.revision || '未填版本', row.certificateNo || '未填编号', row.issueDate || '未填签发日期'].join(' / ')).join('；') || '（空）'
+      return value.map(row => [ceCertificateLabel(row.certificateType), row.revision || '未填版本', row.certificateNo || '未填编号', row.issueDate || '未填签发日期'].filter(Boolean).join(' / ')).join('；') || '（空）'
     }
     return value.join('；') || '（空）'
   }
@@ -192,6 +255,7 @@ export const validateFacts = (facts: CertificateFacts) => {
   }
   if (facts.certificateType === 'CE') {
     facts.ceCertificates?.forEach((row, index) => {
+      if (!row.revision?.trim()) throw new Error(`请填写第${index + 1}条CE证书Rev.`)
       if (row.certificateNo && row.certificateNo.length > 128) throw new Error(`第${index + 1}条CE证书编号长度不能超过128个字符`)
     })
   }
@@ -212,8 +276,7 @@ export const validateFacts = (facts: CertificateFacts) => {
     if (models.some(model => !model) || new Set(models).size !== models.length) throw new Error('型号规格须填写且不能重复')
     facts.modelSpecifications = models
   }
-  const revisions = new Set<string>()
-  for (const row of facts.ceCertificates ?? []) { if (!row.revision?.trim() || revisions.has(row.revision.trim())) throw new Error('CE证书Rev.须填写且不能重复'); revisions.add(row.revision.trim()) }
+
   const message = dateOrderError(facts)
   if (message) throw new Error(message)
 }
@@ -222,8 +285,20 @@ export const validateChangeFacts = (facts: CertificateFacts, before: Certificate
   if (isFiling(before) !== isFiling(facts)) throw new Error('已批准的备案凭证和注册证不能互转')
   if (typeof facts.ownProduct !== 'boolean') throw new Error('请在产品与归属中选择产品归属')
   if (facts.certificateType === 'CE' && facts.productCode !== before.productCode) throw new Error('CE注册证不支持产品代码字段')
+  if (before.certificateType === 'CE' && before.ceCertificates?.some(row => row.certificateType)) validateCeCreationFacts(facts)
   validateFacts(facts)
   const modelsChanged = facts.certificateType === 'CE' && JSON.stringify(facts.modelSpecifications) !== JSON.stringify(before.modelSpecifications)
   const approvalChanged = facts.certificateType === 'FDA' && (newProductDescriptions || ['submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate'].some(key => facts[key] !== before[key]))
   if ((modelsChanged || approvalChanged) && (!facts.changeDescription?.trim() || facts.changeDescription.trim() === before.changeDescription?.trim())) throw new Error(modelsChanged ? 'CE型号调整必须填写本次调整说明' : '新增或替代FDA批准信息必须填写本次变更描述')
+}
+
+export function initializeCeCertificates(facts: CertificateFacts): void {
+  if (facts.certificateType !== 'CE') return
+  const rows = facts.ceCertificates ?? []
+  if (facts.classification === 'Class III') {
+    facts.ceCertificates = ceDualTypes.map(certificateType =>
+      rows.find(row => row.certificateType === certificateType) ?? { certificateType, revision: 'Rev.00' })
+  } else if (rows.length !== 1 || rows[0].certificateType) {
+    facts.ceCertificates = [{ revision: 'Rev.00' }]
+  }
 }

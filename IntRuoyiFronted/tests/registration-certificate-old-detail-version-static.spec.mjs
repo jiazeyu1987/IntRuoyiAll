@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import ts from 'typescript'
+import { renderCurrentList } from './helpers/registration-certificate-current-list.cjs'
 
 const root = process.cwd()
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
@@ -48,32 +48,22 @@ assert.match(
 )
 
 const list = read(listPath)
-assert.match(
-  list,
-  /@click="openOldDetail\(row\.certificateId,\s*row\.versionId\)"/,
-  'old index detail button must pass the row versionId'
-)
-assert.match(
-  list,
-  /const\s+openOldDetail\s*=\s*\(\s*certificateId:\s*number\s*\|\s*string,\s*versionId:\s*number\s*\|\s*string\s*\)/,
-  'old index route helper must require a versionId'
-)
-assert.match(
-  list,
-  /query:\s*\{[\s\S]{0,120}mode:\s*'old-detail'[\s\S]{0,120}versionId:\s*String\(versionId\)[\s\S]{0,80}\}/,
-  'old index route helper must carry mode=old-detail and versionId in the route query'
-)
-assert.match(
-  list,
-  /'已被替换，原有效期至 '\s*\+\s*formatRegistrationCertificateDate\(row\.expiryDate\)/,
-  'old index must distinguish replacement from the original certificate expiry date'
-)
-assert.match(list, /import \{ cellValue, labels \} from '\.\/listModel'/,
-  'current index must use the list model cell formatter')
-assert.match(list, /<span v-else>\s*\{\{\s*cellValue\(row,\s*column\.key\)\s*\}\}\s*<\/span>/,
-  'ordinary date columns must render the cell formatter output')
+assert.match(list, /@row-click="openRow"/)
+assert.match(list, /const openDetail = \(certificateId: number \| string, versionId: number \| string\)/)
+// The current list opens a version by row. The old list tab has been removed.
+const view = await renderCurrentList()
+const versionIds = ['9007199254740992', '9007199254740993']
+for (const versionId of versionIds) {
+  const row = { certificateId: '42', versionId, certificateNo: 'SAME-NUMBER' }
+  view.actions.openRow(row, { label: '产品名称' }, { target: { closest: () => null } })
+}
+assert.deepEqual(view.routes, versionIds.map(versionId => ({
+  path: '/mdm/registration-certificate/detail/42', query: { versionId }
+})), 'each row must retain its exact version even when the certificate number and id match')
 
 const detail = read(detailPath)
+assert.match(detail, /if \(route\.query\.mode === 'old-detail'\) return 'old-detail'/,
+  'existing old-detail links must still select historical mode')
 assert.match(
   detail,
   /const\s+detailVersionId\s*=\s*computed\(\(\)\s*=>\s*parsePositiveRouteQueryId\(route\.query\.versionId\)\)/,
@@ -86,7 +76,7 @@ assert.match(
 )
 assert.match(
   detail,
-  /v-if="detail\.status === 'OLD'"\s+title="已被替换的旧版本，已停止使用。原有效期至仅为证载日期，以下证载状态为历史记录。"/,
+  /v-if="detail\.status === 'OLD'"\s+title="已被替换的旧版本，已停止使用。"\s+:description="isFiling\(certificateFacts\) \? undefined : '原有效期至仅为证载日期，以下证载状态为历史记录。'"/,
   'old detail must distinguish replacement from the original certificate expiry date'
 )
 const workspace = read(join(dirname(detailPath), 'ArchiveWorkspace.vue'))
@@ -99,10 +89,9 @@ assert.match(fields, /const facts = parseFacts\(active \? detail\.factsJson : s\
 assert.match(fields, /formatRegistrationCertificateDate as date[\s\S]*from '\.\.\/shared\/state'/)
 assert.match(fields, /if \(key\.endsWith\('Date'\)\) return date\(value as Parameters<typeof date>\[0\]\)/,
   'detail date fields must not render Java LocalDate arrays with comma-separated displayText')
-assert.match(fields, /primary\.push\(fact\('effectiveDate'\), fact\('expiryDate', historical \? '原有效期至' : undefined\)\)/)
+assert.match(fields, /if \(!filing && !fda\) first\.push\(fact\('firstObtainedDate'\), fact\('effectiveDate'\), fact\('expiryDate'\)\)/)
 assert.match(read(join(dirname(detailPath), '../shared/facts.ts')), /expiryDate:\s*'有效期至'/)
-assert.match(workspace, /<slot name="summary"[^>]+:primary="data\.primary"/)
-assert.match(detail, /<template #summary="[^"]*primary[^"]*">[\s\S]*v-for="item in primary"[^>]*>\s*<div class="label">\{\{ item\.label \}\}<\/div><strong>\{\{ item\.text \}\}<\/strong>/,
+assert.match(workspace, /v-for="\(row, index\) in data\.summaryRows"[\s\S]*v-for="item in row"[\s\S]*\{\{ item\.label \}\}[\s\S]*\{\{ item\.text \}\}/,
   'the rendered summary must use the selected snapshot labels and formatted dates')
 
 const renewalDialog = read(renewalDialogPath)
@@ -158,27 +147,14 @@ assert.match(
   'detail mapper must constrain the selected row by versionId when provided'
 )
 
-// Exercise both former list date assertions on the actual formatter, including single-digit dates.
-function readListModule(file) {
-  const js = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
-  } }).outputText
-  const result = {}
-  new Function('exports', 'require', js)(result, name => {
-    assert.match(name, /^\.\.\/shared\/(facts|state)$/)
-    return readListModule(join(dirname(file), name + '.ts'))
-  })
-  return result
-}
-const { cellValue } = readListModule(join(dirname(listPath), 'listModel.ts'))
-const checks = []
+// Render the actual date cells, including single-digit dates and absent values.
 for (const [certificateType, key] of [['FDA', 'approvalDate'], ['DOMESTIC', 'effectiveDate'], ['CE', 'effectiveDate']]) {
-  for (const [input, expected] of [[[2025, 1, 2], '2025-01-02'], ['2025-12-03', '2025-12-03'], [null, '']]) {
+  for (const [input, expected] of [[[2025, 1, 2], '2025-01-02'], ['2025-12-03', '2025-12-03'], [null, '—']]) {
     const row = { [key]: '1998-08-03', factsJson: JSON.stringify({ certificateType, [key]: input }) }
-    checks.push({ certificateType, key, input, actual: cellValue(row, key), expected })
+    const result = await renderCurrentList({ types: [certificateType], row, cell: key })
+    assert.equal(result.html, '<div><span>' + expected + '</span></div>',
+      certificateType + ' ' + key + ' must show the recorded date or the empty cell marker')
   }
 }
-assert.deepEqual(checks.filter(check => check.actual !== check.expected), [],
-  'current index must display FDA approval dates and domestic / CE effective dates as YYYY-MM-DD from the saved facts')
 
 console.log('registration certificate old detail version static contract passed')

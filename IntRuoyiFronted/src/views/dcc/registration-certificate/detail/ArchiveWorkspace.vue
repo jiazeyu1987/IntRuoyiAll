@@ -8,18 +8,17 @@
     class="app registration-detail-prototype"
     @keydown.esc="previewing && emit('resetPreview')"
   >
-    <div id="head" :ref="el => setGroup('顶部摘要', el)" class="header">
+    <div id="head" ref="header" class="header">
       <div class="row between">
         <div class="grow">
-          <h1>{{ data.title || '—' }}</h1>
-          <template v-if="data.subtitle">{{ data.subtitle }}<br /></template>
+          <h1 v-if="data.title" data-field="title" :class="{ highlight: highlighted('title') }">{{ data.title }}</h1>
+          <div v-if="data.subtitle" data-field="subtitle" :class="{ highlight: highlighted('subtitle') }">{{ data.subtitle }}</div>
           <div class="row">
-            <span class="chip">{{ data.type === 'DOMESTIC' ? '国内 · NMPA' : data.type }}</span>
-            <template v-if="!data.exempt">
-              <span class="mono">{{ data.numberLabel }}：{{ data.number || '—' }}</span>
-              <button v-if="data.number" class="link" @click="copy(data.number)">复制</button>
+            <template v-if="data.number">
+              <span class="mono" data-field="number" :class="{ highlight: highlighted('number') }">{{ data.numberLabel }}：{{ data.number }}</span>
+              <button class="link" @click="copy(data.number)">复制</button>
             </template>
-            <span class="chip" :class="statusClass">{{ historical ? '留档状态：' : '' }}{{ data.status }}</span>
+            <span class="chip" data-field="status" :class="[statusClass, { highlight: highlighted('status') }]">{{ historical ? '留档状态：' : '' }}{{ data.status }}</span>
             <button v-if="numberFiles.length && tab === 'basic'" class="link" @click="preview(numberFiles[0], numberFiles)">
               关联材料（{{ numberFiles.length }}）
             </button>
@@ -34,7 +33,23 @@
           </div>
         </div>
       </div>
-      <slot name="summary" :certificate-facts="data.facts" :primary="data.primary"></slot>
+      <template v-for="(row, index) in data.summaryRows" :key="index">
+        <div v-if="row.length" class="facts" :class="'line' + index">
+          <div v-for="item in row" :key="item.key" class="fact" :data-field="item.key"
+            :class="{ highlight: highlighted(item.key) }">
+            <span class="label">{{ item.label }}</span>
+            <strong>
+              <a v-if="item.link" :href="item.link" target="_blank" rel="noopener noreferrer">查看链接 ↗</a>
+              <template v-else>{{ item.text }}</template>
+            </strong>
+            <button v-if="canCopy(item)" class="link" @click="copy(item.text)">复制</button>
+            <div v-if="tab === 'basic' && fieldFiles[item.key]?.length" class="fileops">
+              <button class="link" @click="showRelated(item.key)">关联材料（{{ fieldFiles[item.key].length }}）</button>
+              <button class="link" @click="previewField(item.key)">查看原件</button>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
     <div id="tabs" class="tabs" role="tablist" data-testid="registration-certificate-detail-tabs">
       <button role="tab" data-tab="basic" :aria-selected="tab === 'basic'" :class="{ on: tab === 'basic' }" @click="tab = 'basic'">证件详情</button>
@@ -55,37 +70,32 @@
         <div class="left" :hidden="tab !== 'basic'">
           <div class="navbox">
             <div class="search">
-              <input id="q" v-model="keyword" placeholder="搜索字段名称或内容…" aria-label="搜索字段名或内容" />
+              <input id="q" v-model="keyword" placeholder="搜索字段名称或内容…" aria-label="搜索字段名或内容"
+                @keydown.enter="topMatches.length && locateTop(topMatches[0].key)" />
               <button @click="keyword = ''">清除</button>
               <button v-if="showSidePanel" class="mobile-toggle" @click="showMaterials = true">材料（{{ view.current.length }}）</button>
             </div>
-            <div class="nav" role="navigation" aria-label="定位分组">
-              <button v-for="name in navigation" :key="name" :class="{ on: location === name }" @click="jump(name)">{{ name }}</button>
+            <div v-if="matching.length" class="nav" role="navigation" aria-label="定位分组">
+              <button v-for="g in matching" :key="g.title" :class="{ on: location === g.title }" @click="locate(g.title)">{{ g.title }}</button>
             </div>
           </div>
           <div id="leftscroll" ref="fieldScroll" class="scroll">
-            <div v-if="!locations.length" class="empty">未找到匹配字段。</div>
+            <div v-if="topMatches.length" class="note top-matches">
+              顶部匹配
+              <button v-for="item in topMatches" :key="item.key" class="link" @click="locateTop(item.key)">{{ item.label }}</button>
+            </div>
+            <div v-else-if="keyword.trim() && !matching.length" class="empty">未找到匹配字段。</div>
+            <CatalogProductPicker v-if="same(snapshot.id, detail.snapshotId) && detail.catalogDetailIds?.length && !keyword.trim()"
+              :model-value="detail.catalogDetailIds" readonly />
             <section v-for="g in matching" :key="g.title" :ref="el => setGroup(g.title, el)" class="panel">
               <div class="panelhead"><strong>{{ g.title }}</strong></div>
-              <div v-if="g.title === '证书 Rev. 记录'" class="tablewrap">
-                <table>
-                  <thead><tr><th>Rev.</th><th>证书编号</th><th>签发日期</th></tr></thead>
-                  <tbody>
-                    <tr v-for="(row, i) in data.revisionRows" :key="i">
-                      <td>{{ row.revision || '—' }}</td><td>{{ row.certificateNo || '—' }}</td><td>{{ date(row.issueDate) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div v-else class="fields">
+              <div v-if="g.fields.length" class="fields">
                 <div
                   v-for="field in g.fields" :key="field.key" class="field" :data-field="field.key"
-                  :class="{ wide: g.title === '顶部信息匹配' || wideField(field), highlight: previewing && activeField === field.key }"
+                  :class="{ wide: wideField(field), highlight: previewing && activeField === field.key }"
                 >
                   <div class="label">{{ field.label }}</div>
-                  <div class="fieldval" :class="{ emptyval: field.text === '—' }">
-                    <a v-if="field.link" :href="field.link" target="_blank" rel="noopener noreferrer">查看官方记录</a>
-                    <template v-else>{{ field.text }}</template>
+                  <div class="fieldval">{{ field.text }}
                     <button v-if="canCopy(field)" class="link copy" @click="copy(field.text)">复制</button>
                     <div v-if="fieldFiles[field.key]?.length" class="fileops">
                       <button class="link" @click="showRelated(field.key)">关联材料（{{ fieldFiles[field.key].length }}）</button>
@@ -94,11 +104,18 @@
                   </div>
                 </div>
               </div>
-              <div v-if="g.title === '产品归属与关联' && showProducts" class="system-control">
-                <ProductBindings
-:certificate-id="detail.certificateId" :row-version="detail.rowVersion"
-                  :products="data.products" :editable="editable" @saved="emit('saved')" />
-                <div v-if="!data.products.length" class="pad muted">关联产品　—</div>
+              <div v-if="g.revisions?.length" class="tablewrap">
+                <table>
+                  <thead><tr><th>证书类别</th><th>Rev.</th><th>证书编号</th><th>签发日期</th></tr></thead>
+                  <tbody>
+                    <tr v-for="(row, i) in g.revisions" :key="i">
+                      <td>{{ ceCertificateLabel(row.certificateType) || '—' }}</td>
+                      <td>{{ row.revision }}</td>
+                      <td>{{ row.certificateNo }} <button v-if="row.certificateNo" class="link" @click="copy(row.certificateNo)">复制</button></td>
+                      <td>{{ date(row.issueDate) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </section>
             <slot v-if="same(archive.version.id, detail.versionId) && same(snapshot.id, detail.snapshotId)" name="supplement"></slot>
@@ -127,12 +144,20 @@
           <div class="scroll">
             <button v-if="approvalId" class="link" @click="approvalId = undefined">返回全部审批记录</button>
             <EvidencePanel
-              v-if="approvalEvidence.applications.length" class="applications" :certificate-id="detail.certificateId"
+              v-if="approvalEvidence.applications.length" :key="selectionKey" class="applications" :certificate-id="detail.certificateId"
               :version-id="archive.version.id" :archive="approvalEvidence" :authorized-file-ids="authorized"
               :can-download="canDownload" :downloading-file-id="busy" @download="download" @preview="approvalPreview"
             />
             <div v-else class="note">未记录对应审批</div>
-            <ArchiveSnapshots
+            <section v-if="auditFields.length" class="panel archive-info">
+              <div class="panelhead"><strong>建档信息</strong></div>
+              <div class="fields">
+                <div v-for="item in auditFields" :key="item.key" class="field" :class="{ wide: wideField(item) }">
+                  <div class="label">{{ item.label }}</div><div class="fieldval">{{ item.text }}</div>
+                </div>
+              </div>
+            </section>
+            <ArchiveSnapshots :key="'snapshots-' + selectionKey"
               :archives="archives" :active-version="archive.version.id" :active-snapshot="snapshot.id"
               :historical="historical || pending" :detail="detail" :options="options" @select="select"
             />
@@ -143,7 +168,7 @@
           <div id="rightscroll" ref="materialScroll" class="scroll" :hidden="previewing" aria-label="适用材料">
             <section class="panel">
               <div class="panelhead">
-                <strong>{{ relatedKey ? '关联材料' : pending ? '待生效材料' : historical ? '当时适用材料' : '当前适用材料' }}</strong>
+                <strong>{{ relatedKey ? '关联材料' : historical ? '当时适用材料' : pending ? '待生效材料' : '当前适用材料' }}</strong>
                 <button class="mobile-toggle" @click="showMaterials = false">返回字段</button>
                 <button v-if="relatedKey" class="link" @click="showRelated('')">返回全部材料</button>
                 <button v-else class="link" @click="goToFiles('')">查看全部材料 ›</button>
@@ -168,16 +193,16 @@ v-else :rows="view.current" compact v-bind="rowProps"
 import type { RequestPicker } from '../download/types'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
+import CatalogProductPicker from '../shared/CatalogProductPicker.vue'
 import { getRegistrationArchive, type FileSource, type Id, type RegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { formatRegistrationCertificateDate as date } from '../shared/state'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
-import { isFiling } from '../shared/facts'
+import { ceCertificateLabel, isFiling } from '../shared/facts'
 import { appData, beforeActivation, materialView, same, snapshotFor, type Material } from './materials'
-import { buildFields, type Field } from './fields'
+import { archiveFields, buildFields, type Field } from './fields'
 import { fieldMaterials } from './fieldMaterials'
 import ArchiveSnapshots from './ArchiveSnapshots.vue'
 import { buildRecords } from './records'
-import ProductBindings from '../components/ProductBindings.vue'
 import MaterialRows from './MaterialRows.vue'
 import MaterialPanel from './MaterialPanel.vue'
 import RegistrationRecords from './RegistrationRecords.vue'
@@ -188,7 +213,7 @@ const props = defineProps<{
   previewing?: boolean; expanded?: boolean; requestedId?: Id; requestPicker?: RequestPicker; canDownload: boolean; busy: string
 }>()
 const emit = defineEmits<{
-  'update:activeTab': [string]; saved: []; current: []; download: [Id, FileSource?]
+  'update:activeTab': [string]; current: []; download: [Id, FileSource?]
   preview: [Material, Material[]]; merge: [Id, Id, boolean]; resetPreview: []
   archive: [Material[], number, number]; loadError: [string]
 }>()
@@ -210,6 +235,7 @@ const setGroup = (title: string, component: any) => {
   if (component) groupElements.set(title, component.$el ?? component)
   else groupElements.delete(title)
 }
+const header = ref<HTMLElement>()
 const fieldScroll = ref<HTMLElement>()
 const materialScroll = ref<HTMLElement>()
 const showMaterials = ref(false)
@@ -260,9 +286,7 @@ const previewField = (key: string) => {
   activeField.value = key
   preview(rows[0], rows)
 }
-const editable = computed(() => !historical.value && !pending.value && same(versionId.value, props.detail.versionId)
-  && props.detail.status === 'CURRENT' && !props.detail.hasPendingChange && !props.detail.hasPendingRenewal
-  && data.value?.facts.ownProduct === true)
+const auditFields = computed(() => archiveFields(props.detail, archives.value, historical.value))
 const statusClass = computed(() => historical.value ? '' : pending.value ? 'warn'
   : ['暂停', '撤销', '已过期'].includes(data.value?.status ?? '') ? 'bad' : 'good')
 const records = computed(() => {
@@ -280,75 +304,39 @@ const options = computed(() => archives.value.flatMap(a => a.snapshots.map(s => 
   const state = !same(s.id, a.snapshotId) ? '历史快照' : a.version.status === 'OLD' ? '旧证'
     : a.version.status === 'PENDING_EFFECTIVE' ? '待生效' : '当前'
   const action = event ? event.historicalSupplement ? '历史补录' : '变更'
-    : item ? item.eventType === 'PRODUCT_BINDING_ADD' ? '追加产品' : '普通修改'
+    : item ? item.eventType === 'PRODUCT_BINDING_ADD' ? '产品绑定变更' : '普通修改'
       : s.historicalImport ? '导入记录' : a.version.versionType === 'RENEWAL_CERTIFICATE' ? '延续' : '新建'
   return { key: [a.version.id, s.id].join('/'), action, label: [state, action, dateTime(s.recordedAt, '未记录时间')].join(' · '),
     versionId: a.version.id, snapshotId: s.id }
 })))
-const matches = (value: string) => value.toLowerCase().includes(keyword.value.trim().toLowerCase())
-const canCopy = (item: Field) => item.text !== '—' &&
+const canCopy = (item: Field) =>
   ['projectCode', 'productCode', 'regulationCode', 'listingNumber', 'certificateHolder'].includes(item.key)
-const sections = computed(() => {
+const query = computed(() => keyword.value.trim().toLowerCase())
+const matches = (value: string) => value.toLowerCase().includes(query.value)
+const hit = (item: Field) => matches(item.label) || matches(item.text)
+const topMatches = computed(() => {
   const info = data.value
-  if (!info) return []
-  // Preserve all eight forms' fields, using the prototype's section order.
-  const fields = info.groups.flatMap(g => g.fields)
-  const groups: Array<{title: string; fields: Field[]}> = []
-  const add = (title: string, ...keys: string[]) => {
-    const items = keys.map(key => fields.find(f => f.key === key)).filter((f): f is Field => !!f)
-    if (items.length) groups.push({ title, fields: items })
-  }
-  if (isFiling(info.facts)) {
-    add('生产信息', 'entrustedEnterpriseName')
-  } else if (info.type === 'FDA') {
-    add('FDA 审批信息', 'regulationCode', 'registrationLink', 'approvalLetterStatus')
-    add('产品信息', 'tradeName')
-    add('持证信息', 'certificateHolder', 'customerName')
-  } else {
-    const ce = info.type === 'CE'
-    if (ce) add('证书信息', 'approvalDate', 'certificateHolder', 'registrationLink', 'firstObtainedDate')
-    else add('证件信息', 'firstObtainedDate', 'registrationLink', 'certificateHolder', 'approvalDate')
-    if (ce && info.revisionRows.length) groups.push({ title: '证书 Rev. 记录', fields: [] })
-    add('产品信息', 'tradeName', 'modelSpecifications', 'modelSpecification',
-      ...(ce ? ['intendedUse', 'structureComposition'] : ['structureComposition', 'intendedUse']), 'technicalRequirements')
-    add('主体与生产信息', 'registrantName', 'residenceAddress', 'selfProduction', 'productionAddress', 'entrustedEnterpriseName')
-  }
-  add('产品归属与关联', 'ownProduct', 'ownerCompanyName', 'projectCode')
-  add('补充说明', 'changeDescription', 'otherContentDescription', 'remark')
-  add('建档信息', 'uploader', 'uploadedAt', 'approver', 'formalizedAt')
-  return groups
+  if (!info || !query.value) return []
+  return [...info.heading, ...info.summaryRows.flat()].filter(item =>
+    hit(item) || (item.key === 'title' && matches('产品名称')))
 })
-const showProducts = computed(() => !!data.value?.facts.ownProduct && (!filing.value || data.value.products.length > 0) &&
-  matches('产品归属与关联 关联产品 DCC产品编码 ' + data.value.products.map(p => p.productCode + p.productName).join(' ')))
-const matching = computed(() => {
-  const info = data.value
-  if (!info || !keyword.value.trim()) return sections.value
-  const hits = (fields: Field[]) => fields.filter(f => matches(f.label) || matches(f.text))
-  const top = hits([
-    { key: 'title', label: '产品名称', text: [info.title, info.subtitle].filter(Boolean).join(' / ') },
-    ...(!info.exempt ? [{ key: 'number', label: info.numberLabel, text: info.number || '—' }] : []),
-    { key: 'status', label: '证件状态', text: info.status },
-    { key: 'type', label: '注册证类型', text: info.type === 'DOMESTIC' ? '国内 · NMPA' : info.type },
-    ...(info.type === 'CE' && info.facts.firstObtainedDate
-      ? [{ key: 'firstObtainedDate', label: '首次批准日期', text: date(info.facts.firstObtainedDate) }] : []),
-    ...info.primary
-  ])
-  const groups = sections.value.map(g => ({ title: g.title, fields: matches(g.title) ? g.fields : hits(g.fields) }))
-    .filter(g => g.fields.length || (g.title === '产品归属与关联' && showProducts.value) ||
-      (g.title === '证书 Rev. 记录' && matches('证书 Rev. 记录 证书编号 签发日期 ' + info.revisionRows.map(r =>
-        [r.revision, r.certificateNo, date(r.issueDate)].join(' ')).join(' '))))
-  if (top.length) groups.unshift({ title: '顶部信息匹配', fields: top })
-  return groups
-})
-const navigation = computed(() => sections.value.map(g => g.title))
-const locations = computed(() => matching.value.map(g => g.title))
-const jump = async (title: string) => {
-  if (keyword.value) {
-    keyword.value = ''
-    await nextTick()
-  }
-  locate(title)
+const highlighted = (key: string) => tab.value === 'basic' && topMatches.value.some(item => item.key === key)
+const locateTop = (key: string) => {
+  const pane = header.value
+  const target = pane?.querySelector<HTMLElement>('[data-field="' + key + '"]')
+  if (!pane || !target) return
+  pane.scrollTo({ top: pane.scrollTop + target.getBoundingClientRect().top - pane.getBoundingClientRect().top, behavior: 'smooth' })
 }
+const matching = computed(() => {
+  const groups = data.value?.groups ?? []
+  if (!query.value) return groups
+  return groups.map(group => {
+    if (matches(group.title)) return group
+    const revisions = group.revisions?.filter(row => matches('证书类别 Rev. 证书编号 签发日期') ||
+      matches([ceCertificateLabel(row.certificateType), row.revision, row.certificateNo, date(row.issueDate)].join(' ')))
+    return { ...group, fields: group.fields.filter(hit), revisions }
+  }).filter(group => group.fields.length || group.revisions?.length)
+})
 watch(keyword, () => {
   location.value = ''
   if (fieldScroll.value) fieldScroll.value.scrollTop = 0
@@ -442,6 +430,7 @@ const reset = () => {
   tabOffset = undefined
   offsets = [0, 0]
   activeField.value = relatedKey.value = ''
+  if (header.value) header.value.scrollTop = 0
   showMaterials.value = false
   if (fieldScroll.value) fieldScroll.value.scrollTop = 0
   if (materialScroll.value) materialScroll.value.scrollTop = 0

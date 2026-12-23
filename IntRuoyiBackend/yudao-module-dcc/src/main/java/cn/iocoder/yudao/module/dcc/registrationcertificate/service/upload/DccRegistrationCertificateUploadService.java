@@ -275,6 +275,9 @@ public class DccRegistrationCertificateUploadService {
         var source = command.sourceRequestId() == null ? null : requireRejectedSource(tenantId, actorId, command.sourceRequestId());
         Long handlingTaskId = registrationHandlingTasks.resolveUploadTaskId(command.sourceRequestId(), command.handlingTaskId());
         var facts = DccRegistrationCertificateFacts.parse(command.factsJson());
+        // New submissions never infer catalog bindings from selected projects.
+        if (facts.getCatalogDetailIds() != null)
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("本表单不支持手动关联产品，请移除关联字段后重新提交");
         if (facts.isFiling()) {
             DccRegistrationCertificateFacts.validateFilingInput(command.factsJson());
             if (command.firstObtainedDate() != null || command.effectiveDate() != null || command.expiryDate() != null
@@ -311,6 +314,8 @@ public class DccRegistrationCertificateUploadService {
         }
         Long productMasterId = null;
         var selected = facts.getProjectCodeIds() == null ? List.<Long>of() : facts.getProjectCodeIds();
+        if (selected.isEmpty() || command.projectCodeId() == null)
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择系统项目代码");
         if (selected.size() > 100 || selected.size() != new java.util.HashSet<>(selected).size())
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择不重复的系统项目代码，最多100个");
         List<String> projectCodes = new java.util.ArrayList<>();
@@ -322,7 +327,7 @@ public class DccRegistrationCertificateUploadService {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码与所选项目不一致");
         facts.setProjectProduct(null);
         facts.setProjectProducts(List.of());
-        boolean hasCeClassifiedFiles = !command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty()
+        boolean hasCeClassifiedFiles = !command.ceProductListProofFiles().isEmpty() || !command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty()
                 || !command.ceIfuFiles().isEmpty() || !command.ceOtherFiles().isEmpty();
         if (!"CE".equals(facts.getCertificateType()) && hasCeClassifiedFiles) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         if ("CE".equals(facts.getCertificateType()) && command.attachments() != null && !command.attachments().isEmpty())
@@ -421,6 +426,7 @@ public class DccRegistrationCertificateUploadService {
         }
         Map<String,Object> frozenDetail = submitDetail(payloadHash, ownerCompanyId, ownerCompany.getName(), productName,
                 productMasterId, projectCodeId, facts.getCertificateNo(), facts.getClassification());
+        frozenDetail.put("projectCodes", projectCodes);
         frozenDetail.put("draftRowVersion", rowVersion);
         frozenDetail.put("draftSnapshotRevision", snapshotRevision);
         if (facts.isFiling()) {
@@ -429,7 +435,6 @@ public class DccRegistrationCertificateUploadService {
             Map<String, Object> frozenDraft = new LinkedHashMap<>(JsonUtils.parseObject(JsonUtils.toJsonString(draft), Map.class));
             frozenDraft.put("entrustedEnterprisesJson", snapshot.getEntrustedEnterprisesJson());
             frozenDetail.put("draft", frozenDraft);
-            frozenDetail.put("projectCodes", projectCodes);
         } else {
             frozenDetail.put("draft", draft);
         }
@@ -483,6 +488,7 @@ public class DccRegistrationCertificateUploadService {
         for (MultipartFile material : command.domesticOtherFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_OTHER_FILE", payloadHash);
         for (MultipartFile material : command.fdaIndicationsFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "FDA_INDICATIONS_FOR_USE", payloadHash);
         for (MultipartFile material : command.ceProductProofFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_PRODUCT_PROOF_LETTER", payloadHash);
+        for (MultipartFile material : command.ceProductListProofFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_PRODUCT_LIST_PROOF", payloadHash);
         for (MultipartFile material : command.ceDocFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_DOC", payloadHash);
         for (MultipartFile material : command.ceIfuFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_IFU", payloadHash);
         for (MultipartFile material : command.ceOtherFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_OTHER_FILE", payloadHash);
@@ -702,6 +708,9 @@ public class DccRegistrationCertificateUploadService {
         if (!DccProjectCodeStatusConstants.ENABLE.equals(projectCode.getStatus())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PROJECT_CODE_DISABLED);
         }
+        if (projectCode.getProjectCode() == null || projectCode.getProjectCode().isBlank()) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择系统项目代码");
+        }
         return projectCode;
     }
 
@@ -802,6 +811,7 @@ public class DccRegistrationCertificateUploadService {
         payload.put("fdaLabelingFiles", attachmentHashes(command.fdaLabelingFiles()));
         payload.put("fdaOtherFiles", attachmentHashes(command.fdaOtherFiles()));
         payload.put("ceProductProofFiles", attachmentHashes(command.ceProductProofFiles()));
+        payload.put("ceProductListProofFiles", attachmentHashes(command.ceProductListProofFiles()));
         payload.put("ceDocFiles", attachmentHashes(command.ceDocFiles()));
         payload.put("ceIfuFiles", attachmentHashes(command.ceIfuFiles()));
         payload.put("ceOtherFiles", attachmentHashes(command.ceOtherFiles()));

@@ -47,22 +47,19 @@ assert.doesNotMatch(
   'remark column must use the server field without fake local state'
 )
 
-// The confirmed layouts end in status for a single type, or the last applicable
-// business field for mixed types. A historical remark preference cannot add a column.
+// All modes share type, status, product name, number and catalog code.
 const legacyKey = 'dcc.registrationCertificate.current.attributeModificationV2'
 const modes = [
-  // types, visible fields including status, final business field, final business label
-  ['DOMESTIC', 8, 'entrustedProduction', '委托生产情况'],
-  ['CE', 11, 'notifiedBodyCode', '公告机构代码'],
-  ['FDA', 13, 'factoryRegistrationStatus', '工厂登记状态'],
-  ['DOMESTIC-CE', 13, 'notifiedBodyCode', '公告机构代码'],
+  ['DOMESTIC', 12, 'productionMode', '生产方式'],
+  ['CE', 12, 'notifiedBodyCode', '公告机构代码'],
+  ['FDA', 15, 'factoryRegistrationStatus', '工厂登记状态'],
+  ['DOMESTIC-CE', 14, 'notifiedBodyCode', '公告机构代码'],
   ['DOMESTIC-FDA', 19, 'factoryRegistrationStatus', '工厂登记状态'],
-  ['CE-FDA', 21, 'factoryRegistrationStatus', '工厂登记状态'],
-  ['DOMESTIC-CE-FDA', 22, 'factoryRegistrationStatus', '工厂登记状态']
+  ['CE-FDA', 20, 'factoryRegistrationStatus', '工厂登记状态'],
+  ['DOMESTIC-CE-FDA', 21, 'factoryRegistrationStatus', '工厂登记状态']
 ]
 
 function verifyLayout({ config, columns }, types, count, lastField, lastLabel) {
-  const single = types.length === 1
   const defaults = config.filter(column => column.visible).map(column => column.key)
   const extras = ['ownerCompanyName']
   if (types.some(type => type !== 'FDA')) extras.push('reminder')
@@ -72,14 +69,13 @@ function verifyLayout({ config, columns }, types, count, lastField, lastLabel) {
   assert.deepEqual(config.map(column => column.key), [...defaults.slice(0, -1), ...extras, 'actions'])
   assert.equal(config.some(column => column.key === 'remark' || column.label === '备注'), false)
   assert.equal(config.at(-1).key, 'actions', 'operation remains the final configured control')
-  assert.equal(defaults.at(-2), single ? 'status' : lastField)
-  assert.equal(defaults.at(single ? -3 : -2), lastField)
-  assert.equal(defaults.indexOf('status'), single ? count - 1 : 1)
-  assert.equal(columns[0].type, 'selection')
+  assert.equal(defaults.at(-2), lastField)
+  assert.deepEqual(defaults.slice(0, 5), ['certificateType', 'status', 'productName', 'displayNumber', 'catalogProductCode'])
+  assert.equal(columns[0].width, '44')
   assert.equal(columns[0].fixed, 'left')
   assert.deepEqual(columns.slice(1, -1).map(column => column.prop), defaults.slice(0, -1))
-  assert.equal(columns.at(single ? -3 : -2).label, lastLabel)
-  assert.equal(columns.at(-2).label, single ? '注册证状态' : lastLabel)
+  assert.equal(columns.at(-2).label, lastLabel)
+  assert.equal(columns[2].label, '注册证状态')
   assert.equal(columns.at(-1).label, '操作')
   assert.equal(columns.at(-1).fixed, 'right')
   assert.equal(columns.some(column => column.prop === 'remark' || column.label === '备注'), false)

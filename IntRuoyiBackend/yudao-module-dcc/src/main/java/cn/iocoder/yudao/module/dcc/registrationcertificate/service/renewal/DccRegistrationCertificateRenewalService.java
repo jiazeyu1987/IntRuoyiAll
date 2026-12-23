@@ -75,6 +75,7 @@ import static cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledC
 
 @Service
 public class DccRegistrationCertificateRenewalService {
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator projectPrerequisites;
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.handling.DccRegistrationHandlingTaskService registrationHandlingTasks;
 
@@ -173,6 +174,9 @@ public class DccRegistrationCertificateRenewalService {
         var currentFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 requireSnapshot(certificate.getCurrentSnapshotId(), currentVersion.getId()).getFactsJson());
         boolean ceRenewal = isCeRenewal(certificate, currentVersion);
+        var selectedProjects = currentFacts.boundProjectCodeIds();
+        if (selectedProjects.isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择系统项目代码");
+        for (Long projectId : selectedProjects) projectPrerequisites.validateSelectedProjectCode(command.tenantId(), command.actorId(), projectId);
         if (ceRenewal && (command.voidOriginalCertificate() || !command.voidChangeIds().isEmpty())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }

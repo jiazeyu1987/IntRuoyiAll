@@ -33,123 +33,32 @@ function requireIncludes(source, token, message) {
   assert.ok(source.includes(token), message)
 }
 
-const currentSortFields = [
-  'certificateNo',
-  'ownerCompanyName',
-  'productName',
-  'classification',
-  'projectCode',
-  'versionNo',
-  'status',
-  'hasProjectCode',
-  'hasRegistrationFile',
-  'approvalDate',
-  'effectiveDate',
-  'expiryDate',
-  'reminder',
-  'remark'
-]
-
-const currentColumnDefinitionsMatch = pageSource.match(
-  /const currentColumnDefinitions:\s*UserTableColumnDefinition\[\]\s*=\s*\[([\s\S]*?)\]\s*\r?\n\s*const oldColumnDefinitions:/
-)
-assert.ok(currentColumnDefinitionsMatch, 'current list column definitions block must be found')
-const currentColumnDefinitionsBlock = currentColumnDefinitionsMatch[1]
-
-const oldSortFields = [
-  'certificateNo',
-  'ownerCompanyName',
-  'productName',
-  'classification',
-  'versionNo',
-  'status',
-  'expiryDate'
-]
-
-const tableBlocks = Array.from(
-  pageSource.matchAll(/<UnifiedListTemplate[\s\S]*?<\/UnifiedListTemplate>/g),
-  (match) => match[0]
-)
-assert.ok(tableBlocks.length >= 2, 'registration certificate page must render current and old list tables')
-const currentTableBlock = tableBlocks[0]
-const oldTableBlock = tableBlocks[1]
-
-requireIncludes(currentTableBlock, 'v-model:sort-state="currentSortState"', 'current list must bind sort state')
-requireIncludes(currentTableBlock, '@sort-change="handleCurrentSortChange"', 'current list must handle sort changes')
-requireIncludes(oldTableBlock, 'v-model:sort-state="oldSortState"', 'old index must bind sort state')
-requireIncludes(oldTableBlock, '@sort-change="handleOldSortChange"', 'old index must handle sort changes')
-requireIncludes(
-  currentTableBlock,
-  '<template #table="{ sortColumnAttrs, handleSortChange: handleTemplateSortChange }">',
-  'current table must receive UnifiedListTemplate sort helpers'
-)
-requireIncludes(
-  oldTableBlock,
-  '<template #table="{ sortColumnAttrs, handleSortChange: handleTemplateSortChange }">',
-  'old table must receive UnifiedListTemplate sort helpers'
-)
-requireIncludes(
-  currentTableBlock,
-  '@sort-change="handleTemplateSortChange"',
-  'current Element Plus table must delegate sort-change to UnifiedListTemplate'
-)
-requireIncludes(
-  oldTableBlock,
-  '@sort-change="handleTemplateSortChange"',
-  'old Element Plus table must delegate sort-change to UnifiedListTemplate'
-)
-
-for (const field of currentSortFields) {
-  requireIncludes(
-    currentTableBlock,
-    `v-bind="sortColumnAttrs('${field}')"`,
-    `current list column ${field} must be registered as server-sortable`
-  )
-  const columnEntryMatch = currentColumnDefinitionsBlock.match(
-    new RegExp(String.raw`\{\s*key:\s*'${field}'[^}]*\}`)
-  )
-  assert.ok(columnEntryMatch, `current list column ${field} definition must exist`)
-  assert.match(
-    columnEntryMatch[0],
-    /sortable:\s*'custom'/,
-    `current list column ${field} must use Element Plus custom server sorting`
-  )
+const currentTables = pageSource.match(/<UnifiedListTemplate[\s\S]*?<\/UnifiedListTemplate>/g)
+assert.equal(currentTables.length, 1)
+const [currentTable] = currentTables
+for (const binding of [
+  'v-model:sort-state="currentSortState"', '@sort-change="handleCurrentSortChange"',
+  'sortColumnAttrs, handleSortChange: handleTemplateSortChange',
+  ':prop="column.key"', 'v-bind="sortColumnAttrs(column)"',
+  ':default-sort="initialTableSort"', '@sort-change="handleTemplateSortChange"'
+]) requireIncludes(currentTable, binding, 'current table sort binding ' + binding)
+assert.doesNotMatch(currentTable, /prop="visualState"|OLD_TABLE_KEY/)
+const columns = readUtf8(frontendRoot, 'src/views/dcc/registration-certificate/index/useCurrentListColumns.ts')
+const model = readUtf8(frontendRoot, 'src/views/dcc/registration-certificate/index/listModel.ts')
+assert.match(columns, /sortable: key === 'actions' \? false : 'custom'/)
+for (const key of ['displayNumber', 'catalogProductCode', 'projectCode', 'productCode', 'reminder']) {
+  assert.ok(model.includes(key + ':'), 'missing header for ' + key)
+  assert.ok(apiSource.includes("'" + key + "'"), 'missing request sort field ' + key)
+  assert.ok(mapperSource.includes('"' + key + '"'), 'missing server expression ' + key)
 }
-
-for (const field of oldSortFields) {
-  requireIncludes(
-    oldTableBlock,
-    `v-bind="sortColumnAttrs('${field}')"`,
-    `old index column ${field} must be registered as server-sortable`
-  )
-}
-
-assert.match(
-  currentTableBlock,
-  /label="提醒状态"[\s\S]*prop="reminder"[\s\S]*v-bind="sortColumnAttrs\('reminder'\)"[\s\S]*?<template #default/,
-  'reminder visual state must be registered as a formal current-list server sort field'
-)
-assert.ok(
-  !currentTableBlock.includes('prop="visualState"'),
-  'reminder visual state must not register an Element Plus sort prop'
-)
-assert.ok(
-  !/label="提醒状态"[\s\S]*?:sortable="false"[\s\S]*?<template #default/.test(currentTableBlock),
-  'reminder visual state must no longer be blocked from header sorting'
-)
-requireIncludes(pageSource, 'const CURRENT_SERVER_SORT_FIELDS', 'current sort field whitelist is required')
-requireIncludes(pageSource, 'const OLD_SERVER_SORT_FIELDS', 'old sort field whitelist is required')
-requireIncludes(pageSource, 'query.sortField = sortField', 'sort field must enter page query params')
-requireIncludes(pageSource, 'query.sortOrder = order === \'ascending\' ? \'asc\' : \'desc\'', 'sort order must map to backend values')
-requireIncludes(pageSource, "'reminder'", 'current list sort whitelist must include reminder')
-requireIncludes(pageSource, "key: 'reminderState'", 'current quick filter must expose reminder state')
-requireIncludes(pageSource, "queryParamKey: 'reminderState'", 'current quick filter must send reminderState')
-requireIncludes(
-  pageSource,
-  'REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS',
-  'current quick filter must use explicit reminder-state options'
-)
-
+assert.match(pageSource, /const CURRENT_SERVER_SORT_FIELDS[\s\S]*?Object.keys\(labels\)/)
+assert.match(pageSource, /query\.sortField = sortField as RegistrationCertificateSortField/)
+assert.match(pageSource, /query\.sortOrder = order === 'ascending' \? 'asc' : 'desc'/)
+requireIncludes(pageSource, "queryParamKey: 'reminderState'", 'current query must expose reminder state')
+requireIncludes(pageSource, 'REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS', 'reminder filter options')
+assert.match(mapperSource, /currentOrderBy\(true\)/)
+assert.match(mapperSource, /if \(catalog\) orderFields\.put\("catalogProductCode", "product\.product_code"\)/)
+assert.match(mapperSource, /product\.id ASC/)
 requireIncludes(apiSource, 'export type RegistrationCertificateSortField', 'frontend API must expose sort field contract')
 requireIncludes(apiSource, "| 'reminder'", 'frontend API sort field contract must include reminder')
 requireIncludes(

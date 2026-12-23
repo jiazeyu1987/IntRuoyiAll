@@ -129,6 +129,9 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
     @MockitoBean
     private DccProductCatalogRegistrationSyncService productCatalogRegistrationSyncService;
 
+    @MockitoBean
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator projectPrerequisites;
+
     @BeforeEach
     void stubOwnerCompany() {
         lenient().when(enterpriseApi.getEnabledEnterprises(

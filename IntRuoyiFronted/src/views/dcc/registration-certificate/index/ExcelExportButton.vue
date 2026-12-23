@@ -41,11 +41,13 @@ import { ElMessage } from 'element-plus'
 import download from '@/utils/download'
 import { previewExcelExport, fetchExcelExport, getExcelExportStatus, type ExportPreview, type ExportStatus } from '@/api/dcc/registrationCertificate/excelExport'
 import type { DccRegistrationCertificatePageReqVO } from '@/api/dcc/registrationCertificate'
+import { labels } from './listModel'
 import { cloneExportQuery, exportQueryKey } from './exportScope'
-const props = defineProps<{ filterDefinitions: TableQuickFilterDefinition[]; query: DccRegistrationCertificatePageReqVO; draft: DccRegistrationCertificatePageReqVO; recordIds: (number | string)[]; total: number; disabledReason: string }>()
+const props = defineProps<{ directoryPath?: string; filterDefinitions: TableQuickFilterDefinition[]; query: DccRegistrationCertificatePageReqVO; draft: DccRegistrationCertificatePageReqVO; recordIds: (number | string)[]; total: number; disabledReason: string }>()
 const visible = ref(false), busy = ref(false), previewing = ref(false), submitted = ref(false)
 const preview = ref<ExportPreview>(), status = ref<ExportStatus>(), error = ref('')
 const confirmedQuery = ref<DccRegistrationCertificatePageReqVO>({})
+const confirmedDirectoryPath = ref('')
 const hasFilters = computed(() => exportQueryKey(props.query) !== '{}')
 const hasDraft = computed(() => exportQueryKey(props.draft, true) !== exportQueryKey(confirmedQuery.value, true))
 const typeNames: Record<string,string> = { DOMESTIC: '国内注册证', CE: 'CE证书', FDA: 'FDA证书' }
@@ -74,6 +76,14 @@ const filterSummary = computed(() => {
       return `${label}${operators[operator]}：${Array.isArray(value) ? value.map(display).join('、') : display(value)}${end === undefined ? '' : ' 至 ' + display(end)}`
     }
     return Object.entries(query).flatMap(([key, value]) => {
+      if (key === 'directoryId') return [confirmedDirectoryPath.value]
+      if (key === 'keyword') return ['关键字 ' + value]
+      if (key === 'combinedFilters') return Object.entries(value as Record<string, string[]>).map(([field, values]) => {
+        const base = field.replace(/(Start|End)$/, '')
+        const range = field.endsWith('Start') ? '起' : field.endsWith('End') ? '止' : ''
+        if (field === 'ownerCompanyId') return '所属公司 ' + values.length + ' 家'
+        return (labels[base] ?? base) + range + ' ' + values.map(item => typeNames[item] || item).join('、')
+      })
       if (key === 'fieldFilters') return Object.entries(value as Record<string, unknown>).map(([field, fact]) => describe(field, fact, ['ownProduct', 'entrustedProduction', 'selfProduction'].includes(field) ? 'eq' : 'contains'))
       if (key === 'listFilters') return JSON.parse(String(value)).map((condition: { key: string; operator: string; value: unknown; valueEnd?: unknown }) => describe(condition.key, condition.value, condition.operator, condition.valueEnd))
       return [describe(key, value, key.endsWith('Start') ? 'gte' : key.endsWith('End') ? 'lte' : (['ceRevision', 'ceCertificateNo'].includes(key) || props.filterDefinitions.find(item => item.key === key)?.type === 'text') ? 'contains' : 'eq')]
@@ -90,6 +100,7 @@ const open = async (mode: ExportPreview['mode']) => {
   // An unknown or running request keeps its identity; a completed export permits a new explicit scope.
   if (submitted.value && (!status.value || status.value.state === 'GENERATING')) { visible.value = true; return }
   confirmedQuery.value = cloneExportQuery(props.query)
+  confirmedDirectoryPath.value = props.directoryPath || '当前产品目录'
   visible.value = true; error.value = ''; status.value = undefined; preview.value = undefined; submitted.value = false; previewing.value = true
   try {
     preview.value = await previewExcelExport(mode, confirmedQuery.value, mode === 'SELECTED' ? props.recordIds : [])

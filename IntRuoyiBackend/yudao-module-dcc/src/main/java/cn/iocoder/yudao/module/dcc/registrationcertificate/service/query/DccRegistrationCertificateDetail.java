@@ -25,6 +25,7 @@ public class DccRegistrationCertificateDetail {
     private String ownerCompanyName;
     private Long productMasterId;
     private String factsJson;
+    private java.util.List<Long> catalogDetailIds;
     private String productName;
     private Long projectCodeId;
     private String projectCode;

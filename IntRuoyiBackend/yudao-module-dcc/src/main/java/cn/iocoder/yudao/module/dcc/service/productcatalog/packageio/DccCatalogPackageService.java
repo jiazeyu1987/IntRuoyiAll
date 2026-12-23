@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.productcatalog.packageio;
 
+import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +21,7 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @Service
 public class DccCatalogPackageService {
     @Resource private JdbcTemplate jdbc;
+    @Resource private DccProductCatalogDirectoryService directory;
     @Resource private DccProductCatalogRowNumberAllocator rowNumbers;
     @Resource private ObjectMapper json;
 
@@ -135,6 +137,7 @@ public class DccCatalogPackageService {
             // Allocate a new global technical row number, never reuse another tenant's row.
             product.put("original_row_no", old == null ? String.valueOf(rowNumbers.allocate(product.get("data_source"))) : old.get("original_row_no"));
             save(PRODUCT, product, old, tenant);
+            directory.linkDetail(Long.parseLong(product.get("id")));
             if (old == null) created++; else updated++;
         }
         for (var binding : bindings) {

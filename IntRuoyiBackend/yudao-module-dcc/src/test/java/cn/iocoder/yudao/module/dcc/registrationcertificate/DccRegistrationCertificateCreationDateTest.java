@@ -12,7 +12,14 @@ class DccRegistrationCertificateCreationDateTest {
         facts.setOwnProduct(false);
         facts.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");
         facts.setExpiryDate(LocalDate.of(2027, 1, 20));
-        if ("CE".equals(type)) facts.setApprovalDate(LocalDate.of(2026, 11, 27));
+        if ("CE".equals(type)) {
+            facts.setApprovalDate(LocalDate.of(2026, 11, 27));
+            facts.setProductNameEn("Test device");
+            facts.setNotifiedBodyCode("0123");
+            var certificate = new DccRegistrationCertificateFacts.CeCertificate();
+            certificate.setCertificateNo("CE-1");
+            facts.setCeCertificates(java.util.List.of(certificate));
+        }
         if ("DOMESTIC".equals(type)) {
             facts.setCertificateNo("DATE-TEST");
             facts.setProjectCode("DATE-PROJECT");
@@ -83,23 +90,15 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void ceCreationAcceptsMultipleRevisionsWithIndependentOptionalDetailsAndApprovalDate() {
+    void ceCreationAcceptsNumberedCertificateWithOptionalIssueDateAndApprovalDate() {
         var facts = facts("CE");
-        var numbered = new DccRegistrationCertificateFacts.CeCertificate();
-        numbered.setRevision("1");
-        numbered.setCertificateNo("CE-1");
-        var dated = new DccRegistrationCertificateFacts.CeCertificate();
-        dated.setRevision("2");
-        dated.setIssueDate(LocalDate.of(2026, 11, 27));
-        var revisionOnly = new DccRegistrationCertificateFacts.CeCertificate();
-        revisionOnly.setRevision("3");
-        facts.setCeCertificates(java.util.List.of(numbered, dated, revisionOnly));
         assertDoesNotThrow(facts::validateCreation);
         var saved = DccRegistrationCertificateFacts.parse(facts.toJson());
         assertEquals(LocalDate.of(2026, 11, 27), saved.getApprovalDate());
-        assertEquals(3, saved.getCeCertificates().size());
+        assertEquals(1, saved.getCeCertificates().size());
+        assertEquals("CE-1", saved.getCeCertificates().get(0).getCertificateNo());
+        assertEquals("Rev.00", saved.getCeCertificates().get(0).getRevision());
         assertNull(saved.getCeCertificates().get(0).getIssueDate());
-        assertNull(saved.getCeCertificates().get(1).getCertificateNo());
         facts.setExpiryDate(null);
         assertEquals("请填写有效期至", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
     }

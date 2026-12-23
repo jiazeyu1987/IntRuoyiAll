@@ -39,11 +39,31 @@ id="creation-classification" v-model="model.classification" :disabled="lockedFie
       </div>
     </div>
     <div v-if="section === 'certificate' && model.certificateType === 'CE'" class="certificate-revisions">
-      <div class="certificate-revision-heading"><label>证书Rev.记录</label><button type="button" class="certificate-add-revision" @click="addRevision"><span>＋</span>添加Rev.记录</button></div>
-      <div class="certificate-revision-table"><table><thead><tr><th>Rev.</th><th>证书编号（可留空）</th><th>签发日期（可留空）</th><th>操作</th></tr></thead><tbody>
-        <tr v-if="!model.ceCertificates?.length"><td colspan="4" class="certificate-revision-empty">暂无数据</td></tr>
-        <tr v-for="(row, index) in model.ceCertificates" :key="index"><td><input v-model="row.revision" class="form-control" placeholder="Rev.01" :aria-label="`第${index + 1}条Rev.`"/></td><td><input v-model="row.certificateNo" class="form-control" placeholder="请输入证书编号（可留空）" maxlength="128" :aria-label="`第${index + 1}条证书编号`"/></td><td><el-date-picker v-model="row.issueDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-label="`第${index + 1}条签发日期`"/></td><td><button type="button" class="certificate-delete-revision" :aria-label="`删除第${index + 1}条Rev.记录`" @click="model.ceCertificates?.splice(index, 1)">删除</button></td></tr>
-      </tbody></table></div>
+      <div class="certificate-revision-heading">
+        <label><span class="required-mark">*</span>证书Rev.记录</label>
+        <button v-if="historicalCeRows && (model.ceCertificates?.length ?? 0) < expectedCount" type="button"
+          class="certificate-add-revision" @click="addMissingRow">添加证书记录</button>
+      </div>
+      <div class="certificate-revision-table">
+        <table>
+          <thead><tr><th>证书类别</th><th>Rev.（必填）</th><th>证书编号（必填）</th><th>签发日期（可留空）</th></tr></thead>
+          <tbody>
+            <tr v-for="(row, index) in model.ceCertificates" :key="index">
+              <td>
+                <select v-if="historicalCeRows && model.classification === 'Class III'" v-model="row.certificateType" class="form-control" aria-label="证书类别">
+                  <option :value="undefined">请选择类别</option><option value="EU_QMS">EU QMS</option><option value="EU_TD">EU TD</option>
+                </select>
+                <span v-else>{{ ceCertificateLabel(row.certificateType) || 'CE 证书' }}</span>
+                <button v-if="(model.ceCertificates?.length ?? 0) > expectedCount" type="button" class="certificate-delete-revision"
+                  @click="model.ceCertificates?.splice(index, 1)">删除</button>
+              </td>
+              <td><input v-model="row.revision" class="form-control" placeholder="Rev.00" required :aria-label="`第${index + 1}条Rev.`"/></td>
+              <td><input v-model="row.certificateNo" class="form-control" placeholder="请输入证书编号" required maxlength="128" :aria-label="`第${index + 1}条证书编号`"/></td>
+              <td><el-date-picker v-model="row.issueDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-label="`第${index + 1}条签发日期`"/></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div></el-config-provider>
 </template>
@@ -51,9 +71,15 @@ id="creation-classification" v-model="model.classification" :disabled="lockedFie
 import { computed, watch } from 'vue'
 import { formatBusinessDateTime } from '@/utils/businessTime'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
+import { ceCertificateLabel, hasCeCertificateRows, initializeCeCertificates, isFiling, classificationOptions, isStandardClassification, factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[]; approved?: boolean }>()
+const expectedCount = computed(() => model.value.classification === 'Class III' ? 2 : 1)
+const historicalCeRows = computed(() => !hasCeCertificateRows(model.value))
+const addMissingRow = () => {
+  model.value.ceCertificates ??= []
+  model.value.ceCertificates.push({ revision: 'Rev.00' })
+}
 const filing = computed(() => isFiling(model.value))
 const classifications = computed(() => classificationOptions(model.value.certificateType)
   .filter(value => !props.approved || filing.value || value !== '第一类'))
@@ -64,7 +90,7 @@ const setCustomerHeld = (value: boolean) => {
   }
   model.value.customerHeld = value
 }
-const required = (field: string) => (['customerName', 'certificateHolder'].includes(field) && model.value.certificateType === 'FDA' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType, model.value.classification).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
+const required = (field: string) => (field === 'notifiedBodyCode' && model.value.certificateType === 'CE') || (['customerName', 'certificateHolder'].includes(field) && model.value.certificateType === 'FDA' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType, model.value.classification).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
 // 有效期当天仍有效。自动值只用于展示，不能写回原证或申请快照。
 const specialStatuses = computed(() =>
   factOptions('certificateStatus', model.value.certificateType).filter(option => !['VALID', 'EXPIRED'].includes(option.value))
@@ -91,8 +117,8 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
   if (props.section === 'supplement') return [{ rows: [['remark']] }]
   if (props.section === 'attributes') {
     if (type === 'DOMESTIC') return [{ rows: [['certificateHolder', 'classification']] }]
-    if (type === 'CE') return [{ rows: [['productNameEn', 'tradeName'], ['classification', 'certificateHolder']] }]
-    return [{ rows: [['productNameEn', 'tradeName'], ['classification', 'customerHeld'], ...(model.value.customerHeld === true ? [['customerName', 'certificateHolder']] : [])] }]
+    if (type === 'CE') return [{ rows: [['tradeName'], ['classification', 'certificateHolder']] }]
+    return [{ rows: [['tradeName'], ['classification', 'customerHeld'], ...(model.value.customerHeld === true ? [['customerName', 'certificateHolder']] : [])] }]
   }
   if (type === 'DOMESTIC') return [{ rows: [['certificateNo'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink', 'certificateStatus']] }]
   if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate'], ['firstObtainedDate', 'registrationLink', 'certificateStatus']] }]
@@ -106,7 +132,7 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
 const placeholders = computed<Record<string, string>>(() => ({
   certificateHolder: model.value.certificateType === 'CE' ? '请输入 Legal Manufacturer' : model.value.certificateType === 'FDA' ? '请输入 510(k) / PMA Holder' : '请输入注册人 / 持证主体名称',
   certificateNo: filing.value ? '请输入备案编号' : '例如：国械注准2026XXXXXXX', productNameEn: model.value.certificateType === 'FDA' ? '请输入 Device Name (English)' : '请输入产品英文名称', productCode: model.value.certificateType === 'FDA' ? '例如：DQX / LOX' : '请输入产品代码', tradeName: '请输入 Trade Name / 商品名',
-  notifiedBodyCode: '例如：0123 / 2797', kpNumber: '例如：K253418 / P240012', regulationCode: '例如：21 CFR 870.1330', listingNumber: '例如：D498215',
+  kpNumber: '例如：K253418 / P240012', regulationCode: '例如：21 CFR 870.1330', listingNumber: '例如：D498215',
   registrationLink: model.value.certificateType === 'CE' ? 'https:// 请输入 EUDAMED 或公告机构验证链接' : model.value.certificateType === 'FDA' ? 'https:// 请输入 FDA CDRH 数据库检索链接' : 'https:// 请输入官方数据库查询链接',
   remark: model.value.certificateType === 'CE' ? '可填写 MDD 转 MDR 过渡期说明、欧代信息或其他备注...' : model.value.certificateType === 'FDA' ? '可填写美代信息、UDI-DI 登记说明或其他备注...' : '可填写变更说明、适用规格补充或其他备注信息...'
 }))
@@ -114,8 +140,10 @@ watch(() => model.value.submissionType, (type, previous) => {
   if (type === previous || model.value.certificateType !== 'FDA') return
   if (type === 'EXEMPT') { model.value.kpNumber = null; model.value.approvalDate = null; model.value.approvalLetterStatus = null }
 })
-const addRevision = () => {
-  model.value.ceCertificates ??= []
-  model.value.ceCertificates.push({ revision: `Rev.${String(model.value.ceCertificates.length + 1).padStart(2, '0')}` })
-}
+watch(() => [model.value.certificateType, model.value.classification], ([type, classification], previous) => {
+  if (type !== 'CE' || props.section !== 'certificate') return
+  if (!model.value.ceCertificates?.length || (previous?.[0] === type && previous[1] !== classification)) {
+    initializeCeCertificates(model.value)
+  }
+}, { immediate: true })
 </script>

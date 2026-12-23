@@ -1,4 +1,4 @@
-import { isFiling, factLabels, factOptions, fieldsFor, parseFacts } from './facts'
+import { ceCertificateLabel, isFiling, factLabels, factOptions, fieldsFor, parseFacts } from './facts'
 
 const changeLabels: Record<string, string> = {
   CERTIFICATE_INFORMATION: '注册证信息',
@@ -74,7 +74,7 @@ const certificateInformation = (json: string) => {
     }
 
     lines.push(`证书Rev.记录：${(facts.ceCertificates ?? []).map(row =>
-      `Rev. ${scalar(row.revision)} / 证书编号：${scalar(row.certificateNo)} / 签发日期：${scalar(row.issueDate)}`
+      `${[ceCertificateLabel(row.certificateType), row.revision?.startsWith('Rev.') ? row.revision : 'Rev. ' + scalar(row.revision)].filter(Boolean).join(' ')} / 证书编号：${scalar(row.certificateNo)} / 签发日期：${scalar(row.issueDate)}`
     ).join('；') || '无'}`)
   }
   return lines.join('\n')

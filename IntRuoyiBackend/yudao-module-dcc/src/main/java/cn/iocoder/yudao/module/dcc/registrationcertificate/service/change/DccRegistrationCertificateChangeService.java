@@ -58,6 +58,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 
 @Service
 public class DccRegistrationCertificateChangeService {
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator projectPrerequisites;
 
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_CURRENT = "CURRENT";
@@ -301,9 +302,15 @@ public class DccRegistrationCertificateChangeService {
         ChangeSelection selection = validateSelection(command);
         CertificateState state = requireCurrentState(command.tenantId(), command.certificateId(),
                 command.expectedRowVersion());
-        var targetFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
-                command.structuredValues() == null ? state.snapshot().factsJson() : command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION", state.snapshot().factsJson()));
         var current = DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
+        // Merge the raw request first. Serializing a DTO here can turn absent protected keys
+        // into explicit nulls, incorrectly treating a materials-only change as an unlink.
+        String submitted = selection.structuredValues().get("CERTIFICATE_INFORMATION");
+        var targetFacts = DccRegistrationCertificateFacts.parse(submitted == null
+                ? state.snapshot().factsJson() : normalizedChangeFacts(state.snapshot().factsJson(), submitted));
+        var selectedProjects = current.boundProjectCodeIds();
+        if (selectedProjects.isEmpty()) throw invalidParamException("请选择系统项目代码");
+        for (Long projectId : selectedProjects) projectPrerequisites.validateSelectedProjectCode(command.tenantId(), command.actorId(), projectId);
         if (current.isFiling() != targetFacts.isFiling())
             throw invalidParamException("备案凭证与注册证不能通过变更互转");
         if (current.isFiling()) {
@@ -549,7 +556,8 @@ public class DccRegistrationCertificateChangeService {
         if (changes.containsKey("CERTIFICATE_INFORMATION")) {
             DccRegistrationCertificateFacts.validateFilingInput(changes.get("CERTIFICATE_INFORMATION"));
             target.validate();
-            if (target.getProjectCodeIds() != null) throw invalidParamException("变更不能修改项目关联");
+            if (DccRegistrationCertificateFacts.parse(changes.get("CERTIFICATE_INFORMATION")).getProjectCodeIds() != null)
+                throw invalidParamException("变更不能修改项目关联");
         }
         if (!changes.containsKey("PRODUCTION_RELATION") && (command.entrustedProduction() != null
                 || command.selfProduction() != null || command.entrustedEnterprisesJson() != null))
@@ -623,7 +631,7 @@ public class DccRegistrationCertificateChangeService {
         // Filing replacement is rebuilt from the approved snapshot, never from client associations.
         if (existing.isFiling()) return;
         Map<?,?> oldValues=JsonUtils.parseObject(before.factsJson(),Map.class);
-        Map<?,?> newValues=JsonUtils.parseObject(changes.get("CERTIFICATE_INFORMATION"),Map.class);
+        Map<?,?> newValues=JsonUtils.parseObject(normalizedChangeFacts(before.factsJson(), changes.get("CERTIFICATE_INFORMATION")),Map.class);
         // Missing imported ownership is completed explicitly in the reviewed change.
         // Existing ownership and all product/company associations remain protected.
         Set<String> protectedFields = Set.of("projectCodeIds", "projectProduct", "projectProducts", "projectCode", "ownerCompanyId", "projectCodeId", "productMasterId", "domesticChangeIds");
@@ -1020,6 +1028,15 @@ public class DccRegistrationCertificateChangeService {
 
     private static String normalizedChangeFacts(String original, String json) {
         var source = DccRegistrationCertificateFacts.parse(original);
+        Map<String, Object> submitted = new LinkedHashMap<>(JsonUtils.parseObject(json, Map.class));
+        Map<String, Object> existing = JsonUtils.parseObject(original, Map.class);
+        for (String field : List.of("catalogDetailIds", "projectProducts", "projectProduct")) {
+            if (submitted.containsKey(field) && !Objects.equals(submitted.get(field), existing.get(field)))
+                throw invalidParamException("本表单不支持调整产品关联");
+            if (existing.containsKey(field)) submitted.put(field, existing.get(field));
+            else submitted.remove(field);
+        }
+        json = JsonUtils.toJsonString(submitted);
         if (source.isFiling()) {
             var update = DccRegistrationCertificateFacts.parse(json);
             Map<String, Object> merged = new LinkedHashMap<>(JsonUtils.parseObject(original, Map.class));
@@ -1504,7 +1521,7 @@ public class DccRegistrationCertificateChangeService {
                 """,command.certificateId(),command.tenantId(),command.sourceRequestId(),id);
             if(rows.size()!=1)throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             var row=rows.get(0);String kind=String.valueOf(row.get("kind"));
-            if(!Set.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION","FDA_PRODUCT_DESCRIPTION_SUMMARY","FDA_PRODUCT_DESCRIPTION_LABELING","FDA_PRODUCT_DESCRIPTION_OTHER","FDA_INDICATIONS_FOR_USE","FDA_SE_LETTER","CE_PRODUCT_PROOF_LETTER","CE_DOC","CE_IFU","CE_OTHER_FILE","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE").contains(kind))
+            if(!Set.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION","FDA_PRODUCT_DESCRIPTION_SUMMARY","FDA_PRODUCT_DESCRIPTION_LABELING","FDA_PRODUCT_DESCRIPTION_OTHER","FDA_INDICATIONS_FOR_USE","FDA_SE_LETTER","CE_PRODUCT_PROOF_LETTER","CE_PRODUCT_LIST_PROOF","CE_DOC","CE_IFU","CE_OTHER_FILE","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE").contains(kind))
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             var infra=fileService.getFile(((Number)row.get("infraId")).longValue());
             if(infra==null)throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);

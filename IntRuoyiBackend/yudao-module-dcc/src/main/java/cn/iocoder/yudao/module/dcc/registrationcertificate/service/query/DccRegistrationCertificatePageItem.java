@@ -8,11 +8,13 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDate;
 
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class DccRegistrationCertificatePageItem {
 
+    private Long productCatalogId;
+    private String catalogProductCode;
     private Long certificateId;
     private Integer rowVersion;
     private Long versionId;

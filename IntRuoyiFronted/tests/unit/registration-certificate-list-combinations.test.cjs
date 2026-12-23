@@ -17,9 +17,9 @@ function load(file) {
 const model = load('src/views/dcc/registration-certificate/index/listModel.ts')
 const expected = {
   DOMESTIC:
-    'productName projectCode certificateNo classification productionMode approvalDate effectiveDate expiryDate entrustedProduction status',
-  CE: 'productNameEn productName projectCode ceCertificateNo classification firstApprovalDate effectiveDate expiryDate entrustedProduction notifiedBodyCode status',
-  FDA: 'productNameEn productName submissionType kpNumber productCode classification approvalDate listingNumber listingDate customerHeld customerName factoryRegistrationStatus status'
+    'certificateType status productName displayNumber catalogProductCode projectCode classification approvalDate effectiveDate expiryDate entrustedProduction productionMode',
+  CE: 'certificateType status productName displayNumber catalogProductCode projectCode classification firstApprovalDate effectiveDate expiryDate entrustedProduction notifiedBodyCode',
+  FDA: 'certificateType status productName displayNumber catalogProductCode projectCode submissionType productCode classification approvalDate listingNumber listingDate customerHeld customerName factoryRegistrationStatus'
 }
 test('all seven submitted type combinations determine stable headers without reading page rows', () => {
   for (let mask = 1; mask < 8; mask++) {
@@ -31,7 +31,7 @@ test('all seven submitted type combinations determine stable headers without rea
       assert.deepEqual(keys.slice(0, 2), ['certificateType', 'status'])
       assert.deepEqual(
         new Set(keys),
-        new Set(['certificateType', 'status', ...types.flatMap((type) => model.typeColumns[type])])
+        new Set(types.flatMap(type => expected[type].split(' ')))
       )
     }
   }
@@ -41,6 +41,7 @@ test('type-inapplicable cells are blank, false is preserved, numbers and Holder 
   const row = {
     productName: '中文',
     projectCode: 'PROJECT-1',
+    catalogProductCode: '0313140101',
     factsJson: JSON.stringify({
       certificateType: 'FDA',
       customerHeld: false,
@@ -54,7 +55,9 @@ test('type-inapplicable cells are blank, false is preserved, numbers and Holder 
   assert.equal(model.cellValue(row, 'customerHeld'), '否')
   assert.equal(model.cellValue(row, 'customerName'), '客户')
   assert.equal(model.cellValue(row, 'certificateNo'), '')
-  assert.equal(model.cellValue(row, 'projectCode'), '')
+  assert.equal(model.cellValue(row, 'projectCode'), 'PROJECT-1')
+  assert.equal(model.cellValue(row, 'catalogProductCode'), '0313140101')
+  assert.equal(model.cellValue(row, 'productCode'), 'ABC')
   assert.equal(model.cellValue(row, 'kpNumber'), 'K123')
   const ce = {
     factsJson: JSON.stringify({
@@ -94,7 +97,7 @@ test('CE first approval uses only the snapshot Initial Issue Date in CE and mixe
   assert.equal(model.cellValue(row(), 'approvalDate'), '')
 })
 test('each local SFC compiles with the installed Vue compiler', () => {
-  for (const name of ['index.vue', 'ListFilters.vue']) {
+  for (const name of ['index.vue', 'ListFilters.vue', 'ProductDirectory.vue', 'DirectoryEditor.vue']) {
     const source = fs.readFileSync('src/views/dcc/registration-certificate/index/' + name, 'utf8')
     const { descriptor, errors } = parse(source)
     assert.deepEqual(errors, [])
@@ -116,7 +119,7 @@ test('domestic classification selects the right columns, names and filter fields
   assert.equal(model.fieldLabel('certificateNo', types, filing), '备案编号')
   assert.equal(model.fieldLabel('certificateNo', types, registration), '注册证号')
   assert.equal(model.fieldLabel('certificateNo', types, mixed), '注册证号 / 备案编号')
-  assert.deepEqual(model.defaultKeys(types, filing), ['certificateType', 'classification', 'productName', 'certificateNo', 'productionMode', 'approvalDate', 'projectCode', 'status'])
+  assert.deepEqual(model.defaultKeys(types, filing), ['certificateType', 'status', 'productName', 'displayNumber', 'catalogProductCode', 'projectCode', 'classification', 'approvalDate', 'productionMode'])
   for (const key of ['expiryDate', 'effectiveDate', 'reminder', 'firstObtainedDate', 'entrustedProduction']) {
     assert.equal(model.applicable(key, types, filing), false)
     assert.equal(model.applicable(key, types, registration), true)

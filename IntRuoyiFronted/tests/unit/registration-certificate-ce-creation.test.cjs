@@ -24,7 +24,7 @@ const script = compileScript(parse(fs.readFileSync(root + 'FactsFields.vue', 'ut
 const component = {}
 new Function('exports', 'require', transpile(script.content))(component, id => id === './facts' ? facts : id === '../approval/fields' ? approvalFields : require(id))
 const render = (type, creation, extra = {}) => {
-  const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, { labelWidth: '140px' }, () => vue.h(component.default, { modelValue: { certificateType: type, ownProduct: false, classification: 'IIa', certificateStatus: 'VALID', expiryDate: '2030-01-01', ceCertificates: [] }, creation, ...extra })) })
+  const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, { labelWidth: '140px' }, () => vue.h(component.default, { modelValue: { certificateType: type, ownProduct: false, classification: 'Class IIa', certificateStatus: 'VALID', expiryDate: '2030-01-01', ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-1' }] }, creation, ...extra })) })
   app.use(elementPlus.default)
   app.provide(elementPlus.ID_INJECTION_KEY, { prefix: 1024, current: 0 })
   app.provide(elementPlus.ZINDEX_INJECTION_KEY, { current: 0 })
@@ -36,8 +36,8 @@ test('CE creation retains optional first issue and required approval dates with 
   for (const label of ['型号规格', '变更描述']) assert.ok(!html.includes(label), label)
   assert.ok(html.includes('批准日期'))
   for (const label of ['有效期至', '产品英文名称', '公告机构代码', '备注', '证书Rev.记录']) assert.ok(html.includes(label), label)
-  assert.throws(() => facts.validateFacts({ certificateType: 'CE', ownProduct: false, classification: 'IIa', certificateStatus: 'VALID', expiryDate: '2030-01-01', ceCertificates: [] }), /请填写批准日期/)
-  assert.throws(() => facts.validateFacts({ certificateType: 'CE', classification: 'IIa', certificateStatus: 'VALID', approvalDate: '2026-01-01' }), /请填写有效期至/)
+  assert.throws(() => facts.validateFacts({ certificateType: 'CE', productNameEn: 'Device', notifiedBodyCode: '0123', ownProduct: false, classification: 'Class IIa', certificateStatus: 'VALID', expiryDate: '2030-01-01', ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-1' }] }), /请填写批准日期/)
+  assert.throws(() => facts.validateFacts({ certificateType: 'CE', productNameEn: 'Device', notifiedBodyCode: '0123', ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-1' }], classification: 'Class IIa', certificateStatus: 'VALID', approvalDate: '2026-01-01' }), /请填写有效期至/)
 })
 
 test('creation has independent fields and record forms keep change details separate from approval dates', async () => {
@@ -68,7 +68,7 @@ test('creation schema and validation reject removed fields while change validati
   for (const type of ['DOMESTIC', 'CE', 'FDA']) {
     const model = type === 'FDA'
       ? { certificateType: type, ownProduct: false, classification: 'Class II', submissionType: 'PMA', kpNumber: 'P240012', tradeName: 'Device', regulationCode: '21 CFR 870.1330', listingNumber: 'D498215', listingDate: '2026-01-01', customerHeld: false, approvalLetterStatus: 'VALID', factoryRegistrationStatus: 'ACTIVE', approvalDate: '2026-01-01' }
-      : { certificateType: type, ownProduct: false, classification: type === 'CE' ? 'Class IIa' : '第二类', certificateStatus: 'VALID', expiryDate: '2030-01-01', ...(type === 'DOMESTIC' ? { certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2025-01-01', effectiveDate: '2025-01-02' } : { approvalDate: '2026-01-01' }) }
+      : { certificateType: type, ownProduct: false, classification: type === 'CE' ? 'Class IIa' : '第二类', certificateStatus: 'VALID', expiryDate: '2030-01-01', ...(type === 'DOMESTIC' ? { certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2025-01-01', effectiveDate: '2025-01-02' } : { productNameEn: 'Device', notifiedBodyCode: '0123', ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-1' }], approvalDate: '2026-01-01' }) }
     assert.doesNotThrow(() => facts.validateCreationFacts(model))
     const removed = ['changeDescription', ...(type === 'DOMESTIC' ? ['approvalDate'] : []), ...(type === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
     for (const field of removed) {
@@ -107,8 +107,8 @@ test('domestic creation omits approval date and accepts facts without it for eit
   }
 })
 
-test('CE creation accepts expiry and multiple independent optional revision details with approval date', () => {
-  const model = { certificateType: 'CE', ownProduct: false, classification: 'Class IIa', certificateStatus: 'VALID', approvalDate: '2026-11-28', expiryDate: '2027-01-20', ceCertificates: [{ revision: '1', certificateNo: 'CE-1' }, { revision: '2', issueDate: '2026-11-27' }, { revision: '3' }] }
+test('CE creation accepts expiry and one required certificate with optional issue date', () => {
+  const model = { certificateType: 'CE', productNameEn: 'Device', notifiedBodyCode: '0123', ownProduct: false, classification: 'Class IIa', certificateStatus: 'VALID', approvalDate: '2026-11-28', expiryDate: '2027-01-20', ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-1' }] }
   assert.equal(facts.creationFieldsFor('CE').includes('approvalDate'), true)
   assert.doesNotThrow(() => facts.validateCreationFacts(model))
   assert.throws(() => facts.validateCreationFacts({ ...model, approvalDate: undefined }), /请填写批准日期/)
@@ -148,7 +148,7 @@ test('new certificate date fields follow the domestic CE and FDA split', async (
 })
 
 test('CE first issue date stays optional and does not replace mandatory approval', () => {
-  const model = { certificateType: 'CE', ownProduct: false, classification: 'Class IIa', certificateStatus: 'VALID', approvalDate: '2026-11-28', expiryDate: '2027-01-20' }
+  const model = { certificateType: 'CE', productNameEn: 'Device', notifiedBodyCode: '0123', ceCertificates: [{ revision: 'Rev.00', certificateNo: 'CE-1' }], ownProduct: false, classification: 'Class IIa', certificateStatus: 'VALID', approvalDate: '2026-11-28', expiryDate: '2027-01-20' }
   assert.ok(facts.creationFieldsFor('CE').includes('firstObtainedDate'))
   assert.ok(!facts.requiredFactFieldsFor('CE').includes('firstObtainedDate'))
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model }))

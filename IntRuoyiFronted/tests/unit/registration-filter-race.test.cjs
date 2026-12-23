@@ -169,11 +169,11 @@ function mountCurrentList(page, observeSort = false) {
   const script = parse(page).descriptor.scriptSetup.content
   const ast = ts.createSourceFile('index.ts', script, ts.ScriptTarget.Latest, true)
   const names = new Set([
+    'pageQuery', 'lastAttempt', 'versionTotal', 'hasCertificates', 'initialized',
     'currentRequest', 'loading', 'currentQueryError', 'currentQuerySucceeded', 'currentTableRef',
     'queryParams', 'currentSortState', 'selectedCertificates', 'submittedFilterKey', 'appliedExportQuery',
     'list', 'total', 'submitCurrentFilters', 'loadPage', 'runCurrentQuery', 'loadCurrentPagination',
-    'activeTab', 'handleTabChange', 'showRenewalDialog', 'showChangeDialog',
-    'handleRenewalSaved', 'handleChangeSaved', 'synchronizingCurrentSort', 'isCurrentColumnVisible',
+    'activeTab', 'handleTabChange', 'synchronizingCurrentSort', 'isCurrentColumnVisible',
     'CURRENT_SERVER_SORT_FIELDS', 'applyRegistrationCertificateSort', 'handleCurrentSortChange'
   ])
   const code = ast.statements.filter(node => {
@@ -191,10 +191,11 @@ function mountCurrentList(page, observeSort = false) {
   const currentColumns = vue.ref(['productName', 'firstObtainedDate'].map(key => ({ key, visible: true })))
   const context = {
     ref: vue.ref, reactive: vue.reactive, watch: vue.watch, nextTick: vue.nextTick, useLatestListRequest,
-    currentColumns, labels: model.labels,
+    currentColumns, labels: model.labels, view: {}, columnLoading: vue.ref(false),
+    selectedId: vue.ref(0), layout: { suspend() {}, async restore() {} }, isRegistrationCertificateRoute: () => true,
     ...loadSource(base + 'index/exportScope.ts'),
     ...loadSource(base + 'shared/queryValidation.ts'),
-    getRegistrationCertificatePage(query) {
+    requestPage(query) {
       const request = defer()
       pending.push({ ...request, query })
       return request.promise
@@ -203,7 +204,7 @@ function mountCurrentList(page, observeSort = false) {
   const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const state = new Function(...Object.keys(context), js +
     '\nreturn {queryParams, currentRequest, appliedExportQuery, list, total, submitCurrentFilters, loadCurrentPagination,' +
-    'loadPage, handleTabChange, handleRenewalSaved, handleChangeSaved, currentTableRef, currentSortState, handleCurrentSortChange}'
+    'loadPage, handleTabChange, currentTableRef, currentSortState, handleCurrentSortChange}'
   )(...Object.values(context))
   return { state, pending, currentColumns }
 }
@@ -222,8 +223,11 @@ test('refreshing the current tab or saving a change or renewal never submits an 
     pageNo: 2, pageSize: 25, projectCodeId: '9123456789012345678',
     combinedFilters: draft, sortField: 'firstObtainedDate', sortOrder: 'asc'
   })
-  for (const refresh of [() => state.handleTabChange('current'), state.handleRenewalSaved,
-    state.handleChangeSaved, state.loadPage, state.loadCurrentPagination]) {
+  // Both workflows now return through the unified modification dialog.
+  const dialog = require('vue/compiler-sfc').parse(page).descriptor.template.content.match(/<ModifyDialog\b[^>]*>/)
+  assert.ok(dialog)
+  assert.match(dialog[0], /@saved="loadPage"/)
+  for (const refresh of [() => state.handleTabChange('current'), state.loadPage, state.loadCurrentPagination]) {
     const count = pending.length
     const result = refresh()
     assert.equal(pending.length, count + 1)
@@ -248,6 +252,24 @@ test('refreshing the current tab or saving a change or renewal never submits an 
   pending.at(-1).resolve({ list: ['DOMESTIC'], total: 1 })
   assert.equal(await next, true)
   assert.deepEqual(state.appliedExportQuery.value.combinedFilters, draft)
+})
+
+test('page-size changes request the chosen page and limit with the last applied filters', async () => {
+  const page = fs.readFileSync('src/views/dcc/registration-certificate/index/index.vue', 'utf8')
+  const { state, pending } = mountCurrentList(page)
+  Object.assign(state.queryParams, { keyword: '0313140101', pageSize: 10, pageNo: 2 })
+  const first = state.submitCurrentFilters()
+  pending[0].resolve({ list: ['second page'], total: 43 })
+  await first
+  state.queryParams.keyword = 'draft'
+  const resized = state.loadCurrentPagination({ page: 1, limit: 20 })
+  assert.equal(pending[1].query.keyword, '0313140101')
+  assert.equal(pending[1].query.pageNo, 1)
+  assert.equal(pending[1].query.pageSize, 20)
+  pending[1].resolve({ list: ['first page'], total: 43 })
+  await resized
+  assert.equal(state.appliedExportQuery.value.pageSize, 20)
+  assert.equal(state.queryParams.keyword, 'draft')
 })
 
 test('hiding and restoring a sorted optional column only updates the header, without querying or replacing a draft', async t => {

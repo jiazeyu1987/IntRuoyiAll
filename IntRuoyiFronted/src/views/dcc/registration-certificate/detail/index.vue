@@ -39,18 +39,8 @@ v-model:active-tab="activeTab" :detail="detail" :historical-record="detail.statu
         :previewing="!!selectedPreviewSource" :expanded="expanded"
         :authorized="downloadAuthorizedFileIds" :requested-id="routeDownloadFileId"
         :request-picker="requestPicker" :can-download="canDownloadRegistrationFiles" :busy="downloadingBusinessFileId"
-        @archive="handleArchive" @load-error="handleEvidenceError" @saved="loadDetail" @current="returnCurrent"
+        @archive="handleArchive" @load-error="handleEvidenceError" @current="returnCurrent"
         @preview="openMaterial" @reset-preview="closePreview" @download="downloadAttachment" @merge="downloadMerged">
-        <template #summary="{ certificateFacts: facts, primary }">
-          <div class="summary">
-            <div v-if="facts?.certificateType === 'CE' && hasFactValue(facts.firstObtainedDate)">
-              <div class="label">首次批准日期</div><strong>{{ formatRegistrationCertificateDate(facts.firstObtainedDate) }}</strong>
-            </div>
-            <div v-for="item in primary" :key="item.key">
-              <div class="label">{{ item.label }}</div><strong>{{ item.text }}</strong>
-            </div>
-          </div>
-        </template>
         <template #preview="{ download }">
           <MaterialPreview
 v-if="selectedPreviewSource" :source="selectedPreviewSource" :items="previewItems"
@@ -118,7 +108,7 @@ import ArchiveWorkspace from './ArchiveWorkspace.vue'
 import type { Material } from './materials'
 import { downloadFdaMergedPdf, downloadRegistrationSource, downloadRegistrationZip, type FileSource, type Id } from '@/api/dcc/registrationCertificate/archive'
 import router from '@/router'
-import { isFiling, parseFacts, hasFactValue } from '../shared/facts'
+import { isFiling, parseFacts } from '../shared/facts'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
@@ -145,8 +135,6 @@ import MaterialPreview from './MaterialPreview.vue'
 import { operationLabel } from './materials'
 import RegistrationCertificateActionPanel from '../workflow/ActionPanel.vue'
 import {
-  formatEntrustedEnterpriseNames,
-  formatRegistrationCertificateDate,
   resolveRegistrationCertificateUserMessage
 } from '../shared/state'
 
@@ -230,7 +218,6 @@ type EvidenceAttachment = {
   materialLabel: string
 }
 const activeTab = ref('basic')
-const activeBasicTab = ref('certificate')
 const approvalCount = ref(0)
 const evidenceAttachments = ref<EvidenceAttachment[]>([])
 const evidenceError = ref('')
@@ -238,18 +225,6 @@ const evidenceLoaded = ref(false)
 const snapshotCount = ref(0)
 const confirmationState = ref({ loading: true, count: 0, error: '' })
 const certificateFacts = computed(() => detail.value ? parseFacts(detail.value.factsJson) : undefined)
-const visibleBasicTabs = computed(() => {
-  if (!detail.value || !certificateFacts.value) return ['certificate']
-  const data = detail.value
-  const facts = certificateFacts.value
-  const tabs = ['certificate']
-  if (['registrantName','selfProduction','entrustedProduction','modelSpecification','structureComposition','intendedUse','technicalRequirements','residenceAddress','productionAddress'].some(key => hasFactValue(data[key]))) tabs.push('production')
-  if (facts.ownProduct && hasFactValue(facts.projectProducts)) tabs.push('products')
-  if (hasFactValue(formatEntrustedEnterpriseNames(data.entrustedEnterprisesJson, ''))) tabs.push('enterprises')
-  if ([data.remark, facts.changeDescription, facts.otherContentDescription].some(hasFactValue)) tabs.push('notes')
-  if ([data.uploadOperatorName, data.uploadedAt, data.uploadApproverName, data.uploadApprovedAt].some(hasFactValue)) tabs.push('filing')
-  return tabs
-})
 const handleEvidenceError = (error: string) => {
   evidenceError.value = error
   if (error) evidenceLoaded.value = true
@@ -295,7 +270,6 @@ watch(
     accessExpanded.value = false
     closedTarget.value = false
     checkedIds.value.clear()
-    activeBasicTab.value = 'certificate'
     activeTab.value = accessLink.value ? 'files' : 'basic'
   },
   { immediate: true }
@@ -384,10 +358,9 @@ const visibleMainTabs = computed(() => {
   if (changeHistory.value.length || confirmationState.value.loading || confirmationState.value.error || confirmationState.value.count) tabs.push('changes')
   return tabs
 })
-watch([visibleMainTabs, visibleBasicTabs, loading], ([mainTabs, basicTabs]) => {
+watch([visibleMainTabs, loading], ([mainTabs]) => {
   if (!detail.value || loading.value) return
   if (!mainTabs.includes(activeTab.value)) activeTab.value = 'basic'
-  if (!basicTabs.includes(activeBasicTab.value)) activeBasicTab.value = 'certificate'
 }, { flush: 'post' })
 
 

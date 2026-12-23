@@ -17,6 +17,7 @@ public class DccRegistrationCertificateFacts {
     private Integer historicalRow;
     private java.util.Map<String, String> historicalValues;
     private String certificateType;
+    private List<Long> catalogDetailIds;
     private String certificateStatus;
     private String registrationLink;
     private String certificateHolder;
@@ -61,7 +62,8 @@ public class DccRegistrationCertificateFacts {
 
     @Data
     public static class CeCertificate {
-        private String revision;
+        private String certificateType;
+        private String revision = "Rev.00";
         private String certificateNo;
         @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING,pattern="yyyy-MM-dd")
     private LocalDate issueDate;
@@ -94,9 +96,31 @@ public class DccRegistrationCertificateFacts {
             validateFilingInput(toJson());
         }
         validate();
+        validateCeCreation();
         DccRegistrationCertificateClassification.requireStandard(certificateType, classification);
         if ("CE".equals(certificateType) && !blank(productCode))
             throw invalidParamException("CE注册证不支持产品代码字段");
+    }
+
+    private void validateCeCreation() {
+        if ("CE".equals(certificateType)) {
+            if (blank(productNameEn)) throw invalidParamException("请填写产品英文名");
+            if (!Set.of("0123", "2797", "2764").contains(notifiedBodyCode == null ? "" : notifiedBodyCode))
+                throw invalidParamException("请选择公告机构代码0123、2797或2764");
+            boolean classThree = "Class III".equals(DccRegistrationCertificateClassification.label("CE", classification));
+            if (ceCertificates == null || ceCertificates.size() != (classThree ? 2 : 1))
+                throw invalidParamException(classThree ? "Class III须填写EU QMS和EU TD两条证书记录" : "请填写一条CE证书记录");
+            Set<String> types = new java.util.HashSet<>();
+            for (int index = 0; index < ceCertificates.size(); index++) {
+                CeCertificate certificate = ceCertificates.get(index);
+                if (certificate == null || blank(certificate.revision) || blank(certificate.certificateNo))
+                    throw invalidParamException("CE证书版本和编号不能为空");
+                if (classThree && (!Set.of("EU_QMS", "EU_TD").contains(certificate.certificateType == null ? "" : certificate.certificateType)
+                        || !types.add(certificate.certificateType)))
+                    throw invalidParamException("Class III须分别填写EU QMS和EU TD证书");
+                validateLength(certificate.certificateNo, 128, "第" + (index + 1) + "条CE证书编号");
+            }
+        }
     }
 
     public void validateChangeFrom(DccRegistrationCertificateFacts before) {
@@ -107,6 +131,9 @@ public class DccRegistrationCertificateFacts {
         if (!java.util.Objects.equals(before.fdaFileReferences, fdaFileReferences))
             throw invalidParamException("FDA材料引用由系统按变更申请维护");
         validate();
+        if ("CE".equals(before.certificateType) && before.ceCertificates != null
+                && before.ceCertificates.stream().anyMatch(c -> c != null && !blank(c.certificateType)))
+            validateCeCreation();
         boolean modelsChanged = "CE".equals(certificateType) && !java.util.Objects.equals(before.modelSpecifications, modelSpecifications);
         boolean approvalChanged = isFda() && (!java.util.Objects.equals(before.submissionType, submissionType)
                 || !java.util.Objects.equals(before.kpNumber, kpNumber) || !java.util.Objects.equals(before.regulationCode, regulationCode)
@@ -177,12 +204,10 @@ public class DccRegistrationCertificateFacts {
             modelSpecifications = modelSpecifications.stream().map(String::trim).toList();
         }
         if ("CE".equals(certificateType) && ceCertificates != null) {
-            Set<String> revisions = new java.util.HashSet<>();
-            for (int index = 0; index < ceCertificates.size(); index++) {
-                CeCertificate certificate = ceCertificates.get(index);
-                if (certificate == null || blank(certificate.revision) || !revisions.add(certificate.revision.trim()))
-                    throw invalidParamException("CE证书记录须填写不重复的Rev.版本；编号及签发日期可单独留空");
-                validateLength(certificate.certificateNo, 128, "第" + (index + 1) + "条CE证书编号");
+            for (CeCertificate certificate : ceCertificates) {
+                if (certificate == null || blank(certificate.revision))
+                    throw invalidParamException("CE证书记录须填写Rev.版本");
+                validateLength(certificate.certificateNo, 128, "CE证书编号");
             }
         }
         if (effectiveDate != null && expiryDate != null && !effectiveDate.isBefore(expiryDate)) throw invalidParamException("生效日期必须早于有效期至");
@@ -206,7 +231,7 @@ public class DccRegistrationCertificateFacts {
     // Only user-entered facts. Existing project bindings, import evidence and audit data stay server-owned.
     public static void validateFilingInput(String json) {
         Set<String> allowed = Set.of("certificateType", "classification", "ownProduct", "projectCodeIds",
-                "certificateNo", "approvalDate");
+                "certificateNo", "approvalDate", "catalogDetailIds");
         JsonUtils.parseObject(json, java.util.Map.class).forEach((key, value) -> {
             if (value != null && !allowed.contains(key))
                 throw invalidParamException("备案凭证不支持字段：" + key);
@@ -218,13 +243,15 @@ public class DccRegistrationCertificateFacts {
     @com.fasterxml.jackson.annotation.JsonIgnore
     public List<Long> boundProjectCodeIds() {
         var ids = new java.util.LinkedHashSet<Long>();
-        if (projectCodeIds != null) ids.addAll(projectCodeIds);
+        // Explicit project choices are independent of preserved catalog snapshots.
+        if (projectCodeIds != null) return new java.util.ArrayList<>(new java.util.LinkedHashSet<>(projectCodeIds));
         if (projectProducts != null) {
             for (var product : projectProducts) {
                 if (product == null) throw invalidParamException("产品关联不能为空");
                 ids.add(product.projectCodeId());
             }
         }
+        if (projectProduct != null) ids.add(projectProduct.projectCodeId());
         return new java.util.ArrayList<>(ids);
     }
     private static void validateLength(String value, int max, String label) {

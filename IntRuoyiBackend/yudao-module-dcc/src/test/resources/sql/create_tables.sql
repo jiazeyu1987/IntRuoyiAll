@@ -3004,7 +3004,18 @@ CREATE TABLE IF NOT EXISTS dcc_project_product_identity_claim (
     PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS dcc_product_catalog_node (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
+  depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), source_key VARCHAR(64),
+  sort_order BIGINT NOT NULL, creator VARCHAR(64), updater VARCHAR(64), UNIQUE(tenant_id,source_key)
+);
+INSERT INTO dcc_product_catalog_node(tenant_id,parent_id,depth,name,source_key,sort_order)
+SELECT 1,0,1,'瑛泰产品（含璞慧、七木）','瑛泰产品',1 WHERE NOT EXISTS (
+  SELECT 1 FROM dcc_product_catalog_node WHERE tenant_id=1 AND source_key='瑛泰产品'
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_product_catalog` (
+  directory_node_id BIGINT,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `data_source` varchar(64) NOT NULL,
   `original_row_no` int NOT NULL,

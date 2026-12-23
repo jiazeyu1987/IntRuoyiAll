@@ -75,6 +75,13 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
       const sections = []
       for (const section of ['attributes', 'certificate', 'supplement']) sections.push(await render(model, section))
       const grouped = sections.flatMap(labels)
+      // The bilingual inputs now live together in the parent, above the shared sections.
+      const upload = fs.readFileSync('src/views/dcc/registration-certificate/upload/UploadDialog.vue', 'utf8')
+      if (certificateType !== 'DOMESTIC') {
+        const english = [...upload.matchAll(/<label for="creation-product-name-en">(?:<span[^>]*>\*<\/span>)?([^<]+)<\/label>/g)]
+        assert.equal(english.length, 1)
+        grouped.push(english[0][1])
+      }
       const expected = facts.creationFieldsFor(certificateType).map(field => facts.factLabels[field])
       if (certificateType === 'FDA') {
         expected[expected.indexOf('证件持证主体')] = '510(k) / PMA Holder（持证主体）'
@@ -105,10 +112,26 @@ test('prototype layout orders domestic dates, CE revisions and FDA approval fiel
   }
 })
 
+test('CE Class III shows both required records and the three allowed notified body codes', async () => {
+  const model = { ...facts.emptyFacts(), certificateType: 'CE', classification: 'Class III' }
+  const html = await render(model, 'certificate')
+  const body = html.match(/<select[^>]*id="creation-notifiedBodyCode"[^>]*>(.*?)<\/select>/s)
+  assert.ok(body)
+  assert.match(body[0], /aria-required="true"/)
+  assert.deepEqual([...body[1].matchAll(/<option value="(\d+)"/g)].map(match => match[1]), ['0123', '2797', '2764'])
+  assert.match(html, /EU QMS.*EU TD/s)
+  assert.equal((html.match(/value="Rev.00"/g) ?? []).length, 2)
+  assert.doesNotMatch(html, /添加证书记录|删除/)
+})
+
 test('creation and change share the layout and Chinese date picker', async () => {
  const base='src/views/dcc/registration-certificate/'
  for(const file of ['upload/UploadDialog.vue','change/ChangeDialog.vue']){
   const source=fs.readFileSync(base+file,'utf8')
+  assert.match(source, /v-if="facts.certificateType !== 'DOMESTIC'"[^>]*><label for="[^"]+-product-name-en">(?:<span[^>]*>\*<\/span>)?产品英文名称/)
+  assert.match(source, /v-model="facts.productNameEn"[^>]*maxlength="4096"/)
+  assert.ok(source.indexOf('产品英文名称') < source.indexOf('产品名称备注'))
+  assert.match(source, /请输入产品名称备注[^>]*maxlength="255"/)
   assert.match(source,/class="certificate-creation-dialog"/);assert.match(source,/creationForm.css/)
   for(const section of ['attributes','certificate','supplement'])assert.match(source,new RegExp('<CreationFactsFields[^>]*section="'+section+'"'))
   assert.doesNotMatch(source,/拆分为「审批信息」|横向并排上传|支持点击选择或拖拽/)

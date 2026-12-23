@@ -52,7 +52,9 @@ public class DccRegistrationCertificateAttributeController {
         if(ids!=null) return success(uploads.selectedProjectCandidates(TenantContextHolder.getRequiredTenantId(),getLoginUserId(),ids));
         var query=new DccProjectCodePageReqVO();query.setPageNo(1);query.setPageSize(PageParam.PAGE_SIZE_NONE);
         query.setKeyword(keyword);query.setStatus("ENABLE");
-        return success(projects.getProjectCodePage(query).getList().stream().map(item->{
+        return success(projects.getProjectCodePage(getLoginUserId(), query).getList().stream()
+                .filter(item -> !item.isLibrary() && item.getProjectCode() != null && !item.getProjectCode().isBlank())
+                .map(item->{
             Map<String,Object> row=new LinkedHashMap<>();row.put("id",item.getId());row.put("projectCode",item.getProjectCode());row.put("projectName",item.getProjectName());return row;
         }).toList());
     }

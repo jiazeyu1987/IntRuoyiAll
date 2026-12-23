@@ -58,7 +58,7 @@ const labels: Record<string, string> = {
   DOMESTIC_INSTRUCTIONS: '说明书', DOMESTIC_OTHER_FILE: '其他',
   CHANGE_MODEL_SPECIFICATION: '型号规格变更对比表', CHANGE_TECHNICAL_REQUIREMENTS: '技术要求变更对比表',
   CHANGE_OTHER_FILE: '其他', CE_DOC: 'DOC', CE_IFU: '说明书', CE_OTHER_FILE: '其他',
-  CE_PRODUCT_PROOF_LETTER: '产品证明信', CE_RENEWAL_CONTRACT: 'CE延续合同', CE_RENEWAL_QUOTATION: 'CE延续报价',
+  CE_PRODUCT_PROOF_LETTER: '产品证明信', CE_PRODUCT_LIST_PROOF: '产品清单证明信', CE_RENEWAL_CONTRACT: 'CE延续合同', CE_RENEWAL_QUOTATION: 'CE延续报价',
   FDA_SE_LETTER: 'Substantially Equivalent (SE) Letter', FDA_PRODUCT_DESCRIPTION_SUMMARY: '510(k) Summary',
   FDA_INDICATIONS_FOR_USE: 'Indications for Use', FDA_PRODUCT_DESCRIPTION_LABELING: 'Labeling',
   FDA_PRODUCT_DESCRIPTION_OTHER: '其他', FDA_PRODUCT_DESCRIPTION: '产品描述',
@@ -77,7 +77,7 @@ export const selectionProblems = (selection: FdaSelection, number?: string) => {
 }
 const domestic = ['DOMESTIC_MODEL_SPECIFICATION', 'DOMESTIC_TECHNICAL_REQUIREMENTS', 'DOMESTIC_OTHER_FILE']
 const changeKinds = ['CHANGE_MODEL_SPECIFICATION', 'CHANGE_TECHNICAL_REQUIREMENTS', 'CHANGE_OTHER_FILE']
-const ce = ['CE_DOC', 'CE_IFU', 'CE_OTHER_FILE']
+const ce = ['CE_PRODUCT_LIST_PROOF', 'CE_DOC', 'CE_IFU', 'CE_OTHER_FILE']
 const isRenewal = (a: RegistrationArchive) => a.version.versionType === 'RENEWAL_CERTIFICATE'
 export const snapshotFor = (archive: RegistrationArchive, id: Id) => {
   const snapshot = archive.snapshots.find(s => same(s.id, id) && same(s.versionId, archive.version.id))

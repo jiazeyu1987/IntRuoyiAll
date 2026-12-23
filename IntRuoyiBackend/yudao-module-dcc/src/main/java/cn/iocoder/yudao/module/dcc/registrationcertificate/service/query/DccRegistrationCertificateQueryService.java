@@ -14,6 +14,9 @@ public interface DccRegistrationCertificateQueryService {
 
     DccRegistrationCertificatePageItem getExportRow(Long tenantId, Long actorId, Long versionId);
 
+    DccRegistrationCertificateCatalogPage getCatalogPage(
+            Long tenantId, Long actorId, DccRegistrationCertificatePageQuery query, DccRequestAuditContext auditContext);
+
     PageResult<DccRegistrationCertificatePageItem> getPage(
             Long tenantId, Long actorId, DccRegistrationCertificatePageQuery query,
             DccRequestAuditContext auditContext);

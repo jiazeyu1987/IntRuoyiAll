@@ -16,36 +16,15 @@ const source = fs.readFileSync('src/views/dcc/registration-certificate/index/ind
 const { formatRegistrationCertificateDate } = load('src/views/dcc/registration-certificate/shared/state.ts')
 const { parseFacts, isFiling } = load('src/views/dcc/registration-certificate/shared/facts.ts')
 
-test('old-index expiry cell renders the public DTO without private factsJson', () => {
-  // Compile the actual scoped-slot body, so restoring the old parseFacts call fails this test.
-  const oldTemplate = source.split('data-testid="registration-certificate-old-index"')[1]
-  const column = oldTemplate.match(/<el-table-column\b[^>]*prop="expiryDate"[^>]*>([\s\S]*?)<\/el-table-column>/)
-  assert.ok(column, 'old-index expiry column must exist')
-  const slot = column[1].match(/<template #default="\{ row \}">([\s\S]*?)<\/template>/)
-  assert.ok(slot, 'expiry column must render a row slot')
-  const compiled = compileTemplate({ id: 'old-expiry-regression', source: `<span>${slot[1]}</span>` })
-  assert.deepEqual(compiled.errors, [])
-  const out = {}
-  new Function('exports', 'require', transpile(compiled.code))(out, id => {
-    assert.equal(id, 'vue')
-    return vue
-  })
-  for (const [certificateType, expiryDate, expected, classification] of [
-    ['DOMESTIC', '2010-03-01', '—', 'Ⅰ类'],
-    ['DOMESTIC', '2031-09-01', '2031-09-01'],
-    ['CE', [2032, 10, 2], '2032-10-02'],
-    ['FDA', null, '不适用']
-  ]) {
-    const row = { certificateId: 1, versionId: 2, certificateType, classification, certificateNo: 'OLD-TEST', versionNo: 1, status: 'OLD', expiryDate }
-    assert.equal(Object.hasOwn(row, 'factsJson'), false)
-    const node = out.render({ row, formatRegistrationCertificateDate, parseFacts, isFiling }, [])
-    assert.equal(node.children.trim(), expected)
-  }
+test('the current list leaves old index access to the existing backend and routes by the selected version', () => {
+  assert.doesNotMatch(source, /registration-certificate-old-index|label="老证"/)
+  assert.match(source, /openDetail\(row\.certificateId, row\.versionId\)/)
+  assert.match(source, /versionId: String\(versionId\)/)
 })
 const legacyOrder = ['certificateType', 'certificateNo', 'productName', 'ownerCompanyName', 'status', 'expiryDate', 'reminder', 'classification', 'projectCode', 'hasProjectCode', 'versionNo', 'approvalDate', 'effectiveDate', 'hasRegistrationFile', 'remark', 'actions']
 const order = [
-  'certificateType', 'status', 'productNameEn', 'productName', 'projectCode', 'submissionType',
-  'certificateNo', 'ceCertificateNo', 'kpNumber', 'productCode', 'classification', 'firstApprovalDate',
+  'certificateType', 'status', 'productName', 'displayNumber', 'catalogProductCode', 'projectCode',
+  'submissionType', 'productCode', 'classification', 'firstApprovalDate',
   'approvalDate', 'effectiveDate', 'expiryDate', 'entrustedProduction', 'productionMode', 'notifiedBodyCode',
   'listingNumber', 'listingDate', 'customerHeld', 'customerName', 'factoryRegistrationStatus', 'actions'
 ]
@@ -83,10 +62,10 @@ async function mountColumns(configs, reads) {
 async function renderedColumns(currentColumns) {
   const markup = source.match(/<el-table\s[\s\S]*?(<el-table-column\b[\s\S]*?)<\/el-table>/)
   assert.ok(markup, 'current table must exist')
-  const { ElTag, ElPopover, ElButton } = require('element-plus')
+  const { ElTag, ElPopover, ElButton, ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu } = require('element-plus')
   const headers = []
   const app = vue.createSSRApp({
-    components: { ElTag, ElPopover, ElButton },
+    components: { ElTag, ElPopover, ElButton, ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, Icon: () => null },
     setup: () => ({
       currentColumns,
       sortColumnAttrs: column => ({ sortable: column.sortable }),
@@ -100,7 +79,8 @@ async function renderedColumns(currentColumns) {
     return vue.h('th', props.label)
   })
   await require('vue/server-renderer').renderToString(app)
-  assert.equal(headers[0].type, 'selection')
+  assert.equal(headers[0].fixed, 'left')
+  assert.match(source, /selectedVersionIds\.has\(String\(row.versionId\)\)/)
   assert.equal(headers.at(-1).fixed, 'right')
   assert.equal(headers.at(-1).label, '操作')
   return headers.slice(1).map(column => column.fixed === 'right' ? { ...column, prop: 'actions' } : column)
@@ -128,7 +108,7 @@ test('headers and settings share required order, preserve table key, and compile
     assert.deepEqual(reads, [allTypesKey, legacyKey])
     assert.match(source, /<UnifiedListTemplate\s[^>]*:table-key="CURRENT_TABLE_KEY"[^>]*:columns="currentColumns"/)
     assert.match(source, /:data-user-table-key="CURRENT_TABLE_KEY"/)
-    assert.match(source, /tableKey: CURRENT_TABLE_KEY[\s\S]*?= useCurrentListColumns\(appliedExportQuery\)/)
+    assert.match(source, /tableKey: CURRENT_TABLE_KEY[\s\S]*?= useCurrentListColumns\(appliedExportQuery, canReadDirectory.value\)/)
   } finally { view.unmount() }
   const descriptor = parse(source).descriptor
   const script = compileScript(descriptor, { id: 'certificate-list' })
@@ -145,9 +125,9 @@ test('old visibility and widths survive; new type defaults visible and persists 
   try {
     assert.equal(column('certificateType').visible, true)
     assert.equal(column('classification').visible, false)
-    assert.equal(column('certificateNo').width, 235)
+    assert.equal(column('displayNumber').width, 235)
     const headers = await renderedColumns(view.state.columns.value)
-    assert.equal(headers.find(item => item.prop === 'certificateNo').width, 235)
+    assert.equal(headers.find(item => item.prop === 'displayNumber').width, 235)
     assert.deepEqual(headers.map(item => item.prop),
       [...order.filter(key => !['classification', 'actions'].includes(key)), 'ownerCompanyName', 'reminder', 'actions'])
     column('certificateType').visible = false

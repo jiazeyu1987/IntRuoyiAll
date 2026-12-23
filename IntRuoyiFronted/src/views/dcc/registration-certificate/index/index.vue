@@ -6,28 +6,10 @@
       @tab-change="handleTabChange"
     >
       <el-tab-pane name="current" label="注册证">
-        <div data-testid="registration-certificate-current-tab">
-          <ListFilters v-model:query="queryParams" :applied="appliedExportQuery" @search="submitCurrentFilters"/>
-          <el-alert v-if="currentColumnLoadError" :title="currentColumnLoadError" type="error" :closable="false" />
-          <el-alert v-if="currentQueryError" :title="currentQueryError" type="error" show-icon :closable="false" class="mb-12px" />
-          <UnifiedListTemplate
-            class="registration-certificate-current-list"
-            :table-key="CURRENT_TABLE_KEY"
-            :query-model="queryParams"
-            label-width="82px"
-            query-form-test-id="registration-certificate-current-filter-form"
-            :columns="currentColumns"
-            :column-saving="currentColumnSaving"
-            :total="total"
-            single-line-toolbar
-            v-model:page="queryParams.pageNo"
-            v-model:limit="queryParams.pageSize"
-            @column-change="saveCurrentColumnConfig"
-            @pagination="loadCurrentPagination"
-            v-model:sort-state="currentSortState"
-            @sort-change="handleCurrentSortChange"
-          >
-            <template #actions>
+        <div class="registration-list" data-testid="registration-certificate-current-tab">
+          <ListFilters
+            ref="filtersRef" v-model:query="queryParams" :tree="canReadDirectory ? tree : undefined"
+            :applied="appliedExportQuery" @search="submitCurrentFilters">
               <el-button v-hasPermi="['dcc:registration-certificate:config:query']" @click="configRouter.push({ name: 'DccRegistrationCertificateConfig' })">注册证配置</el-button>
               <el-button
                 v-hasPermi="['dcc:registration-certificate:config:query']"
@@ -45,7 +27,8 @@
                 :query="appliedExportQuery"
                 :draft="queryParams"
                 :record-ids="selectedCertificates.map(row => row.versionId)"
-                :total="total"
+                :total="versionTotal"
+                :directory-path="currentPath"
                 :disabled-reason="exportDisabledReason"
               />
               <el-button v-if="canUploadRegistrationCertificate" type="primary" @click="openUploadDialog">
@@ -59,10 +42,56 @@
                 @click="handleDeleteCertificate()"
               >
                 <Icon icon="ep:delete" class="mr-5px" />删除
-                <span v-if="selectedCertificates.length">（{{ selectedCertificates.length }}）</span>
+                <span v-if="selectedCertificates.length">（{{ deletionRows.length }}）</span>
               </el-button>
-            </template>
-
+              <UserTableColumnSettings
+                :columns="currentColumns" :saving="currentColumnSaving || columnLoading" reorderable
+                :show-reset="false" @change="saveCurrentColumnConfig" />
+          </ListFilters>
+          <el-alert v-if="currentColumnLoadError" :title="currentColumnLoadError" type="error" :closable="false">
+            <el-button link type="primary" @click="loadColumns">重试</el-button>
+          </el-alert>
+          <el-alert v-if="currentQueryError" :title="currentQueryError" type="error" show-icon :closable="false">
+            <el-button link type="primary" @click="retryQuery">重试</el-button>
+          </el-alert>
+          <div
+            ref="workspace" class="catalog-workspace" :class="{ dragging, overlay: available < 762 }"
+            @scroll.capture="scroll">
+            <ProductDirectory
+              v-if="canReadDirectory" v-show="!view.hidden" ref="panel"
+              :style="{ width: width + 'px' }" :tree="tree" :selected-id="selectedId" :counts="counts"
+              :ready="currentQuerySucceeded && !loading" v-model:opened="view.opened"
+              @hide="toggle" @scroll="rememberTree" @select="selectDirectory" @changed="directoryChanged" />
+            <div
+              v-if="canReadDirectory && !view.hidden && available >= 762" class="splitter"
+              role="separator" aria-label="调整目录宽度" tabindex="0" aria-orientation="vertical"
+              aria-valuemin="270" :aria-valuemax="Math.min(620, available - 492)" :aria-valuenow="width"
+              title="拖动调整目录宽度，双击恢复默认宽度"
+              @pointerdown.prevent="startDrag" @pointermove="move" @lostpointercapture="endDrag"
+              @dblclick="doubleClick" @keydown.left.prevent="resize(width - 10)" @keydown.right.prevent="resize(width + 10)">
+            </div>
+            <section class="catalog-results">
+              <header class="catalog-summary">
+                <el-button v-if="canReadDirectory" link :title="view.hidden ? '展开目录' : '收起目录'" @click="toggle">
+                  <Icon :icon="view.hidden ? 'ep:expand' : 'ep:fold'" :size="18" />
+                  <span v-if="view.hidden">产品目录</span>
+                </el-button>
+                <strong class="catalog-path" :title="currentPath">{{ currentPath }}</strong>
+                <span v-if="currentQuerySucceeded" class="catalog-counts">
+                  <template v-if="canReadDirectory"><b>{{ total }}</b> 条明细 · <b>{{ certificateTotal }}</b> 张证件</template>
+                  <template v-else>共 {{ total }} 条记录</template>
+                </span>
+                <el-button class="density" link type="primary" @click="dense = !dense">{{ dense ? '标准行高' : '紧凑行高' }}</el-button>
+              </header>
+              <UnifiedListTemplate
+                v-if="initialized"
+                class="registration-certificate-current-list"
+                :table-key="CURRENT_TABLE_KEY" :query-model="queryParams" :show-query-form="false"
+                :columns="currentColumns" :total="total"
+                :page="queryParams.pageNo" :limit="queryParams.pageSize"
+                @pagination="loadCurrentPagination"
+                v-model:sort-state="currentSortState" @sort-change="handleCurrentSortChange"
+              >
             <template #table="{ sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
               <div class="registration-certificate-current-table-scroll-region">
                 <el-table
@@ -79,12 +108,20 @@
                   :stripe="true"
                   :show-overflow-tooltip="true"
                   scrollbar-always-on
-                  row-key="versionId"
+                  :row-key="rowKey"
+                  :default-sort="initialTableSort"
+                  :class="{ dense }"
+                  @row-click="openRow"
                   @header-dragend="handleCurrentHeaderDragend"
                   @sort-change="handleTemplateSortChange"
-                  @selection-change="handleCertificateSelectionChange"
                 >
-                <el-table-column v-if="canDeleteRegistrationCertificate" width="55" fixed="left" align="center">
+                <template #empty>
+                  <div class="list-empty" v-if="!loading && !currentQueryError">
+                    {{ hasCertificates ? '没有符合筛选条件的记录' : '暂无注册证信息' }}
+                    <el-button v-if="hasCertificates" link type="primary" @click="filtersRef?.clear()">清除筛选</el-button>
+                  </div>
+                </template>
+                <el-table-column width="44" fixed="left" align="center">
                   <template #header>
                     <el-checkbox
                       aria-label="全选当前查询结果（含所有页）"
@@ -97,6 +134,7 @@
                   </template>
                   <template #default="{ row }">
                     <el-checkbox
+                      @click.stop
                       :aria-label="`选择注册证 ${row.certificateNo || row.certificateId}`"
                       :model-value="selectedVersionIds.has(String(row.versionId))"
                       :disabled="!currentQuerySucceeded || selectingAll || deletingCertificate"
@@ -104,7 +142,6 @@
                     />
                   </template>
                 </el-table-column>
-                <el-table-column v-else type="selection" :reserve-selection="true" width="55" fixed="left" />
                 <el-table-column
                   v-for="column in currentColumns.filter(item => item.visible && item.key !== 'actions')"
                   :key="column.key"
@@ -112,6 +149,7 @@
                   :label="column.label"
                   :width="column.width"
                   :min-width="column.minWidth"
+                  :show-overflow-tooltip="!['productName', 'displayNumber'].includes(column.key)"
                   v-bind="sortColumnAttrs(column)"
                 >
                   <template #default="{ row }">
@@ -127,191 +165,46 @@
                     >
                       {{ formatRegistrationCertificateReminder(row.visualState) }}
                     </el-tag>
-                    <el-popover v-else-if="column.key==='ceCertificateNo' && cellValue(row,column.key)" trigger="hover" width="400"><template #reference><span>{{ cellValue(row,column.key) }}</span></template><div style="white-space:pre-wrap;overflow-wrap:anywhere">{{ cellValue(row,column.key) }}</div></el-popover>
-                    <span v-else>{{ cellValue(row,column.key) || '—' }}</span>
+                    <template v-else-if="column.key === 'productName'">
+                      <div
+                        v-for="name in productNames(row)" :key="name.language" :title="name.value"
+                        :class="['product-line', name.language]">{{ name.value }}</div>
+                      <span v-if="!productNames(row).length">—</span>
+                    </template>
+                    <div v-else-if="column.key === 'displayNumber' && cellValue(row, column.key)" class="number-cell">
+                      <el-popover trigger="click" :width="380" placement="bottom-start">
+                        <template #reference>
+                          <button
+                            class="number-text" aria-label="查看完整证书编号"
+                            :title="cellValue(row, column.key)" @click.stop>{{ cellValue(row, column.key) }}</button>
+                        </template>
+                        <div class="whole-number" @click.stop>{{ cellValue(row, column.key) }}</div>
+                      </el-popover>
+                      <el-button
+                        link type="primary" title="复制证书编号" aria-label="复制证书编号"
+                        @click.stop="copyNumber(row)"><Icon icon="ep:copy-document" /></el-button>
+                    </div>
+                    <span v-else>{{ cellValue(row, column.key) || '—' }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column
-                  v-if="isCurrentColumnVisible('actions')"
-                  label="操作"
-                  align="center"
-                  fixed="right"
-                  :width="getCurrentColumnWidthString('actions', 270)"
-                >
+                  v-if="isCurrentColumnVisible('actions')" label="操作" align="center"
+                  fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 88)">
                   <template #default="{ row }">
-                    <div class="registration-certificate-row-actions registration-certificate-row-actions--compact">
-                      <el-button
-                        v-if="row.status === 'CURRENT' && canChangeRegistrationCertificate"
-                        link
-                        type="primary"
-                        :disabled="row.hasPendingChange || row.hasPendingRenewal"
-                        @click="selectedModifyId=row.certificateId;showModifyDialog=true"
-                      >修改</el-button>
-                      <el-button link type="primary" @click="openDetail(row.certificateId, row.versionId)">
-                        详情
-                      </el-button>
-                      <el-button
-                        v-if="row.status === 'CURRENT' && !isFiling(parseFacts(row.factsJson)) && parseFacts(row.factsJson).certificateType !== 'FDA' && canRenewRegistrationCertificate"
-                        link
-                        type="primary"
-                        @click="openRenewalDialog(row)"
-                      >
-                        延续
-                      </el-button>
-                      <el-button
-                        v-if="row.status === 'CURRENT' && row.hasPendingChange === false && canChangeRegistrationCertificate"
-                        link
-                        type="primary"
-                        @click="openChange(row)"
-                      >
-                        变更
-                      </el-button>
-                      <el-button
-                        v-if="canDeleteRegistrationCertificate"
-                        link
-                        type="danger"
-                        :disabled="deletingCertificate || selectingAll || !currentQuerySucceeded || row.hasPendingChange || row.hasPendingRenewal"
-                        @click="handleDeleteCertificate(row)"
-                      >删除</el-button>
-                    </div>
+                    <el-button
+                      v-if="row.status === 'CURRENT' && (canChangeRegistrationCertificate || mayRenew(row))"
+                      link type="primary" :disabled="row.hasPendingChange || row.hasPendingRenewal || !currentQuerySucceeded"
+                      @click.stop="openModify(row)">修改</el-button>
+                    <span v-else>—</span>
                   </template>
                 </el-table-column>
                 </el-table>
               </div>
             </template>
-          </UnifiedListTemplate>
-        </div>
-      </el-tab-pane>
-
-      <el-tab-pane name="old" label="老证">
-        <div data-testid="registration-certificate-old-index">
-          <el-alert v-if="oldQueryError" :title="oldQueryError" type="error" show-icon :closable="false" class="mb-12px" />
-          <UnifiedListTemplate
-            :table-key="OLD_TABLE_KEY"
-            :query-model="oldQueryParams"
-            label-width="82px"
-            query-form-test-id="registration-certificate-old-filter-form"
-            :filter-definitions="oldQuickFilterDefinitions"
-            :quick-filter-state="oldQuickFilter.state"
-            :selected-filter-definition="oldQuickFilter.selectedDefinition.value"
-            :operator-options="oldQuickFilter.operatorOptions.value"
-            :columns="oldColumns"
-            :column-saving="oldColumnSaving"
-            :show-column-reset="false"
-            :total="oldTotal"
-            v-model:page="oldQueryParams.pageNo"
-            v-model:limit="oldQueryParams.pageSize"
-            @update:quick-filter-state="oldQuickFilter.updateState"
-            @quick-filter-query="oldQuickFilter.applyQuickFilter"
-            @column-change="saveOldColumnConfig"
-            @pagination="loadOldIndexPage"
-            v-model:sort-state="oldSortState"
-            @sort-change="handleOldSortChange"
-            server-filter
-            :server-filter-query="loadOldIndexPage"
-            :column-filter-definitions="listColumnFilterDefinitions1"
-          >
-            <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
-              <el-table
-                v-loading="oldLoading"
-                data-user-table-column-explicit
-                :data-user-table-key="OLD_TABLE_KEY"
-                :data="resolveRows(oldList)"
-                border
-                :stripe="true"
-                :show-overflow-tooltip="true"
-                row-key="versionId"
-                @header-dragend="handleOldHeaderDragend"
-                @sort-change="handleTemplateSortChange"
-              >
-                <el-table-column
-                  v-if="isOldColumnVisible('certificateNo')"
-                  label="注册证编号 / 备案编号"
-                  prop="certificateNo"
-                  :min-width="getOldColumnMinWidthString('certificateNo', 180)"
-                  :width="getOldColumnWidthString('certificateNo')"
-                  v-bind="sortColumnAttrs('certificateNo')"
-                />
-                <el-table-column
-                  v-if="isOldColumnVisible('ownerCompanyName')"
-                  label="所属公司"
-                  prop="ownerCompanyName"
-                  :min-width="getOldColumnMinWidthString('ownerCompanyName', 180)"
-                  :width="getOldColumnWidthString('ownerCompanyName')"
-                  v-bind="sortColumnAttrs('ownerCompanyName')"
-                />
-                <el-table-column
-                  v-if="isOldColumnVisible('productName')"
-                  label="产品"
-                  prop="productName"
-                  :min-width="getOldColumnMinWidthString('productName', 180)"
-                  :width="getOldColumnWidthString('productName')"
-                  v-bind="sortColumnAttrs('productName')"
-                />
-                <el-table-column
-                  v-if="isOldColumnVisible('classification')"
-                  label="分类"
-                  prop="classification"
-                  :min-width="getOldColumnMinWidthString('classification', 110)"
-                  :width="getOldColumnWidthString('classification')"
-                  v-bind="sortColumnAttrs('classification')"
-                >
-                  <template #default="{ row }">{{ classificationLabel(row.certificateType, row.classification) }}</template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isOldColumnVisible('versionNo')"
-                  label="版本"
-                  prop="versionNo"
-                  align="center"
-                  :width="getOldColumnWidthString('versionNo', 90)"
-                  v-bind="sortColumnAttrs('versionNo')"
-                />
-                <el-table-column
-                  v-if="isOldColumnVisible('status')"
-                  label="状态"
-                  prop="status"
-                  align="center"
-                  :width="getOldColumnWidthString('status', 130)"
-                  v-bind="sortColumnAttrs('status')"
-                >
-                  <template #default="{ row }">
-                    <el-tag :type="getRegistrationCertificateStatusTagType(row.status, row.visualState, row.expiryDate)">
-                      {{ row.status === 'OLD'
-                        ? isFiling(row) ? '已被替换' : '已被替换，原有效期至 ' + formatRegistrationCertificateDate(row.expiryDate)
-                        : formatRegistrationCertificateStatus(row.status, row.visualState, row.expiryDate) }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="oldQueryParams.certificateType !== 'FDA' && isOldColumnVisible('expiryDate')"
-                  label="原有效期至"
-                  prop="expiryDate"
-                  :width="getOldColumnWidthString('expiryDate', 140)"
-                  v-bind="sortColumnAttrs('expiryDate')"
-                >
-                  <template #default="{ row }">
-                    {{ isFiling(row) ? '—' : row.certificateType === 'FDA' ? '不适用' : formatRegistrationCertificateDate(row.expiryDate) }}
-                  </template>
-                </el-table-column>
-                <el-table-column
-                  v-if="isOldColumnVisible('actions')"
-                  label="操作"
-                  align="center"
-                  fixed="right"
-                  :width="getOldColumnWidthString('actions', 140)"
-                >
-                  <template #default="{ row }">
-                    <div class="registration-certificate-row-actions registration-certificate-row-actions--compact registration-certificate-row-actions--old-manager-view">
-                      <el-button link type="primary" @click="openOldDetail(row.certificateId, row.versionId)">
-                        查看
-                      </el-button>
-                      <el-button v-hasPermi="['dcc:registration-certificate:access-request:create']" link type="primary" :loading="requestingOldAccessId === String(row.certificateId)" :disabled="!!requestingOldAccessId" @click="requestOldAccess(row.certificateId)">申请查看</el-button>
-                    </div>
-                  </template>
-                </el-table-column>
-              </el-table>
-            </template>
-          </UnifiedListTemplate>
+              </UnifiedListTemplate>
+              <div v-else v-loading="loading" class="loading-area"></div>
+            </section>
+          </div>
         </div>
       </el-tab-pane>
 
@@ -326,7 +219,7 @@
         >
           <el-alert type="warning" :closable="false" show-icon title="此操作会实际处理当前租户所有符合条件的注册证，影响共享数据。">
             按所选业务日期检查到期办理任务、启用到期的新版本，并按通知配置生成和发送提醒。
-            运行结果显示在下方；请在当前证、老证及办理任务中核对业务变化。
+            运行结果显示在下方；请在注册证列表及办理任务中核对业务变化。
           </el-alert>
           <div class="registration-certificate-business-time-controls">
             <el-date-picker
@@ -366,61 +259,46 @@
     v-model="showUploadDialog"
     @saved="handleUploadSaved"
   />
-  <RegistrationCertificateRenewalDialog
-    v-model="showRenewalDialog"
-    :certificate="selectedRenewalCertificate"
-    @saved="handleRenewalSaved"
-  />
-  <RegistrationCertificateChangeDialog
-    v-model="showChangeDialog"
-    :certificate="selectedChangeCertificate"
-    @saved="handleChangeSaved"
-  />
-  <ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" @saved="loadPage" />
+  <ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" :version-id="selectedModifyVersion" @saved="loadPage" />
   <RegistrationCertificateReminderConfigDialog ref="reminderConfigDialogRef" />
 </template>
 
 <script setup lang="ts">
-import type { ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
+import UserTableColumnSettings from '@/components/UserTableColumnSettings/index.vue'
+import ProductDirectory from './ProductDirectory.vue'
+import { useCatalogLayout } from './useCatalogLayout'
+import { buildDirectory } from './directoryModel'
+import { getRegistrationCatalogPage, type CatalogDirectory, type CatalogPage } from '@/api/dcc/registrationCertificate/catalog'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
+import { readPreference } from '@/hooks/web/useOperationPreferences'
 
-import { isFiling, classificationLabel, parseFacts } from '../shared/facts'
+import { isFiling, parseFacts } from '../shared/facts'
 import ListFilters from './ListFilters.vue'
-import { cellValue, classificationFilterOptions, labels } from './listModel'
+import { cellValue, classificationFilterOptions, labels, productNames, rowKey } from './listModel'
 import { useCurrentListColumns } from './useCurrentListColumns'
 import ModifyDialog from '../modify/ModifyDialog.vue'
 import MyApplications from '../upload/MyApplications.vue'
 const configRouter = useRouter()
-import { computed, nextTick, onActivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
   deleteRegistrationCertificate,
-  submitRegistrationCertificateAccessRequest,
-  getRegistrationCertificateOldIndexPage,
   getRegistrationCertificatePage,
   simulateRegistrationCertificateBusinessTimeDailyRun,
-  type DccRegistrationCertificateOldIndexItemVO,
   type DccRegistrationCertificatePageItemVO,
   type DccRegistrationCertificatePageReqVO,
   type RegistrationCertificateSortField
 } from '@/api/dcc/registrationCertificate'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import {
-  useTableQuickFilter,
   type TableQuickFilterDefinition
 } from '@/hooks/web/useTableQuickFilter'
-import {
-  useUserTableColumns,
-  type UserTableColumnDefinition
-} from '@/hooks/web/useUserTableColumns'
 import WorkbookImport from '../historical-import/WorkbookImport.vue'
 import ExcelExportButton from './ExcelExportButton.vue'
 import { cloneExportQuery, exportQueryKey } from './exportScope'
 import RegistrationCertificateUploadDialog from '../upload/UploadDialog.vue'
 import { getRegistrationCertificateQueryError } from '../shared/queryValidation'
-import RegistrationCertificateRenewalDialog from '../renewal/RenewalDialog.vue'
-import RegistrationCertificateChangeDialog from '../change/ChangeDialog.vue'
 import RegistrationCertificateReminderConfigDialog from '../config/ReminderConfigDialog.vue'
 import { checkPermi, checkRole } from '@/utils/permission'
 import { useUserStore } from '@/store/modules/user'
@@ -428,7 +306,6 @@ import { createSecureUuid } from '@/utils/uuid'
 import {
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS,
   REGISTRATION_CERTIFICATE_STATUS_OPTIONS,
-  formatRegistrationCertificateDate,
   formatRegistrationCertificateReminder,
   formatRegistrationCertificateStatus,
   getRegistrationCertificateReminderTagType,
@@ -456,13 +333,10 @@ const canBatchExportRegistrationCertificates = computed(() =>
 
 const isRegistrationCertificateRoute = () => route.path === REGISTRATION_CERTIFICATE_ROUTE_PATH
 
-const activeTab = ref<'current' | 'old' | 'test' | 'applications'>('current')
+const activeTab = ref<'current' | 'test' | 'applications'>('current')
 const currentRequest = useLatestListRequest()
-const oldRequest = useLatestListRequest()
 const currentQueryError = ref('')
-const oldQueryError = ref('')
 const loading = currentRequest.loading
-const oldLoading = oldRequest.loading
 const list = ref<DccRegistrationCertificatePageItemVO[]>([])
 type CertificateSelection = Pick<DccRegistrationCertificatePageItemVO,
   'certificateId' | 'versionId' | 'certificateNo' | 'productName' | 'rowVersion'>
@@ -473,81 +347,87 @@ const currentTableRef = ref<{ clearSelection: () => void; sort: (prop: string, o
 let synchronizingCurrentSort = false
 const currentQuerySucceeded = ref(false)
 const appliedExportQuery = ref<DccRegistrationCertificatePageReqVO>({})
+const canReadDirectory = computed(() => checkPermi(['dcc:project-code:query']))
+const layout = useCatalogLayout(appliedExportQuery)
+const { workspace, panel, view, width, available, dragging, startDrag, move, endDrag, resize,
+  doubleClick, toggle, scroll, rememberTree } = layout
+const initialized = ref(false)
+const dense = ref(false)
+const directory = ref<CatalogDirectory>({ nodes: [], details: [] })
+const tree = computed(() => buildDirectory(directory.value))
+const counts = ref<Record<number, number>>({})
+const certificateTotal = ref(0)
+const versionTotal = ref(0)
+const hasCertificates = ref(false)
+const selectedId = computed(() => appliedExportQuery.value.directoryId ?? 0)
+const currentPath = computed(() => canReadDirectory.value ? tree.value.fullPath(selectedId.value) : '注册证')
+const filtersRef = ref<InstanceType<typeof ListFilters>>()
+// Element Plus applies default-sort after the header mounts, after the restored query has resolved.
+const initialTableSort = computed(() => {
+  const { sortField, sortOrder } = appliedExportQuery.value
+  if (!sortField || !isCurrentColumnVisible(sortField)) return undefined
+  return { prop: sortField, order: sortOrder === 'asc' ? 'ascending' as const : 'descending' as const }
+})
 let submittedFilterKey = ''
 const exportDisabledReason = computed(() => loading.value ? '正在查询'
   : currentQueryError.value || !currentQuerySucceeded.value ? '查询失败，请重新查询'
   : total.value === 0 ? '暂无可导出数据' : '')
 const deletingCertificate = ref(false)
 const message = useMessage()
-const handleCertificateSelectionChange = (rows: DccRegistrationCertificatePageItemVO[]) => {
-  if (canDeleteRegistrationCertificate.value) return
-  selectedCertificates.value = [...new Map(rows.map(row => [String(row.versionId), row])).values()]
-}
-const oldList = ref<DccRegistrationCertificateOldIndexItemVO[]>([])
 const total = ref(0)
+const deletionRows = computed(() =>
+  [...new Map(selectedCertificates.value.map(row => [String(row.certificateId), row])).values()])
 const allCertificatesSelected = computed(() =>
-  total.value > 0 && selectedVersionIds.value.size === total.value &&
+  versionTotal.value > 0 && selectedVersionIds.value.size === versionTotal.value &&
   list.value.every(row => selectedVersionIds.value.has(String(row.versionId)))
 )
 const toggleCertificate = (row: CertificateSelection, checked: boolean | string | number) => {
+  selectedCertificates.value = selectedCertificates.value.filter(item => String(item.versionId) !== String(row.versionId))
   if (checked) selectedCertificates.value.push(row)
-  else selectedCertificates.value = selectedCertificates.value.filter(item => String(item.versionId) !== String(row.versionId))
+}
+const requestPage = async (query: DccRegistrationCertificatePageReqVO) => {
+  if (canReadDirectory.value) return getRegistrationCatalogPage(query)
+  return getRegistrationCertificatePage(query)
 }
 const toggleAllCertificates = async (checked: boolean | string | number) => {
   if (selectingAll.value || deletingCertificate.value || !currentQuerySucceeded.value) return
   selectedCertificates.value = []
   if (!checked) return
   const expected = total.value
-  if (list.value.length === expected) {
-    selectedCertificates.value = [...list.value]
-    return
-  }
-
-  // 先固定所有页的 ID 和版本，删除后分页位置会改变。
   const generation = currentRequest.generation.value
   const query = cloneExportQuery(appliedExportQuery.value)
   const pageSize = 100
   const rows = new Map<string, CertificateSelection>()
+  const details = new Set<string>()
   const changed = '注册证列表已变化，请重新查询后全选'
   selectingAll.value = true
   try {
-    for (let pageNo = 1; rows.size < expected; pageNo++) {
-      const page = await getRegistrationCertificatePage({ ...query, pageNo, pageSize })
+    for (let pageNo = 1; pageNo <= Math.ceil(expected / pageSize); pageNo++) {
+      const page = list.value.length === expected ? { list: list.value, total: expected }
+        : await requestPage({ ...query, pageNo, pageSize })
       if (generation !== currentRequest.generation.value) return
-      if (page.total !== expected || page.list.length !== Math.min(pageSize, expected - rows.size)) {
+      if (page.total !== expected || page.list.length !== Math.min(pageSize, expected - details.size))
         throw new Error(changed)
-      }
-      for (const { certificateId, versionId, certificateNo, productName, rowVersion } of page.list) {
-        const key = String(certificateId)
-        if (rows.has(key)) throw new Error(changed)
-        rows.set(key, { certificateId, versionId, certificateNo, productName, rowVersion })
+      for (const row of page.list) {
+        if (details.has(rowKey(row))) throw new Error(changed)
+        details.add(rowKey(row))
+        rows.set(String(row.versionId), row)
       }
     }
-    for (const row of list.value) {
-      const match = rows.get(String(row.certificateId))
-      if (!match || String(match.versionId) !== String(row.versionId) || match.rowVersion !== row.rowVersion) {
-        throw new Error(changed)
-      }
-    }
+    if (rows.size !== versionTotal.value || list.value.some(row =>
+      rows.get(String(row.versionId))?.rowVersion !== row.rowVersion)) throw new Error(changed)
     selectedCertificates.value = [...rows.values()]
   } catch (error) {
     message.error(error instanceof Error ? error.message : '全选注册证失败，请重新查询')
-    throw error
   } finally {
     selectingAll.value = false
   }
 }
-const oldTotal = ref(0)
 const showUploadDialog = ref(false)
-const showRenewalDialog = ref(false)
-const selectedRenewalCertificate = ref<DccRegistrationCertificatePageItemVO>()
 const showModifyDialog = ref(false)
 const selectedModifyId = ref<number|string>()
-const showChangeDialog = ref(false)
-const selectedChangeCertificate = ref<DccRegistrationCertificatePageItemVO>()
+const selectedModifyVersion = ref<number|string>()
 const reminderConfigDialogRef = ref<InstanceType<typeof RegistrationCertificateReminderConfigDialog>>()
-
-const OLD_TABLE_KEY = 'dcc.registrationCertificate.old.unifiedViewActionV1'
 
 type RegistrationCertificatePageQuery = DccRegistrationCertificatePageReqVO &
   Required<Pick<PageParam, 'pageNo' | 'pageSize'>> & { listFilters?: string }
@@ -561,21 +441,32 @@ type RegistrationCertificateSortChange = RegistrationCertificateSortState & {
   column?: unknown
 }
 
-const queryParams = reactive<RegistrationCertificatePageQuery>({ pageNo: 1, pageSize: 10, listFilters: undefined as string | undefined })
-const oldQueryParams = reactive<RegistrationCertificatePageQuery>({ pageNo: 1, pageSize: 10, listFilters: undefined as string | undefined })
+const queryParams = reactive<RegistrationCertificatePageQuery>({
+  pageNo: 1, pageSize: 20, ...view.query, listFilters: undefined
+})
+if (canReadDirectory.value) queryParams.directoryId ??= 0
+else {
+  delete queryParams.directoryId
+  delete queryParams.directoryAncestors
+  if (queryParams.combinedFilters) delete queryParams.combinedFilters.catalogProductCode
+  if (queryParams.sortField === 'catalogProductCode') {
+    delete queryParams.sortField
+    delete queryParams.sortOrder
+  }
+}
+appliedExportQuery.value = cloneExportQuery(queryParams)
 const currentSortState = ref<RegistrationCertificateSortState>({})
-const oldSortState = ref<RegistrationCertificateSortState>({})
 const canUploadRegistrationCertificate = computed(() =>
   checkPermi(['dcc:registration-certificate:upload:create']) ||
   checkRole([REGISTRATION_CERTIFICATE_MANAGER_ROLE])
 )
 const canRenewRegistrationCertificate = computed(() =>
   checkPermi(['dcc:registration-certificate:renewal:upload']) ||
-  checkRole([REGISTRATION_CERTIFICATE_MANAGER_ROLE])
+  checkRole(['dcc_registration_certificate_upload'])
 )
 const canChangeRegistrationCertificate = computed(() =>
   checkPermi(['dcc:registration-certificate:change:submit']) ||
-  checkRole([REGISTRATION_CERTIFICATE_MANAGER_ROLE])
+  checkRole(['dcc_registration_certificate_upload'])
 )
 const canRunRegistrationCertificateBusinessTimeSimulation = computed(() =>
   checkPermi(['dcc:registration-certificate:config:update'])
@@ -588,42 +479,17 @@ const CURRENT_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>(
   Object.keys(labels) as RegistrationCertificateSortField[]
 )
 
-const OLD_SERVER_SORT_FIELDS = new Set<RegistrationCertificateSortField>([
-  'certificateNo',
-  'ownerCompanyName',
-  'productName',
-  'classification',
-  'versionNo',
-  'status',
-  'expiryDate'
-])
-
-const oldColumnDefinitions: UserTableColumnDefinition[] = [
-  { key: 'certificateNo', label: '注册证编号 / 备案编号', minWidth: 180, sortable: 'custom' },
-  { key: 'ownerCompanyName', label: '所属公司', minWidth: 180, sortable: 'custom' },
-  { key: 'productName', label: '产品', minWidth: 180, sortable: 'custom' },
-  { key: 'classification', label: '分类', minWidth: 110, sortable: 'custom' },
-  { key: 'versionNo', label: '版本', width: 90, sortable: 'custom' },
-  { key: 'status', label: '状态', width: 130, sortable: 'custom' },
-  { key: 'expiryDate', label: '原有效期至', width: 140, sortable: 'custom' },
-  { key: 'actions', label: '操作', width: 140, hideable: false, business: false, sortable: false }
-]
-
 const { columns: currentColumns, tableKey: CURRENT_TABLE_KEY, saving: currentColumnSaving,
  save: saveCurrentColumnConfig, drag: handleCurrentHeaderDragend,
- loadError: currentColumnLoadError } = useCurrentListColumns(appliedExportQuery)
+ loadError: currentColumnLoadError, loading: columnLoading, load: loadColumns
+} = useCurrentListColumns(appliedExportQuery, canReadDirectory.value)
+// Resolve the first request before mounting the table. Its mount-time defaults must not replace a restored page.
+if (!layout.restored) {
+  const size = readPreference(`list.size.${encodeURIComponent(CURRENT_TABLE_KEY.value + ':page')}`)
+  if (size) queryParams.pageSize = Number(size)
+}
 const isCurrentColumnVisible = (key: string) => currentColumns.value.some(column=>column.key===key && column.visible)
 const getCurrentColumnWidthString = (key: string, fallback?: number) => String(currentColumns.value.find(column=>column.key===key)?.width??fallback??'')
-
-const {
-  columns: oldColumns,
-  saving: oldColumnSaving,
-  isColumnVisible: isOldColumnVisible,
-  getColumnWidthString: getOldColumnWidthString,
-  getColumnMinWidthString: getOldColumnMinWidthString,
-  handleHeaderDragend: handleOldHeaderDragend,
-  saveConfig: saveOldColumnConfig
-} = useUserTableColumns(OLD_TABLE_KEY, oldColumnDefinitions)
 
 const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
   {
@@ -750,97 +616,6 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
   }
 ])
 
-const oldQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
-  {
-    key: 'certificateNo',
-    label: '注册证编号 / 备案编号',
-    type: 'text',
-    queryParamKey: 'certificateNo',
-    placeholder: '输入注册证编号或备案编号'
-  },
-  {
-    key: 'ownerCompanyName',
-    label: '所属公司',
-    type: 'text',
-    queryParamKey: 'ownerCompanyName',
-    placeholder: '输入所属公司'
-  },
-  {
-    key: 'productName',
-    label: '产品名称',
-    type: 'text',
-    queryParamKey: 'productName',
-    placeholder: '输入产品名称'
-  },
-  {
-    key: 'classification',
-    label: '分类',
-    type: 'select',
-    queryParamKey: 'classification',
-    options: classificationFilterOptions(oldQueryParams.certificateType),
-    placeholder: '请选择分类'
-  },
-  {
-    key: 'registrantName',
-    label: '注册人',
-    type: 'text',
-    queryParamKey: 'registrantName',
-    placeholder: '输入注册人'
-  },
-  {
-    key: 'modelSpecification',
-    label: '型号规格',
-    type: 'text',
-    queryParamKey: 'modelSpecification',
-    placeholder: '输入型号规格'
-  },
-  {
-    key: 'productionAddress',
-    label: '生产地址',
-    type: 'text',
-    queryParamKey: 'productionAddress',
-    placeholder: '输入生产地址'
-  },
-  {
-    key: 'entrustedEnterpriseName',
-    label: '受托企业',
-    type: 'text',
-    queryParamKey: 'entrustedEnterpriseName',
-    placeholder: '输入受托企业'
-  },
-  {
-    key: 'projectCode',
-    label: '实际项目代码',
-    type: 'text',
-    queryParamKey: 'projectCode',
-    placeholder: '输入实际项目代码'
-  },
-  {
-    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart', operators: ['gte']
-  },
-  {
-    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd', operators: ['lte']
-  },
-  {
-    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart', operators: ['gte']
-  },
-  {
-    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd', operators: ['lte']
-  },
-  {
-    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart', operators: ['gte']
-  },
-  {
-    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd', operators: ['lte']
-  },
-  {
-    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart', operators: ['gte']
-  },
-  {
-    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd', operators: ['lte']
-  }
-])
-
 const resolveRouteQueryText = (value: unknown) => {
   const rawValue = Array.isArray(value) ? value[0] : value
   if (rawValue === undefined || rawValue === null) {
@@ -851,33 +626,41 @@ const resolveRouteQueryText = (value: unknown) => {
 }
 
 const syncRegistrationCertificateQueryFromRoute = () => {
-  queryParams.productMasterId = resolveRouteQueryText(route.query.productMasterId)
-  queryParams.projectCodeId = resolveRouteQueryText(route.query.projectCodeId)
-  oldQueryParams.productMasterId = resolveRouteQueryText(route.query.productMasterId)
-  oldQueryParams.projectCodeId = resolveRouteQueryText(route.query.projectCodeId)
-  if (queryParams.productMasterId || queryParams.projectCodeId) {
+  const productMasterId = resolveRouteQueryText(route.query.productMasterId)
+  const projectCodeId = resolveRouteQueryText(route.query.projectCodeId)
+  if (queryParams.productMasterId !== productMasterId || queryParams.projectCodeId !== projectCodeId) {
     queryParams.pageNo = 1
-    oldQueryParams.pageNo = 1
+    queryParams.productMasterId = productMasterId
+    queryParams.projectCodeId = projectCodeId
   }
 }
-
-// 自动刷新只更新分页和路由范围。筛选和排序草稿由组合查询显式提交。
-const loadPage = () => {
-  const { combinedFilters, sortField, sortOrder } = appliedExportQuery.value
-  return runCurrentQuery(cloneExportQuery({ ...queryParams, combinedFilters, sortField, sortOrder }))
+const pageQuery = () => cloneExportQuery({
+  ...appliedExportQuery.value, pageNo: queryParams.pageNo, pageSize: queryParams.pageSize,
+  productMasterId: queryParams.productMasterId, projectCodeId: queryParams.projectCodeId
+})
+const loadPage = () => runCurrentQuery(pageQuery())
+const loadCurrentPagination = (payload?: { page?: number; limit?: number }) => {
+  if (payload?.page != null) queryParams.pageNo = payload.page
+  if (payload?.limit != null) queryParams.pageSize = payload.limit
+  return runCurrentQuery(pageQuery(), true)
 }
 const submitCurrentFilters = () => {
-  currentSortState.value = queryParams.sortField ? {key:queryParams.sortField, prop:queryParams.sortField,order:queryParams.sortOrder==='asc'?'ascending':'descending'} : {}
-
-  currentTableRef.value?.clearSelection()
-  selectedCertificates.value = []
-  return runCurrentQuery(cloneExportQuery(queryParams))
+  const id = queryParams.directoryId
+  if (id != null) queryParams.directoryAncestors = tree.value.ancestors(id)
+  return runCurrentQuery(cloneExportQuery(queryParams), true, id !== selectedId.value ? id : undefined)
 }
-const loadCurrentPagination = loadPage
-const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO) => {
+const selectDirectory = (directoryId: number) => {
+  if (available.value < 762) view.hidden = true
+  return runCurrentQuery({ ...pageQuery(), directoryId,
+    directoryAncestors: tree.value.ancestors(directoryId), pageNo: 1 }, true)
+}
+const directoryChanged = (id: number) => runCurrentQuery(pageQuery(), false, id)
+let lastAttempt: DccRegistrationCertificatePageReqVO
+const retryQuery = () => runCurrentQuery(lastAttempt)
+const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO, reset = false, reveal?: number) => {
+  lastAttempt = query
   const filterKey = exportQueryKey(query)
   if (filterKey !== submittedFilterKey) {
-    currentTableRef.value?.clearSelection()
     selectedCertificates.value = []
     submittedFilterKey = filterKey
   }
@@ -885,26 +668,66 @@ const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO) => {
   currentQueryError.value = getRegistrationCertificateQueryError(query)
   if (currentQueryError.value) {
     currentRequest.invalidate()
-    message.error(currentQueryError.value)
     return false
   }
+  layout.suspend()
+  const current = currentRequest.generation.value + 1
   try {
-    return await currentRequest.run(() => getRegistrationCertificatePage(query), (page) => {
+    const success = await currentRequest.run(() => requestPage(query), (page) => {
+      if ('directory' in page) {
+        const result = page as CatalogPage
+        directory.value = result.directory
+        counts.value = result.counts
+        certificateTotal.value = result.certificateTotal
+        versionTotal.value = result.versionTotal
+        hasCertificates.value = result.hasCertificates
+        const id = result.directoryId
+        const ancestors = tree.value.ancestors(id)
+        const changed = id !== query.directoryId ||
+          ancestors.join(',') !== (query.directoryAncestors ?? []).join(',')
+        if (changed) {
+          reveal = id
+          selectedCertificates.value = []
+        }
+        view.opened = view.opened.filter(key => tree.value.nodes.has(key))
+        if (!initialized.value && !layout.restored)
+          view.opened = (tree.value.children.get(0) ?? []).map(source => source.id)
+        query.directoryId = queryParams.directoryId = id
+        query.directoryAncestors = queryParams.directoryAncestors = ancestors
+        query.pageNo = result.pageNo
+      } else {
+        versionTotal.value = page.total
+        hasCertificates.value = !!query.keyword || !!Object.keys(query.combinedFilters ?? {}).length
+      }
+      queryParams.pageNo = query.pageNo ?? 1
       list.value = page.list
       total.value = page.total
       appliedExportQuery.value = cloneExportQuery(query)
       currentQuerySucceeded.value = true
+      initialized.value = true
     })
+    if (!success) return false
+    await nextTick()
+    if (columnLoading.value) await new Promise<void>(resolve => {
+      const stop = watch(columnLoading, value => { if (!value) { stop(); resolve() } })
+    })
+    if (current === currentRequest.generation.value && isRegistrationCertificateRoute())
+      await layout.restore(reset, reveal)
+    return true
   } catch (error) {
-    if (!currentQuerySucceeded.value && !loading.value) currentQueryError.value = '查询失败，请重新查询'
-    throw error
+    if (current === currentRequest.generation.value) {
+      currentQueryError.value = '查询失败，请重试。' + (error instanceof Error ? error.message : String(error))
+      currentQuerySucceeded.value = false
+      list.value = []
+    }
+    return false
   }
 }
 
 const handleDeleteCertificate = async (row?: (typeof list.value)[number]) => {
   if (!canDeleteRegistrationCertificate.value || !currentQuerySucceeded.value ||
       deletingCertificate.value || selectingAll.value) return
-  const rows = row ? [row] : [...selectedCertificates.value]
+  const rows = row ? [row] : deletionRows.value
   if (rows.length === 0) return
   const generation = currentRequest.generation.value
   deletingCertificate.value = true
@@ -950,7 +773,6 @@ const handleDeleteCertificate = async (row?: (typeof list.value)[number]) => {
         queryParams.pageNo = Math.min(queryParams.pageNo, lastPage)
       }
       await loadPage()
-      await loadOldIndexPage()
     }
     if (failures.length > 0) {
       throw new AggregateError(failures.map((item) => item.reason), '部分注册证删除失败')
@@ -959,19 +781,6 @@ const handleDeleteCertificate = async (row?: (typeof list.value)[number]) => {
   } finally {
     deletingCertificate.value = false
   }
-}
-
-const loadOldIndexPage = async () => {
-  oldQueryError.value = getRegistrationCertificateQueryError(oldQueryParams)
-  if (oldQueryError.value) {
-    oldRequest.invalidate()
-    message.error(oldQueryError.value)
-    return false
-  }
-  return await oldRequest.run(() => getRegistrationCertificateOldIndexPage({ ...oldQueryParams }), (page) => {
-    oldList.value = page.list
-    oldTotal.value = page.total
-  })
 }
 
 const applyRegistrationCertificateSort = (
@@ -1034,78 +843,37 @@ watch(
   }
 )
 
-const handleOldSortChange = (payload: RegistrationCertificateSortChange) => {
-  applyRegistrationCertificateSort(
-    payload,
-    oldQueryParams,
-    (state) => {
-      oldSortState.value = state
-    },
-    OLD_SERVER_SORT_FIELDS,
-    loadOldIndexPage
-  )
-}
-
-const oldQuickFilter = useTableQuickFilter(
-  'dcc.registrationCertificate.old',
-  oldQuickFilterDefinitions,
-  oldQueryParams,
-  loadOldIndexPage
-)
-
 const handleTabChange = (tabName: string | number) => {
-  if(tabName==='applications'){activeTab.value='applications';return}
-  activeTab.value = tabName === 'old' ? 'old' : (tabName === 'test' ? 'test' : 'current')
-  if (activeTab.value === 'old') {
-    void loadOldIndexPage()
-    return
+  if (tabName === 'current') void loadPage()
+  else layout.suspend()
+}
+const openRow = (row: DccRegistrationCertificatePageItemVO, column: any, event: MouseEvent) => {
+  if (!currentQuerySucceeded.value || column?.label === '操作' ||
+    (event.target as Element).closest('button,a,input,label,.el-dropdown,.el-checkbox,.el-table__cell:first-child')) return
+  layout.persist()
+  openDetail(row.certificateId, row.versionId)
+}
+const copyNumber = async (row: DccRegistrationCertificatePageItemVO) => {
+  try {
+    await navigator.clipboard.writeText(cellValue(row, 'displayNumber'))
+    ElMessage.success('证书编号已复制')
+  } catch (error) {
+    ElMessage.error('复制失败，请展开编号后手动复制。' + String(error))
   }
-  if (activeTab.value === 'test') {
-    return
-  }
-  void loadPage()
+}
+const mayRenew = (row: DccRegistrationCertificatePageItemVO) =>
+  row.status === 'CURRENT' && !isFiling(parseFacts(row.factsJson)) &&
+  parseFacts(row.factsJson).certificateType !== 'FDA' && canRenewRegistrationCertificate.value
+const openModify = (row: DccRegistrationCertificatePageItemVO) => {
+  if (!currentQuerySucceeded.value || row.status !== 'CURRENT' || row.hasPendingChange || row.hasPendingRenewal ||
+    (!canChangeRegistrationCertificate.value && !mayRenew(row))) return
+  selectedModifyId.value = row.certificateId
+  selectedModifyVersion.value = row.versionId
+  showModifyDialog.value = true
 }
 
 const openDetail = (certificateId: number | string, versionId: number | string) => {
   router.push({ path: `/mdm/registration-certificate/detail/${certificateId}`, query: { versionId: String(versionId) } })
-}
-
-const openChange = (row: DccRegistrationCertificatePageItemVO) => {
-  selectedChangeCertificate.value = row
-  showChangeDialog.value = true
-}
-
-const oldAccessSubmissionKeys = new Map<string, string>()
-const requestingOldAccessId = ref('')
-const requestOldAccess = async (certificateId: number | string) => {
-  if (requestingOldAccessId.value) return
-  requestingOldAccessId.value = String(certificateId)
-  try {
-    let purpose: string
-    try {
-      const result = await ElMessageBox.prompt('请填写查看旧证的用途。审批通过后可长期重复查看，直至授权撤销或不再满足访问条件。', '申请查看旧证', {
-        inputValidator: (value) => !!value?.trim() || '请填写用途'
-      })
-      purpose = result.value.trim()
-    } catch (error) {
-      if (error === 'cancel' || error === 'close') { oldAccessSubmissionKeys.delete(String(certificateId)); return }
-      throw error
-    }
-    const key = oldAccessSubmissionKeys.get(String(certificateId)) ?? `DCC-REG-CERT-ACCESS-SUBMIT-${createSecureUuid()}`
-    oldAccessSubmissionKeys.set(String(certificateId), key)
-    await submitRegistrationCertificateAccessRequest({ certificateId, requestType: 'VIEW_OLD_CERTIFICATE', purpose }, key)
-    oldAccessSubmissionKeys.delete(String(certificateId))
-    message.success('申请已提交，审批通过后可查看')
-  } finally {
-    requestingOldAccessId.value = ''
-  }
-}
-
-const openOldDetail = (certificateId: number | string, versionId: number | string) => {
-  router.push({
-    path: '/mdm/registration-certificate/detail/' + String(certificateId),
-    query: { mode: 'old-detail', versionId: String(versionId) }
-  })
 }
 
 const openUploadDialog = () => {
@@ -1114,16 +882,6 @@ const openUploadDialog = () => {
 
 const openReminderConfig = () => {
   reminderConfigDialogRef.value?.open()
-}
-
-const openRenewalDialog = (row: DccRegistrationCertificatePageItemVO) => {
-  if (isFiling(parseFacts(row.factsJson))) return
-  if (row.hasPendingRenewal) {
-    ElMessage.warning('该注册证已有待审批或待生效的延续，请勿重复提交')
-    return
-  }
-  selectedRenewalCertificate.value = row
-  showRenewalDialog.value = true
 }
 
 const runBusinessTimeSimulation = async () => {
@@ -1162,80 +920,28 @@ const handleUploadSaved = async () => {
   await router.push('/approval-center/todo?viewType=TODO')
 }
 
-const handleRenewalSaved = async () => {
-  showRenewalDialog.value = false
-  await loadPage()
-}
-
-const handleChangeSaved = async () => {
-  showChangeDialog.value = false
-  await loadPage()
-}
-
+let active = false
 onMounted(() => {
   syncRegistrationCertificateQueryFromRoute()
+  active = true
   void loadPage()
 })
-
-let registrationCertificateInitialActivationHandled = false
-
-onActivated(async () => {
-  if (!isRegistrationCertificateRoute()) {
-    return
-  }
-  if (!registrationCertificateInitialActivationHandled) {
-    registrationCertificateInitialActivationHandled = true
-    return
-  }
+onDeactivated(() => { active = false })
+onActivated(() => {
+  if (active || !isRegistrationCertificateRoute()) return
+  active = true
   syncRegistrationCertificateQueryFromRoute()
-  if (activeTab.value === 'old') {
-    await loadOldIndexPage()
-    return
-  }
-  if (activeTab.value === 'test') {
-    return
-  }
-  await loadPage()
+  if (activeTab.value === 'current') void loadPage()
 })
-
 watch(
-  () => [route.path, route.query.productMasterId, route.query.projectCodeId],
-  async () => {
-    if (!isRegistrationCertificateRoute()) {
-      return
-    }
+  () => [route.query.productMasterId, route.query.projectCodeId],
+  () => {
+    if (!active || !isRegistrationCertificateRoute()) return
+    const last = [queryParams.productMasterId, queryParams.projectCodeId]
     syncRegistrationCertificateQueryFromRoute()
-    if (activeTab.value === 'old') {
-      await loadOldIndexPage()
-      return
-    }
-    if (activeTab.value === 'test') {
-      return
-    }
-    await loadPage()
+    if (last[0] !== queryParams.productMasterId || last[1] !== queryParams.projectCodeId) void loadPage()
   }
 )
-
-
-const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() => [
-  {
-    key: 'classification',
-    label: '分类',
-    type: 'select',
-    options: classificationFilterOptions(oldQueryParams.certificateType)
-  },
-  {
-    key: 'status',
-    label: '状态',
-    type: 'text',
-    getValue: (row) =>
-      [
-        row.status === 'OLD'
-          ? '已被替换，原有效期至 ' + formatRegistrationCertificateDate(row.expiryDate)
-          : formatRegistrationCertificateStatus(row.status, row.visualState, row.expiryDate)
-      ].join(' ')
-  }
-])
 </script>
 
 <style scoped>
@@ -1278,197 +984,90 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
   margin-bottom: 8px;
 }
 
-.registration-certificate-page :deep(.unified-list-template__query-form) {
-  gap: 8px;
-  padding-bottom: 8px;
-}
-
-.registration-certificate-page :deep(.unified-list-template__toolbar) {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.registration-certificate-page :deep(.unified-list-template__toolbar .el-button) {
-  margin-left: 0;
-  min-height: 32px;
-}
-
-.registration-certificate-page :deep(.el-table) {
-  --el-table-header-bg-color: #f5f8f9;
-  --el-table-header-text-color: #52646e;
-  --el-table-border-color: #dbe3e7;
-  font-size: 13px;
-}
-
-.registration-certificate-page :deep(.el-table th.el-table__cell) {
-  height: 40px;
-  padding: 6px 0;
-  font-size: 12px;
-}
-
-.registration-certificate-page :deep(.el-table td.el-table__cell) {
-  padding: 8px 0;
-}
-
-.registration-certificate-page :deep(.el-pagination) {
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-  margin-bottom: 8px;
-}
-
-.registration-certificate-current-list {
-  height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 95px);
-  min-height: 520px;
-  overflow: hidden;
-}
-
-.registration-certificate-current-list :deep(.unified-list-template__query-form) {
-  flex: 0 0 auto;
-}
-
-.registration-certificate-current-list :deep(.unified-list-template__table-shell) {
+.registration-list {
   display: flex;
-  flex: 1 1 auto;
+  flex-direction: column;
+  height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 118px);
+  min-height: 380px;
+}
+.catalog-workspace {
+  display: flex;
+  position: relative;
   min-height: 0;
+  flex: 1;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
   overflow: hidden;
 }
-
-.registration-certificate-current-list :deep(.el-pagination) {
-  flex: 0 0 auto;
+.catalog-workspace .directory { flex: none; background: var(--el-bg-color); }
+.catalog-workspace.overlay .directory { position: absolute; inset: 0 auto 0 0; z-index: 12; box-shadow: var(--el-box-shadow); }
+.catalog-workspace.dragging { user-select: none; cursor: col-resize; }
+.splitter {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  flex: none;
+  touch-action: none;
+  cursor: col-resize;
+  background: linear-gradient(90deg, transparent 5px, var(--el-border-color) 5px 6px, transparent 6px);
 }
-
+.splitter::after { content: ''; border-radius: 4px; width: 5px; height: 42px; background: var(--el-border-color-darker); }
+.splitter:hover::after, .splitter:focus-visible::after, .dragging .splitter::after { background: var(--el-color-primary); }
+.catalog-results { display: flex; flex-direction: column; flex: 1; min-width: 0; padding-inline: 7px 10px; }
+.catalog-summary { display: flex; align-items: center; gap: 10px; height: 44px; flex: none; font-size: 13px; }
+.catalog-path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--el-text-color-primary); }
+.catalog-counts { font-size: 12px; white-space: nowrap; color: var(--el-text-color-secondary); }
+.catalog-counts b { color: var(--el-color-primary); font-size: 14px; }
+.catalog-summary .density { margin-left: auto; font-size: 12px; }
+.loading-area { flex: 1; }
+.registration-certificate-current-list,
+.registration-certificate-current-list :deep(.unified-list-template__table-shell),
 .registration-certificate-current-table-scroll-region {
   display: flex;
-  flex: 1 1 auto;
-  width: 100%;
-  height: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
-
-.registration-certificate-current-table {
-  width: 100%;
-}
-
-/* 隐藏表头列宽拖动手柄的竖条，保留触摸拖动区域。 */
-.registration-certificate-current-table :deep(.table-touch-column-resize::after) {
-  display: none;
-}
-
-.registration-certificate-current-table :deep(.el-table__body-wrapper) {
-  overflow-y: auto;
-}
-
-.registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal) {
-  display: block;
-  height: 8px;
-  opacity: 1;
-}
-
-.registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal > div) {
-  background-color: #9caec4;
-}
-
-@media (min-width: 1181px) {
-  .registration-certificate-current-list.unified-list-template--single-line-toolbar
-    :deep(.unified-list-template__query-form) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .registration-certificate-current-list.unified-list-template--single-line-toolbar
-    :deep(.unified-list-template__multi-filter) {
-    min-width: 0;
-  }
-
-  .registration-certificate-current-list.unified-list-template--single-line-toolbar
-    :deep(.table-multi-filter),
-  .registration-certificate-current-list.unified-list-template--single-line-toolbar
-    :deep(.table-multi-filter__tabs-empty) {
-    min-width: 0;
-  }
-
-  .registration-certificate-current-list.unified-list-template--single-line-toolbar
-    :deep(.unified-list-template__toolbar) {
-    white-space: nowrap;
-  }
-}
-
-.registration-certificate-row-actions {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: center;
-  justify-items: center;
-  gap: 4px 8px;
-}
-
-.registration-certificate-row-actions--compact {
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+.registration-certificate-current-list { flex-direction: column; height: auto; }
+.registration-certificate-current-list :deep(.el-pagination) {
+  flex: none;
+  flex-wrap: wrap;
   gap: 4px;
+  margin-block: 8px;
 }
-
+.registration-certificate-current-list :deep(.el-pagination > *) { margin: 0; }
+.registration-certificate-current-table {
+  --el-table-header-bg-color: var(--el-fill-color-light);
+  --el-table-header-text-color: var(--el-text-color-regular);
+  width: 100%;
+  font-size: 13px;
+}
+.registration-certificate-current-table :deep(th.el-table__cell) { height: 40px; padding: 4px 0; }
+.registration-certificate-current-table :deep(.el-table__row) { cursor: pointer; }
+.registration-certificate-current-table :deep(td.el-table__cell) { padding: 8px 0; }
+.registration-certificate-current-table.dense :deep(td.el-table__cell) { padding: 3px 0; }
+.registration-certificate-current-table :deep(.table-touch-column-resize::after) { display: none; }
+.registration-certificate-current-table :deep(.el-scrollbar__bar.is-horizontal) { height: 9px; opacity: 1; }
+.registration-certificate-current-table :deep(.el-scrollbar__bar.is-vertical) { width: 8px; }
+.product-line { white-space: normal; overflow-wrap: anywhere; line-height: 20px; }
+.number-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 20px; }
+.product-line + .product-line { color: var(--el-text-color-secondary); font-size: 12px; }
+.number-cell { display: flex; align-items: center; gap: 5px; }
+.number-text {
+  padding: 0;
+  min-width: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.number-text:hover { color: var(--el-color-primary); text-decoration: underline; }
+.whole-number { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
+.list-empty { display: flex; justify-content: center; align-items: center; gap: 10px; }
 .registration-certificate-test-tab { padding: 8px 0; }
 .registration-certificate-business-time-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .registration-certificate-business-time-result { margin-top: 8px; color: var(--el-color-success); }
-
-.registration-certificate-row-actions--old-manager-view {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-}
-
-.registration-certificate-row-actions :deep(.el-button) {
-  margin-left: 0;
-  white-space: nowrap;
-}
-
-@media (max-width: 700px) {
-  .registration-certificate-current-list {
-    height: auto;
-    min-height: 0;
-    overflow: visible;
-  }
-
-  .registration-certificate-current-table-scroll-region {
-    height: 480px;
-    flex: none;
-    min-width: 0;
-  }
-
-  .registration-certificate-page :deep(.unified-list-template__multi-filter) {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .registration-certificate-page :deep(.table-multi-filter-field) {
-    flex-wrap: wrap;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .registration-certificate-page :deep(.table-multi-filter-field__value) {
-    flex: 1 1 180px;
-    width: auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .registration-certificate-page :deep(.table-multi-filter-field__label) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .registration-certificate-page :deep(.el-pagination__jump) {
-    margin-left: 0;
-  }
-
-  .registration-certificate-page :deep(.unified-list-template__toolbar-actions),
-  .registration-certificate-page :deep(.unified-list-template__toolbar) {
-    width: 100%;
-    min-width: 0;
-    white-space: normal;
-  }
-}
 </style>

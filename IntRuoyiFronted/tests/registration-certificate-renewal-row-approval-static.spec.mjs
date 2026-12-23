@@ -43,28 +43,24 @@ assert.match(api, /DccRegistrationCertificateRenewalUploadReqVO[\s\S]*classifica
   'row-level renewal must allow changing category when category changes')
 
 const list = read(listPath)
-assert.match(list, /RegistrationCertificateRenewalDialog/, 'list page must mount the renewal dialog')
-assert.match(list, /openRenewalDialog\(row\)/, 'each current-list row must open renewal with that row')
-assert.match(list, /const canRenewRegistrationCertificate = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\)/,
-  'row-level renewal must use the formal renewal upload permission')
-const renewalButton = /<el-button[^>]*@click="openRenewalDialog\(row\)"[^>]*>\s*延续\s*<\/el-button>/.exec(list)?.[0] ?? ''
-assert.match(renewalButton, /v-if="row\.status === 'CURRENT' && !isFiling\(parseFacts\(row\.factsJson\)\) && parseFacts\(row\.factsJson\)\.certificateType !== 'FDA' && canRenewRegistrationCertificate"/,
-  'only current domestic and CE certificates with renewal access may expose renewal; filings are excluded')
-assert.match(list, />\s*延续\s*<\/el-button>/, 'row actions must show a visible 延续 button')
-assert.match(list, /@saved="handleRenewalSaved"/, 'renewal success must refresh the current list')
-const renewalPendingMessage = '该注册证已有待审批或待生效的延续，请勿重复提交'
-const openRenewalDialogBlock = /const\s+openRenewalDialog\s*=\s*\(row:[\s\S]*?\n\}/.exec(list)?.[0] ?? ''
-assert.match(openRenewalDialogBlock, /if\s*\(row\.hasPendingRenewal\)/,
-  'clicking renewal must consult the server-provided pending-renewal guard before opening the form')
-assert.match(openRenewalDialogBlock, new RegExp(`ElMessage\\.warning\\('${renewalPendingMessage}'\\)`),
-  'clicking renewal with an open request or pending-effective candidate must show the formal duplicate message')
-const renewalPendingGuardIndex = openRenewalDialogBlock.indexOf('if (row.hasPendingRenewal)')
-const renewalDialogOpenIndex = openRenewalDialogBlock.indexOf('showRenewalDialog.value = true')
-assert.ok(renewalPendingGuardIndex >= 0 && renewalDialogOpenIndex > renewalPendingGuardIndex,
-  'the pending-renewal guard must run before the dialog can open')
-assert.match(openRenewalDialogBlock.slice(renewalPendingGuardIndex, renewalDialogOpenIndex), /return/,
-  'the pending-renewal guard must stop the click handler instead of opening a duplicate submission form')
+const modify = read(listPath.replace('index/index.vue','modify/ModifyDialog.vue'))
+const renewalPayload = read(listPath.replace('index/index.vue','modify/renewalPayload.ts'))
+assert.match(list, /<ModifyDialog[^>]*@saved="loadPage"/)
+assert.doesNotMatch(list, /RegistrationCertificateRenewalDialog|openRenewalDialog\(row\)|>\s*延续\s*<\/el-button>/)
+assert.match(list, /const canRenewRegistrationCertificate = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\)/)
+assert.match(list, /const mayRenew = [\s\S]*?row\.status === 'CURRENT' && !isFiling\(parseFacts\(row\.factsJson\)\)[\s\S]*?certificateType !== 'FDA' && canRenewRegistrationCertificate\.value/)
+const openModify = /const openModify = \(row:[\s\S]+?\n\}/.exec(list)?.[0] ?? ''
+assert.match(openModify, /row\.hasPendingChange \|\| row\.hasPendingRenewal[\s\S]*?return[\s\S]*?showModifyDialog\.value = true/)
+assert.match(modify, /!filing\.value &&\s*certificateType\.value !== 'FDA' &&[\s\S]*?renewal:upload/)
+assert.match(modify, /const renewing = computed\(\(\) => !!materialChanges\.value\.renewalFile\?\.length\)/)
+assert.match(modify, /仅凭有效期变化无法区分日期纠错和延续/)
+assert.match(modify, /if \(renewing\.value\) [\s\S]*?buildRenewalPayload\([\s\S]*?submitRegistrationCertificateRenewal\(current\.certificateId, data, submissionKey\.get\(\)\)/)
+assert.match(renewalPayload, /'expectedRowVersion',\s*String\(detail\.rowVersion\)/)
+assert.match(renewalPayload, /'currentVersionId',\s*String\(detail\.versionId\)/)
+assert.match(renewalPayload, /'voidOriginalCertificate'[\s\S]*'voidChangeIds'/)
+assert.match(renewalPayload, /approval>effective\|\|effective>=expiry/)
 
+// The task and rejected-request flows still use the dedicated renewal form.
 const dialog = read(renewalDialogPath)
 const dateOrderMessage = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const approvalDateMessage = '批准日期不能晚于当前日期'

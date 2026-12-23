@@ -161,6 +161,15 @@ public class DccRegistrationCertificatePrerequisiteValidator {
         return projectProductService.resolveIfBound(project);
     }
 
+    /** Required by interactive submissions only. Historic drafts and imports have their own rules. */
+    public DccProjectCodeDO validateSelectedProjectCode(Long tenantId, Long actorId, Long projectCodeId) {
+        var project = validateProjectCode(tenantId, actorId, projectCodeId, null);
+        if (project == null || isBlank(project.getProjectCode())) {
+            throw invalidParamException("请选择系统项目代码");
+        }
+        return project;
+    }
+
     public DccProjectCodeDO validateProjectCode(Long tenantId, Long actorId, Long projectCodeId, Long productMasterId) {
         if (projectCodeId == null) {
             return null;

@@ -34,6 +34,7 @@ function mount(get,downloads={}){
   if(id.endsWith('/dateTimeDisplay'))return dateTime
   if(id.endsWith('/state'))return registrationState
   if(id.endsWith('/changeDisplay'))return changes
+  if(id.endsWith('/shared/CatalogProductPicker.vue'))return {default:vue.defineComponent({name:'CatalogProductPicker',render:()=>null})}
   if(id.includes('FactsFields'))return {default:field}
   if(id.endsWith('/modify/AttributeComparison.vue'))return {default:comparison}
   if(id.includes('controlled-file/view'))return {default:viewer}
@@ -171,6 +172,22 @@ test('authorization denial is explicit and removes another submission and its pr
  try{await drain();c.nodes('el-button')[0].props.onClick();await drain();c.props.requestId=43;await drain();assert.ok(c.text().includes('当前任务无权查看该申请'));assert.ok(!c.text().includes('可读旧申请'));assert.equal(c.nodes('facts').length,0);assert.equal(c.nodes('table').length,0);assert.equal(c.nodes('viewer').length,0);assert.equal(c.state.loading,false)}finally{c.app.unmount()}
 })
 
+
+test('CE approval shows both same-revision certificates by type and labels the new letter', async () => {
+ const data=snapshot()
+ const facts={certificateType:'CE',classification:'Class III',ceCertificates:[
+  {certificateType:'EU_QMS',revision:'Rev.00',certificateNo:'QMS-1'},
+  {certificateType:'EU_TD',revision:'Rev.00',certificateNo:'TD-1',issueDate:'2026-12-01'}
+ ]}
+ data.submission.draft.factsJson=JSON.stringify(facts)
+ data.files=[{id:'77',fileKind:'CE_PRODUCT_LIST_PROOF',originalName:'清单.pdf'}]
+ data.changes=[{itemType:'CERTIFICATE_INFORMATION',afterValueJson:JSON.stringify({value:JSON.stringify(facts)})}]
+ const c=mount(async()=>data)
+ try {
+  await drain()
+  for(const expected of ['EU QMS Rev.00 / 证书编号：QMS-1','EU TD Rev.00 / 证书编号：TD-1','产品清单证明信']) assert.ok(c.text().includes(expected),expected)
+ }finally{c.app.unmount()}
+})
 
 test('actual change rendering decodes nested facts JSON and localized CE revisions enums and booleans',async()=>{
  const data=snapshot(),before={certificateType:'CE',certificateStatus:'SUSPENDED',ownProduct:true,ceCertificates:[{revision:'1',certificateNo:'CE-OLD',issueDate:''}]},after={certificateType:'CE',certificateStatus:'VALID',ownProduct:false,ceCertificates:[{revision:'2',certificateNo:'',issueDate:'2026-10-30'}]}

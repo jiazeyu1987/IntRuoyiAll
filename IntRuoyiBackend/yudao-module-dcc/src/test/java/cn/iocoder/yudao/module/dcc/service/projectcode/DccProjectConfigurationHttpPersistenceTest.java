@@ -43,7 +43,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** 实际MVC绑定、方法授权、领域服务、H2 Mapper与统一审计落库；不启动服务/浏览器。 */
-@Import({cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectReviewerConfigurationService.class,DccProjectAttributesController.class, DccFolderTemplateController.class,
+@Import({cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService.class,
+        cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectReviewerConfigurationService.class,DccProjectAttributesController.class, DccFolderTemplateController.class,
         DccProjectAttributesService.class, DccProjectLeaderService.class, DccProjectConfigurationAuditService.class,
         cn.iocoder.yudao.module.dcc.service.projectcode.productcreate.DccProjectProductAuditService.class,
         DccFolderTemplateService.class, DccProjectAccessServiceImpl.class, GxpAuditServiceImpl.class,

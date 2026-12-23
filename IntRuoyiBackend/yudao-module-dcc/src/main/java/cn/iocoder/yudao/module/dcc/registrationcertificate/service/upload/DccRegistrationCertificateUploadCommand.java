@@ -25,7 +25,30 @@ public record DccRegistrationCertificateUploadCommand(
         Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles,
         List<MultipartFile> fdaSummaryFiles, List<MultipartFile> fdaLabelingFiles, List<MultipartFile> fdaOtherFiles,
         List<MultipartFile> ceProductProofFiles, List<MultipartFile> ceDocFiles, List<MultipartFile> ceIfuFiles, List<MultipartFile> ceOtherFiles,
+        List<MultipartFile> domesticModelFiles, List<MultipartFile> domesticTechnicalFiles, List<MultipartFile> domesticInstructionFiles, List<MultipartFile> domesticOtherFiles, List<MultipartFile> fdaIndicationsFiles, List<MultipartFile> ceProductListProofFiles) {
+    public DccRegistrationCertificateUploadCommand(
+        Long projectCodeId,
+        Long companyId,
+        String productName,
+        String certificateNo,
+        LocalDate firstObtainedDate,
+        LocalDate effectiveDate,
+        LocalDate expiryDate,
+        String classification,
+        Boolean entrustedProduction,
+        Boolean selfProduction,
+        List<Long> entrustedEnterpriseIds,
+        String remark,
+        MultipartFile file,
+        String factsJson,
+        List<MultipartFile> attachments,
+        List<MultipartFile> productDescriptionFiles,
+        Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles,
+        List<MultipartFile> fdaSummaryFiles, List<MultipartFile> fdaLabelingFiles, List<MultipartFile> fdaOtherFiles,
+        List<MultipartFile> ceProductProofFiles, List<MultipartFile> ceDocFiles, List<MultipartFile> ceIfuFiles, List<MultipartFile> ceOtherFiles,
         List<MultipartFile> domesticModelFiles, List<MultipartFile> domesticTechnicalFiles, List<MultipartFile> domesticInstructionFiles, List<MultipartFile> domesticOtherFiles, List<MultipartFile> fdaIndicationsFiles) {
+        this(projectCodeId, companyId, productName, certificateNo, firstObtainedDate, effectiveDate, expiryDate, classification, entrustedProduction, selfProduction, entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, fdaSummaryFiles, fdaLabelingFiles, fdaOtherFiles, ceProductProofFiles, ceDocFiles, ceIfuFiles, ceOtherFiles, domesticModelFiles, domesticTechnicalFiles, domesticInstructionFiles, domesticOtherFiles, fdaIndicationsFiles, List.of());
+    }
     public DccRegistrationCertificateUploadCommand(
         Long projectCodeId,
         Long companyId,
@@ -104,6 +127,7 @@ public record DccRegistrationCertificateUploadCommand(
                     entrustedProduction, selfProduction, entrustedEnterpriseIds, remark).factsJson(), List.of(), List.of(), null, List.of(), null);
     }
     public DccRegistrationCertificateUploadCommand {
+        ceProductListProofFiles = ceProductListProofFiles == null ? List.of() : List.copyOf(ceProductListProofFiles);
         domesticModelFiles = domesticModelFiles == null ? List.of() : List.copyOf(domesticModelFiles);
         domesticTechnicalFiles = domesticTechnicalFiles == null ? List.of() : List.copyOf(domesticTechnicalFiles);
         domesticInstructionFiles = domesticInstructionFiles == null ? List.of() : List.copyOf(domesticInstructionFiles);

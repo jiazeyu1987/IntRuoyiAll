@@ -19,7 +19,7 @@ import static org.mockito.Mockito.*;
 class RegistrationCertificateOptionalProjectTest {
     @ParameterizedTest
     @CsvSource({"DOMESTIC,false", "DOMESTIC,true", "CE,false", "CE,true", "FDA,false", "FDA,true"})
-    void approvesWithOptionalSystemProjectAndNoProductBinding(String type, boolean selected) {
+    void validatesExistingDraftWithOrWithoutProjectAndNoProductBinding(String type, boolean selected) {
         var projects=mock(DccProjectCodeService.class);
         var enterprises=mock(MdmEnterpriseApi.class);
         var products=mock(MdmProductApi.class);
@@ -41,7 +41,14 @@ class RegistrationCertificateOptionalProjectTest {
             facts.setApprovalLetterStatus("VALID");facts.setFactoryRegistrationStatus("ACTIVE");
         }else{
             facts.setExpiryDate(LocalDate.of(2030,1,1));
-            if("CE".equals(type))facts.setApprovalDate(LocalDate.of(2026,1,2));
+            if ("CE".equals(type)) {
+                facts.setApprovalDate(LocalDate.of(2026, 1, 2));
+                facts.setProductNameEn("Stated product");
+                facts.setNotifiedBodyCode("0123");
+                var row = new DccRegistrationCertificateFacts.CeCertificate();
+                row.setCertificateNo("CE-DRAFT-01");
+                facts.setCeCertificates(List.of(row));
+            }
             if("DOMESTIC".equals(type)){
                 facts.setCertificateNo("CERT-1");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setEffectiveDate(LocalDate.of(2020,1,2));
                 when(clock.businessDate()).thenReturn(LocalDate.of(2026,12,7));

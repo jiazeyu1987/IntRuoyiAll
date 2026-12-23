@@ -168,7 +168,7 @@ export function buildRecords(view: MaterialView, archives: RegistrationArchive[]
     if (!view.groups.some(g => same(g.entry.archive.version.id, a.version.id))) continue
     const { reason, rows } = changesForModification(a, m)
     records.push({
-      key: 'modification-' + m.snapshotId, title: m.eventType === 'PRODUCT_BINDING_ADD' ? '追加产品' : '普通修改',
+      key: 'modification-' + m.snapshotId, title: m.eventType === 'PRODUCT_BINDING_ADD' ? '产品绑定变更' : '普通修改',
       archive: a, time: m.occurredAt, date: dateTime(m.occurredAt, '—').slice(0, 10), snapshotId: m.snapshotId,
       reason, fields: [], changes: rows, relations: [], request: a.applications.find(r => same(r.id, m.requestId)), materials: []
     })

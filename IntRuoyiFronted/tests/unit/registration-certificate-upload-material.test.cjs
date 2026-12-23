@@ -71,3 +71,13 @@ test('grouped FDA rows display the current hint, error and removal action togeth
   assert.match(html, /multiple/)
   assert.doesNotMatch(html, /清空/)
 })
+
+test('renewal original accepts only one file and explains replacement',async()=>{
+  const options = { single:true, title:'延续新证原件', required:false }
+  const empty = await render([],options)
+  assert.match(empty,/限一份文件/)
+  assert.doesNotMatch(empty,/可多选| multiple/)
+  const chosen = await render([item('new.pdf')],options)
+  assert.match(chosen,/更换前请先移除已选文件/)
+  assert.match(chosen,/删除new.pdf/)
+})

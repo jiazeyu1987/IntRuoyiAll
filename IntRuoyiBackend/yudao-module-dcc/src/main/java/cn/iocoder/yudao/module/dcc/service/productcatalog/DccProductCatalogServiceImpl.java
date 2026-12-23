@@ -62,6 +62,9 @@ public class DccProductCatalogServiceImpl implements DccProductCatalogService {
     private static final DateTimeFormatter NORMALIZED_DATE_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE;
 
     @Resource
+    private DccProductCatalogDirectoryService directory;
+
+    @Resource
     private DccProductCatalogMapper productCatalogMapper;
 
     @Resource
@@ -144,6 +147,7 @@ public class DccProductCatalogServiceImpl implements DccProductCatalogService {
         update.setDataSource(dataSource);
         update.setOriginalRowNo(existing.getOriginalRowNo());
         productCatalogMapper.updateById(update);
+        directory.linkDetail(existing.getId());
     }
 
     @Override

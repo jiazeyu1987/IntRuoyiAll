@@ -25,7 +25,8 @@
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
             <div v-if="!filing && facts.ownProduct" class="certificate-product-code"><span>DCC产品编码</span><strong>{{ (facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])).map(p=>p.productCode).join('、') }}</strong></div>
-            <div class="certificate-product-name"><label for="change-product-name"><span class="required-mark">*</span>产品中文名称</label><input id="change-product-name" v-model="values.PRODUCT_NAME" maxlength="255" class="form-control"/></div>
+            <div v-if="facts.certificateType !== 'DOMESTIC'" class="certificate-product-name"><label for="change-product-name-en">产品英文名称</label><input id="change-product-name-en" v-model="facts.productNameEn" maxlength="4096" class="form-control" /></div>
+            <div class="certificate-product-name"><label for="change-product-name"><span class="required-mark">*</span>{{ facts.certificateType === 'DOMESTIC' ? '产品中文名称' : '产品名称备注' }}</label><input id="change-product-name" :placeholder="facts.certificateType === 'DOMESTIC' ? '' : '请输入产品名称备注'" v-model="values.PRODUCT_NAME" maxlength="255" class="form-control"/></div>
           </div>
         </section>
         <section class="certificate-section">
@@ -127,7 +128,8 @@ const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:m
 const detail=ref<DccRegistrationCertificateDetailVO>(),facts=ref(emptyFacts()),loading=ref(false),saving=ref(false),error=ref('')
 const filing = computed(() => isFiling(facts.value))
 const domesticFields=[{key:'PRODUCT_NAME',prop:'productName',label:'产品中文名称'},{key:'MODEL_SPECIFICATION',prop:'modelSpecification',label:'型号规格'},{key:'STRUCTURE_COMPOSITION',prop:'structureComposition',label:'结构组成'},{key:'INTENDED_USE',prop:'intendedUse',label:'适用范围'},{key:'TECHNICAL_REQUIREMENTS',prop:'technicalRequirements',label:'产品技术要求'},{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}]
-const fields=computed(()=>facts.value.certificateType==='FDA'?[domesticFields[0]]:facts.value.certificateType==='CE'?[domesticFields[0],{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
+const foreignName={...domesticFields[0],label:'产品名称备注'}
+const fields=computed(()=>facts.value.certificateType==='FDA'?[foreignName]:facts.value.certificateType==='CE'?[foreignName,{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
 const registrantField={key:'REGISTRANT_NAME',prop:'registrantName',label:'注册人名称'}
 const changeFields=computed(()=>filing.value?[domesticFields[0]]:facts.value.certificateType==='FDA'?fields.value:[...fields.value,registrantField])
 const lockedFields=computed(()=>[...(filing.value ? ['classification'] : []),'certificateType','ownProduct','projectProduct','projectCode'])
@@ -205,6 +207,7 @@ const fileLabels: Record<string, string> = {
   FDA_PRODUCT_DESCRIPTION_SUMMARY: '510(k) Summary',
   FDA_PRODUCT_DESCRIPTION_LABELING: 'FDA产品描述 · Labeling',
   FDA_PRODUCT_DESCRIPTION_OTHER: 'FDA产品描述 · 其他文件',
+  CE_PRODUCT_LIST_PROOF: 'CE证书附件 · 产品清单证明信',
   CE_PRODUCT_PROOF_LETTER: 'CE证书附件 · 产品证明信',
   CE_DOC: 'CE其他文件 · DoC',
   CE_IFU: 'CE其他文件 · IFU',
@@ -386,6 +389,9 @@ const submit=async()=>{
  const submittedFacts = filing.value ? filingFacts(facts.value) : JSON.parse(JSON.stringify(facts.value))
  // 当前有效性来自详情查询，过期或跨日不构成人工变更。
  for (const row of [originalFacts, submittedFacts]) {
+  delete row.catalogDetailIds
+  delete row.projectProduct
+  delete row.projectProducts
    if (row.certificateType !== 'FDA' && ['VALID', 'EXPIRED'].includes(row.certificateStatus)) delete row.certificateStatus
  }
  const otherChanged=!filing.value && other.value.trim()!==(originalFacts.otherContentDescription??'').trim()

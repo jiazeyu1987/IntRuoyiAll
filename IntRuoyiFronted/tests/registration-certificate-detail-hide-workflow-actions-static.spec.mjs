@@ -31,14 +31,15 @@ const records = read(base + 'detail/RegistrationRecords.vue')
 assert.match(detail, /<ArchiveWorkspace\b[^>]+:detail="detail"/)
 assert.match(workspace, /buildFields\(props\.detail, archive\.value, snapshot\.value, historical\.value\)/)
 assert.match(workspace, /<section v-for="g in matching"[\s\S]*\{\{ g\.title \}\}[\s\S]*v-for="field in g\.fields"[\s\S]*\{\{ field\.label \}\}[\s\S]*\{\{ field\.text \}\}/)
-assert.match(fields, /const notes = \[fact\('otherContentDescription'\), fact\('remark'\)\][\s\S]*group\('其他说明与备注', notes\)/,
-  'the grouped detail must keep the remarks section and the saved remark')
+assert.match(fields, /supplement\.push\(fact\('changeDescription'\), fact\('otherContentDescription'\), fact\('remark'\)\)[\s\S]*title: '补充说明', fields: supplement\.filter\(visible\)/,
+  'supplementary information keeps the recorded notes and descriptions')
 assert.match(labels, /remark:\s*'备注'/)
-assert.match(fields, /if \(yesNo\(s\.entrustedProduction\) === '是'\) production\.push\(field\(facts, 'entrustedEnterpriseName',\s*s\.enterpriseNames\?\.length \? s\.enterpriseNames\.join\('、'\) : formatEntrustedEnterpriseNames\(s\.entrustedEnterprisesJson\)\)\)[\s\S]*group\('生产信息', production\)/,
-  'the production section must show all entrusted enterprises of the selected snapshot')
-assert.match(labels, /entrustedEnterpriseName:\s*'受托企业'/)
+assert.match(fields, /function snapshotEnterpriseNames\(snapshot: ArchiveSnapshot\)[\s\S]*?snapshot\.enterpriseNames[\s\S]*?snapshot\.entrustedEnterprisesJson[\s\S]*?return item\.enterpriseName/,
+  'enterprise names must come from the saved names or enterprise entries on the same snapshot')
+assert.match(fields, /if \(!fda && yesNo\(s\.entrustedProduction\) === '是'\) \{\s*const enterprises = snapshotEnterpriseNames\(s\)\s*first\.push\(field\(facts, 'entrustedProduction', '是'\), field\(facts, 'entrustedEnterpriseName', enterprises, '受托企业名称'\)/,
+  'only expressly entrusted production shows the selected snapshot companies in the first line')
 assert.match(workspace, /aria-label="查看历史快照" @change="switchSnapshot\(\(\$event\.target as HTMLSelectElement\)\.value\)"/)
-assert.match(workspace, /<button role="tab" data-tab="changes"[^>]*>\{\{ data\.type === 'FDA' \? '变更记录' : '变更与延续记录' \}\}<\/button>[\s\S]*?<div class="left" :hidden="tab !== 'changes'">\s*<div class="scroll">\s*<RegistrationRecords\s+:records="records"/,
+assert.match(workspace, /<button role="tab" data-tab="changes"[^>]*>\{\{ filing \|\| data\.type === 'FDA' \? '变更记录' : '变更与延续记录' \}\}<\/button>[\s\S]*?<div class="left" :hidden="tab !== 'changes'">\s*<div class="scroll">\s*<RegistrationRecords\s+:records="records"/,
   'the visible history must keep the applicable change and renewal records')
 assert.match(records, /v-for="record in records" :key="record\.key"[\s\S]*查看当时详情/)
 
@@ -68,13 +69,14 @@ for (const token of [
   )
 }
 
-// Optimistic locking for product binding belongs to that component alone.
-assert.match(workspace, /<ProductBindings\s+:certificate-id="detail\.certificateId" :row-version="detail\.rowVersion"\s+:products="data\.products" :editable="editable"/)
-assert.equal((workspace.match(/:row-version=/g) ?? []).length, 1)
-assert.match(workspace, /const editable = computed\(\(\) => !historical\.value && !pending\.value[\s\S]*props\.detail\.status === 'CURRENT' && !props\.detail\.hasPendingChange && !props\.detail\.hasPendingRenewal/)
+const snapshots = read(base + 'detail/ArchiveSnapshots.vue')
+assert.doesNotMatch([detail, workspace, snapshots].join('\n'),
+  /ProductBindings|showProducts|追加产品|关联产品|:row-version=|data\.products|DCC产品编码/,
+  'no product editing, display or search entry on either current or historical detail')
 assert.doesNotMatch([workspace, records].join('\n'), /:initial-action=|:read-only=|:certificate-status=|:snapshot-revision=/)
 const tabs = [detail, workspace, records, read(base + 'detail/MaterialPanel.vue')]
-  .flatMap(source => source.match(/<el-tab-pane\b[^>]*>|<button role="tab"[^>]*>[^<]*<\/button>/g) ?? [])
+  .flatMap(source => source.match(/<el-tab-pane\b[^>]*>|<button\b[^>]*\brole="tab"[^>]*>[^<]*<\/button>/g) ?? [])
+assert.match(workspace, /<button v-if="showFileTab" role="tab" data-tab="files"/)
 assert.equal(tabs.length, 4, 'only the four approved read-only detail tabs should be visible')
 assert.deepEqual(tabs.map(tab => tab.match(/\b(?:name|data-tab)="([^"]+)"/)?.[1]), ['basic', 'files', 'changes', 'approvals'])
 for (const label of ['延续', '变更/作废', '支持文件', '访问申请', '审批结果']) {
