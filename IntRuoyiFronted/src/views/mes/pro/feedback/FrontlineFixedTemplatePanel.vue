@@ -63,6 +63,9 @@
             <span data-pqc-production-order-quantity>{{ selectedProductionOrderQuantityLabel || '—' }}</span>
           </el-form-item>
         </el-form>
+        <el-button type="primary" plain data-pqc-sampling-standard aria-haspopup="dialog"
+          @click="samplingStandardDialog?.open()"
+        >抽样标准</el-button>
         <div class="frontline-pqc-batch-signature-actions" data-pqc-batch-signature-actions>
           <template v-if="pqcRangeNames.length">
             <span>检验范围</span>
@@ -117,6 +120,7 @@
           ><Icon icon="ep:refresh-right" /></el-button>
         </div>
       </header>
+      <FrontlinePqcSamplingDialog ref="samplingStandardDialog" :quantity="selectedActiveOrder?.quantity" />
 
       <div
         v-if="activePqcFactsItem"
@@ -168,14 +172,14 @@
               <span>抽样方案</span>
               <p>规程抽样方案：{{ activePqcFactsItem.samplingPlanText }}</p>
               <p v-if="activePqcFactsItem.samplingEvidence">
-                批量 {{ activePqcFactsItem.samplingEvidence.totalQuantity }}；
+                批量 {{ displayDecimal(activePqcFactsItem.samplingEvidence.totalQuantity) }}；
                 检验水平 {{ activePqcFactsItem.samplingEvidence.inspectionLevel }}；
                 字码 {{ activePqcFactsItem.samplingEvidence.sampleCode ?? '不适用（1件全检）' }}；
                 <template v-if="activePqcFactsItem.samplingEvidence.sampleCode">
                   AQL {{ activePqcFactsItem.samplingEvidence.aql }}，名义 {{ activePqcFactsItem.samplingEvidence.nominalSampleSize }} 件
                   → 调整 {{ activePqcFactsItem.samplingEvidence.adjustedSampleCode }}/{{ activePqcFactsItem.samplingEvidence.adjustedSampleSize }} 件；
                 </template>
-                <strong>本轮应检 {{ activePqcFactsItem.samplingEvidence.inspectionQuantity }} 件</strong>
+                <strong>本轮应检 {{ displayDecimal(activePqcFactsItem.samplingEvidence.inspectionQuantity) }} 件</strong>
                 {{ activePqcFactsItem.samplingEvidence.fullInspection ? '（全检）' : '' }}
               </p>
               <p v-if="activePqcFactsItem.samplingEvidence">规程抽样方案为原始说明；本轮应检数来自当前任务的抽样计算，请按本轮应检数核对。首检、巡检标签中的进度分母不是抽样件数。</p>
@@ -242,6 +246,7 @@
                   class="frontline-pqc-table-input frontline-pqc-result-detail__input"
                   type="number"
                   :step="activePqcResultDetail.item.step"
+                  v-decimal-display
                   :value="sample.value"
                   data-pqc-result-detail-input
                   :aria-label="'第 ' + sample.sampleNo + ' 件测量值'"
@@ -253,7 +258,7 @@
                   :data-pqc-result-detail-value="sample.value || '待判定'"
                 >{{ sample.value || '待判定' }}</el-tag>
                 <strong v-else :data-pqc-result-detail-value="sample.value || '待判定'">
-                  {{ sample.value || '待判定' }}<template v-if="sample.value"> {{ activePqcResultDetail.item.unit }}</template>
+                  {{ displayDecimal(sample.value) || '待判定' }}<template v-if="sample.value"> {{ activePqcResultDetail.item.unit }}</template>
                 </strong>
               </div>
               <p v-if="!activePqcResultDetailSamples.length" class="frontline-pqc-result-detail__empty">
@@ -415,7 +420,7 @@
                 />
                 <span v-else-if="isPqcReceiptAwaitingDetail(row)">待同步</span>
                 <template v-else-if="isPqcInspectionRowSigned(row)">
-                  {{ row.taskOption.submittedInspection?.scrapQuantity }}
+                  {{ displayDecimal(row.taskOption.submittedInspection?.scrapQuantity) }}
                 </template>
               </template>
             </el-table-column>
@@ -670,7 +675,7 @@
           <p v-else>确认后将生成本次PQC正式提交签名。</p>
           <p data-pqc-signature-method>当前签名方式：{{ pqcSignatureCredentialType === 'PIN' ? '六位 PIN 码' : '登录密码' }}。</p>
           <label for="frontlinePqcSignaturePassword">签名凭据</label>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="pqcFields"
             id="frontlinePqcSignaturePassword"
             autofocus
             :model-value="pqcSignaturePassword" :credential-type="pqcSignatureCredentialType"
@@ -934,7 +939,7 @@
                 :aria-label="configuredProductionMaterials.length > 0 ? '按输出物料折算的工序进度' : '本次报工数量'"
               >
                 <span>{{ configuredProductionMaterials.length > 0 ? '折算工序进度' : '本次报工' }}</span>
-                <strong>{{ displayedProductionProgressQuantity ?? '—' }}</strong>
+                <strong>{{ displayDecimal(displayedProductionProgressQuantity ?? '—') }}</strong>
                 <span>件</span>
               </div>
             </header>
@@ -1325,6 +1330,7 @@
                 </label>
                 <input
                   v-if="isNumericProductionParameter(parameter)"
+                  v-decimal-display
                   class="device-value"
                   :class="{
                     'is-parameter-out-of-range': resolveProductionParameterStatus(
@@ -1546,7 +1552,7 @@
           for="frontlineProductionSignaturePassword"
         >
           <span>签名凭据</span>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="productionFields"
             id="frontlineProductionSignaturePassword"
             autofocus
             disable-autofill
@@ -1793,11 +1799,11 @@
               <el-table-column label="工序名称" prop="label" min-width="220" />
               <el-table-column label="已完成" prop="processSummary.completed" width="140" align="right">
                 <template #default="{ row }">
-                  <span :style="{ color: getProcessCompletedColor(row.processSummary) }">{{ row.processSummary.completed }}</span>
+                  <span :style="{ color: getProcessCompletedColor(row.processSummary) }">{{ displayDecimal(row.processSummary.completed) }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="总损耗" prop="processSummary.loss" width="140" align="right" />
-              <el-table-column label="总量" prop="processSummary.total" width="140" align="right" />
+              <el-table-column label="总损耗" prop="processSummary.loss" :formatter="decimalColumn" width="140" align="right" />
+              <el-table-column label="总量" prop="processSummary.total" :formatter="decimalColumn" width="140" align="right" />
               <el-table-column :label="isPqcMode ? '检验进度' : '生产进度'" prop="processSummary.progress" width="140" align="right" />
               <el-table-column label="操作" width="100" align="center" fixed="right">
                 <template #default="{ row }">
@@ -1853,6 +1859,8 @@ v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled=
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { decimalColumn, displayDecimal } from '@/utils/decimalDisplay'
 import { createSecureUuid } from '@/utils/uuid'
 import {
   batchInterruption, beginProductionWrite, finishProductionWrite, isUncertainWrite,
@@ -1863,6 +1871,7 @@ import { useTagsViewStore } from '@/store/modules/tagsView'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 import { ALL_PQC_RANGES } from '@/views/mes/pro/processpool/qaBatchRanges'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
@@ -1879,6 +1888,7 @@ import type { PqcProcessFillStatus } from './frontlinePqcProgress'
 import { getPqcRowApproval, getPqcReviewLabel, getPqcReviewCounts } from './frontlinePqcReviewDisplay'
 import FrontlinePqcInspectionTypeSelector from './FrontlinePqcInspectionTypeSelector.vue'
 import FrontlinePqcNumericEntry from './FrontlinePqcNumericEntry.vue'
+import FrontlinePqcSamplingDialog from './FrontlinePqcSamplingDialog.vue'
 import { isPqcNumericValue } from './pqcNumericEntry'
 import { fillMissingPqcChoiceValues } from './frontlinePqcBatchPass'
 import { formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
@@ -1970,6 +1980,9 @@ import {
   switchFrontlineActualEmployee,
   switchFrontlinePqcActualEmployee
 } from './frontlineDeviceEmployeeContext'
+
+const pqcFields = createSignature()
+const productionFields = createSignature()
 
 type PickerType = 'order' | 'process' | 'employee'
 type InspectionType = 'FIRST' | 'PATROL' | 'FINAL'
@@ -2331,7 +2344,7 @@ const FRONTLINE_PRODUCTION_IDEMPOTENCY_KEY_MAX_LENGTH = 128
 const productionSubmitDraftKey = ref(createProductionSubmitDraftKey())
 const quantityDraftId = ref<number>()
 const quantityDraftMessage = ref('')
-let productionFormalSubmitConfirmationResolver: ((confirmed: boolean) => void) | undefined
+let productionFormalSubmitConfirmationResolver: ((fields: SignatureFields | false) => void) | undefined
 const activePicker = ref<PickerType>()
 const activeOrderSelectionLoading = ref(false)
 const activeOrderKeyword = ref('')
@@ -2340,6 +2353,7 @@ const deviceState = reactive(createFrontlineDeviceEmployeeState())
 const employeeTemplateCode = ref<FrontlineTemplateCode>()
 const frontlinePanelRef = ref<HTMLElement>()
 const isPqcFullscreen = ref(false)
+const samplingStandardDialog = ref<InstanceType<typeof FrontlinePqcSamplingDialog>>()
 const isProductionFullscreen = ref(false)
 const productionFullscreenActionText = computed(() =>
   isProductionFullscreen.value ? '退出全屏' : '全屏'
@@ -2612,7 +2626,7 @@ const formatProductionQuantity = (quantity: number) => {
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new Error(`PQC 活跃订单生产数量无效：${quantity}`)
   }
-  return String(quantity)
+  return displayDecimal(quantity)
 }
 
 const selectedProductionOrderQuantityLabel = computed(() =>
@@ -2625,7 +2639,7 @@ const formatProductionSubmittedQuantity = (quantity: number) => {
   if (!Number.isFinite(quantity) || quantity < 0) {
     throw new Error(`生产作业工序已提交数量无效：${quantity}`)
   }
-  return String(quantity)
+  return displayDecimal(quantity)
 }
 
 const directProductionProgress = computed(() => {
@@ -2641,7 +2655,7 @@ const directProductionProgress = computed(() => {
     throw new Error('上次报工数据缺失，请刷新订单')
   }
   return {
-    cumulative: `${formatProductionSubmittedQuantity(submittedQuantity)} / ${targetQuantity}`,
+    cumulative: `${formatProductionSubmittedQuantity(submittedQuantity)} / ${displayDecimal(targetQuantity)}`,
     last: lastSubmittedQuantity == null ? '—' : formatProductionSubmittedQuantity(lastSubmittedQuantity)
   }
 })
@@ -2655,7 +2669,7 @@ const productionOutputSubmittedQuantity = (material: ProductionMaterialOption) =
   if (targetQuantity === undefined || !Number.isFinite(targetQuantity) || targetQuantity <= 0) {
     throw new Error('工序所需总数无效，请刷新订单')
   }
-  return `${formatProductionSubmittedQuantity(quantity)}/${targetQuantity}`
+  return `${formatProductionSubmittedQuantity(quantity)}/${displayDecimal(targetQuantity)}`
 }
 
 const productionLastOutputQuantity = (material: ProductionMaterialOption) => {
@@ -5228,7 +5242,7 @@ const toFiniteProductionParameterNumber = (value: unknown) => {
 }
 
 const formatProductionParameterLimitValue = (value: unknown) =>
-  String(value).replace(/,/g, '').trim()
+  displayDecimal(String(value).replace(/,/g, '').trim())
 
 const formatProductionParameterTargetRange = (parameter: FrontlineRuntimeDeviceParameterVO) => {
   if (!isNumericProductionParameter(parameter)) {
@@ -7962,11 +7976,13 @@ const resolveProductionFormalSubmitConfirmation = (confirmed: boolean) => {
   if (!confirmed) {
     productionSignaturePassword.value = ''
   }
+  // The input is unmounted when the confirmation closes.
+  const fields = confirmed ? productionFields.capture() : false
   clearProductionFormalSubmitConfirmation()
-  resolver(confirmed)
+  resolver(fields)
 }
 
-const requestProductionFormalSubmitConfirmation = (confirmationText: string): Promise<boolean> => {
+const requestProductionFormalSubmitConfirmation = (confirmationText: string): Promise<SignatureFields | false> => {
   if (productionFormalSubmitConfirmationResolver) {
     throw new Error('生产提交确认窗口已打开，请先完成当前确认')
   }
@@ -7999,8 +8015,8 @@ const confirmProductionFormalSubmitConfirmation = () => {
 
 const openProductionSubmitSuccessDialog = () => {
   const materialDetails = buildProductionMaterialDetailsPayload()
-  const materialSummary = materialDetails.map(item => `${item.materialName} ${item.outputQuantity}`).join('、')
-  productionSubmitSuccessText.value = `${selectedEmployeeLabel.value} · ${selectedProcessLabel.value} · 报工生产数量 ${resolveProductionProgressQuantity(materialDetails)}${materialSummary ? ` · 输出物料 ${materialSummary}` : ''}`
+  const materialSummary = materialDetails.map(item => `${item.materialName} ${displayDecimal(item.outputQuantity)}`).join('、')
+  productionSubmitSuccessText.value = `${selectedEmployeeLabel.value} · ${selectedProcessLabel.value} · 报工生产数量 ${displayDecimal(resolveProductionProgressQuantity(materialDetails))}${materialSummary ? ` · 输出物料 ${materialSummary}` : ''}`
   productionSubmitSuccessOpen.value = true
 }
 
@@ -8210,8 +8226,8 @@ const handleProductionFormalSubmit = async () => {
     assertFormalPayloadContext()
     const templatePayload = buildFrontlineTemplatePayload(context, draft.fieldValues)
     const pending = buildProductionFormalSubmitConfirmation(materialDetails)
-    const confirmed = await requestProductionFormalSubmitConfirmation(pending.text)
-    if (!confirmed || !isCurrent()) {
+    const signatureFields = await requestProductionFormalSubmitConfirmation(pending.text)
+    if (!signatureFields || !isCurrent()) {
       return
     }
     assertFormalPayloadContext()
@@ -8234,7 +8250,7 @@ const handleProductionFormalSubmit = async () => {
     beginProductionWrite(localStorage, slot, query)
     let submitResult: ProFrontlineFeedbackSubmitRespVO
     try {
-      const result = await ProFeedbackApi.frontlineSubmit(formalPayload, { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvent.session.key) })
+      const result = await ProFeedbackApi.frontlineSubmit(formalPayload, { signatureFields, isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvent.session.key) })
       if (result?.submissionStatus === 'QUANTITY_BLOCKED') throw new Error(result.quantityBlockMessage || '数量校验未通过，未形成报工。')
       submitResult = requireProductionReceipt(result)
     } catch (error) {
@@ -8695,6 +8711,7 @@ const handleConfirmPqcSubmit = async () => {
         regulationVersionId: submittedProcess.regulationVersionId
       }
     : undefined
+  const signatureFields = pqcFields.capture()
   let submitPayloads: FrontlinePqcInspectionSubmitReqVO[]
   try {
     const rowTaskId = pqcRowSignatureTaskId.value
@@ -8788,6 +8805,7 @@ const handleConfirmPqcSubmit = async () => {
         const previous = submitReceipts[submitReceipts.length - 1]
         if (previous) payloads.forEach(payload => { payload.quantitySourceEventId = previous.pqcEventId })
         const options = {
+          signatureFields,
           isRequestContextCurrent: isCurrent,
           isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key)
         }
@@ -10502,6 +10520,12 @@ onUnmounted(() => {
   border: 1px solid var(--el-border-color);
   border-radius: 4px;
   background: var(--el-bg-color);
+}
+
+.frontline-pqc-context-form,
+.frontline-pqc-batch-signature-actions {
+  flex: 1 1 0;
+  min-width: fit-content;
 }
 
 .frontline-pqc-page-toolbar .el-form-item,

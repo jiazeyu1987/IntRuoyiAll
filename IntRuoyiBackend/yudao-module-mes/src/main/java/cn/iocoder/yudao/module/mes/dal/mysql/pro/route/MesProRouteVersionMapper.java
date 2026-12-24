@@ -21,6 +21,13 @@ public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersion
     String STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
     String STATUS_READY_TO_PUBLISH = "READY_TO_PUBLISH";
 
+    // 新建和复制时的 V1 也是 ACTIVE，只有正式发布才写入发布时间。升版后仍保留发布历史。
+    default boolean hasPublishedVersion(Long routeId) {
+        return selectCount(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getRouteId, routeId)
+                .isNotNull(MesProRouteVersionDO::getPublishedTime)) > 0;
+    }
+
     default MesProRouteVersionDO selectActiveByRouteId(Long routeId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .eq(MesProRouteVersionDO::getRouteId, routeId)

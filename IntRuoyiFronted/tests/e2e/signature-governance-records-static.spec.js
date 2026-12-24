@@ -36,8 +36,10 @@ for (const legacyRoute of ['file-signatures', 'batch-signatures']) {
 
 assert.match(apiSource, /SignatureGovernanceRecordPageReqVO/)
 assert.match(apiSource, /SignatureGovernanceRecordRespVO/)
-assert.match(apiSource, /signedAt\?: number/)
-assert.doesNotMatch(apiSource, /signedAt\?: string \| number/)
+const recordRow = apiSource.match(/export interface SignatureGovernanceRecordRespVO \{[^}]+\}/)[0]
+assert.match(recordRow, /signedAt\?: number\s*\n/)
+assert.match(recordRow, /businessOccurredAt\?: number\s*\n/)
+assert.doesNotMatch(recordRow, /signedAt\?: string \| number/)
 assert.match(apiSource, /sourceCodes/)
 assert.match(apiSource, /\/signature-governance\/signature-records\/page/)
 assert.match(apiSource, /\/signature-governance\/my-signature-records\/page/)
@@ -72,7 +74,9 @@ assert.match(paneSource, /getMySignatureGovernanceRecordPage/)
 assert.match(paneSource, /MY_SIGNATURES/)
 assert.match(paneSource, /pageLoader\(buildPageParams\(\)\)/)
 assert.match(paneSource, /formatRecordSignedAt/)
-assert.match(paneSource, /formatDate\(new Date\(signedAt\)\)/)
+assert.match(paneSource, /signatureRecordSignedAt\(signedAt, false\)/)
+assert.match(paneSource, /formatRecordSignedAt\(row.businessOccurredAt\)/)
+assert.match(paneSource, /formatRecordSignedAt\(row.signedAt\)/)
 assert.doesNotMatch(paneSource, /Number\(text\)|text\.replace\(' ', 'T'\)|new Date\(normalizedText\)/)
 assert.match(paneSource, /formatSourceTableLabel/)
 assert.match(
@@ -93,7 +97,7 @@ assert.match(paneSource, /formatBusinessRecordName/)
 assert.match(paneSource, /BPM审批[\s\S]*审批/)
 assert.match(
   paneSource,
-  /来源表：\{\{\s*formatSourceTableLabel\(row\.sourceTable\)\s*\}\}/,
+  /来源：\{\{\s*formatSourceTableLabel\(row\.sourceTable\)\s*\}\}/,
   '来源表必须显示中文来源说明'
 )
 assert.match(
@@ -112,13 +116,13 @@ assert.match(
   '证据状态必须显示中文状态'
 )
 assert.doesNotMatch(
-  paneSource,
+  paneSource.replace(/<details\b[^>]*>\s*<summary>证据技术详情<\/summary>[\s\S]*?<\/details>/g, ''),
   /{{\s*row\.evidenceStatus\s*\|\|\s*'未记录'\s*}}/,
-  '证据状态不得直接暴露英文状态码'
+  '证据摘要不得直接暴露英文状态码，原始编码只在证据技术详情中显示'
 )
 assert.doesNotMatch(
   paneSource,
-  /来源表：\{\{\s*row\.sourceTable\s*\}\}/,
+  /来源：\{\{\s*row\.sourceTable\s*\}\}/,
   '来源表不得直接暴露数据库表名'
 )
 assert.doesNotMatch(

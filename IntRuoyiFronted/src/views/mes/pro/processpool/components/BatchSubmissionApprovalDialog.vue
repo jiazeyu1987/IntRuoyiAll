@@ -59,7 +59,7 @@
         />
       </el-form-item>
       <el-form-item label="电子签名" required>
-        <SignatureCredentialInput
+        <SignatureCredentialInput :signature="signatureFields"
           v-if="visible"
           v-model="signaturePassword"
           :disabled="submitting || !allClearanceConfirmed"
@@ -85,6 +85,7 @@ import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import type { ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
 import {
   approveTeamLeaderProductionReport,
@@ -97,6 +98,7 @@ import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCent
 import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidationState'
 import { createSecureUuid } from '@/utils/uuid'
 import { formatDateTimeValue } from '@/utils/formatTime'
+const signatureFields = createSignature()
 
 const props = defineProps<{
   modelValue: boolean
@@ -168,6 +170,7 @@ const submit = async () => {
   const remark = reviewStatus === 'APPROVED' ? undefined : reviewRemark.value.trim()
   const rows = [...pendingRows.value]
   const credential = signaturePassword.value.trim()
+  const fields = signatureFields.capture()
   let completedCount = 0
   submitting.value = true
   try {
@@ -197,7 +200,7 @@ const submit = async () => {
         approvals.set(row.id, {
           eventId: row.id, leaderType, expectedReview: context,
           expectedVersion: context.allocationVersion, idempotencyKey: createSecureUuid(),
-          signaturePassword: credential
+          ...fields, signaturePassword: credential
         })
       }
     }
@@ -209,7 +212,7 @@ const submit = async () => {
         // 与单条撤回一致，每条报工只使用自身的原批准版本和签名凭据。
         const reviewId = await reviewTeamLeaderSubmission({
           eventId: row.id, leaderType, reviewStatus: 'REJECTED', reviewRemark: remark,
-          expectedReview: row.expectedReviews![0], signaturePassword: credential
+          expectedReview: row.expectedReviews![0], ...fields, signaturePassword: credential
         }, { ignoreErrorMessage: true })
         if (!(reviewId > 0)) throw new Error('未确认撤回结果，请刷新报工历史核对')
       } else if (leaderType === 'PRODUCTION') {
@@ -217,7 +220,7 @@ const submit = async () => {
       } else {
         await reviewTeamLeaderSubmission({
           eventId: row.id, leaderType, reviewStatus, reviewRemark: remark,
-          expectedReviews: row.expectedReviews, signaturePassword: credential
+          expectedReviews: row.expectedReviews, ...fields, signaturePassword: credential
         }, { ignoreErrorMessage: true })
       }
       invalidation.publishEdhrSuccess(success)

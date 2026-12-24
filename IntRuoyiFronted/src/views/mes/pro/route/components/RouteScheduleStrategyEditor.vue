@@ -8,6 +8,7 @@
         :model-value="hourlyCapacity"
         :disabled="disabled"
         :min="0.000001"
+        v-decimal-display
         :precision="6"
         controls-position="right"
         size="small"
@@ -51,6 +52,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { ref } from 'vue'
 import type { ProRouteResourceCapacityPreviewVO, ProRouteScheduleConfigVO } from '@/api/mes/pro/route'
 import CapacityDiffHint from './CapacityDiffHint.vue'

@@ -113,8 +113,8 @@
           <el-table-column label="品牌" align="center" prop="brand" width="100" />
           <el-table-column label="型号规格" align="center" prop="specification" width="120" />
           <el-table-column label="工具类型" align="center" prop="toolTypeName" width="120" />
-          <el-table-column label="库存数量" align="center" prop="quantity" width="100" />
-          <el-table-column label="可用数量" align="center" prop="availableQuantity" width="100" />
+          <el-table-column label="库存数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
+          <el-table-column label="可用数量" align="center" :formatter="decimalColumn" prop="availableQuantity" width="100" />
           <el-table-column label="保养维护类型" align="center" prop="maintenType" width="130">
             <template #default="scope">
               <dict-tag :type="DICT_TYPE.MES_TM_MAINTEN_TYPE" :value="scope.row.maintenType" />
@@ -182,6 +182,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { checkPermi } from '@/utils/permission'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter, formatDate } from '@/utils/formatTime'

@@ -13,11 +13,12 @@ function mountScript(file, props, modules = {}) {
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const exports = {}
   new Function('require', 'exports', js)(name => name === 'vue' ? vue : modules[name], exports)
+  if (file.endsWith('SignatureCredentialInput.vue') && !props.credentialOnly) props.signature ??= time.createSignature()
   const values = vue.reactive(props)
   const emitted = []
   let state
   const app = renderer.createApp({ setup() {
-    state = exports.default.setup(values, { expose() {}, emit(name, value) { emitted.push(value); values.modelValue = value } })
+    state = exports.default.setup(values, { expose() {}, emit(name, value) { emitted.push({ name, value }); if (name === 'update:modelValue') values.modelValue = value } })
     return () => null
   } })
   app.mount({})
@@ -36,7 +37,16 @@ test('six PIN cells accept digits only, preserve leading zeros, and paste exactl
   h.state.keydown(0, { key: 'Backspace' })
   h.close()
 })
+const time = {}
+new Function('exports', ts.transpileModule(fs.readFileSync('src/components/SignatureCredentialInput/signatureTime.ts', 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(time)
+const adapter = {}
+new Function('exports', 'require', ts.transpileModule(fs.readFileSync('src/config/axios/index.ts', 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(
+  adapter, name => name === './service' ? { service: options => ({ data: options }) } : { config: { default_headers: 'application/json' } })
+const send = (data, signatureFields) => adapter.default.post({ url: '/signed', data, signatureFields })
 const modules = getSignatureSettings => ({
+  './signatureTime': time,
   './PinCodeInput.vue': {},
   '@/api/system/user/profile': { getSignatureSettings },
   '@/api/mes/pro/employeeSignatureCredential': { getEmployeeSignatureQualification: async () => ({ credentialType: 'PIN' }) }
@@ -167,4 +177,73 @@ for (const credentialType of ['PASSWORD', 'PIN']) test(`assignment ${credentialT
     assert.equal(h.state.passwordVisible.value, false)
     assert.equal(h.state.pinVisible.value, false)
   } finally { h.close() }
+})
+
+for (const credentialType of ['PIN', 'PASSWORD']) test(credentialType + ' 签名先选择实际完成时间，重开后不沿用', async () => {
+  const open = () => mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
+    { modelValue: '', credentialType }, modules())
+  const h = open()
+  await settle()
+  h.state.selectTime({ target: { value: '2025-12-23T19:30', validity: { valid: true } } })
+  h.state.update('012345')
+  const fields = h.props.signature.capture()
+  assert.deepEqual(fields, { signatureBusinessOccurredAt: '2025-12-23T19:30:00' })
+  assert.equal(h.emitted.at(-1).name, credentialType === 'PIN' ? 'pin-complete' : 'update:modelValue')
+  const request = await send({ id: 1, ...fields })
+  assert.deepEqual(request.data, { id: 1 })
+  assert.equal(request.headers['X-Signature-Business-Time'], '2025-12-23T19:30:00')
+  h.close()
+  const reopened = open()
+  await settle()
+  assert.deepEqual(reopened.props.signature.capture(), {})
+  reopened.close()
+})
+
+test('未来或不完整时间阻止 PIN 自动提交，清空后正常签名', async () => {
+  const h = mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
+    { modelValue: '', credentialType: 'PIN' }, modules())
+  await settle()
+  for (const target of [{ value: '2999-12-23T10:00', validity: { valid: false } }, { value: '', validity: { badInput: true } }]) {
+    h.state.selectTime({ target })
+    h.state.update('012345')
+    assert.ok(h.state.timeError.value)
+    assert.equal(h.props.modelValue, '')
+    assert.equal(h.emitted.some(event => event.name === 'pin-complete'), false)
+  }
+  h.state.selectTime({ target: { value: '', validity: { valid: true } } })
+  h.state.update('012345')
+  assert.equal(h.props.modelValue, '012345')
+  assert.equal(h.emitted.at(-1).name, 'pin-complete')
+  h.close()
+})
+
+test('批量签名、附件和普通请求之间不共享时间', async () => {
+  const fields = { signatureBusinessOccurredAt: '2025-12-23T18:00:00' }
+  const data = [{ id: 1 }, { id: 2 }]
+  const form = new FormData()
+  for (const body of [data, form]) {
+    const request = await send(body, fields)
+    assert.equal(request.data, body)
+    assert.equal(request.headers['X-Signature-Business-Time'], fields.signatureBusinessOccurredAt)
+    assert.equal((await send(body)).headers['X-Signature-Business-Time'], undefined)
+  }
+  await assert.rejects(send({ ...fields }, fields), /重复/)
+})
+
+test('两个弹窗互不串用，未挂载、已关闭和输入无效时均不能提交', async () => {
+  const signature = time.createSignature()
+  assert.throws(() => signature.capture(), /未打开/)
+  const open = props => mountScript('src/components/SignatureCredentialInput/SignatureCredentialInput.vue',
+    { modelValue: '', credentialType: 'PIN', ...props }, modules())
+  const a = open({ signature }), b = open({})
+  await settle()
+  a.state.selectTime({ target: { value: '2025-12-23T11:30', validity: { valid: true } } })
+  const batch = signature.capture()
+  assert.deepEqual(b.props.signature.capture(), {})
+  a.state.selectTime({ target: { value: '', validity: { badInput: true } } })
+  assert.throws(() => signature.capture(), /完整/)
+  a.close()
+  assert.throws(() => signature.capture(), /未打开/)
+  assert.equal(batch.signatureBusinessOccurredAt, '2025-12-23T11:30:00')
+  b.close()
 })

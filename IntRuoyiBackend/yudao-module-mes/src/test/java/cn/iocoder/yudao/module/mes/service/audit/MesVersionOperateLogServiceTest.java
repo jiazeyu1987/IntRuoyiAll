@@ -52,6 +52,19 @@ class MesVersionOperateLogServiceTest {
     }
 
     @Test
+    void sameNameProductionRecordReplacementIsTraceable() {
+        var old = route(1L, "V1");
+        var next = route(2L, "V2");
+        old.setRouteSnapshotJson("{configSnapshots:{productionRecord:{fileId:'41',name:'记录表.xlsx'}}}");
+        next.setRouteSnapshotJson("{configSnapshots:{productionRecord:{fileId:'42',name:'记录表.xlsx'}}}");
+        service.route("发布", old, next, 19L);
+        var extra = JSON.parseObject(captured().getExtra());
+        assertEquals("更换", extra.getString("fileChange"));
+        assertEquals("41", extra.getJSONObject("beforeFile").getString("fileId"));
+        assertEquals("42", extra.getJSONObject("afterFile").getString("fileId"));
+    }
+
+    @Test
     void qaUpgradeUsesLoggedInUserAndProjectIdentity() {
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(31L);

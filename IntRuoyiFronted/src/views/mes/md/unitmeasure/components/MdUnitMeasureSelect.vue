@@ -7,7 +7,7 @@
         <div>名称：{{ selectedItem.name || '-' }}</div>
         <div>是否主单位：{{ selectedItem.primaryFlag ? '是' : '否' }}</div>
         <div v-if="!selectedItem.primaryFlag && selectedItem.changeRate != null">
-          换算比例：{{ selectedItem.changeRate }}
+          换算比例：{{ displayDecimal(selectedItem.changeRate) }}
         </div>
         <div v-if="selectedItem.remark">备注：{{ selectedItem.remark }}</div>
       </div>
@@ -36,6 +36,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { MdUnitMeasureApi, MdUnitMeasureVO } from '@/api/mes/md/unitmeasure'
 
 defineOptions({ name: 'MdUnitMeasureSelect', inheritAttrs: false })

@@ -28,7 +28,7 @@
       </el-form-item>
       <el-form-item label="电子签名" required :error="fieldErrors.password" data-assignment-field="password">
         <div class="signature-area">
-          <SignatureCredentialInput v-model="password" name="dcc-signoff-signature-password" allow-pin-visibility assignment-presentation :disabled="busy || assigned" />
+          <SignatureCredentialInput :signature="signatureFields" :key="taskId" v-model="password" name="dcc-signoff-signature-password" allow-pin-visibility assignment-presentation :disabled="busy || assigned" />
           <div class="signature-flow-note">
             <p>下一节点：实际会签人会签。指派本人时同样进入该环节。</p>
             <p>每位被指派人员分别完成会签，全部通过后进入后续审批。</p>
@@ -50,8 +50,10 @@
 </template>
 <script setup lang="ts">
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { isWorkflowId, submitSignoffAssignment, type SignoffAssignment, type WorkflowId, type ArrangementCommand } from './workflow-actions'
+const signatureFields = createSignature()
 const props = withDefaults(defineProps<{
   fileId: WorkflowId
   processInstanceId: string
@@ -146,7 +148,7 @@ const submit = async () => {
   busy.value = true
   try {
     const result = await submitSignoffAssignment({ taskId: props.taskId, assigneeUserIds: [...selected.value],
-      password: password.value, reason: reason.value, relationArrangements: props.relationArrangements }, props.save)
+      ...signatureFields.capture(), password: password.value, reason: reason.value, relationArrangements: props.relationArrangements }, props.save)
     if (!mounted || sequence !== requestSequence || String(context.fileId) !== String(props.fileId)
       || context.processInstanceId !== props.processInstanceId || context.taskId !== props.taskId) return
     if (result.error) showError(result.error,

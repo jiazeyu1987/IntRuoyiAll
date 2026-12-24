@@ -117,7 +117,7 @@
         <el-table-column label="产品名称" align="center" prop="productName" min-width="200" />
         <el-table-column label="规格型号" align="center" prop="productSpecification" min-width="120" />
         <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-        <el-table-column label="工单数量" align="center" prop="quantity" width="100" />
+        <el-table-column label="工单数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
         <el-table-column label="客户编码" align="center" prop="clientCode" width="120" />
         <el-table-column label="客户名称" align="center" prop="clientName" min-width="120" />
         <el-table-column label="工单状态" align="center" prop="status" width="100">
@@ -148,6 +148,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { dateFormatter2 } from '@/utils/formatTime'
 import { DICT_TYPE, getDictLabel, getIntDictOptions } from '@/utils/dict'

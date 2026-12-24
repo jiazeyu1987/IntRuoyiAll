@@ -552,7 +552,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                 || !evidence.contentHash().equals(verified.calculatedContentHash())
                 || !evidence.evidenceHash().equals(verified.storedEvidenceHash())
                 || !evidence.evidenceHash().equals(verified.calculatedEvidenceHash())
-                || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(evidence.canonicalContentJson()))) {
+                || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(evidence.businessContent())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.content");
         }
         return evidence.contentHash();

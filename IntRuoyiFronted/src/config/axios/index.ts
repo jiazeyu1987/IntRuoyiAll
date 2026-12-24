@@ -1,16 +1,34 @@
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { service } from './service'
 
 import { config } from './config'
 
 const { default_headers } = config
 
+// Only the signed request carries this declaration. Business DTOs keep their original fields.
+const signatureRequest = (data: unknown, fields?: SignatureFields) => {
+  let time: unknown = fields?.signatureBusinessOccurredAt
+  if (data && typeof data === 'object' && 'signatureBusinessOccurredAt' in data) {
+    if (time !== undefined) throw new Error('实际完成时间重复指定')
+    const { signatureBusinessOccurredAt, ...body } = data
+    time = signatureBusinessOccurredAt
+    data = body
+  }
+  if (time === undefined) return { data }
+  if (typeof time !== 'string' || !time) throw new Error('实际完成时间无效')
+  return { data, headers: { 'X-Signature-Business-Time': time } }
+}
+
 const request = (option: any) => {
-  const { headersType, headers, ...otherOption } = option
+  const { headersType, headers, signatureFields, ...otherOption } = option
+  const signed = signatureRequest(option.data, signatureFields)
   return service({
     ...otherOption,
+    data: signed.data,
     headers: {
       'Content-Type': headersType || default_headers,
-      ...headers
+      ...headers,
+      ...signed.headers
     }
   })
 }

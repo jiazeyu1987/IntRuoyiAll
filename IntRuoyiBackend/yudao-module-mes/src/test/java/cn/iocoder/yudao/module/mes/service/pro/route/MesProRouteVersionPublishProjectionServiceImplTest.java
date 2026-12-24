@@ -154,8 +154,8 @@ class MesProRouteVersionPublishProjectionServiceImplTest {
                 .routeSnapshotJson("""
                         {"routeId":9002,"routeCode":"RT-STRING-ID","routeName":"长编号发布验证","configSnapshots":{
                           "flowGraph":{"nodes":[
-                            {"routeProcessId":2117828464226939151,"processId":2117828464390516842,"sort":1},
-                            {"routeProcessId":2117828464226939152,"processId":2117828464390516843,"sort":2}
+                            {"routeProcessId":2117828464226939151,"processId":2117828464390516842,"sort":1,"sopFileUrl":null},
+                            {"routeProcessId":2117828464226939152,"processId":2117828464390516843,"sort":2,"sopFileUrl":null}
                           ],"edges":[],"boundaryEdges":[],"layouts":[]},
                           "products":[],"productBoms":[],"scheduleConfigs":{},
                           "batchUseConfigs":[],"scheduleUseConfigs":[],

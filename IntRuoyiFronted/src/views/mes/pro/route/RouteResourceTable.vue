@@ -85,7 +85,7 @@
         </el-table-column>
         <el-table-column label="设备数" width="132" align="center">
           <template #default="{ row }">
-            <span v-if="row.resourceType === 'MACHINE'">{{ row.machineryQuantity ?? '-' }}</span>
+            <span v-if="row.resourceType === 'MACHINE'">{{ displayDecimal(row.machineryQuantity ?? '-') }}</span>
             <span v-else>-</span>
           </template>
         </el-table-column>
@@ -99,7 +99,7 @@
         </el-table-column>
         <el-table-column label="人数" width="118" align="center">
           <template #default="{ row }">
-            <span v-if="row.resourceType === 'WORKER'">{{ row.workerQuantity ?? '-' }}</span>
+            <span v-if="row.resourceType === 'WORKER'">{{ displayDecimal(row.workerQuantity ?? '-') }}</span>
             <span v-else>-</span>
           </template>
         </el-table-column>
@@ -137,6 +137,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import MachineryCodeLink from '@/components/MachineryCodeLink.vue'
 import WorkstationCodeLink from '@/components/WorkstationCodeLink.vue'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
@@ -207,7 +208,7 @@ const resourceTagType = (type: ProRouteResourceVO['resourceType']) => {
 
 const formatNumber = (value?: number) => {
   if (value === undefined || value === null) return '-'
-  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 onMounted(() => {

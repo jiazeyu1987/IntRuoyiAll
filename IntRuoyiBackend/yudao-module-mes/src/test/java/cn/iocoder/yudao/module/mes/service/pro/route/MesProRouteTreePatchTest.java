@@ -6,6 +6,29 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MesProRouteTreePatchTest {
+    @Test
+    void productionRecordIsLocalEvenDuringGroupedUpgrade() {
+        JSONObject source = route(10, 1);
+        JSONObject target = route(20, 1);
+        source.getJSONObject("configSnapshots").put("productionRecord", java.util.Map.of("fileId", "11"));
+        org.junit.jupiter.api.Assertions.assertFalse(MesProRouteTreePatch.inherit(source, target)
+                .getJSONObject("configSnapshots").containsKey("productionRecord"));
+        target.getJSONObject("configSnapshots").put("productionRecord", java.util.Map.of("fileId", "22"));
+        var merged = MesProRouteTreePatch.apply(route(10, 1), source, target);
+        org.junit.jupiter.api.Assertions.assertEquals("22", merged.getJSONObject("configSnapshots")
+                .getJSONObject("productionRecord").getString("fileId"));
+    }
+
+    @Test void newProjectFromTemplateLeavesSourceSopOnTemplateOnly() {
+        JSONObject source = route(10, 1);
+        graph(source).getJSONArray("nodes").getJSONObject(0).put("sopFileUrl", "/source.pdf");
+        JSONObject inherited = MesProRouteTreePatch.inherit(source, route(20, 1));
+        JSONObject node = graph(inherited).getJSONArray("nodes").getJSONObject(0);
+        assertTrue(node.containsKey("sopFileUrl"));
+        assertNull(node.get("sopFileUrl"));
+        assertEquals("/source.pdf", graph(source).getJSONArray("nodes").getJSONObject(0).get("sopFileUrl"));
+    }
+
     @Test void unrelatedParentChangePreservesExplicitUnboundAndBoundSop() {
         JSONObject before = route(10, 1, 2), after = copy(before), child = route(20, 1, 2);
         graph(child).getJSONArray("nodes").getJSONObject(0).put("sopFileUrl", null);
@@ -81,7 +104,7 @@ class MesProRouteTreePatchTest {
         assertEquals(104, config(result, 4).getLongValue("routeProcessId"));
         assertTrue(graph(result).getJSONArray("nodes").toJavaList(JSONObject.class).stream()
                 .allMatch(node -> node.getLongValue("routeProcessId") > 0), "正式快照校验要求所有工序引用为正数");
-        var validation = new MesProRouteSnapshotCanonicalizer().validate(20L, result.toJSONString());
+        var validation = new MesProRouteSnapshotCanonicalizer().validate(20L, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(result));
         assertTrue(validation.ready(), validation.blockers().toString());
     }
     @Test void addedProcessReferenceCollisionFailsBeforePublishing() {
@@ -111,9 +134,9 @@ class MesProRouteTreePatchTest {
         assertEquals(-1L, config(result, 4).getLongValue("routeProcessId"));
         assertEquals(2, graph(result).getJSONArray("boundaryEdges").size(), "开始和结束各保留一条连线");
         var canonicalizer = new MesProRouteSnapshotCanonicalizer();
-        var validation = canonicalizer.validateCandidate(20L, result.toJSONString());
+        var validation = canonicalizer.validateCandidate(20L, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(result));
         assertTrue(validation.ready(), validation.blockers().toString());
-        assertFalse(canonicalizer.validate(20L, result.toJSONString()).ready(), "正式快照仍禁止负数引用");
+        assertFalse(canonicalizer.validate(20L, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(result)).ready(), "正式快照仍禁止负数引用");
     }
     @Test void deletingCommonProcessRemovesOnlyThatProcess() {
         JSONObject result = MesProRouteTreePatch.apply(route(10, 1, 2), route(10, 1), route(20, 1, 3, 2));
@@ -235,7 +258,7 @@ class MesProRouteTreePatchTest {
         JSONObject result = MesProRouteTreePatch.apply(before, after, child);
         assertEquals(process, config(result, process).get("processId"));
         assertEquals(process, config(result, process).getJSONArray("parameterRules").getJSONObject(0).get("processId"));
-        var validation = new MesProRouteSnapshotCanonicalizer().validateCandidate(20L, result.toJSONString());
+        var validation = new MesProRouteSnapshotCanonicalizer().validateCandidate(20L, MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(result));
         assertTrue(validation.ready(), validation.blockers().toString());
         assertInstanceOf(String.class, config(child, process).get("processId"), "不得原地改写历史快照");
     }
@@ -270,7 +293,7 @@ class MesProRouteTreePatchTest {
         for (int i = 0; i < processes.length; i++) {
             long id = processes[i], reference = routeId * 10 + id;
             JSONObject node = new JSONObject(true); node.put("routeProcessId", reference);
-            node.put("processId", id); node.put("sort", i + 1); nodes.add(node);
+            node.put("processId", id); node.put("sort", i + 1); node.put("sopFileUrl", null); nodes.add(node);
             JSONObject config = new JSONObject(true); config.put("routeProcessId", reference); config.put("processId", id);
             config.put("sort", i + 1); config.put("overagePercent", 1); production.add(config);
             if (i > 0) {
@@ -285,5 +308,5 @@ class MesProRouteTreePatchTest {
         return root.getJSONObject("configSnapshots").getJSONArray("productionProcessConfigs").toJavaList(JSONObject.class)
                 .stream().filter(item -> item.getLongValue("processId") == process).findFirst().orElseThrow();
     }
-    private static JSONObject copy(JSONObject value) { return JSON.parseObject(value.toJSONString()); }
+    private static JSONObject copy(JSONObject value) { return JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(value)); }
 }

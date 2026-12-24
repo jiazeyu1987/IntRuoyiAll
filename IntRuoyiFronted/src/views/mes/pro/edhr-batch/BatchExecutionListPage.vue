@@ -399,7 +399,7 @@
         class="mt-12px"
       >
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="releaseFields" v-if="releaseDialogVisible"
             v-model="releaseForm.password"
             @keyup.enter="submitRelease"
           />
@@ -500,7 +500,7 @@
           />
         </el-form-item>
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="rejectFields" v-if="rejectDialogVisible"
             v-model="rejectForm.signaturePassword"
             @keyup.enter="submitRejectBatchExecution"
           />
@@ -570,7 +570,7 @@
           <el-input v-model="voidForm.reasonText" type="textarea" :rows="3" placeholder="请填写作废原因" />
         </el-form-item>
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="voidFields" v-if="voidDialogVisible"
             v-model="voidForm.password"
           />
         </el-form-item>
@@ -868,6 +868,7 @@ import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { currentMarketRehearsal, signRehearsal, type RehearsalItem } from '@/api/mes/pro/productionRelease/rehearsal'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('MARKET_RELEASE')
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -926,6 +927,9 @@ import {
 
 import { useUserStore } from '@/store/modules/user'
 import { edhrDateTimeFormatter, formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
+const releaseFields = createSignature()
+const rejectFields = createSignature()
+const voidFields = createSignature()
 
 defineOptions({ name: 'MesProEdhrBatchExecutionListPage' })
 
@@ -1654,7 +1658,7 @@ const submitRejectBatchExecution = async () => {
       batchExecutionId: batch.id,
       qaReviewerUserId: rejectForm.qaReviewerUserId,
       nonconformanceReason: reason,
-      signaturePassword: password
+      ...rejectFields.capture(), signaturePassword: password
     }, {
       ignoreErrorMessage: true,
       isRequestContextCurrent: isRequestCurrent,
@@ -2058,7 +2062,7 @@ const submitRelease = async () => {
     releaseLoading.value = true
     releaseError.value = ''
     try {
-      await signRehearsal('market', rehearsal, releaseForm.password.trim(), releaseForm.reason.trim(), isCurrent)
+      await signRehearsal('market', rehearsal, releaseForm.password.trim(), releaseForm.reason.trim(), isCurrent, releaseFields.capture())
     } catch (error) {
       if (isCurrent()) {
         releaseForm.password = ''
@@ -2123,7 +2127,7 @@ const submitRelease = async () => {
       result: 'APPROVE',
       reason: releaseForm.reason.trim(),
       idempotencyKey: releaseForm.idempotencyKey,
-      signaturePassword: releaseForm.password,
+      ...releaseFields.capture(), signaturePassword: releaseForm.password,
       prepareId: preview.prepareId,
       expectedSubjectVersion: preview.content.subjectVersion,
       expectedContentHash: preview.content.contentHash,
@@ -2248,7 +2252,7 @@ const submitVoidBatchExecution = async () => {
       batchExecutionId: selectedVoidBatch.value.id,
       reasonCategory: voidForm.reasonCategory,
       reasonText: voidForm.reasonText.trim(),
-      password: voidForm.password,
+      ...voidFields.capture(), password: voidForm.password,
       comment: voidForm.comment.trim() || undefined,
       startUserSelectAssignees
     })

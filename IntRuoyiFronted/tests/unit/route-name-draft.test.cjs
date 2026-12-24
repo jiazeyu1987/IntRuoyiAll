@@ -22,7 +22,11 @@ function setup({ status = 'DRAFT', withContext = true, permission = true, versio
     getRouteVersionList: async () => versions || [candidate],
     createRouteCandidateVersion: async () => { calls.push('create'); return candidate },
     getRouteVersionName: async () => ({ routeVersionId: 12, routeId: 7, name: draftName, routeSnapshotSha256: 'current-hash' }),
-    saveRouteVersionName: async (data) => { calls.push(data); draftName = data.name }
+    saveRouteVersionName: async (data) => {
+      calls.push(data)
+      draftName = data.name
+      return { previousRouteSnapshotSha256: data.expectedRouteSnapshotSha256, routeSnapshotSha256: 'renamed-hash' }
+    }
   }
   const load = (source) => {
     const exports = {}
@@ -74,9 +78,15 @@ test('browsing the active version cannot rename or create a draft implicitly', a
 test('the flow toolbar save also persists the name into the same draft', async () => {
   const h = setup()
   h.activeTab.value = 'flow'
-  h.routeFlowGraphDesignerRef.value = { validateBeforeSubmit: async () => {}, saveFromParent: async () => {} }
+  let acknowledged
+  h.routeFlowGraphDesignerRef.value = {
+    validateBeforeSubmit: async () => {},
+    saveFromParent: async () => {},
+    acknowledgeRouteNameDraftSave: (...args) => { acknowledged = args }
+  }
   h.formData.value.name = '新名称'
   await h.submitForm()
+  assert.deepEqual(acknowledged, [12, 'current-hash', 'renamed-hash'])
   assert.equal(h.calls[0].routeVersionId, 12)
   assert.equal(h.calls[0].name, '新名称')
   assert.equal(h.hasRouteCandidateDraftChanges(), false)

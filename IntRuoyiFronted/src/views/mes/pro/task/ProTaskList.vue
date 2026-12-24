@@ -20,8 +20,8 @@
       <el-table-column label="任务名称" align="center" prop="name" min-width="150" />
       <el-table-column label="工作站编号" align="center" prop="workstationCode" width="120" ><template #default="{ row }"><WorkstationCodeLink :code="row.workstationCode" /></template></el-table-column>
       <el-table-column label="工作站名称" align="center" prop="workstationName" width="120" />
-      <el-table-column label="排产数量" align="center" prop="quantity" width="100" />
-      <el-table-column label="已生产数量" align="center" prop="producedQuantity" width="100" />
+      <el-table-column label="排产数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
+      <el-table-column label="已生产数量" align="center" :formatter="decimalColumn" prop="producedQuantity" width="100" />
       <el-table-column
         label="开始生产时间"
         align="center"
@@ -163,6 +163,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import WorkstationCodeLink from '@/components/WorkstationCodeLink.vue'
 import type { FormRules } from 'element-plus'
 import { dateFormatter } from '@/utils/formatTime'

@@ -12,7 +12,7 @@ import org.apache.ibatis.annotations.Select;
 public interface GxpAuditEventMapper extends BaseMapperX<GxpAuditEventDO> {
 
     @Select("SELECT * FROM gxp_audit_event WHERE tenant_id = #{tenantId} "
-            + "AND operation_id = 'signature.record.create' AND signature_record_id = #{signatureId}")
+            + "AND operation_id IN ('signature.record.create', 'signature.dcc.distribution-receipt.create') AND signature_record_id = #{signatureId}")
     java.util.List<GxpAuditEventDO> selectSignatureCreationEvents(Long tenantId, String signatureId);
 
     @Select("SELECT * FROM gxp_audit_event WHERE tenant_id = #{tenantId} LIMIT 1 FOR UPDATE")

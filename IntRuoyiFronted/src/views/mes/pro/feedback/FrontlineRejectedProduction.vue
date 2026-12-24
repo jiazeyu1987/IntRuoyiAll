@@ -14,8 +14,8 @@
       <section class="card product">
         <header>
           <h2><Icon icon="ep:box" :size="38" />产品报工</h2>
-          <span v-if="materialProgress">折算工序进度 <b>{{ materialProgress.quantity ?? '—' }}</b> 件</span>
-          <span v-else>本次报工 <b>{{ draft.outputQuantity }}</b> 件</span>
+          <span v-if="materialProgress">折算工序进度 <b>{{ displayDecimal(materialProgress.quantity ?? '—') }}</b> 件</span>
+          <span v-else>本次报工 <b>{{ displayDecimal(draft.outputQuantity) }}</b> 件</span>
         </header>
         <template v-if="materialProgress">
           <div class="product-grid titles"><span>序号</span><span>物料名称</span><span>产出数量（件）</span></div>
@@ -24,7 +24,7 @@
             <div class="name">{{ item.name }}</div>
             <div class="stepper">
               <button type="button" :aria-label="item.name + '产出数量减少'" :disabled="item.outputQuantity <= 0" @click="item.outputQuantity--">−</button>
-              <input v-model.number="item.outputQuantity" type="number" min="0" step="1" :aria-label="item.name + '产出数量'" />
+              <input v-decimal-display v-model.number="item.outputQuantity" type="number" min="0" step="1" :aria-label="item.name + '产出数量'" />
               <button type="button" :aria-label="item.name + '产出数量增加'" @click="item.outputQuantity++">+</button>
             </div>
           </div>
@@ -34,11 +34,11 @@
           <div class="product-grid titles"><span>序号</span><span>产品名称</span><span>本次报工（件）</span></div>
           <div class="product-grid attention">
             <span class="index">01</span>
-            <div class="name">{{ product }}<small>订单数量：{{ quantity }} 件</small></div>
+            <div class="name">{{ product }}<small>订单数量：{{ displayDecimal(quantity) }} 件</small></div>
             <div>
               <div class="stepper">
                 <button type="button" aria-label="减少报工数量" :disabled="draft.outputQuantity <= 1" @click="draft.outputQuantity--">−</button>
-                <input v-model.number="draft.outputQuantity" type="number" min="1" step="1" aria-label="更正报工数量" />
+                <input v-decimal-display v-model.number="draft.outputQuantity" type="number" min="1" step="1" aria-label="更正报工数量" />
                 <button type="button" aria-label="增加报工数量" @click="draft.outputQuantity++">+</button>
               </div>
               <strong class="verify"><Icon icon="ep:warning-filled" :size="28" />请核对报工数量</strong>
@@ -49,7 +49,7 @@
       <section class="card loss">
         <header>
           <h2><Icon icon="ep:warning-filled" :size="38" />损耗登记</h2>
-          <span>合计 <b>{{ totalLoss }}</b> 件</span>
+          <span>合计 <b>{{ displayDecimal(totalLoss) }}</b> 件</span>
         </header>
         <div class="loss-grid titles"><span>损耗原因</span><span>损耗数量（件）</span></div>
         <section v-for="group in lossGroups" :key="group.key">
@@ -58,7 +58,7 @@
             <span>{{ loss.name }}</span>
             <div class="stepper">
               <button type="button" :disabled="loss.quantity <= 0" :aria-label="'减少' + loss.name" @click="loss.quantity--">−</button>
-              <input v-model.number="loss.quantity" type="number" min="0" :aria-label="loss.name + '数量'" />
+              <input v-decimal-display v-model.number="loss.quantity" type="number" min="0" :aria-label="loss.name + '数量'" />
               <button type="button" :aria-label="'增加' + loss.name" @click="loss.quantity++">+</button>
             </div>
           </div>
@@ -100,7 +100,7 @@
             </select>
             <div v-else class="stepper">
               <button type="button" :aria-label="'减少' + row.parameterName" @click="row.value = Number(row.value) - 1">−</button>
-              <input v-model.number="row.value" type="number" step="any" :aria-label="row.parameterName" />
+              <input v-decimal-display v-model.number="row.value" type="number" step="any" :aria-label="row.parameterName" />
               <button type="button" :aria-label="'增加' + row.parameterName" @click="row.value = Number(row.value) + 1">+</button>
             </div>
             <span>{{ row.unit }}</span>
@@ -135,7 +135,7 @@
           <p v-if="!differences.length">报工数据未修改，请核对原记录。</p>
           <label>更正原因<textarea v-model="reason" :disabled="saving" maxlength="500"></textarea></label>
           <div>{{ employeeSigns ? '原员工签名' : '班长签名' }}
-            <SignatureCredentialInput v-model="password" :disabled="saving" :frontline-scope="employeeSigns ? signatureScope : undefined" />
+            <SignatureCredentialInput :signature="signatureFields" v-model="password" :disabled="saving" :frontline-scope="employeeSigns ? signatureScope : undefined" />
           </div>
           <p v-if="error" role="alert" class="invalid">{{ error }}</p>
           <button type="button" class="submit" :disabled="saving" @click="submit">{{ saving ? '提交中…' : '确认重新提交' }}</button>
@@ -146,15 +146,19 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { handoffNavigationContext } from '@/api/mes/pro/handoff'
 import { correctProcessPoolProductionReport } from '@/api/mes/pro/processpool/eventRevision'
 import type { ProcessPoolTimelineDeviceParameterReadingVO } from '@/api/mes/pro/processpool'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildReturnRequest, createReturnDraft, isProductionReturnTask, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
+const signatureFields = createSignature()
 
 const props = defineProps<{
   record: ProductionReturn
@@ -198,7 +202,7 @@ const range = (row: ProcessPoolTimelineDeviceParameterReadingVO) => {
 const differences = computed(() => {
   const lines: string[] = []
   const compare = (label: string, before: unknown, after: unknown) => {
-    if (String(before) !== String(after)) lines.push(label + '：' + before + ' → ' + after)
+    if (String(before) !== String(after)) lines.push(label + '：' + displayDecimal(before) + ' → ' + displayDecimal(after))
   }
   if (materialProgress.value) compare('折算工序进度', original.outputQuantity, materialProgress.value.quantity)
   else compare('报工数量', original.outputQuantity, draft.value.outputQuantity)
@@ -271,7 +275,7 @@ const submit = async () => {
         String(context.task.sourceId) !== String(event.id) || String(context.task.roundId) !== String(task.roundId)) {
       throw new Error('该次报工的整改待办已变化，请刷新核对。')
     }
-    const revision = await correctProcessPoolProductionReport(request)
+    const revision = await correctProcessPoolProductionReport({ ...request, ...signatureFields.capture() })
     if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error('未收到有效的报工更正结果，请联系班长核对。')
     approval.publishEdhrSuccess(success)
     if (active && approval.isCurrent(success.session.key)) emit('corrected')

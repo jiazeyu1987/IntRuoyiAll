@@ -37,6 +37,7 @@ function fixture() {
   const ctx={ computed:fn=>({get value(){return fn()}}), isPqcMode:ref(false), formatEmployeeLabel:e=>e.name, deviceState:{selectedEmployee:{name:'员工甲'},selectedActiveOrder:{activeOrderId:1},selectedProcess:{id:2}}, hasReturnNotification:ref(false),payloadLoading:ref(false),submitConfirmationOpen:ref(false),productionSubmitSuccessOpen:ref(false),productionActionInProgress:ref(false),productionSubmitReceiptRevision:ref(0),quantityDraftId:ref(5),quantityDraftMessage:ref('draft'),productionSignaturePassword:ref('pin'), productionSubmitContextKey:()=> 'context',productionSubmitGuard:{capture:()=>()=>true},assertProductionSubmissionReady:()=>[],draft:{fieldValues:{}},buildProductionFieldValues:()=>({}),assertFormalPayloadContext(){},buildFrontlineTemplatePayload:()=>({}),context:{},requestProductionFormalSubmitConfirmation:async()=>true,buildProductionFormalSubmitConfirmation:()=>({}),buildFrontlineFormalSubmitPayload:()=>({processPoolContext:{activeOrderId:1}}),approvalInvalidation:{captureHandoffSourceSuccess:()=>({session:{key:'s'}}),isCurrent:()=>true,publishEdhrSuccess(){}},message:{warning(){}},rememberProductionMaterialDeviceDrafts(){},resetProductionSubmissionDraft(){resets++},showParameterAuditWarning(){},clearFrontlineError(){},showFrontlineError:e=>errors.push(String(e)),resolveErrorMessage:e=>e.message,isFrontlineProductionProcess:()=>true,isSameProcess:(a,b)=>a.id===b.id,ProFeedbackApi:{frontlineSubmit:async()=>{posts++;return {submissionStatus:'SUBMITTED',processPoolEventId:7}},getFrontlineProductionActiveOrderProcesses:()=>{started.resolve();return read.promise}}}
   const storage = new Map()
   Object.assign(ctx, recovery, {
+    displayDecimal: require('../helpers/decimalDisplay.cjs').displayDecimal,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value),
       removeItem: key => storage.delete(key) },
     recoveryOwner: () => [1, 7],
@@ -108,6 +109,7 @@ function returnFixture() {
     submittedQuantity: 99, outputSubmittedQuantities: { 5: 100, 6: 99 }, totalLossQuantity: 1 })
   const read = deferred(), started = deferred()
   const ctx = {
+    displayDecimal: require('../helpers/decimalDisplay.cjs').displayDecimal,
     computed, deviceState: reactive({ selectedActiveOrder: { activeOrderId: 1 }, selectedProcess: current,
       selectedEmployee: { userId: 7 }, loadingEmployees: false, loadingTemplate: false, loadingProcesses: false }),
     isProductionEmployeeSwitchLocked: ref(false), productionReceiptUncertain: ref(false),

@@ -437,11 +437,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         }
         copyRouteFlowConfigs(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         routeProcessFlowService.copyGraph(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
-        // 先冻结副本流程图；V1 生效后的读取会从该快照取得 SOP 绑定。
+        // 副本属于目标项目，初始快照不携带来源项目的生产记录表和工序 SOP。
         JSONObject initialConfigs = new JSONObject(true);
         JSONObject copiedGraph = JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter
                 .toSnapshotJson(routeProcessFlowService.getGraph(targetRoute.getId())));
-        inheritCopiedSopBindings(copiedGraph, sourceVersion, copiedRouteProcessIds);
+        copiedGraph.remove("productionRecord");
+        initializeCopiedSopBindings(copiedGraph, sourceVersion, copiedRouteProcessIds);
         initialConfigs.put(FLOW_GRAPH_KEY, copiedGraph);
         MesProRouteVersionDO targetVersion = createRouteVersion(targetRoute, "V1",
                 sourceVersion == null ? null : sourceVersion.getId(),
@@ -463,7 +464,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         return targetRoute.getId();
     }
 
-    private void inheritCopiedSopBindings(JSONObject copiedGraph, MesProRouteVersionDO sourceVersion,
+    private void initializeCopiedSopBindings(JSONObject copiedGraph, MesProRouteVersionDO sourceVersion,
                                            Map<Long, Long> copiedRouteProcessIds) {
         if (sourceVersion == null && copiedRouteProcessIds.isEmpty()) return;
         JSONObject configs = extractConfigSnapshots(sourceVersion);
@@ -493,7 +494,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                     || !Objects.equals(source.getLong("processId"), target.getLong("processId"))) {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
             }
-            target.put("sopFileUrl", source.get("sopFileUrl"));
+            target.put("sopFileUrl", null);
         }
     }
 
@@ -583,6 +584,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         if (routeMapper.existsUnfinishedBusinessByRouteId(id)) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
                     "工艺流程仍被活跃订单、未完成排产或批次执行引用，请先结束相关业务后再删除");
+        }
+        // 删除会级联解除项目绑定，已正式发布的项目流程必须保留历史文件归属。
+        if (routeVersionMapper.hasPublishedVersion(id)
+                && routeDccProjectBindingMapper.selectCurrentByRouteId(id) != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "工艺流程已正式发布，不能删除关联项目的流程");
         }
         // 1.3 删除路线前必须结束其开放候选，避免留下无法再编辑或发布的孤立草稿
         cancelOpenCandidateBeforeDelete(id);
@@ -1112,6 +1119,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         // JSON.toJSON drops null bean fields before the snapshot writer can preserve an unbound SOP.
         configSnapshots.put(FLOW_GRAPH_KEY, JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter
                 .toSnapshotJson(routeProcessFlowService.getGraph(routeId))));
+        configSnapshots.getJSONObject(FLOW_GRAPH_KEY).remove("productionRecord");
         configSnapshots.put(PRODUCTS_KEY, JSON.toJSON(routeProductMapper.selectListByRouteId(routeId)));
         configSnapshots.put(PRODUCT_BOMS_KEY, JSON.toJSON(routeProductBomMapper.selectList(routeId, null, null)));
         configSnapshots.put(SCHEDULE_CONFIGS_KEY,
@@ -1139,6 +1147,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         if (routeStartProductionLeaders != null) {
             configSnapshots.put(ROUTE_START_PRODUCTION_LEADERS_KEY, routeStartProductionLeaders);
         }
+        Object productionRecord = resolveExistingConfigSnapshot(routeVersionId, "productionRecord");
+        if (productionRecord != null) configSnapshots.put("productionRecord", productionRecord);
         Object sharedSourceSnapshots = resolveExistingConfigSnapshot(routeVersionId, "sharedSourceSnapshots");
         if (sharedSourceSnapshots != null) {
             if (!(sharedSourceSnapshots instanceof JSONObject)) {

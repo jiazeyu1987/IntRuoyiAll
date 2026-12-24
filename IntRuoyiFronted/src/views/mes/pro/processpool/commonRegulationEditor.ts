@@ -14,6 +14,8 @@ export function createCommonEditorDraft(
   return {
     ownerModule: 'MES_QA_COMMON',
     regulationId: copy.regulationId,
+    regulationFile: copy.regulationFile,
+    fileSourceVersionId: copy.fileSourceVersionId,
     regulationCode: copy.regulationCode,
     regulationName: copy.regulationName,
     versionNo:

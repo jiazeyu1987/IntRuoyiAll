@@ -16,7 +16,7 @@
         <el-form-item label="发现位置"><el-input v-model="form.discoveryLocation" maxlength="255" /></el-form-item>
         <el-form-item label="紧急措施"><el-input v-model="form.emergencyAction" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
         <el-form-item label="接收调查人员" prop="receiverId"><DeviationReceiverSelect v-model="form.receiverId" @change="value => form.receiverName = value?.nickname || ''" /></el-form-item>
-        <el-form-item label="签名凭据" prop="signaturePassword"><SignatureCredentialInput v-model="form.signaturePassword" /></el-form-item>
+        <el-form-item label="签名凭据" prop="signaturePassword"><SignatureCredentialInput :signature="signatureFields" v-model="form.signaturePassword" /></el-form-item>
 
     </el-form>
     <template #footer>
@@ -31,9 +31,11 @@
 import type { FormInstance, FormRules } from 'element-plus'
 import { createSecureUuid } from '@/utils/uuid'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import DeviationReceiverSelect from '@/views/mes/pro/edhr-deviation/components/DeviationReceiverSelect.vue'
 import { createActiveOrderDeviation, getActiveOrderDeviationCreationBatches, type DeviationBatchOptionRespVO, type DeviationCreateReqVO } from '@/api/mes/pro/edhr/deviation'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
+const signatureFields = createSignature()
 
 const props = defineProps<{ activeOrderId: number | string; orderCode?: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -104,7 +106,7 @@ const submit = async () => {
   submitting.value = true
   error.value = ''
   try {
-    const result = await createActiveOrderDeviation(props.activeOrderId, { ...form, categoryCodes: [...form.categoryCodes] })
+    const result = await createActiveOrderDeviation(props.activeOrderId, { ...signatureFields.capture(), ...form, categoryCodes: [...form.categoryCodes] })
     if (!isCurrent()) return
     if (String(result.activeOrderId) !== String(props.activeOrderId) || (form.batchExecutionId != null ? String(result.batchExecutionId) !== String(form.batchExecutionId) : result.batchExecutionId != null) || !result.id || !result.deviationCode) {
       throw new Error('发起回执缺少当前订单偏差信息，请核对后再操作')

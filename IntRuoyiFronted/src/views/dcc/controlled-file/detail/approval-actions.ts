@@ -14,6 +14,7 @@ import { getDccControlledFileStageByKey, type DccControlledFileStageKey } from '
 export type DccApprovalActionMode = 'approve' | 'reject'
 
 export interface DccApprovalActionForm {
+  signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields
   password: string
   reason: string
   sessionId?: string
@@ -175,6 +176,7 @@ export const submitDccApprovalAction = async ({
     if (action === 'approve') {
       const payload: ControlledFileApproveTaskReqVO = {
         taskId,
+        ...form.signatureFields,
         password: form.password,
         reason: form.reason.trim(),
         sessionId: form.sessionId,
@@ -186,6 +188,7 @@ export const submitDccApprovalAction = async ({
     } else {
       const payload: ControlledFileRejectTaskReqVO = {
         taskId,
+        ...form.signatureFields,
         password: form.password,
         reason: form.reason.trim()
       }

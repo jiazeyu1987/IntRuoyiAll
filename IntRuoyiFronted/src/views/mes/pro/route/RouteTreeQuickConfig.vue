@@ -8,7 +8,7 @@
       <p v-if="ready" class="quick-config__notice">{{ versionLabel }} · 保存到草稿，发布后生效</p>
       <el-form v-if="ready" label-width="100px" :disabled="saving || disabled">
         <el-form-item v-if="kind === 'coefficient'" label="损耗系数" required>
-          <el-input-number v-model="coefficient" :min="1" :precision="4" :step="0.01" aria-label="损耗系数" />
+          <el-input-number v-model="coefficient" :min="1" v-decimal-display :precision="4" :step="0.01" aria-label="损耗系数" />
         </el-form-item>
         <template v-else>
           <div v-for="(leader, index) in leaders" :key="index" class="quick-config__leader">
@@ -45,6 +45,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { ProRouteApi, type MesRouteId, type ProRouteVO } from '@/api/mes/pro/route'
 import { ProRouteFlowConfigApi, type ProRouteStartProductionLeaderVO, type ProRouteStartProductionLeaderProductionLineVO } from '@/api/mes/pro/route/flowconfig'
 import { getSimpleUserList, type UserVO } from '@/api/system/user'

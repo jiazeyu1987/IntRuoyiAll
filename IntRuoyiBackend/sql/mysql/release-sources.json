@@ -1342,7 +1342,8 @@
     "20261221_edhr_review_prepare_retirement.sql",
     "20261221_mes_edhr_release_opinion_4000.sql",
     "20261221_mes_manager_release_task_entitlements.sql",
-    "20261223_mes_pqc_in_process_order_read.sql"
+    "20261223_mes_pqc_in_process_order_read.sql",
+    "20261224_signature_business_time.sql"
   ],
   "migrationScopes": [
     {

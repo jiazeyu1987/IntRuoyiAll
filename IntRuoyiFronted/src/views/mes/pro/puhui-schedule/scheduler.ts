@@ -1512,7 +1512,7 @@ export function formatNumber(value: unknown) {
 
 export function formatCapacityNumber(value: unknown) {
   const n = Number(value)
-  return Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 6 }) : '-'
+  return Number.isFinite(n) ? n.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '-'
 }
 
 export function formatPercent(value: unknown) {

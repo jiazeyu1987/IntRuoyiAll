@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.showroom.workflow;
 
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
-import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestSignatureDO;
-import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalSignatureService;
-import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
-import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verifyNoInteractions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -23,11 +25,10 @@ import static org.mockito.Mockito.when;
 class ShowroomApprovalSignatureServiceTest {
 
     @Mock
-    private AdminUserService adminUserService;
+    private ElectronicSignatureService signatures;
     @Mock
     private DccElectronicSignatureAuthorizationService authorizationService;
-    @Mock
-    private ShowroomChangeRequestSignatureMapper signatureMapper;
+
 
     @InjectMocks
     private ShowroomApprovalSignatureService signatureService;
@@ -41,39 +42,41 @@ class ShowroomApprovalSignatureServiceTest {
     }
 
     @Test
-    void signShouldFailWhenPasswordDoesNotMatch() {
-        AdminUserDO user = new AdminUserDO();
-        user.setId(200L);
-        user.setPassword("encoded-password");
+    void cannotSignForAnotherAccount() {
         when(authorizationService.isElectronicSignatureEnabled(200L)).thenReturn(true);
-        when(adminUserService.getUser(200L)).thenReturn(user);
-        when(adminUserService.isPasswordMatch("bad-password", "encoded-password")).thenReturn(false);
-
-        assertThrows(IllegalStateException.class, () -> signatureService.recordSignedDecision(
-                901L, "SUPERVISOR", "REJECT", 200L, "bad-password", "驳回"));
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(201L);
+            assertThrows(IllegalStateException.class, () -> signatureService.recordSignedDecision(
+                    901L, "SUPERVISOR", "REJECT", 200L, "invalid", "驳回"));
+            verifyNoInteractions(signatures);
+        }
     }
 
     @Test
-    void signShouldPersistSignatureRecordAfterAuthorizationAndPasswordVerification() {
-        AdminUserDO user = new AdminUserDO();
-        user.setId(300L);
-        user.setPassword("encoded-password");
+    void invalidCredentialStopsWorkflow() {
+        when(authorizationService.isElectronicSignatureEnabled(200L)).thenReturn(true);
+        when(signatures.sign(any())).thenThrow(new IllegalArgumentException("invalid"));
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(200L);
+            assertThrows(IllegalArgumentException.class, () -> signatureService.recordSignedDecision(
+                    901L, "SUPERVISOR", "REJECT", 200L, "invalid", "驳回"));
+        }
+    }
+
+    @Test
+    void recordDecisionThroughUnifiedSignatureService() {
         when(authorizationService.isElectronicSignatureEnabled(300L)).thenReturn(true);
-        when(adminUserService.getUser(300L)).thenReturn(user);
-        when(adminUserService.isPasswordMatch("111111", "encoded-password")).thenReturn(true);
-        when(signatureMapper.insert(any(ShowroomChangeRequestSignatureDO.class))).thenReturn(1);
-
-        signatureService.recordSignedDecision(902L, "PUBLICITY", "APPROVE", 300L, "111111", "企宣通过");
-
-        ArgumentCaptor<ShowroomChangeRequestSignatureDO> captor =
-                ArgumentCaptor.forClass(ShowroomChangeRequestSignatureDO.class);
-        verify(signatureMapper).insert(captor.capture());
-        assertEquals(902L, captor.getValue().getChangeRequestId());
-        assertEquals("PUBLICITY", captor.getValue().getApprovalStage());
-        assertEquals("APPROVE", captor.getValue().getActionType());
-        assertEquals(300L, captor.getValue().getActorId());
-        assertEquals("企宣通过", captor.getValue().getComment());
-        assertEquals(Boolean.TRUE, captor.getValue().getPasswordVerified());
-        assertEquals("PASSWORD", captor.getValue().getSignatureMode());
+        when(signatures.sign(any())).thenReturn(new ElectronicSignatureResult(
+                91L, "VALID", java.time.LocalDateTime.now(), "time", "PUBLICITY", "c", "e", "SHA-256", "v1"));
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+            signatureService.recordSignedDecision(902L, "PUBLICITY", "APPROVE", 300L, "123456", "企宣通过");
+        }
+        var captor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+        verify(signatures).sign(captor.capture());
+        assertEquals("902", captor.getValue().subjectId());
+        assertEquals("PUBLICITY", captor.getValue().expectedSubjectVersion());
+        assertEquals("APPROVE", captor.getValue().actionCode());
+        assertEquals("企宣通过", captor.getValue().reason());
     }
 }

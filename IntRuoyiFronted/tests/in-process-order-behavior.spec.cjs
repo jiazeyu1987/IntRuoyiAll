@@ -32,8 +32,18 @@ function setup(api) {
     useUserTableColumns: (key, defaults) => ({ columns: ref(defaults), isColumnVisible: () => true }),
     getInProcessOrderPage: query => { calls.push(query); return api(query) }
   }
-  return { calls, filter, navigations, ...Function(...Object.keys(deps), `${js}; return { openDetail, getList, list, total, loadError, loading, queryParams, updateQuickFilterState, statusColumnFilter }`)(...Object.values(deps)) }
+  return { calls, filter, navigations, ...Function(...Object.keys(deps), `${js}; return { formatProgress, openDetail, getList, list, total, loadError, loading, queryParams, updateQuickFilterState, statusColumnFilter }`)(...Object.values(deps)) }
 }
+
+test('progress rounds to at most two decimal places without padding whole percentages', () => {
+  const { formatProgress } = setup()
+  assert.equal(formatProgress(61.666667), '61.67')
+  assert.equal(formatProgress(12.344), '12.34')
+  assert.equal(formatProgress(5.5), '5.5')
+  assert.equal(formatProgress(0), '0')
+  assert.equal(formatProgress(5), '5')
+  assert.equal(formatProgress(100), '100')
+})
 
 test('details opens the active order page with its exact identity, not the batch execution page', async () => {
   const s = setup(async () => ({ list: [], total: 0 }))

@@ -10,9 +10,9 @@
       <el-table-column label="订单 / 批次 / 工序" min-width="220">
         <template #default="{ row }">{{ summary(row) }}</template>
       </el-table-column>
-      <el-table-column prop="previousQuantity" label="此前累计" width="110" />
-      <el-table-column prop="requestedQuantity" label="本次填写" width="110" />
-      <el-table-column prop="upperQuantity" label="数量上限" width="110" />
+      <el-table-column :formatter="decimalColumn" prop="previousQuantity" label="此前累计" width="110" />
+      <el-table-column :formatter="decimalColumn" prop="requestedQuantity" label="本次填写" width="110" />
+      <el-table-column :formatter="decimalColumn" prop="upperQuantity" label="数量上限" width="110" />
       <el-table-column label="处理状态" min-width="200">
         <template #default="{ row }">{{ row.status === 'BLOCKED' ? '历史未提交草稿，可恢复提交' : '历史已核对草稿，尚未正式提交' }}<p v-if="row.reviewReason">历史核对意见：{{ row.reviewReason }}</p></template>
       </el-table-column>
@@ -25,6 +25,7 @@
   </el-card>
 </template>
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { ref, onMounted } from 'vue'
 import { getOwnQuantityDrafts, getLeaderQuantityDrafts, type ProductionQuantityDraft } from '@/api/mes/pro/feedback/quantityDraft'
 const props = defineProps<{ leader?: boolean }>()

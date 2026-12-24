@@ -199,7 +199,7 @@
 
         <el-form v-else label-width="118px" class="pqc-release-dialog__form">
           <el-form-item label="签名凭据" required>
-            <SignatureCredentialInput
+            <SignatureCredentialInput :signature="releaseFields" v-if="releaseDialogVisible"
               v-model="releaseForm.signaturePassword"
               data-pqc-production-release-signature-password
               @keyup.enter="submitRelease"
@@ -244,6 +244,7 @@ import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import { productionRehearsal, signRehearsal } from '@/api/mes/pro/productionRelease/rehearsal'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('PQC_RELEASE')
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -272,6 +273,7 @@ import {
 import { formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import { useUserStore } from '@/store/modules/user'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
+const releaseFields = createSignature()
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 
 defineOptions({ name: 'MesPqcProductionRelease' })
@@ -953,7 +955,7 @@ const submitRelease = async () => {
     releaseSubmitting.value = true
     releaseError.value = ''
     try {
-      await signRehearsal('pqc', row.signatureFlow, signaturePassword, releaseForm.approvalOpinion.trim(), isCurrent)
+      await signRehearsal('pqc', row.signatureFlow, signaturePassword, releaseForm.approvalOpinion.trim(), isCurrent, releaseFields.capture())
     } catch (error) {
       if (isCurrent()) {
         releaseForm.signaturePassword = ''
@@ -982,6 +984,7 @@ const submitRelease = async () => {
   }
   releaseSubmitting.value = true
   releaseError.value = ''
+  const fields = releaseFields.capture()
   let request: FrozenPqcReleaseRequest
   try {
     const payloadHash = await pqcReleasePayloadHash(['APPROVE', frozen.applicationId, frozen.pqcReleaseWorkTaskId,
@@ -1002,7 +1005,7 @@ const submitRelease = async () => {
     result = await approvePqcProductionRelease({
       applicationId: request.applicationId, pqcReleaseWorkTaskId: request.pqcReleaseWorkTaskId,
       expectedVersion: request.expectedVersion, idempotencyKey: request.idempotencyKey,
-      signaturePassword: request.signaturePassword,
+      ...fields, signaturePassword: request.signaturePassword,
       approvalOpinion: request.approvalOpinion
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     confirmReleasedReceipt(result, request)

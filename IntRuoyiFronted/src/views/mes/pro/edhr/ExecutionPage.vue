@@ -988,7 +988,7 @@
                   </div>
                   <div class="edhr-fill-workspace__submit-sign-row">
                     <div class="edhr-fill-workspace__submit-sign-label is-required">电子签名</div>
-                    <SignatureCredentialInput
+                    <SignatureCredentialInput :signature="submitFields" v-if="submitDialogVisible"
                       v-model="submitForm.password"
                       @keyup.enter="handleSubmitExecution"
                     />
@@ -1468,7 +1468,7 @@
       </el-descriptions>
       <el-form label-width="90px" class="edhr-page-shell__signature-form">
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="reviewFields" v-if="formReviewSignDialogVisible"
             v-model="formReviewSignForm.password"
             @keyup.enter="handleFormReviewSign"
           />
@@ -1499,7 +1499,7 @@
           <el-input :model-value="archiveArtifactType" disabled />
         </el-form-item>
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="archiveFields" v-if="archiveDialogVisible"
             v-model="archiveForm.sealPassword"
             @keyup.enter="handleGenerateArchive"
           />
@@ -1536,6 +1536,7 @@ import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { createSecureUuid } from '@/utils/uuid'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {
   EDHR_EXECUTION_ARCHIVE_ARTIFACT_PDF,
   EDHR_EXECUTION_ARCHIVE_STATUS_FAILED,
@@ -1622,6 +1623,9 @@ import EdhrExecutionTemplateEditableForm from './components/EdhrExecutionTemplat
 import EdhrExecutionReadonlyForm from './components/EdhrExecutionReadonlyForm.vue'
 import { buildSignatureTimePayload } from './signatureTime'
 import { selectLatestSignature } from './signatureSelection'
+const submitFields = createSignature()
+const reviewFields = createSignature()
+const archiveFields = createSignature()
 
 defineOptions({ name: 'MesProFeedbackEdhrExecutionForm' })
 
@@ -4253,7 +4257,7 @@ const toSignatureTime = (value?: string) => {
   return toEdhrDateTime(value)?.getTime() ?? Number.NaN
 }
 
-const formatSignatureCellTime = (value?: string) => {
+const formatSignatureCellTime = (value?: string | number) => {
   return formatEdhrDateTime(value)
 }
 
@@ -4279,9 +4283,10 @@ const resolveSignatureCellDisplay = (field: NormalizedSnapshotField) => {
   const signature = findSignatureCellRecord(field)
   if (!signature) return '未签名'
   const actor = signature.actorName || signature.actorNickname || String(signature.actorId || '未知签名人')
-  const signedAt = formatSignatureCellTime(
-    signature.signedAt
-  )
+  const signedAt = formatSignatureCellTime(signature.signedAt)
+  if (signature.businessOccurredAt != null) {
+    return actor + ' 完成于 ' + formatSignatureCellTime(signature.businessOccurredAt) + '，签署于 ' + signedAt
+  }
   return `${actor} ${signedAt}`
 }
 
@@ -4748,7 +4753,7 @@ const handleSubmitExecution = async () => {
     await ProFeedbackApi.submitEdhrExecution({
       id: execution.value.id,
       workTaskId: workTaskId.value,
-      password: submitForm.password.trim(),
+      ...submitFields.capture(), password: submitForm.password.trim(),
       reviewAssigneeSelections: buildSubmitReviewAssigneeSelections()
     })
     submitDialogVisible.value = false
@@ -4807,7 +4812,7 @@ const handleFormReviewSign = async () => {
     await ProFeedbackApi.cosignEdhrExecution({
       executionId: execution.value!.id,
       workTaskId: workTaskId.value,
-      password: formReviewSignForm.password.trim(),
+      ...reviewFields.capture(), password: formReviewSignForm.password.trim(),
       comment: formReviewSignForm.comment.trim() || undefined,
       signatureTime: buildSignatureTimePayload()
     })
@@ -4903,7 +4908,7 @@ const handleGenerateArchive = async () => {
     latestArchive.value = await generateEdhrExecutionArchive({
       executionId: execution.value.id,
       artifactType: archiveArtifactType,
-      sealPassword: archiveForm.sealPassword.trim(),
+      ...archiveFields.capture(), sealPassword: archiveForm.sealPassword.trim(),
       comment: archiveForm.comment.trim() || undefined,
       regenerate: archiveForm.regenerate
     })

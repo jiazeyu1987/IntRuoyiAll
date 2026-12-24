@@ -106,6 +106,7 @@ export interface RouteDccProjectBindingVO {
   dccProjectCodeId?: number | null
   version: number
   bound: boolean
+  projectLocked: boolean
 }
 
 export interface RouteDccProjectBindingSaveReqVO {
@@ -323,7 +324,10 @@ export interface RouteFlowValidationVO {
   routeProcessIdMap?: Record<string, MesRouteId>
 }
 
+import type { VersionFile } from '@/api/mes/versionFile'
+
 export interface RouteFlowGraphVO extends RouteFlowValidationVO {
+  productionRecord?: VersionFile
   routeId: number
   nodes: RouteFlowNodeVO[]
   edges: RouteFlowEdgeVO[]
@@ -331,6 +335,7 @@ export interface RouteFlowGraphVO extends RouteFlowValidationVO {
 }
 
 export interface RouteFlowGraphSaveReqVO {
+  productionRecord?: VersionFile
   routeId: MesRouteId
   routeVersionId?: MesRouteId
   graphVersion: number

@@ -50,6 +50,19 @@ test('SOP upload shows one named business change in parent and child previews', 
   }
 })
 
+test('production record replacement compares identities and shows names only', () => {
+  const field = 'configSnapshots.productionRecord'
+  const before = { fileId: '4321', name: '生产记录.xlsx' }
+  const after = { fileId: '8765', name: before.name }
+  const h = setup([{ field, before, after }])
+  assert.equal(h.parentChanges.value.length, 1)
+  assert.equal(h.fieldLabel(field), '生产记录表')
+  assert.equal(h.parentChanges.value[0].before, before.name)
+  assert.equal(h.parentChanges.value[0].after, after.name)
+  assert.equal(setup([{ field, before, after: before }]).parentChanges.value.length, 0)
+  assert.equal(setup([{ field, before, after: { fileId: '' } }]).parentChanges.value[0].after, undefined)
+})
+
 test('internal change records alone do not count as business changes', () => {
   const h = setup([{ field: 'configSnapshots.craftChangeId', before: 397, after: null }])
   assert.equal(h.parentChanges.value.length, 0)

@@ -9,13 +9,13 @@
         <el-descriptions-item label="工单批次">{{ record.batchCode || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="工序">{{ record.processName }}</el-descriptions-item>
         <el-descriptions-item label="报工人">{{ record.feedbackUserNickname }}</el-descriptions-item>
-        <el-descriptions-item label="报工数量">{{ record.feedbackQuantity }}</el-descriptions-item>
-        <el-descriptions-item label="良品数量">{{ record.qualifiedQuantity }}</el-descriptions-item>
-        <el-descriptions-item label="不良品数量">{{ record.unqualifiedQuantity }}</el-descriptions-item>
-        <el-descriptions-item label="待检数量">{{ record.uncheckQuantity }}</el-descriptions-item>
-        <el-descriptions-item label="工废数量">{{ record.laborScrapQuantity }}</el-descriptions-item>
-        <el-descriptions-item label="料废数量">{{ record.materialScrapQuantity }}</el-descriptions-item>
-        <el-descriptions-item label="其他损耗数量">{{ record.otherScrapQuantity }}</el-descriptions-item>
+        <el-descriptions-item label="报工数量">{{ displayDecimal(record.feedbackQuantity) }}</el-descriptions-item>
+        <el-descriptions-item label="良品数量">{{ displayDecimal(record.qualifiedQuantity) }}</el-descriptions-item>
+        <el-descriptions-item label="不良品数量">{{ displayDecimal(record.unqualifiedQuantity) }}</el-descriptions-item>
+        <el-descriptions-item label="待检数量">{{ displayDecimal(record.uncheckQuantity) }}</el-descriptions-item>
+        <el-descriptions-item label="工废数量">{{ displayDecimal(record.laborScrapQuantity) }}</el-descriptions-item>
+        <el-descriptions-item label="料废数量">{{ displayDecimal(record.materialScrapQuantity) }}</el-descriptions-item>
+        <el-descriptions-item label="其他损耗数量">{{ displayDecimal(record.otherScrapQuantity) }}</el-descriptions-item>
         <el-descriptions-item label="损耗原因">{{ record.lossReasonNameSnapshot || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="导入来源" :span="2">
           <template v-if="record.sourceImportRecordId">{{ record.sourceImportFileName }} / {{ record.sourceImportSheetName }} / 第 {{ record.sourceImportRowNo }} 行</template>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { ProFeedbackApi, type ProFeedbackVO } from '@/api/mes/pro/feedback'
 import request from '@/config/axios'
 import { checkPermi } from '@/utils/permission'

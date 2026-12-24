@@ -38,6 +38,8 @@ public class MesVersionOperateLogService {
         details.put("lifecycleStatus", after.getLifecycleStatus());
         details.put("snapshotSha256", after.getRouteSnapshotSha256());
         details.put("changeSummaryJson", after.getChangeSummaryJson());
+        recordFileChange(details, before == null ? null : before.getRouteSnapshotJson(),
+                after.getRouteSnapshotJson(), "productionRecord");
         write("工艺流程", operation, after.getRouteId(), actorId,
                 "工艺流程【" + snapshot.getString("routeCode") + " / " + snapshot.getString("routeName")
                         + "】" + operation + "；原版本：" + (before == null ? "无" : before.getVersionNo())
@@ -80,11 +82,30 @@ public class MesVersionOperateLogService {
         details.put("lifecycleStatus", after.getLifecycleStatus());
         details.put("effectiveDate", after.getEffectiveDate());
         details.put("publishedAt", after.getPublishedAt());
+        recordFileChange(details, before == null ? null : before.getSnapshotJson(),
+                after.getSnapshotJson(), "regulationFile");
         write("QA检验规程", operation, regulation.getId(), SecurityFrameworkUtils.getLoginUserId(),
                 "QA检验规程【" + regulation.getRegulationCode() + " / " + regulation.getRegulationName()
                         + "】" + operation + "；DCC项目编号：" + regulation.getDccProjectCodeId()
                         + "；原版本：" + (before == null ? "无" : before.getVersionNo())
                         + "；目标版本：" + after.getVersionNo(), details);
+    }
+
+    private static void recordFileChange(JSONObject details, String before, String after, String key) {
+        JSONObject old = fileSnapshot(before, key);
+        JSONObject next = fileSnapshot(after, key);
+        if (java.util.Objects.equals(old, next)) return;
+        details.put("fileChange", old == null ? "新增" : next == null ? "移除" : "更换");
+        details.put("beforeFile", old);
+        details.put("afterFile", next);
+    }
+
+    private static JSONObject fileSnapshot(String json, String key) {
+        if (json == null) return null;
+        JSONObject root = JSON.parseObject(json);
+        if ("productionRecord".equals(key)) root = root.getJSONObject("configSnapshots");
+        JSONObject file = root == null ? null : root.getJSONObject(key);
+        return file == null || "".equals(file.getString("fileId")) ? null : file;
     }
 
     private void write(String module, String operation, Long bizId, Long actorId, String action, JSONObject details) {

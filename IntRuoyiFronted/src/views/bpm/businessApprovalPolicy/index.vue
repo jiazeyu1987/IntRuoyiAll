@@ -683,8 +683,10 @@ const handlePolicyModeSwitch = async (row: BusinessApprovalPolicyVO, enabled: bo
   const targetMode: BusinessApprovalPolicyMode = enabled ? 'BPM_REQUIRED' : 'DIRECT'
   if (row.policyMode === targetMode) return
   let signaturePassword = ''
+  let fields: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields
   try {
     const promptResult = await promptSignatureCredential('审批开关电子签名')
+    fields = promptResult.fields
     signaturePassword = String(promptResult.value || '').trim()
     if (!signaturePassword) {
       message.warning('电子签名凭据不能为空')
@@ -703,6 +705,7 @@ const handlePolicyModeSwitch = async (row: BusinessApprovalPolicyVO, enabled: bo
   try {
     const data: BusinessApprovalPolicySwitchModeReqVO = {
       policyMode: targetMode,
+      ...fields,
       signaturePassword
     }
     await BusinessApprovalPolicyApi.switchPolicyMode(row.id, data)

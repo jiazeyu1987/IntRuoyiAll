@@ -122,6 +122,10 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
             assertEquals(5, unified.split(java.util.regex.Pattern.quote(reviewGuard), -1).length - 1);
             assertTrue(unified.contains("THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null') AS UNSIGNED)"));
             assertTrue(unified.contains("THEN 'MesProFeedbackEdhrNonconformanceReview'"));
+            assertTrue(unified.contains("sig.action_code = 'DEVIATION_INITIATION'"));
+            assertTrue(unified.contains("= 'EDHR_DEVIATION' THEN 'MesProEdhrDeviationResponsibilityDetail'"));
+            assertTrue(unified.contains("THEN CONCAT('/mes/pro/feedback/edhr-deviation/detail?deviationId=', "
+                    + "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null'))"));
             assertTrue(unified.contains("THEN CONCAT('/mes/pro/feedback/edhr-nonconformance-review?reviewId=', "
                     + "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(sig.canonical_content_json, '$.reviewSourceId')), 'null'), '&from=signature-governance')"));
             assertTrue(unified.indexOf("'&from=signature-governance'") < unified.indexOf("'/mes/pro/feedback/edhr-signatures?executionId='"));
@@ -131,6 +135,8 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
     @Test
     void centralPdfVerifiesEvidenceAndUsesOnlyFrozenImage() throws Exception {
         SignatureGovernanceRecordRespVO row = centralRecord();
+        row.setBusinessOccurredAt(LocalDateTime.of(2026, 12, 23, 19, 30));
+        row.setSignedAt(LocalDateTime.of(2026, 12, 24, 18, 51, 38));
         row.setSignatureImageId(701L);
         row.setSignatureImageFileId(702L);
         row.setSignatureImageVersionNo(3);
@@ -143,6 +149,8 @@ class SignatureGovernanceRecordServiceTest extends BaseMockitoUnitTest {
         String text = extractPdfText(artifact.content());
         assertTrue(text.contains("统一电子签名记录"));
         assertTrue(text.contains("完整签署意见"));
+        assertTrue(text.contains("实际完成时间（北京时间）：2026-12-23 19:30:00"));
+        assertTrue(text.contains("签名时间：2026-12-24 18:51:38"));
         assertTrue(text.replaceAll("\\s+", "").contains("DEVELOPMENT_DISABLED"));
         assertPdfContainsImage(artifact.content());
         ArgumentCaptor<DccElectronicSignatureImageSnapshot> image = ArgumentCaptor.forClass(DccElectronicSignatureImageSnapshot.class);

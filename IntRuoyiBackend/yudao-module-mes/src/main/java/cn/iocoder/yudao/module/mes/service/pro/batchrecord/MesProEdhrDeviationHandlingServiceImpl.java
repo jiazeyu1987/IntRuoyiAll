@@ -513,9 +513,11 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         var signatures = effectiveSignatures(deviation, handling, requiredNodes(deviation));
         if (signatures.containsKey(node)) return signatures.get(node);
         var task = reviewTaskService.require(deviationId, handling, node, actorUserId);
+        var signer = signatureService.authenticateDeviation(actorUserId, password,
+                "DEVIATION_HANDLING|" + handling.getId() + "|" + node + "|" + handling.getContentHash());
         Long signatureId = signatureService.recordDeviationHandlingSignature(actorUserId, deviationId, handling.getId(),
                 deviation.getDeviationCode(), node, handling.getContentVersion(), handling.getContentHash(),
-                password, comment);
+                signer, comment);
         if (signatureId == null || signatureId <= 0) {
             throw new IllegalStateException("偏差节点签名未返回有效证据编号");
         }

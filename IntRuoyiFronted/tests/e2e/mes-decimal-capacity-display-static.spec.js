@@ -23,7 +23,7 @@ const extractDeclaredFunction = (source, functionName) => {
 
 const scheduleOrderSource = readSource('src/views/mes/pro/scheduleorder/index.vue')
 const schedulerWorkbenchSource = readSource('src/views/mes/pro/scheduler-workbench/index.vue')
-const routeProcessListSource = readSource('src/views/mes/pro/route/RouteProcessList.vue')
+const strategyEditorSource = readSource('src/views/mes/pro/route/components/RouteScheduleStrategyEditor.vue')
 const routeFlowGraphSource = readSource('src/views/mes/pro/route/RouteFlowGraphDesigner.vue')
 const taskCalendarSource = readSource('src/views/mes/pro/task/calendar/index.vue')
 const routeResourcePreviewSource = readSource(
@@ -56,8 +56,8 @@ assert(
   '排产工单产能整数格式化应仅处理展示精度，不得修改原始数值计算。'
 )
 assert(
-  extractFunction(scheduleOrderSource, 'formatQuantity').includes('Math.round'),
-  '排产工单数量格式化继续按整数展示，不得把产能小数要求扩大到数量字段。'
+  readSource('src/views/mes/pro/scheduleorder/scheduleQuantity.ts').includes('maximumFractionDigits: 2'),
+  '排产工单数量最多显示两位小数。'
 )
 
 const processWipShiftCapacityColumn = schedulerWorkbenchSource.match(
@@ -81,24 +81,14 @@ assert(
   '排产员工作台工序列表红框班次产能整数展示必须最多显示 0 位小数。'
 )
 assert(
-    schedulerWorkbenchSource.includes('prop="defaultFiniteHourlyCapacity"') &&
-    schedulerWorkbenchSource.includes(':min="0.000001"') &&
-    schedulerWorkbenchSource.includes(':precision="6"') &&
-    schedulerWorkbenchSource.includes("positiveNumberRule('产能覆盖(产能/h)')"),
-  '排产员工作台产能覆盖默认值输入与校验必须允许小数。'
+  strategyEditorSource.includes(':min="0.000001"') &&
+    strategyEditorSource.includes(':precision="6"') &&
+    strategyEditorSource.includes('v-decimal-display'),
+  '产能覆盖输入保留原始精度，仅在失焦后缩短显示。'
 )
-
-for (const [name, source] of [
-  ['RouteProcessList', routeProcessListSource],
-  ['RouteFlowGraphDesigner', routeFlowGraphSource]
-]) {
-  const normalizer = extractFunction(source, 'normalizeShiftCapacity')
-  assert(!normalizer.includes('Math.round'), `${name} 班次产能归一化不得取整。`)
-  assert(
-    normalizer.includes('toFixed(6)'),
-    `${name} 班次产能归一化必须按 6 位精度保留后端小数。`
-  )
-}
+const shiftCalculation = extractFunction(routeFlowGraphSource, 'calculateCapacityOverrideShiftCapacity')
+assert(!shiftCalculation.includes('Math.round') && shiftCalculation.includes('toFixed(6)'),
+  '班次产能计算必须保留 6 位精度。')
 
 assert(
   taskCalendarSource.includes("buildCapacityLabel(row.effectiveHourlyCapacity, '件/小时')") &&
@@ -109,9 +99,9 @@ assert(
 )
 const taskCalendarCapacityFormatter = extractDeclaredFunction(taskCalendarSource, 'buildCapacityLabel')
 assert(
-  taskCalendarCapacityFormatter.includes('maximumFractionDigits: 6') &&
+  taskCalendarCapacityFormatter.includes('maximumFractionDigits: 2') &&
     !taskCalendarCapacityFormatter.includes('Math.round'),
-  '任务日历产能格式化必须最多保留 6 位小数且不得取整。'
+  '任务日历产能格式化必须最多保留 2 位小数且不得取整。'
 )
 assert(
   extractDeclaredFunction(taskCalendarSource, 'buildQuantityLabel').includes('Math.round'),
@@ -124,8 +114,8 @@ for (const [name, source, functionName] of [
 ]) {
   const formatter = extractFunction(source, functionName)
   assert(
-    formatter.includes('maximumFractionDigits: 6') && !formatter.includes('toFixed(2)'),
-    `${name} 产能展示不得固定两位截断，必须最多保留 6 位小数。`
+    formatter.includes('maximumFractionDigits: 2') && !formatter.includes('toFixed(2)'),
+    `${name} 产能展示不得固定两位截断，必须最多保留 2 位小数。`
   )
 }
 
@@ -134,7 +124,7 @@ assert(
     extractDeclaredFunction(puhuiSchedulerSource, 'formatNumber').includes('Math.round') &&
     !extractDeclaredFunction(puhuiSchedulerSource, 'formatCapacityNumber').includes('Math.round') &&
     extractDeclaredFunction(puhuiSchedulerSource, 'formatCapacityNumber').includes(
-      'maximumFractionDigits: 6'
+      'maximumFractionDigits: 2'
     ),
   '普惠排程必须单独提供小数产能格式化，不能复用整数数量格式化。'
 )

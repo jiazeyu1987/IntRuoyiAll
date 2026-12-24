@@ -260,6 +260,7 @@
             label="已生产数量"
             align="center"
             prop="quantityProduced"
+            :formatter="decimalColumn"
             :width="getWorkOrderColumnWidthString('quantityProduced', 110)"
             v-bind="sortColumnAttrs('quantityProduced')"
           />
@@ -476,6 +477,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'

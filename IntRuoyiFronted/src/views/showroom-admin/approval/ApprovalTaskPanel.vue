@@ -136,6 +136,7 @@
             <el-table-column label="签名人" width="120" prop="actorId" />
             <el-table-column label="签名方式" width="120" prop="signatureMode" />
             <el-table-column label="签名意见" min-width="220" prop="comment" show-overflow-tooltip />
+            <el-table-column label="实际完成时间" min-width="180" prop="businessOccurredAt" :formatter="dateTimeValueFormatter" />
             <el-table-column label="签名时间" min-width="180" prop="signedAt" :formatter="dateTimeValueFormatter" />
           </el-table>
         </template>
@@ -153,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+import { signatureFieldsOf } from '@/components/SignatureCredentialInput/signatureTime'
 import { ShowroomAdminApi } from '@/api/showroom-admin'
 import { useUserStore } from '@/store/modules/user'
 import { dateTimeValueFormatter, formatDateTimeValue } from '@/utils/formatTime'
@@ -287,7 +289,7 @@ const openSignatureDialog = (mode: 'approve' | 'reject') => {
   signatureDialogVisible.value = true
 }
 
-const handleSignatureConfirm = async (payload: { password: string; comment: string }) => {
+const handleSignatureConfirm = async (payload: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields & { password: string; comment: string }) => {
   if (!activeDetail.value || !currentUserId.value) {
     throw new Error('当前登录用户缺失，无法执行审批动作')
   }
@@ -305,6 +307,7 @@ const handleSignatureConfirm = async (payload: { password: string; comment: stri
     const data = {
       id: activeDetail.value.changeRequest.changeRequestId,
       reviewerUserId: currentUserId.value,
+      ...signatureFieldsOf(payload),
       password: payload.password
     }
     const isPublicityStage = activeDetail.value.changeRequest.status === 'PENDING_GAOXIN_APPROVAL'

@@ -460,9 +460,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     || !Objects.equals(identity.getString("displayName"), signature.actorDisplayName())) {
                 throw new IllegalStateException("REWORK_DETAIL_QA_IDENTITY_MISMATCH");
             }
-            actualCanonical.remove("signatureIdentity");
         }
-        if (!JsonUtils.parseTree(expectedCanonical.canonicalContentJson()).equals(JsonUtils.parseTree(actualCanonical.toJSONString()))) {
+        if (!JsonUtils.parseTree(expectedCanonical.canonicalContentJson()).equals(signature.businessContent())) {
             throw new IllegalStateException("REWORK_DETAIL_QA_CANONICAL_MISMATCH");
         }
         return new MesTeamLeaderActiveOrderDetail.ReworkSourceDetail()

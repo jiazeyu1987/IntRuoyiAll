@@ -156,17 +156,7 @@ public class MesCorrectionSignatureEvidenceReader {
         check(challenges.size() == 1 && challenges.get(0).sha256() != null
                 && challenges.get(0).sha256().matches("[0-9a-f]{64}"), "修订签名挑战缺失");
         String challenge = challenges.get(0).sha256();
-        String challengePayload = MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(revision.getAfterPayload());
-        String expectedChallenge;
-        if ("SIGNED_CORRECTION_REQUEST_V2".equals(challenges.get(0).role())) {
-            expectedChallenge = cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
-                    event.getId(), revision.getBeforePayload(), revision.getAfterPayload(), revision.getChangeReason());
-        } else {
-            // Explicit historical v1 signature protocol, not a retry with weaker validation.
-            expectedChallenge = MesProBatchRecordExecutionFieldAuditHasher.sha256(event.getId() + "|" + challengePayload + "|" + revision.getChangeReason().trim());
-        }
-        check(Objects.equals(challenge, expectedChallenge),
-                "修订签名挑战与正式修订正文不一致");
+        check(matchesChallenge(challenges.get(0), revision), "修订签名挑战与正式修订正文不一致");
         Set<GxpAuditEvidence> expectedEvidence = Set.of(challenges.get(0),
                 new GxpAuditEvidence("SIGNATURE", evidence.id().toString(), null, evidence.contentHash(),
                     production ? "PRODUCTION_REPORT_CORRECTION" : "PQC_INSPECTION_CORRECTION"),
@@ -189,6 +179,22 @@ public class MesCorrectionSignatureEvidenceReader {
                 evidence.actorId(), "MES", evidence.actionCode(), "MES_BATCH_RECORD", subject, evidence.subjectVersion(), evidence.reason()));
         check(JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(verifiedContent(evidence.id()).businessContentJson())), "修订规范签名正文不一致");
         return new Verified(evidence, verified, snapshot.getActorName(), List.copyOf(changes));
+    }
+
+    static boolean matchesChallenge(GxpAuditEvidence evidence, MesProProcessPoolEventRevisionDO revision) {
+        String expected;
+        if ("SIGNED_CORRECTION_REQUEST_V2".equals(evidence.role())) {
+            if (!text(revision.getBeforePayload())) return false;
+            expected = cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
+                    revision.getEventId(), revision.getBeforePayload(), revision.getAfterPayload(), revision.getChangeReason());
+        } else if ("SIGNED_CORRECTION_REQUEST".equals(evidence.role())) {
+            String payload = MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(revision.getAfterPayload());
+            expected = MesProBatchRecordExecutionFieldAuditHasher.sha256(
+                    revision.getEventId() + "|" + payload + "|" + revision.getChangeReason().trim());
+        } else {
+            return false;
+        }
+        return Objects.equals(evidence.sha256(), expected);
     }
 
     private static boolean positive(Long value) { return value != null && value > 0; }

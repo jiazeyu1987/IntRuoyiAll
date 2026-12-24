@@ -214,7 +214,7 @@ const formatWorkstationCapacity = (value?: number | string | null, unit = '') =>
   if (!Number.isFinite(numberValue)) {
     return String(value)
   }
-  const label = numberValue.toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  const label = numberValue.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
   return unit ? `${label}${unit}` : label
 }
 

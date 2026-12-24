@@ -107,6 +107,17 @@
       <el-empty description="请选择已发布通用检验规程；新规程可通过简易通用解析导入发布。" />
     </ContentWrap>
     <ContentWrap v-else v-loading="loading">
+      <VersionFileEditor
+        v-if="activeTab === 'overview'"
+        v-model="draft.regulationFile"
+        label="规程文件"
+        kind="common"
+        :saved-id="loaded?.regulationFile?.fileId"
+        :version-id="loaded?.publishedVersionId"
+        :editable="editable"
+        :disabled="busy"
+        @uploading="fileUploading = $event"
+      />
       <el-form
         v-if="activeTab === 'overview'"
         :disabled="!editable || busy"
@@ -186,6 +197,8 @@
 </template>
 
 <script setup lang="ts">
+import VersionFileEditor from '../route/components/VersionFileEditor.vue'
+
 import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -225,7 +238,8 @@ const publishing = ref(false)
 const publishVisible = ref(false)
 const error = ref('')
 const baseline = ref('')
-const busy = computed(() => loading.value || listLoading.value || saving.value || publishing.value)
+const fileUploading = ref(false)
+const busy = computed(() => fileUploading.value || loading.value || listLoading.value || saving.value || publishing.value)
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== baseline.value)
 const currentPublished = computed(() => versions.value.find((version) => version.currentPublished))
 const historical = computed(() => loaded.value?.lifecycleStatus === 'RETIRED')

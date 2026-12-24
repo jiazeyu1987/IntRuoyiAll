@@ -423,7 +423,7 @@
     <el-dialog v-model="signVisible" title="电子签名" width="480px" append-to-body>
       <el-form :model="signForm" label-width="100px">
         <el-form-item label="签名节点"><el-select v-model="signForm.node"><el-option v-for="node in mySignNodes" :key="node" :label="nodeLabels[node]" :value="node" /></el-select></el-form-item>
-        <el-form-item label="密码"><SignatureCredentialInput v-model="signForm.password" /></el-form-item>
+        <el-form-item label="密码"><SignatureCredentialInput :signature="signFields" v-if="signVisible" v-model="signForm.password" /></el-form-item>
         <el-form-item label="签名意见"><el-input v-model="signForm.comment" type="textarea" /></el-form-item>
       </el-form>
       <template #footer><el-button size="default" @click="signVisible = false">取消</el-button><el-button size="default" :loading="signing" @click="signHandling">确认签名</el-button></template>
@@ -439,7 +439,7 @@
           <el-input v-model="ncrCreateForm.remark" type="textarea" :rows="2" maxlength="500" />
         </el-form-item>
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput v-model="ncrCreateForm.signaturePassword" />
+          <SignatureCredentialInput :signature="ncrFields" v-if="ncrCreateVisible" v-model="ncrCreateForm.signaturePassword" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -458,6 +458,7 @@ import DeviationResponsibilityRecovery from './components/DeviationResponsibilit
 import DeviationReviewerSelect from './components/DeviationReviewerSelect.vue'
 import DeviationReviewReturn from './components/DeviationReviewReturn.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSelect.vue'
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'
@@ -474,6 +475,8 @@ import { checkPermi } from '@/utils/permission'
 import { getSelectionList } from '@/api/system/user'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import { createSecureUuid } from '@/utils/uuid'
+const signFields = createSignature()
+const ncrFields = createSignature()
 const message = useMessage()
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 const signatureUser = computed(() => useUserStore().getUser)
@@ -758,7 +761,7 @@ const submitNcrCreate = async () => {
   const payload = {
     qaReviewerUserId: ncrCreateForm.qaReviewerUserId,
     batchExecutionId: current.batchExecutionId, activeOrderId: current.batchExecutionId == null ? current.activeOrderId : undefined, deviationIds: [current.id], nonconformanceReason,
-    remark: ncrCreateForm.remark.trim() || undefined, idempotencyKey: ncrCreateForm.idempotencyKey, signaturePassword
+    remark: ncrCreateForm.remark.trim() || undefined, ...ncrFields.capture(), idempotencyKey: ncrCreateForm.idempotencyKey, signaturePassword
   }
   const submitSession = approvalInvalidation.syncSession()
   let writeSucceeded = false
@@ -971,7 +974,7 @@ const signHandling = async () => {
   const reviewed = handling.value!
   signing.value = true
   try {
-    await signDeviationHandling({ deviationId: id, ...signForm, expectedContentVersion: reviewed.contentVersion!, expectedContentHash: reviewed.contentHash! })
+    await signDeviationHandling({ deviationId: id, ...signFields.capture(), ...signForm, expectedContentVersion: reviewed.contentVersion!, expectedContentHash: reviewed.contentHash! })
     if (id !== props.id || sequence !== loadSequence) return
     signVisible.value = false
     await loadHandling()

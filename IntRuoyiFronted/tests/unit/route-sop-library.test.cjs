@@ -94,17 +94,20 @@ test('route opens on history and shows a failed query', async () => {
 test('draft deletion keeps reason through re-upload, drops it only after successful save', async () => {
   const source = read('RouteFlowGraphDesigner.vue')
   const section = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)))
-  const draft = section('const sopUploading =', 'const assertSopUploadComplete =')
-  const payload = 'const buildPayload = () => ({' + section('  sopBindings: routeNodes.value', '  edges: routeEdges.value') + '})'
+  const draft = section('const productionRecord =', 'const assertSopUploadComplete =')
+  const payload = 'const buildPayload = () => ({' + section('  productionRecord: productionRecord.value', '  edges: routeEdges.value') + '})'
   const save = section('const persistRouteProcessDraftChanges =', 'const fullFlowReadinessVisible =')
   const selectedNode = vue.ref({ routeProcessId: 21, processId: 10, sopFileUrl: '/original.pdf' })
   let valid = false
-  const h = run([draft, payload, save].join('\n'), 'setSelectedProcessSop,buildPayload,persistRouteProcessDraftChanges', {
+  const h = run([draft, payload, save].join('\n'), 'productionRecord,savedProductionRecord,setProductionRecord,setSelectedProcessSop,buildPayload,persistRouteProcessDraftChanges', {
     selectedNode, routeNodes: vue.ref([selectedNode.value]), isActiveRouteNode: () => true,
     saving: vue.ref(false), loading: vue.ref(false), canEditProcessSop: vue.ref(true), props: {},
     markGraphDraftChanged() {}, assertSopUploadComplete() {},
     ProRouteApi: { saveRouteProcessFlowGraph: async () => ({ valid }) }
   })
+  h.savedProductionRecord.value = { fileId: '1', name: '生产.ods' }
+  h.setProductionRecord({ fileId: '2', name: '生产.ods' })
+  assert.equal(h.buildPayload().productionRecord.fileId, '2')
   h.setSelectedProcessSop(null, '文件有误')
   assert.equal(h.buildPayload().sopBindings[0].sopFileUrl, null)
   h.setSelectedProcessSop('/wrong.pdf')
@@ -115,7 +118,13 @@ test('draft deletion keeps reason through re-upload, drops it only after success
     routeProcessId: 21, processId: 10, sopFileUrl: '/final.pdf',
     deletedSopFileUrl: '/original.pdf', deleteReason: '文件有误'
   })
+  assert.equal(h.savedProductionRecord.value.fileId, '1')
+  assert.equal(h.buildPayload().productionRecord.fileId, '2')
   valid = true
   await h.persistRouteProcessDraftChanges()
   assert.equal(h.buildPayload().sopBindings.length, 0)
+  assert.equal(h.savedProductionRecord.value.fileId, '2')
+  assert.equal(h.buildPayload().productionRecord, undefined)
+  h.setProductionRecord({ fileId: '' })
+  assert.equal(h.buildPayload().productionRecord.fileId, '')
 })

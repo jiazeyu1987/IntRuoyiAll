@@ -8095,6 +8095,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSignatureMode(signature.getSignatureMode())
                 .setPasswordVerified(signature.getPasswordVerified())
                 .setComment(StrUtil.blankToDefault(signature.getComment(), signature.getReason()))
+                .setBusinessOccurredAt(signature.getBusinessOccurredAt())
                 .setSignedAt(signature.getSignedAt())
                 .setSelectedSignedAt(signature.getSelectedSignedAt())
                 .setSignatureDisplayAt(signature.getSignatureDisplayAt())

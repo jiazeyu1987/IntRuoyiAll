@@ -130,6 +130,54 @@ class MesQaInspectionRegulationServiceTest {
     }
 
     @Test
+    void parserCannotReplaceRegulationFile() {
+        var req = validRequest();
+        req.setRegulationFile(new cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile("81", "B.ods"));
+        var parser = new MesSimplePqcPublishService(service,
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcItemEquipmentConfigService.class),
+                org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper.class),
+                regulationMapper);
+        var exception = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> parser.publish(req));
+        assertTrue(exception.getMessage().contains("请在检验规程中维护规程文件"));
+    }
+
+    @Test
+    void inheritsOnlyDirectSourceAndPreservesExplicitRemoval() {
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(regulationMapper.selectByDccProjectCodeId(DCC_PROJECT_ID, "MES_QA")).thenReturn(publishedRegulation());
+        doAnswer(call -> {
+            call.<MesQaInspectionRegulationVersionDO>getArgument(0).setId(820L);
+            return 1;
+        }).when(versionMapper).insert(any(MesQaInspectionRegulationVersionDO.class));
+        doAnswer(call -> {
+            call.<MesQaInspectionRegulationProcessDO>getArgument(0).setId(QA_PROCESS_ID);
+            return 1;
+        }).when(processMapper).insert(any(MesQaInspectionRegulationProcessDO.class));
+        for (String id : java.util.List.of("312", "")) {
+            var source = publishedVersion();
+            var json = com.alibaba.fastjson.JSON.parseObject(source.getSnapshotJson());
+            json.put("regulationFile", java.util.Map.of("fileId", id));
+            source.setSnapshotJson(json.toJSONString());
+            when(versionMapper.selectLatestPublishedByRegulationId(REGULATION_ID)).thenReturn(source);
+            var req = validRequest();
+            service.saveDraft(req);
+            assertEquals(id, req.getRegulationFile().getFileId());
+            assertEquals(VERSION_ID, req.getFileSourceVersionId());
+        }
+    }
+
+    @Test
+    void staleFileSourceCannotReplaceNewPublication() {
+        when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(enabledDccProject());
+        when(regulationMapper.selectByDccProjectCodeId(DCC_PROJECT_ID, "MES_QA")).thenReturn(publishedRegulation());
+        var req = validRequest();
+        req.setFileSourceVersionId(VERSION_ID - 1);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.saveDraft(req));
+        verify(versionMapper, never()).insert(any(MesQaInspectionRegulationVersionDO.class));
+    }
+
+    @Test
     void commonEditorRestoresDraftWithoutChangingCurrentPublishedVersion() {
         when(regulationMapper.selectById(REGULATION_ID)).thenReturn(publishedRegulation()
                 .setOwnerModule(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON));
@@ -297,6 +345,25 @@ class MesQaInspectionRegulationServiceTest {
         assertTrue(failure.getMessage().contains("重复记录"));
         assertTrue(failure.getMessage().contains("72"));
         assertTrue(failure.getMessage().contains("76"));
+    }
+
+    @Test
+    void commonPublicationFreezesItsOwnDocumentWithoutProject() {
+        var request = validRequest().setDccProjectCodeId(null).setOwnerModule("MES_QA_COMMON");
+        var file = new cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile("888", "通用.ods");
+        request.setRegulationFile(file);
+        var files = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.route.MesVersionFileService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionFiles", files);
+        when(files.bind("common", file, null)).thenReturn(file);
+        when(versionMapper.selectLatestPublishedByRegulationId(REGULATION_ID)).thenReturn(null);
+        doAnswer(call -> { call.<MesQaInspectionRegulationDO>getArgument(0).setId(REGULATION_ID); return 1; })
+                .when(regulationMapper).insert(any(MesQaInspectionRegulationDO.class));
+        prepareCommonPublication();
+        var result = service.publish(request);
+        assertEquals(file, result.getRegulationFile());
+        assertEquals(result.getPublishedVersionId(), result.getFileSourceVersionId());
+        assertNull(result.getDccProjectCodeId());
+        verifyNoInteractions(dccProjectCodeMapper, commonRegulationProductBindingMapper);
     }
 
     @Test
@@ -1063,6 +1130,9 @@ class MesQaInspectionRegulationServiceTest {
         when(regulationMapper.selectByDccProjectCodeId(
                 DCC_PROJECT_ID, MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA))
                 .thenReturn(null);
+        when(regulationMapper.selectByIdForUpdate(REGULATION_ID)).thenReturn(
+                publishedRegulation().setLifecycleStatus("DRAFT").setCurrentVersionId(null));
+        when(versionMapper.selectLatestPublishedByRegulationId(REGULATION_ID)).thenReturn(null);
         when(regulationMapper.selectById(REGULATION_ID)).thenReturn(publishedRegulation());
         doAnswer(invocation -> {
             invocation.<MesQaInspectionRegulationDO>getArgument(0).setId(REGULATION_ID);

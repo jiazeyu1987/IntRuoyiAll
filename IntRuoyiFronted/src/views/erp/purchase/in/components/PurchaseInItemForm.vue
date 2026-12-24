@@ -87,6 +87,7 @@
               v-model="row.count"
               controls-position="right"
               :min="0.001"
+              v-decimal-display
               :precision="3"
               class="!w-100%"
             />
@@ -164,6 +165,7 @@
   </el-form>
 </template>
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { StockApi } from '@/api/erp/stock/stock'
 import {

@@ -8,7 +8,7 @@
       <el-table :data="lossRows" :empty-text="emptyText" data-user-table-column-explicit border stripe>
         <el-table-column label="工序" prop="processName" min-width="150" />
         <el-table-column label="损耗类型" prop="reasonName" min-width="140" />
-        <el-table-column label="损耗个数" prop="quantity" min-width="100" />
+        <el-table-column label="损耗个数" :formatter="decimalColumn" prop="quantity" min-width="100" />
         <el-table-column label="填写人" prop="submitterName" min-width="110" />
         <el-table-column label="审核人" prop="reviewerName" min-width="110" />
       </el-table>
@@ -17,6 +17,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { computed } from 'vue'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import type {

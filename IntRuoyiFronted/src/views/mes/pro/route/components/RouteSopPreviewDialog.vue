@@ -56,7 +56,7 @@ const closePreview = () => {
 }
 const open = async (title: string, params: Record<string, unknown>, published = false) => {
   const base = '/mes/pro/route-process-flow/'
-  const endpoint = published ? base + 'sop-library/' : base + 'sop-preview-'
+  const endpoint = params.kind ? '/mes/version-file/' : published ? base + 'sop-library/' : base + 'sop-preview-'
   const sequence = ++previewSequence
   previewVisible.value = true
   previewLoading.value = true
@@ -76,10 +76,10 @@ const open = async (title: string, params: Record<string, unknown>, published = 
     if (metadata.previewUnavailableReason) throw new Error(metadata.previewUnavailableReason)
     if (metadata.previewKind === 'OFFICE') {
       if (!metadata.onlyofficeBaseUrl || !metadata.onlyofficeDocumentUrl)
-        throw new Error('Word 在线阅读服务未配置完整')
+        throw new Error('在线阅读服务未配置完整')
     } else {
       if (!['PDF', 'IMAGE'].includes(metadata.previewKind))
-        throw new Error('当前 SOP 格式不支持在线阅读')
+        throw new Error('当前文件格式不支持在线阅读')
       const blob = await request.download<Blob>({
         url: endpoint + 'content',
         params: published ? { ...params, download: false } : params
@@ -91,7 +91,7 @@ const open = async (title: string, params: Record<string, unknown>, published = 
   } catch (error) {
     if (sequence === previewSequence)
       previewError.value = toChineseErrorMessage(
-        error instanceof Error ? error.message : 'SOP 在线阅读失败'
+        error instanceof Error ? error.message : '文件在线阅读失败'
       )
   } finally {
     if (sequence === previewSequence) previewLoading.value = false

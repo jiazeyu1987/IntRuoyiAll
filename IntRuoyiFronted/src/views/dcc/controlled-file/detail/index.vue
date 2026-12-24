@@ -2225,6 +2225,7 @@
         <el-form-item label="电子签名" required :error="actionDialog.fieldErrors.password">
           <SignatureCredentialInput
             v-model="actionDialog.form.password"
+            :signature="actionFields" v-if="actionDialog.visible"
             name="dcc-actionDialog-signature-password"
             clearable
           />
@@ -2442,6 +2443,7 @@
         <el-form-item label="电子签名" required :error="taskActionDialog.fieldErrors.password">
           <SignatureCredentialInput
             v-model="taskActionDialog.form.password"
+            :signature="taskFields" v-if="taskActionDialog.visible"
             name="dcc-taskActionDialog-signature-password"
             clearable
           />
@@ -2523,6 +2525,7 @@
         <el-form-item label="电子签名" required :error="electronicReceiptDialog.fieldErrors.password">
           <SignatureCredentialInput
             v-model="electronicReceiptDialog.form.password"
+            :signature="receiptFields" v-if="electronicReceiptDialog.visible"
             name="dcc-electronicReceiptDialog-signature-password"
             clearable
           />
@@ -2943,6 +2946,7 @@
 <script lang="ts" setup>
 import { readBusinessEvidence } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import ControlledFileBrowseRecords from './ControlledFileBrowseRecords.vue'
@@ -3133,6 +3137,10 @@ import {
   resolveReadSideErrorMessage
 } from './presentation'
 
+const actionFields = createSignature()
+const taskFields = createSignature()
+const receiptFields = createSignature()
+
 defineOptions({ name: 'DccControlledFileDetail' })
 
 const route = useRoute()
@@ -3269,9 +3277,9 @@ const loadDelayedConfirmation=async()=>{
     if(token===delayedConfirmationSequence && identity===delayedConfirmationIdentity.value && isDelayedEffectiveTask.value)delayedConfirmationContext.value=context
   }catch(error){if(token===delayedConfirmationSequence && identity===delayedConfirmationIdentity.value)delayedConfirmationError.value=error instanceof Error?error.message:String(error)}
 }
-const saveDelayedConfirmation=async(command:DelayedEffectiveConfirmationCommand)=>{
+const saveDelayedConfirmation=async(command:DelayedEffectiveConfirmationCommand, fields: SignatureFields)=>{
   if(!isDelayedEffectiveTask.value || !delayedConfirmationContext.value)throw new Error('本轮延迟生效确认任务已变化，请重新读取')
-  return await confirmDelayedEffectiveness(delayedConfirmationContext.value,command)
+  return await confirmDelayedEffectiveness(delayedConfirmationContext.value,command,fields)
 }
 onBeforeUnmount(()=>{delayedConfirmationSequence++})
 const approvalProgressError = ref('')
@@ -7114,7 +7122,7 @@ const submitElectronicReceiptDialog = async () => {
       electronicReceiptDialog.distributionId,
       electronicReceiptDialog.recipientId,
       {
-        password: electronicReceiptDialog.form.password,
+        ...receiptFields.capture(), password: electronicReceiptDialog.form.password,
         comment: electronicReceiptDialog.form.comment.trim()
       }
     )
@@ -7706,6 +7714,7 @@ const readActionDialogRequest = () => ({
   collectFourthNodeFiles: shouldCollectFourthNodeFiles.value,
   form: {
     password: actionDialog.form.password,
+    signatureFields: actionFields.capture(),
     reason: actionDialog.form.reason,
     sessionId: fourthNodeUpload.stampedPdf?.sessionId,
     stampedPdfUploadTicket: fourthNodeUpload.stampedPdf?.uploadTicket,
@@ -7779,7 +7788,7 @@ const submitActionDialog = async () => {
         signatureSent = true
         await approveExternalFileReviewTask(request.fileId, {
           taskId: request.taskId,
-          password: request.form.password,
+          ...request.form.signatureFields, password: request.form.password,
           reason: request.form.reason?.trim() || undefined,
           ...request.externalForm
         })
@@ -7792,7 +7801,7 @@ const submitActionDialog = async () => {
         signatureSent = true
         await rejectExternalFileReviewTask(request.fileId, {
           taskId: request.taskId,
-          password: request.form.password,
+          ...request.form.signatureFields, password: request.form.password,
           reason: request.form.reason.trim()
         })
       }
@@ -7967,14 +7976,14 @@ const submitTaskActionDialog = async () => {
       await returnExternalFileReviewTask(controlledFileId.value, {
         taskId,
         targetTaskDefinitionKey: taskActionDialog.form.targetTaskDefinitionKey,
-        password,
+        ...taskFields.capture(), password,
         reason
       })
     } else if (taskActionDialog.mode === 'transfer') {
       await transferExternalFileReviewTask(controlledFileId.value, {
         taskId,
         assigneeUserId: taskActionDialog.form.assigneeUserId as number,
-        password,
+        ...taskFields.capture(), password,
         reason
       })
     } else {
@@ -7982,7 +7991,7 @@ const submitTaskActionDialog = async () => {
         taskId,
         userIds: taskActionDialog.form.userIds,
         type: taskActionDialog.form.signType,
-        password,
+        ...taskFields.capture(), password,
         reason
       })
     }

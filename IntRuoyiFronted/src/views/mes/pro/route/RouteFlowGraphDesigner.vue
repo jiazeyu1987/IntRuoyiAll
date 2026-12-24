@@ -223,6 +223,18 @@
           >
             <h4>{{ boundaryLabel(selectedBoundaryType) }}</h4>
             <template v-if="selectedBoundaryType === 'START'">
+              <VersionFileEditor
+                :key="String(props.routeId)"
+                kind="record"
+                label="生产记录表"
+                :model-value="productionRecord"
+                :saved-id="savedProductionRecord?.fileId"
+                :version-id="props.routeVersionEditContext?.routeVersionId || props.activeRouteVersionId"
+                :editable="canEditProcessSop"
+                :disabled="saving || loading || props.submitting"
+                @update:model-value="setProductionRecord"
+                @uploading="recordUploading = $event"
+              />
               <div class="route-flow-graph-designer__selected-detail-list">
                 <div
                   v-for="setting in routeStartSettings"
@@ -1566,7 +1578,7 @@
                               <el-tag closable disable-transitions @close="removeRouteProcessMaterial('output', item.id)">{{ formatRouteProcessMaterialSelectedLabel(item) }}</el-tag>
                               <div class="route-flow-graph-designer__frontline-report-material-factor-control">
                                 <span class="route-flow-graph-designer__frontline-report-material-factor-label">输出系数</span>
-                                <el-input-number :model-value="selectedProcessAttributes.outputMaterialQuantityFactors?.[String(item.id)]" :min="0.000001" :precision="6" :step="0.1" :disabled="recordBindingEditorDisabled" :aria-label="`${item.name}输出系数`" @change="handleOutputMaterialFactorChange(item.id, $event)" />
+                                <el-input-number :model-value="selectedProcessAttributes.outputMaterialQuantityFactors?.[String(item.id)]" :min="0.000001" v-decimal-display :precision="6" :step="0.1" :disabled="recordBindingEditorDisabled" :aria-label="`${item.name}输出系数`" @change="handleOutputMaterialFactorChange(item.id, $event)" />
                               </div>
                             </div>
                           </div>
@@ -1953,6 +1965,7 @@
           <el-form-item v-if="!routeProcessDeviceParameterForm.validationMode" label="下限">
             <el-input-number
               v-model="routeProcessDeviceParameterForm.lowerLimit"
+              v-decimal-display
               :precision="routeProcessDeviceParameterForm.decimalScale ?? undefined"
               controls-position="right"
               style="width: 100%"
@@ -1961,6 +1974,7 @@
           <el-form-item label="默认值">
             <el-input-number
               v-model="routeProcessDeviceParameterForm.targetValue"
+              v-decimal-display
               :precision="routeProcessDeviceParameterForm.decimalScale ?? undefined"
               controls-position="right"
               style="width: 100%"
@@ -1969,6 +1983,7 @@
           <el-form-item v-if="!routeProcessDeviceParameterForm.validationMode" label="上限">
             <el-input-number
               v-model="routeProcessDeviceParameterForm.upperLimit"
+              v-decimal-display
               :precision="routeProcessDeviceParameterForm.decimalScale ?? undefined"
               controls-position="right"
               style="width: 100%"
@@ -2053,6 +2068,7 @@
             v-model="capacityOverrideForm.hourlyCapacity"
             :disabled="routeFlowWriteControlsDisabled"
             :min="0.000001"
+            v-decimal-display
             :precision="6"
             :step="1"
             controls-position="right"
@@ -2210,6 +2226,8 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
@@ -2222,6 +2240,8 @@ import ParameterRangesEditor from '../shared/ParameterRangesEditor.vue'
 import { formatParameterRanges, validateParameterRanges } from '../shared/parameterRanges'
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 import RouteCraftBinding from './components/RouteCraftBinding.vue'
+import VersionFileEditor from './components/VersionFileEditor.vue'
+import type { VersionFile } from '@/api/mes/versionFile'
 import RouteProcessSopEditor from './components/RouteProcessSopEditor.vue'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
@@ -2481,6 +2501,14 @@ const isDraftCandidateEdit = computed(
 const canEditProcessSop = computed(() =>
   canMutateRouteFlow.value && isDraftCandidateEdit.value && checkPermi(['mes:pro-route:update'])
 )
+const productionRecord = ref<VersionFile>()
+const savedProductionRecord = ref<VersionFile>()
+const recordUploading = ref(false)
+const setProductionRecord = (file: VersionFile) => {
+  if (!canEditProcessSop.value || loading.value || saving.value || props.submitting) return
+  productionRecord.value = file
+  markGraphDraftChanged()
+}
 const sopUploading = ref(false)
 const changedSopBindings = ref(new Map<string, string | null | undefined>())
 const sopDeletionReasons = new Map<string, string>()
@@ -2500,6 +2528,7 @@ const setSelectedProcessSop = (url: string | null, reason?: string) => {
   markGraphDraftChanged()
 }
 const assertSopUploadComplete = () => {
+  if (recordUploading.value) throw new Error('生产记录表正在上传，请稍后保存')
   if (sopUploading.value) throw new Error('SOP 文件正在上传，请等待上传完成后保存')
 }
 const resolveRouteVersionStatusLabel = (status?: ProRouteVersionLifecycleStatus) => {
@@ -4029,13 +4058,13 @@ const formatRouteProcessDeviceParameterValue = (parameter: ProRouteDeviceParamet
     formatParameterRanges(parameter),
     parameter.unit ? `单位：${parameter.unit}` : '',
     parameter.lowerLimit !== undefined && parameter.lowerLimit !== null
-      ? `下限：${parameter.lowerLimit}`
+      ? `下限：${displayDecimal(parameter.lowerLimit)}`
       : '',
     parameter.upperLimit !== undefined && parameter.upperLimit !== null
-      ? `上限：${parameter.upperLimit}`
+      ? `上限：${displayDecimal(parameter.upperLimit)}`
       : '',
     parameter.targetValue !== undefined && parameter.targetValue !== null
-      ? `目标：${parameter.targetValue}`
+      ? `目标：${displayDecimal(parameter.targetValue)}`
       : ''
   ]
     .filter(Boolean)
@@ -5379,7 +5408,7 @@ const formatRouteProcessCapacity = (value?: number | string | null) => {
   const numberValue = normalizeRouteProcessCapacityValue(value)
   if (numberValue === undefined) return '未配置'
   return numberValue.toLocaleString('zh-CN', {
-    maximumFractionDigits: 6
+    maximumFractionDigits: 2
   })
 }
 
@@ -7654,6 +7683,7 @@ const loadGraph = async () => {
       ProRouteApi.getRouteProcessFlowGraph(props.routeId, readRouteVersionId),
       ProRouteProcessApi.getRouteProcessListByRoute(props.routeId, readRouteVersionId)
     ])
+    productionRecord.value = savedProductionRecord.value = graph.productionRecord
     routeNodes.value = normalizeNodes(graph.nodes || [])
     changedSopBindings.value.clear()
     sopDeletionReasons.clear()
@@ -8024,6 +8054,8 @@ const buildPayload = (): RouteFlowGraphSaveReqVO => ({
   routeVersionId: resolveRouteVersionIdForSave(),
   graphVersion: graphVersion.value,
   productionProcessConfig: buildFlowProductionProcessConfig(),
+  productionRecord: productionRecord.value?.fileId === savedProductionRecord.value?.fileId
+    ? undefined : productionRecord.value,
   sopBindings: routeNodes.value.filter(isActiveRouteNode)
     .filter((node) => changedSopBindings.value.has(String(node.routeProcessId)))
     .map((node) => ({
@@ -8352,6 +8384,7 @@ const persistRouteProcessDraftChanges = async () => {
   // 流程图已独立保存。后续其他设置保存失败时，重试不能再次删除同一个 SOP。
   if (result.valid) {
     changedSopBindings.value.clear()
+    savedProductionRecord.value = productionRecord.value
     sopDeletionReasons.clear()
   }
   return result
@@ -8401,7 +8434,7 @@ watch(() => [props.routeId, props.routeVersionEditContext?.routeVersionId], () =
 })
 
 const hasWorkspaceDraftChanges = () =>
-  sopUploading.value || changedSopBindings.value.size > 0 ||
+  recordUploading.value || sopUploading.value || changedSopBindings.value.size > 0 ||
   Boolean(lossCoefficientEditor.value?.hasChanges()) ||
   graphDirty.value ||
   hasSelectedProcessAttributeDraftChanges() ||
@@ -8410,6 +8443,7 @@ const hasWorkspaceDraftChanges = () =>
   hasProductionProcessConfigJsonDraftChanges()
 
 const discardWorkspaceDraftChanges = () => {
+  productionRecord.value = savedProductionRecord.value
   routeNodes.value.forEach((node) => {
     const key = String(node.routeProcessId)
     if (changedSopBindings.value.has(key)) node.sopFileUrl = changedSopBindings.value.get(key)

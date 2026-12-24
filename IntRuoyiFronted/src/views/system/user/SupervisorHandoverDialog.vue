@@ -80,7 +80,7 @@
           <el-input v-model="handover.reason" type="textarea" maxlength="500" show-word-limit />
         </el-form-item>
         <el-form-item v-if="source === 'DCC_TASK'" label="本人签名" prop="password" :rules="[{ required: true, message: '请输入当前管理员本人的签名凭据', trigger: 'blur' }]">
-          <SignatureCredentialInput v-model="handover.password" :disabled="saving" allow-pin-visibility assignment-presentation />
+          <SignatureCredentialInput :signature="handoverFields" v-if="visible" v-model="handover.password" :disabled="saving" allow-pin-visibility assignment-presentation />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="saving" @click="submit">确认交接</el-button>
@@ -99,11 +99,13 @@
 <script setup lang="ts">
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import request from '@/config/axios'
 import { useUserStore } from '@/store/modules/user'
 import * as UserApi from '@/api/system/user'
 import { checkPermi } from '@/utils/permission'
 import type { SupervisorHandoverContext } from './supervisor-handover'
+const handoverFields = createSignature()
 interface HandoverTask {
   id: string
   name: string
@@ -223,7 +225,7 @@ const submit = async () => {
         lifecycleDocumentType: context.value?.lifecycleDocumentType,
         lifecycleDocumentNo: context.value?.lifecycleDocumentNo,
         reason: handover.reason.trim(),
-        ...(source.value === 'DCC_TASK' ? { password: handover.password } : {})
+        ...(source.value === 'DCC_TASK' ? { ...handoverFields.capture(), password: handover.password } : {})
       }
     })
     if (current !== generation || !visible.value) return

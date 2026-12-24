@@ -112,7 +112,7 @@
       <el-table-column label="产品物料名称" align="center" prop="itemName" min-width="150" />
       <el-table-column label="规格型号" align="center" prop="itemSpecification" width="130" />
       <el-table-column label="单位" align="center" prop="unitName" width="80" />
-      <el-table-column label="检测数量" align="center" prop="checkQuantity" width="100" />
+      <el-table-column label="检测数量" align="center" :formatter="decimalColumn" prop="checkQuantity" width="100" />
       <el-table-column label="检测结果" align="center" prop="checkResult" width="110">
         <template #default="scope">
           <dict-tag :type="DICT_TYPE.MES_QC_CHECK_RESULT" :value="scope.row.checkResult" />
@@ -168,6 +168,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { checkPermi } from '@/utils/permission'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'

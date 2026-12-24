@@ -98,7 +98,7 @@ public class MesRouteSopLibraryService {
         return preview.authorize(preview.resolveSystemFile(url), request);
     }
 
-    private List<Long> scope(Long projectId, Long routeId) {
+    List<Long> scope(Long projectId, Long routeId) {
         if ((projectId == null) == (routeId == null)) throw invalidParamException("请指定一个项目或工艺流程");
         if (projectId != null) {
             require("dcc:project-code:query");
