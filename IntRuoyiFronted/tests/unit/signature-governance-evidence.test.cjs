@@ -43,6 +43,8 @@ test('disabled audit, incomplete, mismatch and unknown diagnostics remain explic
   assert.equal(display({ ...v, reasonCodes: ['NEW_REASON'] }).reasons, 'NEW_REASON')
 })
 test('signature time uses Shanghai business zone for epoch and local datetime', () => {
+  assert.equal(signedAt(Date.UTC(2026, 11, 22, 16, 30), false), '2026-12-23 00:30:00')
+  assert.equal(signedAt('2026-12-23T00:30:00', false), '2026-12-23 00:30:00')
   assert.equal(signedAt(Date.UTC(2026, 10, 16, 0, 0, 0)), '2026-11-16 08:00:00（Asia/Shanghai）')
   assert.equal(signedAt('2026-11-16T08:00:00'), '2026-11-16 08:00:00（Asia/Shanghai）')
 })
@@ -63,4 +65,20 @@ test('normal details open exact unified evidence without a business path; busine
   assert.deepEqual(pushed, ['/mes/review?reviewId=123', '/dcc/file?id=77'])
   openRecordDetail({ sourceTable: 'dcc_controlled_file_signature' })
   assert.deepEqual(errors, ['当前签名记录缺少详情路径'])
+})
+
+test('completion and signing date filters use separate inclusive Beijing calendar days', () => {
+  const query = path.join(path.dirname(file), 'signatureRecordQuery.ts')
+  const code = ts.transpileModule(fs.readFileSync(query, 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText
+  const module = {}
+  Function('exports', code)(module)
+  const filters = { pageNo: 1, pageSize: 20, businessOccurredAt: ['2026-12-23', '2026-12-23'] }
+  const { params } = module.buildSignatureRecordQuery(filters)
+  assert.deepEqual(params.businessOccurredAt, ['2026-12-23 00:00:00', '2026-12-23 23:59:59'])
+  assert.equal(params.signedAt, undefined)
+  const both = module.buildSignatureRecordQuery({ ...filters, signedAt: ['2026-12-24', '2026-12-24'] })
+  assert.deepEqual(both.params.businessOccurredAt, params.businessOccurredAt)
+  assert.deepEqual(both.params.signedAt, ['2026-12-24 00:00:00', '2026-12-24 23:59:59'])
 })

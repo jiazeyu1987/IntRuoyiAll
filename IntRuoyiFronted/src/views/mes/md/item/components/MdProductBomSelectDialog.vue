@@ -43,7 +43,7 @@
           <dict-tag :type="DICT_TYPE.MES_MD_ITEM_OR_PRODUCT" :value="scope.row.itemOrProduct" />
         </template>
       </el-table-column>
-      <el-table-column label="用量比例" align="center" prop="quantity" width="100" />
+      <el-table-column label="用量比例" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
       <el-table-column
         label="备注"
         align="center"
@@ -60,6 +60,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { DICT_TYPE } from '@/utils/dict'
 import { MdProductBomApi, MdProductBomVO } from '@/api/mes/md/item/productBom'

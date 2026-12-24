@@ -37,6 +37,19 @@ public record ElectronicSignatureEvidenceDTO(
         String actorDisplayName,
         String timeZone
 ) {
+    /** Compare business fields separately, only after verifying the complete signed document. */
+    public JsonNode businessContent() {
+        if (!(readContent() instanceof com.fasterxml.jackson.databind.node.ObjectNode object)) {
+            throw new IllegalArgumentException("SIGNATURE_CONTENT_INVALID");
+        }
+        object.remove("signatureIdentity");
+        object.remove("signatureImage");
+        if ("V2".equals(object.path("evidenceFormatVersion").asText())) {
+            object.remove(java.util.List.of("evidenceFormatVersion", "commandHashVersion", "signatureTime", "nodePosition"));
+        }
+        return object;
+    }
+
     @JsonProperty("formatVersion")
     public String formatVersion() { var content=readContent();var version=content==null?null:content.get("evidenceFormatVersion");return version==null?"V1":version.isTextual()?version.textValue():null; }
     @JsonProperty("imageState")

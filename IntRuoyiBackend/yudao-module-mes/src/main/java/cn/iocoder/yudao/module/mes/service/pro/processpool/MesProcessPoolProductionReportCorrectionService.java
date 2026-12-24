@@ -362,7 +362,7 @@ public class MesProcessPoolProductionReportCorrectionService {
         var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
                 signature.getActorId(), "MES", "FIELD_CHANGE", "MES_BATCH_RECORD", subject,
                 evidence.subjectVersion(), command.getChangeReason().trim()));
-        String businessContent = evidence.canonicalContentJson();
+        String businessContent = evidence.businessContent().toString();
         if (employeeReturn) {
             var content = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.parseVerifiedContent(
                 verifiedSignatureFacts.requireVerifiedFact(signature.getSignatureId()), TenantContextHolder.getRequiredTenantId());

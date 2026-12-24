@@ -22,8 +22,8 @@
                 <span aria-hidden="true"> → </span>
                 <span class="tree-publish-preview__overwrite">{{ summary(change.after) }}</span>
               </summary>
-              <div><strong>修改前</strong><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.before) }}</p><ReadableData v-else :source="JSON.stringify(change.before)" title="修改前配置" /></div>
-              <div class="tree-publish-preview__overwrite"><strong>覆盖后</strong><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.after) }}</p><ReadableData v-else :source="JSON.stringify(change.after)" title="修改后配置" /></div>
+              <div><strong>修改前</strong><p v-if="isFileChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.before) }}</p><ReadableData v-else :source="JSON.stringify(change.before)" title="修改前配置" /></div>
+              <div class="tree-publish-preview__overwrite"><strong>覆盖后</strong><p v-if="isFileChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.after) }}</p><ReadableData v-else :source="JSON.stringify(change.after)" title="修改后配置" /></div>
             </details>
           </template>
           <span v-else class="tree-publish-preview__unchanged">保持原值</span>
@@ -35,8 +35,8 @@
         <div v-for="(change, index) in parentChanges" :key="index" class="tree-publish-preview__detail">
           <strong>{{ fieldLabel(change.field) }}</strong>
           <div class="tree-publish-preview__compare">
-            <div><span>修改前</span><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.before) }}</p><ReadableData v-else :source="JSON.stringify(change.before)" title="修改前配置" /></div>
-            <div><span>修改后</span><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.after) }}</p><ReadableData v-else :source="JSON.stringify(change.after)" title="修改后配置" /></div>
+            <div><span>修改前</span><p v-if="isFileChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.before) }}</p><ReadableData v-else :source="JSON.stringify(change.before)" title="修改前配置" /></div>
+            <div><span>修改后</span><p v-if="isFileChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.after) }}</p><ReadableData v-else :source="JSON.stringify(change.after)" title="修改后配置" /></div>
           </div>
         </div>
       </el-collapse-item>
@@ -56,7 +56,7 @@ import { resolveUrlPathFileName } from '@/utils/fileName'
 const props = defineProps<{ preview: TreePreview; reason: string; readOnly?: boolean }>()
 defineEmits<{ 'update:reason': [value: string] }>()
 const labels: Record<string, string> = {
-  configSnapshots: '工艺配置', flowGraph: '工序结构', nodes: '工序节点', edges: '工序连线',
+  configSnapshots: '工艺配置', productionRecord: '生产记录表', flowGraph: '工序结构', nodes: '工序节点', edges: '工序连线',
   layouts: '工序布局', productionProcessConfigs: '生产工序配置', scheduleConfigs: '排产配置',
   batchUseConfigs: '批记录配置', scheduleUseConfigs: '工序开始配置', routeName: '名称', name: '名称',
   lossCoefficient: '损耗系数', routeStartProductionLeaders: '生产组长配置',
@@ -85,6 +85,7 @@ const clean = (value: unknown): unknown => Array.isArray(value) ? value.map(clea
   ? Object.fromEntries(Object.keys(value).filter(key => !internalFields.has(key)).sort().map(key => [key, clean(value[key])])) : value
 // 先按原始地址比较，避免同名附件替换被隐藏；展示时仅保留附件名称。
 const displayValue = (value: unknown, field: string): unknown => {
+  if (field === 'configSnapshots.productionRecord' && objectValue(value)) return value.name
   if (field.split('.').at(-1) === 'sopFileUrl' && typeof value === 'string' && value) {
     return resolveUrlPathFileName(value)
   }
@@ -118,6 +119,7 @@ const displayChanges = (changes: TreeChange[]): TreeChange[] => changes.flatMap(
   if (change.field.startsWith('configSnapshots.flowGraph.') && graphMetadata.has(change.field.split('.')[2])) return []
   const compare = (before: unknown, after: unknown, field: string): TreeChange[] => {
     if (JSON.stringify(clean(before)) === JSON.stringify(clean(after))) return []
+    if (field === 'configSnapshots.productionRecord') return [{ field, before, after }]
     if (objectValue(before) && objectValue(after)) {
       return [...new Set([...Object.keys(before), ...Object.keys(after)])]
         .filter(key => !internalFields.has(key) && !(field.startsWith('configSnapshots.flowGraph.nodes.')
@@ -151,7 +153,8 @@ const displayChanges = (changes: TreeChange[]): TreeChange[] => changes.flatMap(
   }))
 })
 const parentChanges = computed(() => displayChanges(props.preview.changes))
-const isSopChange = (change: TreeChange) => change.field.split('.').at(-1) === 'sopFileUrl'
+const isFileChange = (change: TreeChange) =>
+  change.field === 'configSnapshots.productionRecord' || change.field.split('.').at(-1) === 'sopFileUrl'
 const attachmentText = (value: unknown) => value == null || value === '' ? '未上传附件' : `附件名称：${value}`
 const matrixNodes = computed(() => props.preview.affected
   .map(row => ({ ...row, changes: displayChanges(row.changes || []) })))

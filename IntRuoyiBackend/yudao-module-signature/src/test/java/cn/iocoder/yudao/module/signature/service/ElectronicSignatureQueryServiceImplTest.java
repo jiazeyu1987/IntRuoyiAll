@@ -91,6 +91,10 @@ class ElectronicSignatureQueryServiceImplTest {
         when(directory.selectGxpAuditActor(1L, 7L)).thenReturn(account);
         ReflectionTestUtils.setField(auditWriter, "adminUserMapper", directory);
         writer = new ElectronicSignatureServiceImpl();
+        var images = mock(cn.iocoder.yudao.module.signature.api.SignatureImageProvider.class);
+        when(images.capture(anyLong())).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"state\":\"CAPTURED\",\"snapshot\":{\"imageId\":\"1\",\"versionNo\":\"1\",\"fileId\":\"3\",\"fileUrl\":\"signed.png\",\"contentType\":\"image/png\",\"fileSize\":\"120\",\"imageStatus\":\"ACTIVE\",\"verifiedStatus\":\"VALID\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"));
+        when(users.getUser(anyLong())).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setNickname("签署时姓名"));
+        ReflectionTestUtils.setField(writer, "signatureImages", images);
         var systemIdentity=mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         var employeeIdentity=mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         when(systemIdentity.identityDomain()).thenReturn("SYSTEM_USER"); when(employeeIdentity.identityDomain()).thenReturn("MES_EMPLOYEE_PROFILE");
@@ -240,9 +244,9 @@ class ElectronicSignatureQueryServiceImplTest {
         assertEquals("NOT_BOUND", result.timeTrustStatus());
         assertEquals("LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", result.verificationScope()); assertEquals("V1", result.evidenceFormatVersion());
         var evidence = query.getById(10L);
-        assertEquals("ordinary".equals(domain) ? null : "签署时姓名", evidence.actorDisplayName());
-        assertEquals("ordinary".equals(domain) ? "MISSING" : "SNAPSHOT", evidence.identitySnapshotStatus());
-        assertEquals("ordinary".equals(domain) ? null : domain, evidence.identityDomain());
+        assertEquals("签署时姓名", evidence.actorDisplayName());
+        assertEquals("SNAPSHOT", evidence.identitySnapshotStatus());
+        assertEquals("ordinary".equals(domain) ? "SYSTEM_USER" : domain, evidence.identityDomain());
         var serialized = JsonUtils.parseTree(JsonUtils.toJsonString(evidence));
         assertEquals(evidence.identitySnapshotStatus(), serialized.get("identitySnapshotStatus").asText());
         assertEquals("V1", serialized.get("evidenceFormatVersion").asText());
@@ -256,7 +260,7 @@ class ElectronicSignatureQueryServiceImplTest {
     }
     @Test void databaseJsonFormattingUsesOnlyPersistedSemanticCanonicalization() {
         sign("ordinary");
-        record.setCanonicalContentJson("{ \"list\" : [1, 2], \"value\" : \"中文事实\" }");
+        record.setCanonicalContentJson(JsonUtils.parseTree(record.getCanonicalContentJson()).toPrettyString());
         assertEquals("VALID", query.verifyEvidence(10L).verificationStatus()); verifyNoInteractions(adapter, users);
     }
     @Test void businessKeysDoNotDeclareASignatureProtocol() {

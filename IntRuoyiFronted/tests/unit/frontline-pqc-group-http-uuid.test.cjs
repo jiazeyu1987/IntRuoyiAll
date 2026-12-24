@@ -67,7 +67,7 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
     buildPqcInspectionSubmitPayload: () => { singleBuilds++; return { ...payloads[0], itemResults: ['single-task-items'] } },
     hasReturnNotification: { value: false }, isInitialHandoffBlocked: { value: false },
     pqcPostSubmitRefreshing: { value: false }, payloadLoading: { value: false }, pqcSubmitResultUncertain: { value: false },
-    pqcSignatureCredentialType: { value: 'PASSWORD' }, pqcSignaturePassword: { value: 'test-signature' },
+    pqcFields: { capture: () => ({}) }, pqcSignatureCredentialType: { value: 'PASSWORD' }, pqcSignaturePassword: { value: 'test-signature' },
     pqcSubmitGuard: { capture: () => () => true },
     approvalInvalidation: {
       syncSession: () => ({ key: 'session' }), captureHandoffSourceSuccess: () => ({ session: { key: 'session' } }),

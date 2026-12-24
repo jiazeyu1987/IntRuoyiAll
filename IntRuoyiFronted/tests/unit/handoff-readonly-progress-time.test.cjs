@@ -17,6 +17,7 @@ const declarations = file => {
   return result
 }
 const evaluate = (decs, names, context) => {
+  context.displayDecimal = require('../helpers/decimalDisplay.cjs').displayDecimal
   vm.createContext(context)
   vm.runInContext(compile(names.map(name => decs.get(name)).join('\n') + `\nthis.result = { ${names.join(', ')} };`), context)
   return context.result

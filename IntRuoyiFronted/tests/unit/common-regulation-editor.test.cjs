@@ -13,7 +13,9 @@ function load(file, dependencies = {}) {
   }).outputText, ctx)
   return ctx.exports
 }
-const pqc = load('src/views/form-center/parser/simplePqc.ts')
+const pqc = load('src/views/form-center/parser/simplePqc.ts', {
+  '@/utils/qcSampling': load('src/utils/qcSampling.ts')
+})
 const common = load('src/views/form-center/simple-common-parser/draft.ts', { '../parser/simplePqc': pqc })
 const { createCommonEditorDraft, commonEditorIssues, normalizeCommonEditorDraft } = load(
   'src/views/mes/pro/processpool/commonRegulationEditor.ts',

@@ -27,9 +27,9 @@
         :formatter="dateFormatter"
         width="180"
       />
-      <el-table-column label="投入数量" align="center" prop="inputQuantity" width="100" />
-      <el-table-column label="产出数量" align="center" prop="outputQuantity" width="100" />
-      <el-table-column label="不良品数量" align="center" prop="unqualifiedQuantity" width="100" />
+      <el-table-column label="投入数量" align="center" :formatter="decimalColumn" prop="inputQuantity" width="100" />
+      <el-table-column label="产出数量" align="center" :formatter="decimalColumn" prop="outputQuantity" width="100" />
+      <el-table-column label="不良品数量" align="center" :formatter="decimalColumn" prop="unqualifiedQuantity" width="100" />
       <el-table-column label="工位编码" align="center" prop="workstationCode" width="120" ><template #default="{ row }"><WorkstationCodeLink :code="row.workstationCode" /></template></el-table-column>
       <el-table-column label="工位名称" align="center" prop="workstationName" min-width="120" />
       <el-table-column label="操作人" align="center" prop="nickname" width="100" />
@@ -158,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import WorkstationCodeLink from '@/components/WorkstationCodeLink.vue'
 import { dateFormatter } from '@/utils/formatTime'

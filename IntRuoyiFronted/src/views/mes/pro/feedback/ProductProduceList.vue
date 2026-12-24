@@ -5,7 +5,7 @@
       <el-table-column label="物资编码" align="center" prop="itemCode" min-width="120" ><template #default="{ row }"><MaterialCodeLink :code="row.itemCode" /></template></el-table-column>
       <el-table-column label="物资名称" align="center" prop="itemName" min-width="140" />
       <el-table-column label="规格型号" align="center" prop="specification" min-width="120" />
-      <el-table-column label="产出数量" align="center" prop="quantity" min-width="100" />
+      <el-table-column label="产出数量" align="center" :formatter="decimalColumn" prop="quantity" min-width="100" />
       <el-table-column label="单位" align="center" prop="unitMeasureName" min-width="80" />
       <el-table-column label="批次号" align="center" prop="batchCode" min-width="120" />
       <el-table-column label="质量状态" align="center" prop="qualityStatus" min-width="100">
@@ -25,6 +25,7 @@
 </template>
 
 <script lang="ts" setup>
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { getProductProduceLinePage } from '@/api/mes/wm/productproduce/line'
 import { DICT_TYPE } from '@/utils/dict'
 

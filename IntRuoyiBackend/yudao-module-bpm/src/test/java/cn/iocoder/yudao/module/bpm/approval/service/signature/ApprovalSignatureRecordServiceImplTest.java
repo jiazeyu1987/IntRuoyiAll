@@ -50,6 +50,11 @@ class ApprovalSignatureRecordServiceImplTest {
         var images = org.mockito.Mockito.mock(ApprovalSignatureImageSnapshotProvider.class);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "signatureRecordMapper", rows);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "adminUserApi", auth);
+        var captured = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.api.SignatureImageProvider.class);
+        when(captured.capture(org.mockito.ArgumentMatchers.anyLong())).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"state\":\"CAPTURED\",\"snapshot\":{\"imageId\":\"1\",\"versionNo\":\"1\",\"fileId\":\"3\",\"fileUrl\":\"signed.png\",\"contentType\":\"image/png\",\"fileSize\":\"120\",\"imageStatus\":\"ACTIVE\",\"verifiedStatus\":\"VALID\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"));
+        org.springframework.test.util.ReflectionTestUtils.setField(kernel, "signatureImages", captured);
+        when(auth.getUser(org.mockito.ArgumentMatchers.anyLong())).thenReturn(
+                new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setNickname("复核人"));
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "authenticationProviders", java.util.List.of(systemIdentity));
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "gxpAuditService", audit);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "subjectAdapters", java.util.List.of(new BpmApprovalSignatureSubjectAdapter()));
@@ -167,7 +172,7 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals(9101L, result.getSignatureImageId());
         assertEquals("/admin-api/infra/file/28/get/dcc/signature-images/signature.png",
                 result.getSignatureImageFileUrl());
-        verify(signatureImageSnapshotProvider).markReferenced(9101L);
+        verify(signatureImageSnapshotProvider, org.mockito.Mockito.never()).markReferenced(9101L);
     }
 
     @Test
@@ -187,7 +192,7 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals("quality data missing", command.reason());
         assertTrue(command.idempotencyKey().matches("BPM_APPROVAL_REVIEW_V1\\|[0-9a-f]{64}"));
         assertEquals(810002L, result.getUnifiedSignatureId());
-        verify(signatureImageSnapshotProvider).markReferenced(9101L);
+        verify(signatureImageSnapshotProvider, org.mockito.Mockito.never()).markReferenced(9101L);
     }
 
     @ParameterizedTest
@@ -216,7 +221,7 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals(810004L, newService().recordReviewSignature(context).getUnifiedSignatureId());
 
         assertEquals("", captureSignatureCommand().reason());
-        verify(signatureImageSnapshotProvider).markReferenced(9101L);
+        verify(signatureImageSnapshotProvider, org.mockito.Mockito.never()).markReferenced(9101L);
         var adapter = new BpmApprovalSignatureSubjectAdapter();
         assertFalse(adapter.isReasonRequired("APPROVE", "BPM_APPROVAL_TASK"));
         assertTrue(adapter.isReasonRequired("REJECT", "BPM_APPROVAL_TASK"));
@@ -248,7 +253,7 @@ class ApprovalSignatureRecordServiceImplTest {
         assertEquals("9001", canonicalContent.get("sourceTaskId"));
         assertEquals("", canonicalContent.get("processInstanceId"));
         assertEquals(result.name(), canonicalContent.get("reviewResult"));
-        verify(signatureImageSnapshotProvider).markReferenced(9101L);
+        verify(signatureImageSnapshotProvider, org.mockito.Mockito.never()).markReferenced(9101L);
     }
 
     private static Stream<Arguments> blankReviewReasons() {
@@ -287,7 +292,7 @@ class ApprovalSignatureRecordServiceImplTest {
         ElectronicSignatureCommand command = captureSignatureCommand();
         assertEquals(810003L, result.getUnifiedSignatureId());
         assertTrue(command.idempotencyKey().matches("BPM_APPROVAL_REVIEW_V1\\|[0-9a-f]{64}"));
-        verify(signatureImageSnapshotProvider).markReferenced(9101L);
+        verify(signatureImageSnapshotProvider, org.mockito.Mockito.never()).markReferenced(9101L);
     }
 
     @Test

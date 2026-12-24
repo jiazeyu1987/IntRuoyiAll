@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile;
+
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.version.MesProRouteProductionProcessConfigSaveReqVO;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -17,6 +19,9 @@ public class MesProRouteProcessFlowSaveReqVO {
     private Long routeId;
 
     private Long routeVersionId;
+
+    private MesVersionFile productionRecord;
+
 
     @NotNull(message = "关系图版本不能为空")
     private Long graphVersion;

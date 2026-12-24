@@ -45,7 +45,7 @@
               controls-position="right"
               class="!w-1/1"
             />
-            <span v-else>{{ scope.row.quantity }}</span>
+            <span v-else>{{ displayDecimal(scope.row.quantity) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="备注" align="center" min-width="150">
@@ -99,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { QcDefectRecordApi, QcDefectRecordVO } from '@/api/mes/qc/defectrecord'
 

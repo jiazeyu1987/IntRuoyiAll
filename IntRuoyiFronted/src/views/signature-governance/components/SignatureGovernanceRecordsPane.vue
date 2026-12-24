@@ -180,7 +180,10 @@
             :width="getRecordColumnWidthString('signedAt', 155)"
             v-bind="sortColumnAttrs('signedAt')"
           >
-            <template #default="{ row }">{{ formatRecordSignedAt(row.signedAt) }}</template>
+            <template #default="{ row }">
+              <div v-if="row.businessOccurredAt != null">完成 {{ formatRecordSignedAt(row.businessOccurredAt) }}</div>
+              <div>{{ row.businessOccurredAt != null ? '签署 ' : '' }}{{ formatRecordSignedAt(row.signedAt) }}</div>
+            </template>
           </el-table-column>
           <el-table-column
             v-if="isRecordColumnVisible('operation')"
@@ -192,22 +195,28 @@
           >
             <template #default="{ row }">
               <div class="signature-governance-records__actions">
-                <el-button
-                  link
-                  type="primary"
-                  :loading="isPreviewingRecord(row.globalId)"
-                  @click="openRecordPdfPreview(row)"
-                >
-                  预览
-                </el-button>
-                <el-button
-                  link
-                  type="primary"
-                  :loading="isDownloadingRecord(row.globalId)"
-                  @click="handleRecordPdfDownload(row)"
-                >
-                  PDF
-                </el-button>
+                <span
+                  v-if="row.sourceTable === 'system_electronic_signature' && row.signatureImageId == null"
+                  class="signature-governance-records__no-pdf"
+                >无签名图片快照，无法导出 PDF</span>
+                <template v-else>
+                  <el-button
+                    link
+                    type="primary"
+                    :loading="isPreviewingRecord(row.globalId)"
+                    @click="openRecordPdfPreview(row)"
+                  >
+                    预览
+                  </el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    :loading="isDownloadingRecord(row.globalId)"
+                    @click="handleRecordPdfDownload(row)"
+                  >
+                    PDF
+                  </el-button>
+                </template>
                 <el-button link type="primary" @click="openRecordDetail(row)">详情</el-button>
                 <el-button v-if="row.sourceTable === 'system_electronic_signature' && row.detailPath" link type="primary" @click="openBusinessDetail(row)">业务详情</el-button>
               </div>
@@ -277,7 +286,7 @@ import {
   type TableQuickFilterDefinition,
   type TableQuickFilterValue
 } from '@/hooks/web/useTableQuickFilter'
-import { formatDate } from '@/utils/formatTime'
+import { signatureRecordSignedAt } from './signatureRecordEvidence'
 
 defineOptions({ name: 'SignatureGovernanceRecordsPane' })
 
@@ -435,7 +444,8 @@ const recordQuickFilterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'keyword', operators: ['contains'], queryParamKey: 'keyword', label: '关键字', type: 'text', placeholder: '业务编号/名称' },
   { key: 'signer', operators: ['contains'], queryParamKey: 'signerKeyword', label: '签名人', type: 'text', placeholder: '签名人/账号' },
   { key: 'action', operators: ['eq'], queryParamKey: 'actionCode', label: '动作', type: 'text', placeholder: '动作编码' },
-  { key: 'signedAt', queryParamKey: 'signedAt', label: '签名时间', type: 'dateRange' }
+  { key: 'signedAt', queryParamKey: 'signedAt', label: '签名时间', type: 'dateRange' },
+  { key: 'businessOccurredAt', queryParamKey: 'businessOccurredAt', label: '实际完成时间', type: 'dateRange' }
 ]
 
 const hasChineseText = (value: string) => /[\u4e00-\u9fa5]/.test(value)
@@ -620,7 +630,7 @@ const formatRecordSignedAt = (signedAt?: SignatureGovernanceRecordRespVO['signed
   if (signedAt == null) {
     return '-'
   }
-  return formatDate(new Date(signedAt))
+  return signatureRecordSignedAt(signedAt, false)
 }
 
 const revokeRecordPdfPreviewUrl = () => {
@@ -791,8 +801,17 @@ onBeforeUnmount(() => {
   font-size: 0.82rem;
 }
 
+.signature-governance-records__no-pdf {
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary);
+  white-space: normal;
+}
+
 .signature-governance-records__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 8px;

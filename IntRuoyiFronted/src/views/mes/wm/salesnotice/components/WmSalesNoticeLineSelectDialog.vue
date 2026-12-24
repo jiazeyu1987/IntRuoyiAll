@@ -49,7 +49,7 @@
         <el-table-column label="规格型号" align="center" prop="specification" min-width="120" />
         <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
         <el-table-column label="批次号" align="center" prop="batchCode" width="130"><template #default="{ row }"><BatchCodeLink :code="row.batchCode" :batch-id="row.batchId" /></template></el-table-column>
-        <el-table-column label="发货数量" align="center" prop="quantity" width="100" />
+        <el-table-column label="发货数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
         <el-table-column label="是否检验" align="center" prop="oqcCheckFlag" width="90">
           <template #default="scope">
             <dict-tag :type="DICT_TYPE.INFRA_BOOLEAN_STRING" :value="scope.row.oqcCheckFlag" />
@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import BatchCodeLink from '@/components/BatchCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { DICT_TYPE } from '@/utils/dict'

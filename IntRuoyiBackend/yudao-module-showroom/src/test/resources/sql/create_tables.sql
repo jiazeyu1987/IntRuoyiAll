@@ -644,6 +644,7 @@ CREATE TABLE IF NOT EXISTS "showroom_change_request_signature" (
     "signature_mode" varchar(32) NOT NULL,
     "password_verified" bit NOT NULL DEFAULT FALSE,
     "comment" varchar(1024) DEFAULT NULL,
+    "business_occurred_at" timestamp,
     "signed_at" timestamp NOT NULL,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,

@@ -32,7 +32,7 @@ assert(
 )
 
 assert(
-  valueFormatter.includes('parameter.unit') && valueFormatter.includes('return `${value}${parameter.unit || \'\'}'),
+  valueFormatter.includes('parameter.unit') && valueFormatter.includes('return `${displayDecimal(value)}${parameter.unit || \'\'}'),
   '生产记录表单只能在展示时追加单位，不能把单位写回提交值'
 )
 

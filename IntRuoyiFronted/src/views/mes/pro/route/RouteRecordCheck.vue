@@ -144,6 +144,7 @@
                       v-if="chosen[row.id].direction === 'OUTPUT'"
                       v-model="chosen[row.id].factor"
                       :min="0.000001"
+                      v-decimal-display
                       :precision="6"
                       aria-label="输出系数"
                       placeholder="输出系数"
@@ -184,6 +185,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { ElMessageBox } from 'element-plus'
 import { checkPermi } from '@/utils/permission'
 import type { ProRouteVO } from '@/api/mes/pro/route'

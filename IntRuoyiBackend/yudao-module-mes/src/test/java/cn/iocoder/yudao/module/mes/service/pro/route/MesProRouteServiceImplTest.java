@@ -183,6 +183,22 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void deleteCannotRemovePublishedProjectHistory() {
+        when(routeTrees.getObject()).thenReturn(routeTreeService);
+        when(routeMapper.selectByIdForUpdate(12L)).thenReturn(MesProRouteDO.builder()
+                .id(12L).status(CommonStatusEnum.DISABLE.getStatus()).build());
+        when(routeVersionMapper.hasPublishedVersion(12L)).thenReturn(true);
+        when(routeDccProjectBindingMapper.selectCurrentByRouteId(12L)).thenReturn(
+                MesRouteDccProjectBindingDO.builder().routeId(12L).dccProjectCodeId(33L).build());
+        var error = org.junit.jupiter.api.Assertions.assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeService.deleteRoute(12L));
+        assertTrue(error.getMessage().contains("已正式发布"));
+        verify(routeMapper, never()).deleteById(anyLong());
+        org.mockito.Mockito.verifyNoInteractions(routeProcessFlowService, routeProductMapper);
+    }
+
+    @Test
     void unusedDisabledRouteCanBeDeleted() {
         when(routeTrees.getObject()).thenReturn(routeTreeService);
         when(routeMapper.selectByIdForUpdate(12L)).thenReturn(MesProRouteDO.builder()
@@ -755,6 +771,7 @@ class MesProRouteServiceImplTest {
             return 1;
         }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
 
+        when(routeProcessFlowService.getGraph(targetRouteId)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
         Long copiedRouteId = routeService.copyRoute(sourceRouteId, targetCode, targetName, 10L);
 
         assertEquals(targetRouteId, copiedRouteId);
@@ -784,7 +801,7 @@ class MesProRouteServiceImplTest {
             "/sop/copy-process.pdf,/sop/master-different.pdf",
             "/sop/copy-process.pdf,NULL",
             "NULL,/sop/master-different.pdf"}, nullValues = "NULL")
-    void copyRoute_shouldRefreshActiveVersionWithCompleteConfigSnapshotAfterChildConfigsCopied(
+    void copyRoute_keepsConfigurationButExcludesProjectRecordAndSopEvenWhenMasterHasSop(
             String sopFileUrl, String masterSopFileUrl) {
         Long sourceRouteId = 9006L;
         Long targetRouteId = 9007L;
@@ -855,7 +872,7 @@ class MesProRouteServiceImplTest {
                 .active(Boolean.TRUE)
                 .lifecycleStatus("ACTIVE")
                 .routeSnapshotJson("""
-                        {"routeId":9006,"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":999306,"processId":9406,"sort":1,"sopFileUrl":%s}]},"batchUseConfigs":[{"routeProcessId":9306,"inputMaterialIds":[7701],"outputMaterialIds":[8801],"outputMaterialQuantityFactors":{"8801":1}}],"productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":9306,"processId":9406,"overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],"batchRecordAttachmentOwners":[{"attachmentCode":"INCOMING_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"STERILIZATION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_RECORD","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]}]}}
+                        {"routeId":9006,"configSnapshots":{"productionRecord":{"fileId":"307","name":"source.pdf"},"flowGraph":{"nodes":[{"routeProcessId":999306,"processId":9406,"sort":1,"sopFileUrl":%s}]},"batchUseConfigs":[{"routeProcessId":9306,"inputMaterialIds":[7701],"outputMaterialIds":[8801],"outputMaterialQuantityFactors":{"8801":1}}],"productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":9306,"processId":9406,"overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],"batchRecordAttachmentOwners":[{"attachmentCode":"INCOMING_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"STERILIZATION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_RECORD","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]}]}}
                         """.formatted(JSON.toJSONString(sopFileUrl)))
                 .build());
         MesProRouteVersionDO[] storedTargetVersion = new MesProRouteVersionDO[1];
@@ -908,8 +925,9 @@ class MesProRouteServiceImplTest {
         JSONObject initialNode = JSON.parseObject(storedTargetVersion[0].getRouteSnapshotJson())
                 .getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes").getJSONObject(0);
         assertTrue(initialNode.containsKey("sopFileUrl"));
-        assertEquals(sopFileUrl, initialNode.getString("sopFileUrl"));
-        assertEquals(sopFileUrl, graphReader.getGraph(targetRouteId).getNodes().get(0).getSopFileUrl());
+        assertNull(initialNode.getString("sopFileUrl"));
+        assertNull(graphReader.getGraph(targetRouteId).getNodes().get(0).getSopFileUrl());
+        assertNull(graphReader.getGraph(targetRouteId).getProductionRecord());
 
 
         assertEquals(targetRouteId, copiedRouteId);
@@ -929,7 +947,9 @@ class MesProRouteServiceImplTest {
         JSONObject copiedNode = snapshot.getJSONObject("configSnapshots").getJSONObject("flowGraph")
                 .getJSONArray("nodes").getJSONObject(0);
         assertTrue(copiedNode.containsKey("sopFileUrl"));
-        assertEquals(sopFileUrl, copiedNode.getString("sopFileUrl"));
+        assertNull(copiedNode.getString("sopFileUrl"));
+        assertFalse(snapshot.getJSONObject("configSnapshots").containsKey("productionRecord"));
+        assertFalse(snapshot.getJSONObject("configSnapshots").getJSONObject("flowGraph").containsKey("productionRecord"));
         JSONObject copiedProductionConfig = snapshot.getJSONObject("configSnapshots")
                 .getJSONArray("productionProcessConfigs").getJSONObject(0);
         assertEquals(9307L, copiedProductionConfig.getLong("routeProcessId"));
@@ -1778,6 +1798,7 @@ class MesProRouteServiceImplTest {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(copierUserId);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
 
+            when(routeProcessFlowService.getGraph(targetRouteId)).thenReturn(new MesProRouteProcessFlowGraphRespVO());
             routeService.copyRoute(sourceRouteId, targetCode, targetName, 10L);
         }
 

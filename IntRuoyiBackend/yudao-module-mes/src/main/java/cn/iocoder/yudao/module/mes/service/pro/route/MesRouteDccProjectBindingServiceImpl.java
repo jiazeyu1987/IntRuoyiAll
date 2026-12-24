@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesRouteDccProjectBindingMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_DCC_BINDING_VERSION_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_DCC_PROJECT_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_DCC_PRODUCT_CLEAR_CONFIRM_REQUIRED;
@@ -52,6 +54,8 @@ public class MesRouteDccProjectBindingServiceImpl implements MesRouteDccProjectB
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
+    private MesProCraftService craftService;
+    @Resource
     @Lazy
     private MesProRouteProductService routeProductService;
     @Resource
@@ -63,7 +67,7 @@ public class MesRouteDccProjectBindingServiceImpl implements MesRouteDccProjectB
         requireRoute(routeId);
         MesRouteDccProjectBindingDO current = bindingMapper.selectCurrentByRouteId(routeId);
         Long latestVersion = current != null ? current.getVersion() : currentVersion(routeId);
-        return toResp(routeId, current, latestVersion);
+        return toResp(routeId, current, latestVersion).setProjectLocked(routeVersionMapper.hasPublishedVersion(routeId));
     }
 
     @Override
@@ -74,6 +78,7 @@ public class MesRouteDccProjectBindingServiceImpl implements MesRouteDccProjectB
                 bindingMapper.selectCurrentByRouteIdForUpdate(reqVO.getRouteId());
         Long currentVersion = current != null ? current.getVersion() : currentVersion(reqVO.getRouteId());
         requireExpectedVersion(reqVO.getRouteId(), reqVO.getExpectedVersion(), currentVersion);
+        requireUnpublished(reqVO.getRouteId());
         requireEnabledDccProjectCode(reqVO.getDccProjectCodeId());
         projectGuard.requireAvailable(reqVO.getDccProjectCodeId(), reqVO.getRouteId());
         clearConfirmedRouteProducts(reqVO);
@@ -100,6 +105,7 @@ public class MesRouteDccProjectBindingServiceImpl implements MesRouteDccProjectB
         MesRouteDccProjectBindingDO current = bindingMapper.selectCurrentByRouteIdForUpdate(routeId);
         Long currentVersion = current != null ? current.getVersion() : currentVersion(routeId);
         requireExpectedVersion(routeId, expectedVersion, currentVersion);
+        requireUnpublished(routeId);
         if (current == null) {
             return toResp(routeId, null, currentVersion);
         }
@@ -114,7 +120,15 @@ public class MesRouteDccProjectBindingServiceImpl implements MesRouteDccProjectB
         return toResp(routeId, null, tombstone.getVersion());
     }
 
+    private void requireUnpublished(Long routeId) {
+        if (routeVersionMapper.hasPublishedVersion(routeId)) {
+            throw invalidParamException("工艺流程已正式发布，不能更换或解除关联项目。请复制流程到其他项目");
+        }
+    }
+
     private MesProRouteDO requireRouteForUpdate(Long routeId) {
+        // 与发布使用相同的加锁顺序，避免检查后、修改绑定前发生首次发布。
+        craftService.lockCatalog();
         MesProRouteDO route = routeMapper.selectByIdForUpdate(routeId);
         if (route == null) {
             throw exception(PRO_ROUTE_NOT_EXISTS);

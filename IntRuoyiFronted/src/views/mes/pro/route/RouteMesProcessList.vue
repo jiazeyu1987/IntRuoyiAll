@@ -35,7 +35,7 @@
       </el-table-column>
       <el-table-column label="设备编码" prop="machineryCode" min-width="145" ><template #default="{ row }"><MachineryCodeLink :code="row.machineryCode" /></template></el-table-column>
       <el-table-column label="设备名称" prop="machineryName" min-width="170" />
-      <el-table-column label="设备数量" prop="quantity" width="96" align="center" />
+      <el-table-column label="设备数量" :formatter="decimalColumn" prop="quantity" width="96" align="center" />
       <el-table-column label="单台产能/h" width="120" align="right">
         <template #default="{ row }">
           {{ formatNumber(row.machineryStandardHourlyCapacity) }}
@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MachineryCodeLink from '@/components/MachineryCodeLink.vue'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import {
@@ -178,7 +179,7 @@ const buildMappingRow = (
 
 const formatNumber = (value?: number) => {
   if (value === undefined || value === null) return '-'
-  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 onMounted(() => {

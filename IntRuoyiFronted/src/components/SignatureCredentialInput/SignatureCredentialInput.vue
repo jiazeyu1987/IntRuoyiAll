@@ -2,17 +2,37 @@
   <div ref="credentialRoot" class="signature-credential-input" v-bind="$attrs">
     <span v-if="error" role="alert" class="signature-credential-error">{{ error }}</span>
     <template v-else-if="resolvedType">
+      <div v-if="!credentialOnly" class="signature-business-time">
+        <div class="signature-time-control">
+          <span>实际完成时间（北京时间，选填）</span>
+          <input
+            :key="generation"
+            aria-label="实际完成时间（北京时间，选填）"
+            type="datetime-local"
+            min="1000-01-01T00:00"
+            step="1"
+            :max="latest"
+            :disabled="disabled"
+            @focus="latest = beijingNow()"
+            @input="selectTime"
+            @keydown.enter.stop
+            @keyup.enter.stop
+          />
+        </div>
+        <span v-if="timeError" class="signature-credential-error" role="alert">{{ timeError }}</span>
+        <span v-else>补签时请先选完成时间，再输入 PIN 码或密码。系统会另行记录签署时间。</span>
+      </div>
       <div class="signature-credential-method">{{ resolvedType === 'PIN' ? '签名PIN码（6位）' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
       <span v-if="resolvedType === 'PIN' && modelValue && !/^[0-9]{6}$/.test(modelValue)" class="signature-credential-error" role="alert">请输入完整的六位数字 PIN 码</span>
       <div v-if="resolvedType === 'PIN'" class="signature-pin-row" :class="{ 'signature-pin-visible': allowPinVisibility && pinVisible }">
-        <PinCodeInput complete-only :model-value="modelValue" :disabled="disabled" @update:model-value="update" />
+        <PinCodeInput complete-only :model-value="modelValue" :disabled="disabled || !!timeError" @update:model-value="update" />
         <el-button v-if="allowPinVisibility" text :disabled="disabled" :aria-pressed="pinVisible" :aria-label="pinVisible ? '隐藏 PIN 码' : '显示 PIN 码'" @click="pinVisible = !pinVisible">{{ pinVisible ? '隐藏' : '显示' }}</el-button>
       </div>
       <div v-else-if="assignmentPresentation" class="signature-password-row">
         <el-input
           :model-value="modelValue" :type="passwordVisible ? 'text' : 'password'" autocomplete="off"
           autocorrect="off" autocapitalize="off" :spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore="true"
-          aria-label="签名凭据" placeholder="请输入本人当前登录密码" :disabled="disabled" @update:model-value="update" />
+          aria-label="签名凭据" placeholder="请输入本人当前登录密码" :disabled="disabled || !!timeError" @update:model-value="update" />
         <el-button text :disabled="disabled" :aria-pressed="passwordVisible" :aria-label="passwordVisible ? '隐藏登录密码' : '显示登录密码'" @click="passwordVisible = !passwordVisible">{{ passwordVisible ? '隐藏' : '显示' }}</el-button>
       </div>
       <el-input
@@ -23,19 +43,42 @@
         aria-label="签名凭据"
         :data-lpignore="disableAutofill ? 'true' : undefined" :data-1p-ignore="disableAutofill ? '' : undefined"
         :data-bwignore="disableAutofill ? 'true' : undefined"
-        :placeholder="employeeScope ? '请输入本人签名密码' : `请输入本人${passwordLabel || '当前登录密码'}`" :disabled="disabled" @update:model-value="update" />
+        :placeholder="employeeScope ? '请输入本人签名密码' : `请输入本人${passwordLabel || '当前登录密码'}`" :disabled="disabled || !!timeError" @update:model-value="update" />
     </template>
     <span v-else>正在读取签名方式…</span>
   </div>
 </template>
 <script setup lang="ts">
 import { ref, watch, watchPostEffect, onMounted, onBeforeUnmount } from 'vue'
+import { beijingNow, signatureTimeFields, type SignatureFields, type SignatureSession } from './signatureTime'
 import PinCodeInput from './PinCodeInput.vue'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getEmployeeSignatureQualification, getFrontlineSignatureSettings, type EmployeeSignatureScope, type FrontlineSignatureScope } from '@/api/mes/pro/employeeSignatureCredential'
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean }>()
+const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean; credentialOnly?: boolean; signature?: SignatureSession }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; 'pin-complete': [] }>()
+const latest = ref(beijingNow())
+const timeError = ref('')
+let selected: SignatureFields = {}
+if (!props.credentialOnly && !props.signature) throw new Error('签名输入框未绑定本次电子签名')
+const unbind = props.signature?.bind(() => {
+  if (error.value || !resolvedType.value) throw new Error(error.value || '签名方式尚未就绪')
+  if (timeError.value) throw new Error(timeError.value)
+  return selected
+})
+const selectTime = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  input.max = latest.value = beijingNow()
+  timeError.value = ''
+  try {
+    selected = signatureTimeFields(input, latest.value)
+  } catch (error) {
+    timeError.value = error instanceof Error ? error.message : String(error)
+    selected = {}
+    emit('update:modelValue', '')
+    return
+  }
+}
 const resolvedType = ref<SignatureCredentialType>()
 const error = ref('')
 const pinVisible = ref(false)
@@ -43,11 +86,12 @@ const passwordVisible = ref(false)
 const credentialRoot = ref<HTMLElement>()
 watchPostEffect(() => {
   if (props.autofocus && resolvedType.value && !props.disabled) {
-    credentialRoot.value?.querySelector('input')?.focus()
+    credentialRoot.value?.querySelector<HTMLInputElement>('input:not([type="datetime-local"])')?.focus()
   }
 })
 let generation = 0
 const update = (value: string) => {
+  if (timeError.value && value) return
   emit('update:modelValue', value)
   if (resolvedType.value === 'PIN' && !props.disabled && /^[0-9]{6}$/.test(value)) {
     emit('pin-complete')
@@ -55,6 +99,8 @@ const update = (value: string) => {
 }
 const load = async () => {
   const current = ++generation
+  timeError.value = ''
+  selected = {}
   resolvedType.value = undefined; error.value = ''; pinVisible.value = false; passwordVisible.value = false; update('')
   try {
     const type = props.credentialType || (props.frontlineScope
@@ -71,9 +117,13 @@ const load = async () => {
 }
 watch(() => [props.credentialType, props.employeeScope, props.frontlineScope], load, { immediate: true, deep: true })
 onMounted(() => window.addEventListener('signature-settings-changed', load))
-onBeforeUnmount(() => { generation++; window.removeEventListener('signature-settings-changed', load) })
+onBeforeUnmount(() => { unbind?.(); generation++; window.removeEventListener('signature-settings-changed', load) })
 </script>
 <style scoped>
+.signature-business-time { display: grid; gap: 4px; margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.5; text-align: left; }
+.signature-time-control { display: grid; gap: 5px; min-width: 0; color: var(--el-text-color-regular); }
+.signature-business-time input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 5px 10px; border: 1px solid var(--el-border-color); border-radius: 4px; background: var(--el-fill-color-blank); color: var(--el-text-color-primary); font-size: 15px; }
+.signature-business-time input:focus { outline: 1px solid var(--el-color-primary); }
 .signature-password-row { display: flex; align-items: center; gap: 10px; width: 420px; max-width: 100%; }
 .signature-password-row .el-input { width: 360px; max-width: calc(100% - 60px); }
 .signature-pin-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

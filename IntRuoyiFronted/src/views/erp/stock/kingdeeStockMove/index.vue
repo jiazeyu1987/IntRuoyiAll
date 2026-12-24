@@ -57,7 +57,7 @@
                   <el-table-column label="物料编码" prop="materialNumber" min-width="150" ><template #default="{ row }"><ProductCodeLink :code="row.materialNumber" /></template></el-table-column>
                   <el-table-column label="物料名称" prop="materialName" min-width="180" />
                   <el-table-column label="单位" prop="unitName" width="90" align="center" />
-                  <el-table-column label="调拨数量" prop="quantity" width="120" align="right" />
+                  <el-table-column label="调拨数量" :formatter="decimalColumn" prop="quantity" width="120" align="right" />
                   <el-table-column label="调出仓库" prop="fromWarehouseName" min-width="160" />
                   <el-table-column label="调入仓库" prop="toWarehouseName" min-width="160" />
                   <el-table-column label="调出仓位" prop="fromStockLocation" min-width="150" />
@@ -153,6 +153,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import KingdeeValueLabel from '@/views/erp/components/KingdeeValueLabel.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'

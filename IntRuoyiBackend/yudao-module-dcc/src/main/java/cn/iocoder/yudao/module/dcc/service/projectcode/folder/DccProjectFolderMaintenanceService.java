@@ -90,6 +90,9 @@ public class DccProjectFolderMaintenanceService {
             cursor=ancestor.getParentId();
         }
         String name=input.name().trim();
+        if (!project.isLibrary() && parent == 0L && "eDHR 文件".equalsIgnoreCase(name)) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("eDHR 文件为系统保留目录");
+        }
         if(rows.stream().anyMatch(row->!Objects.equals(row.getId(),input.id())
                 && Objects.equals(row.getParentId(),parent) && name.equals(row.getName().trim()))) throw fail(FOLDER_INVALID);
         String before=previous==null?null:JsonUtils.toJsonString(previous);

@@ -89,7 +89,8 @@ export const signRehearsal = async (
   item: RehearsalItem,
   signaturePassword: string,
   approvalOpinion: string,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  fields: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields
 ) => {
   requireItem(item)
   if (item.marketSignatureId || (stage === 'pqc') === !!item.productionSignatureId) {
@@ -98,7 +99,7 @@ export const signRehearsal = async (
   const { applicationId, pqcReleaseWorkTaskId, batchExecutionId, version } = item
   const receipt = await request.post<RehearsalItem>({
     url: base + '/' + stage,
-    data: { applicationId, pqcReleaseWorkTaskId, batchExecutionId, version, signaturePassword, approvalOpinion },
+    data: { applicationId, pqcReleaseWorkTaskId, batchExecutionId, version, ...fields, signaturePassword, approvalOpinion },
     skipAuthRefreshReplay: true,
     ignoreErrorMessage: true,
     isRequestContextCurrent: isCurrent

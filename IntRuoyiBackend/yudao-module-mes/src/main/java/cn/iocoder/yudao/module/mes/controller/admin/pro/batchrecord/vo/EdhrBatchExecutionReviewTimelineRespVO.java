@@ -134,6 +134,8 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
         private LocalDateTime signedAt;
 
+        private LocalDateTime businessOccurredAt;
+
         private LocalDateTime selectedSignedAt;
 
         private LocalDateTime signatureDisplayAt;

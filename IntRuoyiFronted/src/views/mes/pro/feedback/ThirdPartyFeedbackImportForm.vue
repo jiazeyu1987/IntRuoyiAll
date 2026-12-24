@@ -343,7 +343,7 @@ const formatNumber = (value: unknown, fractionDigits: number) => {
   })
 }
 
-const formatQuantity = (value: unknown) => formatNumber(value, 3)
+const formatQuantity = (value: unknown) => formatNumber(value, 2)
 
 const clampProgressPercent = (value: unknown) => {
   const numericValue = Number(value ?? 0)

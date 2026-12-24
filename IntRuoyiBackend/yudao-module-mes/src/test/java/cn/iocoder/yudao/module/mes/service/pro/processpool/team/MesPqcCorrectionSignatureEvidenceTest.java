@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExec
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSignatureResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchActiveOrderDetailService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolPqcInspectionCorrectionCommand;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolPqcInspectionCorrectionService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcReleaseOrderDetailService;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
@@ -74,6 +75,7 @@ class MesPqcCorrectionSignatureEvidenceTest {
 
     private static final Long EVENT = 241L, ACTIVE_ORDER = 409L, REVISION = 801L, SIGNATURE = 746L;
     private static final String REASON = "补正已批准检验数量";
+    private static final String BEFORE_PAYLOAD = "{\"activeOrderId\":409,\"pqcTaskId\":140,\"actualInspectionQuantity\":8}";
     private static final String SIGNED_PAYLOAD = "{\"activeOrderId\":409,\"pqcTaskId\":140,"
             + "\"actualInspectionQuantity\":9,\"supersededReviewId\":7000}";
     // A native JSON column can return the same document with another field order/whitespace.
@@ -116,13 +118,12 @@ class MesPqcCorrectionSignatureEvidenceTest {
                 event, previous, signature, REVISION, REASON, SIGNED_PAYLOAD);
         assertEquals(7001L, reviewId);
         revision = new MesProProcessPoolEventRevisionDO().setId(REVISION).setEventId(EVENT)
-                .setPoolId(610L).setWorkOrderId(990L).setRouteId(900L).setRouteProcessId(520L).setProcessId(985L)
-                .setAfterPayload(STORED_PAYLOAD).setChangeReason(REASON).setRevisionSignatureId(SIGNATURE)
+                .setPoolId(610L).setWorkOrderId(990L).setRouteId(900L)
+                .setBeforePayload(BEFORE_PAYLOAD).setAfterPayload(STORED_PAYLOAD).setChangeReason(REASON).setRevisionSignatureId(SIGNATURE)
                 .setRevisionSignatureUserId(344L).setModifiedByUserId(344L)
                 .setRevisionSignatureSnapshot(JsonUtils.toJsonString(signature)).setRevisionStatus("EFFECTIVE");
         revision.setTenantId(1L);
-        String challenge = MesProBatchRecordExecutionFieldAuditHasher.sha256(EVENT + "|"
-                + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(SIGNED_PAYLOAD) + "|" + REASON);
+        String challenge = MesCorrectionBaselineGuard.challenge(EVENT, BEFORE_PAYLOAD, SIGNED_PAYLOAD, REASON);
         evidence = signatureEvidence(SIGNATURE, 344L, "FIELD_CHANGE", null, null, challenge, REASON);
         var task = new MesPqcInspectionTaskDO().setId(140L).setActiveOrderId(ACTIVE_ORDER).setWorkOrderId(990L);
         var state = GxpAuditStateEnvelope.builder().state("CORRECTED").objectVersion("version")
@@ -135,7 +136,7 @@ class MesPqcCorrectionSignatureEvidenceTest {
         doAnswer(invocation -> { appended.set(invocation.getArgument(0)); return null; })
                 .when(writerAudit).append(any(GxpAuditCommand.class));
         ReflectionTestUtils.invokeMethod(writer, "appendCorrectionAudit", command, event, task, REVISION,
-                signature, previous, correction, state, state, SIGNED_PAYLOAD, evidence.contentHash());
+                signature, previous, correction, state, state, SIGNED_PAYLOAD, evidence.contentHash(), challenge);
         var saved = appended.get();
         audit = new GxpAuditEventDO();
         audit.setId(8801L); audit.setTenantId(1L); audit.setActorId(344L);
@@ -167,7 +168,8 @@ class MesPqcCorrectionSignatureEvidenceTest {
     @AfterEach void clearTenant() { TenantContextHolder.clear(); }
 
     @Test void approvedPqcCorrectionReadsFieldChangeThroughFormalRevisionAndAudit() {
-        assertEquals(MesProBatchRecordExecutionFieldAuditHasher.sha256(EVENT + "|"
+        assertEquals(MesProBatchRecordExecutionFieldAuditHasher.sha256("CORRECTION_V2|" + EVENT + "|"
+                        + MesCorrectionBaselineGuard.payloadHash(BEFORE_PAYLOAD) + "|"
                         + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(STORED_PAYLOAD) + "|" + REASON),
                 com.alibaba.fastjson.JSON.parseObject(evidence.canonicalContentJson()).getString("signatureChallengeHash"));
         assertNotEquals(MesProBatchRecordExecutionFieldAuditHasher.sha256(EVENT + "|" + STORED_PAYLOAD + "|" + REASON),
@@ -212,6 +214,10 @@ class MesPqcCorrectionSignatureEvidenceTest {
     @Test void crossTenantEventIsRejected() { event.setTenantId(2L); rejected(); }
     @Test void crossTenantReviewIsRejected() { correction.setTenantId(2L); rejected(); }
     @Test void anotherApprovedReviewIsRejected() { previous.setEventId(242L); rejected(); }
+    @Test void changedOriginalPayloadIsRejected() {
+        revision.setBeforePayload(STORED_PAYLOAD);
+        rejected();
+    }
     @Test void changedRevisionPayloadIsRejected() {
         revision.setAfterPayload(STORED_PAYLOAD.replace("9,", "8,")); rejected();
     }

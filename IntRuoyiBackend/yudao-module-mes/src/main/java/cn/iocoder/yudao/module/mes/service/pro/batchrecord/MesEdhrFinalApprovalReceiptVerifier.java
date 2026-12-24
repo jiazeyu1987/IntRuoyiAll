@@ -67,7 +67,7 @@ public class MesEdhrFinalApprovalReceiptVerifier {
         var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
                 actor, "MES", action, "MES_BATCH_RECORD", signature.subjectId(), signature.subjectVersion(), signature.reason()));
         require(Objects.equals(expected.subjectVersion(), signature.subjectVersion())
-                && JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(signature.canonicalContentJson())),
+                && JsonUtils.parseTree(expected.canonicalContentJson()).equals(signature.businessContent()),
                 "signature canonical content conflict");
         return signature;
     }

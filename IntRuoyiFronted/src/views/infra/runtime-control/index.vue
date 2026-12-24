@@ -860,6 +860,7 @@
 </template>
 
 <script lang="ts" setup>
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as RuntimeControlApi from '@/api/infra/runtimeControl'
@@ -1079,7 +1080,7 @@ const trustedTimeEnvironmentText = (
 ) => (environment ? trustedTimeEnvironmentLabels[environment] : '-')
 
 const offsetMillisText = (value?: number) => {
-  return typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(3)} ms` : '-'
+  return typeof value === 'number' && Number.isFinite(value) ? `${displayDecimal(value)} ms` : '-'
 }
 
 const operationBlockReason = computed(() => {

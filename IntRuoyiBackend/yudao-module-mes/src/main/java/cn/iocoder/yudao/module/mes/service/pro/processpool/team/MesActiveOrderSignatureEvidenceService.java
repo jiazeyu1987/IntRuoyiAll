@@ -402,19 +402,20 @@ public class MesActiveOrderSignatureEvidenceService {
         if (actual == null || !actual.isObject()) throw exception(EVIDENCE_INVALID);
         var expectedContent = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(expected.canonicalContentJson());
         var identity = actual.get("signatureIdentity");
-        if (SignatureCredentialPolicy.matchesMethod(evidence.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD")) {
+        boolean selectedSigner = SignatureCredentialPolicy.matchesMethod(evidence.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD");
+        boolean currentSigner = SignatureCredentialPolicy.matchesMethod(evidence.authenticationMethod(), "SESSION_PLUS_PASSWORD");
+        if (!selectedSigner && !currentSigner) throw exception(EVIDENCE_INVALID);
+        if (selectedSigner || identity != null) {
             if (identity == null || !identity.isObject() || identity.size() != 5
                     || !"SYSTEM_USER".equals(identity.path("domain").asText())
                     || !numericId(identity.get("signerId"), evidence.actorId())
                     || !numericId(identity.get("tenantId"), TenantContextHolder.getRequiredTenantId())
                     || !positiveJsonId(identity.get("operatorId"))
+                    || (currentSigner && !numericId(identity.get("operatorId"), evidence.actorId()))
                     || !identity.path("displayName").isTextual() || identity.path("displayName").asText().isBlank())
                 throw exception(EVIDENCE_INVALID);
-            expectedContent.set("signatureIdentity", identity);
-        } else if (!SignatureCredentialPolicy.matchesMethod(evidence.authenticationMethod(), "SESSION_PLUS_PASSWORD") || identity != null) {
-            throw exception(EVIDENCE_INVALID);
         }
-        if (!expectedContent.equals(actual))
+        if (!"V1".equals(evidence.formatVersion()) || !expectedContent.equals(evidence.businessContent()))
             throw exception(EVIDENCE_INVALID);
         MesBatchRecordSignatureSubjectAdapter.verifiedUserOpinion(evidence.subjectId(), evidence.actionCode(), evidence.reason());
     }
@@ -670,15 +671,18 @@ public class MesActiveOrderSignatureEvidenceService {
                 new GxpAuditRelation("SIGNATURE", "SIGNATURE", signatureId, null, null),
                 new GxpAuditRelation("PREVIOUS_REVIEW", "PQC_REVIEW", previousReviewId.toString(), null, null),
                 new GxpAuditRelation("CORRECTION_REVIEW", "PQC_REVIEW", review.getId().toString(), null, null));
-        // This immutable audit bridges the original request challenge to the normalized JSON-column payload.
-        // Never recreate the raw-request challenge from revision.afterPayload after a database round trip.
-        Set<GxpAuditEvidence> expectedEvidences = Set.of(
-                new GxpAuditEvidence("SIGNATURE", signatureId, null, signature.contentHash(), "PQC_INSPECTION_CORRECTION"),
-                new GxpAuditEvidence("SIGNATURE_CHALLENGE", signatureId, null, challenge, "SIGNED_CORRECTION_REQUEST"),
-                new GxpAuditEvidence("REVISION", revision.getId().toString(), null, payloadHash, "CORRECTED_PAYLOAD"));
         var relations = JsonUtils.parseArray(audit.getRelationManifestJson(), GxpAuditRelation.class);
         var evidences = JsonUtils.parseArray(audit.getEvidenceManifestJson(), GxpAuditEvidence.class);
-        if (relations == null || evidences == null || relations.size() != expectedRelations.size()
+        if (evidences == null || evidences.size() != 3) throw exception(EVIDENCE_INVALID);
+        var challenges = evidences.stream().filter(item -> item != null && "SIGNATURE_CHALLENGE".equals(item.evidenceType())
+                && signatureId.equals(item.sourceId()) && item.sourceVersion() == null && challenge.equals(item.sha256())).toList();
+        if (challenges.size() != 1 || !MesCorrectionSignatureEvidenceReader.matchesChallenge(challenges.get(0), revision))
+            throw exception(EVIDENCE_INVALID);
+        Set<GxpAuditEvidence> expectedEvidences = Set.of(
+                new GxpAuditEvidence("SIGNATURE", signatureId, null, signature.contentHash(), "PQC_INSPECTION_CORRECTION"),
+                challenges.get(0),
+                new GxpAuditEvidence("REVISION", revision.getId().toString(), null, payloadHash, "CORRECTED_PAYLOAD"));
+        if (relations == null || relations.size() != expectedRelations.size()
                 || evidences.size() != expectedEvidences.size() || !expectedRelations.equals(new HashSet<>(relations))
                 || !expectedEvidences.equals(new HashSet<>(evidences))) throw exception(EVIDENCE_INVALID);
     }

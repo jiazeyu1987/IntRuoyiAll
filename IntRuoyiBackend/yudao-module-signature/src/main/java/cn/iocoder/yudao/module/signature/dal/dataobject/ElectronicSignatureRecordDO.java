@@ -29,6 +29,7 @@ public class ElectronicSignatureRecordDO extends TenantBaseDO {
     private String meaningLabel;
     private String reason;
     private LocalDateTime signedAt;
+    private LocalDateTime businessOccurredAt;
     private String timeEvidenceId;
     private String authenticationMethod;
     private String contentHash;

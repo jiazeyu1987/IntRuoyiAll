@@ -20,4 +20,7 @@ public class MesRouteDccProjectBindingRespVO {
 
     @Schema(description = "是否存在当前绑定", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
     private Boolean bound;
+
+    @Schema(description = "正式发布后锁定关联项目", requiredMode = Schema.RequiredMode.REQUIRED)
+    private boolean projectLocked;
 }

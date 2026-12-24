@@ -2805,7 +2805,7 @@ function buildCapacityLabel(value?: number, suffix = '') {
   if (value === undefined || value === null || Number.isNaN(Number(value))) {
     return '--'
   }
-  return `${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 6 })}${suffix}`
+  return `${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}${suffix}`
 }
 
 function buildPercentLabel(value?: number) {

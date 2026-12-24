@@ -10,5 +10,6 @@ public record ShowroomApprovalSignatureRecord(Long id,
                                               String signatureMode,
                                               Boolean passwordVerified,
                                               String comment,
-                                              Instant signedAt) {
+                                              Instant signedAt,
+                                              Instant businessOccurredAt) {
 }

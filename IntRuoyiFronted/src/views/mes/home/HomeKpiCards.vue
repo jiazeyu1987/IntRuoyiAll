@@ -96,9 +96,9 @@
             </div>
             <div class="text-12px color-[var(--el-text-color-placeholder)] mt-4px">
               <template v-if="hasQualityData">
-                <span>合格 {{ summary.todayQualifiedQuantity }}</span>
+                <span>合格 {{ displayDecimal(summary.todayQualifiedQuantity) }}</span>
                 <el-divider direction="vertical" />
-                <span>不良 {{ summary.todayUnqualifiedQuantity }}</span>
+                <span>不良 {{ displayDecimal(summary.todayUnqualifiedQuantity) }}</span>
               </template>
               <span v-else>暂无数据</span>
             </div>
@@ -144,6 +144,7 @@
 </template>
 
 <script lang="ts" setup>
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { MesHomeSummaryVO } from '@/api/mes/home'
 
 defineOptions({ name: 'HomeKpiCards' })

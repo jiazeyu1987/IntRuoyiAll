@@ -117,7 +117,7 @@
           </template>
         </el-table-column>
         <el-table-column label="字节序" align="center" prop="byteOrder" min-width="80" />
-        <el-table-column label="缩放因子" align="center" prop="scale" min-width="80" />
+        <el-table-column label="缩放因子" align="center" :formatter="decimalColumn" prop="scale" min-width="80" />
         <el-table-column label="轮询间隔" align="center" prop="pollInterval" min-width="90">
           <template #default="scope"> {{ scope.row.pollInterval }} ms </template>
         </el-table-column>
@@ -176,6 +176,7 @@
 </template>
 
 <script lang="ts" setup>
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { DeviceVO } from '@/api/iot/device/device'
 import { ProductVO, ProtocolTypeEnum } from '@/api/iot/product/product'
 import { ThingModelData } from '@/api/iot/thingmodel'

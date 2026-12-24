@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
@@ -473,7 +474,11 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     }
     private boolean isIdempotentReplay(MesTeamLeaderSubmissionReviewReqBO reqBO,
                                        MesProcessPoolSubmissionReviewDO existingReview) {
+        String stored = existingReview.getReviewSignatureSnapshotJson();
+        String completedAt = StrUtil.isBlank(stored) ? null
+                : JsonUtils.parseTree(stored).path("businessOccurredAt").asText(null);
         return existingReview.getId() != null
+                && SignatureBusinessTime.matchesRequest(completedAt)
                 && Objects.equals(reqBO.getLeaderUserId(), existingReview.getLeaderUserId())
                 && Objects.equals(reqBO.getLeaderType(), existingReview.getLeaderType())
                 && Objects.equals(reqBO.getReviewStatus(), existingReview.getReviewStatus())
@@ -533,6 +538,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                                                 MesProProcessPoolEventRevisionDO correction) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("signatureId", signatureId);
+        SignatureBusinessTime.bindRequest(payload);
         payload.put("actorId", reqBO.getLeaderUserId());
         payload.put("actionType", MesProBatchRecordExecutionSignatureService.ACTION_TEAM_LEADER_REVIEW);
         payload.put("processPoolEventId", event.getId());

@@ -27,7 +27,7 @@
           <div>物料编码：<MaterialCodeLink :code="selectedItem.itemCode" /></div>
           <div>物料名称：{{ selectedItem.itemName }}</div>
           <div>规格型号：{{ selectedItem.specification || '-' }}</div>
-          <div>到货数量：{{ selectedItem.arrivalQuantity ?? '-' }}</div>
+          <div>到货数量：{{ displayDecimal(selectedItem.arrivalQuantity ?? '-') }}</div>
         </div>
       </template>
       <el-input
@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { WmArrivalNoticeLineApi, WmArrivalNoticeLineVO } from '@/api/mes/wm/arrivalnotice/line'
 import { Search, CircleClose } from '@element-plus/icons-vue'

@@ -591,7 +591,7 @@
           />
         </el-form-item>
         <el-form-item label="电子签名" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="reviewFields" v-if="reviewDialogVisible"
             v-model="reviewForm.signaturePassword"
             name="approval-center-signature-password"
           />
@@ -617,6 +617,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { createSecureUuid } from '@/utils/uuid'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import RequestDetailPanel from '@/views/dcc/registration-certificate/approval/RequestDetailPanel.vue'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import { readBusinessEvidence } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
@@ -669,6 +670,8 @@ import {
   DCC_OFFLINE_TRAINING_RECORD,
   resolveOfflineTrainingRecordLocation
 } from '@/utils/dccOfflineTrainingRecord'
+
+const reviewFields = createSignature()
 
 defineOptions({ name: 'ApprovalCenterWorkbench' })
 
@@ -1625,7 +1628,7 @@ const submitReview = async () => {
     processInstanceId: task.processInstanceId,
     result: reviewForm.result,
     reason: reviewForm.reason.trim(),
-    signaturePassword: reviewForm.signaturePassword.trim(),
+    ...reviewFields.capture(), signaturePassword: reviewForm.signaturePassword.trim(),
     ...(task.moduleCode === 'EDHR' && reviewPreview.value
       ? {
           prepareId: reviewPreview.value.prepareId,

@@ -213,6 +213,10 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
                     <configuration><skip>false</skip><testIncludes>
+                        <testInclude>**/MesVersionFileServiceTest.java</testInclude>
+                        <testInclude>**/MesRouteSopLibraryServiceTest.java</testInclude>
+                        <testInclude>**/MesProRouteTreePatchTest.java</testInclude>
+                        <testInclude>**/MesQaInspectionRegulationServiceTest.java</testInclude>
                         <testInclude>**/MesRouteProcessSopPreviewServiceTest.java</testInclude>
                         <testInclude>**/MesProRouteProcessFlowServiceImplTest.java</testInclude>
                         <testInclude>**/MesFrontlineActiveOrderProcessServiceTest.java</testInclude>

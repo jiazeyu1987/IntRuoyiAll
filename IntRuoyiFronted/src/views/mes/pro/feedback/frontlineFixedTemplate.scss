@@ -3481,6 +3481,10 @@
 }
 
 .frontline-pqc-signature-dialog {
+  box-sizing: border-box;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 16px;
   width: min(520px, calc(100% - 40px));
@@ -3510,7 +3514,7 @@
     font-size: 24px;
   }
 
-  div {
+  > div:last-child {
     display: grid;
     grid-template-columns: 1fr 1.5fr;
     gap: 12px;

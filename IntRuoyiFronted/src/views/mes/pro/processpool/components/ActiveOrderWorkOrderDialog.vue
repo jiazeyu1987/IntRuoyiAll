@@ -33,7 +33,7 @@
             ><span>产品编码</span><strong>{{ detail.productCode || '—' }}</strong></div
           >
           <div class="order-field"
-            ><span>ERP生产数量</span><strong>{{ detail.quantity ?? '—' }}</strong></div
+            ><span>ERP生产数量</span><strong>{{ displayDecimal(detail.quantity ?? '—') }}</strong></div
           >
           <div class="order-field"
             ><span>生产车间</span><strong>{{ detail.workshopName || '—' }}</strong></div
@@ -93,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { computed, ref } from 'vue'
 import request from '@/config/axios'
 import type { ProWorkOrderVO } from '@/api/mes/pro/workorder'

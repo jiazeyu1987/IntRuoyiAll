@@ -1932,7 +1932,7 @@ const formatNumber = (value?: number) => {
   if (value === undefined || value === null) {
     return '0'
   }
-  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 const formatIntegerNumber = (value?: number) => {
@@ -1957,7 +1957,7 @@ const formatExplanationNumber = (value?: number) => {
   if (value === undefined || value === null) {
     return '—'
   }
-  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 const formatExplanationDateTime = (value?: string | number | Date) => {

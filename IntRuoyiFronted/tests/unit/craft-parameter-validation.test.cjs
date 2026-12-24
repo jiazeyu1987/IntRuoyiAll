@@ -14,7 +14,7 @@ const transpile = source => ts.transpileModule(source, {
 const helper = { exports: {} }
 vm.runInNewContext(transpile(fs.readFileSync(path.join(root, 'craftParameterValidation.ts'), 'utf8')), helper)
 const validate = helper.exports.validateCraftParameterDefaults
-const ranges = { exports: {} }
+const ranges = { exports: {}, require: require('../helpers/decimalDisplay.cjs').requireDisplay }
 vm.runInNewContext(transpile(fs.readFileSync(path.join(root, '../shared/parameterRanges.ts'), 'utf8')), ranges)
 const filename = path.join(root, 'index.vue')
 const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))

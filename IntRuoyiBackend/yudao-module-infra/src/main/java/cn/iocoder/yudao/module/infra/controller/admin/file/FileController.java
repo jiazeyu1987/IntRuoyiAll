@@ -63,6 +63,7 @@ public class FileController {
     @Parameter(name = "file", description = "文件附件", required = true,
             schema = @Schema(type = "string", format = "binary"))
     public CommonResult<String> uploadFile(@Valid FileUploadReqVO uploadReqVO) throws Exception {
+        cn.iocoder.yudao.module.infra.service.file.VersionFilePaths.requireOrdinary(uploadReqVO.getDirectory());
         MultipartFile file = uploadReqVO.getFile();
         byte[] content = IoUtil.readBytes(file.getInputStream());
         fileUploadSecurityPolicy.validate(file.getOriginalFilename(), content);
@@ -135,6 +136,7 @@ public class FileController {
         path = repairUtf8MojibakePath(path);
 
         // 读取内容
+        cn.iocoder.yudao.module.infra.service.file.VersionFilePaths.requireOrdinary(path);
         fileService.validateDirectLinkAllowed(configId, path, FileDirectLinkAccessContext.from(request));
         byte[] content = fileService.getFileContent(configId, path);
         if (content == null) {

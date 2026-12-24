@@ -20,6 +20,7 @@ export interface SignatureGovernanceRecordPageReqVO extends PageParam {
   actionCode?: string
   evidenceHash?: string
   signedAt?: string[]
+  businessOccurredAt?: string[]
 }
 
 export interface SignatureGovernanceRecordRespVO {
@@ -44,8 +45,10 @@ export interface SignatureGovernanceRecordRespVO {
   meaningLabel?: string
   comment?: string
   signedAt?: number
+  businessOccurredAt?: number
   evidenceHash?: string
   evidenceStatus?: string
+  signatureImageId?: number | string
   detailRouteName?: string
   detailPath?: string
 }
@@ -57,6 +60,7 @@ export interface SignatureGovernanceRecordPdfArtifact {
 
 export interface SignatureGovernanceEvidenceDetail {
   globalId: string
+  businessOccurredAt?: number
   evidence: {
     id: number | string
     actorId: number | string

@@ -37,7 +37,9 @@ class ElectronicSignatureCapturedImageVerificationTest {
             var writer = new ElectronicSignatureTransactionExecutor(records, audit, List.of(authentication),
                     Clock.fixed(Instant.parse("2026-10-24T07:00:00Z"), ZoneOffset.UTC));
             var command = new ElectronicSignatureCommand("BPM", "APPROVE", "BPM_APPROVAL_TASK",
-                    "EDHR_RELEASE:271", "1", null, "test approval", "test-image", null, null);
+                    "EDHR_RELEASE:271", "1", null, "test approval", "test-image",
+                    "PIN".equals(credentialType) ? "2026-10-23T19:30:00" : null,
+                    "PIN".equals(credentialType) ? "Asia/Shanghai" : null);
             var image = Map.of("state", "CAPTURED", "snapshot", Map.of(
                     "imageStatus", "ACTIVE", "verifiedStatus", imageStatus, "imageId", "7",
                     "versionNo", "1", "fileId", "8", "fileUrl", "/test.png", "sha256", "a".repeat(64),
@@ -51,7 +53,16 @@ class ElectronicSignatureCapturedImageVerificationTest {
             when(creation.verifySignatureCreation(any())).thenReturn(new SignatureCreationVerification("CONSISTENT", List.of(), 20L));
             var verifier = new ElectronicSignatureVerifiedFactService(records, creation);
             if ("VALID".equals(imageStatus)) {
-                assertEquals("VALID", verifier.requireVerifiedFact(10L).verification().verificationStatus());
+                var fact = verifier.requireVerifiedFact(10L);
+                assertEquals("VALID", fact.verification().verificationStatus());
+                assertEquals(LocalDateTime.of(2026, 10, 24, 15, 0), fact.signedAt());
+                if ("PIN".equals(credentialType)) {
+                    assertEquals(LocalDateTime.of(2026, 10, 23, 19, 30), fact.businessOccurredAt());
+                    records.selectById(10L).setBusinessOccurredAt(null);
+                    assertEquals("MISMATCH", verifier.verifyEvidence(10L).digestStatus());
+                } else {
+                    assertNull(fact.businessOccurredAt());
+                }
             } else {
                 assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                         () -> verifier.requireVerifiedFact(10L));

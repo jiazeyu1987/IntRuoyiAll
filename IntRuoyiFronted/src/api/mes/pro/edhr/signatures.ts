@@ -37,10 +37,11 @@ export interface EdhrSignatureSummaryVO {
   actorPostNamesSnapshot?: string
   actorRoleNamesSnapshot?: string
   actionType: EdhrSignatureActionType
-  signatureMode: 'PASSWORD'
+  signatureMode: 'PASSWORD' | 'PIN'
   passwordVerified: boolean
   comment?: string
   signedAt: string
+  businessOccurredAt?: string | number
   selectedSignedAt?: string
   signatureDisplayAt?: string
   signatureTimeMode?: 'SERVER_TIME' | 'USER_SELECTED'

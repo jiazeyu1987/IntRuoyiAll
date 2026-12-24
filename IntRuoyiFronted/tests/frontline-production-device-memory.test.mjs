@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
+import decimals from './helpers/decimalDisplay.cjs'
 import { compile, computed, createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
@@ -42,6 +43,7 @@ const plain = value => JSON.parse(JSON.stringify(value))
 function harness(storage = new Map(), materials = [{ key: '101' }, { key: '102' }]) {
   const session = { tenantId: 1, visitTenantId: undefined }
   const r = {
+    displayDecimal: decimals.displayDecimal,
     session, getTenantId: () => session.tenantId, getVisitTenantId: () => session.visitTenantId,
     computed, productionMaterialDrafts: {}, productionMaterialLastDeviceDrafts: {},
     PRODUCTION_MATERIAL_DEVICE_MEMORY_STORAGE_PREFIX: 'mes.frontline.production-device-memory.v1',

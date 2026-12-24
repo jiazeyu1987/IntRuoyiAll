@@ -110,6 +110,19 @@ test('the shared draft/publication payload retains exact versions, order, replac
   assert.deepEqual(ids(), [])
 })
 
+test('the file belongs to one draft and an explicit removal survives publication', () => {
+  const h = harness()
+  const draft = h.context.qaRegulationDraft
+  draft.fileSourceVersionId = 71
+  draft.regulationFile = { fileId: '930', name: '检验规程.odt' }
+  assert.equal(h.buildQaRegulationSavePayload(true).regulationFile.fileId, '930')
+  assert.equal(h.buildQaRegulationSavePayload().fileSourceVersionId, 71)
+  draft.regulationFile = { fileId: '' }
+  assert.equal(h.buildQaRegulationSavePayload().regulationFile.fileId, '')
+  draft.fileUploading = true
+  assert.throws(() => h.buildQaRegulationSavePayload(), /正在上传/)
+})
+
 test('loading or failed association/configuration reads block saving to avoid accidental clearing', () => {
   for (const key of ['commonRegulationBindingLoading', 'commonRegulationVersionOptionsLoading',
     'qaCurrentConfigurationLoading', 'commonRegulationBindingLoadError',

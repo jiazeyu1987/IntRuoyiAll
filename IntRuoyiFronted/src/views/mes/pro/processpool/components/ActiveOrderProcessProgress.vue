@@ -33,6 +33,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { ref, watch, onBeforeUnmount } from 'vue'
 import {
   getTeamLeaderActiveOrderDetail,
@@ -46,9 +47,9 @@ const error = ref('')
 const processes = ref<TeamLeaderActiveOrderProcessDetailRespVO[]>([])
 let generation = 0
 
-// 保留接口精度，只去掉小数末尾的零；整数显示为 1000/2334。
+// 数量仅在展示时舍入，去掉小数末尾的零。
 const formatQuantity = (value: number | string) =>
-  String(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')
+  displayDecimal(value).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')
 
 const loadProgress = async () => {
   const currentGeneration = ++generation

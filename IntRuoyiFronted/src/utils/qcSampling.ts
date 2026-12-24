@@ -27,7 +27,7 @@ export function adjustSampleSizeByAql(
     const direction = offset < 0 || offset === 2 ? 'DOWN' : 'UP'
     if (arrow === 'NONE') arrow = direction
     index += direction === 'DOWN' ? 1 : -1
-    if (index < 0 || index >= SAMPLE_CODES.length) throw new Error(`AQL箭头超出标准字码范围：${sampleCode}/${aql}`)
+    if (index < 0 || index >= SAMPLE_CODES.length) throw new RangeError(`AQL箭头超出标准字码范围：${sampleCode}/${aql}`)
   }
   return { sampleCode: SAMPLE_CODES[index], sampleSize: SAMPLE_SIZES[index], arrow }
 }

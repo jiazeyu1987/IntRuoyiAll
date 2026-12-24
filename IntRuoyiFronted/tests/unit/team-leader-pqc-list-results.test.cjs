@@ -25,7 +25,7 @@ const code = ts.transpileModule([
   'return { resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement }'
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const { resolveSubmissionLossQuantity: loss, resolvePqcSampleSummary: summary, formatPqcJudgement: result } =
-  new Function('activeLeaderTab', code)({ value: 'PQC' })
+  new Function('activeLeaderTab', 'displayDecimal', code)({ value: 'PQC' }, require('../helpers/decimalDisplay.cjs').displayDecimal)
 
 function inspection(pqcResult, scrapQuantity, resultType, sampleValues) {
   return { pqcResult, submissionReviewStatus: 'PENDING', originalPayloadJson: JSON.stringify({

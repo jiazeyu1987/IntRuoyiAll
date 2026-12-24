@@ -42,6 +42,7 @@ public final class MesSignaturePersistenceFixture {
         var adapters = List.of(new MesBatchRecordSignatureSubjectAdapter(), new BpmApprovalSignatureSubjectAdapter());
         ReflectionTestUtils.setField(writer, "signatureRecordMapper", records);
         ReflectionTestUtils.setField(writer, "adminUserApi", users);
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(writer);
         ReflectionTestUtils.setField(writer, "subjectAdapters", adapters);
         centerWriter = new ElectronicSignatureTransactionExecutor(records, audit, List.of(provider), java.time.Clock.systemUTC());
         when(provider.identityDomain()).thenReturn("SYSTEM_USER");

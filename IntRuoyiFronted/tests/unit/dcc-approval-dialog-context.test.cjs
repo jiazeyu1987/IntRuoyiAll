@@ -18,7 +18,7 @@ function parent({ confirm = async () => true, readyGate, saveGate, failGate, cle
     actionDialogGeneration: 1, taskActionReadinessRequestSeq: 0, taskListRevision: 0, approvalBodyViewerRef: { value: viewer },
     detailLoadSequence: 1, isCurrentDetailLoad: () => true, ensureCurrentDetailContext: () => true, isDelayedEffectiveTask: vue.ref(false),
     useApprovalTodoBadgeStoreWithOut: () => ({ invalidateTaskLists: () => { env.taskListRevision++ } }),
-    actionDialog: vue.reactive({ visible: true, submitting: false, mode: 'approve', inlineError: '', fieldErrors: {}, form: { password: 'unit-only-A', reason: 'A意见' } }),
+    actionFields: { capture: () => ({}) }, actionDialog: vue.reactive({ visible: true, submitting: false, mode: 'approve', inlineError: '', fieldErrors: {}, form: { password: 'unit-only-A', reason: 'A意见' } }),
     approvalTodoTask: vue.ref({ id: 'task-A', taskDefinitionKey: 'MATRIX_APPROVAL' }), fileDetail: vue.ref({ id: '10', fileNumber: 'F', versionNo: 'A/2' }), controlledFileId: vue.ref('10'), currentUserId: vue.ref('6'),
     isExternalReviewProcess: vue.ref(false), shouldCollectFourthNodeFiles: vue.ref(false), isFourthNodeApprovalTask: vue.ref(false), isSignoffTask: vue.ref(false), signoffReadyForReview: vue.ref(true),
     taskActionReadiness: vue.reactive({ ready: false, blockers: [], error: '', loading: false }), fourthNodeUpload: { selectedDistributionScopes: [] }, externalReviewAction: {},

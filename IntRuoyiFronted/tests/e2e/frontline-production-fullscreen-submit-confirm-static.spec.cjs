@@ -41,7 +41,7 @@ assert.doesNotMatch(
 )
 assert.match(
   productionSubmitHandler,
-  /const pending = buildProductionFormalSubmitConfirmation\(materialDetails\)\s*const confirmed = await requestProductionFormalSubmitConfirmation\(pending\.text\)[\s\S]*if \(!confirmed \|\| !isCurrent\(\)\) \{\s*return\s*\}[\s\S]*buildFrontlineFormalSubmitPayload\(templatePayload, pending\)[\s\S]*await ProFeedbackApi\.frontlineSubmit\(/,
+  /const pending = buildProductionFormalSubmitConfirmation\(materialDetails\)\s*const signatureFields = await requestProductionFormalSubmitConfirmation\(pending\.text\)[\s\S]*if \(!signatureFields \|\| !isCurrent\(\)\) \{\s*return\s*\}[\s\S]*buildFrontlineFormalSubmitPayload\(templatePayload, pending\)[\s\S]*await ProFeedbackApi\.frontlineSubmit\(formalPayload, \{ signatureFields,/,
   'production submit must wait for the in-component confirmation and stop cleanly on cancel.'
 )
 assert.strictEqual(
@@ -83,6 +83,12 @@ test('Confirmation clears cancelled credentials and cannot accept incomplete inp
       'confirmProductionFormalSubmitConfirmation'
     ],
     {
+      productionFields: {
+        capture() {
+          assert.equal(open.value, true, 'Capture the signer declaration before closing the popup')
+          return { signatureBusinessOccurredAt: '2026-12-23T15:27:36' }
+        }
+      },
       productionFormalSubmitConfirmationResolver: undefined,
       productionFormalSubmitConfirmationText: summary,
       submitConfirmationOpen: open,
@@ -113,7 +119,7 @@ test('Confirmation clears cancelled credentials and cannot accept incomplete inp
   assert.equal(open.value, true)
   lots.value[1] = ['lot-a']
   dialog.confirmProductionFormalSubmitConfirmation()
-  assert.equal(await confirmed, true)
+  assert.equal((await confirmed).signatureBusinessOccurredAt, '2026-12-23T15:27:36')
   assert.equal(open.value, false)
   assert.equal(summary.value, '')
 })

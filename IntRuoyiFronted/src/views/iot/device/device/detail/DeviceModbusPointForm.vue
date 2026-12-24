@@ -86,6 +86,7 @@
       <el-form-item label="缩放因子" prop="scale">
         <el-input-number
           v-model="formData.scale"
+          v-decimal-display
           :precision="6"
           :step="0.1"
           controls-position="right"
@@ -123,6 +124,7 @@
 </template>
 
 <script lang="ts" setup>
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { ThingModelData } from '@/api/iot/thingmodel'
 import { DeviceModbusPointApi, DeviceModbusPointVO } from '@/api/iot/device/modbus/point'
 import {

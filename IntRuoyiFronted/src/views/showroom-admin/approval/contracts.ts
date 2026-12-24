@@ -73,6 +73,7 @@ export interface ShowroomApprovalSignatureRecord {
   passwordVerified: boolean | null
   comment: string | null
   signedAt: string | null
+  businessOccurredAt: string | null
 }
 
 export interface ShowroomApprovalDetailRecord {
@@ -273,7 +274,8 @@ export const normalizeApprovalDetail = (value: unknown): ShowroomApprovalDetailR
               ? null
               : Boolean(signature.passwordVerified),
           comment: optionalString(signature.comment),
-          signedAt: optionalString(signature.signedAt)
+          signedAt: optionalString(signature.signedAt),
+          businessOccurredAt: optionalString(signature.businessOccurredAt)
         }
       })
     : []

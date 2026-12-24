@@ -135,7 +135,7 @@ public class MesEdhrExecutionFinalOutcomeReader {
         var expectedContent = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(expected.canonicalContentJson());
         expectedContent.put("reason", signature.reason() == null ? "" : signature.reason().trim());
         require(Objects.equals(expected.subjectVersion(), signature.subjectVersion())
-                && expectedContent.equals(JsonUtils.parseTree(signature.canonicalContentJson())),
+                && expectedContent.equals(signature.businessContent()),
                 "final signature canonical content conflict");
         if (reject) require(Objects.equals(snapshot.getRejectReason(), execution.getRejectReason())
                 && Objects.equals(snapshot.getRejectReason(), signature.reason()), "final rejection opinion conflict");

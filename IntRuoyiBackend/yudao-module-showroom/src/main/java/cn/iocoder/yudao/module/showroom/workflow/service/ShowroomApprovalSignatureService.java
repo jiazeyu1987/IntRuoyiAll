@@ -1,14 +1,12 @@
 package cn.iocoder.yudao.module.showroom.workflow.service;
 
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
-import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestSignatureDO;
-import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
-import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
-import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 
 @Service
 public class ShowroomApprovalSignatureService {
@@ -17,18 +15,14 @@ public class ShowroomApprovalSignatureService {
     public static final String APPROVAL_STAGE_PUBLICITY = "PUBLICITY";
     public static final String ACTION_APPROVE = "APPROVE";
     public static final String ACTION_REJECT = "REJECT";
-    public static final String SIGNATURE_MODE_PASSWORD = "PASSWORD";
 
-    private final AdminUserService adminUserService;
     private final DccElectronicSignatureAuthorizationService authorizationService;
-    private final ShowroomChangeRequestSignatureMapper signatureMapper;
+    private final ElectronicSignatureService signatures;
 
-    public ShowroomApprovalSignatureService(AdminUserService adminUserService,
-                                            DccElectronicSignatureAuthorizationService authorizationService,
-                                            ShowroomChangeRequestSignatureMapper signatureMapper) {
-        this.adminUserService = adminUserService;
+    public ShowroomApprovalSignatureService(DccElectronicSignatureAuthorizationService authorizationService,
+                                             ElectronicSignatureService signatures) {
         this.authorizationService = authorizationService;
-        this.signatureMapper = signatureMapper;
+        this.signatures = signatures;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -43,25 +37,15 @@ public class ShowroomApprovalSignatureService {
             throw new IllegalStateException(
                     "SHOWROOM_APPROVAL_SIGNATURE_NOT_AUTHORIZED: current user is not authorized for electronic signature");
         }
-        AdminUserDO user = adminUserService.getUser(actorId);
-        if (user == null || user.getPassword() == null
-                || !adminUserService.isPasswordMatch(password, user.getPassword())) {
-            throw new IllegalStateException(
-                    "SHOWROOM_APPROVAL_SIGNATURE_PASSWORD_INVALID: current password is invalid");
+        if (!actorId.equals(SecurityFrameworkUtils.getLoginUserId())) {
+            throw new IllegalStateException("SHOWROOM_APPROVAL_SIGNATURE_ACTOR_MISMATCH");
         }
-        int inserted = signatureMapper.insert(ShowroomChangeRequestSignatureDO.builder()
-                .changeRequestId(changeRequestId)
-                .approvalStage(approvalStage)
-                .actionType(actionType)
-                .actorId(actorId)
-                .signatureMode(SIGNATURE_MODE_PASSWORD)
-                .passwordVerified(Boolean.TRUE)
-                .comment(nullableText(comment))
-                .signedAt(LocalDateTime.now())
-                .build());
-        if (inserted <= 0) {
-            throw new IllegalStateException(
-                    "SHOWROOM_APPROVAL_SIGNATURE_PERSIST_FAILED: signature record was not persisted");
+        String key = "SHOWROOM|" + changeRequestId + "|" + approvalStage + "|" + actorId;
+        var signed = signatures.sign(new ElectronicSignatureCommand(ShowroomSignatureSubjectAdapter.MODULE,
+                actionType, ShowroomSignatureSubjectAdapter.TYPE, changeRequestId.toString(), approvalStage,
+                password, comment == null ? "" : comment.trim(), key, null, null));
+        if (signed == null || signed.signatureId() == null || !"VALID".equals(signed.verificationStatus())) {
+            throw new IllegalStateException("SHOWROOM_APPROVAL_SIGNATURE_PERSIST_FAILED");
         }
     }
 
@@ -77,9 +61,4 @@ public class ShowroomApprovalSignatureService {
         }
         return value;
     }
-
-    private static String nullableText(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
-    }
-
 }

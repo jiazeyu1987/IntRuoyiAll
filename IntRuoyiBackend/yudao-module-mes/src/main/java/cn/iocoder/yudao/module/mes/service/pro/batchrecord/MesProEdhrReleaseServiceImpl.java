@@ -88,6 +88,8 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -591,6 +593,11 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 releaseTransactionEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
                         reqVO.getReleaseTransactionId(), EVENT_TYPE_SUBMIT, idempotencyKey);
         if (existingEvent != null) {
+            var selected = SignatureBusinessTime.fromRequest(existingEvent.getOccurredAt());
+            var snapshot = JSON.parseObject(existingEvent.getEventSnapshotJson());
+            if (!Objects.equals(snapshot.getString("businessOccurredAt"), selected == null ? null : selected.toString())) {
+                throw exception(cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_DUPLICATE_IDEMPOTENCY_KEY);
+            }
             submissionMaterials.requireReplay(TenantContextHolder.getRequiredTenantId(), reqVO.getReleaseTransactionId(), idempotencyKey, "submit", SecurityFrameworkUtils.getLoginUserId(), existingEvent, StrUtil.blankToDefault(StrUtil.trim(reqVO.getSubmitReason()), "负责人电子签名放行"));
             return get(reqVO.getReleaseTransactionId());
         }
@@ -601,13 +608,18 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(transaction.getBatchExecutionId());
         nonconformanceReviewService.ensureBatchNotFrozen(batch.getId(), "PQC放行");
         String fromStatus = transaction.getReleaseStatus();
-        LocalDateTime occurredAt = now();
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
         requireReleaseOwner(batch, actorUserId);
         GxpAuditStateEnvelope auditBefore = releaseSubmissionState(transaction);
         String password = requireReleaseSignaturePassword(reqVO.getPassword());
-        adminUserApi.reauthenticateForSignature(actorUserId, password);
         String reason = StrUtil.blankToDefault(StrUtil.trim(reqVO.getSubmitReason()), "负责人电子签名放行");
+        var signature = executionSignatureService.recordReleaseSubmission(actorUserId, batch.getId(),
+                transaction.getId(), password, reason, idempotencyKey);
+        if (signature == null || signature.signatureId() == null || signature.signatureId() <= 0
+                || signature.signedAt() == null || StrUtil.isBlank(signature.evidenceHash())) {
+            throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
+        }
+        LocalDateTime occurredAt = signature.signedAt();
         MesProEdhrWorkTaskDO approvalTask = workTaskService.createReleaseApprovalTaskAfterSubmit(transaction, batch);
         if (approvalTask == null || approvalTask.getId() == null) {
             throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
@@ -621,9 +633,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setSubmittedAt(occurredAt));
         transaction = releaseTransactionMapper.selectById(transaction.getId());
         MesProEdhrReleaseTransactionEventDO submission = recordTransactionEvent(transaction, EVENT_TYPE_SUBMIT, fromStatus, STATUS_PENDING_APPROVAL,
-                actorUserId, reason, null, idempotencyKey, null, occurredAt);
+                actorUserId, reason, null, idempotencyKey, signature.evidenceHash(), occurredAt, null, signature);
         recordTerminalOperationAudit(batch, transaction, EVENT_TYPE_SUBMIT, fromStatus, STATUS_PENDING_APPROVAL,
-                actorUserId, reason, null, idempotencyKey, null, occurredAt);
+                actorUserId, reason, null, idempotencyKey, signature.evidenceHash(), occurredAt);
         appendSubmissionMaterialAudit(batch, transaction, auditBefore, submission, approvalTask.getId(), "submit", idempotencyKey, reason);
         return toResp(batch, transaction).setReleaseApprovalWorkTaskId(approvalTask.getId());
     }
@@ -2513,7 +2525,20 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                                         String signoffEvidenceHash,
                                         LocalDateTime occurredAt,
                                         String finalizationPayloadHash) {
+        return recordTransactionEvent(transaction, eventType, fromStatus, toStatus, actorUserId, reason, opinion,
+                idempotencyKey, signoffEvidenceHash, occurredAt, finalizationPayloadHash, null);
+    }
+
+    private MesProEdhrReleaseTransactionEventDO recordTransactionEvent(MesProEdhrReleaseTransactionDO transaction,
+            String eventType, String fromStatus, String toStatus, Long actorUserId, String reason, String opinion,
+            String idempotencyKey, String signoffEvidenceHash, LocalDateTime occurredAt,
+            String finalizationPayloadHash, ElectronicSignatureResult submissionSignature) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
+        if (submissionSignature != null) {
+            snapshot.put("signatureId", submissionSignature.signatureId());
+            var completed = SignatureBusinessTime.fromRequest(submissionSignature.signedAt());
+            if (completed != null) snapshot.put("businessOccurredAt", completed.toString());
+        }
         snapshot.put("releaseTransactionId", transaction.getId());
         snapshot.put("releaseCode", transaction.getReleaseCode());
         snapshot.put("batchExecutionId", transaction.getBatchExecutionId());

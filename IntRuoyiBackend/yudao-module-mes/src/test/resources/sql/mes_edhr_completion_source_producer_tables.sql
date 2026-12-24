@@ -1220,6 +1220,7 @@ CREATE TABLE system_electronic_signature (
   meaning_label varchar(128) NOT NULL,
   reason varchar(500) NOT NULL,
   signed_at timestamp(0) NOT NULL,
+  business_occurred_at timestamp(0),
   time_evidence_id varchar(128) NOT NULL,
   authentication_method varchar(64) NOT NULL,
   content_hash char(64) NOT NULL,

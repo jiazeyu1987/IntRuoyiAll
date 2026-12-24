@@ -145,7 +145,11 @@ export interface QaBatchRange {
   processKeys?: string[]
 }
 
+import type { VersionFile } from '@/api/mes/versionFile'
+
 export interface QaInspectionRegulationPublishedVersionVO {
+  regulationFile?: VersionFile
+  fileSourceVersionId?: number
   batchRanges?: QaBatchRange[]
   missingFields?: QaInspectionRegulationMissingFieldVO[]
   commonRegulationVersions?: QaCommonRegulationVersionOptionVO[] | null
@@ -335,6 +339,8 @@ export interface QaCommonRegulationSetVersionOptionVO {
 }
 
 export interface QaInspectionRegulationSaveReqVO {
+  regulationFile?: VersionFile
+  fileSourceVersionId?: number
   batchRanges?: QaBatchRange[]
   commonRegulationVersionIds?: number[]
   expectedDraftRevision: number

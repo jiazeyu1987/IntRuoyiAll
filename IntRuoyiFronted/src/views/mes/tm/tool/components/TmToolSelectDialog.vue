@@ -101,8 +101,8 @@
         <el-table-column label="品牌" align="left" prop="brand" min-width="100" />
         <el-table-column label="型号规格" align="left" prop="specification" min-width="100" />
         <el-table-column label="工具类型" align="center" prop="toolTypeName" width="120" />
-        <el-table-column label="库存数量" align="center" prop="quantity" width="100" />
-        <el-table-column label="可用数量" align="center" prop="availableQuantity" width="100" />
+        <el-table-column label="库存数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
+        <el-table-column label="可用数量" align="center" :formatter="decimalColumn" prop="availableQuantity" width="100" />
         <el-table-column label="状态" align="center" prop="status" width="100">
           <template #default="scope">
             <dict-tag :type="DICT_TYPE.MES_TM_TOOL_STATUS" :value="scope.row.status" />
@@ -131,6 +131,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'
 import { TmToolApi, TmToolVO } from '@/api/mes/tm/tool'

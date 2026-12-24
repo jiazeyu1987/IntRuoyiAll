@@ -7,7 +7,7 @@
   >
     <el-form label-width="96px">
       <el-form-item label="签名凭据">
-        <SignatureCredentialInput
+        <SignatureCredentialInput :signature="signatureFields"
           v-model="password"
         />
       </el-form-item>
@@ -30,6 +30,8 @@
 
 <script setup lang="ts">
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
+const signatureFields = createSignature()
 defineOptions({ name: 'ShowroomApprovalSignatureDialog' })
 
 const props = withDefaults(
@@ -46,7 +48,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  confirm: [payload: { password: string; comment: string }]
+  confirm: [payload: SignatureFields & { password: string; comment: string }]
 }>()
 
 const password = ref('')
@@ -69,7 +71,7 @@ watch(
 
 const handleConfirm = () => {
   emit('confirm', {
-    password: password.value.trim(),
+    ...signatureFields.capture(), password: password.value.trim(),
     comment: approvalComment.value.trim()
   })
 }

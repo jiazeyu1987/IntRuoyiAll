@@ -79,6 +79,7 @@
             <el-input-number
               v-model="row.actualCount"
               controls-position="right"
+              v-decimal-display
               :precision="3"
               class="!w-100%"
             />
@@ -136,6 +137,7 @@
   </el-row>
 </template>
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import RemoteProductSelect from '@/views/erp/components/RemoteProductSelect.vue'
 import type { ProductVO } from '@/api/erp/product/product'

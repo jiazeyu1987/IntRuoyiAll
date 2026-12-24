@@ -21,7 +21,7 @@
           <dict-tag :type="DICT_TYPE.MES_MD_ITEM_OR_PRODUCT" :value="scope.row.itemOrProduct" />
         </template>
       </el-table-column>
-      <el-table-column label="用量比例" align="center" prop="quantity" width="100" />
+      <el-table-column label="用量比例" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
       <el-table-column label="备注" align="center" prop="remark" />
       <el-table-column v-if="!isReadOnly" label="操作" align="center" width="120">
         <template #default="scope">
@@ -56,6 +56,7 @@
           <el-input-number
             v-model="formData.quantity"
             :min="0"
+            v-decimal-display
             :precision="4"
             :step="0.1"
             controls-position="right"
@@ -78,6 +79,8 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { MdProductBomApi, MdProductBomVO } from '@/api/mes/md/item/productBom'
 import { MdItemVO } from '@/api/mes/md/item'

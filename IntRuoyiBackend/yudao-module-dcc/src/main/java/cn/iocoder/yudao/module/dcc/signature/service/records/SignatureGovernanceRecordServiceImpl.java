@@ -101,7 +101,7 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
                 || !Objects.equals(evidence.evidenceHash(), verification.storedEvidenceHash())) {
             throw exception(SIGNATURE_GOVERNANCE_RECORD_NOT_EXISTS, globalId);
         }
-        return new SignatureGovernanceRecordEvidence(globalId, evidence, verification);
+        return new SignatureGovernanceRecordEvidence(globalId, record.getBusinessOccurredAt(), evidence, verification);
     }
 
     @Override
@@ -233,6 +233,9 @@ public class SignatureGovernanceRecordServiceImpl implements SignatureGovernance
                 field("详情路径", displayDetailPath(record.getDetailPath())),
                 field("文件生成时间", LocalDateTime.now().format(DISPLAY_TIME_FORMATTER))
         ));
+        if (record.getBusinessOccurredAt() != null) {
+            fields.add(field("实际完成时间（北京时间）", formatTime(record.getBusinessOccurredAt())));
+        }
         if (StrUtil.isNotBlank(record.getVerificationSummary())) {
             fields.add(field("本次证据核验范围", record.getVerificationSummary()));
             fields.add(field("完整签署意见", record.getComment()));

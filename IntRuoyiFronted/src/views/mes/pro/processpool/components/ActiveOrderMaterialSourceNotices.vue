@@ -7,7 +7,7 @@
       <el-table-column prop="materialCode" label="物料编码" min-width="170" />
       <el-table-column prop="lotNumber" label="原始批号" min-width="110" />
       <el-table-column prop="warehouse" label="原始仓库" min-width="110" />
-      <el-table-column prop="quantity" label="原始实发数量" width="120" />
+      <el-table-column :formatter="decimalColumn" prop="quantity" label="原始实发数量" width="120" />
       <el-table-column prop="warnings" label="记录内容" min-width="230" />
     </el-table>
     <template #footer>
@@ -17,6 +17,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { ref } from 'vue'
 import { getTeamLeaderActiveOrderTransferTrace } from '@/api/mes/pro/processpool/teamLeader'
 

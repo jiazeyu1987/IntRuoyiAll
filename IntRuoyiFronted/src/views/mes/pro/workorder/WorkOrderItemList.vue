@@ -10,11 +10,12 @@
         <dict-tag :type="DICT_TYPE.MES_MD_ITEM_OR_PRODUCT" :value="scope.row.itemOrProduct" />
       </template>
     </el-table-column>
-    <el-table-column label="需求数量" align="center" prop="quantity" width="120" />
+    <el-table-column label="需求数量" align="center" :formatter="decimalColumn" prop="quantity" width="120" />
   </el-table>
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { ProWorkOrderBomApi } from '@/api/mes/pro/workorder/bom'
 import { DICT_TYPE } from '@/utils/dict'

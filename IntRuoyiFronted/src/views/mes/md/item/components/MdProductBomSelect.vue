@@ -29,7 +29,7 @@
           <div>名称：{{ selectedBom.bomItemName }}</div>
           <div>规格：{{ selectedBom.bomItemSpecification || '-' }}</div>
           <div>单位：{{ selectedBom.unitMeasureName || '-' }}</div>
-          <div>用量比例：{{ selectedBom.quantity }}</div>
+          <div>用量比例：{{ displayDecimal(selectedBom.quantity) }}</div>
         </div>
       </template>
       <el-input
@@ -47,6 +47,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { MdProductBomApi, MdProductBomVO } from '@/api/mes/md/item/productBom'
 import { Search, CircleClose } from '@element-plus/icons-vue'

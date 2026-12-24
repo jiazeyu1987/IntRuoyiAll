@@ -47,7 +47,7 @@
             ><QaReviewerSelect v-model="qaReviewerUserId" placeholder="请选择具备QA处置权限的责任人"
           /></el-form-item>
           <el-form-item label="签名凭据" required
-            ><SignatureCredentialInput v-model="password"
+            ><SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password"
           /></el-form-item>
         </template>
       </el-form>
@@ -72,6 +72,7 @@
 </template>
 <script setup lang="ts">
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { generateUUID } from '@/utils'
 import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSelect.vue'
@@ -81,6 +82,8 @@ import {
   withdrawEdhrRelease,
   type EdhrReleaseRowVO
 } from '@/api/mes/pro/edhr/release'
+
+const signatureFields = createSignature()
 const props = defineProps<{ releaseTransactionId?: string | number; pending: boolean; batchExecutionId?: string | number; workTaskId?: string | number; expectedVersion?: number; active?: boolean; scopeUncertain?: boolean }>()
 const emit = defineEmits<{ changed: [status?: string]; busy: [value: boolean]; uncertain: [scopeKey: string]; verified: [scopeKey: string] }>()
 const localUncertain = ref(false)
@@ -200,7 +203,7 @@ const submit = async () => {
           ...data,
           rejectReason: reason.value.trim(),
           qaReviewerUserId: qaReviewerUserId.value,
-          password: password.value
+          ...signatureFields.capture(), password: password.value
         },
         { ignoreErrorMessage: true }
       )

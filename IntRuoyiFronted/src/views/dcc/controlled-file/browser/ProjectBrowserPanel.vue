@@ -70,7 +70,7 @@
 
       <h4>{{ libraryScope ? state.project?.projectName || '文件夹' : '项目目录' }}</h4>
       <el-alert v-if="libraryScope && state.projectError" :title="state.projectError" type="error" :closable="false" />
-      <div v-if="state.project && !libraryScope && canMaintainProjectFolders" class="project-browser__folder-actions" data-testid="dcc-project-folder-maintenance">
+      <div v-if="state.project && !libraryScope && !edhrFolder && canMaintainProjectFolders" class="project-browser__folder-actions" data-testid="dcc-project-folder-maintenance">
         <el-button :disabled="state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('create')">新增文件夹</el-button>
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('update')">编辑文件夹</el-button>
         <el-button :disabled="state.scope !== 'directory' || !state.folder || state.folderLoading || Boolean(state.folderError)" @click="openFolderMaintenance('delete')">删除文件夹</el-button>
@@ -91,10 +91,18 @@
       >下载授权</el-button>
       <el-alert v-if="state.folderError" :title="state.folderError" type="error" :closable="false" />
       <el-tree :key="state.project?.id" v-loading="state.folderLoading" :data="directoryTree" :current-node-key="currentDirectoryKey" :indent="18" node-key="key" :props="{ label: 'name', children: 'children' }" highlight-current default-expand-all @node-click="selectFolder" />
-      <el-empty v-if="state.project && !state.folderLoading && !state.folderError && !state.directories.length" :description="libraryScope ? '文件库尚无文件夹' : '项目尚无文件夹'" />
+      <el-empty v-if="libraryScope && state.project && !state.folderLoading && !state.folderError && !state.directories.length" :description="libraryScope ? '文件库尚无文件夹' : '项目尚无文件夹'" />
     </aside>
     <main>
-      <el-tabs :model-value="state.scope" @tab-change="changeScope"><el-tab-pane v-if="!libraryScope" label="全局文件" name="global" /><el-tab-pane :label="libraryScope ? '当前目录' : '当前项目'" name="project" :disabled="!state.project" /><el-tab-pane :label="libraryScope ? '文件夹' : '项目文件夹'" name="directory" :disabled="!state.folder" /></el-tabs>
+      <el-tabs :model-value="edhrFolder ? 'directory' : state.scope"  @tab-change="changeScope"><el-tab-pane v-if="!libraryScope" label="全局文件" name="global" /><el-tab-pane :label="libraryScope ? '当前目录' : '当前项目'" name="project" :disabled="!state.project" /><el-tab-pane :label="libraryScope ? '文件夹' : '项目文件夹'" name="directory" :disabled="!state.folder && !edhrFolder" /></el-tabs>
+      <EdhrProjectFiles
+        v-if="edhrFolder && state.project"
+        :key="state.project.id + edhrFolder"
+        :project-id="state.project.id"
+        :project-name="state.project.projectName"
+        :sop="edhrFolder === 'sop'"
+      />
+      <template v-else>
       <p class="project-browser__path" v-if="state.scope === 'project'">{{ state.project?.projectName }} / 全部文件夹</p>
       <p class="project-browser__path" v-if="state.scope === 'directory'">{{ state.project?.projectName }} / {{ state.folder?.name || '请选择文件夹' }}</p>
       <UnifiedListTemplate
@@ -270,7 +278,7 @@
           />
         </template>
       </UnifiedListTemplate>
-
+      </template>
     </main>
     <DccFileSelector v-if="state.folder" v-model="operationVisible" :source="selectorSource" purpose="operation" :directories="state.directories" :selected="[]" :load-page="loadPage" :open-preview="preview" :persist="openOperation" />
     <ControlledFileIdentityDialog
@@ -286,6 +294,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import EdhrProjectFiles from './EdhrProjectFiles.vue'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { completeProjectWindow } from './project-list-scroll'
@@ -392,10 +401,21 @@ onBeforeUnmount(() => { clearTimeout(projectScrollTimer); projectListObserver?.d
 const projectFiltersExpanded = ref(false)
 const fileFiltersExpanded = ref(false)
 const directoryRootKey = computed(() => `project:${state.project?.id}:all`)
+// 系统目录只存在于浏览树，不传入文件夹维护、上传、引用或文件选择器。
+const edhrFolder = ref<'root' | 'sop'>()
+const edhrKey = computed(() => directoryRootKey.value + ':edhr')
+const sopKey = computed(() => edhrKey.value + ':sop')
 const directoryTree = computed<DirectoryNode[]>(() => !props.libraryScope && state.project
-  ? [{ key: directoryRootKey.value, name: '全部文件夹', projectId: state.project.id, children: state.directories }]
+  ? [{ key: directoryRootKey.value, name: '全部文件夹', projectId: state.project.id, children: [
+      ...state.directories,
+      { key: edhrKey.value, name: 'eDHR 文件', projectId: state.project.id, children: [
+        { key: sopKey.value, name: 'SOP', projectId: state.project.id }
+      ] }
+    ] }]
   : state.directories)
-const currentDirectoryKey = computed(() => state.scope === 'project' && !props.libraryScope
+const currentDirectoryKey = computed(() => edhrFolder.value
+  ? (edhrFolder.value === 'sop' ? sopKey.value : edhrKey.value)
+  : state.scope === 'project' && !props.libraryScope
   ? directoryRootKey.value : state.scope === 'directory' ? state.folder?.key : '')
 const operationVisible = ref(false)
 const identityVisible = ref(false)
@@ -499,17 +519,28 @@ const resetFiles = () => {
 }
 
 const selectProject = async (project: { id: string }) => {
+  edhrFolder.value = undefined
   operationVisible.value = false
   await state.selectProject(project.id)
   if (state.project?.id === project.id && !state.folderError) await state.search('project')
 }
 const selectFolder = (node: DirectoryNode) => {
   operationVisible.value = false
+  if (!props.libraryScope && node.projectId === state.project?.id &&
+      (node.key === edhrKey.value || node.key === sopKey.value)) {
+    state.invalidateFiles()
+    state.folder = undefined
+    edhrFolder.value = node.key === sopKey.value ? 'sop' : 'root'
+    return
+  }
+  edhrFolder.value = undefined
   if (!props.libraryScope && node.key === directoryRootKey.value && node.projectId === state.project?.id)
     return state.search('project')
   return state.selectFolder(node)
 }
 const changeScope = (scope: string | number) => {
+  if (edhrFolder.value && scope === 'directory') return
+  edhrFolder.value = undefined
   if (scope !== 'global' && scope !== 'project' && scope !== 'directory')
     throw new Error('请选择正式项目浏览范围')
   return state.search(scope)

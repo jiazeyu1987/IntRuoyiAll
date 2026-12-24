@@ -174,7 +174,6 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
         }
         DccControlledFileSignatureDO projection = persistSignatureEvidence(actorId, controlledFileId, taskId,
                 actionType, reasonText, signedAt, meaningCode, actorSnapshot, evidence, signature);
-        signatureImageService.markReferenced(imageSnapshot.getImageId());
         return DccUnifiedSignatureResult.builder()
                 .signatureId(projection.getId())
                 .controlledFileId(controlledFileId)

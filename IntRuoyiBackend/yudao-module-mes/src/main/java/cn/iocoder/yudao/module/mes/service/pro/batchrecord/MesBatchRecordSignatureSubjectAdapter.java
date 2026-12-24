@@ -39,6 +39,7 @@ public class MesBatchRecordSignatureSubjectAdapter implements ElectronicSignatur
                 action(MesProBatchRecordExecutionSignatureService.ACTION_FORM_REVIEW, "批记录表单复核"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_PRODUCTION_SUBMIT, "生产提交"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT, "PQC提交"),
+                action(MesProBatchRecordExecutionSignatureService.ACTION_RELEASE_SUBMIT, "负责人提交放行申请"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_PQC_RELEASE, "PQC放行"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_MARKET_RELEASE, "上市放行"),
                 action(MesProBatchRecordExecutionSignatureService.ACTION_MARKET_RELEASE_REJECT, "不予上市放行"),

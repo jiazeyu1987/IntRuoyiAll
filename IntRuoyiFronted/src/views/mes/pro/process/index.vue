@@ -222,6 +222,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { checkPermi } from '@/utils/permission'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import MachineryCodeLink from '@/components/MachineryCodeLink.vue'
@@ -483,7 +484,7 @@ const tryOpenDetailFromRoute = () => {
 }
 
 const formatCapacity = (value?: number | string | null) => {
-  return value === undefined || value === null || value === '' ? '' : value
+  return displayDecimal(value)
 }
 
 const formatAvailabilityStatus = (status?: string) => {

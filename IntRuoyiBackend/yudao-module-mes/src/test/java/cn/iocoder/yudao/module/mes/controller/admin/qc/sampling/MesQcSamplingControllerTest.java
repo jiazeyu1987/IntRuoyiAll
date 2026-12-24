@@ -3,11 +3,18 @@ package cn.iocoder.yudao.module.mes.controller.admin.qc.sampling;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.beanvalidation.MethodValidationInterceptor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
+import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -21,6 +28,29 @@ class MesQcSamplingControllerTest {
         factory.addAdvice(new MethodValidationInterceptor());
         mvc = MockMvcBuilders.standaloneSetup(factory.getProxy())
                 .setControllerAdvice(new GlobalExceptionHandler("mes-qc-sampling-test", null)).build();
+    }
+
+    @Test
+    void pqcTableAccessRequiresBothFeedbackQueryAndInspectionRole() throws Exception {
+        var security = mock(SecurityFrameworkService.class);
+        var context = new StandardEvaluationContext();
+        context.setBeanResolver((ctx, name) -> security);
+        var parser = new SpelExpressionParser();
+        var table = parser.parseExpression(MesQcSamplingController.class.getMethod("table")
+                .getAnnotation(PreAuthorize.class).value());
+        var lookup = parser.parseExpression(MesQcSamplingController.class.getMethod("lookup", long.class,
+                cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingTable.InspectionLevel.class)
+                .getAnnotation(PreAuthorize.class).value());
+        when(security.hasPermission("mes:pro-feedback:query")).thenReturn(true);
+        assertEquals(false, table.getValue(context));
+        when(security.hasAnyRoles("pqc_permission", "pqc_leader_permission", "pqc_packaging_leader_permission"))
+                .thenReturn(true);
+        assertEquals(true, table.getValue(context));
+        assertEquals(false, lookup.getValue(context));
+        when(security.hasPermission("mes:pro-feedback:query")).thenReturn(false);
+        assertEquals(false, table.getValue(context));
+        when(security.hasAnyPermissions("mes:qc-template:query", "form:parser:query")).thenReturn(true);
+        assertEquals(true, table.getValue(context));
     }
 
     @Test

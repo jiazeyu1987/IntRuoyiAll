@@ -67,6 +67,8 @@ public class MesProBatchRecordExecutionSignatureRespVO {
 
     private LocalDateTime signedAt;
 
+    private LocalDateTime businessOccurredAt;
+
     private LocalDateTime selectedSignedAt;
 
     private LocalDateTime signatureDisplayAt;

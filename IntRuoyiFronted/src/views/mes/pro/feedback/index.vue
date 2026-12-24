@@ -158,6 +158,7 @@
               label="报工个数"
               align="right"
               prop="feedbackQuantity"
+              :formatter="decimalColumn"
               :width="getFeedbackColumnLayoutWidthString('feedbackQuantity', 110)"
               :min-width="getFeedbackColumnMinWidthString('feedbackQuantity', 110)"
               v-bind="sortColumnAttrs('feedbackQuantity')"
@@ -338,8 +339,8 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="报工数量" prop="feedbackQuantity" width="100" align="right" />
-          <el-table-column label="缓存池数量" prop="surplusPoolQuantity" width="110" align="right" />
+          <el-table-column label="报工数量" :formatter="decimalColumn" prop="feedbackQuantity" width="100" align="right" />
+          <el-table-column label="缓存池数量" :formatter="decimalColumn" prop="surplusPoolQuantity" width="110" align="right" />
           <el-table-column
             label="报工时间"
             prop="feedbackTime"
@@ -475,6 +476,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import FeedbackTraceDetail from './FeedbackTraceDetail.vue'
 const traceDetailRef = ref<InstanceType<typeof FeedbackTraceDetail>>()

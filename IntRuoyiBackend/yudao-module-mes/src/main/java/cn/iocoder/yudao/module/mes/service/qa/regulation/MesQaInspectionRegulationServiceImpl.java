@@ -86,6 +86,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.QA_INSPECTION
 @Service
 @Validated
 public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegulationService {
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.route.MesVersionFileService versionFiles;
+
 
     @jakarta.annotation.Resource
     private MesVersionOperateLogService versionOperateLogService;
@@ -1010,10 +1013,27 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         }
         MesQaInspectionRegulationVersionDO previous = version != null ? version
                 : versionMapper.selectLatestPublishedByRegulationId(regulation.getId());
+        var source = previous == null ? null : parseSnapshotRequest(previous);
+        Long currentVersionId = regulation.getCurrentVersionId() == null ? 0L : regulation.getCurrentVersionId();
+        // 先锁定规程再比较来源，避免旧草稿覆盖后来发布的版本（包括主动清空的状态）。
+        if ((version != null && source.getFileSourceVersionId() != null
+                && !Objects.equals(source.getFileSourceVersionId(), currentVersionId))
+                || (reqVO.getFileSourceVersionId() != null
+                && !Objects.equals(reqVO.getFileSourceVersionId(), currentVersionId))) {
+            throw exception(QA_INSPECTION_REGULATION_VERSION_CONFLICT, reqVO.getVersionNo());
+        }
+        reqVO.setFileSourceVersionId(currentVersionId);
+        var inherited = source == null ? null : source.getRegulationFile();
+        if (reqVO.getRegulationFile() == null) {
+            reqVO.setRegulationFile(inherited);
+        } else {
+            reqVO.setRegulationFile(versionFiles.bind(dccProjectCode == null ? "common" : "inspection",
+                    reqVO.getRegulationFile(), inherited));
+        }
         if (!Objects.equals(regulation.getOwnerModule(), MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON)) {
             // Omitted means retain the version's selection; [] explicitly clears it.
             if (reqVO.getCommonRegulationVersionIds() == null && previous != null) {
-                reqVO.setCommonRegulationVersionIds(parseSnapshotRequest(previous).getCommonRegulationVersionIds());
+                reqVO.setCommonRegulationVersionIds(source.getCommonRegulationVersionIds());
             }
             List<Long> effectiveIds = currentCommonVersionIds(
                     commonRegulationProductBindingMapper.selectEnabledByProjectId(dccProjectCode.getId()));
@@ -1031,7 +1051,7 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
             }
         }
         if (previous != null) {
-            var previousRequest = parseSnapshotRequest(previous);
+            var previousRequest = source;
             if (reqVO.getBatchRanges() == null && CollUtil.isNotEmpty(previousRequest.getBatchRanges())) {
                 throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, "已有检验范围，请在产品 QA 规程中确认分段或明确清空");
             }
@@ -1211,6 +1231,9 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
                 .regulationId(regulation.getId())
                 .publishedVersionId(version.getId())
                 .versionNo(version.getVersionNo())
+                .regulationFile(snapshotReq.getRegulationFile())
+                .fileSourceVersionId(STATUS_DRAFT.equals(version.getLifecycleStatus())
+                        ? snapshotReq.getFileSourceVersionId() : version.getId())
                 .draftRevision(version.getDraftRevision())
                 .effectiveDate(version.getEffectiveDate())
                 .publishedAt(version.getPublishedAt())

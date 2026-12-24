@@ -58,7 +58,7 @@
         <el-form-item label="等级依据" prop="levelBasis"><el-input v-model="createForm.levelBasis" type="textarea" :rows="2" maxlength="4000" show-word-limit /></el-form-item>
         <el-form-item label="发现位置"><el-input v-model="createForm.discoveryLocation" maxlength="255" /></el-form-item>
         <el-form-item label="紧急措施"><el-input v-model="createForm.emergencyAction" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
-        <el-form-item label-width="0" prop="signaturePassword"><SignatureCredentialInput v-model="createForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
+        <el-form-item label-width="0" prop="signaturePassword"><SignatureCredentialInput :signature="createFields" v-if="createVisible" v-model="createForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createLoading" @click="submitCreate">签名并发起</el-button></template>
     </el-dialog>
@@ -68,7 +68,7 @@
         <el-form-item label="不合格原因" required><el-input v-model="batchNcrForm.nonconformanceReason" type="textarea" :rows="4" maxlength="500" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="batchNcrForm.remark" type="textarea" :rows="2" maxlength="500" /></el-form-item>
         <el-form-item label="QA评审责任人" required><QaReviewerSelect v-model="batchNcrForm.qaReviewerUserId" placeholder="请选择具备QA处置权限的责任人" /></el-form-item>
-        <el-form-item label-width="0" required><SignatureCredentialInput v-model="batchNcrForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
+        <el-form-item label-width="0" required><SignatureCredentialInput :signature="ncrFields" v-if="batchNcrVisible" v-model="batchNcrForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="batchNcrVisible = false">取消</el-button><el-button type="danger" :loading="batchNcrLoading" @click="submitBatchNcr">签名并发起</el-button></template>
     </el-dialog>
@@ -76,6 +76,8 @@
 </template>
 
 <script setup lang="ts">
+import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { createSecureUuid } from '@/utils/uuid'
 import BatchExecutionCodeLink from '@/components/BatchExecutionCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -93,6 +95,8 @@ import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSele
 import { createCriticalDeviationReview } from '@/api/mes/pro/edhr/nonconformanceReview'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidationState'
+const createFields = createSignature()
+const ncrFields = createSignature()
 
 const message = useMessage()
 const approvalInvalidation = useApprovalCenterInvalidationStore()
@@ -217,7 +221,7 @@ const submitBatchNcr = async () => {
     qaReviewerUserId: batchNcrForm.qaReviewerUserId,
     batchExecutionId, activeOrderId, deviationIds: selectedCritical.value.map(row => row.id),
     nonconformanceReason: reason, remark: batchNcrForm.remark.trim() || undefined,
-    idempotencyKey: `EDHR_DEVIATION_NCR_SOURCE_${batchExecutionId ?? activeOrderId}_${createSecureUuid()}`, signaturePassword: password
+    idempotencyKey: `EDHR_DEVIATION_NCR_SOURCE_${batchExecutionId ?? activeOrderId}_${createSecureUuid()}`, ...ncrFields.capture(), signaturePassword: password
   }
   let isCurrent = batchNcrGuard.capture()
   const submitSession = approvalInvalidation.syncSession()
@@ -278,7 +282,7 @@ const submitCreate = async () => {
   createLoading.value = true
   createError.value = ''
   try {
-    await createDeviation({ ...createForm })
+    await createDeviation({ ...createFields.capture(), ...createForm })
     message.success('偏差已签名发起')
     createVisible.value = false
     await load()

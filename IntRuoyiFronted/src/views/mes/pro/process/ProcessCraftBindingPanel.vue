@@ -72,7 +72,7 @@
     </el-form>
     <el-form v-if="canMigrate" label-width="150px" class="mt-12px" @submit.prevent>
       <el-form-item label="缺失工序超量比例（%）">
-        <el-input-number v-model="migrationPercent" :min="0" :max="100" :precision="4" :disabled="creating" />
+        <el-input-number v-model="migrationPercent" :min="0" :max="100" v-decimal-display :precision="4" :disabled="creating" />
       </el-form-item>
       <p>仅补齐未配置的超量比例，保留已有比例、当前草稿的其他配置。现有正式设备、参数和损耗原因将迁入此草稿。</p>
       <el-form-item>
@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { ProRouteApi, type ProRouteVersionVO } from '@/api/mes/pro/route'
 import { ProRouteFlowConfigApi, type ProRouteProcessDeviceParameterConfigVO } from '@/api/mes/pro/route/flowconfig'
 import { checkPermi } from '@/utils/permission'

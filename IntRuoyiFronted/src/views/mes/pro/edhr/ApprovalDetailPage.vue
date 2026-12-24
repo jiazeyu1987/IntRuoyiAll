@@ -159,8 +159,8 @@
                         <strong>{{ formatApprovalDetailTime(row.signedAt) || '--' }}</strong>
                       </div>
                       <div class="edhr-detail__evidence-item">
-                        <span>业务发生时间</span>
-                        <strong>{{ formatApprovalDetailTime(row.selectedSignedAt) || '--' }}</strong>
+                        <span>实际完成时间</span>
+                        <strong>{{ formatApprovalDetailTime(row.businessOccurredAt) || '--' }}</strong>
                       </div>
                       <div class="edhr-detail__evidence-item">
                         <span>历史显示时间证据</span>
@@ -253,7 +253,7 @@
       <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon class="edhr-detail__alert" />
       <el-form label-width="96px">
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput v-model="actionForm.password" />
+          <SignatureCredentialInput :signature="actionFields" v-if="actionDialogVisible" v-model="actionForm.password" />
         </el-form-item>
         <el-form-item v-if="actionMode === 'reject'" label="驳回原因" required>
           <el-input v-model="actionForm.rejectReason" type="textarea" :rows="3" />
@@ -271,7 +271,7 @@
     <Dialog title="生成归档" v-model="archiveDialogVisible" width="520px">
       <el-form label-width="96px">
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput v-model="archiveForm.sealPassword" />
+          <SignatureCredentialInput :signature="archiveFields" v-if="archiveDialogVisible" v-model="archiveForm.sealPassword" />
         </el-form-item>
         <el-form-item label="归档备注">
           <el-input v-model="archiveForm.comment" type="textarea" :rows="3" />
@@ -294,6 +294,7 @@ import ExecutionCodeLink from '@/components/ExecutionCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import {
@@ -323,6 +324,8 @@ import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidat
 import { formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import ExecutionRenderer from './ExecutionRenderer.vue'
 import { buildSignatureTimePayload } from './signatureTime'
+const actionFields = createSignature()
+const archiveFields = createSignature()
 
 defineOptions({ name: 'MesProFeedbackEdhrApprovalDetail' })
 
@@ -353,7 +356,8 @@ const SIGNATURE_ACTION_LABELS: Record<EdhrSignatureSummaryVO['actionType'], stri
   ARCHIVE_SEAL: '归档封存'
 }
 const SIGNATURE_MODE_LABELS: Record<EdhrSignatureSummaryVO['signatureMode'], string> = {
-  PASSWORD: '密码签名'
+  PASSWORD: '密码签名',
+  PIN: 'PIN 码签名'
 }
 const SIGNATURE_TIME_MODE_LABELS: Record<
   NonNullable<EdhrSignatureSummaryVO['signatureTimeMode']>,
@@ -753,7 +757,7 @@ const submitAction = async () => {
       approvalSnapshotId: detail.value.approvalSnapshotId!,
       approvalSnapshotHash: detail.value.approvalSnapshotHash!,
       bpmTaskId: detail.value.bpmTaskId!,
-      password: actionForm.password.trim(),
+      ...actionFields.capture(), password: actionForm.password.trim(),
       comment: actionForm.comment.trim() || undefined,
       signatureTime: buildSignatureTimePayload()
     }
@@ -810,7 +814,7 @@ const handleGenerateArchive = async () => {
     latestArchive.value = await generateEdhrExecutionArchive({
       executionId: detail.value.id,
       artifactType: EDHR_EXECUTION_ARCHIVE_ARTIFACT_PDF,
-      sealPassword: archiveForm.sealPassword.trim(),
+      ...archiveFields.capture(), sealPassword: archiveForm.sealPassword.trim(),
       comment: archiveForm.comment.trim() || undefined,
       signatureTime: buildSignatureTimePayload()
     })

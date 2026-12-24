@@ -657,6 +657,7 @@ export interface EdhrBatchExecutionReviewSignatureRecord {
   comment?: string
   aggregateHash?: string
   signedAt?: string
+  businessOccurredAt?: string | number
   selectedSignedAt?: string
   signatureDisplayAt?: string
   signatureTimeMode?: string

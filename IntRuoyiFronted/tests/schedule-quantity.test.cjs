@@ -12,6 +12,8 @@ runInNewContext(compiled.outputText, context)
 const { formatQuantity, wholePieceScheduleHint } = context.exports
 
 test('fractional demand stays visible and explains whole piece scheduling', () => {
+  assert.equal(formatQuantity(1.001), '1')
+  assert.equal(wholePieceScheduleHint(1.001), '剩余按 2 个排程')
   assert.equal(formatQuantity(2019 * 0.8), '1615.2')
   assert.equal(wholePieceScheduleHint(2019 * 0.8), '剩余按 1616 个排程')
   assert.equal(Math.ceil(Math.ceil(2019 * 0.8) * 60 / 50), 1940)

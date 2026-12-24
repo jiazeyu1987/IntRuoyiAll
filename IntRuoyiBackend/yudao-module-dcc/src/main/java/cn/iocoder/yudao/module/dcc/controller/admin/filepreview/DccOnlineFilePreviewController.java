@@ -47,6 +47,9 @@ public class DccOnlineFilePreviewController {
     @Resource
     private DccOnlineFilePreviewService previewService;
 
+    @Resource
+    private cn.iocoder.yudao.module.infra.service.file.FileService files;
+
     @GetMapping("/files/{fileId}/preview-metadata")
     @Operation(summary = "Get unified online file preview metadata")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query', "
@@ -55,6 +58,7 @@ public class DccOnlineFilePreviewController {
     public CommonResult<DccControlledFilePreviewMetadataRespVO> getPreviewMetadata(
             @PathVariable("fileId") Long fileId,
             HttpServletRequest request) {
+        cn.iocoder.yudao.module.infra.service.file.VersionFilePaths.requireOrdinary(files.getFile(fileId).getPath());
         return success(previewService.getPreviewMetadata(getLoginUserId(), fileId,
                 auditContext(request, null)));
     }

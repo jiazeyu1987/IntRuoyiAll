@@ -324,7 +324,8 @@ public class MesProRouteTreeService {
     private static List<Map<String, Object>> differences(Object before, Object after, String path) {
         List<Map<String, Object>> result = new ArrayList<>();
         if (Objects.equals(before, after)) return result;
-        if (before instanceof JSONObject old && after instanceof JSONObject next) {
+        if (!"configSnapshots.productionRecord".equals(path)
+                && before instanceof JSONObject old && after instanceof JSONObject next) {
             Set<String> keys = new TreeSet<>(old.keySet()); keys.addAll(next.keySet());
             for (String key : keys) result.addAll(differences(old.get(key), next.get(key), path.isEmpty() ? key : path + "." + key));
         } else {

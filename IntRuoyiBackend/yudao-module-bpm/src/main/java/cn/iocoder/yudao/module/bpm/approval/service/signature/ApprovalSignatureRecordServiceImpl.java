@@ -67,7 +67,6 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
                 idempotencyKey(context, imageSnapshot, reason),
                 null,
                 null));
-        signatureImageSnapshotProvider.markReferenced(imageSnapshot.getImageId());
         return ApprovalSignatureRecordResult.builder()
                 .recordId(signature.signatureId())
                 .unifiedSignatureId(signature.signatureId())

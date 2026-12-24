@@ -71,9 +71,8 @@ public class MesRouteProcessSopPreviewService {
         if (!SYSTEM_FILE.matcher(fileUrl).matches()) throw invalidParamException("请使用系统上传返回的 SOP 文件地址");
         FileDO file = resolveSystemFile(fileUrl);
         if (!ownUpload(file)) throw invalidParamException("请使用本人在工艺流程中上传的 SOP 文件");
-        if (file.getSize() == null || file.getSize() <= 0 || file.getSize() >= 5 * 1024 * 1024
-                || !file.getPath().matches("(?i).+\\.(pdf|docx?|png|jpe?g|webp)$")) {
-            throw invalidParamException("SOP 仅支持小于 5MB 的 PDF、Word、PNG、JPG、JPEG 或 WebP 文件");
+        if (file.getSize() == null || file.getSize() <= 0 || file.getSize() >= 5 * 1024 * 1024) {
+            throw invalidParamException("SOP 文件不能为空，且必须小于 5MB");
         }
     }
 

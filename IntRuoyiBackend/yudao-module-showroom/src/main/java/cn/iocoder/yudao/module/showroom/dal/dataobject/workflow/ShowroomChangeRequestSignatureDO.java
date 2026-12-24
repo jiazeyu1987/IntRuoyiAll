@@ -41,5 +41,6 @@ public class ShowroomChangeRequestSignatureDO extends TenantBaseDO {
     private String comment;
 
     private LocalDateTime signedAt;
+    private LocalDateTime businessOccurredAt;
 
 }

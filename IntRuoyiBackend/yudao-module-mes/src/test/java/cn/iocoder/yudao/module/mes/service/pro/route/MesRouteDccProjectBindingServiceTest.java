@@ -69,9 +69,56 @@ class MesRouteDccProjectBindingServiceTest {
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
+    private cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService craftService;
+    @Mock
     private MesProRouteProductService routeProductService;
     @Mock
     private MesProRouteCandidateConfigService candidateConfigService;
+
+    @Test
+    void publishedRouteReportsLockedEvenWhenEditingANewDraft() {
+        when(routeMapper.selectById(100L)).thenReturn(route(100L));
+        when(bindingMapper.selectCurrentByRouteId(100L)).thenReturn(binding(10L, 100L, 200L, 3L, false));
+        when(routeVersionMapper.hasPublishedVersion(100L)).thenReturn(true);
+
+        var result = service.getBinding(100L);
+
+        assertTrue(result.isProjectLocked());
+        assertEquals(200L, result.getDccProjectCodeId());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {200L, 201L})
+    void publishedRouteRejectsEvenSameProjectSaveBeforeProductOrBomClearing(long projectId) {
+        when(routeMapper.selectByIdForUpdate(100L)).thenReturn(route(100L));
+        when(bindingMapper.selectCurrentByRouteIdForUpdate(100L)).thenReturn(binding(10L, 100L, 200L, 3L, false));
+        when(routeVersionMapper.hasPublishedVersion(100L)).thenReturn(true);
+
+        var error = assertThrows(ServiceException.class, () -> service.saveBinding(
+                new MesRouteDccProjectBindingSaveReqVO().setRouteId(100L).setRouteVersionId(500L)
+                        .setDccProjectCodeId(projectId).setExpectedVersion(3L).setConfirmedProductItemIds(List.of(1001L))));
+
+        assertTrue(error.getMessage().contains("已正式发布"));
+        var order = inOrder(craftService, routeMapper, routeVersionMapper);
+        order.verify(craftService).lockCatalog();
+        order.verify(routeMapper).selectByIdForUpdate(100L);
+        order.verify(routeVersionMapper).hasPublishedVersion(100L);
+        verifyNoInteractions(projectGuard, routeProductMapper, routeProductBomMapper, candidateConfigService);
+        verify(bindingMapper, never()).markDeletedById(any());
+        verify(bindingMapper, never()).insert(any(MesRouteDccProjectBindingDO.class));
+    }
+
+    @Test
+    void publishedRouteCannotBeUnbound() {
+        when(routeMapper.selectByIdForUpdate(100L)).thenReturn(route(100L));
+        when(bindingMapper.selectCurrentByRouteIdForUpdate(100L)).thenReturn(binding(10L, 100L, 200L, 3L, false));
+        when(routeVersionMapper.hasPublishedVersion(100L)).thenReturn(true);
+        var error = assertThrows(ServiceException.class, () -> service.deleteBinding(100L, 3L));
+        assertTrue(error.getMessage().contains("已正式发布"));
+        verify(craftService).lockCatalog();
+        verify(bindingMapper, never()).markDeletedById(any());
+        verify(bindingMapper, never()).insert(any(MesRouteDccProjectBindingDO.class));
+    }
 
     @Test
     void bindInitialRoute_createsVersionOneFromExpectedZero() {
@@ -94,6 +141,7 @@ class MesRouteDccProjectBindingServiceTest {
         assertEquals(1L, captor.getValue().getVersion());
         assertFalse(Boolean.TRUE.equals(captor.getValue().getDeleted()));
         assertEquals(1L, result.getVersion());
+        assertFalse(result.isProjectLocked());
         assertEquals(200L, result.getDccProjectCodeId());
         assertTrue(result.getBound());
     }

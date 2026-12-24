@@ -86,6 +86,29 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     @Mock
     private GxpAuditService gxpAuditService;
 
+    @Mock private cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageService signatureImages;
+    @Mock private cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor signatureWriter;
+    @Mock private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService signatureVerifier;
+    @Mock private cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService systemSigners;
+    @Mock private java.time.Clock clock;
+    @Mock private MesSystemSignatureAuthenticator authentication;
+
+    private void stubSigningUser(String name) {
+        var user = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        user.setNickname(name);
+        when(adminUserApi.getUser(99L)).thenReturn(user);
+        var signer = new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                1L, "SYSTEM_USER", 99L, 99L, "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "request-1");
+        when(authentication.authenticate(eq(99L), any(), any())).thenReturn(signer);
+        if (!name.isBlank()) {
+            when(signatureImages.requireActiveSnapshotLocked(99L)).thenReturn(
+                    cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageSnapshot.builder()
+                            .imageId(71L).versionNo(3).fileId(91L).fileUrl("/file/91").sha256("a".repeat(64))
+                            .contentType("image/png").fileSize(512L).imageStatus("ACTIVE").verifiedStatus("VALID").build());
+        }
+    }
+
+    @org.mockito.Spy private MesBatchRecordSignatureSubjectAdapter subjectAdapter = new MesBatchRecordSignatureSubjectAdapter();
     @InjectMocks
     private MesProBatchRecordExecutionSignatureService signatureService;
 
@@ -96,11 +119,14 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         stubActorSnapshot();
         when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
                 .thenReturn(unifiedSignatureResult(7001L));
-        when(electronicSignatureService.signAuthorized(any(ElectronicSignatureCommand.class), any(), org.mockito.ArgumentMatchers.isNull()))
-                .thenReturn(unifiedSignatureResult(7001L));
+        stubSigningUser("正式审批人");
+        when(signatureWriter.executeAuthenticated(any(), any())).thenReturn(unifiedSignatureResult(7001L));
         var opinions = java.util.Arrays.asList("普通中文", "第一行\n第二行", "第一行\r\n第二行", "第一段\t第二段",
                 "意见\"引号\"\\原路径", "PQC_RELEASE", "APPROVE", null);
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+        try (var security = mockStatic(SecurityFrameworkUtils.class);
+             var tenant = mockStatic(TenantContextHolder.class);
+             var protocol = mockStatic(MesSignatureContentProtocol.class)) {
+            tenant.when(TenantContextHolder::getRequiredTenantId).thenReturn(1L);
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             for (String opinion : opinions) {
                 signatureService.recordPqcReleaseSignature(99L, 900L, 700L, "secret", opinion);
@@ -112,14 +138,13 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         }
         var captor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
         verify(electronicSignatureService, times(opinions.size())).sign(captor.capture());
-        var pqcCommands = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
-        var identities = ArgumentCaptor.forClass(AuthorizedSignatureIdentity.class);
-        verify(electronicSignatureService, times(opinions.size())).signAuthorized(pqcCommands.capture(), identities.capture(), org.mockito.ArgumentMatchers.isNull());
+        var pqcCommands = ArgumentCaptor.forClass(cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest.class);
+        verify(signatureWriter, times(opinions.size())).executeAuthenticated(pqcCommands.capture(), any());
         var allCommands = new java.util.ArrayList<ElectronicSignatureCommand>();
         for (int index = 0; index < opinions.size(); index++) {
-            allCommands.add(pqcCommands.getAllValues().get(index));
+            allCommands.add(pqcCommands.getAllValues().get(index).command());
             allCommands.add(captor.getAllValues().get(index));
-            assertEquals(new AuthorizedSignatureIdentity(AuthorizedSignatureIdentity.SYSTEM_USER, 99L, "正式审批人"), identities.getAllValues().get(index));
+            assertEquals("正式审批人", pqcCommands.getAllValues().get(index).displayName());
         }
         // Invoke the actual production canonicalizer; it is intentionally package-private.
         var canonicalizer = Class.forName("cn.iocoder.yudao.module.signature.service.ElectronicSignatureJsonCanonicalizer")
@@ -213,40 +238,41 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
 
     @Test
     void recordMarketReleaseSignature_usesFormalTransactionScopedAction() {
-        when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-        when(adminUserService.getUser(99L)).thenReturn(snapshotUser("上市放行人"));
-        stubActorSnapshot();
-        when(electronicSignatureService.signAuthorized(any(ElectronicSignatureCommand.class), any(), org.mockito.ArgumentMatchers.isNull()))
-                .thenReturn(unifiedSignatureResult(7301L));
-
-        Long signatureId = signatureService.recordMarketReleaseSignature(
-                99L, 900L, 700L, "secret", "上市放行");
-
-        ArgumentCaptor<ElectronicSignatureCommand> captor =
-                ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
-        verify(adminUserApi).reauthenticateForSignature(99L, "secret");
-        var identity = ArgumentCaptor.forClass(AuthorizedSignatureIdentity.class);
-        verify(electronicSignatureService).signAuthorized(captor.capture(), identity.capture(), org.mockito.ArgumentMatchers.isNull());
-        assertEquals(new AuthorizedSignatureIdentity(AuthorizedSignatureIdentity.SYSTEM_USER, 99L, "上市放行人"), identity.getValue());
+        stubSigningUser("上市放行人");
+        when(signatureWriter.executeAuthenticated(any(), any())).thenReturn(unifiedSignatureResult(7301L));
+        Long signatureId;
+        try (var security = mockStatic(SecurityFrameworkUtils.class);
+             var tenant = mockStatic(TenantContextHolder.class);
+             var protocol = mockStatic(MesSignatureContentProtocol.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            tenant.when(TenantContextHolder::getRequiredTenantId).thenReturn(1L);
+            signatureId = signatureService.recordMarketReleaseSignature(99L, 900L, 700L, "secret", "上市放行");
+        }
+        var request = ArgumentCaptor.forClass(cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest.class);
+        verify(authentication).authenticate(eq(99L), eq("secret"), any());
+        verify(signatureWriter).executeAuthenticated(request.capture(), any());
+        assertEquals("上市放行人", request.getValue().displayName());
+        var marketCommand = request.getValue().command();
         verify(electronicSignatureService, never()).sign(any());
         assertEquals(7301L, signatureId);
-        assertEquals("MARKET_RELEASE", captor.getValue().actionCode());
-        assertEquals("MES_BATCH_RECORD", captor.getValue().subjectType());
-        assertEquals("上市放行", captor.getValue().reason());
-        assertTrue(captor.getValue().idempotencyKey().startsWith("MES|99|MARKET_RELEASE|"));
+        assertEquals("MARKET_RELEASE", marketCommand.actionCode());
+        assertEquals("MES_BATCH_RECORD", marketCommand.subjectType());
+        assertEquals("上市放行", marketCommand.reason());
+        assertTrue(marketCommand.idempotencyKey().startsWith("MES|99|MARKET_RELEASE|"));
         String subjectPayload = new String(
-                Base64.getUrlDecoder().decode(captor.getValue().subjectId()),
+                Base64.getUrlDecoder().decode(marketCommand.subjectId()),
                 StandardCharsets.UTF_8);
         assertTrue(subjectPayload.contains("\nMARKET_RELEASE\n"));
         assertTrue(subjectPayload.contains("\nEDHR_MARKET_RELEASE\n700\n上市放行\n"));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "NONCONFORMANCE_REVIEW_CREATE", "PRODUCTION_REVIEW", "PQC_REVIEW"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "NONCONFORMANCE_REVIEW_CREATE", "PRODUCTION_REVIEW", "PQC_REVIEW", "RELEASE_SUBMIT", "MARKET_RELEASE_REJECT", "NONCONFORMANCE_REJECT"})
     void releaseSignaturePersistsFrozenIdentityThroughRealKernelAndQuery(String action) {
         var records = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class);
         var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "adminUserApi", adminUserApi);
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(kernel);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "signatureRecordMapper", records);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "gxpAuditService", gxpAuditService);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "subjectAdapters", List.of(new MesBatchRecordSignatureSubjectAdapter()));
@@ -254,11 +280,33 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         when(provider.identityDomain()).thenReturn("SYSTEM_USER");
         when(provider.credentialType(99L)).thenReturn("PASSWORD");
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "authenticationProviders", List.of(provider));
+        boolean team = action.endsWith("_REVIEW");
         String originalName = action + "原签姓名";
+        if (!team) {
+            stubSigningUser(originalName);
+            when(provider.lockAndRevalidate(any(), any())).thenAnswer(call -> call.getArgument(0));
+            var writer = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor(
+                    records, gxpAuditService, List.of(provider), java.time.Clock.fixed(
+                    java.time.Instant.parse("2026-12-24T01:35:00Z"), java.time.ZoneOffset.UTC));
+            var creation = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationVerificationService.class);
+            when(creation.verifySignatureCreation(any())).thenReturn(
+                    new cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationVerification("CONSISTENT", List.of(), 7502L));
+            var verifier = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService(records, creation);
+            org.springframework.test.util.ReflectionTestUtils.setField(signatureService, "signatureWriter", writer);
+            org.springframework.test.util.ReflectionTestUtils.setField(signatureService, "signatureVerifier", verifier);
+            var request = new org.springframework.mock.web.MockHttpServletRequest();
+            request.addHeader("X-Signature-Business-Time", "2026-12-23T19:30:00");
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(request));
+        }
         var signer = snapshotUser(originalName);
-        when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-        when(adminUserService.getUser(99L)).thenReturn(signer);
-        stubActorSnapshot();
+        if (team) {
+            when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
+            when(adminUserService.getUser(99L)).thenReturn(signer);
+            stubActorSnapshot();
+            when(electronicSignatureService.signAuthorized(any(), any(), org.mockito.ArgumentMatchers.isNull()))
+                    .thenAnswer(call -> kernel.signAuthorized(call.getArgument(0), call.getArgument(1), null));
+        }
         var saved = new java.util.concurrent.atomic.AtomicReference<cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO>();
         when(records.insert(any(cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO.class))).thenAnswer(call -> {
             var record = (cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO) call.getArgument(0);
@@ -267,12 +315,14 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             return 1;
         });
         when(records.selectById(7501L)).thenAnswer(call -> saved.get());
-        when(electronicSignatureService.signAuthorized(any(), any(), org.mockito.ArgumentMatchers.isNull()))
-                .thenAnswer(call -> kernel.signAuthorized(call.getArgument(0), call.getArgument(1), null));
         TenantContextHolder.setTenantId(1L);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
-            Long id = action.endsWith("_REVIEW")
+            Long id = "RELEASE_SUBMIT".equals(action)
+                    ? signatureService.recordReleaseSubmission(99L, 900L, 700L, "unit-only-credential", "申请", "key").signatureId()
+                    : action.endsWith("_REJECT")
+                    ? signatureService.recordBatchActionSignature(99L, 900L, "unit-only-credential", "退回", action, "退回", "a".repeat(64))
+                    : team
                     ? signatureService.recordTeamLeaderReviewSignature(99L, "unit-only-credential", "组长复核:" + action,
                         new MesTeamLeaderReviewSignatureContext(1001L, "APPROVED", "a".repeat(64), null, null, null))
                     : "NONCONFORMANCE_REVIEW_CREATE".equals(action)
@@ -292,7 +342,15 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals(99L, identity.path("operatorId").asLong());
             assertEquals(1L, identity.path("tenantId").asLong());
             assertEquals(originalName, identity.path("displayName").asText());
-            assertEquals("SESSION_PLUS_SELECTED_USER_PASSWORD", record.getAuthenticationMethod());
+            assertEquals(team ? "SESSION_PLUS_SELECTED_USER_PASSWORD" : "SESSION_PLUS_PASSWORD", record.getAuthenticationMethod());
+            if (!team) {
+                assertEquals("V2", record.getEvidenceFormatVersion());
+                assertEquals(LocalDateTime.of(2026, 12, 23, 19, 30), record.getBusinessOccurredAt());
+                assertEquals(LocalDateTime.of(2026, 12, 24, 9, 35), record.getSignedAt());
+                assertEquals("CAPTURED", JsonUtils.parseTree(record.getCanonicalContentJson()).at("/signatureImage/state").asText());
+                verify(signatureImages).markReferencedLocked(99L, 71L);
+                verify(authentication).authenticate(eq(99L), eq("unit-only-credential"), any());
+            }
             assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(record.getCanonicalContentJson()), record.getContentHash());
             String frozenJson = record.getCanonicalContentJson(), frozenEvidenceHash = record.getEvidenceHash();
             signer.setNickname("改名后的当前账号");
@@ -304,29 +362,44 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals(frozenJson, evidence.canonicalContentJson());
             assertEquals(frozenEvidenceHash, evidence.evidenceHash());
             if ("PQC_RELEASE".equals(action)) {
-                cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderSignatureEvidenceService.requirePqcCanonical(evidence);
+                var factService = (cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService)
+                        org.springframework.test.util.ReflectionTestUtils.getField(signatureService, "signatureVerifier");
+                cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderSignatureEvidenceService
+                        .requirePqcCanonical(evidence, factService.requireVerifiedFact(id));
             }
-            verify(adminUserApi, times(2)).reauthenticateForSignature(99L, "unit-only-credential");
+            verify(adminUserApi, times(team ? 2 : 0)).reauthenticateForSignature(99L, "unit-only-credential");
             verify(records, times(1)).insert(any(cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecordDO.class));
             verify(gxpAuditService).append(any(GxpAuditCommand.class));
             verify(signatureMapper, never()).insert(any(MesProBatchRecordExecutionSignatureDO.class));
-        } finally { TenantContextHolder.clear(); }
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            TenantContextHolder.clear();
+        }
     }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "NONCONFORMANCE_REVIEW_CREATE", "TEAM_LEADER_REVIEW"})
     void releaseSignatureRejectsMissingNameBeforeKernelWrite(String action) {
-        when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(" "));
-        assertServiceException(() -> {
+        if ("TEAM_LEADER_REVIEW".equals(action)) {
+            when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser(" "));
+        } else {
+            stubSigningUser(" ");
+        }
+        try (var security = mockStatic(SecurityFrameworkUtils.class); var tenant = mockStatic(TenantContextHolder.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            tenant.when(TenantContextHolder::getRequiredTenantId).thenReturn(1L);
+            assertServiceException(() -> {
             if ("TEAM_LEADER_REVIEW".equals(action)) signatureService.recordTeamLeaderReviewSignature(99L, "unit-only-credential", "复核",
                     new MesTeamLeaderReviewSignatureContext(1001L, "APPROVED", "a".repeat(64), null, null, null));
             else if ("NONCONFORMANCE_REVIEW_CREATE".equals(action)) signatureService.recordNonconformanceReviewCreateSignature(99L, 90L, "unit-only-credential", "软件测试发起评审", "a".repeat(64));
             else if ("QA_DISPOSITION".equals(action)) signatureService.recordQaDispositionSignature(99L, 90L, "unit-only-credential", "符合要求", "a".repeat(64));
             else if ("PQC_RELEASE".equals(action)) signatureService.recordPqcReleaseSignature(99L, 900L, 700L, "unit-only-credential", "符合要求");
             else signatureService.recordMarketReleaseSignature(99L, 900L, 700L, "unit-only-credential", "符合要求");
-        }, PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
-        org.mockito.Mockito.verifyNoInteractions(electronicSignatureService, signatureMapper);
+            }, "TEAM_LEADER_REVIEW".equals(action) ? PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED
+                    : PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
+        }
+        org.mockito.Mockito.verifyNoInteractions(electronicSignatureService, signatureMapper, signatureWriter);
     }
 
     @Test
@@ -344,26 +417,45 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
 
     @Test
     void recordDeviationInitiationSignature_bindsCanonicalDeviationToElectronicSignature() {
-        when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-        when(adminUserService.getUser(99L)).thenReturn(snapshotUser("偏差发起人"));
-        stubActorSnapshot();
-        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
-                .thenReturn(unifiedSignatureResult(7401L));
-
-        Long signatureId = signatureService.recordDeviationInitiationSignature(
-                99L, 900L, 501L, "PC-202609-0001", "BATCH-900", "secret", "deviation-content-hash");
-
-        ArgumentCaptor<ElectronicSignatureCommand> captor =
-                ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
-        verify(adminUserApi).reauthenticateForSignature(99L, "secret");
-        verify(electronicSignatureService).sign(captor.capture());
+        var signer = new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                71L, "SYSTEM_USER", 99L, 99L, "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "deviation-test");
+        var user = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        user.setNickname("偏差发起人");
+        when(adminUserApi.getUser(99L)).thenReturn(user);
+        var image = cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageSnapshot.builder()
+                .imageId(71L).versionNo(3).fileId(91L).fileUrl("/file/91").sha256("a".repeat(64))
+                .contentType("image/png").fileSize(512L).imageStatus("ACTIVE").verifiedStatus("VALID").build();
+        when(signatureImages.requireActiveSnapshotLocked(99L)).thenReturn(image);
+        when(signatureWriter.executeAuthenticated(any(), eq(signer))).thenReturn(unifiedSignatureResult(7401L));
+        var request = ArgumentCaptor.forClass(cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest.class);
+        Long signatureId;
+        try (var security = mockStatic(SecurityFrameworkUtils.class);
+             var tenant = mockStatic(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.class);
+             var protocol = mockStatic(MesSignatureContentProtocol.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            tenant.when(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder::getRequiredTenantId).thenReturn(71L);
+            signatureId = signatureService.recordDeviationInitiationSignature(
+                    99L, 900L, 501L, "PC-202609-0001", "BATCH-900", signer, "deviation-content-hash");
+        }
+        verify(authorizationService).validateElectronicSignatureEnabledLocked(99L);
+        verify(signatureWriter).executeAuthenticated(request.capture(), eq(signer));
+        verify(signatureVerifier).requireVerifiedFact(7401L);
+        verify(signatureImages).markReferencedLocked(99L, 71L);
+        var captured = request.getValue().signatureImage();
+        assertEquals("CAPTURED", captured.path("state").asText());
+        assertEquals("3", captured.at("/snapshot/versionNo").asText());
+        assertEquals("91", captured.at("/snapshot/fileId").asText());
+        assertEquals("a".repeat(64), captured.at("/snapshot/sha256").asText());
+        assertEquals("偏差发起人", request.getValue().displayName());
+        var command = request.getValue().command();
+        assertNull(command.credential());
         assertEquals(7401L, signatureId);
-        assertEquals("DEVIATION_INITIATION", captor.getValue().actionCode());
-        assertEquals("MES_BATCH_RECORD", captor.getValue().subjectType());
-        assertEquals("发起偏差 PC-202609-0001，批记录 BATCH-900", captor.getValue().reason());
-        assertTrue(captor.getValue().idempotencyKey().startsWith("MES|99|DEVIATION_INITIATION|"));
+        assertEquals("DEVIATION_INITIATION", command.actionCode());
+        assertEquals("MES_BATCH_RECORD", command.subjectType());
+        assertEquals("发起偏差 PC-202609-0001，批记录 BATCH-900", command.reason());
+        assertTrue(command.idempotencyKey().startsWith("MES|99|DEVIATION_INITIATION|"));
         String subjectPayload = new String(
-                Base64.getUrlDecoder().decode(captor.getValue().subjectId()),
+                Base64.getUrlDecoder().decode(command.subjectId()),
                 StandardCharsets.UTF_8);
         assertTrue(subjectPayload.contains("\nDEVIATION_INITIATION\n"));
         assertTrue(subjectPayload.contains("\nEDHR_DEVIATION\n501\n"));

@@ -247,6 +247,7 @@
           ><template #default="{ row }"
             ><el-input-number
               v-if="numeric(row) && !row.validationMode"
+              v-decimal-display
               v-model="row.lowerLimit"
               controls-position="right"
               class="!w-100px" /></template
@@ -255,6 +256,7 @@
           ><template #default="{ row }"
             ><el-input-number
               v-if="numeric(row) && !row.validationMode"
+              v-decimal-display
               v-model="row.upperLimit"
               controls-position="right"
               class="!w-100px" /></template
@@ -270,6 +272,7 @@
             /></el-select>
             <el-input-number
               v-else-if="numeric(row)"
+              v-decimal-display
               v-model="row.defaultValue"
               controls-position="right"
               class="!w-120px"
@@ -449,6 +452,8 @@
   <SharedChangeDialog ref="sharedChangeDialog" @submitted="load" />
 </template>
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { checkPermi } from '@/utils/permission'
 import ProcessRegroupDetails from '../process/ProcessRegroupDetails.vue'
 import type { ProcessRegroupImpact } from '@/api/mes/pro/process'
@@ -718,10 +723,10 @@ const parameterText = (p?: CraftParameter) =>
         p.standardText,
         p.unit ? '单位 ' + p.unit : '',
         formatParameterRanges(p),
-        p.lowerLimit != null ? '下限 ' + p.lowerLimit : '',
-        p.upperLimit != null ? '上限 ' + p.upperLimit : '',
+        p.lowerLimit != null ? '下限 ' + displayDecimal(p.lowerLimit) : '',
+        p.upperLimit != null ? '上限 ' + displayDecimal(p.upperLimit) : '',
         p.defaultValue != null
-          ? '默认 ' + p.defaultValue
+          ? '默认 ' + displayDecimal(p.defaultValue)
           : p.defaultText
             ? '默认 ' + p.defaultText
             : '',

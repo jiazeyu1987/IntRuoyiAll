@@ -12,7 +12,7 @@
       <el-table-column label="物料名称" align="center" prop="itemName" />
       <el-table-column label="规格型号" align="center" prop="specification" />
       <el-table-column label="单位" align="center" prop="unitMeasureName" />
-      <el-table-column label="入库数量" align="center" prop="receivedQuantity" />
+      <el-table-column label="入库数量" align="center" :formatter="decimalColumn" prop="receivedQuantity" />
       <el-table-column label="批次号" align="center" prop="batchCode" />
     </el-table>
     <Pagination
@@ -28,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { checkPermi } from '@/utils/permission'
 import { WmItemReceiptLineApi } from '@/api/mes/wm/itemreceipt/line'
 import MdItemForm from '@/views/mes/md/item/MdItemForm.vue'

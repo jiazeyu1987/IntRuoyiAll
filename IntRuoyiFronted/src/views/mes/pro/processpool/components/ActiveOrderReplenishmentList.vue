@@ -11,7 +11,7 @@
       </el-table-column>
       <el-table-column prop="materialName" label="物料名称" min-width="165" />
       <el-table-column prop="lotNumber" label="批号" min-width="120" />
-      <el-table-column prop="actualQuantity" label="实补数量" width="100" />
+      <el-table-column :formatter="decimalColumn" prop="actualQuantity" label="实补数量" width="100" />
       <el-table-column label="单据状态" width="110">
         <template #default="{ row }">{{ statusName(row.documentStatus) }}</template>
       </el-table-column>
@@ -24,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { ref } from 'vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { getActiveOrderReplenishments, type ActiveOrderReplenishmentLine } from '@/api/mes/pro/processpool/replenishment'

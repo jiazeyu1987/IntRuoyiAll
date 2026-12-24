@@ -88,7 +88,9 @@ export const validateDistributionFacts = (
   return rows.map(row => ({ ...row }))
 }
 
-export interface DistributionReceiptCommand {
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
+
+export interface DistributionReceiptCommand extends SignatureFields {
   controlledFileId: WorkflowId
   distributionId: WorkflowId
   recipientId: WorkflowId

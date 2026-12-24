@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
 import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
@@ -269,6 +270,9 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             reqVO.setReceiverName(null);
         }
         String payloadHash = buildCreatePayloadHash(reqVO);
+        // A completed request can be replayed without a credential. A new request must authenticate.
+        var signer = StrUtil.isBlank(reqVO.getSignaturePassword()) ? null
+                : executionSignatureService.authenticateDeviation(actorUserId, reqVO.getSignaturePassword(), idempotencyKey);
 
         MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
@@ -296,7 +300,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             }
             return toResp(existing);
         }
-        if (StrUtil.isBlank(reqVO.getSignaturePassword())) {
+        if (signer == null) {
             throw exception(PRO_EDHR_DEVIATION_SIGNATURE_REQUIRED);
         }
 
@@ -375,13 +379,13 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         MesWorkflowDiagnostics.stage("SIGN_DEVIATION_INITIATION");
         Long signatureId = batch == null ? executionSignatureService.recordActiveOrderDeviationInitiationSignature(
                 actorUserId, order.getId(), deviation.getId(), deviationCode, workOrder.getCode(),
-                reqVO.getSignaturePassword(), contentHash) : executionSignatureService.recordDeviationInitiationSignature(
+                signer, contentHash) : executionSignatureService.recordDeviationInitiationSignature(
                 actorUserId,
                 batch.getId(),
                 deviation.getId(),
                 deviationCode,
                 batch.getBatchExecutionCode(),
-                reqVO.getSignaturePassword(),
+                signer,
                 contentHash);
         if (signatureId == null || signatureId <= 0) {
             throw exception(PRO_EDHR_DEVIATION_CREATE_FAILED);
@@ -576,6 +580,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         payload.put("emergencyAction", trimToNull(reqVO.getEmergencyAction()));
         payload.put("levelBasis", reqVO.getLevelBasis().trim());
         payload.put("idempotencyKey", reqVO.getIdempotencyKey());
+        SignatureBusinessTime.bindRequest(payload);
         // signaturePassword is intentionally excluded from persisted hashes and canonical payloads.
         return DigestUtil.sha256Hex(JSON.toJSONString(payload));
     }

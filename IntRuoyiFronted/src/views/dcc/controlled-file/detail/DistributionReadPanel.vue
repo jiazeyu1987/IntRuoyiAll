@@ -38,6 +38,7 @@
   </ContentWrap>
 </template>
 <script setup lang="ts">
+import { signatureFieldsOf } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import { readDccDistributionRoute, type DccDistributionReadIdentity } from '@/utils/dccDistributionNavigation'
 import { getControlledFilePreviewMetadata, acknowledgeElectronicDistribution, confirmDistributionOfficeOpened,
@@ -120,7 +121,10 @@ const saveReceipt = async (command: DistributionReceiptCommand): Promise<boolean
   receiptAcknowledged.value = metadata.receiptAcknowledged
   if (receiptAcknowledged.value) throw new Error('该文件已签收，请勿重复签收')
   return acknowledgeElectronicDistribution(task.controlledFileId, task.distributionId, task.recipientId,
-    { password: command.password, comment: command.comment })
+    {
+      ...signatureFieldsOf(command),
+      password: command.password, comment: command.comment
+    })
 }
 const confirmOfficeOpened = async (event: { source: OnlineFilePreviewSource; metadata: ControlledFilePreviewMetadataVO }) => {
   const task = identity.value, attempt = generation

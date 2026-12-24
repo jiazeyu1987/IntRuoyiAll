@@ -118,6 +118,10 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
     private MesVersionOperateLogService sopLog;
     @Resource
     @Lazy
+    private MesVersionFileService versionFiles;
+
+    @Resource
+    @Lazy
     private MesRouteProcessSopPreviewService sopFiles;
 
     @Override
@@ -146,6 +150,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                 ? readableRouteVersion : routeVersionMapper.selectActiveByRouteId(routeId);
         if (activeVersion != null) {
             applyActiveSopBindings(activeVersion, respVO.getNodes());
+            respVO.setProductionRecord(MesVersionFileService.recordOf(activeVersion));
         }
         respVO.setEdges(edges.stream().map(this::toEdgeRespVO).toList());
         respVO.setBoundaryEdges(boundaryEdges.stream().map(this::toBoundaryEdgeRespVO).toList());
@@ -186,6 +191,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         MesProRouteProcessFlowGraphRespVO respVO = new MesProRouteProcessFlowGraphRespVO();
         respVO.setRouteId(routeId);
         respVO.setGraphVersion(graphVersion);
+        respVO.setProductionRecord(MesVersionFileService.recordOf(candidateVersion));
         respVO.setNodes(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(candidateVersion.getLifecycleStatus())
                 ? buildNodes(routeProcesses, layouts)
                 : buildFrozenNodes(candidateVersion, flowGraph, layouts));
@@ -509,6 +515,11 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             return mark(respVO, false, STATUS_INVALID, graphVersion, draftValidation.messages());
         }
         List<MesProRouteProcessDO> routeProcesses = draftValidation.routeProcesses();
+        if (reqVO.getProductionRecord() != null && (candidateVersion == null
+                || reqVO.getProductionProcessConfig() == null
+                || StrUtil.isBlank(reqVO.getProductionProcessConfig().getExpectedRouteSnapshotSha256()))) {
+            throw invalidParamException("修改生产记录表需要当前候选草稿和快照哈希");
+        }
         validateSopBindings(reqVO, candidateVersion, routeProcesses);
         if (CollUtil.isEmpty(routeProcesses)) {
             return mark(respVO, true, STATUS_EMPTY_PROCESS, graphVersion, List.of());
@@ -542,6 +553,10 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
             DraftRouteProcessValidation routeProcessDraftValidation =
                     validateRouteProcessDraftChanges(reqVO, candidateVersion);
             Map<String, Object> configSnapshots = new LinkedHashMap<>();
+            if (reqVO.getProductionRecord() != null) {
+                configSnapshots.put("productionRecord", versionFiles.bind("record", reqVO.getProductionRecord(),
+                        MesVersionFileService.recordOf(candidateVersion)));
+            }
             configSnapshots.put("flowGraph", buildCandidateFlowGraphSnapshot(
                     reqVO, nextVersion, routeProcessDraftValidation.routeProcesses(), candidateVersion));
             configSnapshots.put(SCHEDULE_CONFIGS_KEY,

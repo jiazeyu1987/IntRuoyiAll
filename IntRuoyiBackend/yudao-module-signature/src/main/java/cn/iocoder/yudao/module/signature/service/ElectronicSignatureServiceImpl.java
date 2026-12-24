@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.signature.dal.dataobject.ElectronicSignatureRecor
 import cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
+import cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationProtocolRegistry;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpWriteOperation;
@@ -54,6 +55,8 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
     @Resource
     private AdminUserApi adminUserApi;
     @Resource
+    private cn.iocoder.yudao.module.signature.api.SignatureImageProvider signatureImages;
+    @Resource
     private ElectronicSignatureRecordMapper signatureRecordMapper;
     @Resource
     private GxpAuditService gxpAuditService;
@@ -89,6 +92,7 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
                                                      Runnable authenticateProfile, boolean sessionConfirmation) {
         gxpAuditService.acquireLedgerLock();
         validateCommand(command, sessionConfirmation);
+        if (!sessionConfirmation) command = SignatureBusinessTime.bind(command);
         RegisteredAction registered = findAction(command);
         if (sessionConfirmation && !registered.adapter().allowsSessionConfirmation(command.actionCode(), command.subjectType())) {
             throw exception(ESIGN_COMMAND_INVALID, "当前动作不支持按钮确认");
@@ -145,9 +149,10 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
                 command.subjectType(),command.subjectId(),command.expectedSubjectVersion(),command.reason()),snapshot);
         if(resolution==null)throw new IllegalStateException("正式电子签名服务端时间精度策略缺失");
         LocalDateTime signedAt = switch(resolution) {
-            case ORIGINAL -> LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+            case ORIGINAL -> LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
             case MICROS -> LocalDateTime.now(java.time.Clock.tick(java.time.Clock.system(java.time.ZoneId.of("Asia/Shanghai")),java.time.Duration.ofNanos(1000)));
         };
+        LocalDateTime businessOccurredAt = SignatureBusinessTime.validate(command, signedAt);
         var authorizedSnapshot=snapshot;
         snapshot=registered.adapter().bindServerSignedAt(new SignatureSubjectCommand(actorId,command.moduleCode(),command.actionCode(),
                 command.subjectType(),command.subjectId(),command.expectedSubjectVersion(),command.reason()),authorizedSnapshot,signedAt);
@@ -166,9 +171,24 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
             if(!Objects.equals(original,boundContent))throw new IllegalStateException("签名时间绑定不得替换正文或用户所选业务内容");
         }
         String canonicalContentJson = snapshot.canonicalContentJson();
-        if (identityJson != null) {
-            Map<String, Object> content = JsonUtils.parseObject(canonicalContentJson, Map.class);
-            content.put("signatureIdentity", JsonUtils.parseObject(identityJson, Map.class));
+        if (!sessionConfirmation) {
+            var content = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(canonicalContentJson);
+            if (content.has("signatureIdentity") || content.has("signatureImage")) {
+                throw exception(ESIGN_COMMAND_INVALID, "业务内容包含保留的签名字段");
+            }
+            if (identityJson == null) {
+                var user = adminUserApi.getUser(actorId);
+                if (user == null || StrUtil.isBlank(user.getNickname())) {
+                    throw exception(ESIGN_COMMAND_INVALID, "签名人姓名缺失");
+                }
+                identityJson = JsonUtils.toJsonString(Map.of("domain", AuthorizedSignatureIdentity.SYSTEM_USER,
+                        "signerId", actorId, "operatorId", operatorId, "displayName", user.getNickname(),
+                        "tenantId", TenantContextHolder.getRequiredTenantId()));
+            }
+            content.set("signatureIdentity", JsonUtils.parseTree(identityJson));
+            if (identity == null || AuthorizedSignatureIdentity.SYSTEM_USER.equals(identity.domain())) {
+                content.set("signatureImage", Objects.requireNonNull(signatureImages.capture(actorId)));
+            }
             canonicalContentJson = JsonUtils.toJsonString(content);
         }
         canonicalContentJson = ElectronicSignatureJsonCanonicalizer.canonicalize(canonicalContentJson);
@@ -181,7 +201,7 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
         String timeEvidenceId = (resolution==ElectronicSignatureSubjectAdapter.ServerTimeResolution.MICROS ? "SERVER_MICROS_CLOCK:" : "SERVER_CLOCK:") + signedAt;
         String evidenceHash = hash(evidencePayload(command, actorId, actionDefinition, snapshot, signedAt,
                 timeEvidenceId, contentHash, beforeContentHash, afterContentHash, beforeContentJson, afterContentJson,
-                fieldDiffJson, authenticationMethod));
+                fieldDiffJson, authenticationMethod) + SignatureBusinessTime.evidenceSuffix(businessOccurredAt));
 
         ElectronicSignatureRecordDO record = ElectronicSignatureRecordDO.builder()
                 .moduleCode(command.moduleCode())
@@ -194,6 +214,7 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
                 .meaningLabel(actionDefinition.meaningLabel())
                 .reason(command.reason())
                 .signedAt(signedAt)
+                .businessOccurredAt(businessOccurredAt)
                 .timeEvidenceId(timeEvidenceId)
                 .authenticationMethod(authenticationMethod)
                 .contentHash(contentHash)
@@ -216,7 +237,9 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
                 .nodeOrder(snapshot.nodeOrder())
                 .build();
         record.setTenantId(TenantContextHolder.getRequiredTenantId());
-        signatureRecordMapper.insert(record);
+        if (signatureRecordMapper.insert(record) != 1 || record.getId() == null) {
+            throw new IllegalStateException("SIGNATURE_INSERT_FAILED");
+        }
         gxpAuditService.append(buildGxpAuditCommand(command, snapshot, record, reasonRequired));
         return toResult(record);
     }
@@ -313,12 +336,10 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
                                                  ElectronicSignatureRecordDO record, boolean reasonRequired) {
         // DCC receipt subject is the complete encoded evidence; its full hash is an exact bounded audit identity.
         // Keep the original subject in the signature record and audit after-state, and preserve existing action identities.
-        boolean optionalDccReceipt = !reasonRequired && "DCC".equals(command.moduleCode())
-                && "DISTRIBUTION_ACK".equals(command.actionCode()) && "DCC_CONTROLLED_FILE".equals(snapshot.subjectType());
-        String auditSubjectId = optionalDccReceipt
-                ? snapshot.subjectType() + ":SHA256:" + hash(snapshot.subjectId())
-                : snapshot.subjectType() + ":" + snapshot.subjectId();
-        String auditIdempotencyKey = optionalDccReceipt ? "DCC_RECEIPT_SIGNATURE:" + hash(command.idempotencyKey()) : "SIGNATURE:" + hash(command.idempotencyKey());
+        boolean optionalDccReceipt = !reasonRequired && SignatureCreationProtocolRegistry.isFileReceipt(
+                command.moduleCode(), snapshot.subjectType(), command.actionCode());
+        String auditSubjectId = SignatureCreationProtocolRegistry.auditSubject(optionalDccReceipt, snapshot.subjectType(), snapshot.subjectId());
+        String auditIdempotencyKey = SignatureCreationProtocolRegistry.auditKey(optionalDccReceipt, command.idempotencyKey());
         return GxpAuditCommand.builder()
                 .operationId(optionalDccReceipt ? "signature.dcc.distribution-receipt.create" : "signature.record.create")
                 .subjectId(auditSubjectId)
@@ -356,6 +377,7 @@ public class ElectronicSignatureServiceImpl implements ElectronicSignatureServic
         payload.put("meaningLabel", record.getMeaningLabel());
         payload.put("reason", record.getReason());
         payload.put("signedAt", record.getSignedAt());
+        SignatureBusinessTime.addTo(payload, record.getBusinessOccurredAt());
         payload.put("authenticationMethod", record.getAuthenticationMethod());
         payload.put("contentHash", record.getContentHash());
         payload.put("beforeContentHash", record.getBeforeContentHash());

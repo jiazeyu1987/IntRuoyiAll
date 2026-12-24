@@ -143,6 +143,9 @@ public class DccFolderTemplateService {
         Map<String, Long> generatedIds = new HashMap<>();
         List<DccProjectFolderDO> result = new ArrayList<>();
         for (var node : nodes) {
+            if (node.parentKey() == null && "eDHR 文件".equalsIgnoreCase(node.name().trim())) {
+                throw exception(FOLDER_NAME_CONFLICT, node.name().trim());
+            }
             var folder = new DccProjectFolderDO();
             folder.setTenantId(TenantContextHolder.getRequiredTenantId());
             folder.setProjectCodeId(projectId); folder.setName(node.name().trim());

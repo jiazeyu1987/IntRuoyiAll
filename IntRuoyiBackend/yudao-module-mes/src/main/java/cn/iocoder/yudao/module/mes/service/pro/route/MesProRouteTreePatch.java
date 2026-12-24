@@ -14,7 +14,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftParameter
  */
 public final class MesProRouteTreePatch {
     // 执行授权属于具体流程，不能从父模板继承，也不能随目录变更覆盖子流程。
-    private static final Set<String> LOCAL_CONFIGS = Set.of("products", "productBoms", "craftChangeId",
+    private static final Set<String> LOCAL_CONFIGS = Set.of("productionRecord", "products", "productBoms", "craftChangeId",
             "sharedSourceSnapshots", "routeStartProductionLeaders");
     private static final Set<String> REFERENCES = Set.of("routeProcessId", "sourceRouteProcessId",
             "targetRouteProcessId", "predecessorRouteProcessId", "nextRouteProcessId", "clientRouteProcessId");
@@ -39,6 +39,8 @@ public final class MesProRouteTreePatch {
         Map<Long, JSONObject> localNodes = byProcess(local.getJSONObject("flowGraph").getJSONArray("nodes"));
         for (JSONObject node : result.getJSONObject("configSnapshots").getJSONObject("flowGraph")
                 .getJSONArray("nodes").toJavaList(JSONObject.class)) {
+            // 从模板新建项目流程时也不带入来源工序的 SOP。
+            node.put("sopFileUrl", null);
             JSONObject own = localNodes.get(node.getLong("processId"));
             if (own != null && own.containsKey("routeProcessWorkstationId"))
                 node.put("routeProcessWorkstationId", own.get("routeProcessWorkstationId"));

@@ -60,7 +60,7 @@ const previewData = ref<ProRouteResourceCapacityPreviewVO | null>(props.preview 
 
 const formatCapacity = (value?: number | null) => {
   if (value === undefined || value === null || Number.isNaN(Number(value))) return '0'
-  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 6 })
+  return Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
 
 watch(

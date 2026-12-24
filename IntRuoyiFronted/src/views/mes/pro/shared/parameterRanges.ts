@@ -1,3 +1,4 @@
+import { displayDecimal } from '@/utils/decimalDisplay'
 import type { DeviceParameterRange, DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
 
 interface NumericRule extends DeviceParameterRanges {
@@ -17,7 +18,7 @@ export const formatParameterRanges = (rule: DeviceParameterRanges) => {
   const mode = rule.validationMode === 'REQUIRED' ? '强制' : rule.validationMode === 'REFERENCE' ? '参考' : '未选校验方式'
   const values = rule.ranges.map(({ productSpecification, lowerLimit, upperLimit }) => {
     const model = productSpecification ? `${productSpecification}：` : ''
-    return model + (lowerLimit === upperLimit ? `固定 ${lowerLimit}` : `${lowerLimit}～${upperLimit}`)
+    return model + (lowerLimit === upperLimit ? `固定 ${displayDecimal(lowerLimit)}` : `${displayDecimal(lowerLimit)}～${displayDecimal(upperLimit)}`)
   })
   return `${mode} · ${values.join('、')}`
 }

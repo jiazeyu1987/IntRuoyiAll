@@ -11,10 +11,10 @@
       </el-table-column>
       <el-table-column label="检测工具" align="center" prop="tool" width="120" />
       <el-table-column label="检测要求" align="center" prop="checkMethod" min-width="180" />
-      <el-table-column label="标准值" align="center" prop="standardValue" width="100" />
+      <el-table-column label="标准值" align="center" :formatter="decimalColumn" prop="standardValue" width="100" />
       <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-      <el-table-column label="误差上限" align="center" prop="maxThreshold" width="100" />
-      <el-table-column label="误差下限" align="center" prop="minThreshold" width="100" />
+      <el-table-column label="误差上限" align="center" :formatter="decimalColumn" prop="maxThreshold" width="100" />
+      <el-table-column label="误差下限" align="center" :formatter="decimalColumn" prop="minThreshold" width="100" />
       <el-table-column label="致命缺陷数" align="center" prop="criticalQuantity" width="100" />
       <el-table-column label="严重缺陷数" align="center" prop="majorQuantity" width="100" />
       <el-table-column label="轻微缺陷数" align="center" prop="minorQuantity" width="100" />
@@ -39,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { DICT_TYPE } from '@/utils/dict'
 import { QcIqcLineApi, QcIqcLineVO } from '@/api/mes/qc/iqc/line'
 import DefectRecordInlineList from '@/views/mes/qc/defectrecord/components/DefectRecordInlineList.vue'

@@ -24,6 +24,9 @@ public class MesSimplePqcPublishService {
 
     @Transactional(rollbackFor = Exception.class)
     public MesQaInspectionRegulationPublishedVersionRespVO publish(MesQaInspectionRegulationSaveReqVO request) {
+        if (request.getRegulationFile() != null) {
+            throw exception(QA_INSPECTION_REGULATION_SNAPSHOT_INVALID, "请在检验规程中维护规程文件");
+        }
         if (request.getProcesses() == null || request.getProcesses().isEmpty()) {
             throw exception(QA_INSPECTION_REGULATION_SNAPSHOT_INVALID, "缺少检验项目");
         }

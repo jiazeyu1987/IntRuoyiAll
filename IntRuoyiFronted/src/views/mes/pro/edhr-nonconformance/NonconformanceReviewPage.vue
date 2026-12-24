@@ -62,6 +62,7 @@
             :uploading-count="materialUploadsPending"
             v-model:opinion="disposeForm.reviewOpinion"
             v-model:signature="disposeForm.signaturePassword"
+            :signature-session="disposeFields"
             :errors="reviewValidationErrors"
             @back="closeReviewTab"
             @assign="assignSelectedReviewer"
@@ -210,7 +211,7 @@
           />
         </el-form-item>
         <el-form-item label-width="0" required>
-          <SignatureCredentialInput v-model="entryForm.signaturePassword" :disabled="createLoading" role="group" aria-label="电子签名" />
+          <SignatureCredentialInput :signature="createFields" v-if="createDialogVisible" v-model="entryForm.signaturePassword" :disabled="createLoading" role="group" aria-label="电子签名" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -235,6 +236,7 @@ import { preferredOption, rememberPreference } from '@/hooks/web/useOperationPre
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -284,6 +286,8 @@ import { hasPermission } from '@/directives/permission/hasPermi'
 import { resolveUrlPathFileName } from '@/utils/fileName'
 import { formatEdhrDateTime } from '@/views/mes/pro/edhr/shared/dateTime'
 import { handoffNavigationContext } from '@/api/mes/pro/handoff'
+const createFields = createSignature()
+const disposeFields = createSignature()
 
 defineOptions({ name: 'MesProFeedbackEdhrNonconformanceReview' })
 
@@ -776,7 +780,7 @@ const submitCreateReview = async () => {
       } : {}),
       qaReviewerUserId: entryForm.qaReviewerUserId,
       nonconformanceReason: reason,
-      signaturePassword: entryForm.signaturePassword.trim()
+      ...createFields.capture(), signaturePassword: entryForm.signaturePassword.trim()
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     writeSucceeded = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
@@ -874,7 +878,7 @@ const handleDispose = async (disposition: EdhrNonconformanceReviewDisposition) =
       reviewMaterials: buildReviewMaterials(),
       reviewMaterialEvents: disposeForm.reviewMaterialEvents,
       reviewOpinion: disposeForm.reviewOpinion.trim(),
-      signaturePassword: disposeForm.signaturePassword.trim()
+      ...disposeFields.capture(), signaturePassword: disposeForm.signaturePassword.trim()
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     writeSucceeded = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)

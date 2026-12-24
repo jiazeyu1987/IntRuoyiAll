@@ -60,13 +60,14 @@ export const signatureRecordVerificationDisplay = (verification: SignatureGovern
   }
 }
 
-export const signatureRecordSignedAt = (value: string | number | undefined) => {
+export const signatureRecordSignedAt = (value: string | number | undefined, showZone = true) => {
+  const zoneLabel = showZone ? '（Asia/Shanghai）' : ''
   if (value == null || value === '') return '未记录'
   // LocalDateTime belongs to the application's business zone; never reinterpret it in the browser zone.
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(value)) {
-    return `${value.replace('T', ' ')}（Asia/Shanghai）`
+    return `${value.replace('T', ' ')}${zoneLabel}`
   }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return `${value}（时间格式无效）`
-  return `${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date)}（Asia/Shanghai）`
+  return `${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date)}${zoneLabel}`
 }

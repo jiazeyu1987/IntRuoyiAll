@@ -122,6 +122,10 @@ class ElectronicSignatureVerifiedFactServiceTest {
         when(directory.selectGxpAuditActor(1L, 7L)).thenReturn(account);
         ReflectionTestUtils.setField(auditWriter, "adminUserMapper", directory);
         writer = new ElectronicSignatureServiceImpl();
+        var images = mock(cn.iocoder.yudao.module.signature.api.SignatureImageProvider.class);
+        when(images.capture(anyLong())).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"state\":\"CAPTURED\",\"snapshot\":{\"imageId\":\"1\",\"versionNo\":\"1\",\"fileId\":\"3\",\"fileUrl\":\"signed.png\",\"contentType\":\"image/png\",\"fileSize\":\"120\",\"imageStatus\":\"ACTIVE\",\"verifiedStatus\":\"VALID\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"));
+        when(users.getUser(anyLong())).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setNickname("签署时姓名"));
+        ReflectionTestUtils.setField(writer, "signatureImages", images);
         var systemIdentity=mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         var employeeIdentity=mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         when(systemIdentity.identityDomain()).thenReturn("SYSTEM_USER"); when(employeeIdentity.identityDomain()).thenReturn("MES_EMPLOYEE_PROFILE");
@@ -163,8 +167,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         LocalDateTime end = shanghaiNow();
         assertFrozen(before, token);
         assertEquals(20L, token.auditEventId());
-        assertValid(token.verification(), "ordinary".equals(domain)
-                ? List.of("IDENTITY_SNAPSHOT_MISSING") : List.of());
+        assertValid(token.verification(), List.of());
         assertWithin(token.verification().verifiedAt(), start, end);
         assertEquals(before, facts());
         verifyReadOnceAndAuditOnce();
@@ -236,7 +239,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         assertFrozen(before, token);
         assertThrows(UnsupportedOperationException.class,
                 () -> token.verification().reasonCodes().add("FORGED"));
-        assertEquals(List.of("IDENTITY_SNAPSHOT_MISSING"), token.verification().reasonCodes());
+        assertEquals(List.of(), token.verification().reasonCodes());
     }
 
     @Test
@@ -285,7 +288,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         assertEquals("  批准  ", audit.getReason());
         assertEquals("批准", JsonUtils.parseTree(record.getCanonicalContentJson()).get("reason").textValue());
         if ("diagnostic".equals(entry)) {
-            assertValid(service.verifyEvidence(10L), List.of("IDENTITY_SNAPSHOT_MISSING"));
+            assertValid(service.verifyEvidence(10L), List.of());
         } else {
             var token = service.requireVerifiedFact(10L);
             assertEquals("  批准  ", token.reason());
@@ -298,14 +301,15 @@ class ElectronicSignatureVerifiedFactServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"absent", "null", "missingName"})
     void originalOptionalIdentityAndMissingNameRemainLegalV1(String identity) {
-        if ("null".equals(identity)) snapshot("{\"signatureIdentity\":null,\"value\":1}", null, null, null);
         sign("missingName".equals(identity) ? "SYSTEM_USER" : "ordinary", "批准");
-        if ("missingName".equals(identity)) {
-            ObjectNode body = (ObjectNode) JsonUtils.parseTree(record.getCanonicalContentJson());
-            ((ObjectNode) body.get("signatureIdentity")).remove("displayName");
-            record.setCanonicalContentJson(body.toString());
-            repairSyntheticFactAndAudit();
+        ObjectNode body = (ObjectNode) JsonUtils.parseTree(record.getCanonicalContentJson());
+        switch (identity) {
+            case "absent" -> body.remove("signatureIdentity");
+            case "null" -> body.putNull("signatureIdentity");
+            case "missingName" -> ((ObjectNode) body.get("signatureIdentity")).remove("displayName");
         }
+        record.setCanonicalContentJson(body.toString());
+        repairSyntheticFactAndAudit();
         var token = service.requireVerifiedFact(10L);
         assertValid(token.verification(), List.of("IDENTITY_SNAPSHOT_MISSING"));
         assertEquals(20L, token.auditEventId());
@@ -321,8 +325,9 @@ class ElectronicSignatureVerifiedFactServiceTest {
         record.setCanonicalContentJson("{\"value\":\"tampered\"}");
         if ("diagnostic".equals(entry)) assertEquals("MISMATCH", service.verifyEvidence(10L).verificationStatus());
         else assertThrows(ServiceException.class, () -> service.requireVerifiedFact(10L));
-        assertValid(first.verification(), List.of("IDENTITY_SNAPSHOT_MISSING"));
-        assertEquals("{\"list\":[1,2],\"value\":\"中文事实\"}", first.canonicalContentJson());
+        assertValid(first.verification(), List.of());
+        assertEquals("中文事实", JsonUtils.parseTree(first.canonicalContentJson()).get("value").asText());
+        assertEquals("[1,2]", JsonUtils.parseTree(first.canonicalContentJson()).get("list").toString());
         verifyReadOnceAndAuditOnce();
     }
 
@@ -451,8 +456,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         assertEquals("CONSISTENT", diagnosis.digestStatus());
         assertEquals("MISSING", diagnosis.timeConsistencyStatus());
         assertEquals("CONSISTENT", diagnosis.auditBindingStatus());
-        assertEquals(List.of("missing".equals(time) ? "TIME_EVIDENCE_MISSING" : "TIME_EVIDENCE_INVALID",
-                "IDENTITY_SNAPSHOT_MISSING"), diagnosis.reasonCodes());
+        assertEquals(List.of("missing".equals(time) ? "TIME_EVIDENCE_MISSING" : "TIME_EVIDENCE_INVALID"), diagnosis.reasonCodes());
         clearInvocations(records, audits);
         assertThrows(ServiceException.class, () -> service.requireVerifiedFact(10L));
         verifyReadOnceAndAuditOnce();
@@ -469,7 +473,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         var token = service.requireVerifiedFact(10L);
         assertEquals(expectedHash, token.evidenceHash());
         assertEquals("SERVER_CLOCK:" + text, token.timeEvidenceId());
-        assertValid(token.verification(), List.of("IDENTITY_SNAPSHOT_MISSING"));
+        assertValid(token.verification(), List.of());
         assertNotEquals(DigestUtil.sha256Hex(v1EvidenceOracle(record).replace(
                 "SERVER_CLOCK:" + text, "SERVER_CLOCK:" + ("2026-10-06T10:00".equals(text)
                         ? "2026-10-06T10:00:00" : "2026-10-06T10:00"))), expectedHash);
@@ -488,7 +492,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
             assertEquals(99L, diagnosis.signatureId());
             assertEquals("VALID", diagnosis.verificationStatus());
             assertEquals("CONSISTENT", diagnosis.auditBindingStatus());
-            assertEquals(List.of("IDENTITY_SNAPSHOT_MISSING"), diagnosis.reasonCodes());
+            assertEquals(List.of(), diagnosis.reasonCodes());
         } else {
             record.setId(null);
             // Original SignatureAuditExpectation rejects the fact id before the audit SELECT.
@@ -529,7 +533,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         LocalDateTime end = shanghaiNow();
         assertEquals("MISMATCH", diagnosis.verificationStatus());
         assertEquals(List.of("DIGEST_MISMATCH", "TIME_EVIDENCE_INVALID",
-                "AUDIT_BINDING_MISMATCH", "IDENTITY_SNAPSHOT_MISSING"), diagnosis.reasonCodes());
+                "AUDIT_BINDING_MISMATCH"), diagnosis.reasonCodes());
         assertEquals("LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", diagnosis.verificationScope());
         assertEquals("NOT_BOUND", diagnosis.timeTrustStatus());
         assertWithin(diagnosis.verifiedAt(), start, end);
@@ -559,7 +563,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         var token = service.requireVerifiedFact(10L);
         assertEquals("V1", token.verification().evidenceFormatVersion());
         assertTrue(token.canonicalContentJson().contains("business-V2"));
-        assertValid(token.verification(), List.of("IDENTITY_SNAPSHOT_MISSING"));
+        assertValid(token.verification(), List.of());
     }
 
     @Test
@@ -568,7 +572,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
                 "{\"old\":1}", "{\"new\":2}", "{\"field\":\"x\"}");
         sign("SYSTEM_USER", "批准");
         JsonNode written = JsonUtils.parseTree(record.getCanonicalContentJson());
-        assertFalse(written.has("n")); // Selected writer's Map serialization omits NON_NULL entries.
+        assertTrue(written.path("n").isNull()); // Both signers preserve explicit nulls.
         String originalCanonical = canonicalOracle(record.getCanonicalContentJson());
         String originalContentHash = record.getContentHash();
         String originalEvidenceHash = record.getEvidenceHash();
@@ -607,7 +611,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         assertEquals(record.getCanonicalContentJson(), ordinaryToken.canonicalContentJson());
         assertEquals(DigestUtil.sha256Hex(canonicalOracle(ordinary.toString())), ordinaryToken.contentHash());
         assertEquals(DigestUtil.sha256Hex(v1EvidenceOracle(record)), ordinaryToken.evidenceHash());
-        assertValid(ordinaryToken.verification(), List.of("IDENTITY_SNAPSHOT_MISSING"));
+        assertValid(ordinaryToken.verification(), List.of());
     }
 
     private void snapshot(String content, String before, String after, String diff) {
@@ -753,7 +757,7 @@ class ElectronicSignatureVerifiedFactServiceTest {
         sign(domain,"批准");
         assertTrue(record.getAuthenticationMethod().endsWith("_PIN"));
         var token=service.requireVerifiedFact(10L);
-        assertValid(token.verification(), "ordinary".equals(domain) ? List.of("IDENTITY_SNAPSHOT_MISSING") : List.of());
+        assertValid(token.verification(), List.of());
     }
 
 }

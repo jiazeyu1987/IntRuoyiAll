@@ -20,6 +20,13 @@ function component(name) {
     if (name === '@/components/SignatureCredentialInput/SignatureCredentialInput.vue') {
       return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/SignatureCredentialInput.vue')) }
     }
+    if (name === './signatureTime' || name === '@/components/SignatureCredentialInput/signatureTime') {
+      const output = ts.transpileModule(fs.readFileSync(path.join(frontend, 'src/components/SignatureCredentialInput/signatureTime.ts'), 'utf8'),
+        { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+      const value = { exports: {} }
+      vm.runInNewContext(output, value)
+      return value.exports
+    }
     if (name === './PinCodeInput.vue') {
       return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/PinCodeInput.vue')) }
     }
@@ -110,20 +117,33 @@ test('pending effective panel states zero receipt tasks and exposes no manual au
   let calls = 0
   const view = mount('WorkflowDistributionPanel.vue', { fileId: '42', processInstanceId: 'round-42', versionNo: 'B/1',
     facts: { controlledTime: '2026-10-11 09:00', status: 'CONTROLLED_PENDING_EFFECTIVE', effectiveDate: '2026-10-12' },
-    canDistribute: true, departments: [], save: async () => { calls++; return true }, loadRecipients: async () => [] })
+    receipts: [], canDistribute: true, departments: [], save: async () => { calls++; return true }, loadRecipients: async () => [] })
   try {
-    assert.match(text(view.rootNode), /受控且生效之后/)
-    assert.match(text(view.rootNode), /不创建签收任务/)
+    assert.match(text(view.rootNode), /实际生效时间：尚未记录/)
+    assert.doesNotMatch(text(view.rootNode), /已受控并生效|下发义务已建立|通知已全部送达/)
+    const table = all(view.rootNode).find(n => n.type === 'el-table')
+    assert.equal(table.props['empty-text'], '当前没有下发签收义务')
+    assert.equal(text(table).trim(), '')
     assert.equal(all(view.rootNode).some(n => n.type === 'el-select'), false)
     assert.equal(all(view.rootNode).some(n => text(n).includes('核对并下发')), false)
     assert.equal(calls, 0)
   } finally { view.app.unmount() }
 })
-test('effective panel distinguishes obligation creation from delivery and fails visibly', () => {
+test('effective panel distinguishes obligation creation from delivery and fails visibly', async () => {
   const view = mount('WorkflowDistributionPanel.vue', { fileId: '42', processInstanceId: 'round-42', versionNo: 'B/1',
     facts: { controlledTime: '2026-10-11 09:00', activatedTime: '2026-10-11 09:00', distributedTime: '2026-10-11 09:01', status: 'ACTIVE', effectiveDate: '2026-10-11' },
     receipts: [], receiptError: '平台通知写入失败' })
-  try { assert.match(text(view.rootNode), /义务已建立/); assert.match(text(view.rootNode), /平台通知写入失败/); assert.match(text(view.rootNode), /发送、打开和电子签名/); }
+  try {
+    assert.match(text(view.rootNode), /义务已建立/)
+    assert.match(text(view.rootNode), /平台通知写入失败/)
+    assert.doesNotMatch(text(view.rootNode), /通知已全部送达/)
+    assert.equal(all(view.rootNode).some(n => n.type === 'el-table'), false)
+    view.props.receiptError = ''
+    await vue.nextTick()
+    assert.doesNotMatch(text(view.rootNode), /平台通知写入失败/)
+    const labels = all(view.rootNode).filter(n => n.type === 'el-table-column').map(n => n.props.label)
+    for (const label of ['实际发送时间', '打开时间', '实际签名时间']) assert.ok(labels.includes(label), label)
+  }
   finally { view.app.unmount() }
 })
 test('pending work list never offers acknowledgement handling for pre-effective versions', async () => {

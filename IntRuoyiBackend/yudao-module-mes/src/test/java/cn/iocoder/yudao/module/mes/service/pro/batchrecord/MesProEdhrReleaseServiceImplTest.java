@@ -118,6 +118,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
@@ -1048,6 +1049,9 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     @BeforeEach
     void setUpDossierRequirementDefaults() {
         TenantContextHolder.setTenantId(0L);
+        when(executionSignatureService.recordReleaseSubmission(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ElectronicSignatureResult(97001L, "VALID", LocalDateTime.of(2026,12,24,9,35),
+                        "SERVER_CLOCK:2026-12-24T09:35:00", "1", "c".repeat(64), "e".repeat(64), "SHA-256", "digest-format-v2"));
         when(permissionApi.hasAnyPermissions(any(), org.mockito.ArgumentMatchers.eq("mes:pro-edhr-release:reject"))).thenReturn(true);
         when(permissionApi.hasAnyPermissions(any(), org.mockito.ArgumentMatchers.eq("mes:pro-edhr-release:withdraw"))).thenReturn(true);
         installLegacyReleaseUnitPorts();
@@ -1341,7 +1345,8 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         }
 
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, submitted.getReleaseStatus());
-        verify(adminUserApi).reauthenticateForSignature(10001L, "owner-sign-secret");
+        verify(executionSignatureService).recordReleaseSubmission(eq(10001L), eq(batch.getId()),
+                eq(precheck.getReleaseTransactionId()), eq("owner-sign-secret"), any(), any());
     }
 
     @Test
@@ -1378,7 +1383,8 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         assertNotNull(submitted.getSubmittedAt());
         assertEquals(null, submitted.getApprovedAt());
         assertNotNull(submitted.getReleaseApprovalWorkTaskId());
-        verify(adminUserApi).reauthenticateForSignature(10001L, "owner-sign-secret");
+        verify(executionSignatureService).recordReleaseSubmission(eq(10001L), eq(batch.getId()),
+                eq(precheck.getReleaseTransactionId()), eq("owner-sign-secret"), any(), any());
         verify(workTaskService).createReleaseApprovalTaskAfterSubmit(any(), any());
         List<MesProEdhrBatchExecutionSignatureDO> signatures =
                 batchSignatureMapper.selectListByBatchExecutionId(batch.getId());
@@ -1396,6 +1402,10 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         clearInvocations(operationAuditService);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            var http = new org.springframework.mock.web.MockHttpServletRequest();
+            http.addHeader("X-Signature-Business-Time", "2026-12-23T19:30:00");
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                    new org.springframework.web.context.request.ServletRequestAttributes(http));
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("放行负责人");
             releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
@@ -1403,6 +1413,20 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                     .setIdempotencyKey("submit-terminal-audit")
                     .setPassword("owner-sign-secret")
                     .setSubmitReason("终态审计验证"));
+            var event = terminalEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
+                    precheck.getReleaseTransactionId(), "SUBMIT", "submit-terminal-audit");
+            var snapshot = JSON.parseObject(event.getEventSnapshotJson());
+            assertEquals(97001L, snapshot.getLong("signatureId"));
+            assertEquals("e".repeat(64), event.getSignoffEvidenceHash());
+            assertEquals("2026-12-23T19:30", snapshot.getString("businessOccurredAt"));
+            assertEquals(LocalDateTime.of(2026, 12, 24, 9, 35), event.getOccurredAt());
+            http.removeHeader("X-Signature-Business-Time");
+            assertThrows(ServiceException.class, () -> releaseService.submit(new MesProEdhrReleaseSubmitReqVO()
+                    .setReleaseTransactionId(precheck.getReleaseTransactionId()).setIdempotencyKey("submit-terminal-audit")
+                    .setPassword("owner-sign-secret").setSubmitReason("终态审计验证")));
+            verify(executionSignatureService).recordReleaseSubmission(any(), any(), any(), any(), any(), any());
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
         }
 
         ArgumentCaptor<MesProEdhrOperationAuditCommand> captor =
@@ -1474,7 +1498,8 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, submitted.getReleaseStatus());
         assertEquals(10002L, submitted.getSubmittedBy());
         assertEquals(null, submitted.getApprovedBy());
-        verify(adminUserApi).reauthenticateForSignature(10002L, "role-owner-sign-secret");
+        verify(executionSignatureService).recordReleaseSubmission(eq(10002L), eq(batch.getId()),
+                eq(precheck.getReleaseTransactionId()), eq("role-owner-sign-secret"), any(), any());
     }
 
     @Test
@@ -2487,8 +2512,8 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 insertApprovedOrdinaryTask(invalidPasswordBatch.getId(), 7602L);
         insertCompletedExecution(invalidPasswordTask.getExecutionId(), true);
         MesProEdhrReleaseRespVO invalidPasswordPrecheck = precheckAsUser(10001L, invalidPasswordBatch.getId());
-        doThrow(new ServiceException(USER_PASSWORD_FAILED)).when(adminUserApi)
-                .reauthenticateForSignature(10001L, "wrong-pass");
+        doThrow(new ServiceException(USER_PASSWORD_FAILED)).when(executionSignatureService)
+                .recordReleaseSubmission(eq(10001L), any(), any(), eq("wrong-pass"), any(), any());
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
@@ -2527,7 +2552,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED,
                 releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
         assertEquals(0, batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).size());
-        verify(adminUserApi, never()).reauthenticateForSignature(10001L, "owner-sign-secret");
+        verify(executionSignatureService, never()).recordReleaseSubmission(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -2552,7 +2577,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PRECHECK_PASSED,
                 releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
         assertEquals(0, batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).size());
-        verify(adminUserApi, never()).reauthenticateForSignature(10001L, "owner-sign-secret");
+        verify(executionSignatureService, never()).recordReleaseSubmission(any(), any(), any(), any(), any(), any());
     }
 
     @Test

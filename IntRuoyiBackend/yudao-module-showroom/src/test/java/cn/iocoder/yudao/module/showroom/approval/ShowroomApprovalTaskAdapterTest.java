@@ -141,7 +141,7 @@ class ShowroomApprovalTaskAdapterTest {
                         "{\"value\":\"新名称\"}")));
         ShowroomApprovalSignatureRecord supervisorSignature = new ShowroomApprovalSignatureRecord(
                 3001L, 9001L, "SUPERVISOR", "APPROVE", 100L, "PASSWORD",
-                Boolean.TRUE, "主管确认通过", supervisorSignedAt);
+                Boolean.TRUE, "主管确认通过", supervisorSignedAt, null);
         when(workflowService.getChangeRequest(9001L)).thenReturn(request);
         when(workflowService.getSignatureRecords(9001L)).thenReturn(List.of(supervisorSignature));
 

@@ -293,7 +293,7 @@ public class ShowroomPersistentWorkflowService {
         return new ShowroomApprovalSignatureRecord(record.getId(), record.getChangeRequestId(),
                 record.getApprovalStage(), record.getActionType(), record.getActorId(),
                 record.getSignatureMode(), record.getPasswordVerified(), record.getComment(),
-                toInstant(record.getSignedAt()));
+                signatureInstant(record.getSignedAt()), signatureInstant(record.getBusinessOccurredAt()));
     }
 
     private static Map<String, String> toProductFields(ShowroomProductRevision revision) {
@@ -338,6 +338,10 @@ public class ShowroomPersistentWorkflowService {
 
     private static String nullableText(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    private static Instant signatureInstant(LocalDateTime value) {
+        return value == null ? null : value.atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant();
     }
 
     private static Instant toInstant(LocalDateTime value) {

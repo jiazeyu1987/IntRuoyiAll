@@ -27,6 +27,7 @@
         label="设备标准小时产能"
         align="center"
         prop="standardHourlyCapacity"
+        :formatter="decimalColumn"
         width="150"
       />
       <el-table-column label="备注" align="center" prop="remark" min-width="120" />
@@ -48,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MachineryCodeLink from '@/components/MachineryCodeLink.vue'
 import MachineryProcessCapacityForm from './MachineryProcessCapacityForm.vue'
 import { DvMachineryProcessApi, DvMachineryProcessVO } from '@/api/mes/dv/machinery/process'

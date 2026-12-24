@@ -5,7 +5,7 @@
     <p>当前方式：{{ currentType === 'PIN' ? '六位 PIN 码' : currentType === 'PASSWORD' ? '签名密码' : '读取中' }}。修改设置须验证当前签名凭据。</p>
     <el-form v-loading="loading" label-width="130px" @submit.prevent>
       <el-form-item label="签名方式"><el-radio-group v-model="credentialType" :disabled="loading || saving || !currentType"><el-radio value="PIN">六位 PIN 码</el-radio><el-radio value="PASSWORD">签名密码</el-radio></el-radio-group></el-form-item>
-      <el-form-item label="当前签名凭据"><SignatureCredentialInput v-if="currentType" v-model="currentPassword" :credential-type="currentType" password-label="签名密码" :disabled="loading || saving" /></el-form-item>
+      <el-form-item label="当前签名凭据"><SignatureCredentialInput credential-only v-if="currentType" v-model="currentPassword" :credential-type="currentType" password-label="签名密码" :disabled="loading || saving" /></el-form-item>
       <el-form-item label="新 PIN 码"><PinCodeInput v-model="newPin" :disabled="loading || saving" /></el-form-item>
       <el-form-item label="确认新 PIN 码"><PinCodeInput v-model="confirmPin" :disabled="loading || saving" /></el-form-item>
       <el-form-item label="新签名密码"><el-input v-model="newPassword" type="password" show-password autocomplete="new-password" placeholder="留空保留当前签名密码" /></el-form-item>

@@ -26,7 +26,7 @@
           <div>编码：{{ selectedItem.code }}</div>
           <div>名称：{{ selectedItem.name }}</div>
           <div>产品：{{ selectedItem.productName || '-' }}</div>
-          <div>数量：{{ selectedItem.quantity ?? '-' }}</div>
+          <div>数量：{{ displayDecimal(selectedItem.quantity ?? '-') }}</div>
         </div>
       </template>
       <el-input
@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { ProWorkOrderApi, ProWorkOrderVO } from '@/api/mes/pro/workorder'
 import { Search, CircleClose } from '@element-plus/icons-vue'
 import ProWorkOrderSelectDialog from './ProWorkOrderSelectDialog.vue'

@@ -38,6 +38,7 @@
             <el-input-number
               v-model="productionOrderForm.quantity"
               :min="0.0001"
+              v-decimal-display
               :precision="4"
               controls-position="right"
               class="!w-1/1"
@@ -403,6 +404,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'

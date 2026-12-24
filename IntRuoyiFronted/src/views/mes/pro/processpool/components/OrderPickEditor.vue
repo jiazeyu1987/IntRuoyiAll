@@ -40,7 +40,7 @@
           <el-table-column prop="code" label="物料编码" min-width="140" />
           <el-table-column prop="specification" label="规格" min-width="120" />
           <el-table-column prop="lot" label="批号" min-width="140" />
-          <el-table-column prop="quantity" label="实领数量" min-width="110" /><el-table-column
+          <el-table-column :formatter="decimalColumn" prop="quantity" label="实领数量" min-width="110" /><el-table-column
             prop="unit"
             label="单位"
             width="80"
@@ -75,7 +75,7 @@
           label="批号"
           min-width="140"
         />
-        <el-table-column prop="quantity" label="实发数量" min-width="100" /><el-table-column
+        <el-table-column :formatter="decimalColumn" prop="quantity" label="实发数量" min-width="100" /><el-table-column
           prop="unit"
           label="单位"
           width="80"
@@ -206,6 +206,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { computed, onMounted, ref } from 'vue'
 import request from '@/config/axios'
 import { formatDateTimeValue } from '@/utils/formatTime'

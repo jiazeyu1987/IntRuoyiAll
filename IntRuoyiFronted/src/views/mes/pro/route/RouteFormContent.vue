@@ -163,29 +163,23 @@
                 </el-alert>
                 <template v-else>
                   <el-form-item
+                    v-if="canEditStartSettings && dccProjectBinding.projectLocked === false"
                     label="项目代码"
                     label-position="top"
                     label-width="auto"
                     class="route-dcc-project-binding__field"
                   >
                     <RouteProjectSelect
-                      v-if="canEditStartSettings"
                       v-model="dccProjectBindingForm.dccProjectCodeId"
                       :route-id="formData.id"
-                      :disabled="!canEditStartSettings"
                     />
-                    <span v-else>{{
-                      savedDccProjectCode
-                        ? `${savedDccProjectCode.projectCode} / ${savedDccProjectCode.projectName}`
-                        : '未关联项目代码'
-                    }}</span>
                   </el-form-item>
                   <el-button
+                    v-if="canEditStartSettings && dccProjectBinding.projectLocked === false"
                     class="route-dcc-project-binding__save"
                     type="primary"
                     size="small"
                     :disabled="
-                      !canEditStartSettings ||
                       dccProjectBindingLoading ||
                       !dccProjectBindingForm.dccProjectCodeId
                     "
@@ -355,6 +349,7 @@ const pendingFlowAutoLayoutKey = ref('')
 const completedFlowAutoLayoutEntryKey = ref('')
 const dccProjectBinding = ref<RouteDccProjectBindingVO>({
   routeId: 0,
+  projectLocked: true,
   dccProjectCodeId: undefined,
   version: 0,
   bound: false
@@ -694,6 +689,7 @@ const resetForm = () => {
   formRef.value?.resetFields()
   dccProjectBinding.value = {
     routeId: 0,
+    projectLocked: true,
     dccProjectCodeId: undefined,
     version: 0,
     bound: false
@@ -779,6 +775,7 @@ const loadDccProjectBinding = async (routeId: MesRouteId) => {
   dccProjectBindingLoading.value = true
   try {
     const data = await ProRouteApi.getRouteDccProjectBinding(routeId)
+    if (typeof data.projectLocked !== 'boolean') throw new Error('未获取到项目锁定状态')
     const projectCode =
       data.bound && data.dccProjectCodeId ? await getProjectCode(data.dccProjectCodeId) : undefined
     dccProjectBinding.value = data
@@ -799,6 +796,7 @@ const saveDccProjectBinding = async () => {
   dccProjectBindingLoading.value = true
   try {
     if (!canEditStartSettings.value) throw new Error('当前为只读浏览，请先点击修改。')
+    if (dccProjectBinding.value.projectLocked !== false) throw new Error('关联项目已锁定，请复制工艺流程')
     const routeId = formData.value.id
     const routeVersionId = isDraftCandidateVersion.value
       ? routeVersionEditContext.value?.routeVersionId

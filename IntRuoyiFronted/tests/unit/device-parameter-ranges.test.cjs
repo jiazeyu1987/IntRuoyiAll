@@ -17,7 +17,8 @@ function load(source, scope = {}) {
   }).outputText, context)
   return context.exports
 }
-const rules = load(read('shared/parameterRanges.ts'))
+const { requireDisplay } = require('../helpers/decimalDisplay.cjs')
+const rules = load(read('shared/parameterRanges.ts'), { require: requireDisplay })
 const range = (lowerLimit, upperLimit, productSpecification) => ({ lowerLimit, upperLimit, productSpecification })
 const required = { valueType: 'DECIMAL', decimalScale: 1, validationMode: 'REQUIRED',
   ranges: [range(-2.5, -1, 'M1'), range(0, 0, 'M1'), range(5, 6, 'M1')] }
@@ -41,7 +42,7 @@ test('range editor moves legacy limits once, edits fixed zero and preserves rows
   const script = compileScript(descriptor, { id: 'ranges' })
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename, id: 'ranges',
     compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
-  const editor = load(script.content, { require }).default
+  const editor = load(script.content, { require: requireDisplay }).default
   const parameter = { lowerLimit: 0, upperLimit: 1 }
   const state = editor.setup({ parameter }, { expose() {}, emit: (event, patch) => {
     assert.equal(event, 'change')
@@ -55,6 +56,10 @@ test('range editor moves legacy limits once, edits fixed zero and preserves rows
   state.update(1, range(5, 6))
   state.switchMode('REQUIRED')
   assert.equal(rules.formatParameterRanges(parameter), '强制 · 固定 0、5～6')
+  const precise = [range(0.125, 1.234)]
+  assert.equal(rules.formatParameterRanges({ ...parameter, ranges: precise }), '强制 · 0.13～1.23')
+  assert.equal(rules.inParameterRanges(precise, 0.126), true)
+  assert.equal(rules.inParameterRanges(precise, 1.235), false)
   state.remove(1)
   assert.equal(rules.validateParameterRanges(parameter, 0), '')
   state.switchMode('LEGACY')

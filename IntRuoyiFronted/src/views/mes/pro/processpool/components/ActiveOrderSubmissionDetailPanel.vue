@@ -55,7 +55,7 @@
                   <th>生产批号</th>
                   <td><ProductionBatchCodeLink :code="activeOrderWorkOrderDisplay.batchCode" /></td>
                   <th>生产数量</th>
-                  <td>{{ activeOrderWorkOrderDisplay.quantity }}</td>
+                  <td>{{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}</td>
                 </tr>
                 <tr>
                   <th>生产指令</th>
@@ -921,7 +921,7 @@
               <el-table-column label="物料编码" prop="materialCode" min-width="150" />
               <el-table-column label="物料名称" prop="materialName" min-width="120" />
               <el-table-column label="实发数量" min-width="100">
-                <template #default="{ row }">{{ row.actualQuantity ?? '未记录' }} {{ row.unit }}</template>
+                <template #default="{ row }">{{ displayDecimal(row.actualQuantity ?? '未记录') }} {{ row.unit }}</template>
               </el-table-column>
               <el-table-column :label="detail.reviewPickTrace.source === 'ERP_CURRENT' ? '当前源单批号（参考）' : '冻结绑定批号'" min-width="180">
                 <template #default="{ row }">{{ row.lotNumber ?? row.missingReason }}</template>
@@ -1193,7 +1193,7 @@
             <div>
               <span>数量</span>
               <strong >
-                {{ activeOrderWorkOrderDisplay.quantity }}
+                {{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}
               </strong>
             </div>
             <div>
@@ -1251,7 +1251,7 @@
               <el-table-column label="数量">
                 <template #default="{ row }">
                   <strong class="team-leader-workbench__work-order-list-emphasis">
-                    {{ row.quantity }}
+                    {{ displayDecimal(row.quantity) }}
                   </strong>
                 </template>
               </el-table-column>
@@ -1458,7 +1458,7 @@
                   <th>批号</th>
                   <td><ProductionBatchCodeLink :code="activeOrderWorkOrderDisplay.batchCode" /></td>
                   <th>生产数量</th>
-                  <td>{{ activeOrderWorkOrderDisplay.quantity }}</td>
+                  <td>{{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}</td>
                 </tr>
                 <tr>
                   <th colspan="8" class="team-leader-workbench__pqc-loss-description">
@@ -2225,6 +2225,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
@@ -3289,7 +3290,7 @@ const formatProductionRecordParameterValue = (
 ) => {
   const value = parameter.correctionHistory?.slice(-1)[0]?.afterValue ?? (parameter.textValue || parameter.value)
   if (value === undefined || value === null || value === '') return '未记录'
-  return `${value}${parameter.unit || ''}`
+  return `${displayDecimal(value)}${parameter.unit || ''}`
 }
 
 const formatProductionRecordMaterialText = (row: ActiveOrderProductionRecordRow) => {
@@ -3314,7 +3315,7 @@ const formatProductionRecordDeviceMeteringValidityText = (value?: boolean) => {
 
 const formatProductionRecordLimitText = (value?: number | string, unit = '') => {
   if (value === undefined || value === null || value === '') return ''
-  return `${value}${unit}`
+  return `${displayDecimal(value)}${unit}`
 }
 
 const formatProductionRecordParameterRange = (
@@ -3678,7 +3679,7 @@ const formatPqcInspectionMeasuredValues = (
   const values = items
     .map((item) => normalizePqcPassFailText(item.measuredValue || item.itemResult))
     .filter(Boolean)
-  return values.length ? values.join('，') : '-'
+  return values.length ? values.map(displayDecimal).join('，') : '-'
 }
 
 const formatPqcInspectionRecordEquipmentText = (

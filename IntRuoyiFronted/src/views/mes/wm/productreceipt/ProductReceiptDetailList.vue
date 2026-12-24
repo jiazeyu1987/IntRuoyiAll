@@ -5,7 +5,7 @@
       <el-table-column label="仓库名称" align="center" prop="warehouseName" min-width="100" />
       <el-table-column label="库区名称" align="center" prop="locationName" min-width="100" />
       <el-table-column label="库位名称" align="center" prop="areaName" min-width="100" />
-      <el-table-column label="数量" align="center" prop="quantity" width="100" />
+      <el-table-column label="数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
       <el-table-column
         v-if="props.formType === 'stock'"
         label="操作"
@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import {
   WmProductReceiptDetailApi,
   WmProductReceiptDetailVO

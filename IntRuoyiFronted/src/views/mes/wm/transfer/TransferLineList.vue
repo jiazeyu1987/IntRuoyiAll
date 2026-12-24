@@ -31,7 +31,7 @@
       <el-table-column label="物料名称" align="center" prop="itemName" min-width="140" />
       <el-table-column label="规格型号" align="center" prop="specification" min-width="120" />
       <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-      <el-table-column label="转移数量" align="center" prop="quantity" width="100" />
+      <el-table-column label="转移数量" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
       <el-table-column label="批次号" align="center" prop="batchCode" min-width="120"><template #default="{ row }"><BatchCodeLink :code="row.batchCode" :batch-id="row.batchId" /></template></el-table-column>
       <el-table-column label="移出仓库" align="center" prop="fromWarehouseName" min-width="120" />
       <el-table-column label="移出库区" align="center" prop="fromLocationName" min-width="120" />
@@ -143,6 +143,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import BatchCodeLink from '@/components/BatchCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { WmTransferLineApi, WmTransferLineVO } from '@/api/mes/wm/transfer/line'

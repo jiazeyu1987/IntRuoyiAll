@@ -333,8 +333,11 @@ class MesProEdhrDeviationHandlingServiceTest {
                 .setInvestigationSubmitted(true).setCorrectiveStatus("VERIFIED");
         when(deviationMapper.selectByTenantAndIdForUpdate(71L, 901L)).thenReturn(deviation);
         when(handlingMapper.selectByTenantAndDeviationIdForUpdate(71L, 901L)).thenReturn(handling);
+        var signer = new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                71L, "SYSTEM_USER", 201L, 201L, "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "deviation-test");
+        when(signatureService.authenticateDeviation(eq(201L), eq("password"), anyString())).thenReturn(signer);
         when(signatureService.recordDeviationHandlingSignature(eq(201L), eq(901L), eq(7701L),
-                eq("PC-202609-0001"), anyString(), eq(1), eq("current-hash"), eq("password"), anyString()))
+                eq("PC-202609-0001"), anyString(), eq(1), eq("current-hash"), eq(signer), anyString()))
                 .thenReturn(9901L, 9902L);
 
         Long first = service.sign(201L, 901L, MesProEdhrDeviationHandlingServiceImpl.NODE_QA,
@@ -346,10 +349,10 @@ class MesProEdhrDeviationHandlingServiceTest {
         assertEquals(9902L, second);
         verify(signatureService).recordDeviationHandlingSignature(eq(201L), eq(901L), eq(7701L),
                 eq("PC-202609-0001"), eq(MesProEdhrDeviationHandlingServiceImpl.NODE_QA), eq(1),
-                eq("current-hash"), eq("password"), eq("QA确认"));
+                eq("current-hash"), eq(signer), eq("QA确认"));
         verify(signatureService).recordDeviationHandlingSignature(eq(201L), eq(901L), eq(7701L),
                 eq("PC-202609-0001"), eq(MesProEdhrDeviationHandlingServiceImpl.NODE_QUALITY_OWNER), eq(1),
-                eq("current-hash"), eq("password"), eq("质量批准"));
+                eq("current-hash"), eq(signer), eq("质量批准"));
     }
 
     @Test
@@ -396,8 +399,11 @@ class MesProEdhrDeviationHandlingServiceTest {
         when(handlingMapper.selectByTenantAndDeviationIdForUpdate(71L, 901L)).thenReturn(handling);
         stubSignatures(deviation, handling, "PREPARER", "VERIFIER", "DEPARTMENT_OWNER", "QA");
         when(reviewTaskService.require(901L, handling, "QUALITY_OWNER", 201L)).thenReturn(task);
+        var signer = new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                71L, "SYSTEM_USER", 201L, 201L, "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "deviation-test");
+        when(signatureService.authenticateDeviation(eq(201L), eq("password"), anyString())).thenReturn(signer);
         when(signatureService.recordDeviationHandlingSignature(eq(201L), eq(901L), eq(7701L), anyString(),
-                eq("QUALITY_OWNER"), eq(1), eq("current-hash"), anyString(), anyString())).thenReturn(9901L);
+                eq("QUALITY_OWNER"), eq(1), eq("current-hash"), eq(signer), anyString())).thenReturn(9901L);
 
         assertEquals(9901L, service.sign(201L, 901L, "QUALITY_OWNER", "password", "review", 1, "current-hash"));
         verify(reviewTaskService).completeSigned(task, 9901L, "review");

@@ -2222,7 +2222,7 @@
             <el-input v-model="closeRemark" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="abnormalSubmitting" />
           </el-form-item>
           <el-form-item label="电子签名" required>
-            <SignatureCredentialInput v-model="closeCredential" :disabled="abnormalSubmitting" />
+            <SignatureCredentialInput :signature="closeFields" v-model="closeCredential" :disabled="abnormalSubmitting" />
           </el-form-item>
         </el-form>
       </template>
@@ -3531,7 +3531,7 @@
     :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
-    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : row.outputQuantity"
+    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : displayDecimal(row.outputQuantity)"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
     @withdrawn="refreshBatchApprovedSubmissions"
@@ -3598,7 +3598,7 @@
         />
       </el-form-item>
       <el-form-item label="电子签名" required data-team-leader-review-signature>
-        <SignatureCredentialInput
+        <SignatureCredentialInput :signature="reviewFields" v-if="reviewVisible"
           v-model="reviewForm.reviewSignaturePassword"
           :disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
           data-team-leader-review-signature-password
@@ -3620,7 +3620,7 @@
         <span v-else>{{ reviewEvent?.workOrderName || '--' }}</span>
       </strong>
       <span>本次报工数量</span>
-      <strong>{{ reviewEvent?.outputQuantity ?? '--' }}</strong>
+      <strong>{{ displayDecimal(reviewEvent?.outputQuantity ?? '--') }}</strong>
     </div>
     <template #footer>
       <el-checkbox
@@ -3758,6 +3758,7 @@
                     <el-input-number
                       v-model="materialRow.outputQuantity"
                       :min="0"
+                      v-decimal-display
                       :precision="3"
                       :controls="false"
                       class="team-leader-workbench__full-control"
@@ -3770,6 +3771,7 @@
                   <div class="team-leader-workbench__correction-field-control">
                     <el-input-number
                       :model-value="resolveCorrectionMaterialLossTotal(materialRow)"
+                      v-decimal-display
                       :precision="3"
                       :controls="false"
                       disabled
@@ -3782,6 +3784,7 @@
                   <div class="team-leader-workbench__correction-field-control">
                     <el-input-number
                       :model-value="resolveCorrectionMaterialTotalQuantity(materialRow)"
+                      v-decimal-display
                       :precision="3"
                       :controls="false"
                       disabled
@@ -3802,6 +3805,7 @@
                     <el-input-number
                       v-model="detailRow.quantity"
                       :min="0"
+                      v-decimal-display
                       :precision="3"
                       :controls="false"
                       aria-label="物料损耗数量"
@@ -3980,7 +3984,7 @@
           <el-table-column prop="afterValue" label="修改后" />
         </el-table>
         <el-form-item :label="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent) ? '原员工签名凭据' : '签名凭据'" prop="signaturePassword">
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="correctionFields" v-if="correctionVisible"
             v-model="correctionForm.signaturePassword"
             data-production-report-correction-signature-password
             @keyup.enter="submitCorrection"
@@ -4077,6 +4081,8 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { readPreference, preferredOption, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { ALL_PQC_RANGES } from './qaBatchRanges'
@@ -4100,6 +4106,7 @@ const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
   isOwnedActiveOrder(row) ? undefined : '此操作仅限订单所属生产组长办理'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
@@ -4235,6 +4242,9 @@ import { MdItemApi } from '@/api/mes/md/item'
 import { formatDateTimeValue, formatDate } from '@/utils/formatTime'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import { createSecureUuid } from '@/utils/uuid'
+const closeFields = createSignature()
+const reviewFields = createSignature()
+const correctionFields = createSignature()
 
 const testModeEnabled = useTestMode()
 
@@ -5530,7 +5540,7 @@ const initializeCorrectionMaterialDeviceTabs = (
 const correctionValueText = (value: unknown, unit?: string) => {
   const number = Number(value)
   if (!Number.isFinite(number)) return '--'
-  const normalized = number.toFixed(3).replace(/\.?0+$/, '')
+  const normalized = displayDecimal(number)
   return unit ? `${normalized} ${unit}` : normalized
 }
 
@@ -5835,7 +5845,7 @@ const formatActiveOrderQuantity = (order: TeamLeaderActiveOrderRespVO) => {
   }
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return String(value).trim()
-  return parsed.toFixed(3).replace(/\.?0+$/, '')
+  return displayDecimal(value)
 }
 
 const formatActiveOrderOption = (order: TeamLeaderActiveOrderRespVO) => {
@@ -5963,7 +5973,7 @@ const formatActiveOrderErpQuantity = (value: number | string | undefined) => {
 const formatTraceQuantity = (value: number | string | undefined) => {
   if (value === undefined || value === null || value === '') return '-'
   const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed.toFixed(3) : String(value)
+  return Number.isFinite(parsed) ? displayDecimal(value) : String(value)
 }
 
 const navigateActiveOrderSubmissionDetail = (
@@ -7285,7 +7295,7 @@ const buildReviewSignaturePayload = () => {
   if (!signaturePassword) {
     throw new Error('请输入所选签名方式的六位 PIN 码或密码')
   }
-  return { signaturePassword }
+  return { ...reviewFields.capture(), signaturePassword }
 }
 
 type PqcSubmissionPayloadRecord = Record<string, unknown>
@@ -7957,7 +7967,7 @@ const formatSubmissionQuantity = (value: unknown) => {
   if (value === undefined || value === null || String(value).trim() === '') {
     return '--'
   }
-  return `${String(value).trim()} 件`
+  return `${displayDecimal(String(value).trim())} 件`
 }
 
 const formatPqcItemLossQuantity = (detail: PqcItemSnapshotDetail) =>
@@ -8223,11 +8233,11 @@ const formatParameterRangeText = (lower?: unknown, upper?: unknown, unit = '') =
   ) {
     return ''
   }
-  return `范围 ${lower ?? '--'} ~ ${upper ?? '--'}${unit}`
+  return `范围 ${displayDecimal(lower ?? '--')} ~ ${displayDecimal(upper ?? '--')}${unit}`
 }
 
 const formatSubmissionParameterValueText = (item: PqcSubmissionPayloadRecord) =>
-  formatSubmissionText(item.textValue ?? item.value)
+  formatSubmissionText(item.textValue ?? displayDecimal(item.value))
 
 const formatSubmissionDeviceMeteringValidityText = (value?: boolean) => {
   if (value === true) {
@@ -8378,7 +8388,7 @@ const resolveProductionParameterItems = (
       items.push({
         key: deviceLabel,
         label: deviceLabel,
-        valueText: formatSubmissionText(parameterValues)
+        valueText: formatSubmissionText(displayDecimal(parameterValues))
       })
       return
     }
@@ -8388,7 +8398,7 @@ const resolveProductionParameterItems = (
       items.push({
         key: `${deviceLabel}-${parameterCode}`,
         label: [deviceLabel, rule?.parameterName || parameterCode].filter(Boolean).join(' · '),
-        valueText: `${formatSubmissionText(value)}${unit}`,
+        valueText: `${formatSubmissionText(displayDecimal(value))}${unit}`,
         metaText: formatParameterRangeText(rule?.lowerLimit, rule?.upperLimit, unit),
         outOfRange: isValueOutOfRange(value, rule?.lowerLimit, rule?.upperLimit),
         parameterStatus: isValueOutOfRange(value, rule?.lowerLimit, rule?.upperLimit)
@@ -8646,7 +8656,7 @@ const resolveSubmissionParameterSummaryItems = (
 }
 
 const formatPqcSnapshotSampleValues = (detail: PqcItemSnapshotDetail) =>
-  detail.sampleValues?.length ? detail.sampleValues.join('、') : '未填写'
+  detail.sampleValues?.length ? detail.sampleValues.map(displayDecimal).join('、') : '未填写'
 
 const formatPqcSnapshotStandard = (detail: PqcItemSnapshotDetail) => {
   const lower = detail.standardLowerLimit
@@ -9441,7 +9451,7 @@ const requireCorrectionAuditFields = () => {
     changeReason,
     expectedRevisionId,
     expectedPayloadHash,
-    signaturePassword: correctionForm.signaturePassword
+    ...correctionFields.capture(), signaturePassword: correctionForm.signaturePassword
   }
 }
 
@@ -9659,7 +9669,7 @@ const submitDisposition = async () => {
       abnormalId: detail.abnormalId,
       expectedVersion: detail.expectedVersion,
       closeRemark: closeRemark.value.trim(),
-      signaturePassword: closeCredential.value
+      ...closeFields.capture(), signaturePassword: closeCredential.value
     })
     if (closed !== true) throw new Error('未收到异常解除回执，请刷新核对')
     if (dispositionScope !== activeOrderReadScope()) return

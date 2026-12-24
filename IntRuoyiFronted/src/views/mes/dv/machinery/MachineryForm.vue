@@ -72,6 +72,7 @@
             <el-input-number
               v-model="formData.standardHourlyCapacity"
               :min="0.000001"
+              v-decimal-display
               :precision="6"
               controls-position="right"
               class="!w-1/1"
@@ -156,6 +157,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { createSecureUuid } from '@/utils/uuid'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { DvMachineryApi, DvMachineryVO } from '@/api/mes/dv/machinery'
