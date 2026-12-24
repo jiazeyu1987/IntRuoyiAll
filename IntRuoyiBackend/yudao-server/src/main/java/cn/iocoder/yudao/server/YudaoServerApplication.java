@@ -36,7 +36,8 @@ public class YudaoServerApplication {
                 Path directory = Path.of(environment.getProperty("intruoyi.release.control-directory", ReleaseActivationFiles.DIRECTORY));
                 Path info = Path.of(environment.getProperty("intruoyi.release.info-path", "/yudao-server/release-info.json"));
                 try {
-                    if (ReleaseActivationFiles.enabled(directory, info)) {
+                    if (ReleaseActivationFiles.enabled(directory, info)
+                            && !"test58".equals(environment.getProperty("intruoyi.release.checkpoint-target"))) {
                         environment.getPropertySources().addFirst(new MapPropertySource("verifiedReleaseOpening",
                                 Map.of("intruoyi.release.maintenance", false)));
                     }

@@ -40,6 +40,14 @@ public class JobHandlerInvoker extends QuartzJobBean {
 
     @Override
     protected void executeInternal(JobExecutionContext executionContext) throws JobExecutionException {
+        var gate = applicationContext.getBeanProvider(
+                cn.iocoder.yudao.framework.common.release.CheckpointGate.class).getIfAvailable();
+        try (var scope = gate == null ? null : gate.enter()) {
+            executeJob(executionContext);
+        }
+    }
+
+    private void executeJob(JobExecutionContext executionContext) throws JobExecutionException {
         // 第一步，获得 Job 数据
         Long jobId = executionContext.getMergedJobDataMap().getLong(JobDataKeyEnum.JOB_ID.name());
         String jobHandlerName = executionContext.getMergedJobDataMap().getString(JobDataKeyEnum.JOB_HANDLER_NAME.name());
