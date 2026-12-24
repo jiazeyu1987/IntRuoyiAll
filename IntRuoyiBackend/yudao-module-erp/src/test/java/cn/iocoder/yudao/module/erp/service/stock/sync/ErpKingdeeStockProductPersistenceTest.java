@@ -49,18 +49,17 @@ class ErpKingdeeStockProductPersistenceTest {
         ReflectionTestUtils.setField(service, "inventoryClient", client);
         row.setStockOrgNumber("ORG"); row.setWarehouseNumber("WH"); row.setQuantity(java.math.BigDecimal.ONE);
         var start = java.time.LocalDateTime.of(2026,1,1,0,0); var end = start.plusDays(1);
-        when(client.fetchInventoryRowsModifiedBetween(props,start,end)).thenReturn(List.of(row));
-        when(client.fetchInventoryGroup(eq(props),anyString(),eq("ORG"),eq("WH"))).thenAnswer(call -> List.of(row));
+        when(client.fetchChangedInventorySnapshot(props,start,end)).thenReturn(List.of(row));
         var executor = new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor();
         ReflectionTestUtils.setField(executor,"transactionManager",new DataSourceTransactionManager(ds));
         ReflectionTestUtils.setField(service,"itemExecutor",executor);
-        assertEquals(1,service.syncStocksModifiedBetween(start,end).getSyncedCount());
-        assertEquals(1,service.syncStocksModifiedBetween(start,end).getSyncedCount());
+        assertEquals(1,service.syncStockSnapshot(service.readChangedSnapshot(start,end)).getSyncedCount());
+        assertEquals(1,service.syncStockSnapshot(service.readChangedSnapshot(start,end)).getSyncedCount());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM erp_product",Integer.class));
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM erp_stock",Integer.class));
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM erp_stock s JOIN erp_product p ON p.id=s.product_id WHERE p.bar_code='TEST' AND s.count=1",Integer.class));
         row.setMaterialNumber("FAIL"); row.setQuantity(java.math.BigDecimal.valueOf(-1));
-        var failure = assertThrows(RuntimeException.class, () -> service.syncStocksModifiedBetween(start,end));
+        var failure = assertThrows(RuntimeException.class, () -> service.syncStockSnapshot(service.readChangedSnapshot(start,end)));
         Throwable cause = failure; boolean constraintFailed = false;
         while (cause != null) { if (cause instanceof java.sql.SQLException sql && "23513".equals(sql.getSQLState())) constraintFailed = true; cause = cause.getCause(); }
         assertTrue(constraintFailed, failure.toString());

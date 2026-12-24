@@ -7,10 +7,10 @@ const pagePath = path.join(root, 'src/views/mes/pro/processpool/TeamLeaderWorkbe
 const page = fs.readFileSync(pagePath, 'utf8')
 
 assert(
-  /<el-table[\s\S]*:class="\{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' \}"/.test(
+  /class="team-leader-workbench__submission-table"\s+:class="\{\s*'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC',\s*'edhr-viewport-table': showPqcModuleTabs\s*\}"/.test(
     page
   ),
-  'PQC管理列表必须只在 PQC 组长上下文启用单行表格样式。'
+  '仅 PQC 列表使用单行样式，组长页签切换时应保留表格限高，避免返回后滚动位置归零。'
 )
 
 assert(

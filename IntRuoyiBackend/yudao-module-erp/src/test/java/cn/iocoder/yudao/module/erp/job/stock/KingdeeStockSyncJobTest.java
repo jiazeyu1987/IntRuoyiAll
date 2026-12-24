@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.erp.job.stock;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncResult;
+import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow;
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncService;
 import cn.iocoder.yudao.module.erp.service.stock.kingdee.ErpKingdeeInventoryListService;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -25,6 +27,25 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class KingdeeStockSyncJobTest {
+    @Test
+    void failedSnapshotDoesNotWriteEitherTable() {
+        var stocks = mock(ErpKingdeeStockSyncService.class);
+        var lots = mock(ErpKingdeeInventoryListService.class);
+        var runtime = mock(ErpKingdeeSyncRuntimeService.class);
+        var start = LocalDateTime.of(2026, 12, 24, 5, 0);
+        var end = start.plusHours(1);
+        when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
+            ErpKingdeeSyncTask task = invocation.getArgument(1);
+            return task.run(ErpKingdeeSyncContext.builder().windowStart(start).windowEnd(end).build());
+        });
+        var failure = new IllegalStateException("incomplete inventory response");
+        when(stocks.readChangedSnapshot(start, end)).thenThrow(failure);
+        var job = new KingdeeStockSyncJob(stocks, lots, runtime);
+        Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, () -> job.execute("")));
+        verify(stocks, never()).syncStockSnapshot(any());
+        org.mockito.Mockito.verifyNoInteractions(lots);
+    }
+
     @Test
     void fullRefreshCountsExistingStockAndInventoryAsUpdates() {
         var stocks = mock(ErpKingdeeStockSyncService.class);
@@ -60,8 +81,10 @@ class KingdeeStockSyncJobTest {
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeStockSyncResult stockResult = new ErpKingdeeStockSyncResult();
         stockResult.setSyncedCount(3);
-        when(stockSyncService.syncStocksModifiedBetween(windowStart, windowEnd)).thenReturn(stockResult);
-        when(inventoryListService.syncModifiedBetween(windowStart, windowEnd)).thenReturn(3);
+        var snapshot = List.of(new ErpKingdeeInventoryRow());
+        when(stockSyncService.readChangedSnapshot(windowStart, windowEnd)).thenReturn(snapshot);
+        when(stockSyncService.syncStockSnapshot(snapshot)).thenReturn(stockResult);
+        when(inventoryListService.syncLotSnapshot(snapshot)).thenReturn(3);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
@@ -82,8 +105,9 @@ class KingdeeStockSyncJobTest {
         assertEquals(ErpKingdeeSyncTypeEnum.STOCK, commandCaptor.getValue().getSyncType());
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, commandCaptor.getValue().getTriggerType());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
-        verify(stockSyncService).syncStocksModifiedBetween(windowStart, windowEnd);
-        verify(inventoryListService).syncModifiedBetween(windowStart, windowEnd);
+        verify(stockSyncService).readChangedSnapshot(windowStart, windowEnd);
+        verify(stockSyncService).syncStockSnapshot(org.mockito.ArgumentMatchers.same(snapshot));
+        verify(inventoryListService).syncLotSnapshot(org.mockito.ArgumentMatchers.same(snapshot));
     }
 
     @Test
@@ -94,15 +118,18 @@ class KingdeeStockSyncJobTest {
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeStockSyncResult stockResult = new ErpKingdeeStockSyncResult();
         stockResult.setSyncedCount(5);
-        when(stockSyncService.syncStocksModifiedBetween(windowEnd, windowEnd)).thenReturn(stockResult);
-        when(inventoryListService.syncModifiedBetween(windowEnd, windowEnd)).thenReturn(5);
+        LocalDateTime initial = LocalDateTime.of(1970, 1, 1, 0, 0);
+        var snapshot = List.of(new ErpKingdeeInventoryRow());
+        when(stockSyncService.readChangedSnapshot(initial, windowEnd)).thenReturn(snapshot);
+        when(stockSyncService.syncStockSnapshot(snapshot)).thenReturn(stockResult);
+        when(inventoryListService.syncLotSnapshot(snapshot)).thenReturn(5);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
                     return task.run(ErpKingdeeSyncContext.builder()
                             .syncType(ErpKingdeeSyncTypeEnum.STOCK)
                             .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                            .windowStart(windowEnd)
+                            .windowStart(initial)
                             .windowEnd(windowEnd)
                             .build());
                 });
@@ -111,8 +138,9 @@ class KingdeeStockSyncJobTest {
         String output = job.execute("");
 
         assertTrue(output.contains("synced=5"));
-        verify(stockSyncService).syncStocksModifiedBetween(windowEnd, windowEnd);
-        verify(inventoryListService).syncModifiedBetween(windowEnd, windowEnd);
+        verify(stockSyncService).readChangedSnapshot(initial, windowEnd);
+        verify(stockSyncService).syncStockSnapshot(snapshot);
+        verify(inventoryListService).syncLotSnapshot(snapshot);
         verify(stockSyncService, never()).syncStocks();
     }
 

@@ -66,7 +66,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     }
 
     @Test
-    void countPageIdentityAndProjectionUseTheSameInitialScopeForFormalAndSimulatedOrders() throws Exception {
+    void allWorkbenchReadsExcludePqcHandoffsForFormalAndSimulatedOrders() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             order(db, 20, 7, 200, "ACTIVE", 1);
@@ -84,12 +84,12 @@ public class MesEdhrWorkbenchSourcePermissionTest {
                 inspection(db, base + 7, 7, active, workOrder, 1, 1, "2026-12-18", "FIRST", "PENDING");
                 for (int i = 1; i <= 7; i++) handoff(db, base + i, 7, active, workOrder, "PQC_HANDOFF", base + i);
             }
-            assertEveryRead(db, List.of(1L, 2L, 3L, 101L, 102L, 103L));
+            assertEveryRead(db, List.of());
         }
     }
 
     @Test
-    void inspectionIdentityUsesFormalSourceTenantActiveCycleAndWorkOrder() throws Exception {
+    void existingPqcHandoffsStayExcludedRegardlessOfSourceOrSnapshot() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             inspection(db, 1, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "PENDING");
@@ -102,10 +102,11 @@ public class MesEdhrWorkbenchSourcePermissionTest {
             update(db, "UPDATE mes_active_order_handoff_task SET source_id=999 WHERE id=7");
             handoff(db, 8, 7, 10, 100, "PQC_HANDOFF", 1);
             update(db, "UPDATE mes_active_order_handoff_task SET source_type='PROCESS_POOL_EVENT' WHERE id=8");
-            // The source ID drives eligibility; the JSON snapshot only supplies display fields.
             handoff(db, 9, 7, 10, 100, "PQC_HANDOFF", 1);
             update(db, "UPDATE mes_active_order_handoff_task SET responsibility_snapshot_json='{}' WHERE id=9");
-            assertEveryRead(db, List.of(1L, 9L));
+            assertEveryRead(db, List.of());
+            handoff(db, 10, 7, 10, 100, "PRODUCTION_HANDOFF", 10);
+            assertEveryRead(db, List.of(10L));
         }
     }
 
@@ -143,24 +144,20 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     }
 
     @Test
-    void currentStatusTenantAndFrozenCandidateOwnershipStillApplyToInitialHandoffs() throws Exception {
+    void currentStatusTenantAndFrozenCandidateOwnershipStillApplyToProductionHandoffs() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             order(db, 20, 7, 200, "CLOSED", 0);
             order(db, 30, 8, 300, "ACTIVE", 0);
-            inspection(db, 1, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "PENDING");
-            inspection(db, 2, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "SUBMITTED");
-            inspection(db, 3, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "CANCELLED");
-            for (int i = 1; i <= 3; i++) handoff(db, i, 7, 10, 100, "PQC_HANDOFF", i);
-            for (int i = 4; i <= 8; i++) handoff(db, i, 7, 10, 100, "PQC_HANDOFF", 1);
+            for (int i : List.of(1, 4, 5, 6, 7, 8)) handoff(db, i, 7, 10, 100, "PRODUCTION_HANDOFF", i);
             update(db, "UPDATE mes_active_order_handoff_task SET status='DONE' WHERE id=4");
             update(db, "UPDATE mes_active_order_handoff_task SET notification_only=1 WHERE id=5");
             update(db, "UPDATE mes_active_order_handoff_task SET deleted=1 WHERE id=6");
             update(db, "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='142' WHERE id=7");
             update(db, "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot=NULL WHERE id=8");
-            handoff(db, 9, 7, 20, 200, "PQC_HANDOFF", 1);
-            handoff(db, 10, 7, 30, 300, "PQC_HANDOFF", 1);
-            handoff(db, 11, 8, 10, 100, "PQC_HANDOFF", 1);
+            handoff(db, 9, 7, 20, 200, "PRODUCTION_HANDOFF", 1);
+            handoff(db, 10, 7, 30, 300, "PRODUCTION_HANDOFF", 1);
+            handoff(db, 11, 8, 10, 100, "PRODUCTION_HANDOFF", 1);
             // Export has no personal candidate filter; the live reads and identity still do.
             assertPersonalReads(db, query(), List.of(1L));
             assertEquals(List.of(1L, 7L, 8L), ids(db, EXPORT, parameters(query(), 1)));
@@ -170,7 +167,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     }
 
     @Test
-    void sourceKeepsFormalRouteIdentityForInitialTaskAndSignedCorrectionAndRejectsStaleIdentity() {
+    void sourceKeepsSignedCorrectionRouteAndRejectsStaleIdentity() {
         var mapper = mock(MesWorkbenchTodoMapper.class);
         var permission = mock(PermissionApi.class);
         var source = new MesEdhrWorkbenchSource();
@@ -183,30 +180,26 @@ public class MesEdhrWorkbenchSourcePermissionTest {
         assertTrue(source.isAuthorized(42, 7));
         assertFalse(source.isAuthorized(42, 7));
         var q = query();
-        for (String type : List.of("PQC_HANDOFF", "PQC_RETURN")) {
-            var row = new MesEdhrWorkbenchRow();
-            row.setSourceId("EDHR_WORK_TASK"); row.setBusinessId("handoff:13");
-            row.setTaskKey("EDHR_WORK_TASK:handoff:13"); row.setRowOrderKey("H00000000000000000013");
-            row.setDomainTaskType(type); row.setBusinessScopeType("ACTIVE_ORDER_HANDOFF"); row.setBusinessScopeId("10");
-            String sourceKey = type.equals("PQC_HANDOFF") ? "pqcTaskId" : "eventId";
-            row.setActionUrl("/mes/pro/feedback/edhr-batch-pqc-fill?activeOrderId=10&" + sourceKey
-                    + "=1&handoffTaskId=13&roundId=1&handoffType=" + type
-                    + (type.equals("PQC_RETURN") ? "&returnTaskId=13&rejectedReviewId=1" : ""));
-            row.setStatusLabel("工单冻结，暂不可处理");
-            when(mapper.countEdhr(q, java.util.Set.of())).thenReturn(1L);
-            when(mapper.chunkEdhr(q, null, 101, java.util.Set.of())).thenReturn(List.of(row));
-            when(mapper.identityHandoff(q, 13)).thenReturn(List.of(row));
-            assertEquals(1L, source.count(q));
-            var listed = source.readChunk(q, null, 100).rows().get(0);
-            var identity = source.resolveVisibilityIdentity(q, "handoff:13");
-            assertEquals(listed.getAction(), identity.getAction());
-            assertEquals("mes.edhr.open", identity.getAction().actionKind());
-            assertEquals("handoff:13", identity.getAction().payload().get("id"));
-            assertEquals(type, identity.getAction().payload().get("taskType"));
-            assertEquals("10", identity.getAction().payload().get("businessScopeId"));
-            assertEquals(row.getActionUrl(), identity.getAction().payload().get("actionUrl"));
-            assertTrue(identity.getAction().payload().get("blockedReason").contains("冻结"));
-        }
+        var row = new MesEdhrWorkbenchRow();
+        row.setSourceId("EDHR_WORK_TASK"); row.setBusinessId("handoff:13");
+        row.setTaskKey("EDHR_WORK_TASK:handoff:13"); row.setRowOrderKey("H00000000000000000013");
+        row.setDomainTaskType("PQC_RETURN"); row.setBusinessScopeType("ACTIVE_ORDER_HANDOFF"); row.setBusinessScopeId("10");
+        row.setActionUrl("/mes/pro/feedback/edhr-batch-pqc-fill?activeOrderId=10&eventId=1&handoffTaskId=13"
+                + "&roundId=1&handoffType=PQC_RETURN&returnTaskId=13&rejectedReviewId=1");
+        row.setStatusLabel("工单冻结，暂不可处理");
+        when(mapper.countEdhr(q, java.util.Set.of())).thenReturn(1L);
+        when(mapper.chunkEdhr(q, null, 101, java.util.Set.of())).thenReturn(List.of(row));
+        when(mapper.identityHandoff(q, 13)).thenReturn(List.of(row));
+        assertEquals(1L, source.count(q));
+        var listed = source.readChunk(q, null, 100).rows().get(0);
+        var identity = source.resolveVisibilityIdentity(q, "handoff:13");
+        assertEquals(listed.getAction(), identity.getAction());
+        assertEquals("mes.edhr.open", identity.getAction().actionKind());
+        assertEquals("handoff:13", identity.getAction().payload().get("id"));
+        assertEquals("PQC_RETURN", identity.getAction().payload().get("taskType"));
+        assertEquals("10", identity.getAction().payload().get("businessScopeId"));
+        assertEquals(row.getActionUrl(), identity.getAction().payload().get("actionUrl"));
+        assertTrue(identity.getAction().payload().get("blockedReason").contains("冻结"));
         when(mapper.identityHandoff(q, 13)).thenReturn(List.of());
         var failure = assertThrows(ServiceException.class, () -> source.resolveVisibilityIdentity(q, "handoff:13"));
         assertEquals(WorkbenchFailure.TASK_NOT_ELIGIBLE.exception().getCode(), failure.getCode());
