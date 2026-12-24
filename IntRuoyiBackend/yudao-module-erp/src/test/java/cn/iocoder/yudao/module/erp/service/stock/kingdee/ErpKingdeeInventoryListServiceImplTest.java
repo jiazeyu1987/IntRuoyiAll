@@ -163,16 +163,32 @@ class ErpKingdeeInventoryListServiceImplTest {
         ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
         var properties = mock(ErpKingdeeProperties.class);
         when(config.getEffectiveProperties()).thenReturn(properties);
-        var start = java.time.LocalDateTime.of(2026, 11, 1, 0, 0);
-        var end = start.plusDays(1);
         when(mapper.selectCount()).thenReturn(1L);
-        when(client.fetchInventoryRowsModifiedBetween(properties, start, end)).thenReturn(List.of(row("A", "2")));
-        when(client.fetchInventoryGroup(properties, "A", "O", "W")).thenReturn(List.of(row("A", "2"), row("A", "7")));
         when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
-        assertEquals(1, service.syncModifiedBetween(start, end));
+        assertEquals(1, service.syncLotSnapshot(List.of(row("A", "2"), row("A", "7"))));
+        verifyNoInteractions(client);
+        verify(mapper).selectBySourceLine(anyString());
         var saved = ArgumentCaptor.forClass(ErpKingdeeInventoryListDO.class);
         verify(mapper).insert(saved.capture());
         assertEquals(new BigDecimal("9"), saved.getValue().getQuantity());
+    }
+
+    @Test void emptyInventoryStillInitializesAllLotsEvenWithoutChangedGroups() {
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var client = mock(ErpKingdeeInventoryClient.class);
+        var config = mock(ErpKingdeeConfigService.class);
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        ReflectionTestUtils.setField(service, "inventoryClient", client);
+        ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
+        var properties = mock(ErpKingdeeProperties.class);
+        when(config.getEffectiveProperties()).thenReturn(properties);
+        when(mapper.selectCount()).thenReturn(0L);
+        when(client.fetchInventoryRows(properties)).thenReturn(List.of(row("A", "2"), row("B", "7")));
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
+        assertEquals(2, service.syncLotSnapshot(List.of()));
+        verify(client).fetchInventoryRows(properties);
     }
 
     @Test void rejectedCleanupPreservesAlreadyCommittedResult() {

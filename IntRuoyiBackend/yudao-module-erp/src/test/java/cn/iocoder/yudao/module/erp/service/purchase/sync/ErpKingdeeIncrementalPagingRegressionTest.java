@@ -53,7 +53,9 @@ class ErpKingdeeIncrementalPagingRegressionTest {
             int call = calls.getAndIncrement();
             if (call > 0) assertTrue(query.path("FilterString").asText().contains("FMATERIALID > '" + call + "'"));
             // Source A moved past window end. Offset pagination would now return C instead of B.
-            String result = call < 3 ? JsonUtils.toJsonString(List.of(List.of("M"+(call+1), "Material", "", "CAT", "Category", "PCS", "A", "C", "2026-01-01 01:00:00", call+1))) : "[]";
+            assertTrue(query.path("FieldKeys").asText().endsWith(",FCreateDate,FModifyDate,FMATERIALID"));
+            String result = call < 3 ? JsonUtils.toJsonString(List.of(List.of("M" + (call + 1), "Material", "",
+                    "CAT", "Category", "PCS", "A", "C", "2025-12-01 00:00:00", "2026-01-01 01:00:00", call + 1))) : "[]";
             return org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(result,
                     org.springframework.http.MediaType.APPLICATION_JSON).createResponse(request);
         });

@@ -109,12 +109,14 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     }
 
     @Override
-    public ErpKingdeeStockSyncResult syncStocksModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
+    public List<ErpKingdeeInventoryRow> readChangedSnapshot(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
-        kingdeeProperties.validateBaseConfig();
-        List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRowsModifiedBetween(
-                kingdeeProperties, windowStart, windowEnd);
-        return syncRows(fetchGroupSnapshots(kingdeeProperties, rows), false);
+        return inventoryClient.fetchChangedInventorySnapshot(kingdeeProperties, windowStart, windowEnd);
+    }
+
+    @Override
+    public ErpKingdeeStockSyncResult syncStockSnapshot(List<ErpKingdeeInventoryRow> rows) {
+        return syncRows(rows, false);
     }
 
     private List<ErpKingdeeInventoryRow> fetchGroupSnapshots(ErpKingdeeProperties kingdeeProperties,

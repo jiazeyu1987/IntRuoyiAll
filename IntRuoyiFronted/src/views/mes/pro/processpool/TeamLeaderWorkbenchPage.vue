@@ -530,6 +530,7 @@
 
   <ContentWrap
     v-if="showPqcManagementModule"
+    v-show="!showPqcDetailModule"
     :class="{
       'team-leader-workbench__pqc-module-card': showPqcModuleTabs,
       'team-leader-workbench__production-module-card': showProductionModuleTabs
@@ -557,7 +558,7 @@
       />
     </el-tabs>
     <el-tabs
-      v-if="showPqcModuleTabs && !handoffReadOnly"
+      v-if="showPqcModuleTabs && !handoffReadOnly && !showPqcDetailModule"
       v-model="activePqcModuleTab"
       @update:model-value="rememberLeaderTab('inspectionTab', $event)"
       class="team-leader-workbench__module-tabs team-leader-workbench__module-tabs--flat"
@@ -651,7 +652,10 @@
           ref="approvalTable"
           data-user-table-key="mes.processPool.teamLeader.submissions"
           class="team-leader-workbench__submission-table"
-          :class="{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' }"
+          :class="{
+            'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC',
+            'edhr-viewport-table': showPqcModuleTabs
+          }"
           :data="resolveRows(submissionTableRows)"
           :row-key="submissionTableRowKey"
           :span-method="submissionCellSpan"
@@ -1460,6 +1464,10 @@
       <el-tab-pane label="历史表单" name="history" data-pqc-leader-module-tab-history />
     </el-tabs>
 
+    <el-button class="mb-12px" @click="backToPqcManagement">
+      <Icon icon="ep:arrow-left" class="mr-5px" />
+      返回PQC管理
+    </el-button>
     <div v-loading="detailLoading" class="team-leader-workbench__detail-tab-body">
       <el-empty v-if="!detail && !detailLoading" description="请先在 PQC管理 列表点击详情" />
       <template v-else-if="detail">
@@ -4898,13 +4906,16 @@ const showPqcFormHistoryModule = computed(
     showPqcModuleTabs.value &&
     activePqcModuleTab.value === 'history'
 )
+const pqcDetailFromManagement = ref(false)
 const showPqcManagementModule = computed(
   () =>
     showProductionReportModule.value ||
     showProductionReportHistoryModule.value ||
     showPqcFormHistoryModule.value ||
     (activeLeaderTab.value === 'PQC' &&
-      (!showPqcModuleTabs.value || activePqcModuleTab.value === 'management'))
+      (!showPqcModuleTabs.value ||
+        activePqcModuleTab.value === 'management' ||
+        pqcDetailFromManagement.value))
 )
 const showLegacyDailyCloseDashboardModule = computed(
   () => isProductionLeader.value && !showProductionModuleTabs.value
@@ -5109,11 +5120,12 @@ const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) => {
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
-watch([activeLeaderTab, activeProductionModuleTab, activePqcModuleTab], () => {
+const resetBatchApproval = () => {
   pqcApprovalRange.value = ALL_PQC_RANGES
   selectedApprovalRows.value = []
   batchApprovalVisible.value = false
-})
+}
+watch([activeLeaderTab, activeProductionModuleTab], resetBatchApproval)
 
 const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   canManageProductionReport(row) && row.submissionReviewStatus !== 'REJECTED'
@@ -8876,7 +8888,20 @@ watch(() => route.query.workbenchTab, (tab) => {
   if (tab === 'activeOrder' || tab === 'report') activeProductionModuleTab.value = tab
 })
 
-watch(activePqcModuleTab, async (tab) => {
+let submissionDetailReadGeneration = 0
+watch(activePqcModuleTab, async (tab, previousTab) => {
+  if (previousTab === 'detail' && detailLoading.value) {
+    // 快速返回后再打开下一条，上一条迟到的响应不能覆盖新详情。
+    submissionDetailReadGeneration++
+    detailLoading.value = false
+  }
+  // 仅从管理列表进入详情时保留原表格。历史表单与管理列表共用数据，不能混用。
+  const resumeManagement = tab === 'management' && pqcDetailFromManagement.value
+  pqcDetailFromManagement.value =
+    tab === 'detail' && previousTab === 'management' && route.query.handoffTaskId === undefined
+  if (pqcDetailFromManagement.value || resumeManagement) return
+
+  resetBatchApproval()
   if (tab === 'personnel' && activeLeaderTab.value === 'PQC') {
     await refreshPqcPersonnel()
   }
@@ -8934,16 +8959,28 @@ const handleLeaderTypeChange = async (value: string | number) => {
 }
 
 const loadSubmissionDetail = async (eventId: number) => {
+  const generation = ++submissionDetailReadGeneration
   detailLoading.value = true
   detail.value = undefined
   pqcDetailQuery.pageNo = 1
   try {
-    detail.value = await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
+    const result = await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
+    if (generation === submissionDetailReadGeneration) detail.value = result
   } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, '员工提交详情加载失败'))
+    const message = resolveErrorMessage(error, '员工提交详情加载失败')
+    if (generation !== submissionDetailReadGeneration) {
+      console.error('已离开的提交详情加载失败', eventId, message)
+      return
+    }
+    ElMessage.error(message)
   } finally {
-    detailLoading.value = false
+    if (generation === submissionDetailReadGeneration) detailLoading.value = false
   }
+}
+
+const backToPqcManagement = () => {
+  activePqcModuleTab.value = 'management'
+  rememberLeaderTab('inspectionTab', 'management')
 }
 
 const openDetail = async (event: ProcessPoolTimelineEventVO) => {

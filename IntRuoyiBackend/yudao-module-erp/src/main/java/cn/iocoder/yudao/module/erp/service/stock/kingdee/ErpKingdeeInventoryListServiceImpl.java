@@ -59,15 +59,12 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
     }
 
     @Override
-    public int syncModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
+    public int syncLotSnapshot(List<ErpKingdeeInventoryRow> rows) {
+        // 空明细表仍需初始化所有批次，变更范围无法覆盖未变动的组。
         if (inventoryListMapper.selectCount() == 0) {
             return syncAll();
         }
-        ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
-        properties.validateBaseConfig();
-        List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRowsModifiedBetween(
-                properties, windowStart, windowEnd);
-        return syncRows(fetchSnapshots(properties, rows), false);
+        return syncRows(rows, false);
     }
 
     private int syncRows(List<ErpKingdeeInventoryRow> rows, boolean skipExisting) {
@@ -118,9 +115,9 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
             if (entry.getValue().stream().anyMatch(row -> row.getSourceReadFailure() != null)) continue;
             var outcome = itemExecutor.execute(entry.getKey(), entry.getKey(), "INVENTORY_LIST", () -> {
                 var aggregate = aggregateLot(entry.getValue());
-                boolean exists = inventoryListMapper.selectBySourceLine(entry.getKey()) != null;
-                upsert(aggregate, now, skipExisting);
-                return exists;
+                var existing = inventoryListMapper.selectBySourceLine(entry.getKey());
+                upsert(aggregate, now, skipExisting, existing);
+                return existing != null;
             }, exists -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null,
                     exists ? 0 : 1, exists && !skipExisting ? 1 : 0, exists && skipExisting ? 1 : 0, 0));
             if (outcome.succeeded()) {
@@ -154,7 +151,9 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
         var result = new ErpKingdeeInventoryListSyncResult();
         var now = LocalDateTime.now();
         for (var members : rows.stream().collect(java.util.stream.Collectors.groupingBy(this::sourceLineKey)).values()) {
-            if (upsert(aggregateLot(members), now, true)) result.addCreated(); else result.addSkipped();
+            var aggregate = aggregateLot(members);
+            var existing = inventoryListMapper.selectBySourceLine(sourceLineKey(aggregate));
+            if (upsert(aggregate, now, true, existing)) result.addCreated(); else result.addSkipped();
         }
         return result;
     }
@@ -174,11 +173,11 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
         return aggregate;
     }
 
-    private boolean upsert(ErpKingdeeInventoryRow row, LocalDateTime now, boolean skipExisting) {
+    private boolean upsert(ErpKingdeeInventoryRow row, LocalDateTime now, boolean skipExisting,
+                           ErpKingdeeInventoryListDO existing) {
         if (row.getSourceReadFailure() != null || row.getQuantity() == null)
             throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Invalid inventory quantity");
         String sourceLineKey = sourceLineKey(row);
-        ErpKingdeeInventoryListDO existing = inventoryListMapper.selectBySourceLine(sourceLineKey);
         ErpKingdeeInventoryListDO record = ErpKingdeeInventoryListDO.builder()
                 .sourceFormId(ErpKingdeeInventoryRow.FORM_ID)
                 .sourceLineKey(sourceLineKey)

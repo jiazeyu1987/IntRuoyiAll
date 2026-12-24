@@ -54,7 +54,7 @@ class MesDeviationWorkbenchCategoryTest {
         assertTrue(s.contains("未关联批次（按生产订单办理）"));
         assertTrue(s.contains("task_type IN ('DEVIATION_RECEIVE','DEVIATION_CORRECT','DEVIATION_VERIFY'"));
     }
-    @Test void personalDutiesExcludeLeaderReviewsAndNoticesAcrossAllReads() throws Exception {
+    @Test void personalDutiesExcludePqcHandoffsLeaderReviewsAndNoticesAcrossAllReads() throws Exception {
         var c = sql();
         var p = new HashMap<String, Object>();
         p.put("q", query()); p.put("id", 13L); p.put("after", null); p.put("fetchLimit", 101);
@@ -85,7 +85,7 @@ class MesDeviationWorkbenchCategoryTest {
                     assertTrue(sql.contains("CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY)"), statement);
                     assertTrue(sql.contains("CAST(t.task_status AS BINARY)=CAST('PENDING' AS BINARY)"), statement);
                     if (!statement.endsWith("exportHandoff")) assertTrue(sql.contains("FIND_IN_SET(?,h.candidate_user_snapshot)>0"), statement);
-                    assertEquals(Set.of("PRODUCTION_HANDOFF", "PQC_HANDOFF", "PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
+                    assertEquals(Set.of("PRODUCTION_HANDOFF", "PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
                             visible, statement);
                 }
             }

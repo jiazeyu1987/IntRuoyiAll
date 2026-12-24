@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.erp.service.purchase.sync;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeOrderSyncContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +47,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
     private static final String QUERY_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
     private static final int PAGE_LIMIT = 1000;
+    private static final int GROUP_BATCH_SIZE = 32;
     private static final int MAX_QUERY_ATTEMPTS = 3;
     private static final String FIELD_KEYS = String.join(",",
             "FMATERIALID.FNumber",
@@ -105,9 +108,13 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
 
     private List<ErpKingdeeInventoryRow> fetchInventoryRowsModifiedBetween(ErpKingdeeProperties properties, LocalDateTime windowStart, LocalDateTime windowEnd, boolean reportReadFailure) {
         properties.validateBaseConfig();
-        String cookieHeader = login(properties);
+        return readChanges(properties, login(properties), windowStart, windowEnd, reportReadFailure);
+    }
+
+    private List<ErpKingdeeInventoryRow> readChanges(ErpKingdeeProperties properties, String cookieHeader,
+            LocalDateTime windowStart, LocalDateTime windowEnd, boolean reportReadFailure) {
         String sourceId = null;
-        java.util.Set<String> seenSourceIds = new java.util.HashSet<>();
+        var seenSourceIds = new HashSet<String>();
         List<ErpKingdeeInventoryRow> rows = new ArrayList<>();
         while (true) {
             JsonNode responseRows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd,
@@ -126,6 +133,95 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
 
         }
         return rows;
+    }
+
+    private record InventoryGroup(String material, String org, String warehouse) {
+        static InventoryGroup of(ErpKingdeeInventoryRow row) {
+            return new InventoryGroup(row.getMaterialNumber(), row.getStockOrgNumber(), row.getWarehouseNumber());
+        }
+
+        String filter() {
+            for (String key : List.of(material, org, warehouse)) {
+                if (StrUtil.isBlank(key) || key.contains("'")) {
+                    throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "invalid inventory group key");
+                }
+            }
+            return "FMATERIALID.FNumber = '" + material + "' and FStockOrgId.FNumber = '"
+                    + org + "' and FStockId.FNumber = '" + warehouse + "'";
+        }
+    }
+
+    @Override
+    public List<ErpKingdeeInventoryRow> fetchChangedInventorySnapshot(ErpKingdeeProperties properties,
+            LocalDateTime windowStart, LocalDateTime windowEnd) {
+        properties.validateBaseConfig();
+        // 会话仅在本次读取内使用，不能跨租户或跨任务保存。
+        String cookie = login(properties);
+        Long runId = ErpKingdeeOrderSyncContext.getRunId();
+        Map<InventoryGroup, ErpKingdeeInventoryRow> changed = new LinkedHashMap<>();
+        for (var row : readChanges(properties, cookie, windowStart, windowEnd, true)) {
+            var key = InventoryGroup.of(row);
+            if (row.getSourceReadFailure() != null) changed.put(key, row);
+            else changed.putIfAbsent(key, row);
+        }
+        log.info("ERP inventory run={} affectedGroups={}", runId, changed.size());
+        var keys = new ArrayList<>(changed.keySet());
+        var snapshot = new ArrayList<ErpKingdeeInventoryRow>();
+        for (int start = 0; start < keys.size(); start += GROUP_BATCH_SIZE) {
+            int end = Math.min(start + GROUP_BATCH_SIZE, keys.size());
+            var batch = keys.subList(start, end);
+            Map<InventoryGroup, List<ErpKingdeeInventoryRow>> members = new LinkedHashMap<>();
+            for (var key : batch) {
+                if (changed.get(key).getSourceReadFailure() == null) members.put(key, new ArrayList<>());
+            }
+            if (!members.isEmpty()) readGroupBatch(properties, cookie, members);
+            for (var key : batch) {
+                var source = changed.get(key);
+                if (source.getSourceReadFailure() != null) {
+                    snapshot.add(source);
+                } else if (members.get(key).isEmpty()) {
+                    // 与单组查询一致，成功读完所有页后才能判定该组已清空。
+                    source.setQuantity(BigDecimal.ZERO);
+                    snapshot.add(source);
+                } else {
+                    snapshot.addAll(members.get(key));
+                }
+            }
+            if (end == keys.size() || end % (GROUP_BATCH_SIZE * 32) == 0) {
+                log.info("ERP inventory run={} groupsRead={}/{} rows={}", runId, end, keys.size(), snapshot.size());
+            }
+        }
+        return List.copyOf(snapshot);
+    }
+
+    private void readGroupBatch(ErpKingdeeProperties properties, String cookie,
+            Map<InventoryGroup, List<ErpKingdeeInventoryRow>> members) {
+        // 每个条件限定一个完整的三元组，不能对三个字段分别做 IN，否则会混入未变更的组合。
+        String filter = members.keySet().stream().map(group -> "(" + group.filter() + ")")
+                .collect(Collectors.joining(" or "));
+        String cursor = null;
+        var seen = new HashSet<String>();
+        while (true) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("FormId", ErpKingdeeInventoryRow.FORM_ID);
+            query.put("FieldKeys", FIELD_KEYS + ",FID");
+            query.put("FilterString", filter);
+            query.put("Limit", PAGE_LIMIT);
+            var body = new LinkedMultiValueMap<String, String>();
+            body.add("data", JsonUtils.toJsonString(ErpKingdeeSourceIdCursor.query(query, "FID", cursor)));
+            JsonNode page = executeInventoryQuery(properties, cookie, body,
+                    "STK_Inventory group response", "groups=" + members.size());
+            if (!page.isArray()) throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "Invalid inventory batch");
+            if (page.isEmpty()) return;
+            for (JsonNode raw : page) {
+                cursor = ErpKingdeeSourceIdCursor.advance(raw, 10, cursor);
+                if (!seen.add(cursor)) throw new IllegalStateException("Kingdee inventory batch repeated FID");
+                var row = readRow(raw, false);
+                var group = members.get(InventoryGroup.of(row));
+                if (group == null) throw new IllegalStateException("Unexpected inventory group in Kingdee batch");
+                group.add(row);
+            }
+        }
     }
 
     private String login(ErpKingdeeProperties properties) {
@@ -165,13 +261,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
 
     private List<ErpKingdeeInventoryRow> fetchInventoryGroup(ErpKingdeeProperties properties, String materialNumber, String stockOrgNumber, String warehouseNumber, boolean reportReadFailure) {
         properties.validateBaseConfig();
-        for (String key : List.of(materialNumber, stockOrgNumber, warehouseNumber)) {
-            if (StrUtil.isBlank(key) || key.contains("'")) {
-                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "invalid inventory group key");
-            }
-        }
-        String filter = "FMATERIALID.FNumber = '" + materialNumber + "' and FStockOrgId.FNumber = '"
-                + stockOrgNumber + "' and FStockId.FNumber = '" + warehouseNumber + "'";
+        String filter = new InventoryGroup(materialNumber, stockOrgNumber, warehouseNumber).filter();
         String cookie = login(properties);
         List<ErpKingdeeInventoryRow> result = new ArrayList<>();
         int offset = 0;

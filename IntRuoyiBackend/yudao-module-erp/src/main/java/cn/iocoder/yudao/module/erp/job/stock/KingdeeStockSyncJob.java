@@ -13,12 +13,14 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeFullSyncHandler;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Component("kingdeeStockSyncJob")
+@Slf4j
 @RequiredArgsConstructor
 public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandler, cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeResumableSyncHandler {
 
@@ -48,10 +50,12 @@ public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandle
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
-            ErpKingdeeStockSyncResult stockResult = stockSyncService.syncStocksModifiedBetween(
-                    context.getWindowStart(), context.getWindowEnd());
-            int syncedInventoryRows = inventoryListService.syncModifiedBetween(
-                    context.getWindowStart(), context.getWindowEnd());
+            var snapshot = stockSyncService.readChangedSnapshot(context.getWindowStart(), context.getWindowEnd());
+            log.info("ERP inventory run={} writing stock from {} rows", context.getRunId(), snapshot.size());
+            ErpKingdeeStockSyncResult stockResult = stockSyncService.syncStockSnapshot(snapshot);
+            log.info("ERP inventory run={} stockGroups={} writing lots", context.getRunId(), stockResult.getSyncedCount());
+            int syncedInventoryRows = inventoryListService.syncLotSnapshot(snapshot);
+            log.info("ERP inventory run={} lotsWritten={}", context.getRunId(), syncedInventoryRows);
             stockResultReference.set(stockResult);
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(),
                     stockResult.getSyncedCount() + syncedInventoryRows, 0, 0, 0);
