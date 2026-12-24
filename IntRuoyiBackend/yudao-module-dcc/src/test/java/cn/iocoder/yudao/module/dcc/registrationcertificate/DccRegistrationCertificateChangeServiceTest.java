@@ -63,11 +63,15 @@ import static org.mockito.Mockito.when;
 class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
 
     @MockitoBean
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.change.DccRegistrationCertificateRevocationGuard revocationGuard;
+    @MockitoBean
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService historicalAccessPolicy;
     @Resource
     private DccRegistrationCertificateChangeService service;
     @Resource
     private JdbcTemplate jdbcTemplate;
+    @MockitoBean
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService entrustedNames;
     @MockitoBean
     private FileService fileService;
     @MockitoBean
@@ -429,12 +433,14 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         assertCode(REGISTRATION_CERTIFICATE_REVISION_CONFLICT.getCode(), () -> service.applyChange(command(
                 "stale", 2, Map.of("PRODUCT_NAME", "Product B"), null, null, null, null)));
         assertCode(REGISTRATION_CERTIFICATE_TOP_LEVEL_VOID_REASON_REQUIRED.getCode(), () -> service.voidCertificate(command(
-                "void-no-reason", 3, Map.of(), null, null, null, " ")));
+                "void-no-reason", 3, Map.of(), null, null, null, " "), "123456"));
 
         DccRegistrationCertificateChangeResult result = assertDoesNotThrow(() -> service.voidCertificate(command(
-                "void-ok", 3, Map.of(), null, null, null, "证书已依法作废")));
+                "void-ok", 3, Map.of(), null, null, null, "证书已依法作废"), "123456"));
+        org.mockito.Mockito.verify(revocationGuard).verify(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq("123456"));
 
         assertEquals("VOIDED", result.status());
+        org.mockito.Mockito.verifyNoInteractions(productCatalogRegistrationSyncService);
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate WHERE id = 1001"));
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate_version WHERE id = 2001"));
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate_file WHERE id = 4001"));
@@ -709,15 +715,21 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         target.setChangeDescription("本次注册提交类型调整");
         if ("PMA".equals(submissionType)) target.setKpNumber("P260001");
 
+        boolean pma = "PMA".equals(submissionType);
+        if (!pma) {
+            var invalid = assertThrows(ServiceException.class,
+                    () -> service.submitChangeForApproval(pmaChange(target.toJson(), true, true)));
+            assertTrue(invalid.getMessage().contains("仅可上传列名截图"));
+        }
         var tampered = DccRegistrationCertificateFacts.parse(target.toJson());
         tampered.setFdaFileReferences(Map.of("FDA_SE_LETTER", List.of(7999L)));
-        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(pmaChange(tampered.toJson(), true, true)));
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(pmaChange(tampered.toJson(), pma, pma)));
         var missing = JsonUtils.parseObject(target.toJson(), Map.class);
         missing.remove("registrationLink");
         assertThrows(ServiceException.class, () -> service.submitChangeForApproval(
-                pmaChange(JsonUtils.toJsonString(missing), true, true)));
+                pmaChange(JsonUtils.toJsonString(missing), pma, pma)));
         assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_change"));
-        Long request = service.submitChangeForApproval(pmaChange(target.toJson(), true, true));
+        Long request = service.submitChangeForApproval(pmaChange(target.toJson(), pma, pma));
         var detail = JsonUtils.parseObject(text("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE id=?", request), Map.class);
         assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
         assertEquals(detail.get("factsJson"), ((Map<?, ?>)detail.get("draft")).get("factsJson"));
@@ -751,7 +763,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     private DccRegistrationCertificateChangeCommand pmaChange(String facts, boolean summary, boolean labeling) {
         return new DccRegistrationCertificateChangeCommand(1L, 99L, "fda-description", "trace-fda", 1001L,
                 3, null, Map.of("CERTIFICATE_INFORMATION", facts), null, null, null, null, null,
-                changeFile("approval"), null, List.of(), List.of(), null, List.of(), List.of(),
+                summary || labeling ? changeFile("approval") : null, null, List.of(), List.of(), null, List.of(), List.of(),
                 summary ? List.of(changeFile("summary")) : List.of(),
                 labeling ? List.of(changeFile("labeling")) : List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
@@ -873,11 +885,11 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void domesticProductionChangeRejectsUnidentifiedAndForeignEnterprise() {
+    void domesticProductionChangeRejectsBlankNameAndForeignEnterprise() {
         seedCurrentCertificate();
         assertCode(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED.getCode(), () -> service.applyChange(command(
-                "unidentified-enterprise",3,Map.of("PRODUCTION_ADDRESS","New address"),null,true,
-                "[{\"enterpriseName\":\"Invented\"}]",null)));
+                "missing-name",3,Map.of("PRODUCTION_ADDRESS","New address"),null,true,
+                "[{\"enterpriseName\":\"   \"}]",null)));
         assertCode(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED.getCode(), () -> service.applyChange(command(
                 "foreign-enterprise",3,Map.of("PRODUCTION_ADDRESS","New address"),null,true,
                 "[{\"enterpriseId\":99999,\"enterpriseName\":\"Other tenant\"}]",null)));
@@ -972,6 +984,8 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         seedCurrentCertificate();
         var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("FDA"); facts.setOwnProduct(false); facts.setProjectCodeIds(List.of(40L)); facts.setClassification("Class II"); facts.setTradeName("无");
+        facts.setProductNameEn("Test Product"); facts.setProductCode("DQC");
+        facts.setApprovalDate(LocalDate.of(2026,1,5));
         facts.setSubmissionType("TRADITIONAL_510K"); facts.setKpNumber("K260001"); facts.setRegulationCode("21 CFR 870");
         facts.setListingNumber("D1"); facts.setListingDate(LocalDate.of(2026,1,1)); facts.setCustomerHeld(false);
         facts.setApprovalLetterStatus("VALID"); facts.setFactoryRegistrationStatus("ACTIVE");

@@ -124,7 +124,15 @@ test('domestic classification selects the right columns, names and filter fields
     assert.equal(model.applicable(key, types, filing), false)
     assert.equal(model.applicable(key, types, registration), true)
   }
-  for (const key of ['productionMode', 'approvalDate']) {
+  for (const scope of [filing, registration]) {
+    assert.equal(model.applicable('approvalDate', types, scope), true)
+    assert.ok(model.defaultKeys(types, scope).includes('approvalDate'))
+  }
+  for (const classification of ['第二类', '第三类']) {
+    const row = {factsJson: JSON.stringify({certificateType:'DOMESTIC',classification,approvalDate:'2026-05-08'})}
+    assert.equal(model.cellValue(row, 'approvalDate'),'2026-05-08')
+  }
+  for (const key of ['productionMode']) {
     assert.equal(model.applicable(key, types, registration), false)
     assert.equal(model.defaultKeys(types, registration).includes(key), false)
     assert.equal(model.applicable(key, types, filing), true)

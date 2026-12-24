@@ -150,12 +150,18 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
         bindAdditionalMaterials(tenantId,FILE_OWNER_CHANGE,changeId,projectId);
     }
 
+    /** Project has been validated against the edited snapshot, which may still be pending. */
+    @Transactional(rollbackFor = Exception.class)
+    public void bindCorrectedVersionMaterials(Long tenantId, Long versionId, Long projectId) {
+        bindAdditionalMaterials(tenantId, FILE_OWNER_VERSION, versionId, projectId);
+    }
+
     private void bindAdditionalMaterials(Long tenantId,String ownerType,Long ownerId,Long projectId) {
         var files=fileMapper.selectList(new LambdaQueryWrapperX<DccRegistrationCertificateFileDO>()
                 .eq(DccRegistrationCertificateFileDO::getTenantId,tenantId)
                 .eq(DccRegistrationCertificateFileDO::getOwnerType,ownerType)
                 .eq(DccRegistrationCertificateFileDO::getOwnerId,ownerId)
-                .in(DccRegistrationCertificateFileDO::getFileKind,java.util.List.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","DOMESTIC_MODEL_SPECIFICATION","DOMESTIC_TECHNICAL_REQUIREMENTS","DOMESTIC_INSTRUCTIONS","DOMESTIC_OTHER_FILE","FDA_SE_LETTER","FDA_INDICATIONS_FOR_USE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_PRODUCT_LIST_PROOF", "CE_DOC", "CE_IFU", "CE_OTHER_FILE"))
+                .in(DccRegistrationCertificateFileDO::getFileKind,java.util.List.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","DOMESTIC_MODEL_SPECIFICATION","DOMESTIC_TECHNICAL_REQUIREMENTS","DOMESTIC_INSTRUCTIONS","DOMESTIC_OTHER_FILE","FDA_SE_LETTER","FDA_INDICATIONS_FOR_USE","FDA_LISTING_SCREENSHOT","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_PRODUCT_LIST_PROOF", "CE_DOC", "CE_IFU", "CE_OTHER_FILE"))
                 .eq(DccRegistrationCertificateFileDO::getStatus,FILE_STATUS_BOUND));
         if(files.isEmpty())return;
         var path=ensureRegistrationCertificateTaxonomyPath();
@@ -190,7 +196,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                                v.version_no,
                                NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.certificateNo')),'null') AS certificate_no,
                                CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.effectiveDate')) END AS DATE) AS effective_date,
-                               s.product_name
+                               COALESCE(NULLIF(TRIM(s.product_name),''),NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.productNameEn')),'null')) AS product_name
                           FROM dcc_registration_certificate_file f
                           JOIN dcc_registration_certificate_version v
                             ON v.tenant_id = f.tenant_id
@@ -204,7 +210,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                            AND s.id = (SELECT MAX(s2.id) FROM dcc_registration_certificate_snapshot s2 WHERE s2.tenant_id=v.tenant_id AND s2.version_id=v.id AND s2.deleted=0)
                          WHERE f.deleted = 0 AND f.tenant_id = ?
                            AND f.owner_type = 'VERSION'
-                           AND f.file_kind IN ('REGISTRATION_CERTIFICATE','CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING','FDA_PRODUCT_DESCRIPTION_OTHER','CE_PRODUCT_PROOF_LETTER','CE_PRODUCT_LIST_PROOF','CE_DOC','CE_IFU','CE_OTHER_FILE')
+                           AND f.file_kind IN ('REGISTRATION_CERTIFICATE','CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING','FDA_PRODUCT_DESCRIPTION_OTHER','FDA_LISTING_SCREENSHOT','CE_PRODUCT_PROOF_LETTER','CE_PRODUCT_LIST_PROOF','CE_DOC','CE_IFU','CE_OTHER_FILE')
                            AND f.status = 'BOUND'
                            AND EXISTS (SELECT 1 FROM dcc_registration_certificate_product bp WHERE bp.tenant_id=c.tenant_id AND bp.certificate_id=c.id AND bp.state='BOUND' AND bp.project_code_id=?)
                         UNION ALL
@@ -226,7 +232,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                                v.version_no,
                                NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.certificateNo')),'null') AS certificate_no,
                                CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.effectiveDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.effectiveDate')) END AS DATE) AS effective_date,
-                               s.product_name
+                               COALESCE(NULLIF(TRIM(s.product_name),''),NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.productNameEn')),'null')) AS product_name
                           FROM dcc_registration_certificate_file f
                           JOIN dcc_registration_certificate_change ch
                             ON ch.tenant_id = f.tenant_id
@@ -243,7 +249,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                            AND s.id = ch.resulting_snapshot_id
                          WHERE f.deleted = 0 AND f.tenant_id = ?
                            AND f.owner_type = 'CHANGE'
-                           AND f.file_kind IN ('CHANGE_APPROVAL','CERTIFICATE_ATTACHMENT','CHANGE_MODEL_SPECIFICATION','CHANGE_TECHNICAL_REQUIREMENTS','CHANGE_OTHER_FILE','FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING','FDA_PRODUCT_DESCRIPTION_OTHER','CE_PRODUCT_PROOF_LETTER','CE_PRODUCT_LIST_PROOF','CE_DOC','CE_IFU','CE_OTHER_FILE') AND ch.status='APPLIED'
+                           AND f.file_kind IN ('CHANGE_APPROVAL','CERTIFICATE_ATTACHMENT','CHANGE_MODEL_SPECIFICATION','CHANGE_OTHER_FILE','FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING','FDA_PRODUCT_DESCRIPTION_OTHER','FDA_LISTING_SCREENSHOT','CE_PRODUCT_PROOF_LETTER','CE_PRODUCT_LIST_PROOF','CE_DOC','CE_IFU','CE_OTHER_FILE') AND ch.status='APPLIED'
                            AND f.status = 'BOUND'
                            AND EXISTS (SELECT 1 FROM dcc_registration_certificate_product bp WHERE bp.tenant_id=c.tenant_id AND bp.certificate_id=c.id AND bp.state='BOUND' AND bp.project_code_id=?)
                          ORDER BY business_file_id

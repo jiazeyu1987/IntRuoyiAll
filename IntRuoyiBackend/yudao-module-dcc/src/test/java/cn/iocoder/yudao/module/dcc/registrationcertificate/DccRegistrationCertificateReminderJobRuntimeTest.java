@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -470,6 +471,23 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
         assertEquals(1, sentDeliveryCount(1L, simulatedDate));
         assertEquals(1, failedDeliveryCount(1L, BUSINESS_DATE));
         assertEquals(1, pendingOccurrenceCount(1L, BUSINESS_DATE));
+    }
+
+    @Test
+    void compensationDispatchesFirstPendingPublicationWithANullOriginalVersion() {
+        insertTenantOneDueCandidate();
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET status='PENDING_FIRST_EFFECTIVE', current_version_id=NULL, current_snapshot_id=NULL WHERE id=1001");
+        insertReminderConfig(1L, 7001L);
+        when(activationService.activateDueCandidate(any())).thenAnswer(invocation -> {
+            DccRegistrationCertificateActivationCommand command = invocation.getArgument(0);
+            assertNull(command.currentVersionId());
+            assertEquals(1102L, command.pendingVersionId());
+            throw new ServiceException(400, "first-publication-dispatched");
+        });
+        var failure = assertThrows(ServiceException.class,
+                () -> job.executeTenantAtBusinessDate(1L, BUSINESS_DATE, PARAM));
+        assertTrue(failure.getMessage().contains("first-publication-dispatched"));
+        verify(activationService).activateDueCandidate(any());
     }
 
     private void insertTenantOneDueCandidate() {

@@ -18,6 +18,17 @@ public final class DccRegistrationCertificateMaterialValidator {
     private DccRegistrationCertificateMaterialValidator() {
     }
 
+    public static void validateCategory(String kind, String name) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        boolean pdf = lower.endsWith(".pdf");
+        if (("CE_DOC".equals(kind) || "CE_IFU".equals(kind)) && !pdf)
+            throw invalidParamException("CE 的 DOC 和说明书必须为 PDF 文件");
+        if (("DOMESTIC_INSTRUCTIONS".equals(kind) || "DOMESTIC_TECHNICAL_REQUIREMENTS".equals(kind)
+                || "CHANGE_TECHNICAL_REQUIREMENTS".equals(kind)) && !pdf
+                && !lower.endsWith(".docx") && !lower.endsWith(".doc"))
+            throw invalidParamException("技术要求、技术要求变更对比表和说明书仅支持 Word 或 PDF 文件");
+    }
+
     public static void validate(String originalName, byte[] content) {
         String name = originalName == null ? "" : originalName.trim();
         int dot = name.lastIndexOf('.');

@@ -8,6 +8,8 @@ import java.time.LocalDate;
 public class DccRegistrationCertificateQueryRecord {
     private Long certificateId;
     private Integer rowVersion;
+    private Long currentVersionId;
+    private Long pendingVersionId;
     private Long versionId;
     private Long snapshotId;
     private Integer snapshotRevision;

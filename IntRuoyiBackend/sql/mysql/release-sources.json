@@ -1346,7 +1346,10 @@
     "20261223_dcc_product_catalog_directory.sql",
     "20261221_dcc_registration_certificate_form_materials.sql",
     "20261223_dcc_registration_certificate_ce_product_list_proof.sql",
-    "20261223_dcc_registration_certificate_project_identity.sql"
+    "20261223_dcc_registration_certificate_project_identity.sql",
+    "20261224_dcc_registration_certificate_entrusted_names.sql",
+    "20261224_dcc_registration_certificate_direct_correction.sql",
+    "20261224_dcc_registration_certificate_upload_draft.sql"
   ],
   "migrationScopes": [
     {

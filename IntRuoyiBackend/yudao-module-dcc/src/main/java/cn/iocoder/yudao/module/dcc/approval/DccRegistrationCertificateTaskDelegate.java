@@ -83,18 +83,26 @@ public class DccRegistrationCertificateTaskDelegate {
         DccRegistrationCertificateBpmBindingDO binding = bindings.selectByRequestId(row.getTenantId(), row.getId());
         Map<?, ?> detail = binding == null ? Map.of() : snapshot(binding.getDetailJson());
         String sourceId = row.getId().toString();
-        boolean filing = false;
-        if (snapshot.get("factsJson") instanceof String json && !json.isBlank()) {
-            Map<?, ?> facts = snapshot(json);
-            filing = DccRegistrationCertificateClassification.isFiling(
-                    text(facts.get("certificateType")), text(facts.get("classification")));
-        }
+        Map<?, ?> facts = snapshot.get("factsJson") instanceof String json && !json.isBlank() ? snapshot(json) : Map.of();
+        String type = text(facts.get("certificateType"));
+        boolean filing = DccRegistrationCertificateClassification.isFiling(type, text(facts.get("classification")));
         String label = requestTypeName(row, snapshot, filing);
         List<String> tags = new ArrayList<>();
         tags.add("申请类型：" + label.replace("审批", ""));
-        addTag(tags, filing ? "备案编号" : "注册证编号", snapshot.get("certificateNo"));
+        if ("FDA".equals(type)) {
+            boolean exempt = "EXEMPT".equals(facts.get("submissionType"));
+            addTag(tags, exempt ? "列名编号" : "K/P号", facts.get(exempt ? "listingNumber" : "kpNumber"));
+        } else {
+            addTag(tags, filing ? "备案编号" : "注册证编号", snapshot.get("certificateNo"));
+        }
         addTag(tags, "分类", snapshot.get("classification"));
-        addTag(tags, "产品", snapshot.get("productName"));
+        // Only join the frozen names for display and search. A later edit must not change this task.
+        String product = text(snapshot.get("productName"));
+        if ("CE".equals(type) || "FDA".equals(type)) {
+            product = java.util.stream.Stream.of(text(facts.get("productNameEn")), product)
+                    .filter(name -> name != null && !name.isBlank()).distinct().collect(Collectors.joining(" / "));
+        }
+        addTag(tags, "产品", product);
         addTag(tags, "注册证名称", snapshot.get("certificateName"));
         addTag(tags, "所属公司名称", snapshot.get("ownerCompanyName"));
         addTag(tags, "申请说明", row.getPurpose());

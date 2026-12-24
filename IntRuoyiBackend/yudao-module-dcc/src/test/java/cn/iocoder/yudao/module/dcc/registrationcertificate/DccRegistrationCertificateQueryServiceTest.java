@@ -230,6 +230,8 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var unbound = queryService.getCatalogPage(1L,99L,query,context("EXPLICIT-EMPTY"));
         assertEquals(1,unbound.total());
         assertNull(unbound.list().get(0).getProductCatalogId());
+        assertEquals(1, unbound.certificateTotal());
+        assertTrue(unbound.counts().isEmpty(), "只选项目代码不增加产品数量");
     }
 
     private String catalogFacts(FormalFixture row, List<Long> projects, List<Long> details) {
@@ -270,7 +272,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         var root = queryService.getCatalogPage(1L, 99L, query, context("ORPHAN-ROOT"));
         assertEquals(2, root.total());
         assertEquals(2, root.certificateTotal());
-        assertEquals(Map.of(0L, 2), root.counts());
+        assertTrue(root.counts().isEmpty(), "未关联的证件不得计入左侧全部产品或子目录");
         assertTrue(root.list().stream().allMatch(row -> row.getProductCatalogId() == null && row.getCatalogProductCode() == null));
         for (long node : List.of(source(), category, sheath, product)) {
             query.setDirectoryId(node);
@@ -390,6 +392,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
             var result = queryService.getCatalogPage(1L, 99L, query, context("CATALOG-P" + page));
             assertEquals(5, result.total());
             assertEquals(3, result.certificateTotal());
+            assertEquals(2, result.counts().get(0L), "左侧只计明确关联产品的证件，多编码去重");
             assertEquals(2, result.counts().get(sheath));
             assertEquals(2, result.counts().get(product));
             assertEquals(1, result.counts().get(second));
@@ -1590,11 +1593,15 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
         assertEquals("K261213", queryService.getOldIndexPage(1L, 99L, query, context("FDA-OLD")).getList().get(0).getCertificateNo());
     }
 
-    @Test
-    void filelessFilingUsesOnlyApprovedInitialRequestForAuditAndRetainsRejectedApplication() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DOMESTIC", "FDA"})
+    void filelessFilingUsesOnlyApprovedInitialRequestForAuditAndRetainsRejectedApplication(String type) {
         var record = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "备-A", false, null);
         jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS system_users(id BIGINT,tenant_id BIGINT,username VARCHAR(64),canonical_username VARCHAR(64),nickname VARCHAR(64),dept_id BIGINT,status INT,deleted TINYINT DEFAULT 0)");
-        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", """
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", "FDA".equals(type) ? """
+                {"certificateType":"FDA","classification":"Class I","submissionType":"EXEMPT",
+                 "productNameEn":"Guide Wire","productCode":"DYB","listingNumber":"D123","ownProduct":true}
+                """ : """
                 {"certificateType":"DOMESTIC","classification":"第一类","ownProduct":true,
                  "certificateNo":"备-B","approvalDate":"2026-01-01"}
                 """, record.snapshotId());
@@ -2120,7 +2127,8 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     private void seedFdaFacts(FormalFixture fixture,String holder,LocalDate listed,boolean customerHeld) {
         var facts=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("FDA");facts.setOwnProduct(true);facts.setClassification("II");facts.setCertificateHolder(holder);
-        facts.setTradeName("产品");facts.setSubmissionType("TRADITIONAL_510K");facts.setCustomerHeld(customerHeld);if(customerHeld)facts.setCustomerName("客户A");facts.setKpNumber("K001");facts.setRegulationCode("21 CFR 880.XXXX");facts.setListingNumber("L001");
+        facts.setProductNameEn("Test Product"); facts.setProductCode("DQC");
+        facts.setTradeName("产品");facts.setSubmissionType("TRADITIONAL_510K");facts.setCustomerHeld(customerHeld);if(customerHeld)facts.setCustomerTradeName("客户A");facts.setKpNumber("K001");facts.setRegulationCode("21 CFR 880.XXXX");facts.setListingNumber("L001");
         facts.setApprovalLetterStatus("VALID");facts.setFactoryRegistrationStatus("ACTIVE");facts.setListingDate(listed);facts.setApprovalDate(LocalDate.of(2026,1,1));
         facts.validate();jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts.toJson(),fixture.snapshotId());
     }

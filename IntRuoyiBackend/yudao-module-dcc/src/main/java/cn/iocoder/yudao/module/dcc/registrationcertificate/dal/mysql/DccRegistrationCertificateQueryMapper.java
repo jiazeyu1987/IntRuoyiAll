@@ -273,8 +273,8 @@ public interface DccRegistrationCertificateQueryMapper {
             fields.put("productionMode", "CASE WHEN " + FILING
                     + " AND s.entrusted_production IS NOT NULL AND s.self_production IS NOT NULL"
                     + " THEN CONCAT(CASE WHEN s.entrusted_production THEN 1 ELSE 0 END, CASE WHEN s.self_production THEN 1 ELSE 0 END) END");
-            fields.put("approvalDate", "CASE WHEN " + FILING + " OR " + fields.get("certificateType")
-                    + " = 'FDA' THEN " + dateFact("approvalDate") + " END");
+            fields.put("approvalDate", "CASE WHEN " + fields.get("certificateType")
+                    + " IN ('DOMESTIC','FDA') THEN " + dateFact("approvalDate") + " END");
             fields.put("projectCode", "CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId')), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId')), CAST(pcx.id AS CHAR))=1)) END");
             fields.put("certificateNo", "CASE WHEN " + fields.get("certificateType") + " = 'DOMESTIC' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateNo')), 'null') END");
             fields.put("ceCertificateNo", "CASE WHEN " + fields.get("certificateType") + " = 'CE' THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ceCertificates[0].certificateNo')), 'null') END");
@@ -537,12 +537,22 @@ public interface DccRegistrationCertificateQueryMapper {
             return """
                     SELECT c.id AS certificate_id,
                            c.row_version,
+                           c.current_version_id,
+                           c.pending_version_id,
                            v.id AS version_id,
                            s.id AS snapshot_id,
                            s.revision_no AS snapshot_revision,
-                           c.owner_company_id,
+                           CASE WHEN v.id=c.pending_version_id THEN COALESCE((
+                             SELECT a.owner_company_id FROM dcc_registration_certificate_audit a
+                              WHERE a.tenant_id=c.tenant_id AND a.certificate_id=c.id AND a.version_id=v.id
+                                AND a.snapshot_id=s.id AND a.event_type='MODIFY_CERTIFICATE_ATTRIBUTES'
+                                AND a.event_key LIKE 'DIRECT_CORRECTION:%' AND a.result='SUCCESS'
+                              ORDER BY a.id DESC LIMIT 1), c.owner_company_id)
+                             ELSE c.owner_company_id END AS owner_company_id,
                            c.product_master_id,
-                           c.project_code_id,
+                           CASE WHEN v.id=c.pending_version_id AND JSON_LENGTH(JSON_EXTRACT(s.facts_json,'$.projectCodeIds'))>0
+                             THEN CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json,'$.projectCodeIds[0]')),'null') AS DECIMAL(20,0))
+                             ELSE c.project_code_id END AS project_code_id,
                            CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.historicalSheet')) IN ('国内注册证','CE证书','FDA证书') AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.projectCode')), 'null') ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId')), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(COALESCE(NULLIF(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), 'null'), JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId')), CAST(pcx.id AS CHAR))=1)) END AS project_code,
                            CASE
                              WHEN c.pending_version_id IS NOT NULL

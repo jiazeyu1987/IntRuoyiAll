@@ -704,7 +704,12 @@ public class DccRegistrationCertificateApprovalService {
             variables.put("certificateNo", String.valueOf(certificateNo).trim());
         }
         variables.put("classification", requireSummaryText(detail, "classification"));
-        variables.put("productName", requireSummaryText(detail, "productName"));
+        String name = Objects.toString(detail.get("productName"), "");
+        if (name.isBlank() && detail.get("factsJson") instanceof String json) {
+            name = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(json).displayName(name);
+        }
+        if (isBlank(name)) throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
+        variables.put("productName", name.trim());
         variables.put("ownerCompanyName", requireSummaryText(detail, "ownerCompanyName"));
     }
 

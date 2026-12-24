@@ -56,9 +56,10 @@ public class DccRegistrationCertificateFormalizationService {
             DccRegistrationCertificateResolvedDraft resolved,
             Long tenantId, Long actorId, Integer expectedRowVersion, Long businessFileId) {
         assertResolvedProjection(state, resolved);
-        boolean filing = DccRegistrationCertificateFacts.parse(state.snapshot().getFactsJson()).isFiling();
-        if (filing && businessFileId != null) throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
-        DccRegistrationCertificateFileDO file = filing ? null : requireStagedFile(
+        var facts = DccRegistrationCertificateFacts.parse(state.snapshot().getFactsJson());
+        if (facts.isFiling() && businessFileId != null) throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
+        boolean withoutPrimary = facts.isFiling() || facts.isFdaExempt() && businessFileId == null;
+        DccRegistrationCertificateFileDO file = withoutPrimary ? null : requireStagedFile(
                 tenantId, state.version().getId(), businessFileId);
         boolean immediate = state.version().getEffectiveDate() == null
                 || !state.version().getEffectiveDate().isAfter(businessClock.businessDate());

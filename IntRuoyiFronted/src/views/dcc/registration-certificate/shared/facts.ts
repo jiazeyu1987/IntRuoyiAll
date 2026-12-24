@@ -97,6 +97,7 @@ export const factLabels: Record<string, string> = {
   catalogDetailIds: '关联产品明细 ID', productName: '产品中文名称', productNameEn: '产品英文名称', productCode: '产品代码', tradeName: '商品名', notifiedBodyCode: '公告机构代码',
   submissionType: '注册提交类型', kpNumber: 'K/P号', regulationCode: '法规监管代码', approvalDate: '批准日期',
   listingNumber: '列名编号', listingDate: '列名日期', customerHeld: '是否客户持证', customerName: '客户名称',
+  customerTradeName: '客户商品名', approvalLetterRevocationDate: '撤销日期',
   approvalLetterStatus: '批准信函状态', factoryRegistrationStatus: '工厂登记状态', certificateNo: '注册证号',
   firstObtainedDate: '首次获证日期', effectiveDate: '生效日期', expiryDate: '有效期至', remark: '备注', otherContentDescription: '其他内容说明', changeDescription: '变更描述'
 }
@@ -104,19 +105,78 @@ export const fieldsFor = (type: CertificateType) => [
   'classification', 'certificateHolder', 'registrationLink',
   ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'approvalDate', 'effectiveDate', 'expiryDate'] : []),
   ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'tradeName', 'notifiedBodyCode'] : []),
-  ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : ['certificateStatus']),
+  ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'customerTradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'approvalLetterRevocationDate', 'factoryRegistrationStatus'] : ['certificateStatus']),
   'remark', 'changeDescription', 'otherContentDescription'
 ]
 export const creationFieldsFor = (type: CertificateType) => [
   'classification', 'certificateHolder', 'registrationLink',
-  ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []),
+  ...(type === 'DOMESTIC' ? ['certificateNo', 'approvalDate', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []),
   ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'tradeName', 'notifiedBodyCode'] : []),
   ...(type === 'DOMESTIC' || type === 'CE' ? ['certificateStatus'] : []),
-  ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : []),
+  ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'customerTradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'approvalLetterRevocationDate', 'factoryRegistrationStatus'] : []),
   'remark'
 ]
-export const requiredFactFieldsFor = (type: CertificateType, classification?: string): string[] =>
-  isFiling({ certificateType: type, classification }) ? ['classification', 'certificateNo', 'approvalDate'] : ['classification', ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []), ...(type === 'CE' ? ['approvalDate', 'expiryDate'] : []), ...(type === 'FDA' ? ['tradeName', 'submissionType', 'regulationCode', 'listingNumber', 'listingDate', 'customerHeld', 'factoryRegistrationStatus'] : [])]
+export const isFdaExempt = (facts: CertificateFacts) =>
+  facts.certificateType === 'FDA' && facts.submissionType === 'EXEMPT'
+export const requiresEnglishName = (facts: CertificateFacts) =>
+  facts.certificateType === 'CE' || is510k(facts) || isFdaExempt(facts)
+export const isCustomer510k = (facts: CertificateFacts) => is510k(facts) && facts.customerHeld === true
+export const hasRevokedLetter = (facts: CertificateFacts) =>
+  is510k(facts) && facts.approvalLetterStatus === 'REVOKED'
+
+export function hiddenFdaFields(facts: CertificateFacts): string[] {
+  if (facts.certificateType !== 'FDA') return []
+  return [
+    ...(isFdaExempt(facts) ? ['kpNumber', 'approvalDate', 'approvalLetterStatus', 'customerHeld'] : []),
+    ...(!hasRevokedLetter(facts) ? ['approvalLetterRevocationDate'] : []),
+    ...(!isCustomer510k(facts) ? ['customerTradeName'] : []),
+    ...(facts.submissionType !== 'PMA' || facts.customerHeld !== true ? ['customerName'] : []),
+    ...(isFdaExempt(facts) || facts.customerHeld !== true ? ['certificateHolder'] : [])
+  ]
+}
+// 已批准旧快照可能同时保留客户名称和持证主体，两者从不互相补值。
+export const displayFactFields = (facts: CertificateFacts, fields: string[]) => {
+  if (facts.certificateType !== 'FDA') return fields
+  const hidden = hiddenFdaFields(facts)
+  const showCustomerName = !isFdaExempt(facts) && facts.customerHeld === true &&
+    (hasFactValue(facts.customerName) || facts.submissionType === 'PMA')
+  return [...fields.filter(key => !hidden.includes(key)), ...(showCustomerName ? ['customerName'] : [])]
+}
+export function clearInactiveFdaFields(facts: CertificateFacts) {
+  for (const key of hiddenFdaFields(facts)) delete facts[key]
+}
+
+export const requiredFactFieldsFor = (type: CertificateType, classification?: string, facts?: CertificateFacts): string[] => {
+  if (isFiling({ certificateType: type, classification })) return ['classification', 'certificateNo', 'approvalDate']
+  if (type === 'DOMESTIC') return ['classification', 'certificateNo', 'approvalDate', 'firstObtainedDate', 'effectiveDate', 'expiryDate']
+  if (type === 'CE') return ['classification', 'approvalDate', 'expiryDate', 'productNameEn', 'notifiedBodyCode']
+  const required = ['classification', 'submissionType', 'regulationCode', 'listingNumber', 'listingDate', 'factoryRegistrationStatus']
+  if (!facts) return required
+  if (is510k(facts) || isFdaExempt(facts)) required.push('productNameEn', 'productCode')
+  if (isFdaExempt(facts)) return required
+  required.push('customerHeld', 'approvalLetterStatus')
+  if (requiresKpNumber(facts)) required.push('kpNumber')
+  if (!isCustomer510k(facts)) required.push('tradeName')
+  if (facts.customerHeld === true) {
+    required.push('certificateHolder')
+    if (is510k(facts)) required.push('customerTradeName')
+    if (facts.submissionType === 'PMA') required.push('customerName')
+  }
+  if (is510k(facts)) required.push('approvalDate')
+  if (hasRevokedLetter(facts)) required.push('approvalLetterRevocationDate')
+  return required
+}
+export const requiredFields = (facts: CertificateFacts) =>
+  requiredFactFieldsFor(facts.certificateType, facts.classification, facts)
+export const certificateFactLabel = (facts: CertificateFacts, field: string) => {
+  if (facts.certificateType === 'FDA' && field === 'certificateHolder') return '510(k) / PMA Holder（持证主体）'
+  if (isCustomer510k(facts) && field === 'tradeName') return '内部商品名'
+  if (field === 'productName' && facts.certificateType !== 'DOMESTIC') return '产品名称备注'
+  if (field === 'productCode' && facts.certificateType === 'FDA') return 'FDA 产品代码'
+  if (field === 'customerName' && facts.certificateType === 'FDA' && facts.submissionType !== 'PMA') return '客户名称（历史记录）'
+  return factLabels[field] ?? field
+}
+
 export const dateOrderError = (facts: CertificateFacts, creation = false) => {
   if (isFiling(facts)) return ''
   if (creation && facts.certificateType === 'CE' && facts.approvalDate && facts.expiryDate && facts.approvalDate >= facts.expiryDate) return '批准日期必须早于有效期至'
@@ -183,7 +243,7 @@ export function validateCeFields(facts: CertificateFacts, before?: CertificateFa
 
 export const validateCreationFacts = (facts: CertificateFacts) => {
   if (isFiling(facts)) return validateFacts(facts)
-  const removed = ['changeDescription', ...(facts.certificateType === 'DOMESTIC' ? ['approvalDate'] : []), ...(facts.certificateType === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
+  const removed = ['changeDescription', ...(facts.certificateType === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
   for (const field of removed) {
     if (facts[field] != null) throw new Error(`新建${facts.certificateType === 'DOMESTIC' ? '国内' : facts.certificateType}注册证不支持${field === 'modelSpecifications' ? '型号规格' : factLabels[field]}字段`)
   }
@@ -220,6 +280,7 @@ const fileLabels: Record<string, string> = {
   REGISTRATION_CERTIFICATE: '注册证',
   CHANGE_APPROVAL: '变更批件',
   CERTIFICATE_ATTACHMENT: '附件',
+  FDA_LISTING_SCREENSHOT: '列名截图',
   FDA_PRODUCT_DESCRIPTION: 'FDA产品描述（历史）',
   FDA_PRODUCT_DESCRIPTION_SUMMARY: 'FDA产品描述 · Summary',
   FDA_PRODUCT_DESCRIPTION_LABELING: 'FDA产品描述 · Labeling',
@@ -266,12 +327,11 @@ export function formatAttributeValue(value: unknown, field: string): string {
   return String(value)
 }
 
-export function validateCustomerHolder(facts: Record<string, unknown>) {
-  if (facts.customerHeld !== true) return
-  if (typeof facts.customerName !== 'string' || !facts.customerName.trim()) throw new Error('客户持证时请填写客户名称')
-  if (typeof facts.certificateHolder !== 'string' || !facts.certificateHolder.trim()) {
-    throw new Error('客户持证时请填写 510(k) / PMA Holder（持证主体）')
-  }
+export function validateCustomerHolder(facts: CertificateFacts) {
+  if (isFdaExempt(facts) || facts.customerHeld !== true) return
+  if (is510k(facts) && !facts.customerTradeName?.trim()) throw new Error('客户持证时请填写客户商品名')
+  if (facts.submissionType === 'PMA' && !facts.customerName?.trim()) throw new Error('客户持证时请填写客户名称')
+  if (!facts.certificateHolder?.trim()) throw new Error('客户持证时请填写 510(k) / PMA Holder（持证主体）')
 }
 
 export const validateFacts = (facts: CertificateFacts) => {
@@ -292,17 +352,20 @@ export const validateFacts = (facts: CertificateFacts) => {
       if (row.certificateNo && row.certificateNo.length > 128) throw new Error(`第${index + 1}条CE证书编号长度不能超过128个字符`)
     })
   }
-  if (requiresKpNumber(facts) && (typeof facts.kpNumber !== 'string' || !facts.kpNumber.trim())) throw new Error('请填写K/P号')
-  if (facts.certificateType === 'FDA' && facts.submissionType !== 'EXEMPT' && !facts.approvalLetterStatus) throw new Error('请填写FDA批准信函状态')
   if (facts.certificateType === 'FDA') {
+    if (!submissionTypes.some(option => option.value === facts.submissionType)) throw new Error('请选择注册提交类型')
+    clearInactiveFdaFields(facts)
+    if (!isFdaExempt(facts) && typeof facts.customerHeld !== 'boolean') throw new Error('请选择是否客户持证')
     validateCustomerHolder(facts)
-    if (facts.customerHeld === false) {
-      delete facts.customerName
-      delete facts.certificateHolder
-    }
+    if (!isFdaExempt(facts) && !['VALID', 'REVOKED'].includes(facts.approvalLetterStatus))
+      throw new Error('请填写FDA批准信函状态')
+    if (!['ACTIVE', 'INACTIVE'].includes(facts.factoryRegistrationStatus)) throw new Error('请填写FDA工厂登记状态')
   }
-  const required = requiredFactFieldsFor(facts.certificateType)
-  for (const field of required) if (facts[field] === undefined || facts[field] === null || facts[field] === '') throw new Error(`请填写${factLabels[field]}`)
+  for (const field of requiredFields(facts)) {
+    // CE 旧证允许保留原有历史字段，新增及修改的英文名和机构代码由 validateCeFields 独立核验。
+    if (facts.certificateType === 'CE' && ['productNameEn', 'notifiedBodyCode'].includes(field)) continue
+    if (!hasFactValue(facts[field])) throw new Error('请填写' + certificateFactLabel(facts, field))
+  }
   if (!isStandardClassification(facts.certificateType, facts.classification)) throw new Error('请选择当前注册证类型对应的产品分类')
   if (facts.certificateType === 'CE' && facts.modelSpecifications) {
     const models = facts.modelSpecifications.map(model => model.trim())

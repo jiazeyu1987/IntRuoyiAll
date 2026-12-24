@@ -47,7 +47,10 @@ public record DccRegistrationCertificateCatalogPage(
             for (Match match : matches) {
                 var path = paths.computeIfAbsent(match.getDirectoryNodeId(), id -> id == null ? List.of()
                         : DccProductCatalogDirectoryService.path(nodes, id).stream().map(Node::id).toList());
-                certificates.computeIfAbsent(0L, key -> new HashSet<>()).add(match.getCertificateId());
+                // Unbound certificates remain searchable in the full list but belong to no product.
+                if (!path.isEmpty()) {
+                    certificates.computeIfAbsent(0L, key -> new HashSet<>()).add(match.getCertificateId());
+                }
                 for (Long id : path) {
                     certificates.computeIfAbsent(id, key -> new HashSet<>()).add(match.getCertificateId());
                 }
@@ -61,7 +64,8 @@ public record DccRegistrationCertificateCatalogPage(
         }
 
         int certificateTotal() {
-            return counts.getOrDefault(directoryId, 0);
+            return directoryId == 0 ? (int) rows.stream().map(Match::getCertificateId).distinct().count()
+                    : counts.getOrDefault(directoryId, 0);
         }
     }
 }

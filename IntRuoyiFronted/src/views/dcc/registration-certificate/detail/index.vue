@@ -277,7 +277,8 @@ watch(
 watch([activeTab, canRequestFileDownload, detail], ([tab, eligible, certificate]) => {
   if (tab !== 'files' || !eligible || !certificate) accessExpanded.value = false
 })
-watch([activeTab, evidenceFileIds, canRequestFileDownload], async ([tab, ids, allowed], _, invalidate) => {
+const optionsRevision = ref(0)
+watch([activeTab, evidenceFileIds, canRequestFileDownload, optionsRevision], async ([tab, ids, allowed], _, invalidate) => {
   selectable.value = new Map()
   if (!allowed || tab !== 'files' || !detail.value || !ids.length) return
   let stale = false
@@ -428,7 +429,10 @@ const downloadMerged = async (versionId: Id, snapshotId: Id, historical: boolean
         attachmentActionError.value = '合并文件已发起保存，下载授权状态刷新失败。' + resolveAttachmentDownloadError(error)
     }
   } catch (error) {
-    if (generation === detailLoadVersion) attachmentActionError.value = resolveAttachmentDownloadError(error)
+    if (generation === detailLoadVersion) {
+      attachmentActionError.value = resolveAttachmentDownloadError(error)
+      await refreshAfterDownloadFailure(generation)
+    }
   } finally {
     if (generation === detailLoadVersion) downloadingBusinessFileId.value = ''
   }
@@ -534,7 +538,10 @@ const downloadAttachment = async (businessFileId: number | string, source?: File
         attachmentActionError.value = '已向浏览器发起文件保存，但下载授权状态刷新失败。请检查浏览器下载记录并刷新页面。' + resolveRegistrationCertificateUserMessage(error, '无法刷新下载授权状态')
     }
   } catch (error) {
-    if (generation === detailLoadVersion) attachmentActionError.value = resolveAttachmentDownloadError(error)
+    if (generation === detailLoadVersion) {
+      attachmentActionError.value = resolveAttachmentDownloadError(error)
+      await refreshAfterDownloadFailure(generation)
+    }
   } finally {
     if (generation === detailLoadVersion) downloadingBusinessFileId.value = ''
   }
@@ -617,9 +624,19 @@ const accessRequestError = computed(() => {
   return ''
 })
 
+const refreshAfterDownloadFailure = async (generation: number) => {
+  try {
+    await loadDownloadGrantStatuses(generation)
+  } catch (error) {
+    if (generation === detailLoadVersion)
+      attachmentActionError.value += '下载授权状态刷新失败。' + resolveAttachmentDownloadError(error)
+  }
+}
+
 let grantSequence = 0
 const loadDownloadGrantStatuses = async (version: number) => {
   const check = ++grantSequence
+  const previous = downloadAuthorizedFileIds.value
   downloadAuthorizedFileIds.value = new Set()
   const businessFileIds = [...new Set([...downloadableFiles.value.map((file) => file.businessFileId), ...evidenceFileIds.value])]
   if (!canDownloadRegistrationFiles.value || businessFileIds.length === 0) {
@@ -635,6 +652,11 @@ const loadDownloadGrantStatuses = async (version: number) => {
       .filter((status) => status.canDownload)
       .map((status) => String(status.businessFileId))
   )
+  const lost = [...previous].filter(id => !downloadAuthorizedFileIds.value.has(id))
+  if (lost.length) {
+    lost.forEach(id => checkedIds.value.delete(id))
+    optionsRevision.value++
+  }
 }
 
 const resolveCertificateIdForDetail = async () => {

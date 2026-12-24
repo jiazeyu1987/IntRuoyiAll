@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.file;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateCorrectionOrigins;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -390,8 +391,9 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                      WHERE tenant_id=? AND certificate_id=? AND source_version_id=? AND id=? AND status='APPLIED' AND deleted=0
                     """, rs -> rs.next() ? rs.getLong(1) : null, tenantId, version.getCertificateId(), versionId, file.getOwnerId());
         } else if (pinned) {
-            // VERSION files originate with the formal creation or renewal, never with a later attribute edit.
-            snapshotId = "RENEWAL_CERTIFICATE".equals(version.getVersionType())
+            var correction = DccRegistrationCertificateCorrectionOrigins.read(jdbcTemplate, tenantId,
+                    version.getCertificateId(), versionId).snapshot(file.getId(), file.getFileKind());
+            snapshotId = correction != null ? correction : "RENEWAL_CERTIFICATE".equals(version.getVersionType())
                     ? jdbcTemplate.queryForObject("""
                         SELECT target_snapshot_id FROM dcc_registration_certificate_lifecycle_event
                          WHERE tenant_id=? AND certificate_id=? AND target_version_id=? AND event_type='RENEWAL_UPLOADED'
@@ -412,7 +414,13 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         }
         if (snapshotId == null) throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         var snapshot = snapshotMapper.selectById(snapshotId);
-        if (snapshot == null || !Objects.equals(tenantId, snapshot.getTenantId()) || !Objects.equals(versionId,snapshot.getVersionId()))
+        if (snapshot == null || !Objects.equals(tenantId, snapshot.getTenantId()))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+        // A late approval can have its resulting snapshot on a successor. The exact file, change,
+        // source certificate and result snapshot still have to be retained by the live version.
+        if (!Objects.equals(versionId, snapshot.getVersionId()) && (!"CHANGE".equals(file.getOwnerType())
+                || !DccRegistrationCertificateRetainedApproval.matchesResult(jdbcTemplate, tenantId, file.getId(),
+                        version.getCertificateId(), snapshotId, snapshot.getVersionId())))
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         return snapshot;
     }

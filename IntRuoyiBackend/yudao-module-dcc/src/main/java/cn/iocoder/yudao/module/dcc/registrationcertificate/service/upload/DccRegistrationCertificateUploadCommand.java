@@ -25,7 +25,32 @@ public record DccRegistrationCertificateUploadCommand(
         Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles,
         List<MultipartFile> fdaSummaryFiles, List<MultipartFile> fdaLabelingFiles, List<MultipartFile> fdaOtherFiles,
         List<MultipartFile> ceProductProofFiles, List<MultipartFile> ceDocFiles, List<MultipartFile> ceIfuFiles, List<MultipartFile> ceOtherFiles,
+        List<MultipartFile> domesticModelFiles, List<MultipartFile> domesticTechnicalFiles, List<MultipartFile> domesticInstructionFiles, List<MultipartFile> domesticOtherFiles, List<MultipartFile> fdaIndicationsFiles, List<MultipartFile> ceProductListProofFiles, List<String> entrustedEnterpriseNames,
+        List<MultipartFile> fdaListingFiles) {
+ public DccRegistrationCertificateUploadCommand(
+        Long projectCodeId,
+        Long companyId,
+        String productName,
+        String certificateNo,
+        LocalDate firstObtainedDate,
+        LocalDate effectiveDate,
+        LocalDate expiryDate,
+        String classification,
+        Boolean entrustedProduction,
+        Boolean selfProduction,
+        List<Long> entrustedEnterpriseIds,
+        String remark,
+        MultipartFile file,
+        String factsJson,
+        List<MultipartFile> attachments,
+        List<MultipartFile> productDescriptionFiles,
+        Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles,
+        List<MultipartFile> fdaSummaryFiles, List<MultipartFile> fdaLabelingFiles, List<MultipartFile> fdaOtherFiles,
+        List<MultipartFile> ceProductProofFiles, List<MultipartFile> ceDocFiles, List<MultipartFile> ceIfuFiles, List<MultipartFile> ceOtherFiles,
         List<MultipartFile> domesticModelFiles, List<MultipartFile> domesticTechnicalFiles, List<MultipartFile> domesticInstructionFiles, List<MultipartFile> domesticOtherFiles, List<MultipartFile> fdaIndicationsFiles, List<MultipartFile> ceProductListProofFiles) {
+ this(projectCodeId,companyId,productName,certificateNo,firstObtainedDate,effectiveDate,expiryDate,classification,entrustedProduction,selfProduction,entrustedEnterpriseIds,remark,file,factsJson,attachments,productDescriptionFiles,sourceRequestId,retainedFileIds,handlingTaskId,additionalPrimaryFiles,fdaSummaryFiles,fdaLabelingFiles,fdaOtherFiles,ceProductProofFiles,ceDocFiles,ceIfuFiles,ceOtherFiles,domesticModelFiles,domesticTechnicalFiles,domesticInstructionFiles,domesticOtherFiles,fdaIndicationsFiles,ceProductListProofFiles, null, List.of());
+ }
+
     public DccRegistrationCertificateUploadCommand(
         Long projectCodeId,
         Long companyId,
@@ -127,6 +152,7 @@ public record DccRegistrationCertificateUploadCommand(
                     entrustedProduction, selfProduction, entrustedEnterpriseIds, remark).factsJson(), List.of(), List.of(), null, List.of(), null);
     }
     public DccRegistrationCertificateUploadCommand {
+        fdaListingFiles = fdaListingFiles == null ? List.of() : List.copyOf(fdaListingFiles);
         ceProductListProofFiles = ceProductListProofFiles == null ? List.of() : List.copyOf(ceProductListProofFiles);
         domesticModelFiles = domesticModelFiles == null ? List.of() : List.copyOf(domesticModelFiles);
         domesticTechnicalFiles = domesticTechnicalFiles == null ? List.of() : List.copyOf(domesticTechnicalFiles);
@@ -135,6 +161,7 @@ public record DccRegistrationCertificateUploadCommand(
         fdaIndicationsFiles = fdaIndicationsFiles == null ? List.of() : List.copyOf(fdaIndicationsFiles);
 
         entrustedEnterpriseIds = entrustedEnterpriseIds == null ? null : List.copyOf(entrustedEnterpriseIds);
+        entrustedEnterpriseNames = entrustedEnterpriseNames == null ? null : List.copyOf(entrustedEnterpriseNames);
         additionalPrimaryFiles = additionalPrimaryFiles == null ? List.of() : List.copyOf(additionalPrimaryFiles);
         fdaSummaryFiles = fdaSummaryFiles == null ? List.of() : List.copyOf(fdaSummaryFiles);
         fdaLabelingFiles = fdaLabelingFiles == null ? List.of() : List.copyOf(fdaLabelingFiles);

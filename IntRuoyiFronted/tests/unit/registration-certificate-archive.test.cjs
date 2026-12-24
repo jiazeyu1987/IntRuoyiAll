@@ -416,12 +416,12 @@ test('510(k) 切换为豁免或 PMA 后，修改页只使用详情当前适用�
     addFiles(a, [initial, kinds[1], kinds[2]])
     const prior = a.snapshots[0]
     a.fdaSelections.push(selection(prior.id, 'K1', [1000,1001,1002]))
-    addChange(a, 21, ['CHANGE_APPROVAL', kinds[1], 'FDA_PRODUCT_DESCRIPTION_LABELING'],
+    addChange(a, 21, submissionType==='EXEMPT' ? ['FDA_LISTING_SCREENSHOT'] : ['CHANGE_APPROVAL', kinds[1], 'FDA_PRODUCT_DESCRIPTION_LABELING'],
       { submissionType, kpNumber: submissionType === 'PMA' ? 'P2' : undefined })
     const detail = { versionId:a.version.id, snapshotId:a.snapshotId }
     const facts = parseFacts(a.snapshots.find(s=>s.id===a.snapshotId).factsJson)
     const files = approvedFdaFiles(a, detail, facts)
-    strict.deepEqual(files.map(f=>f.id), submissionType === 'PMA' ? [2100,2101,2102] : [2101,2102])
+    strict.deepEqual(files.map(f=>f.id), submissionType === 'PMA' ? [2100,2101,2102] : [2100])
     strict.deepEqual(view(a,[a],true,prior).current.map(f=>f.id),[1000,1001,1002])
     strict.throws(()=>approvedFdaFiles(a, { ...detail, snapshotId:prior.id }, facts), /版本或快照已变化/)
     strict.throws(()=>approvedFdaFiles(a, detail, { ...facts, submissionType:submissionType==='PMA'?'EXEMPT':'PMA' }), /提交类型不一致/)
@@ -446,9 +446,13 @@ test('PMA and exempt do not expose 510(k) status or sections, customer holder is
   strict.equal(flat(fields(a)).customerName,undefined)
   const ex=archive('FDA',{submissionType:'EXEMPT',customerHeld:true,kpNumber:'hide',approvalLetterStatus:'VALID'})
   strict.equal(fields(ex).number,undefined)
-  // The upload form still captures a customer holder for an exempt submission.
-  strict.equal(flat(fields(ex)).certificateHolder, 'Holder')
-  for (const key of ['approvalDate','approvalLetterStatus','kpNumber']) strict.equal(flat(fields(ex))[key],undefined)
+  for (const key of ['certificateHolder','customerHeld','customerName','approvalDate','approvalLetterStatus','kpNumber','approvalLetterRevocationDate'])
+    strict.equal(flat(fields(ex))[key],undefined)
+  const old=archive('FDA',{submissionType:'TRADITIONAL_510K',customerHeld:true,customerName:'Legacy customer',tradeName:'Internal',approvalLetterStatus:'REVOKED'})
+  strict.equal(flat(fields(old)).certificateHolder,'Holder')
+  strict.equal(flat(fields(old)).customerName,'Legacy customer')
+  strict.equal(flat(fields(old)).customerTradeName,undefined)
+  strict.equal(flat(fields(old)).approvalLetterRevocationDate,undefined)
 })
 test('ordinary modification remains separate with frozen before, after, reason and exact approval',()=>{
   const a=archive('DOMESTIC')
@@ -1210,6 +1214,20 @@ test('fileless domestic filing retains its unique approved request and hides fil
   } finally {c.app.unmount()}
 })
 
+test('fileless exempt FDA initial approval retains its source; 510(k) and PMA cannot claim an unrelated empty application',()=>{
+  for (const submissionType of ['EXEMPT','PMA','TRADITIONAL_510K']) {
+    const a=archive('FDA',{submissionType,productNameEn:'Guide Wire',listingNumber:'D123'})
+    addFiles(a,[])
+    a.applications.unshift({...a.applications[0],status:'REJECTED',id:2})
+    strict.equal(entriesFor(a)[0].request?.id,submissionType==='EXEMPT'?10000:undefined)
+    if(submissionType==='EXEMPT'){
+      strict.equal(fields(a,true).groups.flatMap(g=>g.fields).find(f=>f.key==='ownerCompanyName').text,'历史公司')
+      a.applications.push({...a.applications[1],id:3})
+      strict.throws(()=>entriesFor(a),/多次正式建档/)
+    }
+  }
+})
+
 test('legacy domestic filing preserves authorized material and hides downloads after a grant is removed',async()=>{
   const a=archive('DOMESTIC',{classification:'第一类',expiryDate:'2020-01-01'})
   addFiles(a,[initial,'CERTIFICATE_ATTACHMENT'])
@@ -1755,4 +1773,112 @@ test('从材料页打开真实申请弹窗，混合提交一单并读取真实�
     await c.click('返回材料列表')
     strict.equal(c.nodes('access-panel').length,0)
   } finally {c.app.unmount()}
+})
+
+
+test('管理员替换材料按审计文件 ID 与真实修订隔离，旧快照不出现后续文件', () => {
+  const a=archive('DOMESTIC')
+  addFiles(a,[initial,'DOMESTIC_INSTRUCTIONS','DOMESTIC_TECHNICAL_REQUIREMENTS'])
+  const old=a.snapshots[0]
+  const next=snapshot(10,101,2,parseFacts(old.factsJson))
+  a.snapshots.unshift(next); a.snapshotId=next.id
+  a.files.push({...file(2000,'VERSION',10,'DOMESTIC_INSTRUCTIONS','新说明书.pdf'),sourceSnapshotId:101})
+  a.modifications.push({snapshotId:101,eventType:'MODIFY_CERTIFICATE_ATTRIBUTES',occurredAt:at+86400000,
+    detailJson:JSON.stringify({mode:'DIRECT',snapshotId:100,input:{reason:'更新说明书'},fileChanges:[
+      {kind:'DOMESTIC_INSTRUCTIONS',previous:[{id:1001,name:'旧说明书.pdf'}],replacement:[{id:2000,name:'新说明书.pdf'}]}]})})
+  const now=view(a), prior=view(a,[a],true,old)
+  strict.ok(!prior.all.some(row=>row.id===2000))
+  strict.ok(prior.current.some(row=>row.id===1001))
+  strict.equal(now.all.find(row=>row.id===1001).status,'已替换')
+  strict.deepEqual(now.current.map(row=>row.id),[1000,1002,2000])
+  const audit=buildRecords(now,[a]).find(row=>row.title==='管理员直接修改')
+  strict.equal(audit.materials[0].id,2000)
+  strict.ok(audit.changes.some(row=>row.before==='旧说明书.pdf'&&row.after==='新说明书.pdf'))
+  strict.ok(!buildRecords(prior,[a],old.id).some(row=>row.title==='管理员直接修改'))
+})
+
+test('单独变更国内说明书替换旧说明书，不产生缺批件提醒', () => {
+  const a=archive('DOMESTIC')
+  addFiles(a,[initial,'DOMESTIC_INSTRUCTIONS','DOMESTIC_TECHNICAL_REQUIREMENTS'])
+  addChange(a,21,['DOMESTIC_INSTRUCTIONS'],{domesticChangeIds:[21]})
+  a.changes[0].instructionsOnly=true
+  strict.equal(view(a).all.find(row=>row.id===1001).status,'已替换')
+  strict.ok(view(a).current.some(row=>row.id===2100))
+  strict.deepEqual(view(a).notices,[])
+  const renewal=archive('DOMESTIC',{},11,true)
+  addFiles(renewal,[initial,'DOMESTIC_INSTRUCTIONS'])
+  strict.equal(view(renewal).current.find(row=>row.fileKind==='DOMESTIC_INSTRUCTIONS').treatment,'本次上传')
+})
+
+test('CE 单更说明书与 FDA 列名截图保留真实分类', () => {
+  const ce=archive('CE',ceFacts)
+  addFiles(ce,[initial,'CE_IFU'])
+  addChange(ce,21,['CE_IFU'])
+  strict.equal(view(ce).all.find(row=>row.id===1001).status,'已替换')
+  strict.ok(view(ce).current.some(row=>row.id===2100))
+  const fda=archive('FDA',{submissionType:'EXEMPT'})
+  addFiles(fda,['FDA_LISTING_SCREENSHOT'])
+  strict.equal(view(fda).current[0].label,'列名截图')
+})
+
+test('迟批作废且无生效快照的变更仅留历史记录，不进入适用材料', () => {
+  const old=archive('DOMESTIC')
+  addFiles(old,[initial])
+  const next=archive('DOMESTIC',{},11,true)
+  addFiles(next,[initial])
+  next.changes.push({id:21,sourceVersionId:10,sourceSnapshotId:100,resultingSnapshotId:null,status:'VOIDED',historicalSupplement:false,approvalDate:'2025-01-01'})
+  const result=view(next,[next,old])
+  strict.ok(!result.groups.some(group=>group.entry.change?.id===21))
+  const record=buildRecords(result,[next,old]).find(row=>row.key==='change-21')
+  strict.equal(record.changeStatus,'已作废')
+  strict.equal(record.snapshotId,undefined)
+  const restricted=buildRecords(view(next,[next]),[next]).find(row=>row.key==='change-21')
+  strict.deepEqual(restricted.changes,[])
+  strict.ok(restricted.relations[0].includes('未返回原始字段快照'))
+})
+
+
+test('跨期变更按实际结果版本及修订显示，不把新证结果挂回原证', () => {
+  const old=archive('DOMESTIC')
+  addFiles(old,[initial])
+  const next=archive('DOMESTIC',{},11,true)
+  addFiles(next,[initial])
+  const target=addChange(next,21,['CHANGE_APPROVAL'],{domesticChangeIds:[21]})
+  next.changes[0].sourceSnapshotId=100
+  next.changes[0].sourceVersionId=10
+  strict.ok(!buildRecords(view(old,[old,next],true,old.snapshots[0]),[old,next],100).some(row=>row.key==='change-21'))
+  const record=buildRecords(view(next,[next,old]),[next,old]).find(row=>row.key==='change-21')
+  strict.equal(record.snapshotId,target.id)
+  strict.equal(record.materials[0].source.archive.version.id,11)
+  strict.equal(record.materials[0].source.snapshot.id,target.id)
+})
+
+test('豁免与 PMA 往返时原材料只在所属历史快照中适用，不自动恢复旧截图',()=>{
+  const a=archive('FDA',{submissionType:'EXEMPT'})
+  addFiles(a,['FDA_LISTING_SCREENSHOT'])
+  const first=a.snapshots[0]
+  strict.deepEqual(view(a).current.map(f=>f.fileKind),['FDA_LISTING_SCREENSHOT'])
+  addChange(a,21,['CHANGE_APPROVAL',kinds[1],'FDA_PRODUCT_DESCRIPTION_LABELING'],{submissionType:'PMA',kpNumber:'P2'})
+  const second=a.snapshots.find(s=>s.id===a.snapshotId)
+  strict.deepEqual(view(a).current.map(f=>f.id),[2100,2101,2102])
+  addChange(a,22,[],{submissionType:'EXEMPT',kpNumber:undefined})
+  strict.deepEqual(view(a).current,[])
+  strict.deepEqual(view(a,[a],true,first).current.map(f=>f.id),[1000])
+  strict.deepEqual(view(a,[a],true,second).current.map(f=>f.id),[2100,2101,2102])
+  strict.equal(view(a).all.length,4)
+})
+
+test('办理表单与详情使用同一快照的当前文件，替换的说明书只归历史，版本变动停止回填', () => {
+  const { approvedVersionFiles } = load('detail/materials')
+  const a = archive('DOMESTIC')
+  addFiles(a, [initial, 'DOMESTIC_INSTRUCTIONS', 'DOMESTIC_TECHNICAL_REQUIREMENTS'])
+  const original = a.snapshotId
+  addChange(a, 27, ['DOMESTIC_INSTRUCTIONS', 'DOMESTIC_INSTRUCTIONS'])
+  const files = approvedVersionFiles(a, a.version.id, a.snapshotId)
+  strict.deepEqual(files.map(f => f.id), [1000, 1002, 2700, 2701])
+  strict.equal(a.files.length, 5)
+  strict.throws(() => approvedVersionFiles(a, a.version.id, original), /版本或快照已变化/)
+  strict.throws(() => approvedVersionFiles(a, 50, a.snapshotId), /版本或快照已变化/)
+  a.version.status = 'OLD'
+  strict.throws(() => approvedVersionFiles(a, a.version.id, a.snapshotId), /版本或快照已变化/)
 })

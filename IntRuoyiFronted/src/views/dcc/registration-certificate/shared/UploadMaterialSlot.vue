@@ -62,6 +62,7 @@
         ><span v-if="prototype" class="upload-material-slot__file-type">{{ file.name.split('.').pop()?.toUpperCase() }}</span><el-icon v-else class="upload-material-slot__file-icon"><Document /></el-icon
         ><span class="upload-material-slot__file-name" :title="file.name">{{ file.name }}</span
         ><span class="upload-material-slot__file-size">{{ formatSize(file.size) }}</span
+        ><el-button v-if="file.viewDraft" link type="primary" native-type="button" @click="file.viewDraft">查看</el-button
         ><button
           type="button"
           class="upload-material-slot__remove"
@@ -90,7 +91,7 @@ import { Document, InfoFilled, Plus, Upload, Warning } from '@element-plus/icons
 import type { UploadUserFile } from 'element-plus'
 const props = withDefaults(
   defineProps<{
-    modelValue: UploadUserFile[]
+    modelValue: Array<UploadUserFile & { viewDraft?: () => void }>
     prototype?: boolean
     grouped?: boolean
     stacked?: boolean

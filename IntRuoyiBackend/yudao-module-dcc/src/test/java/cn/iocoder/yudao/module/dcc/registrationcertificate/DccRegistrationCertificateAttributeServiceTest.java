@@ -80,6 +80,7 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     @ParameterizedTest @ValueSource(strings={"DOMESTIC","CE","FDA"})
     void submissionDoesNotChangeFormalData(String type) {
         original.setFactsJson(original.getFactsJson().replace("DOMESTIC",type));
+        if ("FDA".equals(type)) original.setFactsJson("{\"certificateType\":\"FDA\",\"ownProduct\":true,\"classification\":\"Class II\",\"submissionType\":\"EXEMPT\",\"productNameEn\":\"Test device\",\"productCode\":\"ABC\",\"tradeName\":\"Device\",\"regulationCode\":\"21 CFR 870\",\"listingNumber\":\"D1\",\"listingDate\":\"2026-01-01\",\"factoryRegistrationStatus\":\"ACTIVE\"}");
         assertEquals(9L,service.submit(1L,99L,1L,"key",external()));
         assertEquals("SUBMITTED",saved.getStatus());assertEquals(5L,certificate.getOwnerCompanyId());
         var detail=JsonUtils.parseObject(saved.getDetailJson(),DccRegistrationCertificateAttributeService.Submission.class);
@@ -89,6 +90,7 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     @ParameterizedTest @ValueSource(strings={"DOMESTIC","CE"})
     void bothProductionModesTrueCanBeModifiedAndApproved(String type) {
         original.setFactsJson(original.getFactsJson().replace("DOMESTIC",type));
+        if ("FDA".equals(type)) original.setFactsJson("{\"certificateType\":\"FDA\",\"ownProduct\":true,\"classification\":\"Class II\",\"submissionType\":\"EXEMPT\",\"productNameEn\":\"Test device\",\"productCode\":\"ABC\",\"tradeName\":\"Device\",\"regulationCode\":\"21 CFR 870\",\"listingNumber\":\"D1\",\"listingDate\":\"2026-01-01\",\"factoryRegistrationStatus\":\"ACTIVE\"}");
         original.setEntrustedProduction(false);
         original.setSelfProduction(true);
         var input = new DccRegistrationCertificateAttributeService.Input(3,6L,false,List.of(100L),"EXTERNAL","同时自行生产和委托生产",null,
@@ -106,7 +108,7 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     @ParameterizedTest @ValueSource(strings={"DOMESTIC","CE","FDA"})
     void bothProductionModesFalseCanBeModifiedAndApproved(String type) {
         original.setFactsJson(original.getFactsJson().replace("DOMESTIC",type));
-        if ("FDA".equals(type)) original.setFactsJson("{\"certificateType\":\"FDA\",\"ownProduct\":true,\"classification\":\"II\",\"tradeName\":\"Test\",\"submissionType\":\"EXEMPT\",\"regulationCode\":\"21 CFR 870\",\"listingNumber\":\"D1\",\"listingDate\":\"2026-01-01\",\"factoryRegistrationStatus\":\"ACTIVE\",\"customerHeld\":false}");
+        if ("FDA".equals(type)) original.setFactsJson("{\"certificateType\":\"FDA\",\"ownProduct\":true,\"classification\":\"Class II\",\"submissionType\":\"EXEMPT\",\"productNameEn\":\"Test device\",\"productCode\":\"ABC\",\"tradeName\":\"Device\",\"regulationCode\":\"21 CFR 870\",\"listingNumber\":\"D1\",\"listingDate\":\"2026-01-01\",\"factoryRegistrationStatus\":\"ACTIVE\"}");
         original.setEntrustedProduction(false);
         original.setSelfProduction(false);
         var input = new DccRegistrationCertificateAttributeService.Input(3,6L,false,List.of(100L),"EXTERNAL","双否生产关系修改",null,

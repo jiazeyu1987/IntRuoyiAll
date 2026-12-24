@@ -21,15 +21,19 @@ function setupModify(crypto = { getRandomValues: bytes => webcrypto.getRandomVal
   new Function('exports', transpile(read(certificateRoot + 'shared/facts.ts')))(facts)
   const state = {
     ...facts, ...require('../../src/views/dcc/registration-certificate/shared/systemProjects.ts'),
-    checkPermi: ids => ids.includes('dcc:registration-certificate:change:submit'), checkRole: () => false,
+    checkPermi: ids => ids.includes('dcc:registration-certificate:change:submit'), checkRole: roles => roles.includes('tenant_admin'),
+    trackDraft: () => {}, FormData, request: { post: async ({ url, data, headers }) => {
+      sent.push([url, JSON.parse(data.get('input')), headers['Idempotency-Key']])
+      return {}
+    } },
     exports: {}, crypto, Error, createSubmissionKey: submission.exports.createSubmissionKey,
     ref: value => ({ value }), computed: fn => ({ get value() { return typeof fn === 'function' ? fn() : fn.get() }, set value(v) { fn.set(v) } }),
     watch: (source, callback) => { if (typeof source === 'function' && source() === true) callbacks.push(callback) },
     defineProps: () => ({ modelValue: true, certificateId: 71 }), defineEmits: () => () => {},
     parseFacts: JSON.parse, useMessage: () => ({ success() {} }),
-    getRegistrationCertificateDetail: async () => ({ certificateId: 71, status: 'CURRENT', versionId: 13, rowVersion: 8, productName: '测试注册证', ownerCompanyId: 8, ownerCompanyName: '公司', factsJson: JSON.stringify({ certificateType: 'DOMESTIC', ownProduct: false, projectCode: 'CN02R', projectCodeIds: [13] }) }),
+    getRegistrationCertificateDetail: async () => ({ certificateId: 71, status: 'CURRENT', versionId: 13, snapshotId: 22, rowVersion: 8, productName: '测试注册证', ownerCompanyId: 8, ownerCompanyName: '公司', factsJson: JSON.stringify({ certificateType: 'DOMESTIC', classification: '第二类', certificateNo: 'CN-71', firstObtainedDate: '2024-01-01', approvalDate: '2024-01-01', effectiveDate: '2024-01-01', expiryDate: '2028-12-31', ownProduct: false, projectCode: 'CN02R', projectCodeIds: [13] }) }),
     getAttributeCompanies: async () => [], getAttributeProjects: async () => [{id:13,projectCode:'PR13'}],
-    getRegistrationCertificateEvidence: async () => ({files:[]}),
+    getApprovedMaterials: async () => [],
     submitCertificateAttributes: async (...args) => sent.push(args)
   }
   let script = read(certificateRoot + 'modify/ModifyDialog.vue').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1].replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"]\s*$/gm, '')

@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 
-/** Approval-only correction of certificate ownership and project identity. */
+/** Historical approval records and shared validation for administrator corrections. */
 @Service
 public class DccRegistrationCertificateAttributeService {
     public static final String OPERATION = "MODIFY_CERTIFICATE_ATTRIBUTES";
@@ -51,7 +51,7 @@ public class DccRegistrationCertificateAttributeService {
                              String certificateNo, String ownerCompanyName, Long snapshotId, String payloadHash,
                              Map<String, Object> snapshotBefore) { }
 
-    private static Map<String, Object> snapshotValues(DccRegistrationCertificateSnapshotDO row) {
+    static Map<String, Object> snapshotValues(DccRegistrationCertificateSnapshotDO row) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("productName", row.getProductName()); values.put("registrantName", row.getRegistrantName());
         values.put("modelSpecification", row.getModelSpecification()); values.put("structureComposition", row.getStructureComposition());
@@ -184,21 +184,21 @@ public class DccRegistrationCertificateAttributeService {
                 || !OPERATION.equals(read(request).operation())) throw invalidParamException("无权操作此修改申请");
     }
 
-    private static Input mergeProjects(Input input, Selection before) {
+    static Input mergeProjects(Input input, Selection before) {
         return new Input(input.expectedRowVersion(), input.ownerCompanyId(), input.ownProduct(),
                 input.projectCodeIds()==null?before.projectCodeIds():input.projectCodeIds(),
                 input.projectCode()==null?before.projectCode():input.projectCode(), input.reason(),
                 input.sourceRequestId(),input.factsChanges(),input.snapshotChanges());
     }
 
-    private static boolean sameAssignment(Selection before, Input input) {
+    static boolean sameAssignment(Selection before, Input input) {
         return Objects.equals(before.ownerCompanyId(), input.ownerCompanyId())
                 && Objects.equals(before.ownProduct(), input.ownProduct())
                 && Objects.equals(normalize(before.projectCode()), normalize(input.projectCode()))
                 && new HashSet<>(before.projectCodeIds()).equals(new HashSet<>(input.projectCodeIds() == null ? List.of() : input.projectCodeIds()));
     }
 
-    private Selection resolve(Long tenant,Long actor,Long id,Input input,Selection before) {
+    Selection resolve(Long tenant,Long actor,Long id,Input input,Selection before) {
         String companyName=company(tenant,input.ownerCompanyId());
         List<Long> ids=input.projectCodeIds()==null?List.of():input.projectCodeIds();
         String code=normalize(input.projectCode());
@@ -216,7 +216,7 @@ public class DccRegistrationCertificateAttributeService {
 
         return new Selection(input.ownerCompanyId(),companyName,input.ownProduct(),List.copyOf(ids),code,before.products(),projectCodes(tenant,ids));
     }
-    private List<String> projectCodes(Long tenant,List<Long> ids) {
+    List<String> projectCodes(Long tenant,List<Long> ids) {
         List<String> codes=new ArrayList<>();
         for(Long id:ids) {
             var rows=jdbc.queryForList("SELECT project_code FROM dcc_project_code WHERE tenant_id=? AND id=? AND deleted=0",String.class,tenant,id);
@@ -227,14 +227,19 @@ public class DccRegistrationCertificateAttributeService {
     }
 
     private Map<String, Object> normalizeFactsChanges(DccRegistrationCertificateFacts current, Map<String, Object> changes) {
+        return normalizeFactsChanges(current, changes, false);
+    }
+
+    Map<String, Object> normalizeFactsChanges(DccRegistrationCertificateFacts current, Map<String, Object> changes,
+                                               boolean administratorCorrection) {
         if (changes == null || changes.isEmpty()) {
             current.validateCustomerHolder();
             return Map.of();
         }
-        if (current.isFda() && changes.containsKey("submissionType")
+        if (!administratorCorrection && current.isFda() && changes.containsKey("submissionType")
                 && !Objects.equals(current.getSubmissionType(), changes.get("submissionType")))
             throw invalidParamException("FDA注册提交类型变更须通过原注册证的变更流程提交");
-        if ("FDA".equals(current.getCertificateType()) && changes.containsKey("kpNumber"))
+        if (!administratorCorrection && "FDA".equals(current.getCertificateType()) && changes.containsKey("kpNumber"))
             throw invalidParamException("FDA K/P号变更须通过原注册证的变更流程提交");
         if ("CE".equals(current.getCertificateType()) && changes.containsKey("productCode"))
             throw invalidParamException("CE注册证不支持产品代码字段");
@@ -244,6 +249,7 @@ public class DccRegistrationCertificateAttributeService {
                 "submissionType", "kpNumber", "regulationCode", "approvalDate", "listingNumber", "listingDate",
                 "customerHeld", "customerName", "approvalLetterStatus", "factoryRegistrationStatus", "changeDescription", "otherContentDescription",
                 "certificateNo", "classification", "remark", "firstObtainedDate", "effectiveDate", "expiryDate", "catalogDetailIds"));
+        if (current.isFda()) editable.addAll(Set.of("customerTradeName", "approvalLetterRevocationDate"));
         if (!"CE".equals(current.getCertificateType())) editable.removeAll(Set.of("ceCertificates", "modelSpecifications"));
         if (current.isFiling()) editable = Set.of("certificateNo", "approvalDate", "catalogDetailIds");
         Map<String, Object> normalized = new LinkedHashMap<>();
@@ -280,20 +286,19 @@ public class DccRegistrationCertificateAttributeService {
         }
         if (normalized.containsKey("ceCertificates")) normalized.put("ceCertificates", target.getCeCertificates());
         if (target.isFda()) {
-            if (Boolean.FALSE.equals(target.getCustomerHeld())) {
-                normalized.remove("customerName");
-                normalized.remove("certificateHolder");
-            } else {
-                if (normalized.containsKey("customerName")) normalized.put("customerName", target.getCustomerName());
-                if (normalized.containsKey("certificateHolder")) normalized.put("certificateHolder", target.getCertificateHolder());
+            for (String field : target.hiddenFdaFields()) {
+                if (source.get(field) != null || normalized.containsKey(field)) normalized.put(field, null);
             }
+            if (normalized.containsKey("customerName")) normalized.put("customerName", target.getCustomerName());
+            if (normalized.containsKey("customerTradeName")) normalized.put("customerTradeName", target.getCustomerTradeName());
+            if (normalized.containsKey("certificateHolder")) normalized.put("certificateHolder", target.getCertificateHolder());
         }
         if (target.isFiling() && target.getApprovalDate().isAfter(clock.businessDate()))
             throw invalidParamException("批准日期不能晚于当前日期");
         return Collections.unmodifiableMap(normalized);
     }
 
-    private static Map<String, Object> normalizeSnapshotChanges(Map<String, Object> changes, DccRegistrationCertificateFacts facts) {
+    static Map<String, Object> normalizeSnapshotChanges(Map<String, Object> changes, DccRegistrationCertificateFacts facts) {
         boolean filing = facts.isFiling();
         String nameLabel = "DOMESTIC".equals(facts.getCertificateType()) ? "产品中文名称" : "产品名称备注";
         if (changes == null || changes.isEmpty()) return Map.of();
@@ -301,8 +306,8 @@ public class DccRegistrationCertificateAttributeService {
                 "intendedUse", "technicalRequirements", "residenceAddress", "productionAddress", "entrustedProduction",
                 "selfProduction", "entrustedEnterprisesJson");
         Map<String, Object> result = new LinkedHashMap<>();
-        if (filing && !Set.of("productName").containsAll(changes.keySet()))
-            throw invalidParamException("备案凭证仅支持纠正产品名称、备案编号、批准日期和归属信息，生产方式请走变更审批");
+        if (filing && !Set.of("productName", "entrustedProduction", "selfProduction", "entrustedEnterprisesJson").containsAll(changes.keySet()))
+            throw invalidParamException("备案凭证只可修正产品名称、备案编号、批准日期、生产方式和归属信息");
         changes.forEach((field, value) -> {
             if (!editable.contains(field)) throw invalidParamException("修改字段不支持：" + field);
             if (Set.of("entrustedProduction", "selfProduction").contains(field)) {
@@ -315,10 +320,10 @@ public class DccRegistrationCertificateAttributeService {
                 result.put(field, text.trim());
             }
         });
-        if (result.containsKey("productName") && String.valueOf(result.get("productName")).isBlank()) throw invalidParamException(nameLabel + "不能为空");
+        if ("DOMESTIC".equals(facts.getCertificateType()) && result.containsKey("productName") && String.valueOf(result.get("productName")).isBlank()) throw invalidParamException(nameLabel + "不能为空");
         return Collections.unmodifiableMap(result);
     }
-    private static void applySnapshotChanges(DccRegistrationCertificateSnapshotDO snapshot, Map<String, Object> values) {
+    static void applySnapshotChanges(DccRegistrationCertificateSnapshotDO snapshot, Map<String, Object> values) {
         values.forEach((field, value) -> {
             switch (field) {
                 case "productName" -> snapshot.setProductName(String.valueOf(value));
@@ -337,7 +342,7 @@ public class DccRegistrationCertificateAttributeService {
         });
     }
 
-    private String company(Long tenant,Long id) {
+    String company(Long tenant,Long id) {
         var rows=enterprises.getEnabledEnterprises(List.of(id),Set.of("OWNED_COMPANY"));
         if(rows==null || rows.size()!=1 || !Objects.equals(tenant,rows.get(0).getTenantId()) || !Objects.equals(id,rows.get(0).getId())
                 || !"OWNED_COMPANY".equals(rows.get(0).getType())) throw invalidParamException("请选择当前租户内有效的自有公司");

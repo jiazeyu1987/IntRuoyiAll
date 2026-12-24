@@ -109,7 +109,7 @@ public class DccRegistrationCertificatePrerequisiteValidator {
             }
         }
         DccRegistrationCertificateProjectProduct projectProduct = facts.getProjectProduct();
-        String productName = resolveProductName(draft);
+        String productName = resolveProductName(draft, "DOMESTIC".equals(facts.getCertificateType()));
 
         validateCompanyScope(actorId, draft.ownerCompanyId());
         List<MdmEnterpriseRespDTO> owners;
@@ -124,10 +124,10 @@ public class DccRegistrationCertificatePrerequisiteValidator {
                 resolveProductionRelation(tenantId, draft), projectProduct);
     }
 
-    private String resolveProductName(DccRegistrationCertificateDraftData draft) {
-        String draftProductName = trim(draft.productName());
+    private String resolveProductName(DccRegistrationCertificateDraftData draft, boolean domestic) {
+        String draftProductName = draft.productName() == null ? "" : draft.productName().strip();
         if (draft.productMasterId() == null) {
-            if (isBlank(draftProductName)) {
+            if (domestic && isBlank(draftProductName)) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCT_REQUIRED);
             }
             return draftProductName;
@@ -143,7 +143,7 @@ public class DccRegistrationCertificatePrerequisiteValidator {
         if (product == null || !draft.productMasterId().equals(product.getId()) || isBlank(masterProductName)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCT_INVALID);
         }
-        if (isBlank(draftProductName)) throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCT_REQUIRED);
+        if (domestic && isBlank(draftProductName)) throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCT_REQUIRED);
         return draftProductName;
     }
 
@@ -203,6 +203,11 @@ public class DccRegistrationCertificatePrerequisiteValidator {
         LocalDate approval = draft.approvalDate();
         LocalDate effective = draft.effectiveDate();
         LocalDate expiry = draft.expiryDate();
+        if (approval == null || !approval.plusYears(5).minusDays(1).equals(expiry)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(),
+                    "首次获批日期必填，有效期至须为获批日期加五个自然年减一天");
+        }
+
         if (first == null || effective == null || expiry == null
                 || first.isAfter(effective) || !effective.isBefore(expiry)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID);
@@ -243,6 +248,14 @@ public class DccRegistrationCertificatePrerequisiteValidator {
             Long tenantId, DccRegistrationCertificateDraftData draft) {
         boolean entrustedProduction = Boolean.TRUE.equals(draft.entrustedProduction());
         boolean selfProduction = Boolean.TRUE.equals(draft.selfProduction());
+        if (draft.entrustedEnterpriseNames() != null && !draft.entrustedEnterpriseNames().isEmpty()) {
+            if (draft.entrustedEnterpriseIds() != null && !draft.entrustedEnterpriseIds().isEmpty())
+                throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
+            var named = draft.entrustedEnterpriseNames().stream().map(name ->
+                new DccRegistrationCertificateEntrustedEnterprise(null,
+                    cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService.displayName(name))).toList();
+            return new DccRegistrationCertificateProductionRelation(entrustedProduction, selfProduction, named);
+        }
         List<Long> entrustedIds = draft.entrustedEnterpriseIds();
         if (entrustedIds == null || entrustedIds.isEmpty()) {
             if (entrustedProduction) {

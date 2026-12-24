@@ -5,6 +5,7 @@ const ts = require('typescript')
 const vue = require('vue')
 const { webcrypto } = require('node:crypto')
 const loadUuid = require('../helpers/load-secure-uuid.cjs')
+const { toChineseErrorMessage } = require('../helpers/load-chinese-errors.cjs')()
 const { parse, compileScript } = require('vue/compiler-sfc')
 
 const filename = path.join(__dirname, '../../src/views/approval-center/index.vue')
@@ -25,7 +26,7 @@ function handler({ write = async () => true, refresh = async () => true, crypto 
   const calls = { writes: 0, refreshes: 0, successes: [], warnings: [], errors: [], publishes: 0 }
   let currentRoute = 'route-29'
   const env = {
-    Error, String, Object, ...state.exports, ...loadUuid(crypto),
+    Error, String, Object, toChineseErrorMessage, ...state.exports, ...loadUuid(crypto),
     reviewGeneration: 0, reviewSubmitting: vue.ref(false), reviewDialogVisible: vue.ref(true),
     reviewTask: vue.ref({ moduleCode: 'BPM', sourceTaskType: 'BPM_TASK_TODO', sourceTaskId: 'task-29',
       processInstanceId: 'process-29', availableActions: ['APPROVE', 'REJECT'] }),
@@ -162,4 +163,24 @@ test('unavailable secure random source fails before an approval write', () => {
   assert.throws(() => h.env.open({ moduleCode: 'BPM' }), /安全随机数/)
   assert.equal(h.calls.writes, 0)
   assert.deepEqual(h.calls.successes, [])
+})
+
+test('only registration approval waits for material archiving and honors an explicit timeout', async () => {
+  const calls = []
+  const api = { exports: {}, require(name) {
+    assert.equal(name, '@/config/axios')
+    return { default: { post: async options => { calls.push(options); return true } } }
+  } }
+  const source = fs.readFileSync(path.join(__dirname, '../../src/api/approval-center/index.ts'), 'utf8')
+  vm.runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText, api)
+  const registration = { moduleCode: 'DCC', sourceTaskType: 'DCC_REGISTRATION_CERTIFICATE_REQUEST', result: 'APPROVE' }
+  await api.exports.reviewApprovalTask(registration)
+  await api.exports.reviewApprovalTask(registration, { timeout: 45000 })
+  await api.exports.reviewApprovalTask({ moduleCode: 'DCC', sourceTaskType: 'DCC_TASK' })
+  await api.exports.reviewApprovalTask({ moduleCode: 'BPM', sourceTaskType: 'BPM_TASK_TODO' })
+  assert.deepEqual(calls.map(request => request.timeout), [120000, 45000, undefined, undefined])
+  assert.equal(calls[0].data, registration)
+  assert.ok(calls.every(request => request.url === '/approval-center/tasks/review'))
 })

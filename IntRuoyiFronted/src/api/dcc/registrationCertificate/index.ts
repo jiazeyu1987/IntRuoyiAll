@@ -286,6 +286,7 @@ export interface DccRegistrationCertificateRenewalVoidReqVO {
 }
 
 export interface DccRegistrationCertificateVoidReqVO {
+  signaturePin: string
   expectedRowVersion: number
   approvalDate: string
   voidReason: string
@@ -544,6 +545,53 @@ export const formalizeRegistrationCertificate = async (
   })
 }
 
+export interface UploadDraftSummary {
+  id: string
+  revision: number
+  updatedAt: number | string
+  certificateType: 'DOMESTIC' | 'CE' | 'FDA'
+  classification?: string
+  submissionType?: string
+  number?: string
+  productName?: string
+  productNameEn?: string
+}
+export interface UploadDraftFile {
+  id: number | string
+  slot: string
+  name: string
+  type: string
+  size: number
+}
+export interface UploadDraft<Facts> {
+  id: string
+  revision: number
+  form: {
+    companyId?: number | string
+    productName?: string
+    entrustedProduction?: boolean
+    selfProduction?: boolean
+    entrustedEnterpriseNames?: string[]
+    handlingTaskId?: number | string
+    facts: Facts
+  }
+  files: UploadDraftFile[]
+}
+const uploadDraftBase = '/dcc/registration-certificates/uploads/drafts'
+export const getMyUploadDrafts = () => request.get<UploadDraftSummary[]>({ url: uploadDraftBase })
+export const getUploadDraft = <Facts>(id: string) =>
+  request.get<UploadDraft<Facts>>({ url: `${uploadDraftBase}/${id}` })
+export const saveUploadDraft = async <Facts>(data: FormData) => {
+  const response = await request.upload<{ data: UploadDraft<Facts> }>({
+    url: uploadDraftBase, data, timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS
+  })
+  return response.data
+}
+export const downloadUploadDraftFile = async (id: string, fileId: string | number) =>
+  registrationCertificateDownloadResult(await request.downloadOriginal({
+    url: `${uploadDraftBase}/${id}/files/${fileId}`
+  }))
+
 export const submitRegistrationCertificateUpload = async (
   data: FormData,
   idempotencyKey: string
@@ -560,6 +608,7 @@ export const submitRegistrationCertificateUpload = async (
 }
 
 export const getUploadEntrustedEnterprises = async (params?: {
+  certificateType?: 'DOMESTIC' | 'CE' | 'FDA'
   keyword?: string
 }) => {
   return await request.get<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>({

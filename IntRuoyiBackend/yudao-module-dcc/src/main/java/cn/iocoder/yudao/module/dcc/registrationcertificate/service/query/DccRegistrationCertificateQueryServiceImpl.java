@@ -363,6 +363,8 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         DccRegistrationCertificateReminderEvaluation reminder = reminderState(tenantId, row);
         return DccRegistrationCertificateDetail.builder()
                 .certificateId(row.getCertificateId())
+                .currentVersionId(row.getCurrentVersionId())
+                .pendingVersionId(row.getPendingVersionId())
                 .rowVersion(row.getRowVersion())
                 .hasPendingChange(Boolean.TRUE.equals(row.getHasPendingChange()))
                 .hasPendingRenewal(Boolean.TRUE.equals(row.getHasPendingRenewal()))

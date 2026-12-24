@@ -1,22 +1,32 @@
 package cn.iocoder.yudao.module.dcc.service.productcatalog;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.productcatalog.DccProductCatalogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.relation.DccDataRelationDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.productcatalog.DccProductCatalogMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateMapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
@@ -102,20 +112,83 @@ class DccProductCatalogRegistrationSyncServiceTest extends BaseMockitoUnitTest {
         verifyNoInteractions(versionMapper, snapshotMapper);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"CE", "FDA"})
+    void emptyNoteDisplaysFullEnglishNameWithoutChangingTheSnapshotOrProductCode(String type) {
+        var row = new DccProductCatalogRespVO();
+        row.setId(11L);
+        row.setProjectCodeId(22L);
+        row.setProductCode("INTERNAL-11");
+        when(productBindings.currentCertificateIds(1L, 11L)).thenReturn(List.of(33L));
+        when(productBindings.containsProduct(1L, 33L, 11L)).thenReturn(true);
+        String english = "Regulated device " + "A".repeat(512);
+        String facts = ("CE".equals(type) ? """
+                {"certificateType":"CE","productNameEn":"%s","ceCertificates":[{"certificateNo":"CE-33"}]}
+                """ : """
+                {"certificateType":"FDA","submissionType":"EXEMPT","productNameEn":"%s","productCode":"DYB","listingNumber":"L-33"}
+                """).formatted(english);
+        var snapshot = currentSnapshot(33L, "", facts);
+
+        service.enrichCurrentCertificate(row);
+
+        assertEquals(33L, row.getRegistrationCertificateId());
+        assertEquals(english, row.getRegistrationCertificateName());
+        assertEquals(english, row.getRegistrationCertificates().get(0).certificateName());
+        assertEquals("CE".equals(type) ? "CE-33" : "L-33", row.getRegistrationCertificateNumber());
+        assertEquals("INTERNAL-11", row.getProductCode());
+        assertEquals("", snapshot.getProductName());
+        assertEquals(facts, snapshot.getFactsJson());
+        verifyNoInteractions(productCatalogMapper);
+    }
+
+    @Test
+    void oneProductKeepsItsLegacyAndEnglishOnlyCertificateNamesSeparate() {
+        var row = new DccProductCatalogRespVO();
+        row.setId(11L);
+        row.setProjectCodeId(22L);
+        when(productBindings.currentCertificateIds(1L, 11L)).thenReturn(List.of(33L, 34L));
+        currentSnapshot(33L, "原中文名称", """
+                {"certificateType":"CE","ceCertificates":[{"certificateNo":"CE-33"}]}
+                """);
+        currentSnapshot(34L, "", """
+                {"certificateType":"FDA","submissionType":"TRADITIONAL_510K","productNameEn":"Device B",
+                 "kpNumber":"K241224","listingNumber":"L-34","approvalLetterStatus":"REVOKED"}
+                """);
+
+        service.enrichCurrentCertificate(row);
+
+        assertNull(row.getRegistrationCertificateId());
+        assertEquals(List.of("原中文名称", "Device B"),
+                row.getRegistrationCertificates().stream().map(item -> item.certificateName()).toList());
+        assertEquals(List.of(33L, 34L),
+                row.getRegistrationCertificates().stream().map(item -> item.certificateId()).toList());
+        verifyNoInteractions(productCatalogMapper);
+    }
+
+    private DccRegistrationCertificateSnapshotDO currentSnapshot(long id, String productName, String facts) {
+        var certificate = DccRegistrationCertificateDO.builder().id(id).projectCodeId(22L)
+                .status("ACTIVE").currentVersionId(id + 100).currentSnapshotId(id + 200).build();
+        var version = DccRegistrationCertificateVersionDO.builder().id(id + 100)
+                .certificateId(id).status("CURRENT").build();
+        var snapshot = DccRegistrationCertificateSnapshotDO.builder().id(id + 200)
+                .versionId(id + 100).productName(productName).factsJson(facts).build();
+        certificate.setTenantId(1L);
+        version.setTenantId(1L);
+        snapshot.setTenantId(1L);
+        when(certificateMapper.selectById(id)).thenReturn(certificate);
+        when(versionMapper.selectById(id + 100)).thenReturn(version);
+        when(snapshotMapper.selectById(id + 200)).thenReturn(snapshot);
+        return snapshot;
+    }
+
     @Test void severalCertificatesAreListedWithoutArbitrarilySelectingOne() {
         var row=new cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO();
         row.setId(11L);row.setProjectCodeId(22L);
         when(productBindings.currentCertificateIds(1L,11L)).thenReturn(java.util.List.of(33L,34L));
-        for(long id:java.util.List.of(33L,34L)) {
-            var c=cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO.builder()
-                .id(id).status("ACTIVE").currentVersionId(id+100).currentSnapshotId(id+200).build();c.setTenantId(1L);
-            var v=cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO.builder()
-                .id(id+100).certificateId(id).status("CURRENT").build();v.setTenantId(1L);
-            var snapshot=cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO.builder()
-                .id(id+200).versionId(id+100).productName("产品证"+id)
-                .factsJson("{\"certificateType\":\"DOMESTIC\",\"certificateNo\":\"CERT-"+id+"\"}").build();snapshot.setTenantId(1L);
-            when(certificateMapper.selectById(id)).thenReturn(c);when(versionMapper.selectById(id+100)).thenReturn(v);
-            when(snapshotMapper.selectById(id+200)).thenReturn(snapshot);
+        for (long id : List.of(33L, 34L)) {
+            currentSnapshot(id, "产品证" + id, """
+                    {"certificateType":"DOMESTIC","certificateNo":"CERT-%d"}
+                    """.formatted(id));
         }
         service.enrichCurrentCertificate(row);
         org.junit.jupiter.api.Assertions.assertNull(row.getRegistrationCertificateId());

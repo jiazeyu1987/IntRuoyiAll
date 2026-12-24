@@ -31,7 +31,7 @@ class DccRegistrationCertificateTextValidationTest {
     }
     private DccRegistrationCertificateDraftData draft(String product, String registrant) {
         return new DccRegistrationCertificateDraftData(10L, null, product, null,
-                LocalDate.of(2026, 1, 1), "CERT-001", null, LocalDate.of(2026, 2, 1), LocalDate.of(2031, 2, 1),
+                LocalDate.of(2026, 1, 1), "CERT-001", LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 1), LocalDate.of(2031, 1, 31),
                 "II", registrant, null, null, null, null, null, null, false, true, List.of(), null);
     }
 }

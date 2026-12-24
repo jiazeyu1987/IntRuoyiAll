@@ -230,7 +230,7 @@ class DccRegistrationCertificateUploadControllerTest {
         assertTrue(hasAnnotation(projectCodeId, "jakarta.validation.constraints.Positive"));
         assertTrue(hasAnnotation(companyId, "jakarta.validation.constraints.NotNull"));
         assertTrue(hasAnnotation(companyId, "jakarta.validation.constraints.Positive"));
-        assertTrue(hasAnnotation(productName, "jakarta.validation.constraints.NotBlank"));
+        assertFalse(hasAnnotation(productName, "jakarta.validation.constraints.NotBlank")); // Overseas Chinese name is optional; typed facts validate English name.
         assertThrows(NoSuchFieldException.class,
                 () -> DccRegistrationCertificateUploadSubmitReqVO.class.getDeclaredField("companyName"));
     }
@@ -242,22 +242,15 @@ class DccRegistrationCertificateUploadControllerTest {
         DccRegistrationCertificateUploadController controller =
                 new DccRegistrationCertificateUploadController(
                         uploadService, approvalService, mock(DccProjectCodeService.class));
-        MdmEnterpriseRespDTO candidate = MdmEnterpriseRespDTO.builder()
-                .id(301L)
-                .enterpriseCode("TRUST-301")
-                .name("受托企业：上海受托制造有限公司")
-                .build();
-        when(uploadService.listEntrustedEnterprises(11L, "上海受托")).thenReturn(List.of(candidate));
-
+        var names=mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller,"entrustedNames",names);
+        when(names.candidates(11L,"DOMESTIC","上海受托")).thenReturn(List.of(java.util.Map.of("id",301L,"name","上海受托制造有限公司")));
         TenantContextHolder.setTenantId(11L);
-        CommonResult<List<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO>> result =
-                controller.listEntrustedEnterprises("上海受托");
-
-        assertEquals(1, result.getData().size());
-        assertEquals(301L, result.getData().get(0).getId());
-        assertEquals("TRUST-301", result.getData().get(0).getEnterpriseCode());
-        assertEquals("受托企业：上海受托制造有限公司", result.getData().get(0).getName());
-        verify(uploadService).listEntrustedEnterprises(11L, "上海受托");
+        var result=controller.listEntrustedEnterprises("DOMESTIC","上海受托");
+        assertEquals(1,result.getData().size());
+        assertEquals(301L,result.getData().get(0).get("id"));
+        assertEquals("上海受托制造有限公司",result.getData().get(0).get("name"));
+        verify(names).candidates(11L,"DOMESTIC","上海受托");
     }
 
     @Test

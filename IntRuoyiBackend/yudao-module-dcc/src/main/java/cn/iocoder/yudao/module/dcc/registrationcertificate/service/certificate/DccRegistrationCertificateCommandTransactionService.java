@@ -262,9 +262,11 @@ public class DccRegistrationCertificateCommandTransactionService {
                 state.snapshot().getIntendedUse(), state.snapshot().getTechnicalRequirements(),
                 state.snapshot().getResidenceAddress(), state.snapshot().getProductionAddress(),
                 state.snapshot().getEntrustedProduction(), state.snapshot().getSelfProduction(),
-                state.entrustedProjection().stream()
+                state.entrustedProjection().stream().anyMatch(row -> row.getEnterpriseId() == null) ? java.util.List.of() : state.entrustedProjection().stream()
                         .map(DccRegistrationCertificateSnapshotEntrustedDO::getEnterpriseId).toList(),
-                state.version().getRemark(), state.snapshot().getFactsJson());
+                state.version().getRemark(), state.snapshot().getFactsJson(),
+                state.entrustedProjection().stream().anyMatch(row -> row.getEnterpriseId() == null)
+                    ? state.entrustedProjection().stream().map(DccRegistrationCertificateSnapshotEntrustedDO::getEnterpriseNameSnapshot).toList() : null);
     }
 
     private static void requireSingle(int affected) {

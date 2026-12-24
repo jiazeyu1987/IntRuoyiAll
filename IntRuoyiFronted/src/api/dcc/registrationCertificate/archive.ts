@@ -61,6 +61,8 @@ export interface Change {
   targetKpNumber?: string
   references?: Record<string, Id[]>
   historicalSupplement: boolean
+  instructionsOnly?: boolean
+  sourceVersionId?: Id
   otherDescription?: string
 }
 export interface FdaSelection {

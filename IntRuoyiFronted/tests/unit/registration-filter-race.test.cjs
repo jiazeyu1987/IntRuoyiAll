@@ -173,7 +173,7 @@ function mountCurrentList(page, observeSort = false) {
     'currentRequest', 'loading', 'currentQueryError', 'currentQuerySucceeded', 'currentTableRef',
     'queryParams', 'currentSortState', 'selectedCertificates', 'submittedFilterKey', 'appliedExportQuery',
     'list', 'total', 'submitCurrentFilters', 'loadPage', 'runCurrentQuery', 'loadCurrentPagination',
-    'activeTab', 'handleTabChange', 'synchronizingCurrentSort', 'isCurrentColumnVisible',
+    'statistics', 'activeTab', 'handleTabChange', 'synchronizingCurrentSort', 'isCurrentColumnVisible',
     'CURRENT_SERVER_SORT_FIELDS', 'applyRegistrationCertificateSort', 'handleCurrentSortChange'
   ])
   const code = ast.statements.filter(node => {
@@ -223,10 +223,9 @@ test('refreshing the current tab or saving a change or renewal never submits an 
     pageNo: 2, pageSize: 25, projectCodeId: '9123456789012345678',
     combinedFilters: draft, sortField: 'firstObtainedDate', sortOrder: 'asc'
   })
-  // Both workflows now return through the unified modification dialog.
-  const dialog = require('vue/compiler-sfc').parse(page).descriptor.template.content.match(/<ModifyDialog\b[^>]*>/)
-  assert.ok(dialog)
-  assert.match(dialog[0], /@saved="loadPage"/)
+  // Returning from the handling route reloads the applied query, independently of statistics.
+  assert.match(page, /\/mdm\/registration-certificate\/handling\/\$\{row.certificateId\}/)
+  assert.match(page, /onActivated\(\(\) => \{[^}]*if \(activeTab.value === 'current'\) void loadPage\(\)/)
   for (const refresh of [() => state.handleTabChange('current'), state.loadPage, state.loadCurrentPagination]) {
     const count = pending.length
     const result = refresh()

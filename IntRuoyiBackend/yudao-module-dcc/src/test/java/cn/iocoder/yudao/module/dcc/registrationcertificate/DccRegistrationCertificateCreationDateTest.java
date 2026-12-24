@@ -21,6 +21,7 @@ class DccRegistrationCertificateCreationDateTest {
             facts.setCeCertificates(java.util.List.of(certificate));
         }
         if ("DOMESTIC".equals(type)) {
+            facts.setApprovalDate(LocalDate.of(2026, 11, 27));
             facts.setCertificateNo("DATE-TEST");
             facts.setProjectCode("DATE-PROJECT");
             facts.setFirstObtainedDate(LocalDate.of(2026, 11, 26));
@@ -54,14 +55,20 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void domesticRejectsApprovalDateAndCeRequiresItAsEffectiveDate() {
+    void domesticFirstApprovalUsesFiveCalendarYearsAndCeKeepsItsOwnRule() {
         var domestic = facts("DOMESTIC");
-        assertDoesNotThrow(domestic::validateCreation);
-        domestic.setApprovalDate(LocalDate.of(2026, 11, 27));
-        assertEquals("国内新建注册证不支持批准日期字段", assertThrows(RuntimeException.class, domestic::validateCreation).getMessage());
+        domestic.setApprovalDate(LocalDate.of(2026, 5, 8));
+        domestic.setFirstObtainedDate(LocalDate.of(2026, 5, 8));
+        domestic.validateCreation();
+        assertEquals(LocalDate.of(2031, 5, 7), domestic.getExpiryDate());
+        domestic.setApprovalDate(LocalDate.of(2024, 2, 29));
+        domestic.setFirstObtainedDate(LocalDate.of(2024, 2, 29));
+        domestic.validateCreation();
+        assertEquals(LocalDate.of(2029, 2, 27), domestic.getExpiryDate());
         var ce = facts("CE");
         assertDoesNotThrow(ce::validateCreation);
         assertEquals(ce.getApprovalDate(), ce.getEffectiveDate());
+        assertEquals(LocalDate.of(2027, 1, 20), ce.getExpiryDate());
         ce.setApprovalDate(null);
         assertEquals("CE注册证必须填写批准日期", assertThrows(RuntimeException.class, ce::validateCreation).getMessage());
     }
@@ -77,13 +84,14 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void domesticCreationAcceptsMissingApprovalDateForOwnAndOtherProducts() {
+    void domesticCreationRequiresApprovalDateForOwnAndOtherProducts() {
         for (boolean ownProduct : new boolean[]{true, false}) {
             var facts = facts("DOMESTIC");
             facts.setOwnProduct(ownProduct);
             facts.setApprovalDate(null);
-            assertDoesNotThrow(facts::validateCreation);
+            assertEquals("国内首次获批日期必填", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
             assertNull(DccRegistrationCertificateFacts.parse(facts.toJson()).getApprovalDate());
+            facts.setApprovalDate(LocalDate.of(2026, 11, 27));
             facts.setFirstObtainedDate(facts.getEffectiveDate().plusDays(1));
             assertEquals("首次获证日期不能晚于生效日期", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
         }

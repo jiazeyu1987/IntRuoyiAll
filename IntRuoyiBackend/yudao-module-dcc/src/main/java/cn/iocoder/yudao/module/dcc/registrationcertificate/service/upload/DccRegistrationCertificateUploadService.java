@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateMaterialValidator;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProjectProduct;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -84,6 +85,7 @@ public class DccRegistrationCertificateUploadService {
     private static final String STATUS_REJECTED = "REJECTED";
     private static final String FILE_OWNER_VERSION = "VERSION";
     private static final String FILE_KIND_REGISTRATION_CERTIFICATE = "REGISTRATION_CERTIFICATE";
+    private static final String LISTING_SCREENSHOT = "FDA_LISTING_SCREENSHOT";
     private static final String FILE_STATUS_STAGED = "STAGED";
     private static final String FILE_STATUS_BOUND = "BOUND";
     private static final String REQUEST_FILE_STATUS_REQUESTED = "REQUESTED";
@@ -142,6 +144,8 @@ public class DccRegistrationCertificateUploadService {
         this.businessEventNotifier = require(businessEventNotifier, "businessEventNotifier");
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService entrustedNames;
     public List<MdmEnterpriseRespDTO> listEntrustedEnterprises(Long tenantId, String keyword) {
         if (tenantId == null || tenantId <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
@@ -235,20 +239,26 @@ public class DccRegistrationCertificateUploadService {
         DccRegistrationCertificateVersionDO version;
         if (requestFile == null) {
             version = requireVersion(tenantId, request.getCertificateId(), "CURRENT");
+            if (DccRegistrationCertificateFacts.parse(detail.factsJson()).isFdaExempt()) {
+                bindAdditionalFiles(tenantId, approverId, version.getId(), requestId, null);
+                projectCodeFileAssociationService.bindAdditionalVersionMaterials(tenantId, version.getId(), approverId);
+            }
         } else {
             requestFile.setStatus(REQUEST_FILE_STATUS_APPROVED);
             requireUpdated(requestFileMapper.updateById(requestFile));
             version = requireFormalizedVersion(tenantId, request.getCertificateId(), fileId);
-            bindAdditionalFiles(tenantId, approverId, version.getId(), requestId);
+            bindAdditionalFiles(tenantId, approverId, version.getId(), requestId, requestFile.getId());
             projectCodeFileAssociationService.bindAdditionalVersionMaterials(tenantId, version.getId(), approverId);
             projectCodeFileAssociationService.bindVersionRegistrationFile(tenantId, version.getId(), fileId, approverId);
         }
         DccRegistrationCertificateSnapshotDO snapshot = requireVersionSnapshot(tenantId, version);
-        if (fileId == null && !DccRegistrationCertificateFacts.parse(snapshot.getFactsJson()).isFiling())
+        entrustedNames.publishSnapshot(tenantId,snapshot.getId());
+        var approvedFacts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
+        if (fileId == null && !approvedFacts.isFiling() && !approvedFacts.isFdaExempt())
             throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         businessEventNotifier.notifyNewCertificateFormalized(
                 tenantId, request.getOwnerCompanyId(), request.getCertificateId(), version.getId(),
-                approverId, approvalKey, snapshot.getProductName(), DccRegistrationCertificateBusinessEventNotifier.notificationNumber(snapshot.getFactsJson()),
+                approverId, approvalKey, approvedFacts.displayName(snapshot.getProductName()), DccRegistrationCertificateBusinessEventNotifier.notificationNumber(snapshot.getFactsJson()),
                 version.getEffectiveDate(), version.getExpiryDate(),
                 cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                         snapshot.getFactsJson()).getCertificateType(),
@@ -291,16 +301,26 @@ public class DccRegistrationCertificateUploadService {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         }
         var retained = retainedFiles(tenantId, source, command.retainedFileIds());
+        if (facts.isFdaExempt()) {
+            if (command.file() != null || !command.additionalPrimaryFiles().isEmpty()
+                    || !command.fdaSummaryFiles().isEmpty() || !command.fdaLabelingFiles().isEmpty()
+                    || !command.fdaOtherFiles().isEmpty() || command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty()
+                    || retained.stream().anyMatch(file -> !LISTING_SCREENSHOT.equals(file.getFileKind())))
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA豁免仅可上传列名截图");
+        } else if (!command.fdaListingFiles().isEmpty() || retained.stream().anyMatch(file -> LISTING_SCREENSHOT.equals(file.getFileKind()))) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        }
         var retainedPrimary = retained.stream().filter(f -> FILE_KIND_REGISTRATION_CERTIFICATE.equals(f.getFileKind())).findFirst().orElse(null);
         UploadFile uploadFile = command.file() != null ? requireUploadFile(command.file()) : retainedPrimary == null ? null
                 : new UploadFile(retainedPrimary.getOriginalName(), retainedPrimary.getMimeType(), retainedPrimary.getFileSize(), null, retainedPrimary.getSha256());
-        if (!facts.isFiling() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
+        if (!facts.isFiling() && !facts.isFdaExempt() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         facts.validateCreation();
         MdmEnterpriseRespDTO ownerCompany = resolveOwnerCompany(tenantId, actorId, command.companyId());
         Long ownerCompanyId = ownerCompany.getId();
         DccProjectCodeDO projectCode = requireProjectCode(tenantId, actorId, command.projectCodeId(), handlingTaskId != null);
         Long projectCodeId = projectCode == null ? null : projectCode.getId();
-        String productName = requireProductName(command.productName());
+        String productName = "DOMESTIC".equals(facts.getCertificateType()) ? requireProductName(command.productName())
+                : Objects.toString(command.productName(), "").strip();
         if (!Objects.equals(facts.getClassification(), command.classification())) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("提交的产品分类与注册证信息不一致");
         }
@@ -354,13 +374,13 @@ public class DccRegistrationCertificateUploadService {
         if (facts.is510k() && command.fdaIndicationsFiles().isEmpty()
                 && retained.stream().noneMatch(f -> "FDA_INDICATIONS_FOR_USE".equals(f.getFileKind())))
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请上传Indications for Use");
-        if (facts.isFda()) {
+        if (facts.isFda() && !facts.isFdaExempt()) {
             if (fdaSummary.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_SUMMARY".equals(f.getFileKind())))
                 throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(facts.is510k() ? "请上传510(k) Summary" : "FDA产品描述文件缺少Summary");
             if (!facts.is510k() && fdaLabeling.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_LABELING".equals(f.getFileKind())))
                 throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA产品描述文件缺少Labeling");
             if (!descriptions.isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请按Summary、Labeling或其他文件分类上传FDA产品描述文件");
-        } else if (!fdaSummary.isEmpty() || !fdaLabeling.isEmpty() || !fdaOther.isEmpty()) {
+        } else if (!fdaSummary.isEmpty() || !fdaLabeling.isEmpty() || !fdaOther.isEmpty() || !descriptions.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         }
         String payloadHash = submitPayloadHash(
@@ -377,7 +397,7 @@ public class DccRegistrationCertificateUploadService {
                 facts.getFirstObtainedDate(), trim(facts.getCertificateNo()),
                 facts.getApprovalDate(), facts.getEffectiveDate(), facts.getExpiryDate(), trim(facts.getClassification()),
                 null, null, null, null, null, null, null,
-                command.entrustedProduction(), command.selfProduction(), entrustedEnterpriseIds, trim(facts.getRemark()), facts.toJson());
+                command.entrustedProduction(), command.selfProduction(), entrustedEnterpriseIds, trim(facts.getRemark()), facts.toJson(), command.entrustedEnterpriseNames());
         Long certificateId;
         int rowVersion = 1, snapshotRevision = 1;
         if (source == null) {
@@ -429,7 +449,7 @@ public class DccRegistrationCertificateUploadService {
         frozenDetail.put("projectCodes", projectCodes);
         frozenDetail.put("draftRowVersion", rowVersion);
         frozenDetail.put("draftSnapshotRevision", snapshotRevision);
-        if (facts.isFiling()) {
+        if (facts.isFiling() || Boolean.TRUE.equals(command.entrustedProduction())) {
             // Freeze the names as submitted, including rejected applications whose draft may later change.
             var snapshot = requireVersionSnapshot(tenantId, draftVersion);
             Map<String, Object> frozenDraft = new LinkedHashMap<>(JsonUtils.parseObject(JsonUtils.toJsonString(draft), Map.class));
@@ -470,7 +490,7 @@ public class DccRegistrationCertificateUploadService {
             requireUpdated(requestFileMapper.insert(requestFile));
         }
         for (var retainedFile : retained) {
-            if (Objects.equals(retainedFile.getId(), businessFile.getId())) continue;
+            if (businessFile != null && Objects.equals(retainedFile.getId(), businessFile.getId())) continue;
             var linked = DccRegistrationCertificateAccessRequestFileDO.builder().requestId(request.getId())
                     .businessFileId(retainedFile.getId()).fileKind(retainedFile.getFileKind()).downloadRequested(false)
                     .status(REQUEST_FILE_STATUS_REQUESTED).detailJson(JsonUtils.toJsonString(Map.of("payloadHash", payloadHash, "additional", true))).build();
@@ -486,6 +506,7 @@ public class DccRegistrationCertificateUploadService {
         for (MultipartFile material : command.domesticTechnicalFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_TECHNICAL_REQUIREMENTS", payloadHash);
         for (MultipartFile material : command.domesticInstructionFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_INSTRUCTIONS", payloadHash);
         for (MultipartFile material : command.domesticOtherFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "DOMESTIC_OTHER_FILE", payloadHash);
+        for (MultipartFile material : command.fdaListingFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), LISTING_SCREENSHOT, payloadHash);
         for (MultipartFile material : command.fdaIndicationsFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "FDA_INDICATIONS_FOR_USE", payloadHash);
         for (MultipartFile material : command.ceProductProofFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_PRODUCT_PROOF_LETTER", payloadHash);
         for (MultipartFile material : command.ceProductListProofFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_PRODUCT_LIST_PROOF", payloadHash);
@@ -562,6 +583,7 @@ public class DccRegistrationCertificateUploadService {
 
     private void insertAdditionalFile(Long tenantId, Long versionId, Long requestId, UploadFile upload,
                                       String kind, String payloadHash) {
+        DccRegistrationCertificateMaterialValidator.validateCategory(kind, upload.originalName());
         Long infraId = fileService.createFileAndReturnId(upload.content(), upload.originalName(),
                 "dcc/registration-certificate/upload/" + versionId, upload.mimeType());
         var file = DccRegistrationCertificateFileDO.builder().ownerType(FILE_OWNER_VERSION).ownerId(versionId)
@@ -574,12 +596,12 @@ public class DccRegistrationCertificateUploadService {
         requestFile.setTenantId(tenantId); requireUpdated(requestFileMapper.insert(requestFile));
     }
 
-    private void bindAdditionalFiles(Long tenantId, Long actorId, Long versionId, Long requestId) {
-        Long primaryRequestFileId = requireSingleRequestFile(tenantId, requestId).getId();
+    private void bindAdditionalFiles(Long tenantId, Long actorId, Long versionId, Long requestId, Long primaryRequestFileId) {
         for (var requestFile : requestFileMapper.selectByRequestId(tenantId, requestId)) {
             if (Objects.equals(requestFile.getId(), primaryRequestFileId)) continue;
             var file = fileMapper.selectById(requestFile.getBusinessFileId());
-            if (file == null || !Objects.equals(tenantId, file.getTenantId()) || !Objects.equals(versionId, file.getOwnerId())
+            if (file == null || !Objects.equals(file.getFileKind(), requestFile.getFileKind())
+                    || !Objects.equals(tenantId, file.getTenantId()) || !Objects.equals(versionId, file.getOwnerId())
                     || !FILE_OWNER_VERSION.equals(file.getOwnerType()) || !FILE_STATUS_STAGED.equals(file.getStatus()))
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             file.setStatus(FILE_STATUS_BOUND); file.setBoundAt(businessClock.now()); file.setBoundBy(actorId);
@@ -627,10 +649,17 @@ public class DccRegistrationCertificateUploadService {
 
     private DccRegistrationCertificateAccessRequestFileDO primaryRequestFile(
             DccRegistrationCertificateAccessRequestDO request, UploadRequestDetail detail) {
-        if (!isBlank(detail.factsJson()) && DccRegistrationCertificateFacts.parse(detail.factsJson()).isFiling()) {
-            if (!requestFileMapper.selectByRequestId(request.getTenantId(), request.getId()).isEmpty())
-                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
-            return null;
+        if (!isBlank(detail.factsJson())) {
+            var facts = DccRegistrationCertificateFacts.parse(detail.factsJson());
+            if (facts.isFiling() || facts.isFdaExempt()) {
+                var rows = requestFileMapper.selectByRequestId(request.getTenantId(), request.getId());
+                if (rows.isEmpty()) return null;
+                if (facts.isFiling()) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+                if (rows.stream().allMatch(row -> LISTING_SCREENSHOT.equals(row.getFileKind()))) return null;
+                // Pre-existing applications with an approval letter retain the original primary-file path.
+                if (rows.stream().anyMatch(row -> LISTING_SCREENSHOT.equals(row.getFileKind())))
+                    throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+            }
         }
         return requireSingleRequestFile(request.getTenantId(), request.getId());
     }
@@ -665,6 +694,23 @@ public class DccRegistrationCertificateUploadService {
         }
         return new UploadRequestDetail(payloadHash, draftRowVersion, draftSnapshotRevision,
                 parsed.get("factsJson") instanceof String factsJson ? factsJson : null);
+    }
+
+    public void validateDraftScope(Long tenantId, Long actorId, Long companyId, List<Long> projectIds, Long taskId) {
+        if (companyId != null) {
+            prerequisiteValidator.validateCompanyScope(actorId, companyId);
+            resolveOwnerCompany(tenantId, actorId, companyId);
+        }
+        if (projectIds == null || projectIds.size() > 100 || projectIds.stream().anyMatch(Objects::isNull)
+                || new LinkedHashSet<>(projectIds).size() != projectIds.size())
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("草稿关联项目无效");
+        for (Long projectId : projectIds) requireProjectCode(tenantId, actorId, projectId, taskId != null);
+        if (taskId != null && (projectIds.isEmpty() || !registrationHandlingTasks.authorizesProjectUpload(actorId, projectIds.get(0))
+                || !Integer.valueOf(1).equals(jdbcTemplate.queryForObject("""
+                     SELECT COUNT(*) FROM dcc_registration_handling_task WHERE tenant_id=? AND id=?
+                       AND project_code_id=? AND assigned_user_id=? AND task_kind='UPLOAD' AND status='OPEN'
+                     """, Integer.class, tenantId, taskId, projectIds.get(0), actorId))))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("办理任务与草稿项目或办理人不一致");
     }
 
     private MdmEnterpriseRespDTO resolveOwnerCompany(Long tenantId, Long actorId, Long companyId) {
@@ -761,7 +807,7 @@ public class DccRegistrationCertificateUploadService {
         DccRegistrationCertificateSnapshotDO snapshot = snapshots.get(0);
         if (!Objects.equals(tenantId, snapshot.getTenantId())
                 || !Objects.equals(version.getId(), snapshot.getVersionId())
-                || isBlank(snapshot.getProductName())) {
+                || isBlank(snapshot.getProductName()) && isBlank(DccRegistrationCertificateFacts.parse(snapshot.getFactsJson()).displayName(snapshot.getProductName()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         }
         return snapshot;
@@ -805,6 +851,7 @@ public class DccRegistrationCertificateUploadService {
         payload.put("domesticInstructionFiles", attachmentHashes(command.domesticInstructionFiles()));
         payload.put("domesticOtherFiles", attachmentHashes(command.domesticOtherFiles()));
         payload.put("fdaIndicationsFiles", attachmentHashes(command.fdaIndicationsFiles()));
+        if (!command.fdaListingFiles().isEmpty()) payload.put("fdaListingFiles", attachmentHashes(command.fdaListingFiles()));
         payload.put("attachments", attachmentHashes(command.attachments()));
         payload.put("productDescriptionFiles", attachmentHashes(command.productDescriptionFiles()));
         payload.put("fdaSummaryFiles", attachmentHashes(command.fdaSummaryFiles()));
@@ -828,6 +875,7 @@ public class DccRegistrationCertificateUploadService {
         payload.put("entrustedProduction", command.entrustedProduction());
         payload.put("selfProduction", command.selfProduction());
         payload.put("entrustedEnterpriseIds", entrustedEnterpriseIds);
+        payload.put("entrustedEnterpriseNames", command.entrustedEnterpriseNames());
         payload.put("remark", trim(command.remark()));
         if (uploadFile != null) {
             payload.put("fileName", uploadFile.originalName());
@@ -850,10 +898,10 @@ public class DccRegistrationCertificateUploadService {
                 || new LinkedHashSet<>(entrustedEnterpriseIds).size() != entrustedEnterpriseIds.size()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
         }
-        if (entrustedProduction && entrustedEnterpriseIds.isEmpty()) {
+        if (entrustedProduction && entrustedEnterpriseIds.isEmpty() && (command.entrustedEnterpriseNames() == null || command.entrustedEnterpriseNames().isEmpty())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
         }
-        if (!entrustedProduction && !entrustedEnterpriseIds.isEmpty()) {
+        if (!entrustedProduction && (!entrustedEnterpriseIds.isEmpty() || command.entrustedEnterpriseNames() != null && !command.entrustedEnterpriseNames().isEmpty())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID);
         }
         return List.copyOf(entrustedEnterpriseIds);

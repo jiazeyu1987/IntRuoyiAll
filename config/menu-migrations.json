@@ -1,5 +1,11 @@
 {
   "changes": [
+    {"source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/query/DccRegistrationCertificateStatisticsController.java", "kind": "permission", "value": "dcc:registration-certificate:query-current", "reason": "注册证列表全量统计沿用注册证现行查询权限和租户范围，未增加角色、菜单或套餐权限。"},
+    {"source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/change/DccRegistrationCertificateChangeService.java", "kind": "permission", "value": "dcc:registration-certificate:void", "reason": "整证撤销服务补充原控制器同一撤销权限校验，不新增菜单或变更任何角色及套餐授权。"},
+    {"source": "IntRuoyiFronted/src/views/dcc/registration-certificate/index/RegistrationCertificateStatistics.vue", "kind": "permission", "value": "dcc:registration-certificate:query-current", "reason": "注册证列表筛选区下方的三行统计组件沿用注册证查询权限，持有该权限才展示并请求，未新增菜单或授权。"},
+    {"source": "IntRuoyiFronted/src/router/modules/businessConfig.ts", "kind": "router", "value": "8662daf66b1998879dfb9f8c6b8d8225ec36e84ac5a0f1b2fab2cf3e2208e027", "reason": "注册证既有列表入口拆为内部办理页，复用原查询、变更、延续和撤销权限，不新增菜单、角色或租户套餐授权。"},
+    {"source": "IntRuoyiFronted/src/views/dcc/registration-certificate/handling/options.ts", "kind": "permission", "value": "dcc:registration-certificate:change:submit", "reason": "列表弹窗和办理页统一复用原变更、延续权限，不新增菜单、角色或租户套餐授权。"},
+    {"source": "IntRuoyiFronted/src/views/dcc/registration-certificate/handling/options.ts", "kind": "permission", "value": "dcc:registration-certificate:renewal:upload", "reason": "列表弹窗和办理页统一复用原变更、延续权限，不新增菜单、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesWorkOrderAbnormalCloseController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:abnormal","reason":"工单异常处置详情和签名解除沿用异常上报权限，同时校验复核权限、租户和当前订单所属组长。无新增菜单、权限、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesWorkOrderAbnormalCloseController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:review","reason":"工单异常处置沿用现有报工复核权限并同时要求异常上报权限，解除还需本人电子签名。无新增菜单、权限、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue","kind":"permission","value":"mes:pro-process-pool-team-leader:abnormal","reason":"班长工作台处置异常按钮复用已有异常上报和复核权限，仅在本人在制异常订单显示。无新增菜单、权限、角色或租户套餐授权。"},
@@ -5419,6 +5425,8 @@
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/certificate/DccRegistrationCertificateCatalogSelectionService.java","kind":"permission","value":"dcc:registration-certificate:query-current","reason":"在原审批访问及项目查询校验基础上，回显已授权申请快照的产品明细仍须现行注册证查询权限，不提供目录查询或新增菜单权限。"},
     {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/modify/ModifyDialog.vue","kind":"permission","value":"dcc:registration-certificate:change:submit","reason":"注册证统一修改内部功能，修改表单沿用注册证修改和变更提交权限，不新增菜单、角色授权或租户套餐权限。"},
     {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/modify/ModifyDialog.vue","kind":"permission","value":"dcc:registration-certificate:renewal:upload","reason":"注册证统一修改内部功能，延续新证原件沿用原延续上传权限，不新增菜单、角色授权或租户套餐权限。"},
-    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/approval/RequestDetailPanel.vue","kind":"permission","value":"dcc:project-code:query","reason":"注册证审批只读选品明细复用产品目录查询授权，不增加角色、菜单及租户套餐权限。"}
+    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/approval/RequestDetailPanel.vue","kind":"permission","value":"dcc:project-code:query","reason":"注册证审批只读选品明细复用产品目录查询授权，不增加角色、菜单及租户套餐权限。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/upload/DccRegistrationCertificateUploadDraftController.java","kind":"permission","value":"dcc:registration-certificate:upload:create","reason":"注册证新建页的“我的草稿”、暂存和草稿附件接口沿用既有上传角色或 dcc:registration-certificate:upload:create 权限，同时限当前租户本人操作。无独立菜单，不增授角色或租户套餐权限。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/renewal/RenewalDialog.vue","kind":"permission","value":"T00:00:00Z","reason":"续证弹窗计算原证到期次日时拼接的 ISO 8601 UTC 零点时间后缀，仅用于日期运算，没有菜单、权限校验或角色和租户套餐授权变化。"}
   ]
 }

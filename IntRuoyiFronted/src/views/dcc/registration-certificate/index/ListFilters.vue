@@ -1,4 +1,10 @@
 <template>
+  <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" class="mb-12px" @change="selectQuickType">
+    <el-radio-button label="全部" value="ALL" />
+    <el-radio-button label="NMPA" value="DOMESTIC" />
+    <el-radio-button label="CE" value="CE" />
+    <el-radio-button label="FDA" value="FDA" />
+  </el-radio-group>
   <div class="search-bar" data-testid="registration-certificate-current-filter-form">
     <el-input
       v-model="query.keyword" clearable class="keyword" aria-label="搜索注册证"
@@ -219,6 +225,15 @@ const setText = (key: string, value: any) => {
 }
 const syncDirection = () => {
   query.value.sortOrder = query.value.sortField ? query.value.sortOrder || 'asc' : undefined
+}
+const quickType = computed(() => {
+  const values = filters.value.certificateType ?? []
+  return values.length === 0 ? 'ALL' : values.length === 1 ? values[0] : ''
+})
+const selectQuickType = (value: string | number | boolean | undefined) => {
+  filters.value.certificateType = value === 'ALL' ? [] : [String(value)]
+  changeTypes()
+  apply()
 }
 const changeTypes = () => {
   delete filters.value.classification

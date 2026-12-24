@@ -45,7 +45,7 @@ const renderer = vue.createRenderer({
 const file = name => ({ name, raw: new Blob([name], { type: 'application/pdf' }) })
 const fillDomestic = state => {
   Object.assign(state.facts, { certificateType: 'DOMESTIC', classification: '第二类', certificateNo: 'CN-01',
-    firstObtainedDate: '2024-01-01', effectiveDate: '2024-02-01', expiryDate: '2029-01-01' })
+    approvalDate: '2024-02-01', firstObtainedDate: '2024-01-01', effectiveDate: '2024-02-01', expiryDate: '2029-01-31' })
   state.companyId = '21'
   state.entrustedProduction = false
   state.selfProduction = true
@@ -64,6 +64,7 @@ function mount(apiOverrides = {}, props = {}) {
       if (id === 'vue') return vue
       if (id.includes('registrationCertificate')) return api
       if (id === '@/utils/uuid') return run(fs.readFileSync(path.resolve(__dirname, '../../src/utils/uuid.ts'), 'utf8'))
+      if (id === './draftMaterials') return run(fs.readFileSync(path.resolve(path.dirname(filename), 'draftMaterials.ts'), 'utf8'))
       if (id.endsWith('/facts') || id.endsWith('/submissionKey') || id.endsWith('/systemProjects')) {
         return run(fs.readFileSync(path.resolve(path.dirname(filename), id + '.ts'), 'utf8'))
       }
@@ -78,7 +79,7 @@ function mount(apiOverrides = {}, props = {}) {
   component.render = run(template.code).render
   const app = renderer.createApp(component, { modelValue: false, ...props })
   app.directive('loading', (el, binding) => { el.props.loading = Boolean(binding.value) })
-  for (const name of ['el-dialog', 'el-form', 'el-row', 'el-col', 'el-form-item', 'el-select', 'el-option', 'el-input', 'el-button', 'el-alert', 'el-upload', 'el-checkbox', 'el-radio', 'el-radio-group', 'Icon']) {
+  for (const name of ['el-image-viewer', 'el-dialog', 'el-form', 'el-row', 'el-col', 'el-form-item', 'el-select', 'el-option', 'el-input', 'el-button', 'el-alert', 'el-upload', 'el-checkbox', 'el-radio', 'el-radio-group', 'Icon']) {
     app.component(name, { inheritAttrs: false, setup: (_, { attrs, slots }) => () => vue.h(name, attrs, [slots.default?.(), slots.footer?.()]) })
   }
   const host = node('root')
@@ -342,3 +343,31 @@ test('重提的项目已失效时显示核验错误，不从旧产品恢复或�
     assert.equal(state.error, '')
   } finally { app.unmount() }
 })
+
+for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
+  for (const representation of ['names', 'snapshot']) {
+    test(`${certificateType}: 重提回显${representation}中未入名单的手填名及同名选择`, async () => {
+      const searches = []
+      const draft = { productName: '证载名称', ownerCompanyId: '1', entrustedProduction: true, selfProduction: false,
+        ...(representation === 'names' ? { entrustedEnterpriseNames: ['同名企业', '待批准手填企业'] }
+          : { entrustedEnterprisesJson: JSON.stringify([{ enterpriseId: 88, enterpriseName: '同名企业' }, { enterpriseName: '待批准手填企业' }]) }) }
+      const { state, host, app, open } = mount({
+        getUploadEntrustedEnterprises: async params => { searches.push(params); return [{ id: certificateType + '-88', name: '同名企业' }] },
+        getMyRegistrationCertificateUpload: async () => ({ request: { detailJson: JSON.stringify({ draft, factsJson: JSON.stringify({ certificateType, ownProduct: false }) }) }, files: [] })
+      }, { requestId: '901' })
+      try {
+        open(); await flush(); await flush()
+        assert.equal(state.error, '')
+        assert.equal(state.hydrating, false)
+        assert.deepEqual(Array.from(state.entrustedEnterpriseIds), ['同名企业', '待批准手填企业'])
+        assert.deepEqual(searches.map(row => ({ keyword: row.keyword, certificateType: row.certificateType })), [{ keyword: '', certificateType }])
+        const select = elements(host, 'el-select').find(el => el.props.id === 'creation-enterprise')
+        assert.ok(select)
+        assert.equal(select.props['allow-create'], '')
+        assert.equal(typeof select.props['remote-method'], 'function')
+        const option = elements(select, 'el-option').find(el => el.props.label === '同名企业')
+        assert.equal(option.props.value, '同名企业')
+      } finally { app.unmount() }
+    })
+  }
+}

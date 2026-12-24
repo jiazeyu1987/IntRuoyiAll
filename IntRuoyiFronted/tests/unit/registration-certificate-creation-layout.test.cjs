@@ -13,8 +13,9 @@ new Function('exports', transpile(fs.readFileSync(root + 'facts.ts', 'utf8')))(f
 const creationScript = compileScript(parse(fs.readFileSync('src/views/dcc/registration-certificate/upload/CreationFactsFields.vue', 'utf8')).descriptor, { id: 'creation-native', inlineTemplate: true })
 const businessTime = {}
 new Function('exports', transpile(fs.readFileSync('src/utils/businessTime.ts', 'utf8')))(businessTime)
+const dates = {};new Function('exports',transpile(fs.readFileSync(root+'validityDates.ts','utf8')))(dates)
 const creationComponent = {}
-new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : id === '@/utils/businessTime' ? businessTime : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
+new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/validityDates' ? dates : id === '../shared/facts' ? facts : id === '@/utils/businessTime' ? businessTime : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
 async function render(model, section, inspectStatus, options = {}) {
   const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section, ...options })) })
   if (inspectStatus) {
@@ -70,7 +71,7 @@ test('new and change forms render only the standard choices of the selected type
 for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   for (const ownProduct of [true, false]) {
     test(`${certificateType}/${ownProduct}: prototype renders every confirmed creation field once without changing data`, async () => {
-      const model = { ...facts.emptyFacts(), certificateType, ownProduct, remark: '原有备注', ceCertificates: [{ revision: '1', certificateNo: 'CE-01' }], ...(certificateType === 'FDA' ? { customerHeld: true, customerName: '客户甲', certificateHolder: '持有人乙' } : {}) }
+      const model = { ...facts.emptyFacts(), certificateType, ownProduct, remark: '原有备注', ceCertificates: [{ revision: '1', certificateNo: 'CE-01' }], ...(certificateType === 'FDA' ? { submissionType: 'TRADITIONAL_510K', customerHeld: true, customerTradeName: '客户用商品', certificateHolder: '持有人乙', approvalLetterStatus: 'REVOKED' } : {}) }
       const before = JSON.stringify(model)
       const sections = []
       for (const section of ['attributes', 'certificate', 'supplement']) sections.push(await render(model, section))
@@ -85,7 +86,10 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
       const expected = facts.creationFieldsFor(certificateType).map(field => facts.factLabels[field])
       if (certificateType === 'FDA') {
         expected[expected.indexOf('证件持证主体')] = '510(k) / PMA Holder（持证主体）'
-        expected.push('客户名称')
+        expected[expected.indexOf('产品代码')] = 'FDA 产品代码'
+        expected[expected.indexOf('商品名')] = '内部商品名'
+        assert.ok(expected.includes('客户商品名') && expected.includes('撤销日期'))
+        assert.ok(!grouped.includes('客户名称'))
       }
       if (certificateType === 'CE') expected[expected.indexOf('首次获证日期')] = 'Initial Issue Date（首次获证日期，可选）'
       if (certificateType === 'CE') expected.push('证书Rev.记录')
@@ -101,9 +105,9 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
 
 test('prototype layout orders domestic dates, CE revisions and FDA approval fields without adding a CE registration number', async () => {
   const expected = {
-    DOMESTIC: ['注册证号', '首次获证日期', '生效日期', '有效期至', '注册证链接', '证件状态'],
+    DOMESTIC: ['注册证号', '批准日期', '首次获证日期', '生效日期', '有效期至', '注册证链接', '证件状态'],
     CE: ['公告机构代码', '批准日期', '有效期至', 'Initial Issue Date（首次获证日期，可选）', '注册证链接', '证件状态', '证书Rev.记录'],
-    FDA: ['注册提交类型', 'K/P号', '产品代码', '法规监管代码', '批准日期', '批准信函状态', '列名编号', '列名日期', '工厂登记状态', '注册证链接']
+    FDA: ['注册提交类型', 'K/P号', 'FDA 产品代码', '法规监管代码', '批准日期', '批准信函状态', '列名编号', '列名日期', '工厂登记状态', '注册证链接']
   }
   for (const certificateType of Object.keys(expected)) {
     const html = await render({ ...facts.emptyFacts(), certificateType }, 'certificate')
@@ -228,10 +232,10 @@ test('修改与变更共用页面，回填前隐藏字段并锁定提交，按�
  const domestic=await edit({certificateType:'DOMESTIC',classification:'第二类'})
  for(const key of ['certificateNo','approvalDate','firstObtainedDate','effectiveDate','expiryDate','registrationLink','certificateStatus'])
    assert.ok(domestic.includes('data-field="'+key+'"'),key)
- assert.match(domestic,/原证批准日期/)
+ assert.match(domestic,/本版获批日期/)
  const filing=await edit({certificateType:'DOMESTIC',classification:'第一类'})
  assert.match(filing,/备案编号/)
- assert.doesNotMatch(filing,/expiryDate|原证批准日期/)
+ assert.doesNotMatch(filing,/expiryDate|本版获批日期|原证批准日期/)
  const ce=await edit({certificateType:'CE',classification:'Class III',notifiedBodyCode:'9999',
    ceCertificates:['EU_QMS','EU_TD'].map(certificateType=>({certificateType,revision:'Rev.00',certificateNo:certificateType}))})
  assert.match(ce,/9999（历史值）/)
@@ -240,7 +244,9 @@ test('修改与变更共用页面，回填前隐藏字段并锁定提交，按�
  const fda={certificateType:'FDA',classification:'Class II',customerHeld:false,submissionType:'EXEMPT'}
  assert.doesNotMatch(await edit(fda),/kpNumber|approvalDate|approvalLetterStatus/)
  assert.doesNotMatch(await edit(fda,'attributes'),/customerName|certificateHolder/)
- assert.match(await edit({...fda,customerHeld:true},'attributes'),/customerName[\s\S]*certificateHolder/)
+ assert.doesNotMatch(await edit({...fda,customerHeld:true},'attributes'),/customerName|certificateHolder|customerHeld|customerTradeName/)
+ assert.match(await edit({...fda,submissionType:'PMA',customerHeld:true},'attributes'),/customerName[\s\S]*certificateHolder/)
+ assert.match(await edit({...fda,submissionType:'SPECIAL_510K',customerHeld:true},'attributes'),/内部商品名[\s\S]*客户商品名[\s\S]*certificateHolder/)
  assert.match(await edit({...fda,submissionType:'PMA'}),/kpNumber[\s\S]*approvalLetterStatus/)
 })
 
@@ -248,8 +254,9 @@ test('修改只读显示当前行的目录产品编码，切换无关联行不�
  const base='src/views/dcc/registration-certificate/'
  const page=fs.readFileSync(base+'index/index.vue','utf8')
  const dialog=fs.readFileSync(base+'modify/ModifyDialog.vue','utf8')
- assert.match(page, /<ModifyDialog[^>]*:catalog-product-code="selectedModifyProductCode"/)
- assert.match(page, /selectedModifyProductCode\.value = row\.catalogProductCode\s+showModifyDialog\.value = true/)
+ assert.match(page, /@closed="selectedRow = undefined"/)
+ assert.match(page, /selectedRow.value = row[\s\S]*const row = selectedRow.value[\s\S]*versionId: String\(row.versionId\), catalogProductCode: row.catalogProductCode, action/)
+ assert.match(page, /catalogProductCode: row\.catalogProductCode/);const handling=fs.readFileSync(base+'handling/HandlingPage.vue','utf8');assert.match(handling,/:catalog-product-code="route.query.catalogProductCode/)
  assert.match(dialog, /v-if="catalogProductCode"[^>]*>当前行产品编码 · {{ catalogProductCode }}/)
  assert.doesNotMatch(dialog.slice(dialog.indexOf('const submit =')), /catalogProductCode/)
 })

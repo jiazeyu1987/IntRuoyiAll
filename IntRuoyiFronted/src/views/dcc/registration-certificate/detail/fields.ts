@@ -1,6 +1,6 @@
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import type { ArchiveSnapshot, RegistrationArchive, Id } from '@/api/dcc/registrationCertificate/archive'
-import { ceCertificateLabel, isFiling, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
+import { ceCertificateLabel, certificateFactLabel, hasRevokedLetter, isFiling, factLabels, factOptions, hasFactValue, is510k, parseFacts, type CertificateFacts } from '../shared/facts'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, formatRegistrationCertificateDate as date, formatRegistrationCertificateStatus } from '../shared/state'
 import { appData, beforeActivation, same, snapshotFor, versionRequest, versionSnapshot } from './materials'
@@ -74,7 +74,7 @@ const safeLink = (text: string) => {
 }
 const field = (facts: CertificateFacts, key: string, value: unknown, label?: string): Field => {
   const text = clean(fieldText(key, value, facts))
-  return { key, label: label ?? factLabels[key] ?? key, text,
+  return { key, label: label ?? certificateFactLabel(facts,key), text,
     link: key === 'registrationLink' && safeLink(text) ? text : undefined }
 }
 const knownChanges = (a: RegistrationArchive, target: ArchiveSnapshot) => a.modifications
@@ -131,7 +131,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const fda = type === 'FDA'
   const filing = isFiling(facts)
   const exempt = fda && facts.submissionType === 'EXEMPT'
-  const customerHeld = fda && facts.customerHeld === true
+  const customerHeld = fda && !exempt && facts.customerHeld === true
   const revisionRows = ceRecords(a, facts).filter(row => clean(row.revision) || clean(row.certificateNo) || clean(row.issueDate))
   const revisionColumns = ceColumns.filter(column => revisionRows.some(row => column.text(row)))
   const number = clean(fda ? exempt ? undefined : facts.kpNumber
@@ -141,7 +141,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const numberLabel = filing ? '备案编号' : fda ? fdaLabel : ce ? '证书编号' : '注册证号'
   const english = type === 'DOMESTIC' ? '' : clean(facts.productNameEn)
   const title = english || clean(s.productName)
-  const subtitle = english ? clean(s.productName) : ''
+  const subtitle = english && english !== clean(s.productName) ? clean(s.productName) : ''
   const names = active ? detail : frozenNames(a, s, facts)
   const unrecordedProjects = !active && !clean(names.projectCode) && snapshotProjectIds(facts).length > 0
   const fact = (key: string, label?: string) => field(facts, key, facts[key], label)
@@ -151,7 +151,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   const first = [field(facts, 'certificateType', typeName, '证照类型'), fact('classification', '分级')]
   if (!filing && (!fda || customerHeld)) first.push(fact('certificateHolder', '持证人'))
   if (!filing && !fda) first.push(fact('firstObtainedDate'), fact('effectiveDate'), fact('expiryDate'))
-  if (!fda && yesNo(s.entrustedProduction) === '是') {
+  if (yesNo(s.entrustedProduction) === '是') {
     const enterprises = snapshotEnterpriseNames(s)
     first.push(field(facts, 'entrustedProduction', '是'), field(facts, 'entrustedEnterpriseName', enterprises, '受托企业名称'))
   }
@@ -169,12 +169,15 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
   if (!exempt) certificate.push(fact('approvalDate'))
   if (fda) {
     if (!exempt) certificate.push(fact('approvalLetterStatus'))
-    certificate.push(fact('listingNumber'), fact('listingDate'), fact('factoryRegistrationStatus'), fact('customerHeld'))
-    if (customerHeld) certificate.push(fact('customerName'))
+    if (hasRevokedLetter(facts)) certificate.push(fact('approvalLetterRevocationDate'))
+    certificate.push(fact('listingNumber'), fact('listingDate'), fact('factoryRegistrationStatus'))
+    if (!exempt) certificate.push(fact('customerHeld'))
+    if (customerHeld && hasFactValue(facts.customerName)) certificate.push(fact('customerName'))
   }
 
   const supplement: Field[] = []
   if (!filing) supplement.push(fact('tradeName'))
+  if (customerHeld && is510k(facts)) supplement.push(fact('customerTradeName'))
   if (!filing && !fda) {
     const models = ce ? facts.modelSpecifications?.map(clean).filter(Boolean).join('\n') : ''
     if (models) supplement.push(field(facts, 'modelSpecifications', models, '型号规格'))
@@ -185,7 +188,7 @@ export function buildFields(detail: Detail, a: RegistrationArchive, s: ArchiveSn
       snapshot('technicalRequirements'), snapshot('registrantName', ce ? '持证人名称' : '注册人名称'),
       snapshot('residenceAddress', ce ? '持证人地址' : '住所'))
   }
-  if (!fda) supplement.push(field(facts, 'selfProduction', yesNo(s.selfProduction)))
+  if (!fda || yesNo(s.entrustedProduction) === '是' || yesNo(s.selfProduction) === '是') supplement.push(field(facts, 'selfProduction', yesNo(s.selfProduction)))
   if (!fda && !filing) supplement.push(snapshot('productionAddress'))
   const ownProduct = yesNo(facts.ownProduct)
   const ownership = ownProduct === '是' ? '瑛泰产品' : ownProduct === '否' ? '其他' : ''
@@ -242,7 +245,9 @@ export function compareValues(before: Record<string, any>, after: Record<string,
     const show = (v: any) => key === 'entrustedEnterprisesJson' ? formatEntrustedEnterpriseNames(v) : fieldText(key, v, f)
     const previous = show(before[key])
     const current = show(after[key])
-    const label = isFiling(f) && key === 'certificateNo' ? '备案编号' : labels[key]
+    const label = isFiling(f) && key === 'certificateNo' ? '备案编号' :
+      ['tradeName', 'customerName', 'productName', 'productCode', 'certificateHolder'].includes(key)
+        ? certificateFactLabel(f, key) : labels[key]
     if (previous !== current && !rows.some(r => r.label === label && r.before === previous && r.after === current)) {
       rows.push({ label, before: previous, after: current })
     }

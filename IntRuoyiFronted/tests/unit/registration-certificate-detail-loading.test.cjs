@@ -209,7 +209,7 @@ test('material filtering preserves records, distinguishes selected-version evide
   // The material view now owns selection, grouping, deduplication and filters.
   const {materialView,filterGroups,same}=materials
   const archive = (id, status, files) => ({
-    version:{id,status,versionType:'INITIAL_CERTIFICATE'}, files, applications:[], changes:[],
+    version:{id,status,versionType:'INITIAL_CERTIFICATE'}, files, applications:[], changes:[], modifications:[],
     snapshotId:1, snapshots:[{id:1,versionId:id,revisionNo:1,factsJson:c.state.detail.factsJson}],
     fdaSelections:[], domesticDecisions:[]
   })
@@ -272,4 +272,20 @@ test('select all targets authorized ids only, leaving requests separate across m
     c.state.toggleAllAuthorized(false)
     assert.deepEqual([...c.state.checkedIds], ['13'])
   } finally {c.app.unmount()}
+})
+
+test('旧页单独下载被撤权时立即清除该文件勾选，保留其他文件的授权', async () => {
+ let allowed=true
+ const c=mount({
+  getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:20,factsJson:'{"certificateType":"CE"}'}),
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:allowed},{businessFileId:13,canDownload:true}],
+  downloadRegistrationCertificateFile:async()=>{allowed=false;throw new Error('注册证访问授权已撤销')}
+ },'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
+ try {
+  await drain();await c.state.handleEvidenceFilesLoaded([12,13]);c.state.toggleAllAuthorized(true)
+  await c.state.downloadAttachment(12)
+  assert.equal(allowed,false);assert.equal(c.state.canDirectDownload(12),false)
+  assert.deepEqual([...c.state.checkedIds],['13']);assert.equal(c.state.canDirectDownload(13),true)
+  assert.match(c.state.attachmentActionError,/撤销/)
+ } finally {c.app.unmount()}
 })

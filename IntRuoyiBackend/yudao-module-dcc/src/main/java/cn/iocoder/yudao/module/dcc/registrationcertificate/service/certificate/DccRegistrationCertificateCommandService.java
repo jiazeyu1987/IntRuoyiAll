@@ -81,6 +81,7 @@ public class DccRegistrationCertificateCommandService {
                 metadata, context, certificateId, expectedRowVersion));
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("denyAll()")
     public Long formalize(Long tenantId, Long actorId, String idempotencyKey, String requestTraceId,
                           Long certificateId, Integer expectedRowVersion, Integer expectedSnapshotRevision,
                           Long businessFileId) {

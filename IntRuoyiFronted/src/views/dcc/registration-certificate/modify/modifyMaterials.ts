@@ -1,10 +1,11 @@
 import type { CertificateFacts } from '../shared/facts'
-import { is510k, isFiling, filingFacts } from '../shared/facts'
+import { is510k, isFiling, filingFacts, isFdaExempt, clearInactiveFdaFields } from '../shared/facts'
 import type { UploadUserFile } from 'element-plus'
 export type MaterialUpload = UploadUserFile
 export type MaterialChanges = Record<string, MaterialUpload[]>
 export function materialSlots(facts: CertificateFacts) {
   if (isFiling(facts)) return []
+  if (isFdaExempt(facts)) return [{key:'fdaListingFiles',label:'列名截图'}]
   if (facts.certificateType === 'FDA' && is510k(facts)) return [
     {key:'file',label:'SE Letter'}, {key:'fdaSummaryFiles',label:'510(k) Summary'},
     {key:'fdaIndicationsFiles',label:'Indications for Use'}, {key:'fdaOtherFiles',label:'其他'}]
@@ -18,7 +19,7 @@ export function appendModifyMaterials(data: FormData, before: CertificateFacts, 
   const newK=is510k(after) && (!is510k(before) || before.kpNumber!==after.kpNumber)
   if (!changed && !newK) return false
   if (isFiling(after)) throw new Error('第一类备案凭证不支持新增附件')
-  if (!is510k(after) && !uploads.file?.length)
+  if (!is510k(after) && !isFdaExempt(after) && !uploads.file?.length)
     throw new Error(after.certificateType === 'FDA' ? '该提交类型的材料变更须随批准信函提交' : '缺少本次批准原件，无法确定材料对应的批件或新证，未提交')
   if (newK && ['file','fdaSummaryFiles','fdaIndicationsFiles'].some(key=>!uploads[key]?.length)) throw new Error('更换 K 号须重新上传 SE Letter、510(k) Summary、Indications for Use')
   const slots=materialSlots(after)
@@ -41,11 +42,12 @@ export function changePayload(before: CertificateFacts, after: CertificateFacts,
   snapshot: Record<string, any>, current: Record<string, any>, uploads: MaterialChanges, approval: string) {
   const data = new FormData()
   const withFiles = appendModifyMaterials(data, before, after, uploads)
-  if (!isFiling(after) && !is510k(after) && !withFiles) throw new Error('本次变更需要对应的批准原件，未提交')
+  if (!isFiling(after) && !is510k(after) && !isFdaExempt(after) && !withFiles) throw new Error('本次变更需要对应的批准原件，未提交')
   const changes: Record<string,string> = {}
   if (factsChanged || withFiles) {
     const payload = isFiling(after) ? filingFacts(after) : {...after}
     if (['VALID','EXPIRED'].includes(payload.certificateStatus ?? '')) delete payload.certificateStatus
+    clearInactiveFdaFields(payload)
     delete payload.catalogDetailIds
     delete payload.projectProduct
     delete payload.projectProducts
@@ -54,7 +56,7 @@ export function changePayload(before: CertificateFacts, after: CertificateFacts,
   for (const [key, value] of Object.entries(snapshot)) {
     if (!changeKeys[key] && !['entrustedProduction','selfProduction','entrustedEnterprisesJson'].includes(key)) throw new Error(`变更接口不支持字段 ${key}，未提交`)
     if (changeKeys[key]) {
-      if (!String(value).trim()) throw new Error('证载变更内容不能为空')
+      if (!String(value).trim() && (key !== 'productName' || after.certificateType === 'DOMESTIC')) throw new Error('证载变更内容不能为空')
       changes[changeKeys[key]] = String(value).trim()
     }
   }

@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.renewal;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateMaterialValidator;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -180,18 +182,33 @@ public class DccRegistrationCertificateRenewalService {
         if (ceRenewal && (command.voidOriginalCertificate() || !command.voidChangeIds().isEmpty())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
-        validateVoidChangeSelection(command, certificate.getId());
+
         validateRenewalAttachmentKinds(command, ceRenewal);
         validateRenewalDates(ceRenewal, currentFacts.getFirstObtainedDate(), command.approvalDate(),
                 command.effectiveDate(), command.expiryDate());
+        if (!ceRenewal && (currentVersion.getExpiryDate() == null
+                || !currentVersion.getExpiryDate().plusYears(5).equals(command.expiryDate()))) {
+            throw new ServiceException(400, "延续有效期至必须为原有效期至加五个自然年");
+        }
         String renewalCertificateNo = resolveRenewalCertificateNo(
                 ceRenewal, command.categoryChanged(), command.certificateNo(), currentFacts);
         String renewalClassification = resolveRenewalClassification(
                 ceRenewal, command.categoryChanged(), command.classification(), currentFacts);
+        String projectedFacts = renewalFacts(currentFacts.toJson(), renewalCertificateNo, renewalClassification,
+                command.approvalDate(), command.effectiveDate(), command.expiryDate(), command.ceCertificatesJson());
         DccRegistrationCertificateSnapshotDO currentSnapshot = requireSnapshot(
                 certificate.getCurrentSnapshotId(), currentVersion.getId());
-        String productName = requireSummaryText(currentSnapshot.getProductName());
+        String productName = requireSummaryText(DccRegistrationCertificateFacts.parse(currentSnapshot.getFactsJson()).displayName(currentSnapshot.getProductName()));
         String ownerCompanyName = resolveOwnerCompanyName(command.tenantId(), certificate.getOwnerCompanyId());
+        if (command.sourceRequestId() != null) {
+            var previous = requireRenewalRequest(command.tenantId(), command.sourceRequestId());
+            if (!"REJECTED".equals(previous.getStatus())
+                    || !Objects.equals(command.actorId(), previous.getRequesterUserId())
+                    || !Objects.equals(certificate.getId(), previous.getCertificateId())
+                    || !Objects.equals(command.currentVersionId(), parseRenewalRequestDetail(previous).currentVersionId())) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
+            }
+        }
         ensureNoOpenRenewalApproval(command.tenantId(), certificate.getId());
 
         Long infraFileId = fileService.createFileAndReturnId(
@@ -214,8 +231,7 @@ public class DccRegistrationCertificateRenewalService {
         Map<String,Object> frozen=submitDetail(command,businessFile.getId(),payloadHash,uploadFile,
                 renewalCertificateNo,renewalClassification,productName,ownerCompanyName);
         var projected=copySnapshot(currentSnapshot,command.currentVersionId());
-        projected.setFactsJson(renewalFacts(currentSnapshot.getFactsJson(),renewalCertificateNo,renewalClassification,
-                command.approvalDate(),command.effectiveDate(),command.expiryDate()));
+        projected.setFactsJson(projectedFacts);
         frozen.put("certificateType", ceRenewal ? "CE" : "DOMESTIC");
         frozen.put("factsJson",projected.getFactsJson());frozen.put("draft",projected);
         DccRegistrationCertificateAccessRequestDO request = DccRegistrationCertificateAccessRequestDO.builder()
@@ -282,7 +298,7 @@ public class DccRegistrationCertificateRenewalService {
                 detail.expectedRowVersion(), detail.currentVersionId(), detail.businessFileId(),
                 detail.approvalDate(), detail.effectiveDate(), detail.expiryDate(),
                 detail.categoryChanged(), detail.certificateNo(), detail.classification(),
-                detail.voidOriginalCertificate(), detail.voidChangeIds()));
+                detail.voidOriginalCertificate(), detail.voidChangeIds(), detail.ceCertificatesJson()));
         bindRenewalAttachments(tenantId, requestId, detail.currentVersionId(), result.renewalVersionId(), approverId);
         markRenewalRequestFiles(tenantId, requestId, REQUEST_FILE_STATUS_APPROVED);
         registrationHandlingTasks.recordDecision(tenantId, approverId, requestId, true, "延续审批通过，新证已入库，按证件日期生效");
@@ -303,6 +319,8 @@ public class DccRegistrationCertificateRenewalService {
     public DccRegistrationCertificateRenewalResult uploadRenewalCandidate(
             DccRegistrationCertificateRenewalCommand command) {
         validateEventInput(command.tenantId(), command.actorId(), command.idempotencyKey(), command.requestTraceId());
+        // Serialize callbacks and switching on the same business object before reading idempotency state.
+        certificateMapper.selectByIdForUpdate(command.certificateId());
         String payloadHash = uploadPayloadHash(command);
         LifecycleEvent existing = findEvent(command.tenantId(), command.idempotencyKey());
         if (existing != null) {
@@ -322,6 +340,10 @@ public class DccRegistrationCertificateRenewalService {
         boolean ceRenewal = isCeRenewal(certificate, currentVersion);
         validateRenewalDates(ceRenewal, currentFacts.getFirstObtainedDate(), command.approvalDate(),
                 command.effectiveDate(), command.expiryDate());
+        if (!ceRenewal && (currentVersion.getExpiryDate() == null
+                || !currentVersion.getExpiryDate().plusYears(5).equals(command.expiryDate()))) {
+            throw new ServiceException(400, "延续有效期至必须为原有效期至加五个自然年");
+        }
         boolean categoryChanged = !ceRenewal && requireCategoryChanged(command.categoryChanged());
         String renewalCertificateNo = resolveRenewalCertificateNo(
                 ceRenewal, command.categoryChanged(), command.certificateNo(), currentFacts);
@@ -352,7 +374,7 @@ public class DccRegistrationCertificateRenewalService {
 
         DccRegistrationCertificateSnapshotDO renewalSnapshot = copySnapshot(currentSnapshot, renewalVersion.getId());
         renewalSnapshot.setFactsJson(renewalFacts(currentSnapshot.getFactsJson(),renewalVersion.getCertificateNo(),
-                renewalVersion.getClassification(),renewalVersion.getApprovalDate(),renewalVersion.getEffectiveDate(),renewalVersion.getExpiryDate()));
+                renewalVersion.getClassification(),renewalVersion.getApprovalDate(),renewalVersion.getEffectiveDate(),renewalVersion.getExpiryDate(),command.ceCertificatesJson()));
         requireSingle(snapshotMapper.insert(renewalSnapshot), REGISTRATION_CERTIFICATE_RENEWAL_BASE_CONFLICT);
         for (DccRegistrationCertificateSnapshotEntrustedDO row : entrustedRows) {
             DccRegistrationCertificateSnapshotEntrustedDO copy =
@@ -407,7 +429,7 @@ public class DccRegistrationCertificateRenewalService {
                         Boolean.TRUE.equals(command.voidOriginalCertificate()), command.voidChangeIds()));
         businessEventNotifier.notifyRenewalCandidateUploaded(
                 command.tenantId(), certificate.getOwnerCompanyId(), certificate.getId(), renewalVersion.getId(),
-                command.actorId(), command.idempotencyKey(), renewalSnapshot.getProductName(),
+                command.actorId(), command.idempotencyKey(), DccRegistrationCertificateFacts.parse(renewalSnapshot.getFactsJson()).displayName(renewalSnapshot.getProductName()),
                 DccRegistrationCertificateBusinessEventNotifier.notificationNumber(renewalSnapshot.getFactsJson()), renewalVersion.getEffectiveDate(), renewalVersion.getExpiryDate(),
                 cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                         renewalSnapshot.getFactsJson()).getCertificateType());
@@ -542,7 +564,7 @@ public class DccRegistrationCertificateRenewalService {
     }
 
     private DccRegistrationCertificateDO requireActiveCertificate(DccRegistrationCertificateRenewalCommand command) {
-        return requireActiveCertificate(command, certificateMapper.selectById(command.certificateId()));
+        return requireActiveCertificate(command, certificateMapper.selectByIdForUpdate(command.certificateId()));
     }
 
     private DccRegistrationCertificateDO requireActiveCertificate(
@@ -647,14 +669,34 @@ public class DccRegistrationCertificateRenewalService {
             throw new ServiceException(400, "批准日期不能晚于当前日期");
     }
 
-    private static String renewalFacts(String source,String number,String classification,LocalDate approval,LocalDate effective,LocalDate expiry) {
+    private String renewalFacts(String source,String number,String classification,LocalDate approval,LocalDate effective,LocalDate expiry,String ceCertificatesJson) {
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(source);
+        var before=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(source);
         facts.setCertificateNo(number);facts.setClassification(classification);facts.setApprovalDate(approval);
         facts.setEffectiveDate("CE".equals(facts.getCertificateType()) ? approval : effective);
-        if ("CE".equals(facts.getCertificateType()) && facts.getCeCertificates() != null && !facts.getCeCertificates().isEmpty())
-            facts.getCeCertificates().get(facts.getCeCertificates().size()-1).setCertificateNo(number);
         facts.setExpiryDate(expiry);
-        if (!"CE".equals(facts.getCertificateType())) facts.setCertificateStatus("VALID");
+        if ("CE".equals(facts.getCertificateType())) {
+            if (ceCertificatesJson != null) {
+                facts.setCeCertificates(JsonUtils.parseArray(ceCertificatesJson, DccRegistrationCertificateFacts.CeCertificate.class));
+                facts.validateCeFields(before);
+                if (facts.getCeCertificates() == null || facts.getCeCertificates().isEmpty())
+                    throw new ServiceException(400, "请填写CE证书记录");
+                String lastNumber = facts.getCeCertificates().get(facts.getCeCertificates().size()-1).getCertificateNo();
+                if (!Objects.equals(normalize(number), normalize(lastNumber)))
+                    throw new ServiceException(400, "CE汇总证号与最后一条证书编号不一致");
+            } else {
+                // Historical requests have only a single number. Keep their original rows and dates.
+                if (facts.getCeCertificates() != null && !facts.getCeCertificates().isEmpty())
+                    facts.getCeCertificates().get(facts.getCeCertificates().size()-1).setCertificateNo(number);
+                facts.validateCeFields(before);
+            }
+            facts.validate();
+        } else if (ceCertificatesJson != null) {
+            throw new ServiceException(400, "国内延续不接受CE证书记录");
+        }
+        facts.setExpiryDate(expiry);
+        if ("DOMESTIC".equals(facts.getCertificateType()))
+            facts.setCertificateStatus(facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
         return facts.toJson();
     }
 
@@ -822,7 +864,7 @@ public class DccRegistrationCertificateRenewalService {
                 command.certificateId(), command.expectedRowVersion(), command.currentVersionId(),
                 businessFileId, command.approvalDate(), command.effectiveDate(), command.expiryDate(),
                 command.categoryChanged(), command.certificateNo(), command.classification(),
-                command.voidOriginalCertificate(), command.voidChangeIds());
+                command.voidOriginalCertificate(), command.voidChangeIds(), command.ceCertificatesJson());
     }
 
     private DccRegistrationCertificateRenewalSubmitResult replaySubmit(
@@ -942,6 +984,7 @@ public class DccRegistrationCertificateRenewalService {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("payloadHash", payloadHash);
         detail.put("operation", VERSION_TYPE_RENEWAL);
+        if (command.sourceRequestId() != null) detail.put("sourceRequestId", command.sourceRequestId());
         detail.put("currentVersionId", command.currentVersionId());
         detail.put("expectedRowVersion", command.expectedRowVersion());
         detail.put("businessFileId", businessFileId);
@@ -951,6 +994,7 @@ public class DccRegistrationCertificateRenewalService {
         detail.put("categoryChanged", Boolean.TRUE.equals(command.categoryChanged()));
         detail.put("certificateNo", certificateNo);
         detail.put("classification", classification);
+        if (command.ceCertificatesJson() != null) detail.put("ceCertificatesJson", command.ceCertificatesJson());
         detail.put("voidOriginalCertificate", Boolean.TRUE.equals(command.voidOriginalCertificate()));
         detail.put("voidChangeIds", command.voidChangeIds());
         detail.put("productName", productName);
@@ -1009,7 +1053,8 @@ public class DccRegistrationCertificateRenewalService {
                 hasRenewalFields ? DccRegistrationCertificateClassification.label(
                         ce ? "CE" : "DOMESTIC", optionalDetailText(parsed, "classification")) : null,
                 Boolean.TRUE.equals(parsed.get("voidOriginalCertificate")),
-                parsed.get("voidChangeIds") instanceof List<?> ids ? ids.stream().map(id -> id instanceof Number n ? n.longValue() : Long.valueOf(String.valueOf(id))).toList() : List.of());
+                parsed.get("voidChangeIds") instanceof List<?> ids ? ids.stream().map(id -> id instanceof Number n ? n.longValue() : Long.valueOf(String.valueOf(id))).toList() : List.of(),
+                optionalDetailText(parsed, "ceCertificatesJson"));
     }
 
     private void validateEventInput(Long tenantId, Long actorId, String eventKey, String requestTraceId) {
@@ -1029,7 +1074,8 @@ public class DccRegistrationCertificateRenewalService {
                 + "|" + command.currentVersionId() + "|" + command.businessFileId()
                 + "|" + command.approvalDate() + "|" + command.effectiveDate() + "|" + command.expiryDate()
                 + "|" + Boolean.TRUE.equals(command.categoryChanged())
-                + "|" + normalize(command.certificateNo()) + "|" + normalize(command.classification()));
+                + "|" + normalize(command.certificateNo()) + "|" + normalize(command.classification())
+                + (command.ceCertificatesJson() == null ? "" : "|CE:" + command.ceCertificatesJson()));
     }
 
     private static String submitPayloadHash(
@@ -1040,12 +1086,14 @@ public class DccRegistrationCertificateRenewalService {
                 + "|" + command.effectiveDate() + "|" + command.expiryDate()
                 + "|" + Boolean.TRUE.equals(command.categoryChanged())
                 + "|" + normalize(command.certificateNo()) + "|" + normalize(command.classification())
+                + (command.ceCertificatesJson() == null ? "" : "|CE:" + command.ceCertificatesJson())
                 + "|" + uploadFile.originalName() + "|" + uploadFile.mimeType()
                 + "|" + uploadFile.fileSize() + "|" + uploadFile.sha256()
                 + "|" + attachments.stream().map(RenewalAttachment::upload)
                     .map(file -> file.originalName() + ":" + file.sha256()).sorted()
                     .reduce("", (left, right) -> left + "|" + right)
-                + "|" + Boolean.TRUE.equals(command.voidOriginalCertificate()) + "|" + command.voidChangeIds());
+                + "|" + Boolean.TRUE.equals(command.voidOriginalCertificate()) + "|" + command.voidChangeIds()
+                + (command.sourceRequestId() == null ? "" : "|source:" + command.sourceRequestId()));
     }
 
     private List<RenewalAttachment> renewalAttachments(DccRegistrationCertificateRenewalSubmitCommand command) {
@@ -1056,13 +1104,14 @@ public class DccRegistrationCertificateRenewalService {
                 Map.entry("CERTIFICATE_ATTACHMENT", command.attachments()),
                 Map.entry("DOMESTIC_MODEL_SPECIFICATION", command.domesticModelFiles()),
                 Map.entry("DOMESTIC_TECHNICAL_REQUIREMENTS", command.domesticTechnicalFiles()),
+                Map.entry("DOMESTIC_INSTRUCTIONS", command.domesticInstructionFiles()),
                 Map.entry("DOMESTIC_OTHER_FILE", command.domesticOtherFiles()))
                 .flatMap(group -> group.getValue().stream()
                         .map(file -> new RenewalAttachment(group.getKey(), requireUploadFile(file)))).toList();
     }
 
     private static void validateRenewalAttachmentKinds(DccRegistrationCertificateRenewalSubmitCommand command, boolean ce) {
-        if (ce && (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty() || !command.domesticOtherFiles().isEmpty()))
+        if (ce && (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty() || !command.domesticOtherFiles().isEmpty() || !command.domesticInstructionFiles().isEmpty()))
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         if (ce && command.attachments().stream().anyMatch(file -> file != null && !file.isEmpty())
                 || !ce && java.util.stream.Stream.of(command.ceProductProofFiles(), command.ceDocFiles(), command.ceIfuFiles(), command.ceOtherFiles())
@@ -1073,6 +1122,7 @@ public class DccRegistrationCertificateRenewalService {
     private void insertRenewalAttachments(DccRegistrationCertificateRenewalSubmitCommand command, Long certificateId,
                                           Long sourceVersionId, Long requestId, List<RenewalAttachment> attachments) {
         for (var attachment : attachments) {
+            DccRegistrationCertificateMaterialValidator.validateCategory(attachment.kind(), attachment.upload().originalName());
             RenewalUploadFile upload = attachment.upload();
             Long infraId = fileService.createFileAndReturnId(upload.content(), upload.originalName(),
                     "dcc/registration-certificate/renewal/" + certificateId, upload.mimeType());
@@ -1319,6 +1369,6 @@ public class DccRegistrationCertificateRenewalService {
             String certificateNo,
             String classification,
             Boolean voidOriginalCertificate,
-            List<Long> voidChangeIds) {
+            List<Long> voidChangeIds, String ceCertificatesJson) {
     }
 }

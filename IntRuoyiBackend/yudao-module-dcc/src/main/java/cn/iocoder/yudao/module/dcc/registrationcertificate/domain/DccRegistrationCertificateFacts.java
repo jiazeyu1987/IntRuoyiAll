@@ -26,7 +26,11 @@ public class DccRegistrationCertificateFacts {
     private String productNameEn;
     private String productCode;
     private String projectCode;
+    // tradeName is the original product trade name, also the internal name for customer-held 510(k).
     private String tradeName;
+    private String customerTradeName;
+    @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING,pattern="yyyy-MM-dd")
+    private LocalDate approvalLetterRevocationDate;
     private String notifiedBodyCode;
     private List<CeCertificate> ceCertificates;
     private List<String> modelSpecifications;
@@ -83,8 +87,10 @@ public class DccRegistrationCertificateFacts {
         if (fdaFileReferences != null) throw invalidParamException("新建时不得指定历史FDA材料引用");
         if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
             throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
-        if ("DOMESTIC".equals(certificateType) && !isFiling() && approvalDate != null)
-            throw invalidParamException("国内新建注册证不支持批准日期字段");
+        if ("DOMESTIC".equals(certificateType) && !isFiling()) {
+            if (approvalDate == null) throw invalidParamException("国内首次获批日期必填");
+            expiryDate = approvalDate.plusYears(5).minusDays(1);
+        }
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
             if ("CE".equals(certificateType) && modelSpecifications != null)
             throw invalidParamException("CE新建注册证不支持型号规格字段");
@@ -179,14 +185,55 @@ public class DccRegistrationCertificateFacts {
             throw invalidParamException(modelsChanged ? "CE型号调整必须填写本次调整说明" : "新增或替代FDA批准信息必须填写本次变更描述");
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isFdaExempt() {
+        return isFda() && "EXEMPT".equals(submissionType);
+    }
+
+    /** Only the UI, notification and workflow title use this value. Never write it into either name field. */
+    public String displayName(String productName) {
+        if (!blank(productName) || "DOMESTIC".equals(certificateType)) return productName;
+        if (!blank(productNameEn)) return productNameEn.strip();
+        return isFda() && "PMA".equals(submissionType) ? kpNumber : productName;
+    }
+
+    /** Remove hidden values only from the current submission, never from a previously approved snapshot. */
+    public Set<String> hiddenFdaFields() {
+        if (!isFda()) return Set.of();
+        var hidden = new java.util.LinkedHashSet<String>();
+        if (isFdaExempt()) {
+            hidden.addAll(Set.of("kpNumber", "approvalDate", "approvalLetterStatus", "customerHeld"));
+        }
+        if (!is510k() || !"REVOKED".equals(approvalLetterStatus)) hidden.add("approvalLetterRevocationDate");
+        if (!is510k() || !Boolean.TRUE.equals(customerHeld)) hidden.add("customerTradeName");
+        if (!"PMA".equals(submissionType) || !Boolean.TRUE.equals(customerHeld)) hidden.add("customerName");
+        if (isFdaExempt() || !Boolean.TRUE.equals(customerHeld)) hidden.add("certificateHolder");
+        return hidden;
+    }
+
     public void validateCustomerHolder() {
         if (!isFda()) return;
-        if (Boolean.TRUE.equals(customerHeld) && blank(customerName))
-            throw invalidParamException("客户持证时请填写客户名称");
+        if (isFdaExempt()) {
+            customerHeld = null;
+            kpNumber = null;
+            approvalDate = null;
+            approvalLetterStatus = null;
+        } else if (customerHeld == null) {
+            throw invalidParamException("请选择是否客户持证");
+        }
+        if (!is510k() || !"REVOKED".equals(approvalLetterStatus)) approvalLetterRevocationDate = null;
+        if (!is510k() || !Boolean.TRUE.equals(customerHeld)) customerTradeName = null;
+        if (!"PMA".equals(submissionType)) customerName = null;
         if (Boolean.TRUE.equals(customerHeld)) {
+            if (is510k()) {
+                if (blank(customerTradeName)) throw invalidParamException("客户持证时请填写客户商品名");
+                customerTradeName = customerTradeName.strip();
+            } else {
+                if (blank(customerName)) throw invalidParamException("客户持证时请填写客户名称");
+                customerName = customerName.strip();
+            }
             if (blank(certificateHolder)) throw invalidParamException("客户持证时请填写 510(k) / PMA Holder（持证主体）");
-            customerName = customerName.trim();
-            certificateHolder = certificateHolder.trim();
+            certificateHolder = certificateHolder.strip();
         } else {
             customerName = null;
             certificateHolder = null;
@@ -213,16 +260,25 @@ public class DccRegistrationCertificateFacts {
                 throw invalidParamException("FDA请使用批准信函及工厂登记状态，不得携带国内证件状态或有效期字段");
             if (!Set.of("EXEMPT", "PMA", "TRADITIONAL_510K", "SPECIAL_510K", "ABBREVIATED_510K").contains(submissionType == null ? "" : submissionType))
                 throw invalidParamException("FDA注册提交类型无效");
-            if (blank(tradeName)) throw invalidParamException("请填写FDA商品名；无商品名时填写“无”");
-            if (!"EXEMPT".equals(submissionType) && blank(kpNumber))
-                throw invalidParamException("请填写K/P号");
+            if (is510k() || isFdaExempt()) {
+                if (blank(productNameEn)) throw invalidParamException("请填写产品英文名称");
+                if (blank(productCode)) throw invalidParamException("请填写FDA产品代码");
+            }
+            validateCustomerHolder();
+            if (!isFdaExempt()) {
+                if (!(is510k() && Boolean.TRUE.equals(customerHeld)) && blank(tradeName))
+                    throw invalidParamException("请填写FDA商品名；无商品名时填写“无”");
+                if (blank(kpNumber)) throw invalidParamException("请填写K/P号");
+                if (is510k() && approvalDate == null) throw invalidParamException("请填写批准日期");
+                if (!"VALID".equals(approvalLetterStatus) && !"REVOKED".equals(approvalLetterStatus))
+                    throw invalidParamException("请填写FDA批准信函状态");
+                if (is510k() && "REVOKED".equals(approvalLetterStatus) && approvalLetterRevocationDate == null)
+                    throw invalidParamException("请填写批准信函撤销日期");
+            }
             if (blank(regulationCode) || blank(listingNumber) || listingDate == null)
                 throw invalidParamException("请填写FDA法规监管代码、列名编号和列名日期");
-            validateCustomerHolder();
-            if ((!"EXEMPT".equals(submissionType) && !Set.of("VALID", "REVOKED").contains(approvalLetterStatus == null ? "" : approvalLetterStatus))
-                    || !Set.of("ACTIVE", "INACTIVE").contains(factoryRegistrationStatus == null ? "" : factoryRegistrationStatus)
-                    || customerHeld == null) throw invalidParamException("请填写FDA批准信函状态、工厂登记状态及是否客户持证");
-            if ("EXEMPT".equals(submissionType)) { kpNumber = null; approvalDate = null; approvalLetterStatus = null; }
+            if (!"ACTIVE".equals(factoryRegistrationStatus) && !"INACTIVE".equals(factoryRegistrationStatus))
+                throw invalidParamException("请填写FDA工厂登记状态");
         } else {
             Set<String> statuses = "CE".equals(certificateType) ? Set.of("SUSPENDED", "REVOKED") : Set.of("REVOKED");
             if (certificateStatus != null && !Set.of("VALID", "EXPIRED").contains(certificateStatus) && !statuses.contains(certificateStatus))

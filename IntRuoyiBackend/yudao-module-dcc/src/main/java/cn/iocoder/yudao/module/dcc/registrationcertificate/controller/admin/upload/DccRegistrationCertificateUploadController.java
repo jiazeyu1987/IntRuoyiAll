@@ -56,15 +56,15 @@ public class DccRegistrationCertificateUploadController {
         this.projectCodeService = projectCodeService;
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService entrustedNames;
     @GetMapping("/entrusted-enterprises")
     @Operation(summary = "获得注册证上传受托企业候选")
-    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
-    public CommonResult<List<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO>> listEntrustedEnterprises(
-            @RequestParam(value = "keyword", required = false) String keyword) {
-        Long tenantId = TenantContextHolder.getRequiredTenantId();
-        return success(uploadService.listEntrustedEnterprises(tenantId, keyword).stream()
-                .map(DccRegistrationCertificateUploadEntrustedEnterpriseRespVO::from)
-                .toList());
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create') or @ss.hasPermission('dcc:registration-certificate:change:submit') or @ss.hasAnyRoles('super_admin', 'tenant_admin')")
+    public CommonResult<List<java.util.Map<String,Object>>> listEntrustedEnterprises(
+            @RequestParam("certificateType") String certificateType,
+            @RequestParam(value="keyword", required=false) String keyword) {
+        return success(entrustedNames.candidates(TenantContextHolder.getRequiredTenantId(),certificateType,keyword));
     }
 
     @GetMapping("/owner-companies")
@@ -81,7 +81,7 @@ public class DccRegistrationCertificateUploadController {
 
     @GetMapping("/project-codes")
     @Operation(summary = "获得注册证上传实际项目代码候选")
-    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create') or @ss.hasPermission('dcc:registration-certificate:change:submit') or @ss.hasAnyRoles('super_admin', 'tenant_admin')")
     public CommonResult<List<java.util.Map<String,Object>>> listProjectCodes(
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "sourceRequestId", required = false) Long sourceRequestId,
@@ -125,6 +125,9 @@ public class DccRegistrationCertificateUploadController {
         return success(uploadService.getMyRequest(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), id));
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadDraftService drafts;
+
     @PostMapping
     @Operation(summary = "提交注册证上传审批")
     @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
@@ -136,10 +139,18 @@ public class DccRegistrationCertificateUploadController {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         Long actorId = getLoginUserId();
         String requestTraceId = DccRequestAuditContext.from(request, TracerUtils.getTraceId()).requestId();
+        if (reqVO.getDraftId() != null) {
+            Long previousRequest = drafts.prepareSubmission(tenantId, actorId, reqVO, idempotencyKey);
+            if (previousRequest != null) return success(previousRequest);
+        } else if (reqVO.getDraftFileIds() != null || reqVO.getDraftRevision() != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("草稿附件缺少所属草稿");
+        }
         DccRegistrationCertificateUploadSubmitResult result = uploadService.submitUploadForApproval(
                 tenantId, actorId, idempotencyKey, requestTraceId, reqVO.toCommand());
         approvalService.startNativeApproval(
                 tenantId, actorId, new DccRegistrationCertificateApprovalStartCommand(result.requestId()));
+        if (reqVO.getDraftId() != null)
+            drafts.markSubmitted(tenantId, actorId, reqVO.getDraftId(), reqVO.getDraftRevision(), idempotencyKey, result.requestId());
         return success(result.requestId());
     }
 }

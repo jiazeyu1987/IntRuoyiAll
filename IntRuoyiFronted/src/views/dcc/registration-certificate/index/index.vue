@@ -31,6 +31,9 @@
                 :directory-path="currentPath"
                 :disabled-reason="exportDisabledReason"
               />
+              <el-button v-if="canUploadRegistrationCertificate" @click="showUploadDrafts = true">
+                <Icon icon="ep:folder-opened" class="mr-5px" />我的草稿
+              </el-button>
               <el-button v-if="canUploadRegistrationCertificate" type="primary" @click="openUploadDialog">
                 <Icon icon="ep:upload" class="mr-5px" />上传注册证
               </el-button>
@@ -48,6 +51,7 @@
                 :columns="currentColumns" :saving="currentColumnSaving || columnLoading" reorderable
                 :show-reset="false" @change="saveCurrentColumnConfig" />
           </ListFilters>
+          <RegistrationCertificateStatistics ref="statistics" />
           <el-alert v-if="currentColumnLoadError" :title="currentColumnLoadError" type="error" :closable="false">
             <el-button link type="primary" @click="loadColumns">重试</el-button>
           </el-alert>
@@ -192,8 +196,8 @@
                   fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 88)">
                   <template #default="{ row }">
                     <el-button
-                      v-if="row.status === 'CURRENT' && (canChangeRegistrationCertificate || mayRenew(row))"
-                      link type="primary" :disabled="row.hasPendingChange || row.hasPendingRenewal || !currentQuerySucceeded"
+                      v-if="actionsFor(row).some(item => !item.disabled)"
+                      link type="primary" :disabled="!currentQuerySucceeded"
                       @click.stop="openModify(row)">修改</el-button>
                     <span v-else>—</span>
                   </template>
@@ -254,12 +258,35 @@
     </el-tabs>
   </ContentWrap>
 
+  <MyUploadDrafts v-model="showUploadDrafts" @resume="resumeUploadDraft" />
   <RegistrationCertificateUploadDialog
     data-testid="registration-certificate-upload-dialog"
     v-model="showUploadDialog"
+    :draft-id="uploadDraftId"
     @saved="handleUploadSaved"
   />
-  <ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" :version-id="selectedModifyVersion" :catalog-product-code="selectedModifyProductCode" @saved="loadPage" />
+  <el-dialog
+    v-model="showActions" title="注册证办理" width="min(740px, 94vw)" align-center
+    destroy-on-close append-to-body class="registration-action-picker" @closed="selectedRow = undefined"
+  >
+    <template v-if="selectedRow">
+      <div class="action-product">{{ cellValue(selectedRow, 'productName') }}</div>
+      <div class="action-version">
+        {{ cellValue(selectedRow, 'certificateType') }} · {{ cellValue(selectedRow, 'displayNumber') }} ·
+        {{ selectedRow.status === 'PENDING_EFFECTIVE' ? '待生效证' : '现行证' }}
+      </div>
+      <div class="action-list" role="tablist" aria-label="选择办理业务">
+        <button
+          v-for="item in actionsFor(selectedRow)" :key="item.key" type="button" role="tab"
+          :aria-label="item.label" :aria-disabled="item.disabled" :disabled="item.disabled"
+          :class="['action-tab', { danger: item.key === 'void' }]" @click="enterAction(item.key)"
+        >
+          <strong>{{ item.label }}</strong>
+          <span>{{ item.hint }}</span>
+        </button>
+      </div>
+    </template>
+  </el-dialog>
   <RegistrationCertificateReminderConfigDialog ref="reminderConfigDialogRef" />
 </template>
 
@@ -273,10 +300,12 @@ import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 
 import { isFiling, parseFacts } from '../shared/facts'
 import ListFilters from './ListFilters.vue'
+import RegistrationCertificateStatistics from './RegistrationCertificateStatistics.vue'
 import { cellValue, classificationFilterOptions, labels, productNames, rowKey } from './listModel'
 import { useCurrentListColumns } from './useCurrentListColumns'
-import ModifyDialog from '../modify/ModifyDialog.vue'
+import { handlingOptions, type Action } from '../handling/options'
 import MyApplications from '../upload/MyApplications.vue'
+import MyUploadDrafts from '../upload/MyUploadDrafts.vue'
 const configRouter = useRouter()
 import { computed, nextTick, onActivated, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -428,10 +457,11 @@ const toggleAllCertificates = async (checked: boolean | string | number) => {
   }
 }
 const showUploadDialog = ref(false)
-const showModifyDialog = ref(false)
-const selectedModifyId = ref<number|string>()
-const selectedModifyVersion = ref<number|string>()
-const selectedModifyProductCode = ref<string>()
+const showUploadDrafts = ref(false)
+const uploadDraftId = ref<string>()
+const showActions = ref(false)
+const selectedRow = ref<DccRegistrationCertificatePageItemVO>()
+
 const reminderConfigDialogRef = ref<InstanceType<typeof RegistrationCertificateReminderConfigDialog>>()
 
 type RegistrationCertificatePageQuery = DccRegistrationCertificatePageReqVO &
@@ -467,14 +497,6 @@ const canUploadRegistrationCertificate = computed(() =>
 )
 const canReadOwnApplications = computed(() =>
   checkPermi(['dcc:registration-certificate:upload:create', 'dcc:registration-certificate:change:submit'])
-)
-const canRenewRegistrationCertificate = computed(() =>
-  checkPermi(['dcc:registration-certificate:renewal:upload']) ||
-  checkRole(['dcc_registration_certificate_upload'])
-)
-const canChangeRegistrationCertificate = computed(() =>
-  checkPermi(['dcc:registration-certificate:change:submit']) ||
-  checkRole(['dcc_registration_certificate_upload'])
 )
 const canRunRegistrationCertificateBusinessTimeSimulation = computed(() =>
   checkPermi(['dcc:registration-certificate:config:update'])
@@ -641,13 +663,18 @@ const pageQuery = () => cloneExportQuery({
   ...appliedExportQuery.value, pageNo: queryParams.pageNo, pageSize: queryParams.pageSize,
   productMasterId: queryParams.productMasterId, projectCodeId: queryParams.projectCodeId
 })
-const loadPage = () => runCurrentQuery(pageQuery())
+const statistics = ref<InstanceType<typeof RegistrationCertificateStatistics>>()
+const loadPage = () => {
+  void statistics.value?.load()
+  return runCurrentQuery(pageQuery())
+}
 const loadCurrentPagination = (payload?: { page?: number; limit?: number }) => {
   if (payload?.page != null) queryParams.pageNo = payload.page
   if (payload?.limit != null) queryParams.pageSize = payload.limit
   return runCurrentQuery(pageQuery(), true)
 }
 const submitCurrentFilters = () => {
+  void statistics.value?.load()
   const id = queryParams.directoryId
   if (id != null) queryParams.directoryAncestors = tree.value.ancestors(id)
   return runCurrentQuery(cloneExportQuery(queryParams), true, id !== selectedId.value ? id : undefined)
@@ -864,23 +891,34 @@ const copyNumber = async (row: DccRegistrationCertificatePageItemVO) => {
     ElMessage.error('复制失败，请展开编号后手动复制。' + String(error))
   }
 }
-const mayRenew = (row: DccRegistrationCertificatePageItemVO) =>
-  row.status === 'CURRENT' && !isFiling(parseFacts(row.factsJson)) &&
-  parseFacts(row.factsJson).certificateType !== 'FDA' && canRenewRegistrationCertificate.value
+const actionsFor = (row: DccRegistrationCertificatePageItemVO) => handlingOptions(row, userStore.getRoles)
 const openModify = (row: DccRegistrationCertificatePageItemVO) => {
-  if (!currentQuerySucceeded.value || row.status !== 'CURRENT' || row.hasPendingChange || row.hasPendingRenewal ||
-    (!canChangeRegistrationCertificate.value && !mayRenew(row))) return
-  selectedModifyId.value = row.certificateId
-  selectedModifyVersion.value = row.versionId
-  selectedModifyProductCode.value = row.catalogProductCode
-  showModifyDialog.value = true
+  if (!currentQuerySucceeded.value || !actionsFor(row).some(item => !item.disabled)) return
+  selectedRow.value = row
+  showActions.value = true
+}
+const enterAction = (action: Action) => {
+  const row = selectedRow.value
+  if (!row || !currentQuerySucceeded.value || !actionsFor(row).some(item => item.key === action && !item.disabled)) return
+  showActions.value = false
+  layout.persist()
+  router.push({
+    path: `/mdm/registration-certificate/handling/${row.certificateId}`,
+    query: { versionId: String(row.versionId), catalogProductCode: row.catalogProductCode, action }
+  })
 }
 
 const openDetail = (certificateId: number | string, versionId: number | string) => {
   router.push({ path: `/mdm/registration-certificate/detail/${certificateId}`, query: { versionId: String(versionId) } })
 }
 
+const resumeUploadDraft = (id: string) => {
+  uploadDraftId.value = id
+  showUploadDrafts.value = false
+  showUploadDialog.value = true
+}
 const openUploadDialog = () => {
+  uploadDraftId.value = undefined
   showUploadDialog.value = true
 }
 
@@ -1081,4 +1119,21 @@ watch(
 .registration-certificate-test-tab { padding: 8px 0; }
 .registration-certificate-business-time-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .registration-certificate-business-time-result { margin-top: 8px; color: var(--el-color-success); }
+</style>
+<style scoped>
+.action-product { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; color: var(--el-text-color-primary); }
+.action-version { margin-top: 6px; overflow-wrap: anywhere; color: var(--el-text-color-secondary); }
+.action-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 22px 0 6px; }
+.action-tab {
+  padding: 18px 10px; border: 1px solid var(--el-border-color); border-radius: 8px; cursor: pointer;
+  background: var(--el-bg-color); color: var(--el-color-primary);
+}
+.action-tab strong { font-size: 18px; }
+.action-tab span { display: block; margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--el-text-color-regular); }
+.action-tab.danger { color: var(--el-color-danger); }
+.action-tab:disabled { background: var(--el-fill-color-light); color: var(--el-text-color-secondary); cursor: not-allowed; }
+.action-tab:disabled span { color: var(--el-text-color-secondary); }
+.action-tab:enabled:is(:hover, :focus-visible) { border-color: currentColor; background: var(--el-color-primary-light-9); }
+.action-tab.danger:enabled:is(:hover, :focus-visible) { background: var(--el-color-danger-light-9); }
+@media (max-width: 620px) { .action-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

@@ -19,6 +19,8 @@ public class DccRegistrationCertificateDetail {
     private Integer rowVersion;
     private Boolean hasPendingChange;
     private Boolean hasPendingRenewal;
+    private Long currentVersionId;
+    private Long pendingVersionId;
     private Long versionId;
     private Long snapshotId;
     private Integer snapshotRevision;

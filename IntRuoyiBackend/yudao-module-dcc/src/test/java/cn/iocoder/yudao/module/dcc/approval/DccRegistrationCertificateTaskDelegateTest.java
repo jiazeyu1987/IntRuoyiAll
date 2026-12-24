@@ -83,6 +83,30 @@ class DccRegistrationCertificateTaskDelegateTest {
         }
     }
 
+    @Test void overseasSummaryUsesFrozenEnglishNameAndTheCorrectFdaIdentifier() {
+        var row = row(10L, "DCC-LOCAL:10", "BPM_BOUND", 99L);
+        when(requests.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(row));
+        for (var type : List.of("EXEMPT", "TRADITIONAL_510K", "PMA", "CE")) {
+            boolean ce = type.equals("CE");
+            var facts = Map.of("certificateType", ce ? "CE" : "FDA", "submissionType", type,
+                    "productNameEn", "Guide Wire", "listingNumber", "D0042", "kpNumber", "K0021");
+            for (var note : List.of("", "Guide Wire", "导丝")) {
+                String frozen = JsonUtils.toJsonString(Map.of("operation", "UPLOAD_CERTIFICATE", "productName", note,
+                        "factsJson", JsonUtils.toJsonString(facts), "certificateNo", "CE-22"));
+                row.setDetailJson(frozen);
+                var tasks = delegate.page(ApprovalTaskQueryContext.of(99L, ApprovalTaskViewType.MY_INITIATED,
+                        ApprovalModuleCode.DCC, "guide wire", 1, 20)).getList();
+                assertEquals(1, tasks.size());
+                var tags = tasks.get(0).getBusinessContextTags();
+                assertTrue(tags.contains("产品：Guide Wire" + (note.equals("导丝") ? " / 导丝" : "")));
+                assertEquals(ce, tags.contains("注册证编号：CE-22"));
+                assertEquals("EXEMPT".equals(type), tags.contains("列名编号：D0042"));
+                assertEquals(!ce && !"EXEMPT".equals(type), tags.contains("K/P号：K0021"));
+                assertEquals(frozen, row.getDetailJson());
+            }
+        }
+    }
+
     @Test void summariesDescribeEveryOperationUsingTheFrozenSubmission() {
         var cases = Map.of("UPLOAD_CERTIFICATE", "注册证上传审批", "RENEWAL_CERTIFICATE", "注册证延续审批",
                 "CHANGE_CERTIFICATE", "注册证变更审批", "MODIFY_CERTIFICATE_ATTRIBUTES", "注册证属性修改审批",

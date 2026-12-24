@@ -102,6 +102,8 @@
 .certificate-creation-dialog .certificate-delete-revision { padding: 4px 8px; border: 0; border-radius: 4px; color: #ef4444; background: transparent; font-size: 12px; }
 .certificate-creation-dialog .certificate-delete-revision:hover { background: #fef2f2; }
 .certificate-creation-dialog .certificate-retained-files { margin-top: 14px; }
+.certificate-creation-dialog .certificate-form-hint { margin: 0 0 8px; color: #92560a; font-size: 12px; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+.certificate-creation-dialog .certificate-button:disabled { cursor: not-allowed; opacity: .56; }
 .certificate-creation-dialog .certificate-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .certificate-creation-dialog .certificate-completion { display: flex; align-items: center; gap: 8px; color: #475569; font-size: 12px; white-space: nowrap; }
 .certificate-creation-dialog .certificate-completion strong { color: #1e293b; font-weight: 600; font-variant-numeric: tabular-nums; }

@@ -20,10 +20,9 @@ const rowClass = new Function('return ' + table[0].match(/:row-class-name="([^"]
 
 // Execute the real permission checks and handlers, substituting only external services.
 const names = [
-  'REGISTRATION_CERTIFICATE_MANAGER_ROLE', 'canChangeRegistrationCertificate',
-  'canRenewRegistrationCertificate', 'canDeleteRegistrationCertificate', 'deletingCertificate',
+  'REGISTRATION_CERTIFICATE_MANAGER_ROLE', 'canDeleteRegistrationCertificate', 'deletingCertificate',
   'isCurrentColumnVisible', 'getCurrentColumnWidthString', 'openDetail', 'openRow',
-  'openModify', 'mayRenew', 'selectedModifyId', 'selectedModifyVersion', 'selectedModifyProductCode', 'showModifyDialog'
+  'openModify', 'actionsFor', 'selectedRow', 'showActions'
 ]
 const ast = ts.createSourceFile('index.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declarations = ast.statements.filter(node => ts.isVariableStatement(node) &&
@@ -32,7 +31,7 @@ const js = ts.transpileModule(declarations.map(item => item.getText(ast)).join('
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 }).outputText
 const setup = new Function('currentColumns', 'userStore', 'checkPermi', 'checkRole', 'router',
-  'ElMessage', 'ref', 'computed', 'parseFacts', 'isFiling', 'layout', 'currentQuerySucceeded', js + '\nreturn {' + names.join(',') + '}')
+  'ElMessage', 'ref', 'computed', 'parseFacts', 'isFiling', 'layout', 'currentQuerySucceeded', 'handlingOptions', js + '\nreturn {' + names.join(',') + '}')
 
 const columnsFor = api => load(base + 'index/useCurrentListColumns.ts', {
   vue, './listModel': model, '@/api/system/userTableColumnConfig': api
@@ -76,7 +75,14 @@ async function renderCurrentList({ types = [], row, cell, roles = [], permission
         required => required.some(code => permissions.includes(code)),
         required => required.some(role => roles.includes(role)),
         { push: target => routes.push(target) }, { warning: text => warnings.push(text) },
-        vue.ref, vue.computed, facts.parseFacts, facts.isFiling, { persist: () => persists.push(true) }, vue.ref(succeeded))
+        vue.ref, vue.computed, facts.parseFacts, facts.isFiling, { persist: () => persists.push(true) }, vue.ref(succeeded),
+        load(base + 'handling/options.ts', {
+          '../shared/facts': facts, '../shared/state': state,
+          '@/utils/permission': {
+            checkPermi: required => required.some(code => permissions.includes(code)),
+            checkRole: required => required.some(role => roles.includes(role))
+          }
+        }).handlingOptions)
       return {
         ...actions, ...state, parseFacts: facts.parseFacts, isFiling: facts.isFiling, cellValue: model.cellValue, productNames: model.productNames,
         currentColumns: current.columns, sortColumnAttrs: item => ({ sortable: item.sortable }),

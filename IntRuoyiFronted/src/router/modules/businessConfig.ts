@@ -4,6 +4,9 @@ import { Layout } from '@/utils/routerHelper'
 // leaf identity; the permission store removes the duplicate static shell.
 // These hidden routes do not establish menu activation or release acceptance.
 const businessConfigRoutes: AppRouteRecordRaw[] = [
+  { path: '/mdm/registration-certificate/handling', component: Layout, name: 'RegistrationCertificateHandlingRoot', meta: { hidden: true }, children: [
+    { path: ':id', name: 'RegistrationCertificateHandling', component: () => import('@/views/dcc/registration-certificate/handling/HandlingPage.vue'), meta: { hidden: true, canTo: true, noCache: true, title: '注册证修改', activeMenu: '/mdm/registration-certificate' } }
+  ] },
   {
     path: '/mes/pro/edhr-config',
     component: Layout,

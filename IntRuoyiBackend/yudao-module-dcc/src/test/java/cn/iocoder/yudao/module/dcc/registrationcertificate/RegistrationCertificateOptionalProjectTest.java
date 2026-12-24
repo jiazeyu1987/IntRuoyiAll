@@ -35,7 +35,7 @@ class RegistrationCertificateOptionalProjectTest {
         facts.setCertificateType(type);facts.setOwnProduct(true);facts.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");
         facts.setProjectCodeIds(selected?List.of(31L):List.of());
         if("FDA".equals(type)){
-            facts.setSubmissionType("EXEMPT");facts.setCustomerHeld(false);
+            facts.setProductNameEn("Optional project device");facts.setProductCode("ABC");facts.setSubmissionType("EXEMPT");facts.setCustomerHeld(false);
             facts.setTradeName("无");facts.setRegulationCode("21 CFR 870");
             facts.setListingNumber("D123456");facts.setListingDate(LocalDate.of(2026,1,2));
             facts.setApprovalLetterStatus("VALID");facts.setFactoryRegistrationStatus("ACTIVE");
@@ -50,7 +50,7 @@ class RegistrationCertificateOptionalProjectTest {
                 facts.setCeCertificates(List.of(row));
             }
             if("DOMESTIC".equals(type)){
-                facts.setCertificateNo("CERT-1");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setEffectiveDate(LocalDate.of(2020,1,2));
+                facts.setApprovalDate(LocalDate.of(2020,1,2));facts.setCertificateNo("CERT-1");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setEffectiveDate(LocalDate.of(2020,1,2));
                 when(clock.businessDate()).thenReturn(LocalDate.of(2026,12,7));
             }
         }

@@ -1,5 +1,6 @@
 <template>
   <ChangeFormFrame
+    :embedded="embedded"
     v-model="visible" data-testid="registration-certificate-modify-dialog"
     :title="requestId ? '修改驳回重提' : filing ? '修改备案凭证' : '修改注册证'"
     :certificate-type="certificateType" :ready="!!detail && !loading" :loading="loading" :saving="saving"
@@ -40,17 +41,17 @@
               />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="!filing && !ownProduct && before.projectCode" label="实际项目代码" class="field-wrap">
+          <el-form-item v-if="!filing && !ownProduct" label="实际项目代码" class="field-wrap">
             <el-input v-model="projectCode" :readonly="!canChange" maxlength="128" />
           </el-form-item>
         </div>
         <div class="certificate-product-readout" :class="{ 'is-external': !ownProduct }">
           <div v-if="certificateType !== 'DOMESTIC'" class="certificate-product-name">
-            <label for="modify-product-name-en"><span v-if="certificateType === 'CE'" class="required-mark">*</span>产品英文名称</label>
-            <input id="modify-product-name-en" v-model="factsChanges.productNameEn" class="form-control" maxlength="4096" placeholder="请输入产品英文名称" :readonly="!canChange" :aria-required="certificateType === 'CE'" />
+            <label for="modify-product-name-en"><span v-if="requiresEnglishName(factsChanges)" class="required-mark">*</span>产品英文名称</label>
+            <input id="modify-product-name-en" v-model="factsChanges.productNameEn" class="form-control" maxlength="4096" placeholder="请输入产品英文名称" :readonly="!canChange" :aria-required="requiresEnglishName(factsChanges)" />
           </div>
           <div class="certificate-product-name">
-            <label for="modify-product-name"><span class="required-mark">*</span>{{ snapshotFieldLabel('productName') }}</label>
+            <label for="modify-product-name"><span v-if="certificateType === 'DOMESTIC'" class="required-mark">*</span>{{ snapshotFieldLabel('productName') }}</label>
             <input id="modify-product-name" v-model="snapshotChanges.productName" class="form-control" :placeholder="'请输入' + snapshotFieldLabel('productName')" maxlength="255" :readonly="!canChange" />
           </div>
         </div>
@@ -58,22 +59,21 @@
       <section class="certificate-section">
         <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '产品分类与生产方式' : '主体与产品属性' }}</h2></div></div>
         <CreationFactsFields v-model="factsChanges" section="attributes" approved modifying :locked-fields="lockedFields" />
-        <div v-if="certificateType !== 'FDA'" class="certificate-field-grid columns-2 certificate-production-row">
+        <div class="certificate-field-grid columns-2 certificate-production-row">
           <div v-for="key in ['entrustedProduction', 'selfProduction']" :key="key" class="field-wrap">
-            <label><span class="required-mark">*</span>{{ snapshotFieldLabel(key) }}</label>
+            <label><span v-if="certificateType !== 'FDA'" class="required-mark">*</span>{{ snapshotFieldLabel(key) }}</label>
             <div class="certificate-pill-group" role="radiogroup" :aria-label="snapshotFieldLabel(key)">
               <button
                 v-for="value in [true, false]" :key="String(value)" type="button" role="radio"
                 :aria-checked="snapshotChanges[key] === value" :class="{ 'is-selected': snapshotChanges[key] === value }"
-                :disabled="!canChange || saving" @click="snapshotChanges[key] = value"
+                :disabled="!canChange || saving" @click="setProduction(key, value)"
               ><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
             </div>
           </div>
         </div>
-        <div v-if="certificateType !== 'FDA' && snapshotChanges.entrustedProduction" class="field-wrap certificate-entrusted-enterprise">
+        <div v-if="snapshotChanges.entrustedProduction" class="field-wrap certificate-entrusted-enterprise">
           <label><span class="required-mark">*</span>受托企业名称</label>
-          <el-input v-if="certificateType === 'CE'" v-model="enterpriseNames" :readonly="!canChange" type="textarea" placeholder="每行一个受托企业" @input="updateEnterprises" />
-          <el-select v-else v-model="enterpriseIds" :disabled="!canChange" multiple filterable remote :remote-method="searchEnterprises" @change="updateEnterprises">
+          <el-select v-model="enterpriseIds" :disabled="!canChange" multiple filterable allow-create default-first-option :reserve-keyword="false" remote :remote-method="searchEnterprises" placeholder="搜索或输入企业全称，按回车添加" @change="updateEnterprises">
             <el-option v-for="e in enterprises" :key="e.id" :label="e.name" :value="String(e.id)" />
           </el-select>
         </div>
@@ -81,25 +81,25 @@
       <section class="certificate-section">
         <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ filing ? '备案凭证信息' : certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2></div></div>
         <CreationFactsFields v-model="factsChanges" section="certificate" approved modifying :locked-fields="lockedFields" />
+        <p v-if="certificateType === 'DOMESTIC' && !filing && versionType" class="mt-10px text-gray-600">
+          {{ versionType === 'RENEWAL_CERTIFICATE' ? '延续证有效期至按原证到期日加五个自然年计算。' : '首次获批的有效期至按获批日期加五个自然年减一天计算。' }}
+        </p>
         <div v-if="certificateType === 'CE' && beforeFacts.effectiveDate" class="field-wrap mt-12px">
           <label for="modify-ce-effective">生效日期（原记录）</label>
-          <input id="modify-ce-effective" class="form-control" readonly :value="beforeFacts.effectiveDate" />
+          <input id="modify-ce-effective" class="form-control" type="date" v-model="factsChanges.effectiveDate" />
         </div>
       </section>
       <ModifyMaterials
-        v-if="!filing" :can-renew="canRenew" :can-change="canChange"
-        :facts="targetFacts" :original="beforeFacts" :version-change="versionChange" :new-k-number="newKNumber" :files="approvedFiles" v-model="materialChanges"
+        v-if="!filing"
+        :facts="targetFacts" :original="beforeFacts" :version-change="fdaIdentityChanged" :new-k-number="newKNumber" :files="approvedFiles" v-model="materialChanges"
       />
       <section v-if="!filing" class="certificate-section">
         <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div>
-        <div v-if="certificateType === 'DOMESTIC' && beforeFacts.tradeName" class="field-wrap mb-16px">
+        <div v-if="certificateType === 'DOMESTIC'" class="field-wrap mb-16px">
           <label for="modify-trade">商品名（原记录）</label>
-          <input id="modify-trade" class="form-control" readonly :value="beforeFacts.tradeName" />
+          <input id="modify-trade" class="form-control" v-model="factsChanges.tradeName" />
         </div>
-        <div v-if="certificateType === 'CE' && detail.modelSpecification" class="field-wrap mb-16px">
-          <label for="modify-original-model">型号规格文字（原记录）</label>
-          <textarea id="modify-original-model" class="form-control" readonly :value="detail.modelSpecification"></textarea>
-        </div>
+
         <div v-if="certificateType === 'CE'" class="field-wrap mb-16px" data-testid="modify-ce-models">
           <label>型号规格</label>
           <div v-for="(_, index) in factsChanges.modelSpecifications" :key="index" class="flex gap-8px mb-8px">
@@ -123,10 +123,7 @@
       <section class="certificate-section">
         <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>本次变更补充信息</h2></div></div>
         <div class="certificate-field-grid columns-2">
-          <div v-if="!filing && certificateType !== 'FDA' && !renewing && hasFiles" class="field-wrap">
-            <label for="modify-batch-approval"><span class="required-mark">*</span>本次批件批准日期</label>
-            <el-date-picker id="modify-batch-approval" v-model="batchApproval" value-format="YYYY-MM-DD" />
-          </div>
+
           <template v-if="!filing">
             <div v-for="field in ['changeDescription','otherContentDescription']" :key="field" class="field-wrap">
               <label :for="'modify-' + field">{{ field === 'changeDescription' ? '变更描述' : '其他变更说明' }}</label>
@@ -134,14 +131,8 @@
             </div>
           </template>
         </div>
-        <template v-if="renewing && certificateType === 'DOMESTIC'">
-          <el-alert title="未选作废的有效批件随新证沿用，原文件保留在历史版本中。" type="info" :closable="false" />
-          <el-checkbox v-model="voidOriginal">作废原注册证</el-checkbox>
-          <el-checkbox-group v-model="voidIds">
-            <el-checkbox v-for="item in decisions" :key="item.id" :value="item.id">作废{{ item.label }}</el-checkbox>
-          </el-checkbox-group>
-        </template>
-        <el-form-item v-if="!versionChange" label="修改原因" required class="field-wrap mt-12px">
+
+        <el-form-item label="修改原因" required class="field-wrap mt-12px">
           <el-input v-model="reason" type="textarea" maxlength="1024" show-word-limit />
         </el-form-item>
         <AttributeComparison :before="before" :after="after" :facts="beforeFacts" :submission="displayedComparison" />
@@ -150,36 +141,35 @@
     <template #footer>
       <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px" />
       <div class="certificate-footer">
-        <span class="certificate-footer-hint">提交后由注册部经理审批，审批通过后生效。</span>
+        <span class="certificate-footer-hint">仅系统管理员可直接修正，保存后保留操作记录。{{ detail?.status === 'PENDING_EFFECTIVE' ? '仅更新待生效证，现行证不变。' : '' }}</span>
         <div class="certificate-footer-actions">
-          <button type="button" class="certificate-button" :disabled="saving" @click="visible = false">取消</button>
-          <button type="button" class="certificate-button is-primary" :disabled="saving || loading || resolving || !detail" @click="submit">{{ saving ? '正在提交...' : '提交经理审批' }}</button>
+          <button type="button" class="certificate-button" :disabled="saving" @click="embedded ? emit('cancel') : visible = false">取消</button>
+          <button type="button" class="certificate-button is-primary" :disabled="saving || loading || resolving || !detail" @click="submit">{{ saving ? '正在提交...' : '保存修改' }}</button>
         </div>
       </div>
     </template>
   </ChangeFormFrame>
 </template>
 <script setup lang="ts">
+import { trackDraft, type DraftState } from '../shared/draftState'
+import { firstApprovalExpiry } from '../shared/validityDates'
 import { computed, ref, watch } from 'vue'
+import request from '@/config/axios'
+import { getApprovedMaterials } from '../shared/approvedMaterials'
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
-import { checkPermi, checkRole } from '@/utils/permission'
+import { checkRole } from '@/utils/permission'
 import { approvedFdaFiles, clearInactiveFdaFields } from '../change/fdaChange'
 import ChangeFormFrame from '../change/ChangeFormFrame.vue'
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import ModifyMaterials from './ModifyMaterials.vue'
-import { changePayload, type MaterialChanges } from './modifyMaterials'
-import { buildRenewalPayload, loadRenewalDecisions } from './renewalPayload'
-import { is510k, validateChangeFacts } from '../shared/facts'
+import type { MaterialChanges } from './modifyMaterials'
+import { is510k } from '../shared/facts'
 import {
   getUploadEntrustedEnterprises,
-  getRegistrationCertificateEvidence,
-  submitRegistrationCertificateChange,
-  submitRegistrationCertificateRenewal,
   getRegistrationCertificateDetail,
   getMyRegistrationCertificateUpload,
   getAttributeCompanies,
   getAttributeProjects,
-  submitCertificateAttributes,
   type DccRegistrationCertificateDetailVO
 } from '@/api/dcc/registrationCertificate'
 import {
@@ -189,7 +179,7 @@ import {
   createCeClassificationSwitch,
   validateCeFields,
   validateFacts,
-  validateCustomerHolder,
+  requiresEnglishName, hiddenFdaFields,
   fieldsFor,
   parseFacts
 } from '../shared/facts'
@@ -201,13 +191,15 @@ const projectError = ref('')
 const equalValue = (a: unknown, b: unknown) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 const props = defineProps<{
+  embedded?: boolean
   modelValue: boolean
   certificateId?: number | string
   versionId?: number | string
+  versionType?: 'INITIAL_CERTIFICATE' | 'RENEWAL_CERTIFICATE'
   catalogProductCode?: string
   requestId?: number | string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [boolean]; saved: [] }>()
+const emit = defineEmits<{ 'update:modelValue': [boolean]; saved: []; cancel: []; draftState: [DraftState] }>()
 const visible = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value)
@@ -233,6 +225,12 @@ watch(() => [factsChanges.value, factsChanges.value.classification] as const, ([
   if (draft !== previous) switchCeCategory = createCeClassificationSwitch()
   else if (draft.certificateType === 'CE') switchCeCategory(draft as CertificateFacts, category)
 })
+watch(() => [factsChanges.value, factsChanges.value.approvalDate] as const, ([draft, approval], [previous]) => {
+  if (draft !== previous || loading.value || !approval) return
+  if (draft.certificateType === 'CE') draft.effectiveDate = approval
+  if (draft.certificateType === 'DOMESTIC' && !isFiling(draft) && props.versionType === 'INITIAL_CERTIFICATE')
+    draft.expiryDate = firstApprovalExpiry(approval)
+})
 const snapshotChanges = ref<Record<string, any>>({})
 const snapshotFieldOptions = [
   { key: 'productName', label: '产品中文名称' },
@@ -243,9 +241,9 @@ const snapshotFieldOptions = [
   { key: 'technicalRequirements', label: '产品技术要求' },
   { key: 'residenceAddress', label: '住所 / 持证人地址' },
   { key: 'productionAddress', label: '生产地址' },
-  { key: 'entrustedProduction', label: '是否委托生产', types: ['DOMESTIC', 'CE'] },
-  { key: 'selfProduction', label: '是否自行生产', types: ['DOMESTIC', 'CE'] },
-  { key: 'entrustedEnterprisesJson', label: '受托企业信息', types: ['DOMESTIC', 'CE'] }
+  { key: 'entrustedProduction', label: '是否委托生产', types: ['DOMESTIC', 'CE', 'FDA'] },
+  { key: 'selfProduction', label: '是否自行生产', types: ['DOMESTIC', 'CE', 'FDA'] },
+  { key: 'entrustedEnterprisesJson', label: '受托企业信息', types: ['DOMESTIC', 'CE', 'FDA'] }
 ]
 const snapshotFieldLabel = (key: string) => {
   if (key === 'productName' && certificateType.value !== 'DOMESTIC') return '产品名称备注'
@@ -255,71 +253,56 @@ const snapshotFieldLabel = (key: string) => {
   return snapshotFieldOptions.find((item) => item.key === key)?.label ?? key
 }
 const filing = computed(() => isFiling(beforeFacts.value))
-const supplementFields = computed(() => certificateType.value === 'FDA' || filing.value ? [] :
-  snapshotFieldOptions.filter(({key, types}) => !types && key !== 'productName' &&
-    !(key === 'modelSpecification' && certificateType.value === 'CE')).map(({key}) => key))
-const canChange =
-  checkPermi(['dcc:registration-certificate:change:submit']) ||
-  checkRole(['dcc_registration_certificate_upload'])
-const canRenew = computed(
-  () =>
-    !filing.value &&
-    certificateType.value !== 'FDA' &&
-    (checkPermi(['dcc:registration-certificate:renewal:upload']) ||
-      checkRole(['dcc_registration_certificate_upload']))
-)
+const supplementFields = computed(() => filing.value ? [] :
+  snapshotFieldOptions.filter(({key, types}) => !types && key !== 'productName').map(({key}) => key))
+const canChange = checkRole(['super_admin', 'tenant_admin'])
 const materialChanges = ref<MaterialChanges>({})
 const approvedFiles = ref<Array<{ id: string | number; originalName: string; fileKind: string }>>(
   []
 )
-const batchApproval = ref(''),
-  voidOriginal = ref(false),
-  voidIds = ref<string[]>([])
-const decisions = ref<Array<{ id: string; label: string }>>([])
-const renewing = computed(() => !!materialChanges.value.renewalFile?.length)
 const hasFiles = computed(() => Object.values(materialChanges.value).some((list) => list.length))
 const enterprises = ref<Array<{ id: string | number; name: string }>>([]),
-  enterpriseNames = ref(''),
   enterpriseIds = ref<string[]>([])
+let enterpriseSearchVersion = 0
 const searchEnterprises = async (keyword = '') => {
-  const rows = await getUploadEntrustedEnterprises({ keyword })
-  enterprises.value = [
-    ...new Map([...enterprises.value, ...rows].map((row) => [String(row.id), row])).values()
-  ]
+  const current = generation
+  const search = ++enterpriseSearchVersion
+  const rows = await getUploadEntrustedEnterprises({ keyword, certificateType: certificateType.value })
+  if (current !== generation || search !== enterpriseSearchVersion) return
+  const selected = enterprises.value.filter(item => enterpriseIds.value.includes(String(item.id)))
+  enterprises.value = [...selected, ...rows.filter(row => !selected.some(item => item.name === row.name))
+    .map(row => ({ id: row.name, name: row.name }))]
 }
 const updateEnterprises = () => {
-  const rows =
-    certificateType.value === 'CE'
-      ? enterpriseNames.value
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .map((enterpriseName) => ({ enterpriseName }))
-      : enterpriseIds.value.map((id) => ({
-          enterpriseId: id,
-          enterpriseName: enterprises.value.find((row) => String(row.id) === id)?.name
-        }))
+  const rows = enterpriseIds.value.map(id => ({
+    enterpriseName: enterprises.value.find(row => String(row.id) === id)?.name ?? id.trim()
+  }))
   snapshotChanges.value.entrustedEnterprisesJson = JSON.stringify(rows)
+}
+const setProduction = (key: string, value: boolean) => {
+  snapshotChanges.value[key] = value
+  if (key !== 'entrustedProduction') return
+  if (value) return searchEnterprises()
+  enterpriseIds.value = []
+  updateEnterprises()
 }
 const selectedSnapshotFields = computed(() =>
   snapshotFieldOptions
     .filter(({ key, types }) => {
       if (!canChange) return false
       if (key === 'productName') return true
-      if (certificateType.value === 'FDA') return false
       if (key === 'entrustedEnterprisesJson' && !snapshotChanges.value.entrustedProduction)
         return false
       if (filing.value) return !!types
-      if (certificateType.value === 'CE' && key === 'modelSpecification') return false
       return !types || types.includes(certificateType.value)
     })
     .map((x) => x.key)
 )
 const selectedFactFields = computed(() => {
   if (filing.value) return ['certificateNo', 'approvalDate']
-  const fields = fieldsFor(certificateType.value)
-  if (certificateType.value === 'CE') fields.push('ceCertificates', 'modelSpecifications')
-  if (factsChanges.value.customerHeld && certificateType.value === 'FDA')
+  const fields = [...fieldsFor(certificateType.value), 'tradeName', 'changeDescription', 'otherContentDescription']
+  if (certificateType.value === 'CE') fields.push('ceCertificates', 'modelSpecifications', 'effectiveDate')
+  if (factsChanges.value.customerHeld && factsChanges.value.submissionType === 'PMA' && certificateType.value === 'FDA')
     fields.push('customerName')
   return fields.filter((field) => {
     if (
@@ -334,17 +317,12 @@ const selectedFactFields = computed(() => {
       ].includes(field)
     )
       return false
-    if (certificateType.value !== 'FDA') return true
-    if (field === 'certificateHolder') return factsChanges.value.customerHeld === true
-    return (
-      factsChanges.value.submissionType !== 'EXEMPT' ||
-      !['kpNumber', 'approvalDate', 'approvalLetterStatus'].includes(field)
-    )
+    return !hiddenFdaFields(factsChanges.value).includes(field)
   })
 })
 const lockedFields = computed(() =>
   fieldsFor(certificateType.value).filter((key) => !selectedFactFields.value.includes(key) ||
-    (key === 'certificateStatus' && ['VALID', 'EXPIRED'].includes(beforeFacts.value.certificateStatus ?? '')))
+    key === 'certificateStatus' || (key === 'expiryDate' && certificateType.value === 'DOMESTIC'))
 )
 const factChanged = (key: string) =>
   !equalValue(
@@ -376,12 +354,7 @@ const displayedComparison = computed(() => {
   const draft = comparison.value
   if (certificateType.value !== 'FDA') return draft
   const changes = { ...draft.input.factsChanges }
-  const cleared = [
-    ...(factChanged('submissionType') && targetFacts.value.submissionType === 'EXEMPT'
-      ? ['kpNumber', 'approvalDate', 'approvalLetterStatus'] : []),
-    ...(factChanged('customerHeld') && targetFacts.value.customerHeld === false
-      ? ['customerName', 'certificateHolder'] : [])
-  ]
+  const cleared = hiddenFdaFields(targetFacts.value)
   for (const key of cleared) if (beforeFacts.value[key] != null) changes[key] = null
   return { ...draft, input: { ...draft.input, factsChanges: changes } }
 })
@@ -394,18 +367,18 @@ const productionChanged = computed(() =>
     (key) => selectedSnapshotFields.value.includes(key) && snapshotChanged(key)
   )
 )
-const versionChange = computed(
-  () =>
-    hasFiles.value ||
-    productionChanged.value ||
-    (certificateType.value === 'FDA' && ['kpNumber', 'submissionType'].some(key => selectedFactFields.value.includes(key) && factChanged(key)))
-)
+const fdaIdentityChanged = computed(() => certificateType.value === 'FDA' &&
+  (targetFacts.value.kpNumber !== beforeFacts.value.kpNumber ||
+    targetFacts.value.submissionType !== beforeFacts.value.submissionType))
 watch(
   () => [factsChanges.value.kpNumber, factsChanges.value.submissionType],
   () => {
     if (!loading.value && certificateType.value === 'FDA') materialChanges.value = {}
   }
 )
+watch(() => [factsChanges.value.customerHeld, factsChanges.value.approvalLetterStatus, factsChanges.value.submissionType,
+  factsChanges.value.approvalLetterRevocationDate, factsChanges.value.customerTradeName, factsChanges.value.certificateHolder],
+  () => { if (!loading.value && certificateType.value === 'FDA') error.value = '' })
 const submissionKey = createSubmissionKey('DCC-REG-CERT-MODIFY')
 const after = computed(() => ({
   ownerCompanyName: companies.value.find((c) => String(c.id) === companyId.value)?.name,
@@ -495,8 +468,8 @@ watch(
       if (!id) throw new Error('未选择注册证')
       const current = await getRegistrationCertificateDetail(id, props.versionId)
       if (run !== generation) return
-      if (current.status !== 'CURRENT' || current.hasPendingChange || current.hasPendingRenewal)
-        throw new Error('仅可修改没有待审批或待生效事项的现行注册证')
+      if (!canChange || !['CURRENT', 'PENDING_EFFECTIVE'].includes(current.status))
+        throw new Error('仅系统管理员可修改现行或待生效版本')
       if (props.versionId != null && String(current.versionId) !== String(props.versionId))
         throw new Error('注册证版本已变化，请刷新列表')
       const facts = parseFacts(current.factsJson)
@@ -504,18 +477,12 @@ watch(
       beforeFacts.value = { ...facts }
       materialChanges.value = {}
       approvedFiles.value = []
-      batchApproval.value = ''
-      voidOriginal.value = false
-      voidIds.value = []
-      decisions.value = []
       if (!isFiling(facts)) {
         const files = facts.certificateType === 'FDA'
-          ? approvedFdaFiles(await getRegistrationArchive(id, current.versionId), current, facts)
-          : (await getRegistrationCertificateEvidence(id, current.versionId)).files
+          ? approvedFdaFiles(await getRegistrationArchive(id, current.versionId), current, facts, true)
+          : await getApprovedMaterials(id, current.versionId, current.snapshotId)
         if (run !== generation) return
         approvedFiles.value = files
-        if (facts.certificateType === 'DOMESTIC' && canRenew.value)
-          decisions.value = await loadRenewalDecisions(current)
       }
       if (run !== generation) return
       const savedChanges = frozen?.input?.factsChanges ?? {}
@@ -527,10 +494,12 @@ watch(
       snapshotChanges.value = { ...current, ...frozen?.input?.snapshotChanges }
       const names = JSON.parse(snapshotChanges.value.entrustedEnterprisesJson || '[]')
       enterprises.value = names
-        .filter((e: any) => e.enterpriseId != null)
-        .map((e: any) => ({ id: e.enterpriseId, name: e.enterpriseName }))
+        .map((e: any) => ({ id: e.enterpriseId ?? e.enterpriseName, name: e.enterpriseName }))
       enterpriseIds.value = enterprises.value.map((e) => String(e.id))
-      enterpriseNames.value = names.map((e: any) => e.enterpriseName).join('\n')
+      if (snapshotChanges.value.entrustedProduction) {
+        await searchEnterprises()
+        if (run !== generation) return
+      }
       const originalProducts = facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])
       const originalProjects = systemProjectIds(facts, current.projectCodeId)
       before.value = {
@@ -586,7 +555,7 @@ const submit = async () => {
       (!filing.value && !ownProduct.value && (before.value.projectCode ?? '') !== projectCode.value.trim())
     const factsPayload = { ...comparison.value.input.factsChanges }
     const snapshotPayload = comparison.value.input.snapshotChanges
-    if ('productName' in snapshotPayload && !snapshotPayload.productName.trim())
+    if (certificateType.value === 'DOMESTIC' && 'productName' in snapshotPayload && !snapshotPayload.productName.trim())
       throw new Error('请填写' + snapshotFieldLabel('productName'))
     if (
       !assignmentChanged &&
@@ -601,70 +570,50 @@ const submit = async () => {
       !JSON.parse(snapshotChanges.value.entrustedEnterprisesJson || '[]').length
     )
       throw new Error('委托生产为是时必须填写受托企业')
-    if (versionChange.value && (assignmentChanged || props.requestId))
-      throw new Error('归属或项目变动、驳回重提与本次材料使用不同审批单，请先单独提交并完成审批')
     saving.value = true
-    if (renewing.value) {
-      if (!canRenew.value || Object.keys(snapshotPayload).length)
-        throw new Error('新证审批无法同时更改原录入信息，未提交')
-      const data = buildRenewalPayload(
-        current,
-        original,
-        next,
-        materialChanges.value,
-        voidOriginal.value,
-        voidIds.value
-      )
-      await submitRegistrationCertificateRenewal(current.certificateId, data, submissionKey.get())
-    } else if (versionChange.value) {
-      if (!canChange) throw new Error('没有变更权限')
-      const changes = materialChanges.value
-      validateChangeFacts(
-        next,
-        original,
-        ['fdaSummaryFiles', 'fdaIndicationsFiles', 'fdaLabelingFiles', 'fdaOtherFiles'].some(
-          (key) => !!changes[key]?.length
-        )
-      )
-      const data = changePayload(
-        original,
-        next,
-        !!Object.keys(factsPayload).length,
-        snapshotPayload,
-        current,
-        changes,
-        batchApproval.value
-      )
-      await submitRegistrationCertificateChange(current.certificateId, data, submissionKey.get())
-    } else {
+    {
       if (!canChange) throw new Error('没有修改权限')
       if (!reason.value.trim()) throw new Error('请填写修改原因')
-      if (!filing.value && ['effectiveDate', 'expiryDate'].some(factChanged))
-        throw new Error('仅凭有效期变化无法区分日期纠错和延续，缺少新证原件或批件，未提交')
-      if (certificateType.value === 'FDA') validateCustomerHolder(next)
+      if (certificateType.value === 'FDA') {
+        validateFacts(next)
+        const requiredMaterials = newKNumber.value
+          ? ['file', 'fdaSummaryFiles', 'fdaIndicationsFiles']
+          : fdaIdentityChanged.value && next.submissionType === 'PMA'
+            ? ['file', 'fdaSummaryFiles', 'fdaLabelingFiles'] : []
+        if (requiredMaterials.some(key => !materialChanges.value[key]?.length))
+          throw new Error(newKNumber.value
+            ? '修正 K 号须重新提供 SE Letter、510(k) Summary 和 Indications for Use'
+            : '修正 PMA 编号或切换到 PMA 须上传批准信函、Summary 和 Labeling')
+      }
       validateCeFields(next, original)
-      if (filing.value || 'ceCertificates' in factsPayload || 'modelSpecifications' in factsPayload) {
+      if (certificateType.value === 'CE' && ['approvalDate', 'effectiveDate', 'firstObtainedDate', 'expiryDate', 'classification']
+        .some(key => key in factsPayload)) validateFacts(next)
+      if (certificateType.value === 'DOMESTIC' || 'ceCertificates' in factsPayload || 'modelSpecifications' in factsPayload) {
         validateFacts(next)
         if ('modelSpecifications' in factsPayload) factsPayload.modelSpecifications = next.modelSpecifications
       }
-      await submitCertificateAttributes(
-        current.certificateId,
-        {
-          expectedRowVersion: current.rowVersion,
-          ownerCompanyId: companyId.value,
-          ownProduct: ownProduct.value,
-          projectCodeIds: projectIds.value,
-          projectCode: !filing.value && !ownProduct.value ? projectCode.value.trim() : before.value.projectCode,
-          reason: reason.value.trim(),
-          sourceRequestId: props.requestId,
-          factsChanges: factsPayload,
-          snapshotChanges: snapshotPayload
-        },
-        submissionKey.get()
-      )
+      const payload = new FormData()
+      payload.append('versionId', String(current.versionId))
+      payload.append('snapshotId', String(current.snapshotId))
+      payload.append('input', JSON.stringify({
+        expectedRowVersion: current.rowVersion, ownerCompanyId: companyId.value,
+        ownProduct: ownProduct.value, projectCodeIds: projectIds.value,
+        projectCode: !filing.value && !ownProduct.value ? projectCode.value.trim() : before.value.projectCode,
+        reason: reason.value.trim(), sourceRequestId: props.requestId, factsChanges: factsPayload, snapshotChanges: snapshotPayload
+      }))
+      for (const [key, files] of Object.entries(materialChanges.value)) {
+        for (const [index, file] of files.entries()) {
+          if (!file.raw) throw new Error('文件内容丢失，请重新选择')
+          payload.append(key === 'file' && index > 0 ? 'additionalPrimaryFiles' : key, file.raw)
+        }
+      }
+      const result = await request.post<{impact:string}>({ url: `/dcc/registration-certificates/attribute-modifications/${current.certificateId}/save`, data: payload,
+        headersType: 'multipart/form-data', timeout: 120_000,
+        headers: { 'Idempotency-Key': submissionKey.get() } })
+      if (result.impact) await useMessage().alert(result.impact)
     }
     submissionKey.clear()
-    useMessage().success('已提交注册部经理审批')
+    useMessage().success('修改已保存')
     visible.value = false
     emit('saved')
   } catch (e) {
@@ -673,6 +622,7 @@ const submit = async () => {
     saving.value = false
   }
 }
+trackDraft(() => visible.value && !loading.value && !!detail.value, () => saving.value || loading.value || resolving.value, () => ({facts:factsChanges.value,snapshot:snapshotChanges.value,company:companyId.value,ownProduct:ownProduct.value,projects:projectIds.value,projectCode:projectCode.value,materials:materialChanges.value,reason:reason.value,enterpriseIds:enterpriseIds.value}), state => emit('draftState', state))
 </script>
 <style scoped>
 .current-code {

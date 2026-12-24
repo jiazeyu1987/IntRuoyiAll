@@ -125,6 +125,7 @@ class DccRegistrationCertificateUploadServiceTest {
                 projectCodeFileAssociationService, fileService, projectCodeService, enterpriseApi, businessClock,
                 businessEventNotifier);
         org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "registrationHandlingTasks", registrationHandlingTasks);
+        org.springframework.test.util.ReflectionTestUtils.setField(uploadService,"entrustedNames",org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "productBindings", productBindings);
         var validator = new DccRegistrationCertificatePrerequisiteValidator(
                 companyScopeApi, enterpriseApi, productApi, projectCodeService, businessClock);
@@ -280,6 +281,12 @@ class DccRegistrationCertificateUploadServiceTest {
             when(fileService.createFileAndReturnId(any(byte[].class),eq("second.pdf"),eq("dcc/registration-certificate/upload/9101"),eq("application/pdf"))).thenReturn(9202L);
         }
         if ("DOMESTIC".equals(certificateType)) command = withDomesticRequiredMaterials(command);
+        var frozen = DccRegistrationCertificateSnapshotDO.builder().id(9201L).versionId(draftVersion.getId())
+                .productName(command.productName()).factsJson(command.factsJson())
+                .entrustedEnterprisesJson("[{\"enterpriseId\":301,\"enterpriseName\":\"受托甲\"},{\"enterpriseId\":302,\"enterpriseName\":\"受托乙\"}]")
+                .build();
+        frozen.setTenantId(TENANT_ID);
+        when(snapshotMapper.selectListByVersionId(draftVersion.getId())).thenReturn(List.of(frozen));
         DccRegistrationCertificateUploadSubmitResult result = uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "UPLOAD-KEY-1", "TRACE-1", command);
 
@@ -326,6 +333,12 @@ class DccRegistrationCertificateUploadServiceTest {
         assertEquals(Boolean.TRUE, draft.getValue().entrustedProduction());
         assertEquals(selfProduction, draft.getValue().selfProduction());
         assertEquals(List.of(301L, 302L), draft.getValue().entrustedEnterpriseIds());
+        var request = ArgumentCaptor.forClass(DccRegistrationCertificateAccessRequestDO.class);
+        verify(requestMapper).insert(request.capture());
+        var savedSubmission = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(
+                request.getValue().getDetailJson(), java.util.Map.class);
+        assertEquals(frozen.getEntrustedEnterprisesJson(),
+                ((java.util.Map<?, ?>) savedSubmission.get("draft")).get("entrustedEnterprisesJson"));
         verify(registrationHandlingTasks).bindRequest(TENANT_ID, ACTOR_ID, 1001L, 9001L, 9401L, "UPLOAD", handlingTaskId);
         if (handlingTaskId == null) verify(registrationHandlingTasks, never()).authorizesProjectUpload(anyLong(), anyLong());
     }
@@ -373,18 +386,18 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
-    void unsupportedDomesticApprovalDateDoesNotCreateDraftOrApproval() {
+    void missingDomesticApprovalDateDoesNotCreateDraftOrApproval() {
         mockOwnedCompany();
         var command = uploadCommand(true, false, List.of(301L, 302L));
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
-        facts.setApprovalDate(LocalDate.of(2025,1,1));
+        facts.setApprovalDate(null);
         var unsupported = new DccRegistrationCertificateUploadCommand(command.projectCodeId(), command.companyId(), command.productName(),
                 command.certificateNo(), command.firstObtainedDate(), command.effectiveDate(), command.expiryDate(), command.classification(),
                 command.entrustedProduction(), command.selfProduction(), command.entrustedEnterpriseIds(), command.remark(), command.file(),
                 facts.toJson(), List.of(), List.of(), null, List.of(), null);
         var error = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "unsupported-approval-date", "unsupported-approval-trace", unsupported));
-        assertEquals("国内新建注册证不支持批准日期字段", error.getMessage());
+        assertEquals("国内首次获批日期必填", error.getMessage());
         verify(commandService, never()).createDraft(any(), any(), any(), any(), any());
         verify(requestMapper, never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
     }
@@ -890,6 +903,7 @@ class DccRegistrationCertificateUploadServiceTest {
         var base = uploadCommand(1001L, "FDA产品", false, true, List.of());
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(base.factsJson());
         facts.setCertificateType("FDA");
+        facts.setProductNameEn("FDA test device");facts.setProductCode("ABC");facts.setApprovalDate(LocalDate.of(2025,1,1));
         facts.setClassification("Class II");
         facts.setCertificateNo(null);
         facts.setFirstObtainedDate(null);
@@ -960,7 +974,7 @@ class DccRegistrationCertificateUploadServiceTest {
                 "REG-CERT-UPLOAD-1",
                 LocalDate.of(2025, 1, 1),
                 LocalDate.of(2025, 1, 2),
-                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2029, 12, 31),
                 "第二类",
                 entrustedProduction,
                 selfProduction,
@@ -977,14 +991,14 @@ class DccRegistrationCertificateUploadServiceTest {
         var facts=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("DOMESTIC");facts.setOwnProduct(ownProduct);
         facts.setCertificateNo("REG-CERT-UPLOAD-1");facts.setClassification("第二类");
-        facts.setFirstObtainedDate(LocalDate.of(2025,1,1));facts.setEffectiveDate(LocalDate.of(2025,1,2));
+        facts.setApprovalDate(LocalDate.of(2025,1,1));facts.setFirstObtainedDate(LocalDate.of(2025,1,1));facts.setEffectiveDate(LocalDate.of(2025,1,2));
 
         facts.setProjectCodeIds(List.of(1001L));
         if(ownProduct) {
             var product=new DccRegistrationCertificateProjectProduct(1001L,663L,"0313170202","一次性使用无菌导管",List.of(new DccRegistrationCertificateProjectProduct.Binding("CONFIRMED",56L)));
             facts.setProjectProduct(product);facts.setProjectProducts(List.of(product));
         }
-        if(!ownProduct)facts.setProjectCode("CUSTOMER-PRJ-01");facts.setExpiryDate(LocalDate.of(2026,1,1));facts.setRemark("上传注册证审批");
+        if(!ownProduct)facts.setProjectCode("CUSTOMER-PRJ-01");facts.setExpiryDate(LocalDate.of(2029,12,31));facts.setRemark("上传注册证审批");
         return facts.toJson();
     }
 }

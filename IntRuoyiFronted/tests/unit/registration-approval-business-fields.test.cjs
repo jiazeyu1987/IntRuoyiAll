@@ -13,7 +13,8 @@ const evaluate = (source, imports) => {
   return out
 }
 const facts = evaluate(fs.readFileSync(base + 'shared/facts.ts', 'utf8'), () => { throw Error('unexpected import') })
-const fields = evaluate(fs.readFileSync(base + 'approval/fields.ts', 'utf8'), () => facts)
+const state = evaluate(fs.readFileSync(base + 'shared/state.ts', 'utf8'), id => { throw Error('unexpected import ' + id) })
+const fields = evaluate(fs.readFileSync(base + 'approval/fields.ts', 'utf8'), id => id === '../shared/state' ? state : facts)
 const descriptor = parse(fs.readFileSync(base + 'shared/FactsFields.vue', 'utf8')).descriptor
 const script = compileScript(descriptor, { id: 'approval-fields', inlineTemplate: true })
 const component = evaluate(script.content, id => {
@@ -51,7 +52,7 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
     assert.ok(snapshot.includes('productName'))
     assert.equal(snapshot.includes('registrantName'), certificateType !== 'FDA')
     assert.equal(snapshot.includes('modelSpecification'), certificateType === 'DOMESTIC')
-    assert.equal(snapshot.includes('entrustedEnterprisesJson'), certificateType !== 'FDA')
+    assert.equal(snapshot.includes('entrustedEnterprisesJson'), true)
     assert.deepEqual(fields.approvalSnapshotFields(model, 'UPLOAD_CERTIFICATE', false), certificateType === 'FDA' ? ['productName'] : ['productName', 'selfProduction', 'entrustedProduction'])
   })
 }

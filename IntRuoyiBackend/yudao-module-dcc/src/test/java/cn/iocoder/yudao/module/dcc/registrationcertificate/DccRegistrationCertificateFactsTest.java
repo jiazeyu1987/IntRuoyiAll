@@ -58,7 +58,7 @@ class DccRegistrationCertificateFactsTest {
    for (String value : values) {
     if ("DOMESTIC".equals(type)) {
      boolean filing = "第一类".equals(value);
-     facts.setApprovalDate(filing ? LocalDate.of(2026,1,1) : null);
+     facts.setApprovalDate(LocalDate.of(2026,1,1));
      facts.setFirstObtainedDate(filing ? null : LocalDate.of(2025,1,1));
      facts.setEffectiveDate(filing ? null : LocalDate.of(2026,1,1));
      facts.setExpiryDate(filing ? null : LocalDate.of(2030,1,1));
@@ -72,7 +72,7 @@ class DccRegistrationCertificateFactsTest {
  }
 
  @Test void traditional510kRequiresNumberForUploadAndReplacementWhileExemptDoesNot(){
-  var f=base("FDA");f.setSubmissionType("TRADITIONAL_510K");f.setCustomerHeld(true);f.setCustomerName("客户甲");f.setCertificateHolder("Customer A");
+  var f=base("FDA");f.setSubmissionType("TRADITIONAL_510K");f.setCustomerHeld(true);f.setCustomerTradeName("客户甲");f.setCertificateHolder("Customer A");
   f.setApprovalLetterStatus("VALID");f.setFactoryRegistrationStatus("ACTIVE");
   for(String number:new String[]{null,"","   "}){f.setKpNumber(number);
    assertEquals("请填写K/P号",assertThrows(ServiceException.class,f::validate).getMessage());
@@ -92,28 +92,36 @@ class DccRegistrationCertificateFactsTest {
   ce.setEffectiveDate(LocalDate.of(2028,1,1));assertEquals("CE生效日期必须等于批准日期",assertThrows(ServiceException.class,ce::validateCreation).getMessage());ce.setEffectiveDate(ce.getApprovalDate());
   ce.setChangeDescription("变更内容");assertThrows(ServiceException.class,ce::validateCreation);
   var domestic=base("DOMESTIC");domestic.setCertificateStatus(null);domestic.setCertificateNo("CN-1");domestic.setFirstObtainedDate(LocalDate.of(2025,1,1));domestic.setEffectiveDate(LocalDate.of(2025,1,2));domestic.setExpiryDate(LocalDate.of(2030,1,1));
-  domestic.setProjectCode("CUSTOMER-CN");assertDoesNotThrow(domestic::validateCreation);
-  domestic.setApprovalDate(null);assertDoesNotThrow(domestic::validateCreation);assertDoesNotThrow(domestic::validate);
-  domestic.setApprovalDate(LocalDate.of(2025,1,1));assertEquals("国内新建注册证不支持批准日期字段",assertThrows(ServiceException.class,domestic::validateCreation).getMessage());domestic.setApprovalDate(null);domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
+  domestic.setProjectCode("CUSTOMER-CN");domestic.setApprovalDate(LocalDate.of(2025,1,1));assertDoesNotThrow(domestic::validateCreation);
+  domestic.setApprovalDate(null);assertEquals("国内首次获批日期必填",assertThrows(ServiceException.class,domestic::validateCreation).getMessage());assertDoesNotThrow(domestic::validate);
+  domestic.setApprovalDate(LocalDate.of(2025,1,1));assertDoesNotThrow(domestic::validateCreation);assertEquals(LocalDate.of(2029,12,31),domestic.getExpiryDate());domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
   var fda=base("FDA");fda.setSubmissionType("PMA");fda.setKpNumber("P001");fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setApprovalDate(LocalDate.of(2025,1,1));
   assertDoesNotThrow(fda::validateCreation);fda.setChangeDescription("变更内容");assertThrows(ServiceException.class,fda::validateCreation);assertDoesNotThrow(fda::validate);
  }
  @Test void fdaHasNoInventedEffectiveOrExpiryDates(){
-  var facts=base("FDA");facts.setSubmissionType("TRADITIONAL_510K");facts.setKpNumber("K001");facts.setCustomerHeld(true);facts.setCustomerName("客户甲");facts.setCertificateHolder("Customer A");
+  var facts=base("FDA");facts.setSubmissionType("TRADITIONAL_510K");facts.setKpNumber("K001");facts.setCustomerHeld(true);facts.setCustomerTradeName("客户甲");facts.setCertificateHolder("Customer A");
   facts.setApprovalLetterStatus("VALID");facts.setFactoryRegistrationStatus("ACTIVE");facts.setCertificateHolder("Customer A");
   assertDoesNotThrow(facts::validate);var saved=DccRegistrationCertificateFacts.parse(facts.toJson());
   assertNull(saved.getEffectiveDate());assertNull(saved.getExpiryDate());assertEquals("Customer A",saved.getCertificateHolder());
  }
  @Test void fdaCustomerRequiresBothNameAndHolderAndClearsBothWhenDisabled(){
-  var facts=base("FDA");facts.setCustomerHeld(true);facts.setCustomerName("客户甲");
-  facts.setCustomerName(null);assertEquals("客户持证时请填写客户名称",assertThrows(ServiceException.class,facts::validateCreation).getMessage());
-  facts.setCustomerName("客户甲");facts.setCertificateHolder("  ");
+  var facts=base("FDA");facts.setSubmissionType("TRADITIONAL_510K");facts.setKpNumber("K001");facts.setApprovalLetterStatus("VALID");facts.setCustomerHeld(true);facts.setCustomerTradeName("客户甲");
+  facts.setCustomerTradeName(null);assertEquals("客户持证时请填写客户商品名",assertThrows(ServiceException.class,facts::validateCreation).getMessage());
+  facts.setCustomerTradeName("客户甲");facts.setCertificateHolder("  ");
   assertTrue(assertThrows(ServiceException.class,facts::validateCreation).getMessage().contains("持证主体"));
   facts.setCertificateHolder(" 510(k) holder ");assertDoesNotThrow(facts::validateCreation);
   assertEquals("510(k) holder",DccRegistrationCertificateFacts.parse(facts.toJson()).getCertificateHolder());
-  assertEquals("客户甲",DccRegistrationCertificateFacts.parse(facts.toJson()).getCustomerName());
+  assertEquals("客户甲",DccRegistrationCertificateFacts.parse(facts.toJson()).getCustomerTradeName());
   facts.setCustomerHeld(false);facts.validateCreation();
-  assertNull(facts.getCertificateHolder());assertNull(facts.getCustomerName());
+  assertNull(facts.getCertificateHolder());assertNull(facts.getCustomerName());assertNull(facts.getCustomerTradeName());
+ }
+ @Test void pmaStillRequiresCustomerNameAndHolderWhile510kUsesCustomerTradeName() {
+  var facts=base("FDA");facts.setSubmissionType("PMA");facts.setKpNumber("P001");facts.setApprovalLetterStatus("VALID");facts.setCustomerHeld(true);
+  assertEquals("客户持证时请填写客户名称",assertThrows(ServiceException.class,facts::validateCreation).getMessage());
+  facts.setCustomerName("客户甲");assertTrue(assertThrows(ServiceException.class,facts::validateCreation).getMessage().contains("持证主体"));
+  facts.setCertificateHolder("Customer holder");assertDoesNotThrow(facts::validateCreation);
+  assertEquals("客户甲",facts.getCustomerName());assertNull(facts.getCustomerTradeName());
+  facts.setCustomerHeld(false);assertDoesNotThrow(facts::validateCreation);assertNull(facts.getCustomerName());assertNull(facts.getCertificateHolder());
  }
  @Test void ceRevisionNumberAndIssueDateAreIndependentlyOptional(){
   var facts=base("CE");facts.setFirstObtainedDate(LocalDate.of(2020,1,1));facts.setExpiryDate(LocalDate.of(2030,1,1));var first=new DccRegistrationCertificateFacts.CeCertificate();first.setRevision("Rev.0");
@@ -177,5 +185,5 @@ class DccRegistrationCertificateFactsTest {
    second.setCertificateType("EU_TD");second.setCertificateNo("CE-2");f.setCeCertificates(List.of(first,second));
   }else f.setCeCertificates(List.of(first));
  }
- private static DccRegistrationCertificateFacts base(String type){var f=new DccRegistrationCertificateFacts();f.setCertificateType(type);f.setOwnProduct(false);f.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");if(!"FDA".equals(type))f.setCertificateStatus("VALID");else{f.setTradeName("无");f.setSubmissionType("EXEMPT");f.setRegulationCode("21 CFR 870.1330");f.setListingNumber("D498215");f.setListingDate(LocalDate.of(2026,1,1));f.setCustomerHeld(false);f.setFactoryRegistrationStatus("ACTIVE");}return f;}
+ private static DccRegistrationCertificateFacts base(String type){var f=new DccRegistrationCertificateFacts();f.setCertificateType(type);f.setOwnProduct(false);f.setClassification("DOMESTIC".equals(type) ? "第二类" : "CE".equals(type) ? "Class IIa" : "Class II");if(!"FDA".equals(type))f.setCertificateStatus("VALID");else{f.setProductNameEn("Test device");f.setProductCode("ABC");f.setApprovalDate(LocalDate.of(2026,1,1));f.setTradeName("无");f.setSubmissionType("EXEMPT");f.setRegulationCode("21 CFR 870.1330");f.setListingNumber("D498215");f.setListingDate(LocalDate.of(2026,1,1));f.setCustomerHeld(false);f.setFactoryRegistrationStatus("ACTIVE");}return f;}
 }

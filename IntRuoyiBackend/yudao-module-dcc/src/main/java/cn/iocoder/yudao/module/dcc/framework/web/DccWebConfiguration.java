@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.framework.web;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.change.DccRegistrationCertificateChangeController;
 import cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.module.dcc.controller.admin.filepreview.DccPreviewReadingSessionController;
@@ -27,9 +28,10 @@ public class DccWebConfiguration implements WebMvcConfigurer {
 
     @Bean
     public FilterRegistrationBean<DccReadingRequestLogMetadataFilter> dccReadingRequestLogMetadataFilter(
-            ObjectProvider<DccPreviewReadingSessionController> controller) {
+            ObjectProvider<DccPreviewReadingSessionController> controller,
+            ObjectProvider<DccRegistrationCertificateChangeController> changes) {
         var registration = new FilterRegistrationBean<>(
-                new DccReadingRequestLogMetadataFilter(webProperties, controller));
+                new DccReadingRequestLogMetadataFilter(webProperties, controller, changes));
         registration.setOrder(WebFilterOrderEnum.API_ACCESS_LOG_FILTER - 2);
         return registration;
     }

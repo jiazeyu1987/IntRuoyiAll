@@ -42,7 +42,7 @@ class DccRegistrationCertificateDomainTest {
                         "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING",
                         "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU",
                         "CE_OTHER_FILE", "CHANGE_MODEL_SPECIFICATION", "CHANGE_TECHNICAL_REQUIREMENTS",
-                        "CHANGE_OTHER_FILE"));
+                        "CHANGE_OTHER_FILE", "CE_PRODUCT_LIST_PROOF", "FDA_LISTING_SCREENSHOT"));
         Class<?> fileKind = requiredClass(ENUMS + "DccRegistrationCertificateFileKind");
         for (String unsupported : List.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION")) {
             assertThrows(IllegalArgumentException.class,
@@ -80,7 +80,8 @@ class DccRegistrationCertificateDomainTest {
         assertDoesNotThrow(() -> relation(false, true, List.of()));
         assertConstructionFails(false, true, List.of(enterpriseA));
         assertConstructionFails(true, false, List.of(enterpriseA, enterpriseA));
-        assertConstructionFails(true, false, List.of(entrusted(null, "Factory")));
+        assertDoesNotThrow(() -> relation(true, false, List.of(entrusted(null, "Factory"))));
+        assertConstructionFails(true, false, List.of(entrusted(-1L, "Factory")));
         assertConstructionFails(true, false, List.of(entrusted(11L, " ")));
 
         Object delegated = relation(true, false, List.of(enterpriseA));

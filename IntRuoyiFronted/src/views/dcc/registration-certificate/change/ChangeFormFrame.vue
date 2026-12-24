@@ -1,5 +1,6 @@
 <template>
-  <el-dialog
+  <component
+    :is="embedded ? InlineFormFrame : ElDialog"
     v-model="visible" :title="title" class="certificate-creation-dialog" modal-class="certificate-creation-overlay"
     width="980px" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving"
     :close-on-press-escape="!saving" :show-close="false"
@@ -23,12 +24,14 @@
       <el-empty v-else-if="!loading" description="未能加载注册证信息" />
     </div>
     <template #footer><slot name="footer"></slot></template>
-  </el-dialog>
+  </component>
 </template>
 <script setup lang="ts">
+import { ElDialog } from 'element-plus'
+import InlineFormFrame from '../shared/InlineFormFrame.vue'
 import type { CertificateType } from '../shared/facts'
 const visible = defineModel<boolean>({ required: true })
-defineProps<{ title: string; certificateType: CertificateType; loading: boolean; saving: boolean; ready: boolean }>()
+defineProps<{ embedded?: boolean; title: string; certificateType: CertificateType; loading: boolean; saving: boolean; ready: boolean }>()
 </script>
 <style src="../upload/creationForm.css"></style>
 <style scoped>

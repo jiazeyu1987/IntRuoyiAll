@@ -7,7 +7,7 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
-import { factLabels, factOptions, formatAttributeValue, isFiling, type CertificateFacts } from '../shared/facts'
+import { certificateFactLabel, factOptions, formatAttributeValue, isFiling, type CertificateFacts } from '../shared/facts'
 import { formatEntrustedEnterpriseNames } from '../shared/state'
 const props = defineProps<{ before: any; after: any; facts?: CertificateFacts; submission?: any }>()
 const correctedFields = computed(() => {
@@ -21,7 +21,7 @@ const correctedFields = computed(() => {
   }
   const corrections = (source: Record<string, unknown>, edits?: Record<string, unknown>) =>
     Object.entries(edits ?? {}).map(([key, after]) => ({
-      label: filing && key === 'certificateNo' ? '备案编号' : key === 'productName' && facts.certificateType !== 'DOMESTIC' ? '产品名称备注' : factLabels[key] || key,
+      label: filing && key === 'certificateNo' ? '备案编号' : certificateFactLabel({ ...facts, ...data.input.factsChanges }, key),
       before: value(key, source[key]), after: value(key, after)
     }))
   return [

@@ -19,4 +19,9 @@ public class DccRegistrationCertificateVoidReqVO {
     @NotBlank
     @Size(max = 512)
     private String voidReason;
+    @NotBlank(message = "请输入本人六位 PIN 码")
+    @jakarta.validation.constraints.Pattern(regexp = "[0-9]{6}", message = "请输入本人六位 PIN 码")
+    @lombok.ToString.Exclude
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private String signaturePin;
 }

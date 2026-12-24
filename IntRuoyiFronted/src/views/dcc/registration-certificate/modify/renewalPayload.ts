@@ -1,6 +1,6 @@
 import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { getRegistrationCertificateHistory, type DccRegistrationCertificateDetailVO } from '@/api/dcc/registrationCertificate'
-import { isFiling, isStandardClassification, parseFacts, type CertificateFacts } from '../shared/facts'
+import { isFiling, isStandardClassification, parseFacts, ceRecordError, type CertificateFacts } from '../shared/facts'
 import type { MaterialChanges } from './modifyMaterials'
 export async function loadRenewalDecisions(detail:DccRegistrationCertificateDetailVO):Promise<Array<{id:string,label:string}>> {
  const facts=parseFacts(detail.factsJson)
@@ -41,8 +41,9 @@ export function buildRenewalPayload(detail:DccRegistrationCertificateDetailVO,be
  if((ce||categoryChanged)&&!isStandardClassification(after.certificateType,after.classification))throw new Error('请选择有效产品分类')
  let number=after.certificateNo
  if(ce){
-  const oldRows=before.ceCertificates??[],newRows=after.ceCertificates??[]
-  if(!newRows.length||newRows.length!==oldRows.length||!same(oldRows.slice(0,-1),newRows.slice(0,-1))||!same(oldRows.at(-1)?.revision,newRows.at(-1)?.revision)||!same(oldRows.at(-1)?.issueDate,newRows.at(-1)?.issueDate))throw new Error('CE延续仅支持当前证书编号和批准日期；不能变更多条Rev.或历史记录')
+  const newRows=after.ceCertificates??[]
+  const error=ceRecordError(after,before)
+  if(error)throw new Error(error)
   number=newRows.at(-1)?.certificateNo
  }
  if((ce||categoryChanged)&&!number?.trim())throw new Error('请填写延续后的注册证号')
@@ -53,6 +54,7 @@ export function buildRenewalPayload(detail:DccRegistrationCertificateDetailVO,be
  data.append('expectedRowVersion',String(detail.rowVersion));data.append('currentVersionId',String(detail.versionId))
  if(!ce){data.append('effectiveDate',effective);data.append('categoryChanged',String(categoryChanged));data.append('voidOriginalCertificate',String(voidOriginal));[...new Set(voidIds)].forEach(id=>data.append('voidChangeIds',id))}
  if(ce||categoryChanged){data.append('certificateNo',number!.trim());data.append('classification',after.classification!.trim())}
+ if(ce)data.append('ceCertificatesJson',JSON.stringify(after.ceCertificates))
  data.append('file',uploads.renewalFile[0].raw)
  const keys=ce?['ceProductProofFiles','ceDocFiles','ceIfuFiles','ceOtherFiles']:['domesticModelFiles','domesticTechnicalFiles','domesticOtherFiles']
  for(const [key,files]of Object.entries(uploads)){if(key==='renewalFile')continue;if(files.length&&!keys.includes(key))throw new Error(`延续接口不支持材料 ${key}`);for(const file of files){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}}

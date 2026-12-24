@@ -81,12 +81,16 @@ public class DccRegistrationCertificateActivationService {
     public DccRegistrationCertificateActivationResult activateDueCandidate(
             DccRegistrationCertificateActivationCommand command) {
         validateCommand(command);
+        DccRegistrationCertificateDO certificate = certificateMapper.selectByIdForUpdate(command.certificateId());
         ExistingActivation existing = findActivation(command.tenantId(), command.idempotencyKey());
         if (existing != null) {
+            if (!Objects.equals(existing.certificateId(), command.certificateId())
+                    || !Objects.equals(existing.oldVersionId(), command.currentVersionId())
+                    || !Objects.equals(existing.currentVersionId(), command.pendingVersionId()))
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_EVENT_CONFLICT);
             return existing.toResult();
         }
-
-        DccRegistrationCertificateDO certificate = certificateMapper.selectById(command.certificateId());
+        if (command.currentVersionId() == null) return activateFirstPublication(command, certificate);
         if (alreadyActivated(command, certificate)) {
             return activatedResult(command, certificate.getCurrentSnapshotId(), false);
         }
@@ -136,7 +140,7 @@ public class DccRegistrationCertificateActivationService {
         if (!voidSelection.voidChangeIds().isEmpty()) {
             int voided = jdbcTemplate.update("""
                     UPDATE dcc_registration_certificate_change
-                       SET status='VOIDED', voided_at=?, voided_by=?, void_reason='续证生效时按续证申请选择作废', row_version=row_version+1
+                       SET status='VOIDED', voided_at=?, voided_by=?, void_reason='续证生效：批件获批日期早于延续获批日期', row_version=row_version+1
                      WHERE tenant_id=? AND certificate_id=? AND id IN (%s) AND status='APPLIED' AND deleted=0
                     """.formatted(String.join(",", java.util.Collections.nCopies(voidSelection.voidChangeIds().size(), "?"))),
                     concatArgs(businessClock.now(), command.actorId(), command.tenantId(), command.certificateId(), voidSelection.voidChangeIds()));
@@ -146,7 +150,7 @@ public class DccRegistrationCertificateActivationService {
             if (remaining == null || remaining != 0) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
         }
         requireSingle(certificateMapper.update(null,
-                new LambdaUpdateWrapper<DccRegistrationCertificateDO>()
+                activationMaster(command, certificate, activationSnapshot)
                         .eq(DccRegistrationCertificateDO::getId, command.certificateId())
                         .eq(DccRegistrationCertificateDO::getTenantId, command.tenantId())
                         .eq(DccRegistrationCertificateDO::getStatus, MASTER_STATUS_ACTIVE)
@@ -160,17 +164,74 @@ public class DccRegistrationCertificateActivationService {
                 REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
 
         publishProjection(command);
-        Long activationEventId = insertActivationEvent(command, certificate, activationSnapshot);
+        Long activationEventId = insertActivationEvent(command, certificate, activationSnapshot, voidSelection, pending.getApprovalDate());
         insertReplayRows(command, activationEventId, replay);
         businessEventNotifier.notifyRenewalCandidateActivated(
                 command.tenantId(), certificate.getOwnerCompanyId(), command.certificateId(), pending.getId(),
-                command.actorId(), command.idempotencyKey(), activationSnapshot.getProductName(),
+                command.actorId(), command.idempotencyKey(), DccRegistrationCertificateFacts.parse(activationSnapshot.getFactsJson()).displayName(activationSnapshot.getProductName()),
                 DccRegistrationCertificateBusinessEventNotifier.notificationNumber(activationSnapshot.getFactsJson()), pending.getEffectiveDate(), pending.getExpiryDate(),
                 cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                         activationSnapshot.getFactsJson()).getCertificateType());
         productCatalogRegistrationSyncService.syncByRegistrationCertificateId(command.certificateId());
         return new DccRegistrationCertificateActivationResult(command.certificateId(), command.currentVersionId(),
                 command.pendingVersionId(), activationSnapshot.getId(), true);
+    }
+
+    private DccRegistrationCertificateActivationResult activateFirstPublication(
+            DccRegistrationCertificateActivationCommand command, DccRegistrationCertificateDO certificate) {
+        if (certificate == null || !Objects.equals(certificate.getTenantId(), command.tenantId())
+                || !"PENDING_FIRST_EFFECTIVE".equals(certificate.getStatus())
+                || certificate.getCurrentVersionId() != null
+                || !Objects.equals(certificate.getPendingVersionId(), command.pendingVersionId())
+                || !Objects.equals(certificate.getRowVersion(), command.expectedRowVersion()))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        var pending = requireVersion(command.tenantId(), command.certificateId(), command.pendingVersionId(), VERSION_STATUS_PENDING);
+        if (pending.getEffectiveDate() == null || pending.getEffectiveDate().isAfter(businessClock.businessDate()))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        var snapshot = requireSnapshot(pending.getId(), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        requireSingle(versionMapper.update(null, new LambdaUpdateWrapper<DccRegistrationCertificateVersionDO>()
+                .eq(DccRegistrationCertificateVersionDO::getId, pending.getId())
+                .eq(DccRegistrationCertificateVersionDO::getTenantId, command.tenantId())
+                .eq(DccRegistrationCertificateVersionDO::getStatus, VERSION_STATUS_PENDING)
+                .set(DccRegistrationCertificateVersionDO::getStatus, VERSION_STATUS_CURRENT)), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        requireSingle(certificateMapper.update(null, activationMaster(command, certificate, snapshot)
+                .eq(DccRegistrationCertificateDO::getId, command.certificateId())
+                .eq(DccRegistrationCertificateDO::getTenantId, command.tenantId())
+                .eq(DccRegistrationCertificateDO::getStatus, "PENDING_FIRST_EFFECTIVE")
+                .eq(DccRegistrationCertificateDO::getPendingVersionId, pending.getId())
+                .eq(DccRegistrationCertificateDO::getRowVersion, command.expectedRowVersion())
+                .set(DccRegistrationCertificateDO::getStatus, MASTER_STATUS_ACTIVE)
+                .set(DccRegistrationCertificateDO::getCurrentVersionId, pending.getId())
+                .set(DccRegistrationCertificateDO::getPendingVersionId, null)
+                .set(DccRegistrationCertificateDO::getCurrentSnapshotId, snapshot.getId())
+                .setSql("row_version=row_version+1")), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        publishProjection(command);
+        insertActivationEvent(command, certificate, snapshot, new RenewalVoidSelection(false, List.of()), null);
+        productCatalogRegistrationSyncService.syncByRegistrationCertificateId(command.certificateId());
+        return new DccRegistrationCertificateActivationResult(command.certificateId(), null, pending.getId(), snapshot.getId(), true);
+    }
+
+    // The new company and project apply only when the corrected pending version actually becomes current.
+    private LambdaUpdateWrapper<DccRegistrationCertificateDO> activationMaster(
+            DccRegistrationCertificateActivationCommand command, DccRegistrationCertificateDO certificate,
+            DccRegistrationCertificateSnapshotDO snapshot) {
+        var update = new LambdaUpdateWrapper<DccRegistrationCertificateDO>();
+        var owners = jdbcTemplate.queryForList("""
+                SELECT owner_company_id FROM dcc_registration_certificate_audit
+                 WHERE tenant_id=? AND certificate_id=? AND version_id=? AND result='SUCCESS'
+                   AND event_type='MODIFY_CERTIFICATE_ATTRIBUTES' AND event_key LIKE 'DIRECT_CORRECTION:%'
+                 ORDER BY id DESC LIMIT 1
+                """, Long.class, command.tenantId(), command.certificateId(), command.pendingVersionId());
+        if (!owners.isEmpty()) {
+            var facts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
+            if (facts.boundProjectCodeIds().isEmpty() || owners.get(0) == null)
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+            update.set(DccRegistrationCertificateDO::getOwnerCompanyId, owners.get(0))
+                    .set(DccRegistrationCertificateDO::getFirstObtainedDate, facts.getFirstObtainedDate())
+                    .set(DccRegistrationCertificateDO::getProjectCodeId, facts.boundProjectCodeIds().get(0));
+            certificate.setOwnerCompanyId(owners.get(0));
+        }
+        return update;
     }
 
     private DccRegistrationCertificateSnapshotDO buildActivationSnapshot(
@@ -185,7 +246,8 @@ public class DccRegistrationCertificateActivationService {
         List<Long> retainedChanges = domestic ? changes.stream().filter(DccRegistrationCertificateRenewalChange::isApplied)
                 .map(DccRegistrationCertificateRenewalChange::id)
                 .filter(id -> !voidSelection.voidChangeIds().contains(id)).toList() : List.of();
-        if (changeRows.isEmpty() && (!domestic || (retainedChanges.isEmpty()
+        boolean expiredAtActivation = domestic && pendingFacts.isExpired(businessClock.businessDate());
+        if (changeRows.isEmpty() && !expiredAtActivation && (!domestic || (retainedChanges.isEmpty()
                 && (pendingFacts.getDomesticChangeIds() == null || pendingFacts.getDomesticChangeIds().isEmpty())))) {
             return pendingSnapshot;
         }
@@ -205,7 +267,7 @@ public class DccRegistrationCertificateActivationService {
         replayFacts.setCertificateNo(pendingFacts.getCertificateNo());replayFacts.setClassification(pendingFacts.getClassification());
         replayFacts.setFirstObtainedDate(pendingFacts.getFirstObtainedDate());replayFacts.setApprovalDate(pendingFacts.getApprovalDate());
         replayFacts.setEffectiveDate(pendingFacts.getEffectiveDate());replayFacts.setExpiryDate(pendingFacts.getExpiryDate());
-        replayFacts.setCertificateStatus(pendingFacts.getCertificateStatus());
+        replayFacts.setCertificateStatus(expiredAtActivation ? "EXPIRED" : pendingFacts.getCertificateStatus());
         if ("CE".equals(replayFacts.getCertificateType()) && replayFacts.getCeCertificates() != null
                 && !replayFacts.getCeCertificates().isEmpty())
             replayFacts.getCeCertificates().get(replayFacts.getCeCertificates().size()-1).setCertificateNo(pendingFacts.getCertificateNo());
@@ -236,6 +298,9 @@ public class DccRegistrationCertificateActivationService {
         Long entrustedSourceSnapshotId = pendingSnapshot.getId();
         Long sourceChangeId = null;
         for (ReplayChange row : changeRows) {
+            // The candidate was copied from the approved source. Keep pre-existing approval
+            // links in the audit trail without overwriting later corrections to the candidate.
+            if (row.inBaseline()) continue;
             Long changeId = row.change().id();
             DccRegistrationCertificateSnapshotDO changeSnapshot = snapshotMapper.selectById(row.change().resultingSnapshotId());
             if (changeSnapshot == null || !Objects.equals(changeSnapshot.getTenantId(), command.tenantId())
@@ -297,18 +362,23 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private RenewalVoidSelection renewalVoidSelection(DccRegistrationCertificateActivationCommand command) {
-        List<String> details = jdbcTemplate.query("""
-                SELECT detail_json FROM dcc_registration_certificate_lifecycle_event
-                 WHERE tenant_id=? AND certificate_id=? AND target_version_id=? AND event_type=?
-                """, (rs, rowNum) -> rs.getString(1), command.tenantId(), command.certificateId(),
-                command.pendingVersionId(), EVENT_TYPE_RENEWAL_UPLOADED);
-        if (details.size() != 1) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
-        Map<?, ?> parsed = JsonUtils.parseObject(details.get(0), Map.class);
-        Object original = parsed == null ? null : parsed.get("voidOriginalCertificate");
-        Object ids = parsed == null ? null : parsed.get("voidChangeIds");
-        List<Long> changeIds = ids instanceof List<?> list ? list.stream()
-                .map(value -> value instanceof Number number ? number.longValue() : Long.valueOf(String.valueOf(value))).toList() : List.of();
-        return new RenewalVoidSelection(Boolean.TRUE.equals(original), changeIds);
+        var pending = versionMapper.selectById(command.pendingVersionId());
+        var facts = DccRegistrationCertificateFacts.parse(requireSnapshot(
+                command.pendingVersionId(), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT).getFactsJson());
+        if (!"DOMESTIC".equals(facts.getCertificateType())) return new RenewalVoidSelection(false, List.of());
+        if (pending.getApprovalDate() == null)
+            throw new ServiceException(400, "延续获批日期缺失，不能自动切换");
+        List<Long> ids = jdbcTemplate.query("""
+                SELECT id, approval_date FROM dcc_registration_certificate_change
+                 WHERE tenant_id=? AND certificate_id=? AND status='APPLIED' AND deleted=0
+                 ORDER BY id
+                """, (rs, index) -> {
+            var date = rs.getObject("approval_date", java.time.LocalDate.class);
+            if (date == null) throw new ServiceException(400,
+                    "历史批件获批日期缺失，需复核记录：" + rs.getLong("id"));
+            return date.isBefore(pending.getApprovalDate()) ? rs.getLong("id") : null;
+        }, command.tenantId(), command.certificateId());
+        return new RenewalVoidSelection(false, ids.stream().filter(Objects::nonNull).toList());
     }
 
     private static Object[] concatArgs(Object first, Object second, Object third, Object fourth, List<Long> ids) {
@@ -337,6 +407,18 @@ public class DccRegistrationCertificateActivationService {
                 .findFirst()
                 .orElseThrow(() -> new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE));
         List<ReplayChange> replay = new java.util.ArrayList<>();
+        // Changes already approved when the renewal was submitted also remain applicable
+        // when their actual approval date is on or after the renewal approval date.
+        for (LifecycleRow row : rows) {
+            if (row.eventSequence() >= renewal.eventSequence()) break;
+            var change = byEvent.get(row.id());
+            if (change != null && change.isApplied() && !selection.voidChangeIds().contains(change.id())
+                    && Objects.equals(row.sourceVersionId(), command.currentVersionId())) {
+                if (change.resultingSnapshotId() == null || change.resultingRevision() == null)
+                    throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+                replay.add(new ReplayChange(row.eventSequence(), change, true));
+            }
+        }
         int expectedSequence = renewal.eventSequence();
         for (LifecycleRow row : rows.stream()
                 .filter(item -> item.eventSequence() >= renewal.eventSequence())
@@ -362,7 +444,7 @@ public class DccRegistrationCertificateActivationService {
                             && !Objects.equals(change.resultingRevision(), row.baselineSnapshotRevision()))) {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
                 }
-                replay.add(new ReplayChange(row.eventSequence(), change));
+                replay.add(new ReplayChange(row.eventSequence(), change, false));
             }
             expectedSequence++;
         }
@@ -406,7 +488,8 @@ public class DccRegistrationCertificateActivationService {
 
     private Long insertActivationEvent(DccRegistrationCertificateActivationCommand command,
                                        DccRegistrationCertificateDO certificate,
-                                       DccRegistrationCertificateSnapshotDO activationSnapshot) {
+                                       DccRegistrationCertificateSnapshotDO activationSnapshot,
+                                       RenewalVoidSelection selection, java.time.LocalDate approvalDate) {
         Integer nextSequence = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(MAX(event_sequence), 0) + 1
                   FROM dcc_registration_certificate_lifecycle_event
@@ -424,7 +507,8 @@ public class DccRegistrationCertificateActivationService {
                     activationSnapshot.getId(), command.idempotencyKey(), EVENT_TYPE_ACTIVATION_APPLIED,
                     nextSequence, command.expectedRowVersion(), activationSnapshot.getRevisionNo(),
                     command.actorId(), JsonUtils.toJsonString(new ActivationDetail(command.certificateId(),
-                            command.currentVersionId(), command.pendingVersionId(), activationSnapshot.getId())),
+                            command.currentVersionId(), command.pendingVersionId(), activationSnapshot.getId(),
+                            approvalDate, selection.voidOriginalCertificate(), selection.voidChangeIds())),
                     businessClock.now(), String.valueOf(command.actorId()));
             requireSingle(affected, REGISTRATION_CERTIFICATE_ACTIVATION_EVENT_CONFLICT);
         } catch (DuplicateKeyException exception) {
@@ -477,7 +561,7 @@ public class DccRegistrationCertificateActivationService {
                 """, (rs, rowNum) -> new ExistingActivation(
                 rs.getLong("id"),
                 rs.getLong("certificate_id"),
-                rs.getLong("source_version_id"),
+                rs.getObject("source_version_id", Long.class),
                 rs.getLong("target_version_id"),
                 rs.getLong("target_snapshot_id")), tenantId, eventKey, EVENT_TYPE_ACTIVATION_APPLIED);
         return rows.isEmpty() ? null : rows.get(0);
@@ -565,7 +649,7 @@ public class DccRegistrationCertificateActivationService {
                 || command.actorId() == null || command.actorId() <= 0
                 || command.certificateId() == null || command.certificateId() <= 0
                 || command.expectedRowVersion() == null || command.expectedRowVersion() <= 0
-                || command.currentVersionId() == null || command.currentVersionId() <= 0
+                || command.currentVersionId() != null && command.currentVersionId() <= 0
                 || command.pendingVersionId() == null || command.pendingVersionId() <= 0
                 || isBlank(command.idempotencyKey()) || isBlank(command.requestTraceId())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
@@ -596,7 +680,7 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private record ChangeItem(String itemType, String afterValueJson) { }
-    private record ReplayChange(int eventSequence, DccRegistrationCertificateRenewalChange change) { }
+    private record ReplayChange(int eventSequence, DccRegistrationCertificateRenewalChange change, boolean inBaseline) { }
     private record ReplayResult(DccRegistrationCertificateSnapshotDO snapshot, Long entrustedSourceSnapshotId,
                                 Long sourceChangeId) { }
 
@@ -609,7 +693,8 @@ public class DccRegistrationCertificateActivationService {
     }
 
     private record ActivationDetail(Long certificateId, Long oldVersionId, Long currentVersionId,
-                                    Long currentSnapshotId) {
+                                    Long currentSnapshotId, java.time.LocalDate renewalApprovalDate,
+                                    boolean voidOriginalCertificate, List<Long> voidChangeIds) {
     }
 
     private record ReplayDetail(Long sourceEventId, Long targetSnapshotId) {
