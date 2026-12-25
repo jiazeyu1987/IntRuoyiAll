@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const docs = [
   ['change', 'e2e_test/registration/biangeng/registration-certificate-change-e2e-acceptance.md'],
   ['qa change', 'docs/qa/registration-certificate-change-e2e-acceptance.md'],

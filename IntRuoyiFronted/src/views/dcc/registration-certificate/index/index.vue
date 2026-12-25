@@ -133,7 +133,7 @@
                       :model-value="allCertificatesSelected"
                       :indeterminate="selectedCertificates.length > 0 && !allCertificatesSelected"
                       :disabled="!currentQuerySucceeded || !total || selectingAll || deletingCertificate"
-                      @change="toggleAllCertificates"
+                      @change="handleToggleAllCertificates"
                     />
                   </template>
                   <template #default="{ row }">
@@ -196,8 +196,8 @@
                   fixed="right" :resizable="false" :width="getCurrentColumnWidthString('actions', 88)">
                   <template #default="{ row }">
                     <el-button
-                      v-if="actionsFor(row).some(item => !item.disabled)"
-                      link type="primary" :disabled="!currentQuerySucceeded"
+                      v-if="actionsFor(row).some(item => item.visible)"
+                      link type="primary" :disabled="!currentQuerySucceeded || !actionsFor(row).some(item => !item.disabled)"
                       @click.stop="openModify(row)">修改</el-button>
                     <span v-else>—</span>
                   </template>
@@ -450,12 +450,14 @@ const toggleAllCertificates = async (checked: boolean | string | number) => {
     if (rows.size !== versionTotal.value || list.value.some(row =>
       rows.get(String(row.versionId))?.rowVersion !== row.rowVersion)) throw new Error(changed)
     selectedCertificates.value = [...rows.values()]
-  } catch (error) {
-    message.error(error instanceof Error ? error.message : '全选注册证失败，请重新查询')
   } finally {
     selectingAll.value = false
   }
 }
+const handleToggleAllCertificates = (checked: boolean | string | number) =>
+  toggleAllCertificates(checked).catch((error: unknown) => {
+    message.error(error instanceof Error ? error.message : '全选注册证失败，请重新查询')
+  })
 const showUploadDialog = ref(false)
 const showUploadDrafts = ref(false)
 const uploadDraftId = ref<string>()

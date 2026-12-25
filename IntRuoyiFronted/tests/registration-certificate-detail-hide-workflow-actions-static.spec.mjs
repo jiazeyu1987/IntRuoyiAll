@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 const exists = (relativePath) => existsSync(join(root, relativePath))
 
@@ -36,7 +37,7 @@ assert.match(fields, /supplement\.push\(fact\('changeDescription'\), fact\('othe
 assert.match(labels, /remark:\s*'备注'/)
 assert.match(fields, /function snapshotEnterpriseNames\(snapshot: ArchiveSnapshot\)[\s\S]*?snapshot\.enterpriseNames[\s\S]*?snapshot\.entrustedEnterprisesJson[\s\S]*?return item\.enterpriseName/,
   'enterprise names must come from the saved names or enterprise entries on the same snapshot')
-assert.match(fields, /if \(!fda && yesNo\(s\.entrustedProduction\) === '是'\) \{\s*const enterprises = snapshotEnterpriseNames\(s\)\s*first\.push\(field\(facts, 'entrustedProduction', '是'\), field\(facts, 'entrustedEnterpriseName', enterprises, '受托企业名称'\)/,
+assert.match(fields, /if \(yesNo\(s\.entrustedProduction\) === '是'\) \{\s*const enterprises = snapshotEnterpriseNames\(s\)\s*first\.push\(field\(facts, 'entrustedProduction', '是'\), field\(facts, 'entrustedEnterpriseName', enterprises, '受托企业名称'\)/,
   'only expressly entrusted production shows the selected snapshot companies in the first line')
 assert.match(workspace, /aria-label="查看历史快照" @change="switchSnapshot\(\(\$event\.target as HTMLSelectElement\)\.value\)"/)
 assert.match(workspace, /<button role="tab" data-tab="changes"[^>]*>\{\{ filing \|\| data\.type === 'FDA' \? '变更记录' : '变更与延续记录' \}\}<\/button>[\s\S]*?<div class="left" :hidden="tab !== 'changes'">\s*<div class="scroll">\s*<RegistrationRecords\s+:records="records"/,

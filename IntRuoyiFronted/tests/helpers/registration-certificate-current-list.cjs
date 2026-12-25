@@ -22,7 +22,7 @@ const rowClass = new Function('return ' + table[0].match(/:row-class-name="([^"]
 const names = [
   'REGISTRATION_CERTIFICATE_MANAGER_ROLE', 'canDeleteRegistrationCertificate', 'deletingCertificate',
   'isCurrentColumnVisible', 'getCurrentColumnWidthString', 'openDetail', 'openRow',
-  'openModify', 'actionsFor', 'selectedRow', 'showActions'
+  'openModify', 'enterAction', 'actionsFor', 'selectedRow', 'showActions'
 ]
 const ast = ts.createSourceFile('index.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declarations = ast.statements.filter(node => ts.isVariableStatement(node) &&

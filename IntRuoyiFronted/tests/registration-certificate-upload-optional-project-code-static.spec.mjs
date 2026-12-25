@@ -34,7 +34,7 @@ assert.match(
   'owner company candidates must come from the upload-owned company endpoint'
 )
 
-const uploadDialog = read(uploadDialogPath)
+const uploadDialog = read(uploadDialogPath).replace(/\r\n/g, '\n')
 assert.equal(
   (uploadDialog.match(/<el-form-item label="项目代码"/g) || []).length,
   0,
@@ -47,8 +47,8 @@ assert.match(companyNameItem, /v-model="companyId"/)
 assert.match(companyNameItem, /:value="item.id"/)
 assert.match(companyNameItem, /remote :remote-method="searchOwnerCompanies"/)
 assert.match(uploadDialog, /getUploadOwnerCompanies\(\{ keyword \}\)/)
-assert.match(uploadDialog, /getUploadEntrustedEnterprises\(\{ keyword \}\)/)
-assert.match(uploadDialog, /<input id="creation-product-name" v-model="productName"/)
+assert.match(uploadDialog, /getUploadEntrustedEnterprises\(\{ keyword, certificateType \}\)/)
+assert.match(uploadDialog, /<input id="creation-product-name" :aria-required="facts.certificateType === 'DOMESTIC'" v-model="productName"/)
 assert.doesNotMatch(uploadDialog, /getProduct|getUploadProjectProduct|requireDccProductCode|autoFilledProductName|applyProjectCode|CatalogProductPicker/)
 assert.equal((uploadDialog.match(/<label for="creation-project"/g) || []).length, 1)
 assert.match(uploadDialog, /<label for="creation-project"><span class="required-mark">\*<\/span>系统项目代码/)
@@ -57,14 +57,16 @@ const projectSearch = uploadDialog.slice(uploadDialog.indexOf('const searchProje
 assert.doesNotMatch(projectSearch, /productName\.value\s*=|facts\.value\.(productNameEn|tradeName|productCode)\s*=/)
 const submitBlock = uploadDialog.slice(uploadDialog.indexOf('const submit=async'), uploadDialog.indexOf('watch(filing'))
 assert.match(submitBlock, /if \(!hasSelectedProjects\.value\)[\s\S]*?请选择系统项目代码[\s\S]*?new FormData\(\)/)
-assert.match(submitBlock, /if\(!companyId.value \|\| !productName.value.trim\(\)\)/)
+assert.match(submitBlock, /if\(!companyId.value\)throw new Error\('请选择数据所属公司'\)[\s\S]*if\(facts.value.certificateType === 'DOMESTIC' && !productName.value.trim\(\)\)/)
 assert.match(submitBlock, /payload\.append\('companyId',\s*String\(companyId\.value\)\)/)
 assert.doesNotMatch(submitBlock, /payload\.append\('companyName'/)
 assert.match(submitBlock, /payload\.append\('productName',\s*productName\.value\.trim\(\)\)/)
 assert.match(submitBlock, /payload\.append\('projectCodeId',\s*String\(selectedProjects\[0\]\)\)/)
-assert.match(submitBlock, /projectCodeIds: selectedProjects/)
+assert.match(submitBlock, /const selectedProjects = selectedProjectIds\(\)[\s\S]*const submittedFacts = submittedValues\(selectedProjects\)[\s\S]*JSON\.stringify\(submittedFacts\)/)
+const serialized = uploadDialog.slice(uploadDialog.indexOf('const submittedValues ='),uploadDialog.indexOf('const enterpriseNames ='))
+assert.match(serialized, /projectCodeIds: selected }/)
 for (const key of ['catalogDetailIds', 'projectProduct', 'projectProducts', 'projectCode']) {
-  assert.ok(submitBlock.includes('delete submittedFacts.' + key))
+  assert.ok(serialized.includes('delete values.' + key + '\n'))
 }
 assert.match(submitBlock, /submitRegistrationCertificateUpload\(payload,submissionKey\.get\(\)\)/)
 console.log('PASS: upload requires an authorized project and excludes product associations')

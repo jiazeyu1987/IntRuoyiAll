@@ -19,7 +19,15 @@ test('new, change and renewal use the same grid with the original material bindi
     assert.match(page, /class="upload-category__rows"/)
     const secondary = page.match(/<UploadMaterialSlot\b[^>]*\bv-model="(?!files"|attachments")[^>]*>/g)
     assert.ok(secondary?.length, 'missing attachment rows')
-    for (const row of secondary) assert.match(row, /\bgrouped\b/)
+    for (const row of secondary) {
+      if (/\bv-model="fdaListingFiles"/.test(row)) {
+        assert.match(row, /v-if="isFdaExempt\(facts\)"/)
+        assert.match(row, /\bprototype\b[^>]*title="列名截图" hint="选择文件（选传）"/)
+      } else if (/\bv-model="instructionFiles"/.test(row)) {
+        assert.equal(page, change)
+        assert.match(row, /prototype required title="说明书"/)
+      } else assert.match(row, /\bgrouped\b/)
+    }
   }
   for (const page of [create, change]) {
     assert.match(page, /class="field-wrap">\s*<label/)

@@ -1,11 +1,11 @@
 <template>
-  <el-dialog v-model="dialogVisible" data-testid="registration-certificate-upload-dialog" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '驳回申请修改重提' : '新建注册证'" width="980px" @closed="handleClosed">
+  <el-dialog v-model="dialogVisible" data-testid="registration-certificate-upload-dialog" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '驳回申请修改重提' : '新建注册证'" width="980px" :before-close="requestClose" @closed="handleClosed">
     <template #header>
       <div class="certificate-creation-heading">
-        <div class="certificate-creation-title"><h1>{{ requestId ? '驳回申请修改重提' : '新建注册证' }}</h1><span class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
-        <button type="button" class="certificate-close" aria-label="关闭" :disabled="saving" @click="dialogVisible=false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        <div class="certificate-creation-title"><h1>{{ requestId ? '驳回申请修改重提' : '新建注册证' }}</h1><span v-if="!restoring" class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
+        <button type="button" class="certificate-close" aria-label="关闭" :disabled="saving" @click="requestClose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
       </div>
-      <div class="certificate-type-bar"><span class="certificate-type-label"><span class="required-mark">*</span>注册证类型</span>
+      <div v-if="!restoring" class="certificate-type-bar"><span class="certificate-type-label"><span class="required-mark">*</span>注册证类型</span>
         <div class="certificate-type-tabs" role="tablist" aria-label="注册证类型">
           <button type="button" role="tab" :disabled="saving || hydrating" :aria-selected="facts.certificateType === 'DOMESTIC'" :class="{ 'is-active': facts.certificateType === 'DOMESTIC' }" @click="facts.certificateType='DOMESTIC'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg><span>国内</span><small>NMPA</small></button>
           <button type="button" role="tab" :disabled="saving || hydrating" :aria-selected="facts.certificateType === 'CE'" :class="{ 'is-active': facts.certificateType === 'CE' }" @click="facts.certificateType='CE'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>CE</span><small>EU CE</small></button>
@@ -13,8 +13,17 @@
         </div>
       </div>
     </template>
+    <UploadLeaveGuard
+      ref="leaveGuard"
+      :dirty="dirty"
+      :busy="saving"
+      :save-disabled="projectLoading || hydrating || !!prefillError"
+      :save="saveAndLeave"
+      @leave="dialogVisible = false"
+    />
     <div v-loading="hydrating || saving" class="registration-certificate-upload-body">
-      <form novalidate :inert="saving || hydrating || undefined" @submit.prevent="submit">
+      <p v-if="restoring" role="status">{{ prefillError || '正在读取申请内容…' }}</p>
+      <form v-else novalidate :inert="saving || hydrating || undefined" @submit.prevent="submit">
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">填写所属公司和系统项目代码</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
@@ -82,11 +91,11 @@
       </form>
     </div>
     <template #footer>
-      <p v-if="!hydrating && (prefillError || formHint)" class="certificate-form-hint" role="status">{{ prefillError || formHint }}</p>
-      <div class="certificate-footer">
+      <p v-if="!hydrating && !restoring && (prefillError || formHint)" class="certificate-form-hint" role="status">{{ prefillError || formHint }}</p>
+      <div v-if="!restoring" class="certificate-footer">
         <div class="certificate-completion" :class="{ 'is-complete': readyForApproval }"><span class="certificate-progress-dot"></span><span>必填项进度</span><strong>{{completion.completed}} / {{completion.total}}</strong><div class="certificate-progress-track" role="progressbar" :aria-valuenow="completion.completed" :aria-valuemax="completion.total" aria-valuemin="0" aria-label="必填项完成进度"><span :style="{ width: `${completion.completed / completion.total * 100}%` }"></span></div><span class="certificate-progress-badge">{{ completionHint }}</span></div>
         <div class="certificate-footer-actions">
-          <button type="button" class="certificate-button" :disabled="saving" @click="dialogVisible=false">取消</button>
+          <button type="button" class="certificate-button" :disabled="saving" @click="requestClose">取消</button>
           <button v-if="!requestId" type="button" class="certificate-button" :disabled="saving || hydrating || projectLoading || !!prefillError" @click="saveDraft">
             {{ savingDraft ? '正在暂存...' : '暂存' }}
           </button>
@@ -111,6 +120,7 @@ import { getMyRegistrationCertificateUpload, getUploadEntrustedEnterprises, getU
 import { systemProjectIds } from '../shared/systemProjects'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
+import UploadLeaveGuard from './UploadLeaveGuard.vue'
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
@@ -140,6 +150,9 @@ const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrusted
 const companies=ref<DccRegistrationCertificateUploadCompanyRespVO[]>([]),projects=ref<DccRegistrationCertificateUploadProjectCodeRespVO[]>([]),enterprises=ref<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>([])
 const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),error=ref('')
 const hydrating=ref(false), prefillError=ref('')
+const restoring = computed(() => !!(props.draftId || props.requestId) && (hydrating.value || !!prefillError.value))
+const leaveGuard = ref<InstanceType<typeof UploadLeaveGuard>>()
+const requestClose = () => leaveGuard.value?.requestLeave()
 const originalTaskProjectId = ref<string>()
 const draftTaskId = ref<number|string>()
 const editingDraftId = ref<string>()
@@ -186,7 +199,7 @@ const clearFiles = () => { for (const slot of Object.values(materialSlots)) slot
 const materialValidationAttempted=ref(false)
 const selectedCompany = computed(() => companies.value.find(c => String(c.id) === String(companyId.value)))
 const domesticRequired = computed(() => !filing.value && facts.value.certificateType === 'DOMESTIC'
-  && selectedCompany.value?.name.trim() === '上海瑛泰医疗器械股份有限公司')
+  && selectedCompany.value?.name?.trim() === '上海瑛泰医疗器械股份有限公司')
 const primaryRequired = computed(() => !filing.value && !isFdaExempt(facts.value) && (facts.value.certificateType !== 'DOMESTIC' || domesticRequired.value))
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&primaryRequired.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
 const hasRetained=(kind:string)=>retainedFiles.value.some(f=>f.retained&&f.fileKind===kind)
@@ -262,7 +275,11 @@ const completion = computed(() => {
 })
 
 const invalidDates = computed(() => dateOrderError(facts.value, true))
+const missingCompanyName = computed(() => !filing.value && facts.value.certificateType === 'DOMESTIC'
+ && selectedCompany.value && !selectedCompany.value.name?.trim()
+ ? '数据所属公司名称缺失，无法判断附件要求，请重新选择公司' : '')
 const formHint = computed(() => {
+ if (missingCompanyName.value) return missingCompanyName.value
  if (invalidDates.value) return invalidDates.value
  const missing = completion.value.missing
  if (missing.length) return '待补齐：' + missing.slice(0, 4).join('、') + (missing.length > 4 ? ' 等' + missing.length + '项' : '')
@@ -373,11 +390,18 @@ const searchEnterprises = async (keyword = '') => {
 }
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
 // 只在本次弹窗内保留各类型的表单和文件引用，暂存和提交仍只读取当前类型。
+const savedSnapshot = ref('')
 const activeDraft = reactive({
+ savedSnapshot, editingDraftId, draftRevision,
  facts, productName, companyId, projectCodeIds, companies, projects, enterprises,
  entrustedProduction, selfProduction, entrustedEnterpriseIds, ...materialSlots
 })
-const typeDrafts = new Map<CertificateFacts['certificateType'], typeof activeDraft>()
+type CertificateType = CertificateFacts['certificateType']
+const typeDrafts = new Map<CertificateType, {
+ form: typeof activeDraft
+ retry: typeof lastSave
+ changed: boolean
+}>()
 const resetForm = () => {
  typeDrafts.clear()
  submissionKey.clear()
@@ -429,8 +453,33 @@ const submittedValues = (selected: Array<number | string>): CertificateFacts => 
 }
 const enterpriseNames = () => !entrustedProduction.value ? [] :
  entrustedEnterpriseIds.value.map(name => String(name).trim())
-const saveDraft = async () => {
- if (saving.value || hydrating.value || projectLoading.value || prefillError.value || props.requestId) return
+// 对比输入和附件身份，忽略上传组件自行分配的展示状态及新建时的空白默认行。
+const draftSnapshot = (type = facts.value.certificateType) => {
+ const values = { ...facts.value, certificateType: type }
+ if (!draftRevision.value) {
+  const rows = values.ceCertificates
+  if (rows?.length === 1 && rows[0].revision === 'Rev.00' && !rows[0].certificateNo && !rows[0].issueDate)
+   delete values.ceCertificates
+ }
+ const materials = Object.entries(materialSlots).flatMap(([slot, list]) =>
+  list.value.map((file: UploadUserFile & { draftFileId?: string | number }) =>
+   [slot, file.draftFileId, file.raw?.uid, file.name, file.size]))
+ return JSON.stringify([
+  companyId.value, projectCodeIds.value, productName.value, entrustedProduction.value,
+  selfProduction.value, entrustedEnterpriseIds.value, values, materials
+ ], (key, value) => {
+  if (!draftRevision.value && key === 'certificateType') return undefined
+  if (value === '' || value == null || (Array.isArray(value) && !value.length)) return undefined
+  return value
+ })
+}
+const dirty = computed(() => dialogVisible.value && !props.requestId && !hydrating.value &&
+ !prefillError.value && (draftSnapshot() !== savedSnapshot.value ||
+  [...typeDrafts.values()].some(draft => draft.changed)))
+
+const saveDraft = async () => persistDraft(true)
+const persistDraft = async (notify: boolean) => {
+ if (saving.value || hydrating.value || projectLoading.value || prefillError.value || props.requestId) return false
  saving.value = savingDraft.value = true
  error.value = ''
  try {
@@ -457,13 +506,28 @@ const saveDraft = async () => {
   restoreMaterials(values, materialSlots, saved.files, viewDraftFile)
   draftRevision.value = saved.revision
   lastSave = undefined
-  message.success('已暂存，可在“我的草稿”中继续编辑')
+  savedSnapshot.value = draftSnapshot()
+  if (notify) message.success('已暂存，可在“我的草稿”中继续编辑')
+  return true
  } catch (e) {
   error.value = '暂存失败，已保留本页内容。' + (e instanceof Error ? e.message : String(e))
   message.error(error.value)
+  return false
  } finally {
   saving.value = savingDraft.value = false
  }
+}
+// 普通暂存只写当前类型。退出前逐个保存其余修改，失败时停留在出错的表单。
+const saveAndLeave = async () => {
+ if (draftSnapshot() !== savedSnapshot.value && !(await persistDraft(false))) return false
+ for (const [type, draft] of [...typeDrafts]) {
+  if (!draft.changed) continue
+  facts.value.certificateType = type
+  await nextTick()
+  if (!(await persistDraft(false))) return false
+ }
+ message.success('已暂存，可在“我的草稿”中继续编辑')
+ return true
 }
 // A corrected field clears a local form error only. Errors from approval submission must stay visible.
 const localValidationError = ref('')
@@ -496,6 +560,7 @@ const submit=async()=>{
   const selectedProjects = selectedProjectIds()
   if(productName.value.trim().length>255)throw new Error(facts.value.certificateType === 'DOMESTIC' ? '产品中文名称不能超过255个字符' : '产品名称备注不能超过255个字符')
   if(!companyId.value)throw new Error('请选择数据所属公司')
+  if (missingCompanyName.value) throw new Error(missingCompanyName.value)
   if(facts.value.certificateType === 'DOMESTIC' && !productName.value.trim())throw new Error('请填写产品中文名称')
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined))throw new Error('请选择是否委托生产和是否自行生产')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
@@ -531,7 +596,15 @@ const certificateType = () => facts.value.certificateType
 watch(certificateType, (type, previous) => {
  if (!props.modelValue || hydrating.value || type === previous) return
  // 标签已改写类型，保存时还原离开前的类型。
- typeDrafts.set(previous, { ...activeDraft, facts: { ...facts.value, certificateType: previous } })
+ // 办理任务只保留指定项目，不从其他类型恢复产品、附加项目或附件。
+ if (taskProjectId.value == null) {
+  typeDrafts.set(previous, {
+   form: { ...activeDraft, facts: { ...facts.value, certificateType: previous } },
+   retry: lastSave,
+   changed: draftSnapshot(previous) !== savedSnapshot.value
+  })
+ }
+ lastSave = undefined
  ++companySearchVersion
  companyLoading.value = false
  ++enterpriseSearchVersion
@@ -541,7 +614,9 @@ watch(certificateType, (type, previous) => {
  if (draft) {
   restoringType = true
   try {
-   Object.assign(activeDraft, draft)
+   typeDrafts.delete(type)
+   Object.assign(activeDraft, draft.form)
+   lastSave = draft.retry
   } finally {
    restoringType = false
   }
@@ -554,6 +629,11 @@ watch(certificateType, (type, previous) => {
   entrustedEnterpriseIds.value = []
   enterprises.value = []
   clearFiles()
+  if (taskProjectId.value == null) {
+   editingDraftId.value = undefined
+   draftRevision.value = 0
+  }
+  if (!props.draftId) savedSnapshot.value = draftSnapshot()
  }
  restoreRetainedFiles()
  materialValidationAttempted.value = false
@@ -666,7 +746,11 @@ watch([() => props.modelValue, () => props.requestId, () => props.draftId], asyn
   if (requestId || savedId) prefillError.value = error.value
  } finally {
   await nextTick()
-  if (current === generation) hydrating.value = false
+  if (current === generation) {
+   hydrating.value = false
+   await nextTick()
+   if (current === generation) savedSnapshot.value = draftSnapshot()
+  }
  }
 })
 </script>

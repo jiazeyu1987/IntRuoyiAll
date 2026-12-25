@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 
 const renewalServicePath =
@@ -39,15 +40,14 @@ assert.match(
   'future-effective renewals must remain pending'
 )
 
-const eligibility = list.slice(list.indexOf('const mayRenew ='), list.indexOf('const openDetail ='))
-assert.match(list, /const canRenewRegistrationCertificate = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\) \|\|\s*checkRole\(\['dcc_registration_certificate_upload'\]\)/)
-assert.match(list, /row\.status === 'CURRENT' && \(canChangeRegistrationCertificate \|\| mayRenew\(row\)\)"\s+link[^>]*:disabled="row\.hasPendingChange \|\| row\.hasPendingRenewal \|\| !currentQuerySucceeded"\s+@click\.stop="openModify\(row\)">修改/)
-assert.match(eligibility, /row\.status === 'CURRENT' && !isFiling\(parseFacts\(row\.factsJson\)\) &&\s*parseFacts\(row\.factsJson\)\.certificateType !== 'FDA' && canRenewRegistrationCertificate\.value/)
-assert.match(eligibility, /!canChangeRegistrationCertificate\.value && !mayRenew\(row\)[\s\S]*selectedModifyVersion\.value = row\.versionId[\s\S]*showModifyDialog\.value = true/)
+const eligibility = read(listPath.replace('index/index.vue', 'handling/options.ts'))
+assert.match(eligibility, /const current = row.status === 'CURRENT'/)
+assert.match(eligibility, /const uploader = checkRole\(\['dcc_registration_certificate_upload'\]\)/)
+assert.match(eligibility, /option\('renewal'[\s\S]*filing \? '一类备案不办理延续' : facts.certificateType === 'FDA' \? 'FDA 不办理延续' :\s*currentOnly \|\| \(uploader \|\| checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\)[\s\S]*row.hasPendingRenewal/)
+assert.match(list, /const enterAction[\s\S]*!actionsFor\(row\).some\(item => item.key === action && !item.disabled\)\) return[\s\S]*versionId: String\(row.versionId\)/)
 assert.doesNotMatch(eligibility, /versionNo/, 'renewal is allowed on subsequent current versions')
-const dialog = read(listPath.replace('index/index.vue', 'modify/ModifyDialog.vue'))
-assert.match(dialog, /const renewing = computed\(\(\) => !!materialChanges\.value\.renewalFile\?\.length\)/)
-assert.match(dialog, /if \(renewing\.value\) \{\s*if \(!canRenew\.value \|\| Object\.keys\(snapshotPayload\)\.length\)[\s\S]*buildRenewalPayload\([\s\S]*await submitRegistrationCertificateRenewal\(current\.certificateId, data, submissionKey\.get\(\)\)/)
-assert.doesNotMatch(dialog, /versionNo\s*(?:[<>]=?|[!=]+=)\s*1/)
+const dialog = read(listPath.replace('index/index.vue', 'renewal/RenewalDialog.vue'))
+assert.match(dialog, /payload.append\('currentVersionId', String\(props.certificate.versionId\)\)[\s\S]*payload.append\('file', selectedFile.value\)[\s\S]*await submitRegistrationCertificateRenewal\(\s*props.certificate.certificateId,\s*payload,\s*submissionKey.get\(\)/)
+assert.doesNotMatch(dialog, /versionNo\s*(?:[<>]=?|[!=]+=)\s*1|snapshotPayload/)
 
 console.log('registration certificate repeat renewal static contract passed')

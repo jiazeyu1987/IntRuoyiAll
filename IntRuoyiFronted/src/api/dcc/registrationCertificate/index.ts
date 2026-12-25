@@ -583,7 +583,7 @@ export const getUploadDraft = <Facts>(id: string) =>
   request.get<UploadDraft<Facts>>({ url: `${uploadDraftBase}/${id}` })
 export const saveUploadDraft = async <Facts>(data: FormData) => {
   const response = await request.upload<{ data: UploadDraft<Facts> }>({
-    url: uploadDraftBase, data, timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS
+    url: uploadDraftBase, data, timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS, ignoreErrorMessage: true
   })
   return response.data
 }

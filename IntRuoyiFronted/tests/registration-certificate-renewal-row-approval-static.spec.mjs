@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 const exists = (relativePath) => existsSync(join(root, relativePath))
 
@@ -43,25 +44,22 @@ assert.match(api, /DccRegistrationCertificateRenewalUploadReqVO[\s\S]*classifica
   'row-level renewal must allow changing category when category changes')
 
 const list = read(listPath)
-const modify = read(listPath.replace('index/index.vue','modify/ModifyDialog.vue'))
-const renewalPayload = read(listPath.replace('index/index.vue','modify/renewalPayload.ts'))
-assert.match(list, /<ModifyDialog[^>]*@saved="loadPage"/)
+const page = read(listPath.replace('index/index.vue', 'handling/HandlingPage.vue'))
+const options = read(listPath.replace('index/index.vue', 'handling/options.ts'))
+assert.match(list, /@click.stop="openModify\(row\)"[\s\S]*@click="enterAction\(item.key\)"/)
 assert.doesNotMatch(list, /RegistrationCertificateRenewalDialog|openRenewalDialog\(row\)|>\s*延续\s*<\/el-button>/)
-assert.match(list, /const canRenewRegistrationCertificate = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\)/)
-assert.match(list, /const mayRenew = [\s\S]*?row\.status === 'CURRENT' && !isFiling\(parseFacts\(row\.factsJson\)\)[\s\S]*?certificateType !== 'FDA' && canRenewRegistrationCertificate\.value/)
-const openModify = /const openModify = \(row:[\s\S]+?\n\}/.exec(list)?.[0] ?? ''
-assert.match(openModify, /row\.hasPendingChange \|\| row\.hasPendingRenewal[\s\S]*?return[\s\S]*?showModifyDialog\.value = true/)
-assert.match(modify, /!filing\.value &&\s*certificateType\.value !== 'FDA' &&[\s\S]*?renewal:upload/)
-assert.match(modify, /const renewing = computed\(\(\) => !!materialChanges\.value\.renewalFile\?\.length\)/)
-assert.match(modify, /仅凭有效期变化无法区分日期纠错和延续/)
-assert.match(modify, /if \(renewing\.value\) [\s\S]*?buildRenewalPayload\([\s\S]*?submitRegistrationCertificateRenewal\(current\.certificateId, data, submissionKey\.get\(\)\)/)
-assert.match(renewalPayload, /'expectedRowVersion',\s*String\(detail\.rowVersion\)/)
-assert.match(renewalPayload, /'currentVersionId',\s*String\(detail\.versionId\)/)
-assert.match(renewalPayload, /'voidOriginalCertificate'[\s\S]*'voidChangeIds'/)
-assert.match(renewalPayload, /approval>effective\|\|effective>=expiry/)
+assert.match(options, /option\('renewal'[\s\S]*filing \? '一类备案不办理延续' : facts.certificateType === 'FDA' \? 'FDA 不办理延续' :\s*currentOnly \|\| \(uploader \|\| checkPermi\(\['dcc:registration-certificate:renewal:upload'\]\)[\s\S]*row.hasPendingRenewal/)
+assert.match(list, /const openModify[\s\S]*!actionsFor\(row\).some\(item => !item.disabled\)\) return[\s\S]*selectedRow.value = row\s*showActions.value = true/)
+assert.match(page, /<RenewalDialog v-if="mayRenew && visited.has\('renewal'\)"[^>]*v-model="renewalOpen" embedded :certificate="certificate"[^>]*@saved="saved\('renewal'\)"/)
+assert.match(page, /const mayRenew = computed\(\(\) => canOpen\('renewal'\)\)/)
+assert.match(page, /const saved=[\s\S]*returnToList\(\)/)
+assert.doesNotMatch(read(listPath.replace('index/index.vue','modify/ModifyDialog.vue')), /submitRegistrationCertificateRenewal|renewalFile/)
 
 // The task and rejected-request flows still use the dedicated renewal form.
 const dialog = read(renewalDialogPath)
+assert.match(dialog, /await submitRegistrationCertificateRenewal\(\s*props.certificate.certificateId,\s*payload,\s*submissionKey.get\(\)/)
+assert.doesNotMatch(dialog, /payload.append\('(?:voidOriginalCertificate|voidChangeIds)'/, 'renewal cutoff is determined by the service')
+
 const dateOrderMessage = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const approvalDateMessage = '批准日期不能晚于当前日期'
 assert.match(dialog, /data-testid="registration-certificate-renewal-dialog"/,
@@ -140,8 +138,8 @@ for (const token of ['产品名称', '注册人名称', '型号规格', '结构�
   assert.doesNotMatch(dialog, new RegExp('<el-form-item[^>]*label="' + token + '"'),
     `renewal dialog must not expose editable non-renewal field ${token}`)
 }
-const styleStart = dialog.indexOf('<style')
-const styleEnd = dialog.indexOf('</style>')
+const styleStart = dialog.indexOf('<style lang="scss">')
+const styleEnd = dialog.indexOf('</style>', styleStart)
 assert.notEqual(styleStart, -1, 'renewal dialog must keep scoped layout styles')
 assert.notEqual(styleEnd, -1, 'renewal dialog must close the style block')
 const style = dialog.slice(styleStart, styleEnd)

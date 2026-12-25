@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mountColumns, renderCurrentList } from './helpers/registration-certificate-current-list.cjs'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8').replace(/\r\n/g, '\n')
 
 const listPath = 'src/views/dcc/registration-certificate/index/index.vue'
@@ -71,7 +72,8 @@ assert.match(currentActionPanel, /@click\.stop="openModify\(row\)">修改<\/el-b
 assert.doesNotMatch(currentActionPanel, />\s*(详情|变更|延续|删除)\s*</)
 assert.match(list, /@row-click="openRow"/)
 assert.match(list, /openDetail\(row\.certificateId, row\.versionId\)/)
-assert.match(list, /<ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" :version-id="selectedModifyVersion"/)
+assert.match(list, /selectedRow\.value = row\s*showActions\.value = true/)
+assert.match(list, /path: .\/mdm\/registration-certificate\/handling\/\$\{row\.certificateId\}.[\s\S]*query: \{ versionId: String\(row\.versionId\)/)
 assert.match(list, /@change="toggleCertificate\(row, \$event\)"/)
 assert.match(list, /@click\.stop="copyNumber\(row\)"/)
 

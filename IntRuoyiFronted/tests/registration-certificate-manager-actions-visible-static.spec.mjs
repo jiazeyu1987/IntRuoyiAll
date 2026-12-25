@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8').replace(/\r\n/g, '\n')
 
 const list = read('src/views/dcc/registration-certificate/index/index.vue')
@@ -24,7 +25,7 @@ const controllerRoot =
 const upload = read(controllerRoot + 'upload/DccRegistrationCertificateUploadController.java')
 const change = read(controllerRoot + 'change/DccRegistrationCertificateChangeController.java')
 const renewal = read(controllerRoot + 'renewal/DccRegistrationCertificateRenewalController.java')
-const modify = read('src/views/dcc/registration-certificate/modify/ModifyDialog.vue')
+const options = read('src/views/dcc/registration-certificate/handling/options.ts')
 
 // 查询本人的申请、上传、变更和延续分别受对应的后端授权约束。
 const actionRole = 'dcc_registration_certificate_upload'
@@ -36,15 +37,20 @@ for (const [name, suffix, controller, routes] of [
   const permission = 'dcc:registration-certificate:' + suffix
   const guard = "checkPermi(['" + permission + "']) || checkRole(['" + actionRole + "'])"
   const expected = 'const can' + name + 'RegistrationCertificate = computed(() => ' + guard + ' )'
-  assert.ok(list.replace(/\s+/g, ' ').includes(expected), name + ' must match the service authorization')
-  if (name !== 'Upload') assert.ok(modify.replace(/\s+/g, ' ').includes(guard))
+  if (name === 'Upload') assert.ok(list.replace(/\s+/g, ' ').includes(expected), name + ' authorization')
+  else {
+    assert.ok(options.includes("const uploader = checkRole(['" + actionRole + "'])"))
+    assert.ok(options.includes("uploader || checkPermi(['" + permission + "'])"))
+  }
   for (const route of routes) {
     const mapping = route ? '@GetMapping("' + route + '")' : '@PostMapping'
     const handler = controller.match(/@(?:Post|Get)Mapping[^{]+?\{/g)?.find((method) =>
       method.startsWith(mapping + '\n') || method.startsWith(mapping + '\r\n')
     )
+    const additional = ['/entrusted-enterprises', '/project-codes'].includes(route)
+      ? " or @ss.hasPermission('dcc:registration-certificate:change:submit') or @ss.hasAnyRoles('super_admin', 'tenant_admin')" : ''
     assert.ok(handler?.includes(
-      "@PreAuthorize(\"@ss.hasRole('" + actionRole + "') or @ss.hasPermission('" + permission + "')\")"
+      "@PreAuthorize(\"@ss.hasRole('" + actionRole + "') or @ss.hasPermission('" + permission + "')" + additional + "\")"
     ), name + ' ' + mapping)
   }
 }
@@ -58,10 +64,11 @@ for (const action of ['my-requests', 'my-request']) {
   ), action + ' requires explicit upload or change permission')
 }
 
-assert.match(list, /v-if="row\.status === 'CURRENT' && \(canChangeRegistrationCertificate \|\| mayRenew\(row\)\)"[^>]*:disabled="row\.hasPendingChange \|\| row\.hasPendingRenewal \|\| !currentQuerySucceeded"[^>]*@click\.stop="openModify\(row\)">修改<\/el-button>/)
-assert.match(list, /const mayRenew = [^\n]+\s*row\.status === 'CURRENT' && !isFiling\(parseFacts\(row\.factsJson\)\) &&\s*parseFacts\(row\.factsJson\)\.certificateType !== 'FDA' && canRenewRegistrationCertificate\.value/)
-assert.match(list, /const openModify = [^\n]+\s*if \(!currentQuerySucceeded\.value \|\| row\.status !== 'CURRENT' \|\| row\.hasPendingChange \|\| row\.hasPendingRenewal \|\|\s*\(!canChangeRegistrationCertificate\.value && !mayRenew\(row\)\)\) return/)
-assert.match(modify, /const canRenew = computed\(\s*\(\) =>\s*!filing\.value &&\s*certificateType\.value !== 'FDA' &&/)
+assert.match(list, /v-if="actionsFor\(row\).some\(item => item.visible\)"[\s\S]*:disabled="!currentQuerySucceeded \|\| !actionsFor\(row\).some\(item => !item.disabled\)"\s*@click.stop="openModify\(row\)">修改/)
+assert.match(list, /const openModify = [^\n]+\s*if \(!currentQuerySucceeded.value \|\| !actionsFor\(row\).some\(item => !item.disabled\)\) return/)
+assert.match(options, /option\('renewal'[\s\S]*filing \? '一类备案不办理延续' : facts.certificateType === 'FDA' \? 'FDA 不办理延续' :\s*currentOnly[\s\S]*row.hasPendingRenewal/)
+assert.match(options, /option\('change'[\s\S]*currentOnly[\s\S]*row.hasPendingChange/)
+assert.match(options, /option\('modify'[\s\S]*!admin \? '仅管理员可修改'/)
 assert.doesNotMatch(list, />\s*(延续|变更)\s*<\/el-button>/)
 
 for (const forbidden of [

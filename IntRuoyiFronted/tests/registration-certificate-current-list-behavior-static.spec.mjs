@@ -136,23 +136,36 @@ test('single modify action checks permissions, type, pending requests and select
     assert.deepEqual(labels(view), ['修改'])
     assert.equal(view.buttons[0].disabled, false)
     view.buttons[0].click()
-    assert.equal(view.actions.showModifyDialog.value, true)
-    assert.equal(view.actions.selectedModifyId.value, record.certificateId)
-    assert.equal(view.actions.selectedModifyVersion.value, record.versionId)
+    assert.equal(view.actions.showActions.value, true)
+    assert.equal(view.actions.selectedRow.value.certificateId, record.certificateId)
+    assert.equal(view.actions.selectedRow.value.versionId, record.versionId)
     assert.deepEqual(view.routes, [])
   }
-  for (const view of [await panel(record), await panel(record, [manager], [deletion]),
+  for (const view of [await panel(record),
     await panel(row('FDA'), [], [renewal]),
     await panel(row('DOMESTIC', { factsJson: '{"certificateType":"DOMESTIC","classification":"第一类"}' }), [], [renewal]),
     await panel(row('CE', { status: 'PENDING_EFFECTIVE' }), [], [change, renewal])]) {
     assert.deepEqual(labels(view), [])
   }
-  for (const [updates, succeeded] of [[{ hasPendingChange: true }, true], [{ hasPendingRenewal: true }, true], [{}, false]]) {
+  const managerView = await panel(record, [manager], [deletion])
+  assert.deepEqual(labels(managerView), ['修改'])
+  assert.deepEqual(managerView.actions.actionsFor(record).filter(a => !a.disabled).map(a => a.key), ['void'])
+  for (const [blocked, allowed] of [['change', 'renewal'], ['renewal', 'change']]) {
+    const pending = { ...record, hasPendingChange: blocked === 'change', hasPendingRenewal: blocked === 'renewal' }
+    const view = await panel(pending, [], [change, renewal])
+    view.buttons[0].click()
+    view.actions.enterAction(blocked)
+    assert.deepEqual(view.routes, [])
+    view.actions.enterAction(allowed)
+    assert.deepEqual(view.routes, [{ path: '/mdm/registration-certificate/handling/' + record.certificateId,
+      query: { versionId: record.versionId, catalogProductCode: undefined, action: allowed } }])
+  }
+  for (const [updates, succeeded] of [[{ hasPendingChange: true, hasPendingRenewal: true }, true], [{}, false]]) {
     const view = await panel({ ...record, ...updates }, [], [change, renewal], succeeded)
     assert.deepEqual(labels(view), ['修改'])
     assert.equal(view.buttons[0].disabled, true)
     view.buttons[0].click()
-    assert.equal(view.actions.showModifyDialog.value, false)
+    assert.equal(view.actions.showActions.value, false)
   }
   assert.deepEqual(labels(await panel(row('FDA'), [], [change])), ['修改'])
   assert.equal((await panel(record, ['tenant_admin'])).actions.canDeleteRegistrationCertificate.value, true)
@@ -164,14 +177,18 @@ test('modify reads only the selected catalog row and clears its code on an unbou
   const bound = row('DOMESTIC', { catalogProductCode: '0313140101', projectCode: 'IDI' })
   const { actions, buttons } = await panel(bound, [], [change])
   buttons[0].click()
-  assert.equal(actions.selectedModifyProductCode.value, '0313140101')
+  assert.equal(actions.selectedRow.value.catalogProductCode, '0313140101')
   actions.openModify({ ...bound, catalogProductCode: '0313140102' })
-  assert.equal(actions.selectedModifyProductCode.value, '0313140102')
+  assert.equal(actions.selectedRow.value.catalogProductCode, '0313140102')
   actions.openModify(row('FDA', { projectCode: 'IDI', productCode: 'DYB' }))
-  assert.equal(actions.selectedModifyProductCode.value, undefined)
+  assert.equal(actions.selectedRow.value.catalogProductCode, undefined)
   actions.openModify({ ...bound, hasPendingChange: true })
-  assert.equal(actions.selectedModifyProductCode.value, undefined)
-  assert.match(index, /<ModifyDialog\b[^>]*:catalog-product-code="selectedModifyProductCode"/)
+  assert.equal(actions.selectedRow.value.catalogProductCode, undefined)
+  actions.openModify(bound)
+  actions.enterAction('change')
+  const page = source('views/dcc/registration-certificate/handling/HandlingPage.vue')
+  assert.match(page, /<ModifyDialog\b[^>]*:catalog-product-code="route.query.catalogProductCode \? String\(route.query.catalogProductCode\) : undefined"/)
+  assert.match(index, /catalogProductCode: row.catalogProductCode, action/)
 })
 
 test('ordinary row click saves context and routes the selected version without acting on controls', async () => {

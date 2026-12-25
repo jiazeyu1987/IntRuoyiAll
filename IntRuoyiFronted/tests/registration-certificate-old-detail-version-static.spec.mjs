@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { renderCurrentList } from './helpers/registration-certificate-current-list.cjs'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 const exists = (relativePath) => existsSync(join(root, relativePath))
 

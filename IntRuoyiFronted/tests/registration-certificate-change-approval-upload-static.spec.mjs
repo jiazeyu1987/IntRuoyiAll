@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
+const resolve = path => new URL('../../' + path, import.meta.url)
 const apiPath = 'IntRuoyiFronted/src/api/dcc/registrationCertificate/index.ts'
 const dialogPath = 'IntRuoyiFronted/src/views/dcc/registration-certificate/change/ChangeDialog.vue'
 const backendControllerPath =
@@ -9,13 +10,13 @@ const backendReqPath =
   'IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/change/vo/DccRegistrationCertificateChangeApplyReqVO.java'
 
 for (const path of [apiPath, dialogPath, backendControllerPath, backendReqPath]) {
-  assert.ok(fs.existsSync(path), `${path} must exist`)
+  assert.ok(fs.existsSync(resolve(path)), `${path} must exist`)
 }
 
-const api = fs.readFileSync(apiPath, 'utf8')
-const dialog = fs.readFileSync(dialogPath, 'utf8')
-const backendController = fs.readFileSync(backendControllerPath, 'utf8')
-const backendReq = fs.readFileSync(backendReqPath, 'utf8')
+const api = fs.readFileSync(resolve(apiPath), 'utf8')
+const dialog = fs.readFileSync(resolve(dialogPath), 'utf8')
+const backendController = fs.readFileSync(resolve(backendControllerPath), 'utf8')
+const backendReq = fs.readFileSync(resolve(backendReqPath), 'utf8')
 
 const functionBlock = (source, marker) => {
   const start = source.indexOf(marker)
@@ -42,22 +43,26 @@ assert.ok(changeDialogStart >= 0 && changeDialogEnd > changeDialogStart, 'change
 const changeDialog = dialog.slice(changeDialogStart, changeDialogEnd)
 
 const root = 'IntRuoyiFronted/src/views/dcc/registration-certificate/'
-const modify = fs.readFileSync(root + 'modify/ModifyDialog.vue', 'utf8')
-const materials = fs.readFileSync(root + 'modify/ModifyMaterials.vue', 'utf8')
-const payload = fs.readFileSync(root + 'modify/modifyMaterials.ts', 'utf8')
-const service = fs.readFileSync(backendControllerPath.replace('controller/admin/change/DccRegistrationCertificateChangeController.java', 'service/change/DccRegistrationCertificateChangeService.java'), 'utf8')
+const modify = fs.readFileSync(resolve(root + 'modify/ModifyDialog.vue'), 'utf8')
+const materials = fs.readFileSync(resolve(root + 'modify/ModifyMaterials.vue'), 'utf8')
+const payload = fs.readFileSync(resolve(root + 'modify/modifyMaterials.ts'), 'utf8')
+const service = fs.readFileSync(resolve(backendControllerPath.replace('controller/admin/change/DccRegistrationCertificateChangeController.java', 'service/change/DccRegistrationCertificateChangeService.java')), 'utf8')
 
 // The list opens unified modification. A rejected change reopens its original change dialog.
 assert.match(modify, /<ModifyMaterials[\s\S]*?v-model="materialChanges"/)
-assert.match(modify, /const data = changePayload\([\s\S]*?changes,[\s\S]*?await submitRegistrationCertificateChange\(current\.certificateId, data,/)
+const handling = fs.readFileSync(resolve(root + 'handling/HandlingPage.vue'), 'utf8')
+assert.match(handling, /<ChangeDialog[^>]*v-if="mayChange && visited.has\('change'\)"[^>]*:certificate="certificate"/)
+assert.match(dialog, /const data\s*=\s*new FormData\(\)[\s\S]*Object.entries\(changes\)[\s\S]*await submitRegistrationCertificateChange\(detail.value.certificateId,data,submissionKey.get\(\)\)/)
+assert.match(modify, /if \(!canChange\) throw new Error\('没有修改权限'\)[\s\S]*attribute-modifications\/\$\{current.certificateId\}\/save/)
 assert.match(materials, /const primary = computed\(\(\) => slots\.value\.find\(slot => slot\.key === 'file'\)\)/)
 assert.match(materials, /v-if="primary"[^>]*:model-value="modelValue\.file \|\| \[\]" @update:model-value="update\('file', \$event\)"/)
 assert.match(materials, /const attachments = computed\(\(\) => slots\.value\.filter\(slot => slot\.key !== 'file'\)\)/)
 assert.match(materials, /v-for="slot in attachments"[^>]*:model-value="modelValue\[slot\.key\] \|\| \[\]" @update:model-value="update\(slot\.key, \$event\)"/)
-assert.match(materials, /v-if="canRenew && !primary"[\s\S]*?update\('renewalFile', \$event\)[\s\S]*?v-if="canRenew && primary"[\s\S]*?update\('renewalFile', \$event\)/)
-assert.match(materials, /props\.canChange \? materialSlots\(props\.facts\) : \[\]/)
+assert.doesNotMatch(materials, /renewalFile/)
+assert.match(handling, /<RenewalDialog[^>]*v-if="mayRenew && visited.has\('renewal'\)"[^>]*:certificate="certificate"/)
+assert.match(materials, /const items = materialSlots\(props.facts\)/)
 assert.match(payload, /'DOMESTIC'\) return \[\{key:'file',label:'变更批件'/)
-assert.match(payload, /!is510k\(after\) && !uploads\.file\?\.length\)[\s\S]*?throw new Error\([^\n]*缺少本次批准原件/)
+assert.match(payload, /!is510k\(after\) && !isFdaExempt\(after\) && !uploads\.file\?\.length\)[\s\S]*?throw new Error\([^\n]*缺少本次批准原件/)
 assert.match(payload, /if\(!file\.raw\) throw new Error\([^\n]*文件内容丢失/)
 assert.match(payload, /data\.append\(slot\.key==='file'&&index>0\?'additionalPrimaryFiles':slot\.key,file\.raw\)/)
 assert.match(payload, /if \(production \|\| changes\.PRODUCTION_ADDRESS\)[\s\S]*?throw new Error\('请填写生产方式'\)/)
@@ -81,6 +86,6 @@ for (const source of [dialog, payload]) {
 }
 assert.doesNotMatch(changeDialog + modify + materials, /变更批件业务文件 ID|v-model="[^"]*businessFileId/i)
 assert.match(backendController, /changeService\.submitChangeForApproval\([\s\S]*?reqVO\.getFile\(\)[\s\S]*?reqVO\.getAdditionalPrimaryFiles\(\)/)
-assert.match(service, /!targetFacts\.isFiling\(\) && !targetFacts\.is510k\(\) && uploadFile == null\) throw new ServiceException\(REGISTRATION_CERTIFICATE_FILE_REQUIRED\)/)
+assert.match(service, /!instructionsOnly && !targetFacts\.isFiling\(\) && !targetFacts\.isFdaExempt\(\) && !targetFacts\.is510k\(\) && uploadFile == null\) throw new ServiceException\(REGISTRATION_CERTIFICATE_FILE_REQUIRED\)/)
 
 console.log('registration certificate change approval upload static contract passed')

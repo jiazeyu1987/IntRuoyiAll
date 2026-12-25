@@ -69,7 +69,7 @@ for (const legacyToken of ['RegistrationCertificateActionPanel', 'openCreateDraf
     `list page must not keep ${legacyToken}`)
 }
 
-const uploadDialog = read(uploadDialogPath)
+const uploadDialog = read(uploadDialogPath).replace(/\r\n/g, '\n')
 assert.match(uploadDialog, /data-testid="registration-certificate-upload-dialog"/,
   'upload dialog must expose a stable anchor')
 const creation = read(uploadDialogPath.replace('UploadDialog.vue', 'CreationFactsFields.vue'))
@@ -88,9 +88,9 @@ assert.match(uploadDialog, /if \(!hasSelectedProjects\.value\)[\s\S]*throw new E
 assert.match(uploadDialog, /id="creation-project"[^>]*v-model="projectCodeIds"[^>]*aria-required="true" multiple/)
 assert.match(uploadDialog, /await getUploadProjectCodes\(\{keyword,sourceRequestId:props\.requestId\}\)/)
 assert.match(uploadDialog, /payload\.append\('projectCodeId',\s*String\(selectedProjects\[0\]\)\)/)
-assert.match(uploadDialog, /projectCodeIds: selectedProjects[\s\S]*payload\.append\('factsJson',\s*JSON\.stringify\(submittedFacts\)\)/)
+assert.match(uploadDialog, /projectCodeIds: selected \}[\s\S]*const selectedProjects = selectedProjectIds\(\)[\s\S]*const submittedFacts = submittedValues\(selectedProjects\)[\s\S]*payload\.append\('factsJson',\s*JSON\.stringify\(submittedFacts\)\)/)
 for (const field of ['catalogDetailIds', 'projectProduct', 'projectProducts', 'projectCode']) {
-  assert.ok(uploadDialog.includes('delete submittedFacts.' + field + '\n'), 'exclude stale ' + field)
+  assert.ok(uploadDialog.includes('delete values.' + field + '\n'), 'exclude stale ' + field)
 }
 assert.doesNotMatch(uploadDialog, /requireDccProductCode:\s*true|getProduct|getUploadProjectProduct|CatalogProductPicker|选择产品目录明细|受托企业 ID|访问申请|正式化|变更\/作废/)
 assert.match(uploadDialog, /getUploadOwnerCompanies/)
@@ -102,10 +102,14 @@ assert.match(uploadDialog, /getUploadEntrustedEnterprises/)
 assert.match(uploadDialog, /entrustedProduction\.value===undefined\|\|selfProduction\.value===undefined[\s\S]*请选择是否委托生产和是否自行生产/)
 assert.match(uploadDialog, /if\(entrustedProduction\.value&&!entrustedEnterpriseIds\.value\.length\)throw new Error\('委托生产为是时必须填写受托企业'\)/)
 for (const field of ['entrustedProduction', 'selfProduction']) {
-  assert.ok(uploadDialog.includes("payload.append('" + field + "',String(facts.value.certificateType==='FDA'?false:" + field + ".value))"))
+  assert.ok(uploadDialog.includes("payload.append('" + field + "',String(" + field + ".value ?? false))"))
 }
-assert.match(uploadDialog, /entrustedEnterpriseIds\.value\.forEach\(id=>payload\.append\('entrustedEnterpriseIds',String\(id\)\)\)/)
-assert.match(uploadDialog, /if \(!filing\.value\) \{[^}]*appendFiles\(payload,'file',files\.value\.slice\(0,1\)\)/)
+assert.match(uploadDialog, /const enterpriseNames = \(\) => !entrustedProduction\.value \? \[\] :\s*entrustedEnterpriseIds.value.map\(name => String\(name\).trim\(\)\)/)
+assert.match(uploadDialog, /enterpriseNames\(\).forEach\(name => payload.append\('entrustedEnterpriseNames',name\)\)/)
+assert.match(uploadDialog, /appendMaterials\(payload, submittedFacts, materialSlots, false\)/)
+const materials = read(uploadDialogPath.replace('UploadDialog.vue', 'draftMaterials.ts'))
+assert.match(materials, /if \(isFiling\(facts\)\) return \[\]/)
+assert.match(materials, /for \(const slot of activeSlots\(facts\)\)[\s\S]*slot === 'file' && !savingDraft && !primary \? 'additionalPrimaryFiles' : slot\s*payload.append\(field, file.raw\)/)
 assert.match(uploadDialog, /submitRegistrationCertificateUpload/, 'upload dialog must submit through the upload API')
 assert.match(uploadDialog, /FormData/, 'upload dialog must post multipart form data')
 
