@@ -16,6 +16,7 @@ function mount(path,props,api={},permissions=[],roles=[]){
  const template=compileTemplate({id:path,source:parse(source).descriptor.template.content,compilerOptions:{bindingMetadata:script.bindings}});assert.deepEqual(template.errors,[])
  const exports={},messages=[]
  new Function('exports','require','useMessage','document',transpile(script.content))(exports,id=>{
+  if (id === '../shared/interruptedSubmission') return require('./registration-form-session.cjs')
   if(id==='vue')return vue
   if(id==='element-plus')return {ElDialog:{}}
   if(id==='@/config/axios')return {default:{post:api.directSave}}

@@ -375,7 +375,7 @@ public class OAuth2TokenServiceImplTest extends BaseDbAndRedisUnitTest {
 
     @Test
     void testAdminValidationUsesStoredTenantAndCurrentUserWithContextRestored() {
-        AdminUserDO user = randomPojo(AdminUserDO.class).setId(9021L)
+        AdminUserDO user = randomPojo(AdminUserDO.class).setId(9021L).setSignatureCredentialType("PIN")
                 .setCanonicalUsername("um05-token-current-user").setStatus(CommonStatusEnum.ENABLE.getStatus())
                 .setLoginLocked(0).setNickname("Current nickname").setDeptId(12L).setSex(1);
         user.setTenantId(1L);

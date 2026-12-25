@@ -99,7 +99,7 @@
           <button v-if="!requestId" type="button" class="certificate-button" :disabled="saving || hydrating || projectLoading || !!prefillError" @click="saveDraft">
             {{ savingDraft ? '正在暂存...' : '暂存' }}
           </button>
-          <button type="button" class="certificate-button is-primary" :disabled="saving || !readyForApproval" @click="submit">
+          <el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">核实上传结果</el-button><button v-else type="button" class="certificate-button is-primary" :disabled="saving || !readyForApproval" @click="submit">
             <svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
             {{ saving && !savingDraft ? '正在提交...' : '确认提交审批' }}
           </button>
@@ -118,6 +118,7 @@ import type { UploadUserFile } from 'element-plus'
 import { getMyRegistrationCertificateUpload, getUploadEntrustedEnterprises, getUploadOwnerCompanies, getUploadProjectCodes, submitRegistrationCertificateUpload,
  type DccRegistrationCertificateUploadCompanyRespVO, type DccRegistrationCertificateUploadEntrustedEnterpriseRespVO, type DccRegistrationCertificateUploadProjectCodeRespVO } from '@/api/dcc/registrationCertificate'
 import { systemProjectIds } from '../shared/systemProjects'
+import { useInterruptedSubmission } from '../shared/interruptedSubmission'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import UploadLeaveGuard from './UploadLeaveGuard.vue'
@@ -396,6 +397,13 @@ const activeDraft = reactive({
  facts, productName, companyId, projectCodeIds, companies, projects, enterprises,
  entrustedProduction, selfProduction, entrustedEnterpriseIds, ...materialSlots
 })
+const recovery = useInterruptedSubmission(submissionKey, () => props.modelValue && !submitted && !hydrating.value,
+  () => ['upload', props.requestId, props.handlingTaskId, taskProjectId.value, props.draftId, props.draftId ? draftRevision.value : undefined],
+  () => ({
+    ...activeDraft, retainedFiles: retainedFiles.value, otherTypes: [...typeDrafts],
+    retry: lastSave, taskId: draftTaskId.value
+  }),
+  () => { submitted = true; dialogVisible.value = false })
 type CertificateType = CertificateFacts['certificateType']
 const typeDrafts = new Map<CertificateType, {
  form: typeof activeDraft
@@ -585,7 +593,7 @@ const submit=async()=>{
   payload.append('entrustedProduction',String(entrustedProduction.value ?? false));payload.append('selfProduction',String(selfProduction.value ?? false))
   enterpriseNames().forEach(name => payload.append('entrustedEnterpriseNames',name))
   appendMaterials(payload, submittedFacts, materialSlots, false)
-  saving.value=true;await submitRegistrationCertificateUpload(payload,submissionKey.get());submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
+  saving.value=true;await recovery.send(id => submitRegistrationCertificateUpload(payload,id));submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
  }catch(e){
    error.value=e instanceof Error?e.message:String(e)
    localValidationError.value = !saving.value ? error.value : ''
@@ -747,9 +755,23 @@ watch([() => props.modelValue, () => props.requestId, () => props.draftId], asyn
  } finally {
   await nextTick()
   if (current === generation) {
+   savedSnapshot.value = draftSnapshot()
    hydrating.value = false
-   await nextTick()
-   if (current === generation) savedSnapshot.value = draftSnapshot()
+   if (!prefillError.value) {
+     await recovery.restore(({ retainedFiles: previous, otherTypes, retry, taskId, ...draft }) => {
+       hydrating.value = true
+       Object.assign(activeDraft, draft)
+       typeDrafts.clear()
+       for (const [type, saved] of otherTypes) typeDrafts.set(type, saved)
+       lastSave = retry
+       draftTaskId.value = taskId
+       for (const file of retainedFiles.value) {
+         const saved = previous.find((item: { id: string | number }) => item.id === file.id)
+         if (saved) file.retained = saved.retained
+       }
+       void nextTick(() => { if (current === generation) hydrating.value = false })
+     })
+   }
   }
  }
 })

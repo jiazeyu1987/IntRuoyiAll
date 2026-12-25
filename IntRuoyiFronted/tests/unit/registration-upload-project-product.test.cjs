@@ -61,6 +61,7 @@ function mount(apiOverrides = {}, props = {}) {
     const module = { exports: {} }
     const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
     const resolve = id => {
+      if (id === '../shared/interruptedSubmission') return require('./registration-form-session.cjs')
       if (id === 'vue') return vue
       if (id.includes('registrationCertificate')) return api
       if (id === '@/utils/uuid') return run(fs.readFileSync(path.resolve(__dirname, '../../src/utils/uuid.ts'), 'utf8'))

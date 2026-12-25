@@ -1,3 +1,7 @@
+import { sessionExit, safeReturnPath } from '@/utils/sessionExit'
+import { useTagsViewStore } from '@/store/modules/tagsView'
+import { useLockStore } from '@/store/modules/lock'
+import { ElMessage } from 'element-plus'
 import router from './router'
 import { loadOperationPreferences } from '@/hooks/web/useOperationPreferences'
 import { isServiceUnavailable, showServiceUnavailable } from '@/utils/serviceAvailability'
@@ -34,6 +38,20 @@ const managementEntryPermissions: Record<string, string> = {
   '/system/role/organization-role': 'system:post:query'
 }
 
+const removeDynamicRoutes: Array<() => void> = []
+let initializingPath = ''
+sessionExit.finish = async (reason) => {
+  const redirect = safeReturnPath(initializingPath || router.currentRoute.value.fullPath)
+  if (reason !== 'manual') window.dispatchEvent(new Event('session-interrupted'))
+  useUserStoreWithOut().clearSession()
+  useTagsViewStore().delAllViews()
+  useLockStore().resetLockInfo()
+  await router.replace({ path: '/login', query: { redirect } })
+  removeDynamicRoutes.splice(0).forEach(remove => remove())
+  sessionExit.pending = false
+  if (reason === 'idle') ElMessage.warning({ message: '长时间未操作，已退出登录', duration: 8000 })
+}
+
 // 路由加载前
 router.beforeEach(async (to, from, next) => {
   start()
@@ -52,6 +70,7 @@ router.beforeEach(async (to, from, next) => {
       }
       if (!userStore.getIsSetUser) {
         permissionStore.initializationError = ''
+        initializingPath = to.fullPath
         isRelogin.show = true
         try {
           await userStore.setUserInfoAction()
@@ -70,10 +89,16 @@ router.beforeEach(async (to, from, next) => {
             next(false)
             return
           }
-          userStore.clearSession()
+          if (sessionExit.pending || !getAccessToken()) {
+            done()
+            loadDone()
+            next(false)
+            return
+          }
+          ElMessage.error(permissionStore.initializationError)
           done()
           loadDone()
-          next({ path: '/login', query: { redirect: to.fullPath }, replace: true })
+          next(false)
           return
         } finally {
           isRelogin.show = false
@@ -81,14 +106,21 @@ router.beforeEach(async (to, from, next) => {
         // 移除已由业务菜单接管的静态外壳，避免相同地址仍匹配空白布局。
         permissionStore.staticRouteNamesToRemove.forEach((name) => router.removeRoute(name))
         permissionStore.getAddRouters.forEach((route) => {
-          router.addRoute(route as unknown as RouteRecordRaw) // 动态添加可访问路由表
+          removeDynamicRoutes.push(router.addRoute(route as unknown as RouteRecordRaw)) // 动态添加可访问路由表
         })
         const redirectPath =
           to.path === '/user/profile' && to.query.tab === 'resetPwd'
             ? to.fullPath
-            : from.query.redirect || to.fullPath
+            : safeReturnPath(from.query.redirect || to.fullPath)
         // 由路由器解析完整地址，避免二次解码破坏参数中的 #、& 和重复键。
-        const { path: basePath, query, hash } = router.resolve(redirectPath as string)
+        initializingPath = ''
+        const target = router.resolve(redirectPath)
+        if (from.path === '/login' && (!target.matched.length ||
+          target.matched.some(record => record.path.includes('(.*)') || record.name === '404Page'))) {
+          next({ path: '/user/profile', replace: true })
+          return
+        }
+        const { path: basePath, query, hash } = target
         // 登录回到默认入口时统一进入个人中心，保留业务页面的登录回跳。
         const path = basePath === '/' || basePath === '/index' ? '/user/profile' : basePath
         const nextData = to.path === path ? { path, query, hash, replace: true } : { path, query, hash }
@@ -100,7 +132,7 @@ router.beforeEach(async (to, from, next) => {
           return
         }
         if (isOperationLogPath(to.path) && !canAccessOperationLogs(userStore.getRoles)) {
-          next({ path: '/403', query: { redirect: to.fullPath }, replace: true })
+          next(from.path === '/login' ? '/user/profile' : { path: '/403', query: { redirect: to.fullPath }, replace: true })
           return
         }
         const requiredPermission = managementEntryPermissions[to.path]
@@ -114,7 +146,7 @@ router.beforeEach(async (to, from, next) => {
           !userStore.getPermissions.has('*:*:*') &&
           !userStore.getPermissions.has(requiredPermission)
         ) {
-          next({ path: '/403', query: { redirect: to.fullPath }, replace: true })
+          next(from.path === '/login' ? '/user/profile' : { path: '/403', query: { redirect: to.fullPath }, replace: true })
         } else {
           next()
         }
@@ -124,7 +156,7 @@ router.beforeEach(async (to, from, next) => {
     if (whiteList.indexOf(to.path) !== -1) {
       next()
     } else {
-      next(`/login?redirect=${to.fullPath}`) // 否则全部重定向到登录页
+      next({ path: '/login', query: { redirect: safeReturnPath(to.fullPath) } }) // 否则全部重定向到登录页
     }
   }
 })

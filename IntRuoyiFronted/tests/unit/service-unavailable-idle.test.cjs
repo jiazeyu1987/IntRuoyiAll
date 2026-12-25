@@ -32,13 +32,16 @@ function fixture(config) {
     '@/store/modules/lock': { useLockStore: () => ({ resetLockInfo() {} }) },
     '@/store/modules/user': { useUserStore: () => ({ async loginOut() { calls.logout++ }, resetState() {} }) },
     '@/hooks/web/useCache': { deleteUserCache() {} },
-    '@/utils/auth': { removeToken() { calls.removed++ } }
+    '@/utils/auth': { getAuthSessionId: () => 'session' },
+    '@/api/login': { loginOut: async () => { calls.logout++ }, getInfo: async () => ({ user: { id: 1 } }) },
+    '@/utils/sessionExit': { sessionExit: { pending: false, finish: async reason => calls.redirects.push(reason) } },
+    vue: require('vue')
   }, { window, document: { addEventListener() {}, removeEventListener() {} },
     useRouter: () => ({ replace: async path => calls.redirects.push(path) }),
     useRoute: () => ({ fullPath: '/user/profile' }), onMounted: fn => { mount = fn }, onBeforeUnmount() {},
     console: { error() {} } })
-  hook.useIdleLogout()
-  return { calls, mount, availability }
+  const idle = hook.useIdleLogout()
+  return { calls, mount, availability, idle }
 }
 const tick = () => new Promise(resolve => setImmediate(resolve))
 for (const error of [
@@ -64,10 +67,18 @@ test('valid idle configuration still schedules the configured logout', async () 
   const h = fixture(async () => '15')
   h.mount()
   await tick()
-  assert.equal(h.calls.timers[0].ms, 900000)
-  h.calls.timers[0].fn()
+  assert.ok(Math.abs(h.calls.timers[0].ms - 840000) < 50)
+})
+test('one minute setting warns immediately and explicit logout ends once', async () => {
+  const h = fixture(async () => '1')
+  h.mount()
   await tick()
+  assert.equal(h.idle.remaining.value, 60)
+  await h.idle.continueSession()
+  assert.equal(h.calls.logout, 0)
+  await Promise.all([h.idle.exit(), h.idle.exit()])
   assert.equal(h.calls.logout, 1)
+  assert.deepEqual(h.calls.redirects, ['manual'])
 })
 test('invalid idle configuration still fails explicitly', async () => {
   const h = fixture(async () => 'invalid')

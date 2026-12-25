@@ -194,6 +194,7 @@ import { useIcon } from '@/hooks/web/useIcon'
 
 import * as authUtil from '@/utils/auth'
 import { usePermissionStore } from '@/store/modules/permission'
+import { safeReturnPath } from '@/utils/sessionExit'
 import * as LoginApi from '@/api/login'
 import { getTenantList } from '@/api/system/tenant'
 import { LoginStateEnum, resolveLoginErrorMessage, useFormValid, useLoginState, useLoginTenant } from './useLogin'
@@ -322,18 +323,11 @@ const completeLogin = async (loginForm: authUtil.LoginFormType, tenantId: number
   })
   authUtil.setLoginForm(loginForm)
   authUtil.setToken(res)
-  if (!redirect.value || redirect.value === '/' || redirect.value === '/index') {
-    redirect.value = '/user/profile'
-  }
-  if (redirect.value.indexOf('sso') !== -1) {
-    window.location.href = window.location.href.replace('/login?redirect=', '')
-  } else {
-    try {
-      await push({ path: redirect.value })
-    } catch (error) {
-      loginErrorMessage.value = resolveLoginErrorMessage(error, 'permission')
-      throw error
-    }
+  try {
+    await push(safeReturnPath(redirect.value))
+  } catch (error) {
+    loginErrorMessage.value = resolveLoginErrorMessage(error, 'permission')
+    throw error
   }
 }
 

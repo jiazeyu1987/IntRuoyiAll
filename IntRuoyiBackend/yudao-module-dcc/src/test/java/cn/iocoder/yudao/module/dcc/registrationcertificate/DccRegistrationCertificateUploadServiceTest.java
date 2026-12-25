@@ -378,6 +378,9 @@ class DccRegistrationCertificateUploadServiceTest {
         assertNull(draft.getValue().expiryDate());
         assertEquals(LocalDate.of(2026, 8, 20), draft.getValue().approvalDate());
         when(requestMapper.selectByTenantAndRequestKey(TENANT_ID, "filing")).thenReturn(request.getValue());
+        assertEquals("9402", uploadService.findUploadReceipt(TENANT_ID, ACTOR_ID, "filing"));
+        assertNull(uploadService.findUploadReceipt(TENANT_ID, ACTOR_ID + 1, "filing"));
+        assertNull(uploadService.findUploadReceipt(TENANT_ID + 1, ACTOR_ID, "filing"));
         assertEquals(submitted, uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "filing", "trace2", command));
         verify(commandService).createDraft(any(), any(), any(), any(), any());
         verify(requestMapper).insert(any(DccRegistrationCertificateAccessRequestDO.class));

@@ -163,7 +163,8 @@
 
     <template #footer>
       <el-button :disabled="saving" @click="embedded ? emit('cancel') : dialogVisible = false">取消</el-button>
-      <el-button :loading="saving" type="primary" @click="submit">提交审批</el-button>
+      <el-button v-if="recovery.uncertain.value" :loading="recovery.checking.value" type="primary" @click="recovery.verify">核实上传结果</el-button>
+      <el-button v-else :loading="saving" type="primary" @click="submit">提交审批</el-button>
     </template>
   </component>
 </template>
@@ -179,6 +180,7 @@ import {
   submitRegistrationCertificateRenewal,
   type DccRegistrationCertificatePageItemVO
 } from '@/api/dcc/registrationCertificate'
+import { useInterruptedSubmission } from '../shared/interruptedSubmission'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
 import { isFiling, parseFacts, classificationOptions, isStandardClassification, emptyFacts, ceRecordError, type CertificateFacts } from '../shared/facts'
@@ -262,6 +264,16 @@ const renewalDifference = computed(() => {
   return '所填生效日 ' + form.effectiveDate + ' ' + difference + '，请核对。'
 })
 
+const renewalInputs = reactive({ fileList, selectedFile, domesticModelFiles, domesticInstructionFiles,
+  domesticTechnicalFiles, domesticOtherFiles, ceProductProofFiles, ceDocFiles, ceIfuFiles, ceOtherFiles, ceFacts })
+const recovery = useInterruptedSubmission(submissionKey, () => props.modelValue && !!props.certificate,
+  () => ['renewal', props.retry?.id, props.certificate?.certificateId, props.certificate?.versionId, props.certificate?.rowVersion],
+  () => ({ ...renewalInputs, fields: form }),
+  () => { dialogVisible.value = false; emit('saved') })
+const recoverRenewal = () => recovery.restore(({ fields, ...draft }) => {
+  Object.assign(form, fields)
+  Object.assign(renewalInputs, draft)
+})
 watch(() => [props.modelValue, props.certificate, props.retry], (_, previous) => {
   if (previous) resetForm()
   ++formGeneration
@@ -273,7 +285,7 @@ watch(() => [props.modelValue, props.certificate, props.retry], (_, previous) =>
     ceFacts.value = JSON.parse(JSON.stringify(currentFacts.value))
     form.certificateNo = currentCertificateNo.value
   }
-  if (!retry) return
+  if (!retry) return recoverRenewal()
   form.approvalDate = retry.approvalDate ?? ''
   if (isCeRenewal.value) form.expiryDate = retry.expiryDate ?? ''
   else {
@@ -285,6 +297,7 @@ watch(() => [props.modelValue, props.certificate, props.retry], (_, previous) =>
     form.classification = retry.classification ?? form.classification
   }
   if (isCeRenewal.value && retry.ceCertificatesJson) ceFacts.value.ceCertificates = JSON.parse(retry.ceCertificatesJson)
+  return recoverRenewal()
 }, { immediate: true })
 
 const dialogVisible = computed({
@@ -509,11 +522,8 @@ const submitRenewal = async (request: number) => {
   } else if (![appendFiles('domesticModelFiles',domesticModelFiles.value),appendFiles('domesticTechnicalFiles',domesticTechnicalFiles.value),appendFiles('domesticOtherFiles',domesticOtherFiles.value)].every(Boolean)) return
 
   try {
-    await submitRegistrationCertificateRenewal(
-      props.certificate.certificateId,
-      payload,
-      submissionKey.get()
-    )
+    const certificateId = props.certificate.certificateId
+    await recovery.send(id => submitRegistrationCertificateRenewal(certificateId, payload, id))
     if (request !== formGeneration) return
     submissionKey.clear()
     message.success('延续注册证已提交注册部经理审批')

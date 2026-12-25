@@ -146,6 +146,14 @@ public class DccRegistrationCertificateUploadController {
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadDraftService drafts;
 
+    @GetMapping("/receipt")
+    @Operation(summary = "按提交编号核实本人注册证上传结果")
+    @PreAuthorize(MY_APPLICATIONS)
+    public CommonResult<String> receipt(@RequestParam("key") String key) {
+        return success(uploadService.findUploadReceipt(
+                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), key));
+    }
+
     @PostMapping
     @Operation(summary = "提交注册证上传审批")
     @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
