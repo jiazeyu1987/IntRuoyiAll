@@ -1336,6 +1336,9 @@
     "20261220_mes_work_order_route_pin.sql",
     "20261220_mes_completion_pending_loss.sql",
     "20261220_mes_tenant_copy_production_line.sql",
+    "20261219_system_operation_preference.sql",
+    "20261221_dcc_qms_folder_download_grant.sql",
+    "20261221_mes_release_rehearsal_config.sql",
     "20261221_mes_completed_order_picker_summary.sql",
     "20261221_mes_frontline_order_eligibility.sql",
     "20261221_mes_pqc_process_signature.sql",
@@ -1352,7 +1355,9 @@
     "20261224_dcc_registration_certificate_upload_draft.sql",
     "20261223_mes_pqc_in_process_order_read.sql",
     "20261224_signature_business_time.sql",
-    "20261225_mes_pqc_order_specification.sql"
+    "20261225_mes_pqc_order_specification.sql",
+    "20261225_dcc_registration_certificate_application_withdrawal.sql",
+    "20261225_mes_pqc_daily_production_quantity.sql"
   ],
   "migrationScopes": [
     {

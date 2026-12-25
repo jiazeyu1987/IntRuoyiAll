@@ -24,11 +24,11 @@ final class TeamMaintenanceAuditSupport {
                 }, beforeSnapshot, afterSnapshot);
     }
 
-    static void insertAudit(MesProcessPoolTeamMaintenanceAuditMapper auditMapper, Long leaderUserId,
+    static int insertAudit(MesProcessPoolTeamMaintenanceAuditMapper auditMapper, Long leaderUserId,
                             Long operatorUserId, String actionType, String targetType, Long targetId,
                             String resultStatus, String changeSummary,
                             String beforeSnapshot, String afterSnapshot) {
-        auditMapper.insert(MesProcessPoolTeamMaintenanceAuditDO.builder()
+        return auditMapper.insert(MesProcessPoolTeamMaintenanceAuditDO.builder()
                 .leaderUserId(leaderUserId)
                 .operatorUserId(operatorUserId)
                 .actionType(actionType)

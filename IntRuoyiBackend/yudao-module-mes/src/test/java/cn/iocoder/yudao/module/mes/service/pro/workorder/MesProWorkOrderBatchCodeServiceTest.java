@@ -7,6 +7,9 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSupplementBatchCodeReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperationAuditEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
@@ -15,6 +18,8 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAcces
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderWorkOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
@@ -44,7 +49,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-@Import({MesProWorkOrderBatchCodeService.class, MesProEdhrOperationAuditServiceImpl.class,
+@Import({MesProWorkOrderBatchCodeService.class, MesProEdhrOperationAuditServiceImpl.class, MesActiveOrderWorkOrderService.class,
         MesProWorkOrderBatchCodeServiceTest.Transactions.class})
 class MesProWorkOrderBatchCodeServiceTest extends BaseDbUnitTest {
     @TestConfiguration
@@ -53,6 +58,10 @@ class MesProWorkOrderBatchCodeServiceTest extends BaseDbUnitTest {
 
     @Resource private DataSource dataSource;
     @Resource private MesProWorkOrderBatchCodeService service;
+    @Resource private MesActiveOrderWorkOrderService leader;
+    @MockitoBean private MesPackagingLeaderAccess packaging;
+    @MockitoBean private MesMdItemMapper items;
+    @MockitoBean private MesProcessPoolTeamMaintenanceAuditMapper teamAudits;
     @Resource private MesProWorkOrderMapper orders;
     @Resource private MesProEdhrOperationAuditEventMapper events;
     @MockitoBean private MesMarketReleaseAccess marketReleaseAccess;
@@ -85,6 +94,25 @@ class MesProWorkOrderBatchCodeServiceTest extends BaseDbUnitTest {
 
     private void supplement(String code) {
         service.supplement(new MesProWorkOrderSupplementBatchCodeReqVO(51L, code));
+    }
+
+    @Test
+    void correctionChecksPreviousCodeAndRollsBackWhenAuditFails() {
+        jdbc.update("UPDATE mes_pro_work_order SET batch_code = 'OLD' WHERE id = 51");
+        var cycle = MesProcessPoolActiveOrderDO.builder().id(81L).workOrderId(51L).leaderUserId(91L)
+                .activeStatus("ACTIVE").businessStatus("ACTIVE").build();
+        when(activeOrders.selectById(81L)).thenReturn(cycle);
+        when(activeOrders.selectAllByWorkOrderIdForUpdate(51L)).thenReturn(List.of(cycle));
+        when(teamAudits.insert(any(MesProcessPoolTeamMaintenanceAuditDO.class))).thenReturn(1, 0);
+        leader.correctBatchCode(91L, 81L, "OLD", " 00123 ");
+        assertEquals("00123", orders.selectById(51L).getBatchCode());
+        assertEquals("原备注", orders.selectById(51L).getRemark());
+        assertThrows(ServiceException.class, () -> leader.correctBatchCode(91L, 81L, "OLD", "STALE"));
+        assertThrows(IllegalStateException.class, () -> leader.correctBatchCode(91L, 81L, "00123", "NO-AUDIT"));
+        assertEquals("00123", orders.selectById(51L).getBatchCode());
+        when(receipts.selectFirstByWorkOrderIdForUpdate(51L)).thenReturn(new MesProcessPoolActiveOrderCompletionReceiptDO());
+        assertThrows(ServiceException.class, () -> leader.correctBatchCode(91L, 81L, "00123", "LOCKED"));
+        verify(teamAudits, times(2)).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
     }
 
     @Test

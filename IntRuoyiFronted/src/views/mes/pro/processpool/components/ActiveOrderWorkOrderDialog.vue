@@ -33,7 +33,8 @@
             ><span>产品编码</span><strong>{{ detail.productCode || '—' }}</strong></div
           >
           <div class="order-field"
-            ><span>ERP生产数量</span><strong>{{ displayDecimal(detail.quantity ?? '—') }}</strong></div
+            ><span>ERP生产数量</span
+            ><strong>{{ displayDecimal(detail.quantity ?? '—') }}</strong></div
           >
           <div class="order-field"
             ><span>生产车间</span><strong>{{ detail.workshopName || '—' }}</strong></div
@@ -58,13 +59,11 @@
           <h3>规格型号</h3>
           <div class="specification">{{ detail.productSpecification || '—' }}</div>
         </section>
-        <div class="order-field order-field-wide single-line"
-          ><span>备注</span><strong>{{ detail.remark || '—' }}</strong></div
-        >
         <section class="order-section batch-section">
           <h3>批次号</h3>
           <el-input
-            v-if="canFill"
+            v-if="showInput"
+            ref="batchInput"
             v-model="batchCode"
             class="batch-input"
             aria-label="批次号"
@@ -73,18 +72,26 @@
             show-word-limit
             :disabled="saving"
           />
-          <div v-else class="batch-readonly">{{ detail.batchCode || '未填写' }}</div>
+          <div v-else class="batch-readonly">
+            <span>{{ detail.batchCode || '未填写' }}</span>
+            <el-button v-if="canCorrect" type="primary" plain @click="startEdit">修改</el-button>
+          </div>
+          <p v-if="editing && canCorrect" class="batch-hint">
+            原批次号为 {{ detail.batchCode }}。本次只修改本系统，后续同步可能按金蝶 ERP
+            的批次号更新。
+          </p>
         </section>
       </template>
       <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-3" />
     </div>
     <template #footer>
-      <el-button :disabled="saving" @click="visible = false">关闭</el-button>
+      <el-button v-if="editing" :disabled="saving" @click="cancelEdit">取消</el-button>
+      <el-button v-else :disabled="saving" @click="visible = false">关闭</el-button>
       <el-button
-        v-if="canFill"
+        v-if="showInput"
         type="primary"
         :loading="saving"
-        :disabled="loading || !batchCode.trim()"
+        :disabled="!canSave"
         @click="save"
         >保存批次号</el-button
       >
@@ -94,7 +101,8 @@
 
 <script setup lang="ts">
 import { displayDecimal } from '@/utils/decimalDisplay'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import type { InputInstance } from 'element-plus'
 import request from '@/config/axios'
 import type { ProWorkOrderVO } from '@/api/mes/pro/workorder'
 import { checkPermi } from '@/utils/permission'
@@ -106,29 +114,60 @@ const message = useMessage()
 const visible = ref(false)
 const loading = ref(false)
 const saving = ref(false)
-const detail = ref<ProWorkOrderVO>()
+type OrderDetail = ProWorkOrderVO & { batchCodeCorrectable: boolean }
+const detail = ref<OrderDetail>()
 const activeOrderId = ref<number | string>()
+const batchInput = ref<InputInstance>()
+const editing = ref(false)
 const batchCode = ref('')
 const error = ref('')
 let visit = 0
 const endpoint = '/mes/pro/process-pool/team-leader/active-order/work-order'
-const canFill = computed(
+const canMaintain = computed(
+  () => !props.readonly && checkPermi(['mes:pro-process-pool-team-leader:maintain'])
+)
+const canCorrect = computed(
+  () =>
+    canMaintain.value &&
+    detail.value?.batchCodeCorrectable === true &&
+    !!detail.value.batchCode?.trim()
+)
+const showInput = computed(
   () =>
     !!detail.value &&
-    !detail.value.batchCode?.trim() &&
-    !props.readonly &&
-    checkPermi(['mes:pro-process-pool-team-leader:maintain'])
+    canMaintain.value &&
+    (!detail.value.batchCode?.trim() || (canCorrect.value && editing.value))
 )
+const canSave = computed(
+  () =>
+    showInput.value &&
+    !loading.value &&
+    !saving.value &&
+    !!batchCode.value.trim() &&
+    batchCode.value.trim() !== detail.value?.batchCode
+)
+const startEdit = async () => {
+  if (!canCorrect.value || !detail.value) return
+  batchCode.value = detail.value.batchCode
+  editing.value = true
+  await nextTick()
+  batchInput.value?.focus()
+}
+const cancelEdit = () => {
+  editing.value = false
+  batchCode.value = ''
+  error.value = ''
+}
 const open = async (id: number | string) => {
+  if (saving.value) return
   const current = ++visit
   visible.value = true
   loading.value = true
   detail.value = undefined
-  batchCode.value = ''
-  error.value = ''
+  cancelEdit()
   activeOrderId.value = id
   try {
-    const result = await request.get<ProWorkOrderVO>({
+    const result = await request.get<OrderDetail>({
       url: endpoint,
       params: { activeOrderId: id }
     })
@@ -143,16 +182,20 @@ const open = async (id: number | string) => {
   }
 }
 const save = async () => {
-  if (saving.value || !canFill.value || !batchCode.value.trim()) return
+  if (!canSave.value || !detail.value) return
   saving.value = true
   error.value = ''
   const value = batchCode.value.trim()
   try {
-    await request.put({
-      url: `${endpoint}/batch-code`,
-      data: { activeOrderId: activeOrderId.value, batchCode: value }
+    const data = { activeOrderId: activeOrderId.value, batchCode: value }
+    const saved = await request.put<boolean>({
+      url: editing.value ? `${endpoint}/batch-code/correction` : `${endpoint}/batch-code`,
+      data: editing.value ? { ...data, expectedBatchCode: detail.value.batchCode } : data,
+      ignoreErrorMessage: true
     })
-    detail.value!.batchCode = value
+    if (saved !== true) throw new Error('未收到批次号保存成功回执，请重新打开订单核对')
+    detail.value.batchCode = value
+    cancelEdit()
     message.success('批次号保存成功')
     emit('saved')
   } catch (cause) {
@@ -289,9 +332,6 @@ defineExpose({ open })
 .order-field-wide {
   grid-column: 1 / -1;
 }
-.single-line {
-  margin-top: 1px;
-}
 .order-section {
   margin-top: 17px;
 }
@@ -323,13 +363,27 @@ defineExpose({ open })
   font-size: 18px;
 }
 .batch-readonly {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-height: 54px;
-  padding: 14px 18px;
+  padding: 7px 10px 7px 18px;
   border: 1px solid #dce5e9;
   border-radius: 9px;
   background: #f8fafb;
   color: #293744;
   font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.batch-readonly .el-button {
+  min-width: 92px;
+  height: 38px;
+  font-size: 16px;
+}
+.batch-hint {
+  margin: 8px 0 0;
+  color: #5f6d7d;
   overflow-wrap: anywhere;
 }
 :global(.order-detail-dialog .el-dialog__footer .el-button) {

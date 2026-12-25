@@ -33,4 +33,16 @@ public class MesActiveOrderWorkOrderController {
         service.fillBatchCode(SecurityFrameworkUtils.getLoginUserId(), request.activeOrderId(), request.batchCode());
         return CommonResult.success(true);
     }
+
+    public record CorrectBatchCodeRequest(@NotNull Long activeOrderId,
+                                          @NotBlank @Size(max = 64) String expectedBatchCode,
+                                          @NotBlank @Size(max = 64) String batchCode) {}
+
+    @PutMapping("/batch-code/correction")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Boolean> correctBatchCode(@Valid @RequestBody CorrectBatchCodeRequest request) {
+        service.correctBatchCode(SecurityFrameworkUtils.getLoginUserId(), request.activeOrderId(),
+                request.expectedBatchCode(), request.batchCode());
+        return CommonResult.success(true);
+    }
 }

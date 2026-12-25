@@ -8,6 +8,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBatchCodeService;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditDO;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,12 +23,86 @@ class MesActiveOrderWorkOrderServiceTest {
     private final MesMdItemMapper items = mock(MesMdItemMapper.class);
     private final MesProcessPoolTeamMaintenanceAuditMapper audits = mock(MesProcessPoolTeamMaintenanceAuditMapper.class);
     private final MesPackagingLeaderAccess packagingAccess = mock(MesPackagingLeaderAccess.class);
-    private final MesActiveOrderWorkOrderService service = new MesActiveOrderWorkOrderService(orders, workOrders, items, audits, packagingAccess);
+    private final MesProWorkOrderBatchCodeService batchCodes = mock(MesProWorkOrderBatchCodeService.class);
+    private final MesActiveOrderWorkOrderService service = new MesActiveOrderWorkOrderService(
+            orders, workOrders, items, audits, packagingAccess, batchCodes);
 
     @BeforeEach
     void setup() {
         when(orders.selectByIdForUpdate(10L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
-                .id(10L).leaderUserId(1L).workOrderId(20L).activeStatus("ACTIVE").build());
+                .id(10L).leaderUserId(1L).workOrderId(20L).activeStatus("ACTIVE").businessStatus("ACTIVE").build());
+    }
+
+    private MesProWorkOrderDO prepareCorrection() {
+        var cycle = orders.selectByIdForUpdate(10L);
+        when(orders.selectById(10L)).thenReturn(cycle);
+        var workOrder = MesProWorkOrderDO.builder().id(20L).batchCode("OLD").status(1).build();
+        when(batchCodes.lockForBatchChange(20L))
+                .thenReturn(new MesProWorkOrderBatchCodeService.LockedBatch(workOrder, List.of(cycle)));
+        return workOrder;
+    }
+
+    @Test
+    void correctsExistingBatchAndRecordsBothValues() {
+        var workOrder = prepareCorrection();
+        when(workOrders.updateUnreleasedBatchCode(workOrder, "NEW")).thenReturn(1);
+        when(audits.insert(any(MesProcessPoolTeamMaintenanceAuditDO.class))).thenReturn(1);
+        service.correctBatchCode(1L, 10L, "OLD", " NEW ");
+        verify(workOrders).updateUnreleasedBatchCode(workOrder, "NEW");
+        var audit = ArgumentCaptor.forClass(MesProcessPoolTeamMaintenanceAuditDO.class);
+        verify(audits).insert(audit.capture());
+        assertEquals("CORRECT_WORK_ORDER_BATCH_CODE", audit.getValue().getActionType());
+        assertEquals(20L, audit.getValue().getTargetId());
+        assertEquals(1L, audit.getValue().getOperatorUserId());
+        assertTrue(audit.getValue().getBeforeSnapshot().contains("OLD"));
+        assertTrue(audit.getValue().getAfterSnapshot().contains("NEW"));
+    }
+
+    @Test
+    void showsCorrectionOnlyForOpenOrders() {
+        var workOrder = prepareCorrection();
+        workOrder.setProductId(30L);
+        when(workOrders.selectById(20L)).thenReturn(workOrder);
+        when(items.selectById(30L)).thenReturn(new MesMdItemDO());
+        assertTrue(service.detail(1L, 10L).getBatchCodeCorrectable());
+        workOrder.setTemporaryFrozen(true);
+        assertFalse(service.detail(1L, 10L).getBatchCodeCorrectable());
+        workOrder.setTemporaryFrozen(false);
+        orders.selectById(10L).setBusinessStatus("COMPLETED");
+        assertFalse(service.detail(1L, 10L).getBatchCodeCorrectable());
+    }
+
+    @Test
+    void rejectsStaleUnchangedOrInvalidCorrections() {
+        var workOrder = prepareCorrection();
+        assertThrows(ServiceException.class, () -> service.correctBatchCode(1L, 10L, "STALE", "NEW"));
+        for (String code : List.of(" OLD ", " ", "--", "A\nB", "X".repeat(65))) {
+            assertThrows(ServiceException.class, () -> service.correctBatchCode(1L, 10L, "OLD", code));
+        }
+        workOrder.setBatchCode(null);
+        assertThrows(ServiceException.class, () -> service.correctBatchCode(1L, 10L, null, "NEW"));
+        verifyNoInteractions(workOrders, audits);
+    }
+
+    @Test
+    void rechecksOwnerAndActiveStateOnLockedCycle() {
+        prepareCorrection();
+        assertThrows(ServiceException.class, () -> service.correctBatchCode(2L, 10L, "OLD", "NEW"));
+        verifyNoInteractions(batchCodes);
+        when(orders.selectById(10L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
+                .id(10L).leaderUserId(2L).workOrderId(20L).activeStatus("ACTIVE").build());
+        assertThrows(ServiceException.class, () -> service.correctBatchCode(2L, 10L, "OLD", "NEW"));
+        orders.selectByIdForUpdate(10L).setLeaderUserId(2L).setBusinessStatus("COMPLETED");
+        assertThrows(ServiceException.class, () -> service.correctBatchCode(2L, 10L, "OLD", "NEW"));
+        verifyNoInteractions(workOrders, audits);
+    }
+
+    @Test
+    void failedCorrectionDoesNotWriteSuccessAudit() {
+        var workOrder = prepareCorrection();
+        assertThrows(ServiceException.class, () -> service.correctBatchCode(1L, 10L, "OLD", "NEW"));
+        verify(workOrders).updateUnreleasedBatchCode(workOrder, "NEW");
+        verifyNoInteractions(audits);
     }
 
     @Test
