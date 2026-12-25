@@ -98,6 +98,11 @@ DELETE FROM dcc_project_product_relation;
 DELETE FROM dcc_project_product_identity_claim;
 DELETE FROM dcc_project_product_create_request;
 DELETE FROM dcc_product_catalog;
+DELETE FROM dcc_product_catalog_node;
+INSERT INTO dcc_product_catalog_node(tenant_id,parent_id,depth,name,source_key,sort_order)
+SELECT 1,0,1,'瑛泰产品（含璞慧、七木）','瑛泰产品',1 WHERE NOT EXISTS (
+  SELECT 1 FROM dcc_product_catalog_node WHERE tenant_id=1 AND source_key='瑛泰产品'
+);
 DELETE FROM dcc_product_catalog_source_sequence;
 INSERT INTO dcc_product_catalog_source_sequence(data_source,last_row_no) VALUES('瑛泰产品',1);
 DELETE FROM dcc_distribution_dispatch_attempt;

@@ -453,7 +453,7 @@
           :step="1"
           controls-position="right"
         />
-        <span class="ml-8px">100件</span>
+        <span class="ml-8px">100支</span>
       </el-form-item>
       <el-form-item label="生产批号">
         <el-input

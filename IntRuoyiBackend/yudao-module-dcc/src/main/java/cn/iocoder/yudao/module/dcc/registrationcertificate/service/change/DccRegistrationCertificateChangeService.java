@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.change;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateMaterialValidator;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProductionRelation;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateEntrustedEnterprise;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateClassification;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
@@ -58,6 +60,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 
 @Service
 public class DccRegistrationCertificateChangeService {
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator projectPrerequisites;
 
     private static final String STATUS_ACTIVE = "ACTIVE";
     private static final String STATUS_CURRENT = "CURRENT";
@@ -77,6 +80,7 @@ public class DccRegistrationCertificateChangeService {
     private static final String FILE_KIND_CHANGE_APPROVAL = "CHANGE_APPROVAL";
     private static final String FILE_STATUS_BOUND = "BOUND";
 
+    private static final String FDA_LISTING = "FDA_LISTING_SCREENSHOT";
     private static final Map<String, String> STRUCTURED_COLUMNS = new LinkedHashMap<>();
 
     static {
@@ -94,6 +98,9 @@ public class DccRegistrationCertificateChangeService {
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService historicalAccessPolicy;
+
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateRevocationGuard revocationGuard;
 
     private final JdbcTemplate jdbcTemplate;
     private final FileService fileService;
@@ -224,6 +231,7 @@ public class DccRegistrationCertificateChangeService {
     private record HistoricalEvidence(Long infraFileId, ChangeUploadFile file) {}
 
     @Transactional(rollbackFor = Exception.class)
+    @org.springframework.security.access.prepost.PreAuthorize("denyAll()")
     public DccRegistrationCertificateChangeResult applyChange(DccRegistrationCertificateChangeCommand command) {
         validateBaseCommand(command);
         var retained = retainedMaterials(command);
@@ -248,7 +256,7 @@ public class DccRegistrationCertificateChangeService {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("510(k)请按指定三类材料上传，旧Labeling不能替代Indications for Use");
         if (!targetFacts.is510k() && !command.fdaIndicationsFiles().isEmpty()) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         validateChangeApprovalDate(state, command);
-        validateFactsReplacement(state.snapshot(), command.structuredValues());
+        validateFactsReplacement(state.snapshot(), command.structuredValues(), false);
         Long infraFileId = fileService.createFileAndReturnId(
                 uploadFile.content(), uploadFile.originalName(),
                 "dcc/registration-certificate/change/" + command.certificateId(), uploadFile.mimeType());
@@ -279,7 +287,7 @@ public class DccRegistrationCertificateChangeService {
         var notificationFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(target.factsJson());
         businessEventNotifier.notifyChangeApprovalRecorded(
                 command.tenantId(), state.ownerCompanyId(), command.certificateId(), state.versionId(),
-                command.actorId(), command.idempotencyKey(), target.productName(), "FDA".equals(notificationFacts.getCertificateType()) ? notificationFacts.getKpNumber() : notificationFacts.getCertificateNo(),
+                command.actorId(), command.idempotencyKey(), notificationFacts.displayName(target.productName()), "FDA".equals(notificationFacts.getCertificateType()) ? notificationFacts.getKpNumber() : notificationFacts.getCertificateNo(),
                 notificationFacts.getEffectiveDate(), notificationFacts.getExpiryDate(), notificationFacts.getCertificateType());
         return new DccRegistrationCertificateChangeResult(command.certificateId(), changeId,
                 state.snapshotId(), resultingSnapshotId, "APPLIED");
@@ -301,9 +309,17 @@ public class DccRegistrationCertificateChangeService {
         ChangeSelection selection = validateSelection(command);
         CertificateState state = requireCurrentState(command.tenantId(), command.certificateId(),
                 command.expectedRowVersion());
-        var targetFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
-                command.structuredValues() == null ? state.snapshot().factsJson() : command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION", state.snapshot().factsJson()));
         var current = DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
+        // Merge the raw request first. Serializing a DTO here can turn absent protected keys
+        // into explicit nulls, incorrectly treating a materials-only change as an unlink.
+        String submitted = selection.structuredValues().get("CERTIFICATE_INFORMATION");
+        var targetFacts = DccRegistrationCertificateFacts.parse(submitted == null
+                ? state.snapshot().factsJson() : normalizedChangeFacts(state.snapshot().factsJson(), submitted));
+        boolean instructionsOnly = instructionsOnly(command);
+        validateInstructionFiles(command, targetFacts, retained);
+        var selectedProjects = current.boundProjectCodeIds();
+        if (selectedProjects.isEmpty()) throw invalidParamException("请选择系统项目代码");
+        for (Long projectId : selectedProjects) projectPrerequisites.validateSelectedProjectCode(command.tenantId(), command.actorId(), projectId);
         if (current.isFiling() != targetFacts.isFiling())
             throw invalidParamException("备案凭证与注册证不能通过变更互转");
         if (current.isFiling()) {
@@ -311,12 +327,12 @@ public class DccRegistrationCertificateChangeService {
         }
         validateFdaDescriptions(command, retained, targetFacts, state.versionId());
         validateKMaterials(command, state, targetFacts, retained);
-        if (!targetFacts.isFiling() && !targetFacts.is510k() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
+        if (!instructionsOnly && !targetFacts.isFiling() && !targetFacts.isFdaExempt() && !targetFacts.is510k() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         if (targetFacts.is510k() && (!command.fdaLabelingFiles().isEmpty() || command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty()))
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("510(k)请按指定三类材料上传，旧Labeling不能替代Indications for Use");
         if (!targetFacts.is510k() && !command.fdaIndicationsFiles().isEmpty()) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         validateChangeApprovalDate(state, command);
-        validateFactsReplacement(state.snapshot(), command.structuredValues());
+        validateFactsReplacement(state.snapshot(), command.structuredValues(), false);
         if (hasNewFdaDescriptionFiles(command, retained)) {
             var before = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
             if (before.isFda()) {
@@ -353,6 +369,7 @@ public class DccRegistrationCertificateChangeService {
                 additionalUploads(command.additionalPrimaryFiles(), retained.stream().filter(r -> !Objects.equals(r.file(), uploadFile)).toList(), primaryFileKind), primaryFileKind, payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.attachments(),retained,"CERTIFICATE_ATTACHMENT"), "CERTIFICATE_ATTACHMENT", payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.productDescriptionFiles(),retained,"FDA_PRODUCT_DESCRIPTION"), "FDA_PRODUCT_DESCRIPTION", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.fdaListingFiles(), retained, FDA_LISTING), FDA_LISTING, payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.fdaIndicationsFiles(), retained, "FDA_INDICATIONS_FOR_USE"), "FDA_INDICATIONS_FOR_USE", payloadHash);
         var fda = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson()).isFda();
         if (!fda && (!command.fdaSummaryFiles().isEmpty() || !command.fdaLabelingFiles().isEmpty() || !command.fdaOtherFiles().isEmpty()))
@@ -374,6 +391,9 @@ public class DccRegistrationCertificateChangeService {
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.modelSpecificationFiles(), retained, "CHANGE_MODEL_SPECIFICATION"), "CHANGE_MODEL_SPECIFICATION", payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.technicalRequirementFiles(), retained, "CHANGE_TECHNICAL_REQUIREMENTS"), "CHANGE_TECHNICAL_REQUIREMENTS", payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.otherChangeFiles(), retained, "CHANGE_OTHER_FILE"), "CHANGE_OTHER_FILE", payloadHash);
+        if (instructionsOnly && !ce) insertAdditionalChangeFiles(command, changeId, requestId,
+                additionalUploads(command.domesticInstructionFiles(), retained, "DOMESTIC_INSTRUCTIONS"),
+                "DOMESTIC_INSTRUCTIONS", payloadHash);
         if (targetFacts.is510k()) {
             if (uploadFile != null) insertAdditionalChangeFiles(command, changeId, requestId, List.of(uploadFile), "FDA_SE_LETTER", payloadHash);
             insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.additionalPrimaryFiles(), retained.stream().filter(r -> !Objects.equals(r.file(), uploadFile)).toList(), "FDA_SE_LETTER"), "FDA_SE_LETTER", payloadHash);
@@ -401,19 +421,57 @@ public class DccRegistrationCertificateChangeService {
         if (Boolean.TRUE.equals(supplement.get("historicalApprovalDateSupplement"))) {
             return approveHistoricalSupplement(tenantId, approverId, requestId, application, supplement, reviewedAt);
         }
-        CertificateState state = requireCurrentState(tenantId, application.certificateId(), application.baselineRowVersion());
-        if (!Objects.equals(state.snapshotId(), application.sourceSnapshotId())
-                || !Objects.equals(state.versionId(), application.sourceVersionId())) {
+        ApprovedProjection projection = loadApprovedProjection(tenantId, application.changeId());
+        var currentIds = jdbcTemplate.queryForMap("SELECT current_version_id, row_version FROM dcc_registration_certificate WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",
+                tenantId, application.certificateId());
+        boolean crossedRenewal = currentIds.get("current_version_id") instanceof Number currentId
+                && !Objects.equals(currentId.longValue(), application.sourceVersionId());
+        CertificateState state = requireCurrentState(tenantId, application.certificateId(), crossedRenewal
+                ? ((Number) currentIds.get("row_version")).intValue() : application.baselineRowVersion());
+        if (crossedRenewal) {
+            Integer linked = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM dcc_registration_certificate_version
+                     WHERE tenant_id=? AND certificate_id=? AND id=? AND status='CURRENT' AND version_type='RENEWAL_CERTIFICATE' AND deleted=0
+                    """, Integer.class, tenantId, application.certificateId(), state.versionId());
+            if (linked == null || linked != 1)
+                throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+            var cutoff = jdbcTemplate.queryForObject("SELECT approval_date FROM dcc_registration_certificate_version WHERE tenant_id=? AND id=?",
+                    LocalDate.class, tenantId, state.versionId());
+            var approvedDate = jdbcTemplate.queryForObject("SELECT approval_date FROM dcc_registration_certificate_change WHERE tenant_id=? AND id=?",
+                    LocalDate.class, tenantId, application.changeId());
+            if (cutoff == null || approvedDate == null) throw new ServiceException(400, "获批日期缺失，跨期变更须复核");
+            if (approvedDate.isBefore(cutoff)) {
+                requireSingle(jdbcTemplate.update("""
+                        UPDATE dcc_registration_certificate_change SET status='VOIDED', reviewer_user_id=?, reviewed_at=?,
+                          voided_at=?, voided_by=?, void_reason='迟到审批：获批日期早于现行延续获批日期'
+                         WHERE tenant_id=? AND id=? AND status='PENDING_APPROVAL'
+                        """, approverId, reviewedAt, businessClock.now(), approverId, tenantId, application.changeId()),
+                        REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
+                updateRequestFileStatuses(tenantId, requestId, "APPROVED");
+                return new DccRegistrationCertificateChangeResult(application.certificateId(), application.changeId(),
+                        application.sourceSnapshotId(), application.sourceSnapshotId(), "VOIDED");
+            }
+            projection = rebaseCrossPeriodProjection(tenantId, application.sourceSnapshotId(), state.snapshotId(), projection);
+        }
+        if (!crossedRenewal && (!Objects.equals(state.snapshotId(), application.sourceSnapshotId())
+                || !Objects.equals(state.versionId(), application.sourceVersionId()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
         }
-        ApprovedProjection projection = loadApprovedProjection(tenantId, application.changeId());
-        validateFactsReplacement(state.snapshot(), projection.structuredValues());
+        validateFactsReplacement(state.snapshot(), projection.structuredValues(), true);
         Long resultingSnapshotId = state.snapshotId();
         String notificationProductName = state.snapshot().productName();
         var notificationFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
-        if (!projection.structuredValues().isEmpty() || supplement.containsKey("fdaFileReferences")) {
+        boolean domesticApproval = "DOMESTIC".equals(notificationFacts.getCertificateType()) && !notificationFacts.isFiling();
+        if (!projection.structuredValues().isEmpty() || supplement.containsKey("fdaFileReferences") || domesticApproval) {
             SnapshotRow target = state.snapshot().withApprovedChanges(projection);
             var facts = DccRegistrationCertificateFacts.parse(target.factsJson());
+            if (domesticApproval) {
+                var retained = new java.util.LinkedHashSet<Long>();
+                if (facts.getDomesticChangeIds() != null) retained.addAll(facts.getDomesticChangeIds());
+                retained.add(application.changeId());
+                facts.setDomesticChangeIds(new java.util.ArrayList<>(retained));
+                target = target.withSupplementFacts(facts.toJson());
+            }
             if (facts.is510k() && newKNumber(notificationFacts, facts)) {
                 var bound = changeMaterialReferences(tenantId, application.changeId());
                 requireNewKMaterials(bound.keySet());
@@ -424,6 +482,7 @@ public class DccRegistrationCertificateChangeService {
                 }
             }
             if (supplement.containsKey("fdaFileReferences")) {
+                if (!facts.is510k()) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
                 var references = parseReferences(supplement.get("fdaFileReferences"));
                 validateReferenceOwnership(tenantId, application.certificateId(), state.versionId(), application.changeId(), references);
                 facts.setFdaFileReferences(references);
@@ -455,13 +514,25 @@ public class DccRegistrationCertificateChangeService {
                 application.changeId(), tenantId, STATUS_PENDING_APPROVAL, requestId),
                 REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
         updateRequestFileStatuses(tenantId,requestId,"APPROVED");
+        entrustedNames.publishApprovedRelation(tenantId,resultingSnapshotId,notificationFacts.getCertificateType(),
+                projection.entrustedProduction(),projection.entrustedEnterprisesJson());
         businessEventNotifier.notifyChangeApprovalRecorded(
                 tenantId, state.ownerCompanyId(), application.certificateId(), state.versionId(),
-                approverId, approvalKey.trim(), notificationProductName, "FDA".equals(notificationFacts.getCertificateType()) ? notificationFacts.getKpNumber() : notificationFacts.getCertificateNo(),
+                approverId, approvalKey.trim(), notificationFacts.displayName(notificationProductName), "FDA".equals(notificationFacts.getCertificateType()) ? notificationFacts.getKpNumber() : notificationFacts.getCertificateNo(),
                 notificationFacts.getEffectiveDate(), notificationFacts.getExpiryDate(), notificationFacts.getCertificateType());
         productCatalogRegistrationSyncService.syncByRegistrationCertificateId(application.certificateId());
         return new DccRegistrationCertificateChangeResult(application.certificateId(), application.changeId(),
                 state.snapshotId(), resultingSnapshotId, STATUS_APPLIED);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void withdrawChangeRequest(Long tenantId, Long requestId) {
+        ChangeApplication application = requirePendingChangeApplication(tenantId, requestId, "WITHDRAWN");
+        requireSingle(jdbcTemplate.update("""
+                UPDATE dcc_registration_certificate_change SET status = 'WITHDRAWN'
+                 WHERE id = ? AND tenant_id = ? AND status = ? AND approval_request_id = ? AND deleted = 0
+                """, application.changeId(), tenantId, STATUS_PENDING_APPROVAL, requestId),
+                REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -483,12 +554,14 @@ public class DccRegistrationCertificateChangeService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public DccRegistrationCertificateChangeResult voidCertificate(DccRegistrationCertificateChangeCommand command) {
+    @org.springframework.security.access.prepost.PreAuthorize("@ss.hasAnyRoles('dcc_project_code_admin', 'dcc_registration_certificate_approver')")
+    public DccRegistrationCertificateChangeResult voidCertificate(DccRegistrationCertificateChangeCommand command, String signaturePin) {
         validateBaseCommand(command);
         if (command.approvalDate() == null) throw new ServiceException(REGISTRATION_CERTIFICATE_STATUS_INVALID);
         if (isBlank(command.voidReason())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_TOP_LEVEL_VOID_REASON_REQUIRED);
         }
+        revocationGuard.verify(command.actorId(), signaturePin);
         String payloadHash = payloadHash("VOID", command, null);
         ExistingEvent existing = findExistingEvent(command.tenantId(), command.idempotencyKey());
         if (existing != null) {
@@ -497,9 +570,21 @@ public class DccRegistrationCertificateChangeService {
         CertificateState state = requireCurrentState(command.tenantId(), command.certificateId(),
                 command.expectedRowVersion());
 
+        projectPrerequisites.validateCompanyScope(command.actorId(), state.ownerCompanyId());
+        Long pending = jdbcTemplate.queryForObject("""
+                SELECT pending_version_id FROM dcc_registration_certificate WHERE tenant_id=? AND id=? AND deleted=0
+                """, Long.class, command.tenantId(), command.certificateId());
+        if (pending != null) {
+            requireSingle(jdbcTemplate.update("""
+                    UPDATE dcc_registration_certificate_version
+                       SET status='VOIDED',voided_at=?,voided_by=?,void_reason=?
+                     WHERE tenant_id=? AND certificate_id=? AND id=? AND status='PENDING_EFFECTIVE' AND deleted=0
+                    """, businessClock.now(), command.actorId(), command.voidReason().trim(),
+                    command.tenantId(), command.certificateId(), pending), REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+        }
         requireSingle(jdbcTemplate.update("""
                         UPDATE dcc_registration_certificate
-                           SET status = ?, row_version = row_version + 1
+                           SET status = ?, pending_version_id = NULL, row_version = row_version + 1
                          WHERE id = ? AND tenant_id = ? AND status = ?
                            AND row_version = ? AND current_version_id = ? AND current_snapshot_id = ?
                         """, STATUS_VOIDED, command.certificateId(), command.tenantId(), STATUS_ACTIVE,
@@ -512,10 +597,18 @@ public class DccRegistrationCertificateChangeService {
                         """, STATUS_VOIDED, businessClock.now(), command.actorId(), command.voidReason().trim(),
                 state.versionId(), command.tenantId(), command.certificateId(), STATUS_CURRENT),
                 REGISTRATION_CERTIFICATE_STATUS_INVALID);
-        voidBoundRegistrationFiles(command.tenantId(), state.versionId(), DccRegistrationCertificateFacts.parse(state.snapshot().factsJson()).isFiling());
+        var voidFacts = DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
+        voidBoundRegistrationFiles(command.tenantId(), state.versionId(), voidFacts.isFiling() || voidFacts.isFdaExempt());
 
+        jdbcTemplate.update("""
+                UPDATE dcc_registration_certificate_change SET status='VOIDED',voided_at=?,voided_by=?,void_reason=?,
+                       row_version=row_version+1
+                 WHERE tenant_id=? AND certificate_id=? AND status='APPLIED' AND deleted=0
+                """, businessClock.now(), command.actorId(), command.voidReason().trim(), command.tenantId(), command.certificateId());
         Long eventId = insertLifecycleEvent(command, state, state.snapshotId(), EVENT_CERTIFICATE_VOIDED,
-                payloadHash, List.of("CERTIFICATE_VOIDED"));
+                payloadHash, List.of("CERTIFICATE_VOIDED"), pending);
+        // The catalog resolves active bindings at read time. Publishing a current projection
+        // here would require an ACTIVE certificate and roll back the revocation.
         return new DccRegistrationCertificateChangeResult(command.certificateId(), eventId,
                 state.snapshotId(), state.snapshotId(), STATUS_VOIDED);
     }
@@ -549,7 +642,8 @@ public class DccRegistrationCertificateChangeService {
         if (changes.containsKey("CERTIFICATE_INFORMATION")) {
             DccRegistrationCertificateFacts.validateFilingInput(changes.get("CERTIFICATE_INFORMATION"));
             target.validate();
-            if (target.getProjectCodeIds() != null) throw invalidParamException("变更不能修改项目关联");
+            if (DccRegistrationCertificateFacts.parse(changes.get("CERTIFICATE_INFORMATION")).getProjectCodeIds() != null)
+                throw invalidParamException("变更不能修改项目关联");
         }
         if (!changes.containsKey("PRODUCTION_RELATION") && (command.entrustedProduction() != null
                 || command.selfProduction() != null || command.entrustedEnterprisesJson() != null))
@@ -599,14 +693,72 @@ public class DccRegistrationCertificateChangeService {
         }
     }
 
-    private void validateFactsReplacement(SnapshotRow before,Map<String,String> changes) {
+    private ApprovedProjection rebaseCrossPeriodProjection(Long tenantId, Long sourceSnapshotId,
+            Long currentSnapshotId, ApprovedProjection approved) {
+        var source = jdbcTemplate.queryForMap("SELECT * FROM dcc_registration_certificate_snapshot WHERE tenant_id=? AND id=? AND deleted=0",
+                tenantId, sourceSnapshotId);
+        var current = jdbcTemplate.queryForMap("SELECT * FROM dcc_registration_certificate_snapshot WHERE tenant_id=? AND id=? AND deleted=0",
+                tenantId, currentSnapshotId);
+        Map<String, String> rebased = new java.util.LinkedHashMap<>();
+        Map<String, String> columns = Map.ofEntries(
+                Map.entry("PRODUCT_NAME", "product_name"), Map.entry("REGISTRANT_NAME", "registrant_name"),
+                Map.entry("MODEL_SPECIFICATION", "model_specification"), Map.entry("STRUCTURE_COMPOSITION", "structure_composition"),
+                Map.entry("INTENDED_USE", "intended_use"), Map.entry("TECHNICAL_REQUIREMENTS", "technical_requirements"),
+                Map.entry("RESIDENCE_ADDRESS", "residence_address"), Map.entry("PRODUCTION_ADDRESS", "production_address"));
+        for (var item : approved.structuredValues().entrySet()) {
+            if ("CERTIFICATE_INFORMATION".equals(item.getKey())) {
+                Map<String, Object> before = JsonUtils.parseObject(String.valueOf(source.get("facts_json")), Map.class);
+                Map<String, Object> now = JsonUtils.parseObject(String.valueOf(current.get("facts_json")), Map.class);
+                Map<String, Object> after = JsonUtils.parseObject(normalizedChangeFacts(String.valueOf(source.get("facts_json")), item.getValue()), Map.class);
+                var fields = new java.util.HashSet<>(before.keySet()); fields.addAll(after.keySet());
+                for (String field : fields) {
+                    if (Objects.equals(before.get(field), after.get(field))) continue;
+                    if (!Objects.equals(before.get(field), now.get(field)) && !Objects.equals(after.get(field), now.get(field)))
+                        throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+                    if (after.containsKey(field)) now.put(field, after.get(field)); else now.remove(field);
+                }
+                rebased.put(item.getKey(), JsonUtils.toJsonString(now));
+            } else if (columns.containsKey(item.getKey())) {
+                var column = columns.get(item.getKey());
+                if (!Objects.equals(source.get(column), current.get(column)) && !Objects.equals(item.getValue(), current.get(column)))
+                    throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+                rebased.put(item.getKey(), item.getValue());
+            } else if (!"PRODUCTION_RELATION".equals(item.getKey())) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+            } else rebased.put(item.getKey(), item.getValue());
+        }
+        if (rebased.containsKey("PRODUCTION_ADDRESS") || rebased.containsKey("PRODUCTION_RELATION")) {
+            for (String column : List.of("entrusted_production", "self_production", "entrusted_enterprises_json"))
+                if (!Objects.equals(source.get(column), current.get(column)))
+                    throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+        }
+        return new ApprovedProjection(rebased, approved.entrustedProduction(), approved.selfProduction(), approved.entrustedEnterprisesJson());
+    }
+
+    private void validateFactsReplacement(SnapshotRow before, Map<String, String> changes, boolean approvedProjection) {
         var existing = DccRegistrationCertificateFacts.parse(before.factsJson());
+        if ("DOMESTIC".equals(existing.getCertificateType()) && changes != null
+                && changes.containsKey("PRODUCT_NAME") && isBlank(changes.get("PRODUCT_NAME")))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_VALUE_REQUIRED);
         if (changes == null || !changes.containsKey("CERTIFICATE_INFORMATION")) {
             existing.validateCustomerHolder();
             return;
         }
         var replacement=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(changes.get("CERTIFICATE_INFORMATION"));
+        // The client must echo the approved references unchanged. Only an already-normalized
+        // approval item can have removed the obsolete 510(k) references.
+        if (approvedProjection && replacement.isFda() && !replacement.is510k()
+                && replacement.getFdaFileReferences() == null) {
+            replacement.setFdaFileReferences(existing.getFdaFileReferences());
+        }
         replacement.validateChangeFrom(existing);
+        if ("DOMESTIC".equals(existing.getCertificateType()) && !existing.isFiling()
+                && (!Objects.equals(existing.getFirstObtainedDate(), replacement.getFirstObtainedDate())
+                || !Objects.equals(existing.getEffectiveDate(), replacement.getEffectiveDate())
+                || !Objects.equals(existing.getExpiryDate(), replacement.getExpiryDate()))) {
+            throw new ServiceException(400, "变更不能修改首次获证日期、生效日期或主证有效期至");
+        }
+
         if (!replacement.isFda() && Set.of("VALID", "EXPIRED").contains(replacement.getCertificateStatus() == null ? "" : replacement.getCertificateStatus())
                 && !Objects.equals(existing.getCertificateStatus(), replacement.getCertificateStatus()))
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("有效期状态由系统自动判断");
@@ -623,7 +775,7 @@ public class DccRegistrationCertificateChangeService {
         // Filing replacement is rebuilt from the approved snapshot, never from client associations.
         if (existing.isFiling()) return;
         Map<?,?> oldValues=JsonUtils.parseObject(before.factsJson(),Map.class);
-        Map<?,?> newValues=JsonUtils.parseObject(changes.get("CERTIFICATE_INFORMATION"),Map.class);
+        Map<?,?> newValues=JsonUtils.parseObject(normalizedChangeFacts(before.factsJson(), changes.get("CERTIFICATE_INFORMATION")),Map.class);
         // Missing imported ownership is completed explicitly in the reviewed change.
         // Existing ownership and all product/company associations remain protected.
         Set<String> protectedFields = Set.of("projectCodeIds", "projectProduct", "projectProducts", "projectCode", "ownerCompanyId", "projectCodeId", "productMasterId", "domesticChangeIds");
@@ -631,8 +783,10 @@ public class DccRegistrationCertificateChangeService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_TYPE_INVALID);
         for (var entry : oldValues.entrySet()) {
             if (entry.getValue() == null || newValues.containsKey(entry.getKey())) continue;
-            if (replacement.isFda() && Boolean.FALSE.equals(replacement.getCustomerHeld())
-                    && ("customerName".equals(entry.getKey()) || "certificateHolder".equals(entry.getKey()))) continue;
+            if (replacement.hiddenFdaFields().contains(entry.getKey())) continue;
+            if (replacement.isFda() && !replacement.is510k() && "fdaFileReferences".equals(entry.getKey())) continue;
+            if (replacement.isFda() && "tradeName".equals(entry.getKey()) && (replacement.isFdaExempt()
+                    || replacement.is510k() && Boolean.TRUE.equals(replacement.getCustomerHeld()))) continue;
             // 详情按业务日期展示有效性，表单不回传系统计算值。特殊状态仍须显式保留。
             if ("certificateStatus".equals(entry.getKey()) && !existing.isFda()
                     && ("VALID".equals(entry.getValue()) || "EXPIRED".equals(entry.getValue()))) continue;
@@ -652,14 +806,43 @@ public class DccRegistrationCertificateChangeService {
         if ("REGISTRANT_NAME".equals(field)) validateNameLength("注册人名称", value);
     }
 
+    private static boolean instructionsOnly(DccRegistrationCertificateChangeCommand command) {
+        return List.of("INSTRUCTIONS_ONLY").equals(command.changeTypes());
+    }
+
+    private static void validateInstructionFiles(DccRegistrationCertificateChangeCommand command,
+            DccRegistrationCertificateFacts facts, List<RetainedMaterial> retained) {
+        if (!instructionsOnly(command)) {
+            if (!command.domesticInstructionFiles().isEmpty() || retained.stream().anyMatch(r -> "DOMESTIC_INSTRUCTIONS".equals(r.kind())))
+                throw invalidParamException("单独更新说明书请使用说明书变更");
+            return;
+        }
+        boolean ce = "CE".equals(facts.getCertificateType());
+        String kind = ce ? "CE_IFU" : "DOMESTIC_INSTRUCTIONS";
+        var instructions = ce ? command.ceIfuFiles() : command.domesticInstructionFiles();
+        if (facts.isFiling() || facts.isFda() || command.file() != null || command.entrustedProduction() != null
+                || command.selfProduction() != null || !isBlank(command.entrustedEnterprisesJson())
+                || (command.structuredValues() != null && !command.structuredValues().isEmpty())
+                || !isBlank(command.otherDescription()) || retained.stream().anyMatch(r -> !kind.equals(r.kind()))
+                || java.util.stream.Stream.of(command.attachments(), command.additionalPrimaryFiles(), command.productDescriptionFiles(),
+                    command.fdaIndicationsFiles(), command.fdaSummaryFiles(), command.fdaLabelingFiles(), command.fdaOtherFiles(),
+                    command.fdaListingFiles(), command.ceProductProofFiles(), command.ceDocFiles(), command.ceOtherFiles(), command.modelSpecificationFiles(),
+                    command.technicalRequirementFiles(), command.otherChangeFiles(), ce ? command.domesticInstructionFiles() : command.ceIfuFiles())
+                    .anyMatch(list -> list != null && !list.isEmpty()))
+            throw invalidParamException("单独更新说明书不能携带其他变更内容");
+        if (instructions.isEmpty() && retained.isEmpty()) throw invalidParamException("请上传本次说明书");
+    }
+
     private ChangeSelection validateSelection(DccRegistrationCertificateChangeCommand command) {
+        if (instructionsOnly(command))
+            return new ChangeSelection(Map.of(), "单独更新说明书", List.of("OTHER_CONTENT"));
         Map<String, String> structured = new LinkedHashMap<>();
         if (command.structuredValues() != null) {
             for (Map.Entry<String, String> entry : command.structuredValues().entrySet()) {
                 if (!STRUCTURED_COLUMNS.containsKey(entry.getKey())) {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_TYPE_INVALID);
                 }
-                if (isBlank(entry.getValue())) {
+                if (entry.getValue() == null || isBlank(entry.getValue()) && !"PRODUCT_NAME".equals(entry.getKey())) {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_VALUE_REQUIRED);
                 }
                 if ("CERTIFICATE_INFORMATION".equals(entry.getKey())) {
@@ -697,7 +880,7 @@ public class DccRegistrationCertificateChangeService {
             }
         }
         for (String type : selected) {
-            if (STRUCTURED_COLUMNS.containsKey(type) && isBlank(structured.get(type))) {
+            if (STRUCTURED_COLUMNS.containsKey(type) && !structured.containsKey(type)) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_VALUE_REQUIRED);
             }
         }
@@ -748,6 +931,8 @@ public class DccRegistrationCertificateChangeService {
         return new ChangeSelection(structured, hasOther ? command.otherDescription().trim() : null, itemTypes);
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService entrustedNames;
     private void validateProductionRelation(DccRegistrationCertificateChangeCommand command) {
         if (command.entrustedProduction() == null || command.selfProduction() == null) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
@@ -756,31 +941,13 @@ public class DccRegistrationCertificateChangeService {
             if (isBlank(command.entrustedEnterprisesJson()) || "[]".equals(command.entrustedEnterprisesJson().trim())) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
             }
-            String currentFacts = jdbcTemplate.queryForObject("SELECT s.facts_json FROM dcc_registration_certificate c JOIN dcc_registration_certificate_snapshot s ON s.id=c.current_snapshot_id AND s.tenant_id=c.tenant_id WHERE c.tenant_id=? AND c.id=? AND c.deleted=0", String.class, command.tenantId(), command.certificateId());
-            var type = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(currentFacts).getCertificateType();
-            List<?> enterprises = JsonUtils.parseObject(command.entrustedEnterprisesJson(), List.class);
-            Set<Long> ids = new LinkedHashSet<>();
-            if (enterprises == null || enterprises.isEmpty()) throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
-            for (Object value : enterprises) {
-                if (!"DOMESTIC".equals(type)) {
-                    if (!(value instanceof Map<?, ?> row) || !(row.get("enterpriseName") instanceof String name) || name.isBlank())
-                        throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
-                    continue;
-                }
-                if (!(value instanceof Map<?, ?> item))
-                    throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
-                Long enterpriseId;
-                try {
-                    enterpriseId = Long.valueOf(String.valueOf(item.get("enterpriseId")));
-                } catch (NumberFormatException invalid) {
-                    throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
-                }
-                if (enterpriseId <= 0 || !ids.add(enterpriseId))
-                    throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
-                List<String> names = jdbcTemplate.queryForList("SELECT name FROM mdm_enterprise WHERE tenant_id=? AND id=? AND type IN ('OWNED_COMPANY','ENTRUSTED_PARTY') AND status='ENABLE' AND deleted=0",
-                        String.class, command.tenantId(), enterpriseId);
-                if (names.size() != 1 || !Objects.equals(names.get(0), item.get("enterpriseName")))
-                    throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
+            try {
+                DccRegistrationCertificateEntrustedNameService.validateJson(true, Boolean.TRUE.equals(command.selfProduction()),
+                        command.entrustedEnterprisesJson());
+                DccRegistrationCertificateEntrustedNameService.validateEnterpriseIds(jdbcTemplate, command.tenantId(),
+                        command.entrustedEnterprisesJson());
+            } catch (IllegalArgumentException invalid) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED);
             }
         } else if (!isBlank(command.entrustedEnterprisesJson())
                 && !"[]".equals(command.entrustedEnterprisesJson().trim())) {
@@ -926,13 +1093,13 @@ public class DccRegistrationCertificateChangeService {
         }
     }
 
-    private void voidBoundRegistrationFiles(Long tenantId, Long versionId, boolean filing) {
+    private void voidBoundRegistrationFiles(Long tenantId, Long versionId, boolean primaryOptional) {
         Integer boundCount = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM dcc_registration_certificate_file
                  WHERE tenant_id = ? AND owner_type = 'VERSION' AND owner_id = ?
                    AND file_kind = 'REGISTRATION_CERTIFICATE' AND status = 'BOUND'
                 """, Integer.class, tenantId, versionId);
-        if (filing && Integer.valueOf(0).equals(boundCount)) return;
+        if (primaryOptional && Integer.valueOf(0).equals(boundCount)) return;
         if (boundCount == null || boundCount <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         }
@@ -955,6 +1122,7 @@ public class DccRegistrationCertificateChangeService {
             List<ChangeUploadFile> files,String kind,String payloadHash) {
         if(files==null)return;
         for(var checked:files) {
+            DccRegistrationCertificateMaterialValidator.validateCategory(kind, checked.originalName());
             Long infra=fileService.createFileAndReturnId(checked.content(),checked.originalName(),"dcc/registration-certificate/change/"+command.certificateId(),checked.mimeType());
             Long fileId=insertAndReturnId("""
                 INSERT INTO dcc_registration_certificate_file
@@ -1020,6 +1188,15 @@ public class DccRegistrationCertificateChangeService {
 
     private static String normalizedChangeFacts(String original, String json) {
         var source = DccRegistrationCertificateFacts.parse(original);
+        Map<String, Object> submitted = new LinkedHashMap<>(JsonUtils.parseObject(json, Map.class));
+        Map<String, Object> existing = JsonUtils.parseObject(original, Map.class);
+        for (String field : List.of("catalogDetailIds", "projectProducts", "projectProduct")) {
+            if (submitted.containsKey(field) && !Objects.equals(submitted.get(field), existing.get(field)))
+                throw invalidParamException("本表单不支持调整产品关联");
+            if (existing.containsKey(field)) submitted.put(field, existing.get(field));
+            else submitted.remove(field);
+        }
+        json = JsonUtils.toJsonString(submitted);
         if (source.isFiling()) {
             var update = DccRegistrationCertificateFacts.parse(json);
             Map<String, Object> merged = new LinkedHashMap<>(JsonUtils.parseObject(original, Map.class));
@@ -1030,10 +1207,10 @@ public class DccRegistrationCertificateChangeService {
             return JsonUtils.toJsonString(merged);
         }
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(json);
-        if (facts.isFda() && Boolean.FALSE.equals(facts.getCustomerHeld())) {
-            facts.setCustomerName(null);
-            facts.setCertificateHolder(null);
-            return facts.toJson();
+        if (facts.isFda()) {
+            facts.hiddenFdaFields().forEach(submitted::remove);
+            if (!facts.is510k()) submitted.remove("fdaFileReferences");
+            return JsonUtils.toJsonString(submitted);
         }
         if("CE".equals(facts.getCertificateType()) && facts.getCeCertificates()!=null && !facts.getCeCertificates().isEmpty()) {
             facts.setCertificateNo(facts.getCeCertificates().get(facts.getCeCertificates().size()-1).getCertificateNo());
@@ -1092,6 +1269,12 @@ public class DccRegistrationCertificateChangeService {
     private Long insertLifecycleEvent(DccRegistrationCertificateChangeCommand command, CertificateState state,
                                       Long targetSnapshotId, String eventType, String payloadHash,
                                       List<String> itemTypes) {
+        return insertLifecycleEvent(command, state, targetSnapshotId, eventType, payloadHash, itemTypes, null);
+    }
+
+    private Long insertLifecycleEvent(DccRegistrationCertificateChangeCommand command, CertificateState state,
+                                      Long targetSnapshotId, String eventType, String payloadHash,
+                                      List<String> itemTypes, Long pendingVersionId) {
         Integer nextSequence = jdbcTemplate.queryForObject("""
                 SELECT COALESCE(MAX(event_sequence), 0) + 1
                   FROM dcc_registration_certificate_lifecycle_event
@@ -1119,7 +1302,7 @@ public class DccRegistrationCertificateChangeService {
                 ps.setInt(12, state.snapshot().revisionNo());
                 ps.setLong(13, command.actorId());
                 ps.setString(14, JsonUtils.toJsonString(new ChangeEventDetail(payloadHash,
-                        itemTypes, command.voidReason())));
+                        itemTypes, command.voidReason(), pendingVersionId, command.approvalDate())));
                 ps.setObject(15, businessClock.now());
                 ps.setString(16, String.valueOf(command.actorId()));
             });
@@ -1191,16 +1374,26 @@ public class DccRegistrationCertificateChangeService {
             ps.setLong(4, command.actorId());
             ps.setString(5, REQUEST_TYPE_UPLOAD_CERTIFICATE);
             ps.setString(6, command.idempotencyKey().trim());
-            ps.setString(7, DccRegistrationCertificateFacts.parse(state.snapshot().factsJson()).isFiling()
+            ps.setString(7, instructionsOnly(command) ? "单独更新说明书，待审批"
+                    : DccRegistrationCertificateFacts.parse(state.snapshot().factsJson()).isFiling()
                     ? "变更备案凭证，待审批" : "上传注册证变更批件，待审批");
             ps.setString(8, REQUEST_STATUS_SUBMITTED);
             ps.setObject(9, businessClock.now());
             Map<String,Object> detail=new LinkedHashMap<>();
             detail.put("operation",REQUEST_OPERATION_CHANGE_CERTIFICATE);detail.put("productName",state.snapshot().productName());
+            if (instructionsOnly(command)) detail.put("instructionsOnly", true);
             var draft = state.snapshot().withChanges(command.structuredValues() == null ? Map.of() : command.structuredValues(), command);
             String submittedFacts = command.structuredValues() == null ? draft.factsJson()
                     : command.structuredValues().getOrDefault("CERTIFICATE_INFORMATION", draft.factsJson());
-            if (DccRegistrationCertificateFacts.parse(draft.factsJson()).isFiling()) {
+            var draftFacts = DccRegistrationCertificateFacts.parse(draft.factsJson());
+            Map<String, String> submittedValues = command.structuredValues();
+            if (draftFacts.isFda() && submittedValues != null
+                    && submittedValues.containsKey("CERTIFICATE_INFORMATION")) {
+                submittedFacts = draft.factsJson();
+                submittedValues = new LinkedHashMap<>(submittedValues);
+                submittedValues.put("CERTIFICATE_INFORMATION", submittedFacts);
+            }
+            if (draftFacts.isFiling()) {
                 submittedFacts = draft.factsJson();
                 detail.put("productName", draft.productName());
                 List<String> projectCodes = new java.util.ArrayList<>();
@@ -1220,7 +1413,8 @@ public class DccRegistrationCertificateChangeService {
             detail.put("factsJson", submittedFacts);
             detail.put("draft", draft);
             detail.put("sourceRequestId",command.sourceRequestId());
-            detail.put("structuredValues",command.structuredValues());if (command.approvalDate() != null) detail.put("approvalDate",command.approvalDate().toString());
+            detail.put("structuredValues", submittedValues);
+            if (command.approvalDate() != null) detail.put("approvalDate",command.approvalDate().toString());
             detail.put("otherDescription",command.otherDescription());detail.put("entrustedProduction",command.entrustedProduction());
             detail.put("selfProduction",command.selfProduction());detail.put("entrustedEnterprisesJson",command.entrustedEnterprisesJson());
             ps.setString(10,JsonUtils.toJsonString(detail));
@@ -1316,7 +1510,7 @@ public class DccRegistrationCertificateChangeService {
             Map<?, ?> parsed = JsonUtils.parseObject(row.getValue(), Map.class);
             String value = parsed == null || parsed.get("value") == null
                     ? null : String.valueOf(parsed.get("value")).trim();
-            if (isBlank(value)) {
+            if (value == null || isBlank(value) && !"PRODUCT_NAME".equals(row.getKey())) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_VALUE_REQUIRED);
             }
             values.put(row.getKey(), value);
@@ -1504,7 +1698,7 @@ public class DccRegistrationCertificateChangeService {
                 """,command.certificateId(),command.tenantId(),command.sourceRequestId(),id);
             if(rows.size()!=1)throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             var row=rows.get(0);String kind=String.valueOf(row.get("kind"));
-            if(!Set.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION","FDA_PRODUCT_DESCRIPTION_SUMMARY","FDA_PRODUCT_DESCRIPTION_LABELING","FDA_PRODUCT_DESCRIPTION_OTHER","FDA_INDICATIONS_FOR_USE","FDA_SE_LETTER","CE_PRODUCT_PROOF_LETTER","CE_DOC","CE_IFU","CE_OTHER_FILE","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE").contains(kind))
+            if(!Set.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION","FDA_PRODUCT_DESCRIPTION_SUMMARY","FDA_PRODUCT_DESCRIPTION_LABELING","FDA_PRODUCT_DESCRIPTION_OTHER","FDA_INDICATIONS_FOR_USE",FDA_LISTING,"FDA_SE_LETTER","CE_PRODUCT_PROOF_LETTER","CE_PRODUCT_LIST_PROOF","CE_DOC","CE_IFU","CE_OTHER_FILE","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","DOMESTIC_INSTRUCTIONS").contains(kind))
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             var infra=fileService.getFile(((Number)row.get("infraId")).longValue());
             if(infra==null)throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
@@ -1556,6 +1750,16 @@ public class DccRegistrationCertificateChangeService {
 
     private void validateFdaDescriptions(DccRegistrationCertificateChangeCommand command, List<RetainedMaterial> retained,
                                          DccRegistrationCertificateFacts target, Long versionId) {
+        if (target.isFdaExempt()) {
+            if (command.file() != null || !command.additionalPrimaryFiles().isEmpty()
+                    || command.attachments() != null && !command.attachments().isEmpty()
+                    || hasNewFdaDescriptionFiles(command, retained)
+                    || retained.stream().anyMatch(material -> !FDA_LISTING.equals(material.kind())))
+                throw invalidParamException("FDA豁免仅可上传列名截图");
+            return;
+        }
+        if (!command.fdaListingFiles().isEmpty() || retained.stream().anyMatch(material -> FDA_LISTING.equals(material.kind())))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         if (!target.isFda() || target.is510k()) return;
         // PMA requires this submission's materials, including files explicitly retained from its rejected request.
         Long reusableVersion = "PMA".equals(target.getSubmissionType()) ? null : versionId;
@@ -1780,7 +1984,9 @@ public class DccRegistrationCertificateChangeService {
                 + "|" + additionalFileParts(command.fdaIndicationsFiles())
                 + "|" + additionalFileParts(command.fdaSummaryFiles()) + "|" + additionalFileParts(command.fdaLabelingFiles()) + "|" + additionalFileParts(command.fdaOtherFiles())
                 + "|" + additionalFileParts(command.ceProductProofFiles()) + "|" + additionalFileParts(command.ceDocFiles()) + "|" + additionalFileParts(command.ceIfuFiles()) + "|" + additionalFileParts(command.ceOtherFiles())
-                + "|" + additionalFileParts(command.modelSpecificationFiles()) + "|" + additionalFileParts(command.technicalRequirementFiles()) + "|" + additionalFileParts(command.otherChangeFiles()));
+                + "|" + additionalFileParts(command.modelSpecificationFiles()) + "|" + additionalFileParts(command.technicalRequirementFiles()) + "|" + additionalFileParts(command.otherChangeFiles())
+                + (command.fdaListingFiles().isEmpty() ? "" : "|listing=" + additionalFileParts(command.fdaListingFiles()))
+                + (command.domesticInstructionFiles().isEmpty() ? "" : "|instructions=" + additionalFileParts(command.domesticInstructionFiles())));
     }
 
     private static String additionalFileParts(List<MultipartFile> files) {
@@ -1874,7 +2080,8 @@ public class DccRegistrationCertificateChangeService {
                                  Long targetSnapshotId, String eventType, String detailJson) {
     }
 
-    private record ChangeEventDetail(String payloadHash, List<String> itemTypes, String voidReason) {
+    private record ChangeEventDetail(String payloadHash, List<String> itemTypes, String voidReason,
+                                     Long pendingVersionId, LocalDate approvalDate) {
     }
 
     private record ChangeUploadFile(

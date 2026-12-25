@@ -206,6 +206,7 @@ public interface ErrorCodeConstants {
             "DCC product onboarding MDM product is invalid: {}");
     ErrorCode PRODUCT_ONBOARDING_REQUIRED_FIELD_MISSING = new ErrorCode(1_080_000_195,
             "DCC product onboarding required field is missing: {}");
+    ErrorCode DCC_CATALOG_DIRECTORY_INVALID = new ErrorCode(1_080_000_371, "{}");
     ErrorCode DCC_PRODUCT_CATALOG_ROW_KEY_INVALID = new ErrorCode(1_080_000_148,
             "DCC product catalog row key is invalid: {}");
     ErrorCode DCC_PRODUCT_CATALOG_DATA_SOURCE_INVALID = new ErrorCode(1_080_000_149,

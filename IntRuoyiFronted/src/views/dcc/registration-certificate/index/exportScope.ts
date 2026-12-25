@@ -9,7 +9,8 @@ const canonical = (value: unknown): unknown => {
   return value
 }
 export const exportQueryKey = (query: DccRegistrationCertificatePageReqVO, includeSort = false) => {
-  const { pageNo, pageSize, sortField, sortOrder, ...filters } = query
+  const { pageNo, pageSize, sortField, sortOrder, directoryAncestors, ...filters } = query
+  if (!filters.directoryId) delete filters.directoryId
   return JSON.stringify(canonical(includeSort ? { ...filters, sortField, sortOrder } : filters))
 }
 export const cloneExportQuery = (query: DccRegistrationCertificatePageReqVO): DccRegistrationCertificatePageReqVO => JSON.parse(JSON.stringify(query))

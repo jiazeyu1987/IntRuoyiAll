@@ -96,22 +96,22 @@ public class MesActiveOrderHandoffInitialScopeMapperTest {
         var sourcesBefore = fixture.jdbc.queryForList("SELECT * FROM mes_pqc_inspection_task ORDER BY id");
         for (boolean global : List.of(false, true)) {
             var prefix = tasks.selectApprovalCenterPrefix(1L, 343L, global, false, null, 1, null);
-            assertEquals(3L, prefix.getTotal());
+            assertEquals(2L, prefix.getTotal());
             assertEquals(List.of(21L), ids(prefix.getList()));
             var middle = tasks.selectApprovalCenterWindow(1L, 343L, global, false, null, 1, 1, null);
-            assertEquals(3L, middle.getTotal());
+            assertEquals(2L, middle.getTotal());
             assertEquals(List.of(20L), ids(middle.getList()));
             var last = tasks.selectApprovalCenterWindow(1L, 343L, global, false, null, 2, 1, null);
-            assertEquals(List.of(1L), ids(last.getList()));
+            assertTrue(last.getList().isEmpty());
             var countOnly = tasks.selectApprovalCenterPrefix(1L, 343L, global, false, null, 0, null);
-            assertEquals(3L, countOnly.getTotal());
+            assertEquals(2L, countOnly.getTotal());
             assertTrue(countOnly.getList().isEmpty());
             var beyond = tasks.selectApprovalCenterWindow(1L, 343L, global, false, null, 3, 1, null);
-            assertEquals(3L, beyond.getTotal());
+            assertEquals(2L, beyond.getTotal());
             assertTrue(beyond.getList().isEmpty());
             var keyword = tasks.selectApprovalCenterPrefix(1L, 343L, global, false, "PQC检验接手", 10, null);
-            assertEquals(1L, keyword.getTotal());
-            assertEquals(List.of(1L), ids(keyword.getList()));
+            assertEquals(0L, keyword.getTotal());
+            assertTrue(keyword.getList().isEmpty());
             var done = tasks.selectApprovalCenterPrefix(1L, 343L, global, true, null, 10, null);
             assertEquals(1L, done.getTotal());
             assertEquals(List.of(23L), ids(done.getList()));
@@ -122,6 +122,23 @@ public class MesActiveOrderHandoffInitialScopeMapperTest {
         assertFalse(tasks.isCurrentTodo(1L, 2L));
         assertEquals(before, fixture.jdbc.queryForList("SELECT * FROM mes_active_order_handoff_task ORDER BY id"));
         assertEquals(sourcesBefore, fixture.jdbc.queryForList("SELECT * FROM mes_pqc_inspection_task ORDER BY id"));
+    }
+
+    @Test
+    void manualDayEntersPersonalWorkButOnlyItsReturnEntersPendingApprovals() {
+        order(413L, 1L, false);
+        inspection(55L, 413L, 1L, 1, 1, JOIN_DAY.plusDays(1));
+        fixture.jdbc.update("UPDATE mes_pqc_inspection_task SET daily_production_quantity=5000,inspection_type='PATROL' WHERE id=55");
+        handoff(1, 55, "PQC_HANDOFF", "TODO");
+        assertTrue(tasks.isCurrentTodo(1L, 1L));
+        assertEquals(List.of(1L), ids(tasks.own(1L, 343L)));
+        assertEquals(0L, tasks.selectApprovalCenterPrefix(1L, 343L, false, false, null, 10, null).getTotal());
+        submitted(55, 176);
+        handoff(20, 176, "PQC_RETURN", "TODO");
+        handoff(21, 176, "PQC_REVIEW", "TODO");
+        assertFalse(tasks.isCurrentTodo(1L, 1L));
+        assertTrue(tasks.isCurrentTodo(1L, 21L));
+        assertEquals(List.of(20L), ids(tasks.selectApprovalCenterPrefix(1L, 343L, false, false, null, 10, null).getList()));
     }
 
     @Test
@@ -184,8 +201,8 @@ public class MesActiveOrderHandoffInitialScopeMapperTest {
         handoff(21, 60, "PQC_RETURN", "TODO");
         assertEquals(List.of(20L, 1L), ids(tasks.own(1L, 343L)));
         var todo = tasks.selectApprovalCenterPrefix(1L, 343L, false, false, null, 10, null);
-        assertEquals(1L, todo.getTotal());
-        assertEquals(List.of(1L), ids(todo.getList()));
+        assertEquals(0L, todo.getTotal());
+        assertTrue(todo.getList().isEmpty());
         assertEquals(List.of(20L), ids(tasks.selectApprovalCenterPrefix(1L, 343L, false, true, null, 10, null).getList()));
         assertTrue(tasks.isCurrentTodo(1L, 1L));
         for (long id = 2; id <= 8; id++) assertFalse(tasks.isCurrentTodo(1L, id));

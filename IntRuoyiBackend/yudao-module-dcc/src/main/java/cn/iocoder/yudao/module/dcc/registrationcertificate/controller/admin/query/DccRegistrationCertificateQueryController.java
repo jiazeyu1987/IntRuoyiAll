@@ -4,12 +4,14 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.query.vo.DccRegistrationCertificatePageReqVO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCatalogSelectionService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.history.DccRegistrationCertificateHistoryItem;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.history.DccRegistrationCertificateHistoryService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateDetail;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateArchiveService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateOldIndexItem;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificatePageItem;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateCatalogPage;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,6 +42,8 @@ public class DccRegistrationCertificateQueryController {
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateEvidenceService evidenceService;
     @jakarta.annotation.Resource
     private DccRegistrationCertificateArchiveService archiveService;
+    @jakarta.annotation.Resource
+    private DccRegistrationCertificateCatalogSelectionService catalogSelections;
     private final DccRegistrationCertificateQueryService queryService;
     private final DccRegistrationCertificateHistoryService historyService;
 
@@ -75,6 +79,15 @@ public class DccRegistrationCertificateQueryController {
             cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificatePageQuery.builder().build()));
     }
 
+    @GetMapping("/catalog-page")
+    @Operation(summary = "按产品目录查询当前注册证明细、树计数及去重证件数")
+    @PreAuthorize(DccRegistrationCertificateQueryService.DIRECTORY_READ)
+    public CommonResult<DccRegistrationCertificateCatalogPage> getCatalogPage(
+            @Valid DccRegistrationCertificatePageReqVO reqVO, HttpServletRequest request) {
+        return success(queryService.getCatalogPage(TenantContextHolder.getRequiredTenantId(), getLoginUserId(),
+                reqVO.toQuery(), DccRequestAuditContext.from(request, null)));
+    }
+
     @GetMapping("/page")
     @Operation(summary = "获取当前注册证分页")
     @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current')")
@@ -104,9 +117,20 @@ public class DccRegistrationCertificateQueryController {
             @PathVariable("id") @Positive Long id,
             @RequestParam(value = "versionId", required = false) @Positive Long versionId,
             HttpServletRequest request) {
-        return success(queryService.getDetail(
-                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), id, versionId,
-                DccRequestAuditContext.from(request, null)));
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        Long actor = getLoginUserId();
+        var detail = queryService.getDetail(tenant, actor, id, versionId, DccRequestAuditContext.from(request, null));
+        if (catalogSelections.canRead(actor)) {
+            var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                    .parse(detail.getFactsJson());
+            var ids = facts.getCatalogDetailIds();
+            if (ids == null && "CURRENT".equals(detail.getStatus())) ids = catalogSelections.boundIds(tenant, id);
+            detail.setCatalogDetailIds(ids);
+            if (ids != null && !ids.isEmpty()) {
+                detail.setCatalogDetails(catalogSelections.details(tenant, ids));
+            }
+        }
+        return success(detail);
     }
 
     @GetMapping("/{id}/evidence")

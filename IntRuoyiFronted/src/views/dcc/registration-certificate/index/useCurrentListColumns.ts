@@ -4,8 +4,12 @@ import {
   saveUserTableColumnConfig
 } from '@/api/system/userTableColumnConfig'
 import type { UserTableColumnState } from '@/hooks/web/useUserTableColumns'
-import { listScope, defaultKeys, fieldLabel, selectedTypes } from './listModel'
-export const useCurrentListColumns = (applied: any) => {
+import { mergedKey, listScope, defaultKeys, fieldLabel, selectedTypes } from './listModel'
+const widths: Record<string, number> = {
+  certificateType: 115, status: 132, productName: 246, displayNumber: 215, catalogProductCode: 140,
+  projectCode: 145, classification: 132, effectiveDate: 128, expiryDate: 128, actions: 88
+}
+export const useCurrentListColumns = (applied: any, withDirectory = true) => {
   const configs = reactive<Record<string, UserTableColumnState[]>>({})
   const saving = ref(false)
   const types = computed(() => selectedTypes(applied.value.combinedFilters))
@@ -17,7 +21,7 @@ export const useCurrentListColumns = (applied: any) => {
   })
   const tableKey = computed(() => `dcc.registrationCertificate.current.listV3.${mode.value}`)
   const defaults = () => {
-    const base = defaultKeys(types.value, scope.value)
+    const base = defaultKeys(types.value, scope.value).filter(key => withDirectory || key !== 'catalogProductCode')
     const extras = [
       'ownerCompanyName',
       ...(scope.value !== 'filing' && types.value.some((t) => t !== 'FDA') ? ['reminder'] : []),
@@ -27,15 +31,17 @@ export const useCurrentListColumns = (applied: any) => {
       key,
       label: key === 'actions' ? '操作' : fieldLabel(key, types.value, scope.value),
       visible: base.includes(key) || key === 'actions',
-      minWidth: 160,
+      minWidth: widths[key] ?? 156,
       sortable: key === 'actions' ? false : 'custom',
-      ...(key === 'actions' ? { width: 270, hideable: false, business: false } : {})
+      ...(key === 'actions' ? { width: widths.actions, hideable: false, movable: false, business: false } : {})
     })) as UserTableColumnState[]
   }
   const columns = computed(() => configs[mode.value] ?? (configs[mode.value] = defaults()))
   const loadError = ref('')
+  const loading = ref(false)
   let generation = 0
   const load = async () => {
+    loading.value = true
     const current = ++generation,
       key = tableKey.value,
       selectedMode = mode.value,
@@ -52,31 +58,29 @@ export const useCurrentListColumns = (applied: any) => {
             )
           )?.columns ?? []
       if (current !== generation) return
-      configs[selectedMode] = base.map((column) => {
-        const found = saved?.columns?.find((item) => item.key === column.key)
-        const old = legacy.find((item) => item.key === column.key)
-        const width = found?.width ?? old?.width ?? column.width
+      const preferences = saved?.columns?.length ? saved.columns : legacy
+      const order = [...new Set((saved?.columns ?? []).map(item => mergedKey(item.key)))]
+      const migrated = base.map((column) => {
+        const found = preferences.filter(item => mergedKey(item.key) === column.key)
+        const width = found.find(item => item.key === column.key)?.width ?? found[0]?.width
         return {
           ...column,
-          // 旧版紧凑操作列的宽度可能已随用户偏好保存到新配置。
-          width:
-            column.key === 'actions' && column.width != null && width != null
-              ? Math.max(column.width, width)
-              : width,
-          visible:
-            column.hideable === false
-              ? true
-              : found
-                ? found.visible
-                : old
-                  ? old.visible
-                  : column.visible
+          width: column.key === 'actions' ? widths.actions : width,
+          visible: column.hideable === false || (found.length ? found.some(item => item.visible) : column.visible)
         }
       })
+      // The old list had separate language and certificate number columns. Keep their first saved position.
+      const existing = migrated.filter(column => order.includes(column.key) && column.key !== 'actions')
+        .sort((left, right) => order.indexOf(left.key) - order.indexOf(right.key))
+      for (const [index, column] of migrated.entries()) {
+        if (!existing.includes(column)) existing.splice(index, 0, column)
+      }
+      configs[selectedMode] = existing
       loadError.value = ''
     } catch (error) {
-      loadError.value = '显示字段偏好读取失败，请刷新后重试'
-      throw error
+      if (current === generation) loadError.value = '显示字段偏好读取失败，请重试。' + String(error)
+    } finally {
+      if (current === generation) loading.value = false
     }
   }
   onMounted(load)
@@ -84,27 +88,27 @@ export const useCurrentListColumns = (applied: any) => {
     void load()
   })
   const save = async (next?: UserTableColumnState[]) => {
-    if (next) configs[mode.value] = next
+    const selectedMode = mode.value
+    const proposed = (next ?? columns.value).map(column => ({ ...column }))
     saving.value = true
     try {
       await saveUserTableColumnConfig({
         tableKey: tableKey.value,
-        columns: columns.value.map(({ key, visible, width }) => ({ key, visible, width }))
+        columns: proposed.map(({ key, visible, width }) => ({ key, visible, width }))
       })
+      configs[selectedMode] = proposed
+      if (selectedMode === mode.value) loadError.value = ''
+    } catch (error) {
+      loadError.value = '显示字段未保存。请重新读取已保存的偏好。' + String(error)
     } finally {
       saving.value = false
     }
   }
-  const reset = async () => {
-    configs[mode.value] = defaults()
-    await save()
-  }
+  const reset = () => save(defaults())
   const drag = async (width: number, _old: number, column: any) => {
-    const item = columns.value.find((item) => item.key === column.property)
-    if (item) {
-      item.width = width
-      await save()
+    if (columns.value.some(item => item.key === column.property)) {
+      await save(columns.value.map(item => item.key === column.property ? { ...item, width } : item))
     }
   }
-  return { columns, tableKey, saving, save, reset, drag, types, loadError }
+  return { columns, tableKey, saving, save, reset, drag, types, loadError, loading, load }
 }

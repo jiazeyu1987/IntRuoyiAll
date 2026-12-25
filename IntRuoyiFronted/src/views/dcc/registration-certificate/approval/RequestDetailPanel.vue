@@ -27,10 +27,11 @@
         <el-descriptions-item label="申请状态">{{ statusLabels[detail.status] || detail.status }}</el-descriptions-item>
         <el-descriptions-item label="申请时间（北京时间）">{{ formatRegistrationCertificateDateTime(detail.requestedAt) }}</el-descriptions-item>
         <el-descriptions-item v-if="!isFiling(facts)" label="所属公司">{{ detail.submission?.ownerCompanyName || '未填写' }}</el-descriptions-item>
-        <el-descriptions-item v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" label="申请时的产品名称">{{ detail.submission.productName || '未记录' }}</el-descriptions-item>
+        <el-descriptions-item v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" :label="'申请时的' + productNameLabel">{{ detail.submission.productName || '未记录' }}</el-descriptions-item>
+        <el-descriptions-item v-if="!isFiling(facts) && detail.submission?.projectCodes?.length" label="系统项目代码">{{ detail.submission.projectCodes.join('、') }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.requestType === 'DOWNLOAD_FILE'" label="注册证名称">{{ detail.submission?.certificateName }}</el-descriptions-item>
         <el-descriptions-item label="申请说明">{{ detail.purpose || '未填写' }}</el-descriptions-item>
-        <el-descriptions-item v-if="disposition" label="延续生效时的处置选择" :span="2">{{ disposition }}</el-descriptions-item>
+        <el-descriptions-item v-if="disposition" label="延续生效规则" :span="2">{{ disposition }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.rejectReason" label="驳回原因">{{ detail.rejectReason }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.withdrawReason" label="撤回原因">{{ detail.withdrawReason }}</el-descriptions-item>
       </el-descriptions>
@@ -39,6 +40,18 @@
         <el-descriptions-item label="原主证批准日">{{ detail.originalApprovalDate || '未记录' }}</el-descriptions-item>
       </el-descriptions>
       <AttributeComparison v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" :before="detail.submission.before" :after="detail.submission.after" />
+      <el-descriptions v-if="catalogSummary" :column="1" border class="mt-16px">
+        <el-descriptions-item label="关联产品">{{ catalogSummary }}</el-descriptions-item>
+      </el-descriptions>
+      <template v-if="canReadCatalog && facts?.catalogDetailIds?.length">
+        <div class="mt-16px">{{ detail.submission?.input?.factsChanges?.catalogDetailIds ? '修改前' : '申请时' }}</div>
+        <CatalogProductPicker :model-value="facts.catalogDetailIds" :details="detail.catalogDetails" readonly />
+      </template>
+      <template v-if="canReadCatalog && detail.submission?.input?.factsChanges?.catalogDetailIds">
+        <div class="mt-16px">修改后</div>
+        <CatalogProductPicker :model-value="detail.submission.input.factsChanges.catalogDetailIds" :details="detail.catalogDetails" readonly />
+        <span v-if="!detail.submission.input.factsChanges.catalogDetailIds.length">无关联产品</span>
+      </template>
       <el-table v-if="modifiedFactRows.length" :data="modifiedFactRows" border class="mt-16px">
         <el-table-column prop="label" label="修改字段" width="180" />
         <el-table-column label="修改前"><template #default="{row}">{{ display(row.before, row.field) }}</template></el-table-column>
@@ -64,17 +77,22 @@
         <el-table-column label="变更后"><template #default="{row}"><div class="value-text">{{ formatRegistrationCertificateChangeValue(row.itemType,row.afterValueJson) }}</div></template></el-table-column>
       </el-table>
       <el-table v-if="!isFiling(facts) || detail.files.length" :data="detail.files" border class="mt-16px" empty-text="本次申请没有文件材料">
-        <el-table-column label="材料类型" width="160"><template #default="{row}">{{ pmaMaterialLabel(facts, row.fileKind) || fileLabels[row.fileKind] || row.fileKind }}</template></el-table-column>
+        <el-table-column label="材料类型" width="160"><template #default="{row}">{{ certificateMaterialLabel(facts, row.fileKind) }}</template></el-table-column>
         <el-table-column prop="originalName" label="文件名" />
-        <el-table-column label="操作" width="160">
+        <el-table-column label="操作" :width="reviewerGrants.size ? 284 : 160">
           <template #default="{ row }">
             <el-button link type="primary" @click="preview(row)">在线查看</el-button>
             <el-button
-              v-if="authorized.has(String(row.id))" link type="primary"
+              v-if="authorized.has(String(row.id))" key="download" link type="primary"
               :disabled="!!busy" :loading="busy === String(row.id)" @click="download(row.id)">下载</el-button>
+            <el-button
+              v-if="reviewerGrants.get(String(row.id))?.status === 'ACTIVE'" key="revoke" link type="danger"
+              :disabled="!!busy" :loading="busy === 'revoke-' + row.id" @click="revokeDownload(row)">撤销下载授权</el-button>
+            <span v-else-if="reviewerGrants.get(String(row.id))?.status === 'REVOKED'" class="ml-12px">已撤权</span>
           </template>
         </el-table-column>
       </el-table>
+      <el-alert v-if="grantError" type="error" :title="grantError" :closable="false" show-icon />
       <el-alert v-if="downloadError" type="error" :title="downloadError" :closable="false" show-icon />
     </template>
   </el-card>
@@ -84,21 +102,28 @@
 </template>
 <script setup lang="ts">
 import { onActivated, onDeactivated } from 'vue'
+import CatalogProductPicker from '../shared/CatalogProductPicker.vue'
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
 import { approvalSnapshotFields, filingSubmissionFields, renewalDisposition } from './fields'
-import { isFiling, parseFacts, factLabels, factOptions, pmaMaterialLabel, type CertificateType } from '../shared/facts'
+import { certificateFactLabel, formatAttributeValue, isFiling, parseFacts, factLabels, factOptions, certificateMaterialLabel, type CertificateType } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatEntrustedEnterpriseNames, resolveRegistrationCertificateUserMessage } from '../shared/state'
-import { checkPermi } from '@/utils/permission'
+import { ElMessageBox } from 'element-plus'
+import { checkPermi, checkRole } from '@/utils/permission'
 import { downloadByData } from '@/utils/filt'
 import { downloadRegistrationZip, type Id } from '@/api/dcc/registrationCertificate/archive'
-import { downloadRegistrationCertificateFile, getRegistrationCertificateFileDownloadGrantStatuses } from '@/api/dcc/registrationCertificate'
+import {
+  downloadRegistrationCertificateFile, getRegistrationCertificateFileDownloadGrantStatuses,
+  getRegistrationCertificateAccessRequestStatus, revokeRegistrationCertificateGrant,
+  type DccRegistrationCertificateGrantStatusVO
+} from '@/api/dcc/registrationCertificate'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificateApprovalPreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 
+const canReadCatalog = checkPermi(['dcc:project-code:query'])
 const props = defineProps<{ requestId: number; processInstanceId: string }>()
 const loading = ref(false)
 const error = ref('')
@@ -108,6 +133,16 @@ const facts = computed(() => {
   const json = draft.value?.factsJson || detail.value?.submission?.factsJson
   return json ? parseFacts(json) : undefined
 })
+const catalogSummary = computed(() => {
+  const before = facts.value?.catalogDetailIds
+  const after: (number | string)[] | undefined = detail.value?.submission?.input?.factsChanges?.catalogDetailIds
+  if (!after) return before?.length ? `已关联 ${before.length} 条明细` : ''
+  const previous = new Set((before ?? []).map(String))
+  const current = new Set(after.map(String))
+  const removed = [...previous].filter(id => !current.has(id)).length
+  const added = [...current].filter(id => !previous.has(id)).length
+  return `修改前 ${previous.size} 条，修改后 ${current.size} 条（新增 ${added} 条，移除 ${removed} 条）`
+})
 const disposition = computed(() => renewalDisposition(facts.value, detail.value?.submission))
 const modifiedFactRows = computed(() => {
   const submission = detail.value?.submission
@@ -116,14 +151,15 @@ const modifiedFactRows = computed(() => {
   if (!Object.keys(changes).length) return []
   let before: Record<string, any> = {}
   try { before = parseFacts(submission.factsJson) } catch { return [] }
-  return Object.entries(changes).map(([field, after]) => ({ field, label: isFiling(before) && field === 'certificateNo' ? '备案编号' : factLabels[field] || field, before: before[field], after }))
+  return Object.entries(changes).filter(([field]) => field !== 'catalogDetailIds').map(([field, after]) => ({ field, label: isFiling(before) && field === 'certificateNo' ? '备案编号' : certificateFactLabel({ ...parseFacts(submission.factsJson), ...changes }, field), before: before[field], after }))
 })
+const productNameLabel = computed(() => ['CE', 'FDA'].includes(facts.value?.certificateType ?? '') ? '产品名称备注' : '产品中文名称')
 const modifiedSnapshotRows = computed(() => {
   const submission = detail.value?.submission
   if (submission?.operation !== 'MODIFY_CERTIFICATE_ATTRIBUTES') return []
   const changes = submission.input?.snapshotChanges ?? {}
   return Object.entries(changes).map(([field, after]) => ({
-    field, label: isFiling(facts.value) && field === 'productName' ? '产品名称' : draftLabels[field] || field, before: submission.snapshotBefore?.[field], after
+    field, label: field === 'productName' ? productNameLabel.value : draftLabels[field] || field, before: submission.snapshotBefore?.[field], after
   }))
 })
 const statusLabels: Record<string,string> = {SUBMITTED:'已提交',BPM_BOUND:'审批中',APPROVED:'已批准',REJECTED:'已驳回',WITHDRAWN:'已撤回'}
@@ -131,34 +167,8 @@ const draftLabels: Record<string,string> = {productName:'产品中文名称',reg
 const visibleDraftLabels = computed(() => {
   const operation = detail.value?.submission?.operation
   if (!facts.value || !['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE'].includes(operation)) return draftLabels
-  return Object.fromEntries(approvalSnapshotFields(facts.value, operation, draft.value?.entrustedProduction).map(field => [field, draftLabels[field]]))
+  return Object.fromEntries(approvalSnapshotFields(facts.value, operation, draft.value?.entrustedProduction).map(field => [field, field === 'productName' ? productNameLabel.value : draftLabels[field]]))
 })
-const fileLabels: Record<string, string> = {
-  REGISTRATION_CERTIFICATE: '注册证',
-  CHANGE_APPROVAL: '变更批件',
-  CERTIFICATE_ATTACHMENT: '附件',
-  FDA_PRODUCT_DESCRIPTION: 'FDA产品描述（历史）',
-  FDA_PRODUCT_DESCRIPTION_SUMMARY: 'FDA产品描述 · Summary',
-  FDA_PRODUCT_DESCRIPTION_LABELING: 'FDA产品描述 · Labeling',
-  FDA_PRODUCT_DESCRIPTION_OTHER: 'FDA产品描述 · 其他文件',
-  CE_PRODUCT_PROOF_LETTER: 'CE证书附件 · 产品证明信',
-  CE_DOC: 'CE其他文件 · DoC',
-  CE_IFU: 'CE其他文件 · IFU',
-  CE_OTHER_FILE: 'CE其他文件 · 其他文件',
-  CE_RENEWAL_CONTRACT: 'CE延续合同',
-  CE_RENEWAL_QUOTATION: 'CE延续报价',
-  RENEWAL_ACCEPTANCE_RECEIPT: '续证受理回执',
-  RENEWAL_SUPPLEMENT_NOTICE: '续证补充回执',
-  DOMESTIC_MODEL_SPECIFICATION: '型号规格表',
-  DOMESTIC_TECHNICAL_REQUIREMENTS: '技术要求',
-  DOMESTIC_INSTRUCTIONS: '说明书',
-  DOMESTIC_OTHER_FILE: '其他',
-  CHANGE_MODEL_SPECIFICATION: '型号规格变更对比表',
-  CHANGE_TECHNICAL_REQUIREMENTS: '技术要求变更对比表',
-  CHANGE_OTHER_FILE: '其他',
-  FDA_SE_LETTER: 'Substantially Equivalent (SE) Letter',
-  FDA_INDICATIONS_FOR_USE: 'Indications for Use'
-}
 const nestedLabels: Record<string,string> = {draft:'本次完整信息',factsJson:'注册证信息',ceCertificates:'证书Rev.记录',revision:'Rev.',issueDate:'签发日期'}
 const display = (value: any, key = '', type: CertificateType = facts.value?.certificateType || 'DOMESTIC'): string => {
   if (key === 'entrustedEnterprisesJson') {
@@ -173,6 +183,7 @@ const display = (value: any, key = '', type: CertificateType = facts.value?.cert
   }
   if (key === 'factsJson' && typeof value === 'string') return display(parseFacts(value))
   if (value == null || value === '') return '未填写'
+  if (key === 'ceCertificates' && Array.isArray(value)) return formatAttributeValue(value, key)
   if (Array.isArray(value)) return value.map(item => display(item, key, type)).join('；') || '无'
   if (typeof value === 'object') {
     const certificateType = value.certificateType || type
@@ -241,8 +252,60 @@ const downloadFiles = async (files: RequestFile[], action: string) => {
     if (current === sequence) busy.value = ''
   }
 }
+const reviewerGrants = ref(new Map<string, DccRegistrationCertificateGrantStatusVO>())
+const grantError = ref('')
+const mayRevoke = () => checkPermi(['dcc:registration-certificate:access-request:approve']) &&
+  checkRole(['dcc_registration_certificate_approver']) && !checkRole(['super_admin'])
+const refreshReviewerGrants = async (current: number) => {
+  reviewerGrants.value.clear()
+  grantError.value = ''
+  if (!mayRevoke()) return
+  try {
+    const status = await getRegistrationCertificateAccessRequestStatus(props.requestId)
+    if (current !== sequence) return
+    if (String(status.requestId) !== String(props.requestId) || status.requestType !== 'DOWNLOAD_FILE' ||
+        status.requestStatus !== 'APPROVED' || status.bpmProcessInstanceId !== props.processInstanceId) {
+      throw new Error('申请状态已变化，请重新打开申请')
+    }
+    for (const grant of status.grants) {
+      if (grant.grantType === 'DOWNLOAD' && grant.businessFileId) {
+        reviewerGrants.value.set(String(grant.businessFileId), grant)
+      }
+    }
+  } catch (e) {
+    if (current === sequence) grantError.value = resolveRegistrationCertificateUserMessage(e, '申请人授权记录加载失败，请重新打开申请')
+  }
+}
+const revokeDownload = async (file: { id: Id; originalName: string }) => {
+  const grant = reviewerGrants.value.get(String(file.id))
+  if (busy.value || !mayRevoke() || grant?.status !== 'ACTIVE') return
+  const current = sequence
+  busy.value = 'revoke-' + file.id
+  grantError.value = ''
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '仅撤销申请人在本单中对「' + file.originalName + '」的下载授权，其他文件不受影响。',
+      '撤销下载授权', {
+        inputType: 'textarea', inputPlaceholder: '请填写撤权原因（最多 512 字）',
+        inputValidator: text => !!text?.trim() && text.trim().length <= 512 || '请填写 1 至 512 字的原因',
+        confirmButtonText: '确认撤权', cancelButtonText: '取消'
+      })
+    if (current !== sequence || !mayRevoke()) return
+    await revokeRegistrationCertificateGrant(grant.grantId, { reason: value.trim() })
+    if (current === sequence) await Promise.all([refreshReviewerGrants(current), refreshGrants(current)])
+  } catch (e) {
+    if (current === sequence && e !== 'cancel' && e !== 'close') {
+      grantError.value = resolveRegistrationCertificateUserMessage(e, '撤权失败，请重新打开申请核对授权状态')
+    }
+  } finally {
+    if (current === sequence) busy.value = ''
+  }
+}
+
 const loadRequest = async () => {
   const current = ++sequence
+  reviewerGrants.value.clear()
+  grantError.value = ''
   authorized.value.clear()
   busy.value = ''
   downloadError.value = ''
@@ -258,7 +321,7 @@ const loadRequest = async () => {
     detail.value = result
     if (result.requestType === 'DOWNLOAD_FILE' && result.status === 'APPROVED' &&
       checkPermi(['dcc:registration-certificate:access-request:create', 'dcc:registration-certificate:access-request:approve'])) {
-      await refreshGrants(current)
+      await Promise.all([refreshGrants(current), refreshReviewerGrants(current)])
     }
   } catch (e: any) {
     if (current === sequence) error.value = e.message || '申请材料加载失败'
@@ -268,6 +331,7 @@ watch(() => [props.requestId, props.processInstanceId], loadRequest, { immediate
 // 在审批中心重新打开同一申请时，缓存页的申请编号不会变化。
 let refreshOnReturn = false
 onDeactivated(() => {
+  ++sequence
   refreshOnReturn = !detail.value || detail.value.requestType === 'DOWNLOAD_FILE'
 })
 onActivated(() => {

@@ -7,7 +7,7 @@
           :disabled="disabled || !loaded || saving" data-route-loss-coefficient />
       </el-form-item>
       <p>适用于当前工艺流程的全部工序，默认1.1。完成下限为订单数量，累计上限为订单数量×损耗系数。</p>
-      <p>例如：订单1000件、系数1.1，下限1000件，上限1100件。保存并发布后供后续订单使用，已冻结订单保持原配置。</p>
+      <p>例如：订单1000支、系数1.1，下限1000支，上限1100支。保存并发布后供后续订单使用，已冻结订单保持原配置。</p>
       <el-button v-if="!disabled" type="primary" :disabled="!loaded || loading" :loading="saving"
         data-save-route-loss-coefficient @click="handleSave">保存</el-button>
     </el-form>

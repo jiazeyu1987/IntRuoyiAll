@@ -5,7 +5,7 @@ import { formatRegistrationCertificateChangeType, formatRegistrationCertificateC
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 import { formatRegistrationCertificateDate as date } from '../shared/state'
 import { compareValues, yesNo, type Comparison } from './fields'
-import { appData, beforeActivation, operationLabel, same, snapshotFor, type Entry, type Material, type MaterialView } from './materials'
+import { appData, beforeActivation, classify, operationLabel, same, snapshotFor, type Entry, type Material, type MaterialView } from './materials'
 
 interface RecordRow {
   key: string
@@ -50,7 +50,8 @@ export function renewalDecisions(a: RegistrationArchive, archives: RegistrationA
     const decision = a.domesticDecisions.find(c => same(c.changeId, id))
     const prior = archives.find(item => item.changes.some(c => same(c.id, id)))
     const change = prior?.changes.find(c => same(c.id, id))
-    const names = (prior ?? a).files.filter(f => f.ownerType === 'CHANGE' && same(f.ownerId, id) && f.fileKind === 'CHANGE_APPROVAL')
+    const instructionsOnly = change?.instructionsOnly || (prior ?? a).changeItems.some(item => same(item.changeId, id) && item.itemType === 'INSTRUCTIONS_ONLY')
+    const names = (prior ?? a).files.filter(f => f.ownerType === 'CHANGE' && same(f.ownerId, id) && f.fileKind === (instructionsOnly ? 'DOMESTIC_INSTRUCTIONS' : 'CHANGE_APPROVAL'))
       .map(f => f.originalName).join('、')
     const removed = voided.some(v => same(v, id))
     const state = decision?.status ?? change?.status
@@ -58,7 +59,7 @@ export function renewalDecisions(a: RegistrationArchive, archives: RegistrationA
       : removed ? state === 'VOIDED' ? '已作废' : '作废结果未核实'
         : retained.some(v => same(v, id)) ? '生效时沿用' : '未记录处理结果'
     const when = date(decision?.approvalDate ?? change?.approvalDate)
-    rows.push(['变更批件', when, names || (removed && state === 'VOIDED' ? '原件已作废' : '未返回可查看原件'), active && decision?.replayed ? '待生效期间新增' : '', status]
+    rows.push([instructionsOnly ? '说明书变更' : '变更批件', when, names || (removed && state === 'VOIDED' ? '原件已作废' : '未返回可查看原件'), active && decision?.replayed ? '待生效期间新增' : '', status]
       .filter(Boolean).join(' · '))
   }
   return rows
@@ -67,6 +68,7 @@ export function renewalDecisions(a: RegistrationArchive, archives: RegistrationA
 function formatChangeStatus(status: string) {
   if (status === 'APPLIED') return '已变更'
   if (status === 'PENDING_APPROVAL') return '待审批'
+  if (status === 'WITHDRAWN') return '已撤回'
   if (status === 'REJECTED') return '已驳回'
   if (status === 'VOIDED') return '已作废'
   throw new Error('未识别的变更状态：' + status)
@@ -101,13 +103,16 @@ function changesForModification(a: RegistrationArchive, m: RegistrationArchive['
     const changes = [...compareValues(parseFacts(before.factsJson), after, after), ...compareValues(before, snapshot, after)]
     for (const row of changes) if (!rows.some(r => r.label === row.label)) rows.push(row)
   }
+  for (const change of details.fileChanges ?? []) {
+    rows.push({ label: `材料 · ${change.kind}`, before: (change.previous ?? []).map((file: {name:string}) => file.name).join('、') || '无', after: (change.replacement ?? []).map((file: {name:string}) => file.name).join('、') || '无' })
+  }
   return { reason: details.input?.reason, rows }
 }
 export function buildRecords(view: MaterialView, archives: RegistrationArchive[], historicalSnapshotId?: Id): RecordRow[] {
   const records: RecordRow[] = []
   for (const { entry, rows } of view.groups) {
     const { change, archive, facts, request, operation } = entry
-    if (operation === 'initial' || operation === 'support') continue
+    if (operation === 'initial' || operation === 'support' || operation === 'modification') continue
     const fields: RecordRow['fields'] = []
     let relations: string[] = []
     const renewal = operation === 'renewal'
@@ -137,7 +142,7 @@ export function buildRecords(view: MaterialView, archives: RegistrationArchive[]
     const note = appData(request)
     records.push({
       entry, archive, key: entry.key, time: entry.at, date: entry.date, snapshotId: entry.snapshot.id,
-      title: operationLabel[operation] + (pending ? ' · 待生效' : ''),
+      title: (change?.instructionsOnly ? '说明书单独变更' : operationLabel[operation]) + (pending ? ' · 待生效' : ''),
       changeStatus: change && operation === 'change'
         ? formatChangeStatus(historicalSnapshotId != null && change.status === 'VOIDED' ? 'APPLIED' : change.status) : undefined,
       fields, request, relations, materials: rows, changes: change ? differences(archive, change.id, facts) : [],
@@ -148,29 +153,45 @@ export function buildRecords(view: MaterialView, archives: RegistrationArchive[]
   // A proposal is one history row, never an effective material group or a link to a new snapshot.
   for (const a of archives) {
     if (historicalSnapshotId != null || !view.groups.some(g => same(g.entry.archive.version.id, a.version.id))) continue
-    for (const change of a.unapprovedChanges) {
+    for (const change of [...a.changes.filter(change => change.resultingSnapshotId == null), ...a.unapprovedChanges]) {
       const request = a.applications.find(r => same(r.id, change.requestId))
       const note = appData(request)
-      const facts = parseFacts(snapshotFor(a, change.sourceSnapshotId).factsJson)
+      const sourceArchive = archives.find(archive => archive.snapshots.some(snapshot => same(snapshot.id, change.sourceSnapshotId)))
+      const source = sourceArchive?.snapshots.find(snapshot => same(snapshot.id, change.sourceSnapshotId))
+      // A foreign source may be outside the viewer's archive permission. Keep the
+      // approval metadata, explicitly omit unavailable historical fields/materials.
+      const facts = source ? parseFacts(source.factsJson) : undefined
       const time = request?.requestedAt
+      const materials: Material[] = []
+      if (source && sourceArchive && change.status === 'VOIDED') {
+        const entry: Entry = { key: 'change-' + change.id, operation: 'change', archive: sourceArchive,
+          snapshot: source, facts: facts!, request, at: time, date: dateTime(time, '—').slice(0, 10), files: [] }
+        for (const file of a.files.filter(file => file.fileStatus === 'BOUND' && file.ownerType === 'CHANGE' && same(file.ownerId, change.id))) {
+          const category = classify(entry, file)
+          materials.push({ ...file, source: entry, label: category.label, section: category.section, order: category.order,
+            treatment: '历史留档', applicable: false, status: '已作废' })
+        }
+      }
       const fields: RecordRow['fields'] = []
-      if (!isFiling(facts) && facts.certificateType !== 'FDA') fields.push(value('本次批准日期', date(change.approvalDate)))
+      if (!facts || (!isFiling(facts) && facts.certificateType !== 'FDA')) fields.push(value('本次批准日期', date(change.approvalDate)))
       if (request?.rejectReason) fields.push(value('驳回原因', request.rejectReason))
       records.push({
         key: 'change-' + change.id, title: note.historicalApprovalDateSupplement ? '历史补录' : '变更',
         changeStatus: formatChangeStatus(change.status), archive: a, request, fields, time,
         date: dateTime(time, '—').slice(0, 10), reason: note.otherDescription,
-        changes: differences(a, change.id, facts), materials: [], relations: []
+        changes: facts ? differences(a, change.id, facts) : [], materials,
+        relations: source ? [] : ['未返回原始字段快照，无法展示当时字段及材料。']
       })
     }
   }
   for (const a of archives) for (const m of a.modifications) {
     if (!view.groups.some(g => same(g.entry.archive.version.id, a.version.id))) continue
+    if (historicalSnapshotId != null && snapshotFor(a,m.snapshotId).revisionNo > snapshotFor(a,historicalSnapshotId).revisionNo) continue
     const { reason, rows } = changesForModification(a, m)
     records.push({
-      key: 'modification-' + m.snapshotId, title: m.eventType === 'PRODUCT_BINDING_ADD' ? '追加产品' : '普通修改',
+      key: 'modification-' + m.snapshotId, title: m.eventType === 'PRODUCT_BINDING_ADD' ? '产品绑定变更' : JSON.parse(m.detailJson).mode === 'DIRECT' ? '管理员直接修改' : '普通修改',
       archive: a, time: m.occurredAt, date: dateTime(m.occurredAt, '—').slice(0, 10), snapshotId: m.snapshotId,
-      reason, fields: [], changes: rows, relations: [], request: a.applications.find(r => same(r.id, m.requestId)), materials: []
+      reason, fields: [], changes: rows, relations: [], request: a.applications.find(r => same(r.id, m.requestId)), materials: view.groups.find(group => group.entry.operation === 'modification' && same(group.entry.snapshot.id,m.snapshotId))?.rows ?? []
     })
   }
   return records.sort((a, b) => (b.date === '—' ? '' : b.date).localeCompare(a.date === '—' ? '' : a.date) ||

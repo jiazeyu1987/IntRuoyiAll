@@ -72,7 +72,7 @@ public final class MesSubmissionListFilters {
     }
 
     private static String quantityText(boolean loss) {
-        return "COALESCE(CONCAT((" + quantityValue(loss) + "),' 件'),'--')";
+        return "COALESCE(CONCAT((" + quantityValue(loss) + "),' 支'),'--')";
     }
 
     private static String processReportedQuantity() {

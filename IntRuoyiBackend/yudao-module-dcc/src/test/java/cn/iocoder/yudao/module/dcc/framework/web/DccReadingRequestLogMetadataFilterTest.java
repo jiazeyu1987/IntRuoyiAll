@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.framework.web;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.change.DccRegistrationCertificateChangeController;
 import cn.iocoder.yudao.framework.apilog.core.filter.ApiAccessLogFilter;
 import cn.iocoder.yudao.framework.apilog.core.interceptor.ApiAccessLogInterceptor;
 import cn.iocoder.yudao.framework.common.biz.infra.logger.ApiAccessLogCommonApi;
@@ -27,17 +28,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class DccReadingRequestLogMetadataFilterTest {
+    private final DccRegistrationCertificateChangeController changes = mock(DccRegistrationCertificateChangeController.class);
     private final DccPreviewReadingSessionController controller = new DccPreviewReadingSessionController();
 
     private DccReadingRequestLogMetadataFilter filter(WebProperties properties) {
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("readingController", controller);
+        beans.registerSingleton("changes", changes);
         return new DccWebConfiguration(properties).dccReadingRequestLogMetadataFilter(
-                beans.getBeanProvider(DccPreviewReadingSessionController.class)).getFilter();
+                beans.getBeanProvider(DccPreviewReadingSessionController.class),
+                beans.getBeanProvider(DccRegistrationCertificateChangeController.class)).getFilter();
     }
 
     @ParameterizedTest
     @CsvSource({
+            "POST,/dcc/registration-certificates/{certificateId}/changes/void,voidCertificate",
             "POST,/dcc/controlled-files/{fileId}/reading-session/start,startControlled",
             "POST,/dcc/controlled-files/{fileId}/reading-session/heartbeat,heartbeatControlled",
             "POST,/dcc/controlled-files/{fileId}/reading-session/stop,stopControlled",
@@ -55,10 +60,10 @@ class DccReadingRequestLogMetadataFilterTest {
                 properties.getAdminApi().setPrefix("/internal-api");
                 new cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils(properties);
                 String canonical = context + "/internal-api" + pattern;
-                var request = new MockHttpServletRequest(verb, canonical.replace("{fileId}", "910"));
+                var request = new MockHttpServletRequest(verb, canonical.replace("{fileId}", "910").replace("{certificateId}", "911"));
                 request.setContextPath(context);
                 request.setContentType("application/json");
-                request.setContent("{\"viewerTokenNonce\":\"private-evidence\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                request.setContent("{\"signaturePin\":\"private-code\",\"viewerTokenNonce\":\"private-evidence\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 var response = new MockHttpServletResponse();
                 var logs = mock(ApiAccessLogCommonApi.class);
                 var access = new ApiAccessLogFilter(properties, "reading-test", logs);
@@ -68,7 +73,7 @@ class DccReadingRequestLogMetadataFilterTest {
                         assertTrue(isRequestLoggingDisabled(request));
                         assertEquals(canonical, getLogRequestUri(request));
                         var handler = (HandlerMethod) request.getAttribute(ATTRIBUTE_HANDLER_METHOD);
-                        assertSame(controller, handler.getBean());
+                        assertSame(methodName.equals("voidCertificate") ? changes : controller, handler.getBean());
                         assertEquals(methodName, handler.getMethod().getName());
                         access.doFilter(marked, unchanged, (req, res) -> {
                             if (rejected) response.setStatus(401);
@@ -133,7 +138,8 @@ class DccReadingRequestLogMetadataFilterTest {
     void registrationPrecedesAuthenticationAndDoesNotResolveControllerAtStartup() {
         var beans = new DefaultListableBeanFactory();
         var registration = new DccWebConfiguration(new WebProperties()).dccReadingRequestLogMetadataFilter(
-                beans.getBeanProvider(DccPreviewReadingSessionController.class));
+                beans.getBeanProvider(DccPreviewReadingSessionController.class),
+                beans.getBeanProvider(DccRegistrationCertificateChangeController.class));
         assertEquals(WebFilterOrderEnum.API_ACCESS_LOG_FILTER - 2, registration.getOrder());
         assertTrue(registration.getOrder() < WebFilterOrderEnum.TENANT_CONTEXT_FILTER);
     }

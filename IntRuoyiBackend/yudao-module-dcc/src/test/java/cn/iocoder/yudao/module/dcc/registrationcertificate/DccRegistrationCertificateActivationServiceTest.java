@@ -79,6 +79,112 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
     private DccProductCatalogRegistrationSyncService productCatalogRegistrationSyncService;
 
     @Test
+    void firstPendingPublicationIsCompensatedWithoutAnOriginalVersionAndIsIdempotent() {
+        PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET status='PENDING_FIRST_EFFECTIVE', current_version_id=NULL, current_snapshot_id=NULL WHERE id=?", fixture.certificateId());
+        var first = new DccRegistrationCertificateActivationCommand(1L, 99L, "first-publication", "first-publication",
+                fixture.certificateId(), 2, null, fixture.pendingVersionId());
+        var result = activateOrFail(first);
+        assertEquals(null, result.oldVersionId());
+        assertEquals(fixture.pendingVersionId(), result.currentVersionId());
+        assertEquals("ACTIVE", certificateMapper.selectById(fixture.certificateId()).getStatus());
+        assertEquals(result.currentSnapshotId(), activateOrFail(first).currentSnapshotId());
+    }
+
+    @Test
+    void revokedCertificateCannotBeRestoredByDueActivation() {
+        PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET status='VOIDED', pending_version_id=NULL WHERE id=?", fixture.certificateId());
+        org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
+                () -> service.activateDueCandidate(command(fixture, "revoked-no-restore")));
+        assertEquals("VOIDED", certificateMapper.selectById(fixture.certificateId()).getStatus());
+        assertEquals(null, certificateMapper.selectById(fixture.certificateId()).getPendingVersionId());
+    }
+
+    @Test
+    void missingHistoricalApprovalDateStopsSwitchWithoutVoidingAnyRecord() {
+        PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        Long changed = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Pending change", 2);
+        insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
+                fixture.currentSnapshotId(), changed, "missing-date-change", "CHANGE_APPLIED", 2, 2);
+        seedAppliedProductNameChange(fixture, changed, "missing-date-change", "Product A", "Pending change");
+        Long id = changeId(fixture, "missing-date-change");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET approval_date=NULL WHERE id=?", id);
+        org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
+                () -> service.activateDueCandidate(command(fixture, "missing-date-switch")));
+        assertEquals("APPLIED", changeStatus(id));
+        assertEquals(fixture.currentVersionId(), certificateMapper.selectById(fixture.certificateId()).getCurrentVersionId());
+    }
+
+    @Test
+    void meetingTimelineKeepsOriginalOnDecember28AndSwitchesOnDecember29() {
+        PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 12, 29));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET approval_date='2026-04-10', expiry_date='2031-12-28' WHERE id=?", fixture.pendingVersionId());
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET expiry_date='2026-12-28' WHERE id=?", fixture.currentVersionId());
+        for (var versionId : List.of(fixture.currentVersionId(), fixture.pendingVersionId())) {
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE version_id=?",
+                    DccRegistrationCertificateTestFacts.domestic(jdbcTemplate, versionId), versionId);
+        }
+        List<Long> changes = new java.util.ArrayList<>();
+        Long previous = fixture.currentSnapshotId();
+        int revision = 1;
+        for (String date : List.of("2025-11-20", "2026-04-10", "2026-05-08")) {
+            String key = "change-" + date;
+            Long next = seedChangedCurrentSnapshot(fixture.currentVersionId(), key, ++revision);
+            insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
+                    previous, next, key, "CHANGE_APPLIED", revision, revision - 1);
+            seedAppliedProductNameChange(fixture, next, key, "Product A", key);
+            Long id = changeId(fixture, key);
+            changes.add(id);
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET approval_date=? WHERE id=?", LocalDate.parse(date), id);
+            previous = next;
+        }
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET current_snapshot_id=? WHERE id=?", previous, fixture.certificateId());
+        Object oldClock = org.springframework.test.util.ReflectionTestUtils.getField(service, "businessClock");
+        try {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "businessClock", new DccRegistrationCertificateBusinessClock(
+                    Clock.fixed(Instant.parse("2026-12-28T15:59:59Z"), ZoneId.of("Asia/Shanghai"))));
+            org.junit.jupiter.api.Assertions.assertThrows(ServiceException.class,
+                    () -> service.activateDueCandidate(command(fixture, "meeting-too-early")));
+            assertEquals(fixture.currentVersionId(), certificateMapper.selectById(fixture.certificateId()).getCurrentVersionId());
+            assertEquals("CURRENT", versionMapper.selectById(fixture.currentVersionId()).getStatus());
+            assertEquals("PENDING_EFFECTIVE", versionMapper.selectById(fixture.pendingVersionId()).getStatus());
+            for (var id : changes) assertEquals("APPLIED", changeStatus(id));
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "businessClock", new DccRegistrationCertificateBusinessClock(
+                    Clock.fixed(Instant.parse("2026-12-28T16:00:00Z"), ZoneId.of("Asia/Shanghai"))));
+            var result = activateOrFail(command(fixture, "meeting-due"));
+            assertEquals(fixture.pendingVersionId(), result.currentVersionId());
+            assertEquals("OLD", versionMapper.selectById(fixture.currentVersionId()).getStatus());
+            assertEquals("CURRENT", versionMapper.selectById(fixture.pendingVersionId()).getStatus());
+            assertEquals(LocalDate.of(2026, 12, 28), versionMapper.selectById(fixture.currentVersionId()).getExpiryDate());
+            var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
+                    snapshotMapper.selectById(result.currentSnapshotId()).getFactsJson());
+            assertEquals(LocalDate.of(2031, 12, 28), facts.getExpiryDate());
+            assertEquals(LocalDate.of(2026, 4, 10), facts.getApprovalDate());
+            assertEquals(changes.subList(1, 3), facts.getDomesticChangeIds());
+            assertEquals("VOIDED", changeStatus(changes.get(0)));
+            assertEquals("APPLIED", changeStatus(changes.get(1)));
+            assertEquals("APPLIED", changeStatus(changes.get(2)));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "businessClock", oldClock);
+        }
+    }
+
+    @Test
+    void overdueCompensationPublishesAnExpiredSnapshotWithoutEditingThePendingRecord() {
+        var fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        var clock = (DccRegistrationCertificateBusinessClock)
+                org.springframework.test.util.ReflectionTestUtils.getField(service, "businessClock");
+        var result = clock.runAt(LocalDate.of(2031, 9, 2).atStartOfDay(),
+                () -> activateOrFail(command(fixture, "missed-over-expiry")));
+        var expired = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
+                snapshotMapper.selectById(result.currentSnapshotId()).getFactsJson());
+        assertEquals("EXPIRED", expired.getCertificateStatus());
+        assertEquals("VALID", cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
+                snapshotMapper.selectById(fixture.pendingSnapshotId()).getFactsJson()).getCertificateStatus());
+    }
+
+    @Test
     void duePendingCandidateSwitchesOnceToCurrentAndOld() {
         PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
 
@@ -123,7 +229,7 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-    void renewalVoidsOnlySelectedChangesAndRetainsWaitingPeriodChangeOnReplay(boolean voidOriginal) {
+    void renewalUsesApprovalDateCutoffAndIgnoresHistoricalManualSelections(boolean voidOriginal) {
         PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
         Long aSnapshot = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Product A changed", 2);
         insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
@@ -143,6 +249,9 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
                 bSnapshot, cSnapshot, "change-C", "CHANGE_APPLIED", 4, 4);
         seedAppliedProductNameChange(fixture, cSnapshot, "change-C", "Product B changed", "Product C changed");
         Long cId = changeId(fixture, "change-C");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET approval_date='2026-07-31' WHERE id=?", aId);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET approval_date='2026-08-01' WHERE id=?", bId);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET approval_date='2026-08-02' WHERE id=?", cId);
         jdbcTemplate.update("UPDATE dcc_registration_certificate SET current_snapshot_id=? WHERE id=?", cSnapshot, fixture.certificateId());
 
         assertEquals("CURRENT", versionMapper.selectById(fixture.currentVersionId()).getStatus());
@@ -158,7 +267,7 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
         assertEquals("VOIDED", changeStatus(aId));
         assertEquals("APPLIED", changeStatus(bId));
         assertEquals("APPLIED", changeStatus(cId));
-        assertEquals(voidOriginal ? "VOIDED" : "OLD", versionMapper.selectById(fixture.currentVersionId()).getStatus());
+        assertEquals("OLD", versionMapper.selectById(fixture.currentVersionId()).getStatus());
         assertEquals("CURRENT", versionMapper.selectById(fixture.pendingVersionId()).getStatus());
         assertEquals(result.currentSnapshotId(), activateOrFail(command).currentSnapshotId());
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=? AND event_type='ACTIVATION_APPLIED'", fixture.certificateId()));
@@ -203,6 +312,29 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void anApprovalAlreadyInTheRenewalSourceKeepsItsLinkWithoutOverwritingTheAdministratorsCorrection() {
+        var fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        Long approved = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Before renewal", 2);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET current_snapshot_id=? WHERE id=?", approved, fixture.certificateId());
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET base_snapshot_id=? WHERE id=?", approved, fixture.pendingVersionId());
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_lifecycle_event SET event_sequence=2, source_snapshot_id=?, baseline_snapshot_revision=2 WHERE certificate_id=? AND event_key='renewal-upload'",
+                approved, fixture.certificateId());
+        insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
+                fixture.currentSnapshotId(), approved, "before-renewal", "CHANGE_APPLIED", 1, 1);
+        seedAppliedProductNameChange(fixture, approved, "before-renewal", "Product A", "Before renewal");
+        Long changeId = changeId(fixture, "before-renewal");
+        Long corrected = seedChangedCurrentSnapshot(fixture.pendingVersionId(), "Corrected pending name", 2);
+
+        var result = activateOrFail(command(fixture, "activate-after-correction"));
+        var published = snapshotMapper.selectById(result.currentSnapshotId());
+        assertEquals("Corrected pending name", published.getProductName());
+        assertEquals("Corrected pending name", snapshotMapper.selectById(corrected).getProductName());
+        assertEquals(List.of(changeId), cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
+                published.getFactsJson()).getDomesticChangeIds());
+        assertEquals("APPLIED", changeStatus(changeId));
+    }
+
+    @Test
     void activationBlocksOutOfOrderReplayWithoutPartialSwitch() {
         PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
         Long changedSnapshotId = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Product B", 2);
@@ -226,14 +358,25 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
         assertPendingStillOpen(fixture);
     }
 
-    @Test
-    void concurrentActivationAttemptsDoNotCreateSecondCurrentOrSecondEvent() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void concurrentActivationAttemptsDoNotCreateSecondCurrentOrSecondEvent(boolean sharedIdempotencyKey) throws Exception {
         PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
         ExecutorService pool = Executors.newFixedThreadPool(2);
+        var ready = new java.util.concurrent.CountDownLatch(2);
         try {
             List<Callable<Object>> calls = List.of(
-                    () -> outcome(() -> service.activateDueCandidate(command(fixture, "activation-race-1"))),
-                    () -> outcome(() -> service.activateDueCandidate(command(fixture, "activation-race-2"))));
+                    () -> {
+                        ready.countDown();
+                        assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+                        return outcome(() -> service.activateDueCandidate(command(fixture, "activation-race-1")));
+                    },
+                    () -> {
+                        ready.countDown();
+                        assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS));
+                        return outcome(() -> service.activateDueCandidate(command(fixture,
+                                sharedIdempotencyKey ? "activation-race-1" : "activation-race-2")));
+                    });
             List<Future<Object>> futures = pool.invokeAll(calls);
             int successes = 0;
             for (Future<Object> future : futures) {
@@ -243,12 +386,50 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
                 }
             }
             assertTrue(successes >= 1, "at least one concurrent activation should observe the activated state");
+            if (sharedIdempotencyKey) assertEquals(2, successes, "the same callback must replay its committed result after waiting for the lock");
         } finally {
             pool.shutdownNow();
         }
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_version WHERE tenant_id = 1 AND certificate_id = ? AND status = 'CURRENT'", fixture.certificateId()));
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_version WHERE tenant_id = 1 AND certificate_id = ? AND status = 'OLD'", fixture.certificateId()));
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE tenant_id = 1 AND certificate_id = ? AND event_type = 'ACTIVATION_APPLIED'", fixture.certificateId()));
+    }
+
+    @Test
+    void projectionFailureRollsBackPersistentSwitchAndTheSameEventCanBeRetried() {
+        PendingFixture fixture = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        int snapshotsBefore = count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE tenant_id=1");
+        org.mockito.Mockito.doThrow(new IllegalStateException("isolated projection failure")).doNothing()
+                .when(projectionService).publish(any(), any(), any(), anyString(), anyString(), any(), anyString());
+        var activation = command(fixture, "retry-after-projection-failure");
+        assertServiceException(() -> service.activateDueCandidate(activation));
+        assertPendingStillOpen(fixture);
+        assertEquals(snapshotsBefore, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE tenant_id=1"));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=? AND event_type='ACTIVATION_APPLIED'", fixture.certificateId()));
+        var applied = activateOrFail(activation);
+        assertCurrentOldSwitch(fixture, applied.currentSnapshotId());
+        assertEquals(applied.currentSnapshotId(), activateOrFail(activation).currentSnapshotId());
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=? AND event_type='ACTIVATION_APPLIED'", fixture.certificateId()));
+    }
+
+    @Test
+    void certificatesWithIdenticalDisplayFactsCannotSharePendingVersionsOrActivationKeys() {
+        PendingFixture first = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_lifecycle_event SET event_key='first-renewal-upload' WHERE certificate_id=?", first.certificateId());
+        PendingFixture second = seedPendingCandidate(LocalDate.of(2026, 8, 17));
+        var foreignPending = new DccRegistrationCertificateActivationCommand(1L, 99L, "crossed-version", "crossed-version",
+                first.certificateId(), 2, first.currentVersionId(), second.pendingVersionId());
+        assertServiceException(() -> service.activateDueCandidate(foreignPending));
+        assertPendingStillOpen(first);
+        assertPendingStillOpen(second);
+        var firstResult = activateOrFail(command(first, "shared-activation-key"));
+        assertServiceException(() -> service.activateDueCandidate(command(second, "shared-activation-key")));
+        assertPendingStillOpen(second);
+        var secondResult = activateOrFail(command(second, "separate-activation-key"));
+        assertEquals(first.pendingVersionId(), firstResult.currentVersionId());
+        assertEquals(second.pendingVersionId(), secondResult.currentVersionId());
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=? AND event_type='ACTIVATION_APPLIED'", first.certificateId()));
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE certificate_id=? AND event_type='ACTIVATION_APPLIED'", second.certificateId()));
     }
 
     private DccRegistrationCertificateActivationResult activateOrFail(DccRegistrationCertificateActivationCommand command) {

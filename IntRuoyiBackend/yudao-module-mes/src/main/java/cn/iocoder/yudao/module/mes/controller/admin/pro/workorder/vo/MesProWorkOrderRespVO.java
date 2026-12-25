@@ -112,6 +112,9 @@ public class MesProWorkOrderRespVO {
     @Schema(description = "是否显示批号补录入口，提交时再锁定核对完工及放行记录")
     private Boolean batchCodeSupplementable;
 
+    @Schema(description = "活跃订单详情是否显示批次号修改入口，保存时核对所有周期的完工和放行记录")
+    private Boolean batchCodeCorrectable;
+
     @Schema(description = "生产车间", example = "组装车间")
     @ExcelProperty("生产车间")
     private String workshopName;

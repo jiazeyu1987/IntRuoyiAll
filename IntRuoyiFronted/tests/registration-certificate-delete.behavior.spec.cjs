@@ -12,7 +12,12 @@ const filename = path.resolve(__dirname, '../src/views/dcc/registration-certific
 const { descriptor, errors } = parse(readFileSync(filename, 'utf8'), { filename })
 assert.deepEqual(errors, [])
 const ast = ts.createSourceFile('index.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = ['selectedVersionIds', 'allCertificatesSelected', 'toggleCertificate', 'toggleAllCertificates', 'handleDeleteCertificate']
+const load = require('./helpers/load-source-module.cjs')
+const { rowKey } = load('src/views/dcc/registration-certificate/index/listModel.ts', {
+  '../shared/facts': load('src/views/dcc/registration-certificate/shared/facts.ts'),
+  '../shared/state': load('src/views/dcc/registration-certificate/shared/state.ts')
+})
+const names = ['deletionRows', 'requestPage', 'selectedVersionIds', 'allCertificatesSelected', 'toggleCertificate', 'toggleAllCertificates', 'handleToggleAllCertificates', 'handleDeleteCertificate']
 const declarations = ast.statements.filter(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(item => names.includes(item.name.getText(ast))))
 const code = ts.transpileModule(declarations.map(item => item.getText(ast)).join('\n'), {
@@ -29,6 +34,8 @@ const setup = (options = {}) => {
     selectingAll: vue.ref(false), deletingCertificate: vue.ref(false), selectedCertificates: vue.ref(rows),
     list: vue.ref(options.list ?? rows), queryParams: { pageNo: 2, pageSize: 20 },
     total: vue.ref(options.total ?? 20 + rows.length),
+    versionTotal: vue.ref(options.versionTotal ?? options.total ?? 20 + rows.length),
+    rowKey, canReadDirectory: vue.ref(!!options.catalog), getRegistrationCatalogPage: options.catalog,
     appliedExportQuery: vue.ref(options.query ?? {}),
     getRegistrationCertificatePage: options.getPage,
     message: {
@@ -41,7 +48,6 @@ const setup = (options = {}) => {
       if (options.deleteError && (!options.failedId || options.failedId === args[0])) throw options.deleteError
     },
     loadPage: async () => { events.push(['current']); if (options.refreshError) throw options.refreshError },
-    loadOldIndexPage: async () => events.push(['old']),
     ...loadUuid(options.crypto ?? { getRandomValues: values => webcrypto.getRandomValues(values) })
   }
   const handlers = Function(...Object.keys(context), `${code}; return { ${names.join(',')} }`)(...Object.values(context))
@@ -52,14 +58,14 @@ test('registration certificate script and template compile', () => {
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename, id: 'registration',
     compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
   assert.match(descriptor.template.content, /:disabled="selectedCertificates.length === 0 \|\| !currentQuerySucceeded \|\| loading"/)
-  assert.match(descriptor.template.content, /@change="toggleAllCertificates"/)
+  assert.match(descriptor.template.content, /@change="handleToggleAllCertificates"/)
   assert.match(descriptor.template.content, /@change="toggleCertificate\(row, \$event\)"/)
   assert.match(descriptor.template.content, /@click="handleDeleteCertificate\(\)"/)
 })
-test('delete preserves string ids, sends revision and command key, then refreshes both lists', async () => {
+test('delete preserves string ids, sends revision and command key, then refreshes the unified list', async () => {
   const state = setup()
   await state.handleDeleteCertificate()
-  assert.deepEqual(state.events.map(event => event[0]), ['confirm', 'delete', 'current', 'old', 'success'])
+  assert.deepEqual(state.events.map(event => event[0]), ['confirm', 'delete', 'current', 'success'])
   assert.match(state.events[0][1], /历史版本、附件和审计证据仍保留/)
   assert.deepEqual(state.events[1].slice(0, 3), ['delete', row.certificateId, 7])
   assert.match(state.events[1][3], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
@@ -119,7 +125,7 @@ test('partial failure reports failed certificates, refreshes successful deletion
   const state = setup({ rows: [row, second], deleteError: error, failedId: second.certificateId })
   await assert.rejects(state.handleDeleteCertificate(), actual =>
     actual instanceof AggregateError && actual.errors[0] === error)
-  assert.deepEqual(state.events.map(event => event[0]), ['confirm', 'delete', 'delete', 'error', 'current', 'old'])
+  assert.deepEqual(state.events.map(event => event[0]), ['confirm', 'delete', 'delete', 'error', 'current'])
   assert.match(state.events[3][1], /已删除 1 条，1 条删除失败：删除失败的注册证/)
   assert.equal(state.queryParams.pageNo, 2)
   assert.equal(state.deletingCertificate.value, false)
@@ -177,7 +183,8 @@ const acrossPages = (options = {}) => setup({
 })
 test('the admin header and row checkboxes show the selection on each page', async () => {
   const state = acrossPages()
-  const column = descriptor.template.content.match(/<el-table-column v-if="canDeleteRegistrationCertificate"[\s\S]*?<\/el-table-column>/)[0]
+  const column = descriptor.template.content.match(/<el-table-column width="44" fixed="left" align="center">[\s\S]*?<\/el-table-column>/)[0]
+  assert.match(column, /aria-label="全选当前查询结果（含所有页）"/)
   const render = vue.compile(column)
   const checkboxes = async () => {
     const controls = []
@@ -261,7 +268,13 @@ test('failed or inconsistent pages never leave a partial selection ready to dele
     assert.equal(state.selectingAll.value, false)
     assert.deepEqual(state.selectedCertificates.value, [])
     await state.handleDeleteCertificate()
+    assert.deepEqual(state.events, [])
+    await state.handleToggleAllCertificates(true)
+    assert.equal(state.selectingAll.value, false)
+    assert.deepEqual(state.selectedCertificates.value, [])
+    await state.handleDeleteCertificate()
     assert.deepEqual(state.events.map(e => e[0]), ['error'])
+    assert.match(state.events[0][1], /读取失败|列表已变化/)
   }
 })
 test('changing the query during selection or confirmation prevents stale deletes', async () => {
@@ -275,4 +288,20 @@ test('changing the query during selection or confirmation prevents stale deletes
   state.currentRequest.generation.value++
   await confirm
   assert.deepEqual(state.events.map(e => e[0]), ['confirm', 'error'])
+})
+
+test('catalog details select versions once and delete each certificate once', async () => {
+  const rows = [
+    { ...row, productCatalogId: '1' }, { ...row, productCatalogId: '2' },
+    { ...row, versionId: '42', productCatalogId: '2' }, certificates[1]
+  ]
+  const state = setup({ rows: [], list: rows.slice(0, 1), total: 4, versionTotal: 3,
+    catalog: async () => ({ list: rows, total: 4 }) })
+  await state.toggleAllCertificates(true)
+  assert.equal(state.allCertificatesSelected.value, true)
+  assert.equal(state.selectedCertificates.value.length, 3)
+  await state.handleDeleteCertificate()
+  assert.deepEqual(state.events.filter(([key]) => key === 'delete').map(e => e[1]),
+    [row.certificateId, certificates[1].certificateId])
+  assert.match(state.events[0][1], /全部 2 条注册证/)
 })

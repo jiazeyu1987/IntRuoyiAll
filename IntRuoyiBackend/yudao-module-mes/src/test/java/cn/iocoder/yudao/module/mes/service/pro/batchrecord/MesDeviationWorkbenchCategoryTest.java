@@ -85,7 +85,7 @@ class MesDeviationWorkbenchCategoryTest {
                     assertTrue(sql.contains("CAST(ao.active_status AS BINARY) = CAST('ACTIVE' AS BINARY)"), statement);
                     assertTrue(sql.contains("CAST(t.task_status AS BINARY)=CAST('PENDING' AS BINARY)"), statement);
                     if (!statement.endsWith("exportHandoff")) assertTrue(sql.contains("FIND_IN_SET(?,h.candidate_user_snapshot)>0"), statement);
-                    assertEquals(Set.of("PRODUCTION_HANDOFF", "PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
+                    assertEquals(Set.of("PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
                             visible, statement);
                 }
             }

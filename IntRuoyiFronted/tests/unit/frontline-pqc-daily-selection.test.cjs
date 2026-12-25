@@ -230,3 +230,59 @@ test('missing initial tasks is reported without selecting another group or round
     assert.equal(h.deviceState.selectedProcess, undefined)
   }
 })
+
+test('three manual days appear under the same process, retain one order final and survive reload', async () => {
+  const dates = ['2026-12-10', '2026-12-11', '2026-12-12']
+  const daily = dates.flatMap((date, i) => ['FIRST', 'PATROL'].map((type, j) => ({
+    ...makeTask(1, date, type), pqcTaskId: 10 * i + j + 1, dailyProductionQuantity: 5000
+  })))
+  const final = { ...makeTask(1, dates[0], 'FINAL'), pqcTaskId: 31 }
+  const h = orderHarness([makeProcess(1, [...daily.reverse(), final], ['FIRST', 'PATROL', 'FINAL']),
+    makeProcess(2, [makeTask(2, dates[0], 'PATROL')])])
+  for (const open of [() => h.handleSelectActiveOrder(h.order), h.refreshPqcActiveOrdersAndEnsureSelection]) {
+    await open()
+    assert.deepEqual(h.errors, [])
+    const rows = h.pqcRouteInspectionRows.value
+    assert.deepEqual(rows.map(row => row.taskOption.pqcTaskId), [1, 2, 11, 12, 21, 22, 31, 202])
+    assert.deepEqual(rows.map(row => row.inspectionDay), [...dates.flatMap(d => [d, d]), 'FINAL', undefined])
+    assert.equal(rows[6].dailySource, undefined)
+  }
+})
+
+test('manual split collects both days once, then appends just one distinct day', async () => {
+  const vue = fs.readFileSync(path.join(path.dirname(panelPath), 'PqcDailyInspectionDialog.vue'), 'utf8')
+  const script = vue.slice(vue.indexOf('const props ='), vue.indexOf('</script>'))
+  const code = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const saved = []
+  const dialog = new Function('ref', 'defineProps', 'defineExpose', code + '\nreturn {open,submit,days,error,visible}')(
+    ref, () => ({ save: async request => saved.push(request) }), () => {})
+  const first = makeTask(1, '2026-12-19', 'FIRST')
+  const process = makeProcess(1, [first])
+  process.activeOrderId = 8
+  dialog.open(process, first, true)
+  assert.equal(dialog.days.value.length, 2)
+  dialog.days.value[0].quantity = 5000
+  dialog.days.value[1] = { date: first.businessDate, quantity: 5000 }
+  await dialog.submit()
+  assert.match(dialog.error.value, /同一天/)
+  assert.equal(saved.length, 0)
+  dialog.days.value[1].date = '2026-12-20'
+  await dialog.submit()
+  assert.equal(saved[0].initialQuantity, 5000)
+  assert.equal(saved[0].initialDate, first.businessDate)
+  assert.equal(saved[0].productionDate, '2026-12-20')
+  assert.equal(saved[0].quantity, 5000)
+  first.dailyProductionQuantity = 5000
+  process.pqcTaskOptions.push({ ...first, pqcTaskId: 102, businessDate: '2026-12-20' })
+  dialog.open(process, first, true)
+  assert.equal(dialog.days.value.length, 1)
+  dialog.days.value[0] = { date: '2026-12-21', quantity: 1000 }
+  await dialog.submit()
+  assert.equal(saved[1].initialQuantity, undefined)
+  assert.equal(saved[1].productionDate, '2026-12-21')
+  assert.equal(dialog.visible.value, false)
+  first.taskStatus = 'CONFIRMED'
+  first.dailyProductionQuantity = null
+  dialog.open(process, first, true)
+  assert.deepEqual([...dialog.days.value], [{ date: '' }])
+})

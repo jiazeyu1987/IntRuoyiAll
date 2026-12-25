@@ -277,8 +277,8 @@
                   <div class="detail-total-quantity-card" aria-label="当天当日工序量">
                     <label>当日工序量</label>
                     <strong>{{ buildQuantityLabel(selectedDayDailyProcessQuantity) }}</strong>
-                    <span>件</span>
-                    <small>总任务量 {{ buildQuantityLabel(selectedDayTotalProcessTaskQuantity) }} 件</small>
+                    <span>支</span>
+                    <small>总任务量 {{ buildQuantityLabel(selectedDayTotalProcessTaskQuantity) }} 支</small>
                   </div>
                   <button
                     type="button"
@@ -391,11 +391,11 @@
                       <div class="process-capacity-metrics">
                         <span>
                           <label>最大产能</label>
-                          <strong>{{ buildQuantityLabel(row.maxCapacity, '件') }}</strong>
+                          <strong>{{ buildQuantityLabel(row.maxCapacity, '支') }}</strong>
                         </span>
                         <span>
                           <label>已排产能</label>
-                          <strong>{{ buildQuantityLabel(row.scheduledQuantity, '件') }}</strong>
+                          <strong>{{ buildQuantityLabel(row.scheduledQuantity, '支') }}</strong>
                         </span>
                         <span :class="{ 'is-overrun': isProcessCapacityOverrun(row) }">
                           <label>{{ isProcessCapacityOverrun(row) ? '超出产能' : '剩余产能' }}</label>
@@ -405,7 +405,7 @@
                                 isProcessCapacityOverrun(row)
                                   ? row.overCapacity
                                   : row.remainingCapacity,
-                                '件'
+                                '支'
                               )
                             }}
                           </strong>
@@ -714,9 +714,9 @@
           </span>
           <span class="day-summary-workorder-card__meta">
             {{ group.taskCount }} 道工序 /
-            {{ buildQuantityLabel(group.workOrderPlanQuantity) }} 件计划 /
-            {{ buildQuantityLabel(group.dailyProcessQuantity) }} 件当日 /
-            {{ buildQuantityLabel(group.processTaskQuantity) }} 件总量
+            {{ buildQuantityLabel(group.workOrderPlanQuantity) }} 支计划 /
+            {{ buildQuantityLabel(group.dailyProcessQuantity) }} 支当日 /
+            {{ buildQuantityLabel(group.processTaskQuantity) }} 支总量
           </span>
           <el-button
             v-if="group.workOrderId"
@@ -912,7 +912,7 @@
           </el-table-column>
           <el-table-column label="有效小时产能" width="120" align="center">
             <template #default="{ row }">
-              {{ buildCapacityLabel(row.effectiveHourlyCapacity, '件/小时') }}
+              {{ buildCapacityLabel(row.effectiveHourlyCapacity, '支/小时') }}
             </template>
           </el-table-column>
           <el-table-column label="计划时长" width="100" align="center">
@@ -2779,7 +2779,7 @@ function buildWorkOrderAnalysisBottleneckLabel() {
   return (
     [
       workOrderAnalysis.value.bottleneckProcessName,
-      buildCapacityLabel(workOrderAnalysis.value.bottleneckHourlyCapacity, '件/小时')
+      buildCapacityLabel(workOrderAnalysis.value.bottleneckHourlyCapacity, '支/小时')
     ]
       .filter(Boolean)
       .join(' / ') || '--'

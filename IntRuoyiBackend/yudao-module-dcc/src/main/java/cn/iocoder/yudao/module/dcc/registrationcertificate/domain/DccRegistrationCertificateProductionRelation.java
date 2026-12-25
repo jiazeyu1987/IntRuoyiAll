@@ -55,16 +55,16 @@ public final class DccRegistrationCertificateProductionRelation {
         if (!entrustedProduction && !entrustedEnterprises.isEmpty()) {
             throw new IllegalArgumentException("未选择委托生产时不能保留受托企业");
         }
-        Set<Long> enterpriseIds = new HashSet<>();
+        Set<String> enterpriseNames = new HashSet<>();
         for (DccRegistrationCertificateEntrustedEnterprise enterprise : entrustedEnterprises) {
-            if (enterprise == null || enterprise.enterpriseId() == null || enterprise.enterpriseId() <= 0) {
+            if (enterprise == null || enterprise.enterpriseId() != null && enterprise.enterpriseId() <= 0) {
                 throw new IllegalArgumentException("受托企业 ID 必须为正数");
             }
-            if (enterprise.enterpriseName() == null || enterprise.enterpriseName().isBlank()) {
+            if (enterprise.enterpriseName() == null || enterprise.enterpriseName().isBlank() || enterprise.enterpriseName().strip().length() > 255) {
                 throw new IllegalArgumentException("受托企业名称快照不能为空");
             }
-            if (!enterpriseIds.add(enterprise.enterpriseId())) {
-                throw new IllegalArgumentException("受托企业 ID 不得重复");
+            if (!enterpriseNames.add(java.text.Normalizer.normalize(enterprise.enterpriseName().strip(), java.text.Normalizer.Form.NFKC).replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT))) {
+                throw new IllegalArgumentException("受托企业名称不得重复");
             }
         }
     }

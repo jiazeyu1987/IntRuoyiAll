@@ -76,7 +76,7 @@ import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
 import {formatRegistrationCertificateChangeType,formatRegistrationCertificateChangeValue} from '../shared/changeDisplay'
 import AttributeComparison from '../modify/AttributeComparison.vue'
 import { filingSubmissionFields } from '../approval/fields'
-import {isFiling,parseFacts,hasFactValue,factLabels,factOptions,fieldsFor,type CertificateFacts} from '../shared/facts'
+import {ceCertificateLabel,certificateFactLabel,formatAttributeValue,isFiling,parseFacts,hasFactValue,factLabels,factOptions,fieldsFor,type CertificateFacts} from '../shared/facts'
 const props=defineProps<{certificateId:number|string;versionId:number|string;authorizedFileIds:Set<string>;canDownload:boolean;downloadingFileId?:string
   archive?: { files: any[]; snapshots: any[]; applications: any[] }
 }>()
@@ -103,8 +103,10 @@ const snapshotFields = (snapshot: any) => {
  const facts = parseFacts(snapshot.factsJson)
  if (isFiling(facts)) return filingSubmissionFields(facts, { ...snapshot, draft: snapshot })
  const labels: Record<string,string> = { ...factLabels, projectProducts:'关联产品', modelSpecifications:'型号规格', ceCertificates:'证书Rev.记录', historicalValues:'历史原始字段' }
+ for (const key of ['productName', 'tradeName', 'customerName', 'productCode', 'certificateHolder']) labels[key] = certificateFactLabel(facts, key)
  const internalKeys = new Set(['versionNo','revisionNo','snapshotRevision','rowVersion'])
  const render = (value: any): string => {
+  if (Array.isArray(value) && value === facts.ceCertificates) return formatAttributeValue(value, 'ceCertificates')
   if (Array.isArray(value)) return value.map(render).join('；')
   if (value && typeof value === 'object') return Object.entries(value).filter(([key,v])=>!internalKeys.has(key) && hasFactValue(v)).map(([key,v])=>`${labels[key] || ({revision:'Rev.',issueDate:'签发日期',enterpriseName:'企业名称'} as Record<string,string>)[key] || key}：${render(v)}`).join('；')
   return display(value)
@@ -114,12 +116,12 @@ const snapshotFields = (snapshot: any) => {
  const products = facts.projectProducts?.length ? facts.projectProducts : facts.projectProduct ? [facts.projectProduct] : []
  const productNames = products.map(product=>[product.productName,product.productCode].filter(hasFactValue).join(' / ')).filter(hasFactValue)
  if(productNames.length) result.push({key:'projectProducts',label:'关联产品',value:productNames.join('；')})
- supplemental.filter(field=>!result.some(shown=>shown.key===field.key) && hasFactValue(snapshot[field.key]) && !(facts.certificateType==='CE' && field.key==='modelSpecification' && Array.isArray(facts.modelSpecifications) && (facts.modelSpecifications.join('；')===String(snapshot.modelSpecification) || facts.modelSpecifications.join('\n')===String(snapshot.modelSpecification)))).forEach(field=>result.push({key:field.key,label:field.label,value:render(snapshot[field.key])}))
+ supplemental.filter(field=>!result.some(shown=>shown.key===field.key) && hasFactValue(snapshot[field.key]) && !(facts.certificateType==='CE' && field.key==='modelSpecification' && Array.isArray(facts.modelSpecifications) && (facts.modelSpecifications.join('；')===String(snapshot.modelSpecification) || facts.modelSpecifications.join('\n')===String(snapshot.modelSpecification)))).forEach(field=>result.push({key:field.key,label:field.key === 'productName' ? labels.productName : field.label,value:render(snapshot[field.key])}))
  return result
 }
-const fileLabel=(kind:string)=>({REGISTRATION_CERTIFICATE:'注册证／批准信函',CHANGE_APPROVAL:'变更批件',CHANGE_MODEL_SPECIFICATION:'变更附件 · 型号规格',CHANGE_TECHNICAL_REQUIREMENTS:'变更附件 · 产品技术要求',CHANGE_OTHER_FILE:'变更附件 · 其他文件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',RENEWAL_ACCEPTANCE_RECEIPT:'延续受理单',RENEWAL_SUPPLEMENT_NOTICE:'立卷发补单'}[kind] || kind)
+const fileLabel=(kind:string)=>({REGISTRATION_CERTIFICATE:'注册证／批准信函',CHANGE_APPROVAL:'变更批件',CHANGE_MODEL_SPECIFICATION:'变更附件 · 型号规格',CHANGE_TECHNICAL_REQUIREMENTS:'变更附件 · 产品技术要求',CHANGE_OTHER_FILE:'变更附件 · 其他文件',CERTIFICATE_ATTACHMENT:'附件',FDA_LISTING_SCREENSHOT:'列名截图',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_PRODUCT_LIST_PROOF:'CE证书附件 · 产品清单证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',RENEWAL_ACCEPTANCE_RECEIPT:'延续受理单',RENEWAL_SUPPLEMENT_NOTICE:'立卷发补单'}[kind] || kind)
 const statusLabel=(status:string)=>({SUBMITTED:'待发起审核',BPM_BOUND:'审核中',REQUESTED:'待审核',APPROVED:'审核通过',REJECTED:'驳回',WITHDRAWN:'已撤回'}[status] || status)
-const display=(value:any):string=>{if(value===undefined||value===null||value==='')return '未填写';if(typeof value==='boolean')return value?'是':'否';if(typeof value==='string'&&value.startsWith('[')){try{return display(JSON.parse(value))}catch(cause){console.error('审批历史字段解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});return '审批历史字段格式有误，无法展示'}}if(Array.isArray(value))return value.map(v=>typeof v==='object'?(v.enterpriseName || [v.revision,v.certificateNo,v.issueDate].filter(Boolean).join(' / ')):display(v)).join('；')||'无';return String(value)}
+const display=(value:any):string=>{if(value===undefined||value===null||value==='')return '未填写';if(typeof value==='boolean')return value?'是':'否';if(typeof value==='string'&&value.startsWith('[')){try{return display(JSON.parse(value))}catch(cause){console.error('审批历史字段解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});return '审批历史字段格式有误，无法展示'}}if(Array.isArray(value))return value.map(v=>typeof v==='object'?(v.enterpriseName || [ceCertificateLabel(v.certificateType),v.revision,v.certificateNo,v.issueDate].filter(Boolean).join(' / ')):display(v)).join('；')||'无';return String(value)}
 const parseHistoryDetail=(text:string,label:string)=>{try{return JSON.parse(text)}catch(cause){console.error('审批历史详情解析失败',{label,errorType:cause instanceof Error?cause.name:typeof cause});throw new Error(`${label}格式有误，无法读取，请联系管理员核对。`)}}
 const inspect=(row:any)=>{error.value='';try{selected.value=row;submission.value=parseHistoryDetail(row.detailJson,'历史申请内容');approval.value=row.approvalDetailJson?parseHistoryDetail(row.approvalDetailJson,'历史审批记录'):{};submissionFacts.value=(submission.value.factsJson || submission.value.draft?.factsJson)?parseFacts(submission.value.factsJson || submission.value.draft?.factsJson):undefined;submissionDraft.value=submission.value.draft;showSubmission.value=true}catch(e){console.error('审批历史详情解析失败',{errorType:e instanceof Error?e.name:typeof e});error.value=e instanceof Error?e.message:String(e)}}
 const previewSubmissionFile = (file: { id: number | string; originalName: string }) => { showSubmission.value=false; emit('preview',file.id,file.originalName) }

@@ -43,6 +43,17 @@ class DccRegistrationCertificateTaskDelegateTest {
         verify(approvals, times(1)).listPendingApprovals(1L, 200L);
     }
 
+    @Test void onlyPendingOwnApplicationsOfferWithdrawal() {
+        var rows = List.of(row(10L, "DCC-LOCAL:10", "BPM_BOUND", 99L),
+                row(11L, "DCC-LOCAL:11", "BPM_BOUND", 98L),
+                row(12L, "DCC-LOCAL:12", "APPROVED", 99L),
+                row(13L, "DCC-LOCAL:13", "REJECTED", 99L),
+                row(14L, "DCC-LOCAL:14", "WITHDRAWN", 99L));
+        when(requests.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(rows);
+        assertEquals(List.of("10"), delegate.page(query(99L, ApprovalTaskViewType.MY_INITIATED)).getList().stream()
+                .filter(task -> task.getAvailableActions().contains("WITHDRAW")).map(task -> task.getSourceTaskId()).toList());
+    }
+
     @Test void initiatedAndDoneRemainScopedToTheirActor() {
         var own = row(10L, "DCC-LOCAL:10", "APPROVED", 99L);
         var other = row(11L, "DCC-LOCAL:11", "APPROVED", 98L);
@@ -83,6 +94,30 @@ class DccRegistrationCertificateTaskDelegateTest {
         }
     }
 
+    @Test void overseasSummaryUsesFrozenEnglishNameAndTheCorrectFdaIdentifier() {
+        var row = row(10L, "DCC-LOCAL:10", "BPM_BOUND", 99L);
+        when(requests.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(row));
+        for (var type : List.of("EXEMPT", "TRADITIONAL_510K", "PMA", "CE")) {
+            boolean ce = type.equals("CE");
+            var facts = Map.of("certificateType", ce ? "CE" : "FDA", "submissionType", type,
+                    "productNameEn", "Guide Wire", "listingNumber", "D0042", "kpNumber", "K0021");
+            for (var note : List.of("", "Guide Wire", "导丝")) {
+                String frozen = JsonUtils.toJsonString(Map.of("operation", "UPLOAD_CERTIFICATE", "productName", note,
+                        "factsJson", JsonUtils.toJsonString(facts), "certificateNo", "CE-22"));
+                row.setDetailJson(frozen);
+                var tasks = delegate.page(ApprovalTaskQueryContext.of(99L, ApprovalTaskViewType.MY_INITIATED,
+                        ApprovalModuleCode.DCC, "guide wire", 1, 20)).getList();
+                assertEquals(1, tasks.size());
+                var tags = tasks.get(0).getBusinessContextTags();
+                assertTrue(tags.contains("产品：Guide Wire" + (note.equals("导丝") ? " / 导丝" : "")));
+                assertEquals(ce, tags.contains("注册证编号：CE-22"));
+                assertEquals("EXEMPT".equals(type), tags.contains("列名编号：D0042"));
+                assertEquals(!ce && !"EXEMPT".equals(type), tags.contains("K/P号：K0021"));
+                assertEquals(frozen, row.getDetailJson());
+            }
+        }
+    }
+
     @Test void summariesDescribeEveryOperationUsingTheFrozenSubmission() {
         var cases = Map.of("UPLOAD_CERTIFICATE", "注册证上传审批", "RENEWAL_CERTIFICATE", "注册证延续审批",
                 "CHANGE_CERTIFICATE", "注册证变更审批", "MODIFY_CERTIFICATE_ATTRIBUTES", "注册证属性修改审批",
@@ -98,6 +133,8 @@ class DccRegistrationCertificateTaskDelegateTest {
             var task = delegate.page(ApprovalTaskQueryContext.of(99L, ApprovalTaskViewType.MY_INITIATED,
                     ApprovalModuleCode.DCC, "Test Medical", 1, 20)).getList().get(0);
             assertEquals(operation.getValue(), task.getBusinessTitle());
+            boolean withdrawable = List.of("UPLOAD_CERTIFICATE", "CHANGE_CERTIFICATE", "RENEWAL_CERTIFICATE").contains(operation.getKey());
+            assertEquals(withdrawable ? java.util.Set.of("WITHDRAW") : java.util.Set.of(), task.getAvailableActions());
             assertEquals("注册部经理审批", task.getCurrentNodeName());
             assertEquals("注册部经理", task.getAssigneeRoleName());
             assertNull(task.getBusinessCode());
@@ -117,8 +154,9 @@ class DccRegistrationCertificateTaskDelegateTest {
         var row = row(10L, "DCC-LOCAL:10", "BPM_BOUND", 99L);
         row.setDetailJson("{\"operation\":\"CHANGE_CERTIFICATE\",\"historicalApprovalDateSupplement\":true}");
         when(requests.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(row));
-        assertEquals("注册证批准日期补录审批", delegate.page(query(99L, ApprovalTaskViewType.MY_INITIATED))
-                .getList().get(0).getBusinessTitle());
+        var task = delegate.page(query(99L, ApprovalTaskViewType.MY_INITIATED)).getList().get(0);
+        assertEquals("注册证批准日期补录审批", task.getBusinessTitle());
+        assertTrue(task.getAvailableActions().isEmpty());
     }
 
     @Test void missingSnapshotFailsInsteadOfShowingAnUnrelatedGenericSummary() {

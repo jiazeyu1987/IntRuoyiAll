@@ -88,6 +88,7 @@ public class DccRegistrationCertificateBusinessFileAccessProvider implements Bus
             requireQueryCurrentPermission(request.userId());
             accessPolicyService.assertFilePreviewAllowed(
                     live.tenantId(), request.userId(), live.certificateId(), live.versionId(), businessClock.now());
+            accessPolicyService.assertMaterialPreviewAllowed(live.tenantId(), request.userId(), live.businessFileId());
         } catch (RuntimeException ex) {
             recordFailure(request, live, "REGISTRATION_CERTIFICATE_FILE_ACCESS_DENIED");
             throw ex;

@@ -6,5 +6,6 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistratio
 public record DccRegistrationCertificateResolvedDraft(
         String productName,
         DccRegistrationCertificateProductionRelation productionRelation,
-        DccRegistrationCertificateProjectProduct projectProduct) {
+        DccRegistrationCertificateProjectProduct projectProduct,
+        String ownerCompanyName) {
 }

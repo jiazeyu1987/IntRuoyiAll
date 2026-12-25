@@ -197,7 +197,7 @@ async function run() {
     assert.equal(columnCount, 5, 'Length modal must use five columns at 1920px.')
     const firstLengthInput = modal.locator('.frontline-pqc-piece-value-control input').first()
     assert.equal(await firstLengthInput.inputValue(), '32.5', 'Length default must be 32.5.')
-    await modal.getByRole('button', { name: '第 1 件长度增加' }).click()
+    await modal.getByRole('button', { name: '第 1 支长度增加' }).click()
     assert.equal(await firstLengthInput.inputValue(), '32.6', 'Length plus must use 0.1 step.')
     await firstLengthInput.fill('32.1')
     await page.screenshot({
@@ -212,7 +212,7 @@ async function run() {
       state: 'visible',
       timeout: 30000
     })
-    await appearanceGroup.getByRole('button', { name: '逐件选择' }).click()
+    await appearanceGroup.getByRole('button', { name: '逐支选择' }).click()
     await modal.waitFor({ state: 'visible', timeout: 30000 })
     const pieceSwitches = modal.locator('[data-pqc-piece-choice-switch]')
     assert.equal(
@@ -243,7 +243,7 @@ async function run() {
     })
     await modal.getByRole('button', { name: '完成' }).click()
     assert.ok(
-      await appearanceGroup.getByRole('button', { name: '逐件选择' }).evaluate((element) =>
+      await appearanceGroup.getByRole('button', { name: '逐支选择' }).evaluate((element) =>
         element.classList.contains('active')
       ),
       'Mixed appearance results must activate manual selection.'

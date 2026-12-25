@@ -72,7 +72,7 @@ public class MesProSchedulerWorkbenchPolicySettingsRespVO {
     @DecimalMin(value = "0", inclusive = false, message = "默认产能覆盖必须大于 0")
     private BigDecimal defaultFiniteHourlyCapacity;
 
-    @Schema(description = "默认无限产能公式数量系数 a(小时/件)", example = "0.02")
+    @Schema(description = "默认无限产能公式数量系数 a(小时/支)", example = "0.02")
     @DecimalMin(value = "0", inclusive = false, message = "默认无限产能公式数量系数必须大于 0")
     private BigDecimal defaultInfiniteDurationQuantityFactorHours;
 

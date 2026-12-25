@@ -20,7 +20,7 @@ const quantityColumnStart = inspectionTable.indexOf('<el-table-column label="检
 const quantityColumnEnd = inspectionTable.indexOf('</el-table-column>', quantityColumnStart)
 const quantityColumn = inspectionTable.slice(quantityColumnStart, quantityColumnEnd)
 assert.match(quantityColumn, /getPqcInspectionRowQuantity\(row\)/)
-assert.doesNotMatch(quantityColumn, /件|个|只|套/, '检验数量只显示数字，不附加单位。')
+assert.doesNotMatch(quantityColumn, /支|件|个|只|套/, '检验数量只显示数字，不附加单位。')
 for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量', '检验结果', '检验设备', '判定', '检验员 \/ 日期']) {
   assert.match(source, new RegExp(`label="${label}"`), `检查列表缺少“${label}”列。`)
 }
@@ -29,7 +29,7 @@ assert.ok(inspectionTable.includes('label="检验方式"') &&
   inspectionTable.includes('<span>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>') &&
   !inspectionTable.includes('data-pqc-row-activate') &&
   !inspectionTable.includes('@click="activatePqcInspectionRow(row)"'))
-assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed>\{\{ signer.name \}\}[\s\S]*formatDateTimeValue\(signer.at\)[\s\S]*data-pqc-row-signature/)
+assert.match(inspectionTable, /pqcSignatureGroups.get\(row.rowKey\)\?\.signers[\s\S]*data-pqc-row-signed :class="\{ 'pqc-time-warning': signer\.timeWarning \}">\{\{ signer.name \}\}[\s\S]*formatDateTimeValue\(signer.at\)[\s\S]*data-pqc-row-signature/)
 assert.match(inspectionTable, /data-pqc-row-inspection-quantity[\s\S]*updatePqcRouteRowInspectionQuantity/)
 assert.match(source, /row\.ruleKey === 'FIRST' && row\.item\.firstInspectionQuantity/)
 const resultStart = source.indexOf('<el-table-column label="检验结果"')

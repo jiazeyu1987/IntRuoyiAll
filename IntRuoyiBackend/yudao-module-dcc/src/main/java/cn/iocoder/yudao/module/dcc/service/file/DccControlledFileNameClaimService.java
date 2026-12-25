@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNameClaimDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNameClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
@@ -61,7 +62,7 @@ public class DccControlledFileNameClaimService {
         if(reservation!=null && Integer.valueOf(1).equals(reservation.getActive()) && "LEGACY_GROUP".equals(reservation.getReservationKind()))
             throw exception(CONTROLLED_FILE_NAME_EXISTS);
         var occupied=claimMapper.selectActiveByName(tenant,originalName);
-        if (occupied != null && releaseRejectedNewUpload(tenant, occupied.getMasterId())) {
+        if (occupied != null && releasePreviousOwner(tenant, occupied.getMasterId())) {
             reservation=reservationMapper.readName(tenant,originalName.getBytes(StandardCharsets.UTF_8));
             occupied=claimMapper.selectActiveByName(tenant,originalName);
         }
@@ -180,7 +181,7 @@ public class DccControlledFileNameClaimService {
         }
         var previousOwner = claimMapper.selectActiveByName(tenantId, fileName);
         if (previousOwner != null && !masterId.equals(previousOwner.getMasterId()))
-            releaseRejectedNewUpload(tenantId, previousOwner.getMasterId());
+            releasePreviousOwner(tenantId, previousOwner.getMasterId());
         var numbered = claimMapper.selectActiveByNumber(tenantId, projectId, leafId, number.getBytes(StandardCharsets.UTF_8));
         if (context.intent()==DccNameReservationContext.Intent.NEW_LOGICAL_FILE
                 && (!claimMapper.lockRetainedNumberOwners(tenantId,number.getBytes(StandardCharsets.UTF_8),masterId).isEmpty()
@@ -272,6 +273,32 @@ public class DccControlledFileNameClaimService {
         throw new IllegalStateException("immediate name release is forbidden; use retainObsoleteIdentity/releaseExpiredIdentity");
     }
 
+    private boolean releasePreviousOwner(Long tenantId, Long masterId) {
+        var deleted = masterMapper.lockDeletedMaster(tenantId, masterId);
+        if (deleted == null) return releaseRejectedNewUpload(tenantId, masterId);
+        if (!releaseLockedDeletedIdentity(tenantId, deleted)) throw exception(CONTROLLED_FILE_NAME_EXISTS);
+        return true;
+    }
+
+    /** Called after browser deletion or on an exact hit left by a previous deletion. */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean releaseDeletedIdentity(Long tenantId, Long masterId) {
+        assertTenant(tenantId);
+        var deleted = masterMapper.lockDeletedMaster(tenantId, masterId);
+        return deleted != null && releaseLockedDeletedIdentity(tenantId, deleted);
+    }
+
+    private boolean releaseLockedDeletedIdentity(Long tenantId, DccControlledFileMasterDO deleted) {
+        Long masterId = deleted.getId();
+        if (!fileMapper.selectListByMasterIdForUpdate(masterId).isEmpty())
+            throw new IllegalStateException("Deleted file master still has live versions");
+        // Legacy evidence and obsolete retention have separate, explicit release policies.
+        if (!releaseUnretainedNames(tenantId, masterId, true)) return false;
+        if (deleted.getNormalizedFileNumber() != null && masterMapper.releaseDeletedNumber(tenantId, masterId) != 1)
+            throw new IllegalStateException("Deleted file number release failed");
+        return true;
+    }
+
     /** Rejection releases only a NEW chain that has never reached document control. History stays intact. */
     @Transactional(rollbackFor = Exception.class)
     public boolean releaseRejectedNewUpload(Long tenantId, Long masterId) {
@@ -286,19 +313,26 @@ public class DccControlledFileNameClaimService {
                     || !Set.of("REJECTED", "WITHDRAWN", "WORKING").contains(f.getStatus())
                     || "WORKING".equals(f.getStatus()) && StrUtil.isNotBlank(f.getProcessInstanceId())))
             return false;
+        return releaseUnretainedNames(tenantId, masterId, false);
+    }
+
+    private boolean releaseUnretainedNames(Long tenantId, Long masterId, boolean deletedMaster) {
         if (reservationMapper.rawLegacyClaimCount(tenantId, masterId) != 0) return false;
         var reservations = reservationMapper.lockModernNames(tenantId, masterId);
-        if (reservations.isEmpty()) return false;
+        if (reservations.isEmpty() && !deletedMaster) return false;
         for (var row : reservations) {
             var claim = claimMapper.selectActiveByName(tenantId, row.getSourceOriginalFileName());
             if (claim == null || !Objects.equals(masterId, claim.getMasterId())
-                    || !Objects.equals(row.getModernClaimId(), claim.getId())
-                    || claim.getObsoleteTime() != null || claim.getRetainUntil() != null)
-                throw new IllegalStateException("rejected upload name reservation identity changed");
+                    || !Objects.equals(row.getModernClaimId(), claim.getId()))
+                throw new IllegalStateException("File name reservation identity changed");
+            if (claim.getObsoleteTime() != null || claim.getRetainUntil() != null) {
+                if (deletedMaster) return false;
+                throw new IllegalStateException("Rejected upload has a retained name");
+            }
         }
         if (claimMapper.releaseByMasterId(tenantId, masterId) != reservations.size()
                 || reservationMapper.releaseModern(tenantId, masterId, LocalDateTime.now()) != reservations.size())
-            throw new IllegalStateException("rejected upload name release failed");
+            throw new IllegalStateException("File name release failed");
         return true;
     }
 

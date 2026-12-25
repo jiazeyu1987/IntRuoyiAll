@@ -5,6 +5,7 @@
       <span class="upload-category__hint">支持多选或拖拽</span>
     </div>
     <div class="upload-category__rows">
+      <slot></slot>
       <UploadMaterialSlot
         v-for="item in categories"
         :key="item.key"

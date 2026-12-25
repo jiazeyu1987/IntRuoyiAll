@@ -4,7 +4,6 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.monitor.TracerUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.certificate.vo.command.DccRegistrationCertificateDraftReqVO;
-import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.certificate.vo.command.DccRegistrationCertificateFormalizeReqVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.certificate.vo.command.DccRegistrationCertificateUpdateDraftReqVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCommandService;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
@@ -78,20 +77,6 @@ public class DccRegistrationCertificateCommandController {
         return success(commandService.deleteDraft(
                 TenantContextHolder.getRequiredTenantId(), getLoginUserId(), idempotencyKey,
                 requestTraceId(request), id, expectedRowVersion, expectedSnapshotRevision));
-    }
-
-    @PostMapping("/{id}/formalize")
-    @Operation(summary = "正式化首证")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:formalize')")
-    public CommonResult<Long> formalize(
-            @PathVariable("id") @Positive Long id,
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody DccRegistrationCertificateFormalizeReqVO reqVO,
-            HttpServletRequest request) {
-        return success(commandService.formalize(
-                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), idempotencyKey,
-                requestTraceId(request), id, reqVO.getExpectedRowVersion(),
-                reqVO.getExpectedSnapshotRevision(), reqVO.getBusinessFileId()));
     }
 
     @DeleteMapping("/{id}")

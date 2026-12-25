@@ -11,7 +11,8 @@ const ast = ts.createSourceFile('leader.ts', script, ts.ScriptTarget.Latest, tru
 const helpers = new Set([
   'isRecord', 'parsePqcOriginalPayload', 'resolvePqcPayloadPair', 'isPqcSubmissionRow',
   'readSubmissionNestedRecord', 'readSubmissionPayloadValue', 'formatSubmissionQuantity',
-  'resolveSubmissionLossQuantityValue', 'resolveSubmissionLossQuantity', 'formatPqcJudgement',
+  'resolveSubmissionCompletionQuantity', 'resolveSubmissionLossQuantityValue',
+  'resolveSubmissionLossQuantity', 'formatPqcJudgement',
   'normalizePqcSubmittedValues', 'normalizePqcItemLossQuantity', 'resolvePqcPayloadScrapQuantity',
   'toPqcItemSnapshotDetail', 'normalizePqcItemSnapshotDetails', 'resolvePqcItemSnapshotDetails',
   'resolvePqcEventItems', 'matchPqcInspectionItems', 'resolvePqcInspectionTasks',
@@ -22,10 +23,26 @@ const declarations = ast.statements.filter(ts.isVariableStatement)
 const code = ts.transpileModule([
   read('utils/exactIntegerJson.ts').replace('export const', 'const'),
   ...declarations.map(s => s.getText(ast)),
-  'return { resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement }'
+  'return { formatSubmissionQuantity, resolveSubmissionCompletionQuantity, resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement }'
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const createHelpers = new Function('activeLeaderTab', 'displayDecimal', code)
+const { displayDecimal } = require('../helpers/decimalDisplay.cjs')
 const { resolveSubmissionLossQuantity: loss, resolvePqcSampleSummary: summary, formatPqcJudgement: result } =
-  new Function('activeLeaderTab', 'displayDecimal', code)({ value: 'PQC' }, require('../helpers/decimalDisplay.cjs').displayDecimal)
+  createHelpers({ value: 'PQC' }, displayDecimal)
+
+test('production report and history show 支 for all four quantities and preserve missing values', () => {
+  const production = createHelpers({ value: 'PRODUCTION' }, displayDecimal)
+  const row = {
+    originalPayloadJson: JSON.stringify({ outputQuantity: 273, lossQuantity: 0 }),
+    workOrderQuantity: 3819,
+    processReportedQuantity: '3819.00'
+  }
+  assert.equal(production.resolveSubmissionCompletionQuantity(row), '273 支')
+  assert.equal(production.formatSubmissionQuantity(row.workOrderQuantity), '3819 支')
+  assert.equal(production.formatSubmissionQuantity(row.processReportedQuantity), '3819.00 支')
+  assert.equal(production.resolveSubmissionLossQuantity(row), '0 支')
+  assert.equal(production.formatSubmissionQuantity(null), '--')
+})
 
 function inspection(pqcResult, scrapQuantity, resultType, sampleValues) {
   return { pqcResult, submissionReviewStatus: 'PENDING', originalPayloadJson: JSON.stringify({
@@ -36,8 +53,8 @@ function inspection(pqcResult, scrapQuantity, resultType, sampleValues) {
 test('same pending review status does not merge results or mistake failures for loss', () => {
   const passed = inspection('SUCCESS', 0, 'BOOLEAN', ['合格', '合格'])
   const mixed = inspection('FAILURE', 2, 'BOOLEAN', ['合格', '不合格', '合格'])
-  assert.deepEqual([result(passed.pqcResult), summary(passed), loss(passed)], ['合格', '', '0 件'])
-  assert.deepEqual([result(mixed.pqcResult), summary(mixed), loss(mixed)], ['不合格', '（1/3 件）', '2 件'])
+  assert.deepEqual([result(passed.pqcResult), summary(passed), loss(passed)], ['合格', '', '0 支'])
+  assert.deepEqual([result(mixed.pqcResult), summary(mixed), loss(mixed)], ['不合格', '（1/3 支）', '2 支'])
 })
 
 test('numeric inspection keeps the formal result, sample count and missing loss distinct', () => {

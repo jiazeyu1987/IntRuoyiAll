@@ -102,6 +102,32 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
+    void additionalProductionDayOnlyRequiresThatProcessAndItsOwnFirstAndPatrol() {
+        var ids = List.of(7001L, 7002L);
+        when(qaProcessMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(ids.stream()
+                .map(id -> MesQaInspectionRegulationProcessDO.builder().id(id).regulationVersionId(9902L).build()).toList());
+        when(qaItemMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(ids.stream().flatMap(id ->
+                List.of("FIRST", "PATROL").stream().map(type -> MesQaInspectionRegulationItemDO.builder()
+                        .regulationVersionId(9902L).qaProcessId(id).itemCode("QA-ITEM-A").inspectionType(type).build())).toList());
+        when(regulationVersionMapper.selectBatchIds(Set.of(9902L))).thenReturn(List.of(regulationVersion(false, "末检不适用")));
+        var tasks = new ArrayList<MesPqcInspectionTaskDO>();
+        for (int day = 1; day <= 2; day++) {
+            for (Long id : ids) {
+                if (day == 2 && id == 7002L) continue;
+                for (String type : List.of("FIRST", "PATROL")) {
+                    tasks.add(confirmedPqcTask(tasks.size() + 1L, type, type, 9902L, id, "QA-ITEM-A", type)
+                            .setBusinessDate(LocalDate.of(2026, 1, day)).setDailyProductionQuantity(id == 7001L ? 5000L : null));
+                }
+            }
+        }
+        var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks);
+        assertTrue(missing.isEmpty(), missing.toString());
+        tasks.remove(tasks.size() - 1);
+        assertTrue(service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks).stream()
+                .anyMatch(issue -> issue.contains("2026-01-02") && issue.contains("巡检")));
+    }
+
+    @Test
     void inspectionProgressReaches100ForTwoCompleteGroupsWith32ConfirmedTasks() {
         var order = activeOrder(batch());
         var processes = LongStream.range(7001, 7010).mapToObj(id ->
@@ -409,12 +435,12 @@ class MesOrderReleaseCompletenessServiceTest {
                 .setJudgement(MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS);
         var mismatch = service.evaluateInspectionResult(batch);
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, mismatch.checkResult());
-        assertTrue(mismatch.failureReason().contains("检验结论与逐件判定不一致"), mismatch.failureReason());
+        assertTrue(mismatch.failureReason().contains("检验结论与逐支判定不一致"), mismatch.failureReason());
 
         when(pqcPieceDetailMapper.selectListByTaskId(task.getId())).thenReturn(List.of());
         var missing = service.evaluateInspectionResult(batch);
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, missing.checkResult());
-        assertTrue(missing.failureReason().contains("缺少逐件判定明细"), missing.failureReason());
+        assertTrue(missing.failureReason().contains("缺少逐支判定明细"), missing.failureReason());
     }
 
     @Test
@@ -535,7 +561,7 @@ class MesOrderReleaseCompletenessServiceTest {
         MesOrderReleaseCompletenessCheck result = service.evaluateInspectionResult(batch);
 
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
-        assertTrue(result.failureReason().contains("检验结论与逐件判定不一致"));
+        assertTrue(result.failureReason().contains("检验结论与逐支判定不一致"));
     }
 
     @Test

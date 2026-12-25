@@ -14,30 +14,35 @@ new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-ce
 const page = parse(fs.readFileSync('src/views/dcc/registration-certificate/index/index.vue', 'utf8')).descriptor
 const ast = ts.createSourceFile('page.ts', page.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declarations = ast.statements.filter(statement => ts.isVariableStatement(statement) &&
-  statement.declarationList.declarations.some(item => ['loadPage', 'runCurrentQuery', 'loadOldIndexPage'].includes(item.name.getText(ast))))
-const loadCode = 'let submittedFilterKey = null;\n' + transpile(declarations.map(item => item.getText(ast)).join('\n'))
+  statement.declarationList.declarations.some(item => ['runCurrentQuery', 'retryQuery'].includes(item.name.getText(ast))))
+const loadCode = 'let submittedFilterKey = null, lastAttempt;\n' + transpile(declarations.map(item => item.getText(ast)).join('\n'))
 function setup(api) {
-  const messages = [], currentQueryError = vue.ref(''), oldQueryError = vue.ref('')
+  const currentQueryError = vue.ref('')
   const context = {
-    ...validation, ...exportScope, currentTableRef: vue.ref(), currentQuerySucceeded: vue.ref(false), appliedExportQuery: vue.ref({}), loading: vue.ref(false), currentQueryError, oldQueryError, message: { error: value => messages.push(value) },
-    queryParams: {}, oldQueryParams: {}, currentRequest: requests.useLatestListRequest(), oldRequest: requests.useLatestListRequest(),
-    getRegistrationCertificatePage: api, getRegistrationCertificateOldIndexPage: api,
-    list: vue.ref([]), total: vue.ref(0), selectedCertificates: vue.ref([]), oldList: vue.ref([]), oldTotal: vue.ref(0)
+    ...validation, ...exportScope, currentQuerySucceeded: vue.ref(false), appliedExportQuery: vue.ref({}),
+    currentQueryError, initialized: vue.ref(false), columnLoading: vue.ref(false), nextTick: vue.nextTick,
+    queryParams: {}, currentRequest: requests.useLatestListRequest(), requestPage: api,
+    layout: { suspend() {}, async restore() {} }, isRegistrationCertificateRoute: () => true,
+    list: vue.ref([]), total: vue.ref(0), selectedCertificates: vue.ref([]),
+    hasCertificates: vue.ref(false), versionTotal: vue.ref(0)
   }
-  const handlers = new Function(...Object.keys(context), loadCode + ';return {loadPage,loadOldIndexPage}')( ...Object.values(context))
-  return { ...context, ...handlers, messages }
+  const handlers = new Function(...Object.keys(context), loadCode + ';return {runCurrentQuery,retryQuery}')( ...Object.values(context))
+  return { ...context, ...handlers, loadPage: () => handlers.runCurrentQuery({ ...context.queryParams }) }
 }
 for (const [start, end] of [['firstObtainedStart','firstObtainedEnd'], ['approvalStart','approvalEnd'], ['effectiveStart','effectiveEnd'], ['expiryStart','expiryEnd'], ['ceIssueStart','ceIssueEnd'], ['listingStart','listingEnd']]) {
-  test(`${start} rejects reversed dates before requesting either certificate list`, async () => {
+  test(`${start} rejects reversed dates before requesting current records`, async () => {
     let calls = 0
     const c = setup(async () => { calls++; return { list: ['new'], total: 1 } })
-    for (const [query, load, error] of [[c.queryParams,c.loadPage,c.currentQueryError], [c.oldQueryParams,c.loadOldIndexPage,c.oldQueryError]]) {
+    for (const directoryId of [undefined, 17]) {
+      const {queryParams: query, loadPage: load, currentQueryError: error} = c
+      query.directoryId = directoryId
       Object.assign(query, { [start]: '2026-11-21', [end]: '2026-11-20' })
       await assert.doesNotReject(load())
       assert.match(error.value, /日期起始不能晚于截止/)
       assert.equal(calls, 0)
       query[end] = '2026-11-21'
-      await load()
+      assert.equal(await load(), true)
+      assert.equal(calls, 1)
       assert.equal(error.value, '')
       calls = 0
     }
@@ -55,7 +60,19 @@ test('invalid query invalidates an earlier in-flight result without replacing ro
   assert.equal(c.currentRequest.loading.value, false)
 })
 test('valid query network failures remain failures rather than empty success pages', async () => {
-  const c = setup(async () => { throw new Error('服务不可用') })
-  await assert.rejects(c.loadPage(), /服务不可用/)
+  let calls = 0
+  const c = setup(async query => {
+    assert.equal(query.keyword, '0313140102')
+    if (++calls === 1) throw new Error('服务不可用')
+    return { list: ['recovered'], total: 1 }
+  })
+  c.queryParams.keyword = '0313140102'
+  assert.equal(await c.loadPage(), false)
+  assert.match(c.currentQueryError.value, /服务不可用/)
+  assert.equal(c.currentQuerySucceeded.value, false)
   assert.equal(c.total.value, 0)
+  c.queryParams.keyword = '未提交的草稿'
+  assert.equal(await c.retryQuery(), true)
+  assert.equal(c.currentQueryError.value, '')
+  assert.deepEqual(c.list.value, ['recovered'])
 })

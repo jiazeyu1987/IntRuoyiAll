@@ -51,10 +51,25 @@ class MesFrontlineActiveOrderControllerTest {
     private MesFrontlineDeviceAccountController controller;
 
     @Test
+    void pqcProgressOnlyReadsVisibleOrderAndProjectsProductionFields() {
+        var process = new MesFrontlineActiveOrderProcess(48L, 2001L, 501L, "R", "路线",
+                980645L, 3001L, "P", "精洗", 10, 4001L, "WS", "工位", BigDecimal.ONE, BigDecimal.TEN);
+        when(activeOrderProcessService.listPqcProductionProgress(48L)).thenReturn(List.of(process));
+        var order = org.mockito.Mockito.inOrder(summaries, activeOrderProcessService);
+        var progress = controller.getPqcProductionProgress(48L).getData().get(0);
+        order.verify(summaries).requirePqcVisible(48L);
+        order.verify(activeOrderProcessService).listPqcProductionProgress(48L);
+        assertEquals("精洗", progress.processName());
+        assertEquals(BigDecimal.TEN, progress.targetQuantity());
+        assertEquals(BigDecimal.ZERO, progress.submittedQuantity());
+        assertEquals(BigDecimal.ZERO, progress.totalLossQuantity());
+    }
+
+    @Test
     void getPqcActiveOrders_mapsFormalProductNameAndProductionQuantity() {
         when(summaries.pqc()).thenReturn(List.of(ActiveOrderListPayload.pqc(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
-                "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
+                "20 mL", "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
                 LocalDateTime.of(2026, 8, 1, 9, 0), new BigDecimal("37.5"), false, null)).setDccProjectCode("ID-001")));
 
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getPqcActiveOrders();
@@ -64,6 +79,7 @@ class MesFrontlineActiveOrderControllerTest {
         assertEquals(new BigDecimal("37.5"), activeOrder.getInspectionProgressPercent());
         assertEquals("ID-001", activeOrder.getDccProjectCode());
         assertEquals("PQC 产品", activeOrder.getProductName());
+        assertEquals("20 mL", activeOrder.getProductSpecification());
         assertEquals("PQC-BATCH-001", activeOrder.getBatchCode());
         assertEquals(new BigDecimal("125.500"), activeOrder.getQuantity());
         assertEquals(2101L, activeOrder.getRouteVersionId());
@@ -75,11 +91,12 @@ class MesFrontlineActiveOrderControllerTest {
     void getPqcActiveOrders_preservesBlockedOrderIdentityAndReason() {
         when(summaries.pqc()).thenReturn(List.of(ActiveOrderListPayload.pqc(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
-                "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
+                null, "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
                 LocalDateTime.of(2026, 8, 1, 9, 0), null, true, "订单缺少检验规程来源快照"))));
         MesFrontlineActiveOrderRespVO order = controller.getPqcActiveOrders().getData().get(0);
         assertEquals(5001L, order.getActiveOrderId());
         assertEquals(true, order.getReadBlocked());
+        assertNull(order.getProductSpecification());
         assertEquals("订单缺少检验规程来源快照", order.getReadBlockReason());
     }
 

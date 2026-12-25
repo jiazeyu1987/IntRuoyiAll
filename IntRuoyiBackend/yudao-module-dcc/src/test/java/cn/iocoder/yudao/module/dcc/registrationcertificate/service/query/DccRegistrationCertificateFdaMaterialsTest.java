@@ -59,6 +59,34 @@ class DccRegistrationCertificateFdaMaterialsTest {
     }
 
     @Test
+    void administratorReplacementBelongsOnlyToItsRevisionAndItsSuccessors() {
+        var files = new java.util.ArrayList<>(FILES);
+        files.add(new File(51L, "VERSION", 11L, ORDER.get(1), 5L));
+        var type = "TRADITIONAL_510K";
+        var rows = resolve(11L, List.of(snapshot(3, type, "K1", null), snapshot(4, type, "K1", refs(1,2,3)),
+                snapshot(5, type, "K1", refs(1,51,3)), snapshot(6, type, "K1", refs(1,51,3)),
+                snapshot(7, type, "K1", refs(1,2,3))), List.of(), files);
+        assertEquals(List.of(1L,2L,3L), ids(rows.get(0)));
+        assertEquals(List.of(1L,2L,3L), ids(rows.get(1)));
+        assertEquals(List.of(1L,51L,3L), ids(rows.get(2)));
+        assertEquals(List.of(3L,5L,3L), rows.get(3).parts().stream().map(Part::sourceSnapshotId).toList());
+        assertThrows(ServiceException.class, rows.get(4)::requireComplete);
+    }
+
+    @Test
+    void missingHistoricalSummaryIsNeverFilledWithAnAdministratorsLaterUpload() {
+        var files = new java.util.ArrayList<>(FILES);
+        files.removeIf(row -> row.id().equals(2L));
+        files.add(new File(51L, "VERSION", 11L, ORDER.get(1), 5L));
+        var type = "TRADITIONAL_510K";
+        var rows = resolve(11L, List.of(snapshot(3,type,"K1",null), snapshot(4,type,"K1",refs(1,51,3)),
+                snapshot(5,type,"K1",refs(1,51,3))), List.of(), files);
+        assertThrows(ServiceException.class, rows.get(0)::requireComplete);
+        assertThrows(ServiceException.class, rows.get(1)::requireComplete);
+        assertEquals(List.of(1L,51L,3L), ids(rows.get(2)));
+    }
+
+    @Test
     void referencesAreNotInferredFromOtherVersionsFilesNamesOrCategoryOrder() {
         String type = "TRADITIONAL_510K";
         for (var invalid : List.of(refs(1,2,8), refs(1,9,3), refs(1,10,3), refs(1,6,3), refs(1,999,3),

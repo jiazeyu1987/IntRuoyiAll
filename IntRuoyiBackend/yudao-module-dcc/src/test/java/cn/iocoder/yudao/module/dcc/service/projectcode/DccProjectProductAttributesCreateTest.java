@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @Import({DccProjectReviewerConfigurationService.class,DccProjectProductCreateServiceImpl.class, DccProjectProductCreateWriteService.class,
+        DccProjectProductCreateStateService.class,
         DccProjectReviewerRoleService.class,cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator.class,DccW01ProjectProductJdbcFixture.class,
         DccProjectAttributesService.class, DccProjectLeaderService.class, DccFolderTemplateService.class, DccProjectConfigurationAuditService.class,DccProjectProductAuditService.class})
 class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
@@ -39,6 +40,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
     @Resource private DccProjectProductCreateServiceImpl service;
     @Resource private DccProjectProductCreateWriteService writer;
     @Resource private DccProjectAttributesService attributes;
+    @Resource private DccProjectProductAuditService productAudit;
     @Resource private DccFolderTemplateService folders;
     @MockitoSpyBean private DccProjectProductCreateRequestMapper requests;
     @Resource private DccProjectCodeMapper projects;
@@ -52,7 +54,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
     @MockitoBean private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService audit;
     @MockitoBean private DccProjectAccessService access;
     @MockitoBean private DccProjectProductCreateFailureService failure;
-    @MockitoBean private DccProjectProductCreateStateService state;
+    @Resource private DccProjectProductCreateStateService state;
     private DccProjectAttributes defaults() { return new DccProjectAttributes(List.of("NMPA", "CE"), null, "Y", "N", "Y", "甲方"); }
     @BeforeEach void setupAccounts() {
         DccProjectProductRegressionFixture.roles(reviewerDataSource,permissions);
@@ -60,6 +62,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         when(users.getUser(7L)).thenReturn(user);
         var reviewer = new AdminUserRespDTO(); reviewer.setId(1L); reviewer.setStatus(0); reviewer.setUsername("admin"); reviewer.setTenantId(1L);reviewer.setNickname("显式配置测试审核人");
         when(users.getUser(1L)).thenReturn(reviewer);
+        when(projectActors.canUpdate(1L)).thenReturn(true);
         when(permissions.hasAnyPermissions(7L, "dcc:project-code:update")).thenReturn(true);
     }
     @AfterEach void clearRoleFacts(){DccProjectProductRegressionFixture.cleanup(reviewerDataSource);}
@@ -72,22 +75,35 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         input.setResubmissionReason("按驳回意见补齐后重提"); input.setProductCode("PR-B"); input.setProductName("产品B"); input.setClassification("一类");input.setCreationReason("正式新建申请原因");
         return input;
     }
+    private Long historical(DccProjectProductCreateReqVO input) {
+        return DccProjectProductRegressionFixture.historical(reviewerDataSource, folders, requests, claims, productAudit, input);
+    }
+    private Long approvedForWrite(DccProjectProductCreateReqVO input) {
+        Long id = historical(input);
+        DccProjectProductRegressionFixture.login(1L);
+        service.review(1L, id, "审核历史申请", true);
+        var writing = state.markApprovalDecision(1L, id, "批准资产写入原因", true);
+        assertEquals("WRITING", writing.getStatus());
+        return id;
+    }
     @Test void projectCreationAndApprovedWriteBothRejectLibraryScopeMarkers() {
         var input=request();input.setDefaultAttributes(DccProjectAttributes.forLibrary("QMS"));
         assertThrows(RuntimeException.class,()->service.createRequest(9L,input));
         assertTrue(requests.selectList().isEmpty());
-        input.setDefaultAttributes(defaults());Long id=service.createRequest(9L,input);
-        var saved=requests.selectById(id);saved.setStatus("WRITING");saved.setWriteAttemptNo(1);
-        saved.setWriteReason("拒绝受污染的属性");saved.setWriteOperatorUserId(1L);
+        input.setDefaultAttributes(defaults());
+        Long id = approvedForWrite(input);
+        var saved = requests.selectById(id);
         saved.setDefaultAttributesJson(attributes.encode(DccProjectAttributes.forLibrary("GENERAL")));requests.updateById(saved);
         assertThrows(RuntimeException.class,()->writer.writeApprovedRequest(id));
         assertTrue(projects.selectList().isEmpty());assertTrue(products.selectList().isEmpty());assertTrue(relations.selectList().isEmpty());
     }
     @Test void requestAndApprovedProjectPersistAccountDefaultsAndFrozenFolderSnapshot() {
         var input = request();
-        Long id = service.createRequest(9L, input);
+        Long originalId = rejected(input);
+        Long id = service.resubmitRejectedRequest(9L, originalId, input);
         var saved = requests.selectById(id);
         assertEquals("PENDING_REVIEW", saved.getStatus());
+        assertEquals(DccProjectReviewerRoleService.CONTRACT, saved.getReviewContract());
         assertEquals(7L, saved.getProjectLeaderUserId());
         assertEquals("正式负责人", saved.getProjectLeader());
         assertEquals(defaults(), attributes.readValue(saved.getDefaultAttributesJson()));
@@ -98,8 +114,8 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         assertEquals(saved.getDefaultAttributesJson(), response.getDefaultAttributesJson());
         folders.save(7L, new DccFolderTemplateService.Save(input.getFolderTemplateId(), "模板", null, true,
                 new DccFolderTemplateStructure(List.of(new DccFolderTemplateStructure.Node("root", null, "后续模板目录", 0))), "修改测试模板"));
-        saved.setStatus("WRITING"); saved.setWriteAttemptNo(1);saved.setWriteReason("批准资产写入原因");saved.setWriteOperatorUserId(1L); requests.updateById(saved);
-        var completed = writer.writeApprovedRequest(id); // 仅验证既有批准后的写入事务，不模拟审批或选审核人
+        DccProjectProductRegressionFixture.login(1L);
+        var completed = service.review(1L, id, "批准资产写入原因", true);
         assertEquals("COMPLETED", completed.getStatus());
         var project = projects.selectById(completed.getGeneratedProjectCodeId());
         assertEquals(7L, project.getProjectLeaderUserId());
@@ -109,8 +125,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         assertEquals(1, relations.selectList().size());
     }
     @Test void directoryFailureRollsBackProjectProductAndRelationCreation() {
-        Long id = service.createRequest(9L, request());
-        var saved = requests.selectById(id); saved.setStatus("WRITING"); saved.setWriteAttemptNo(1);saved.setWriteReason("批准资产写入原因");saved.setWriteOperatorUserId(1L); requests.updateById(saved);
+        Long id = approvedForWrite(request());
         doThrow(new IllegalStateException("目录写入失败")).when(folderMapper).insert(any(DccProjectFolderDO.class));
         assertThrows(RuntimeException.class, () -> writer.writeApprovedRequest(id));
         assertNull(projects.selectByNormalizedProjectCode("B"));
@@ -119,8 +134,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         assertEquals("WRITING", requests.selectById(id).getStatus());
     }
     @Test void zeroDirectoryInsertCannotCompleteApprovedProjectWithoutItsDirectory() {
-        Long id = service.createRequest(9L, request());
-        var saved = requests.selectById(id); saved.setStatus("WRITING"); saved.setWriteAttemptNo(1);saved.setWriteReason("批准资产写入原因");saved.setWriteOperatorUserId(1L); requests.updateById(saved);
+        Long id = approvedForWrite(request());
         doReturn(0).when(folderMapper).insert(any(DccProjectFolderDO.class));
         assertThrows(RuntimeException.class, () -> writer.writeApprovedRequest(id));
         assertNull(projects.selectByNormalizedProjectCode("B"));
@@ -139,8 +153,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         assertFalse(templateMapper.selectById(input.getFolderTemplateId()).getEverUsed());
     }
     @Test void zeroCompletionUpdateRollsBackAllGeneratedAssetsAndPreservesOriginalRequest() {
-        Long id = service.createRequest(9L, request());
-        var saved = requests.selectById(id); saved.setStatus("WRITING"); saved.setWriteAttemptNo(1);saved.setWriteReason("批准资产写入原因");saved.setWriteOperatorUserId(1L); requests.updateById(saved);
+        Long id = approvedForWrite(request());
         doReturn(0).when(requests).updateById(any(DccProjectProductCreateRequestDO.class));
         assertThrows(RuntimeException.class, () -> writer.writeApprovedRequest(id));
         assertNull(projects.selectByNormalizedProjectCode("B"));
@@ -154,8 +167,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         assertNull(persisted.getCompletedTime());
     }
     @Test void zeroRelationInsertCannotLeaveCompletedAssetsWithoutTheirFormalRelationship() {
-        Long id = service.createRequest(9L, request());
-        var saved = requests.selectById(id); saved.setStatus("WRITING"); saved.setWriteAttemptNo(1);saved.setWriteReason("批准资产写入原因");saved.setWriteOperatorUserId(1L); requests.updateById(saved);
+        Long id = approvedForWrite(request());
         doReturn(0).when(relations).insert(any(DccProjectProductRelationDO.class));
         assertThrows(RuntimeException.class, () -> writer.writeApprovedRequest(id));
         assertNull(projects.selectByNormalizedProjectCode("B"));
@@ -181,7 +193,7 @@ class DccProjectProductAttributesCreateTest extends BaseDbUnitTest {
         assertTrue(requests.selectList().isEmpty());
     }
     private Long rejected(DccProjectProductCreateReqVO input) {
-        Long id = service.createRequest(9L, input);
+        Long id = historical(input);
         DccProjectProductRegressionFixture.login(1L);
         service.review(1L, id, "共同基线驳回测试", false);
         DccProjectProductRegressionFixture.login(9L);

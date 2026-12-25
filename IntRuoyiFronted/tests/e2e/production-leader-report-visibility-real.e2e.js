@@ -313,7 +313,7 @@ async function run() {
     result.visibleManagementRow = (await visibleRow.innerText()).replace(/\s+/g, ' ').trim()
     assert.match(
       result.visibleManagementRow,
-      new RegExp(`${config.outputQuantity}(?:\\.0+)?\\s*件`),
+      new RegExp(`${config.outputQuantity}(?:\\.0+)?\\s*支`),
       'visible management row does not show the expected completion quantity'
     )
     await managementSection.locator('.el-loading-mask').waitFor({ state: 'hidden', timeout: 30000 })

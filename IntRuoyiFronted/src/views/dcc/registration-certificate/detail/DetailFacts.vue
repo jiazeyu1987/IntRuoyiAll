@@ -6,7 +6,7 @@
       <HistoricalApprovalDateSupplement v-if="group.id === 'certificate'" :detail="detail" @saved="emit('saved')" @preview="(id, name) => emit('preview', id, name)" />
       <dl class="facts-grid"><div v-for="field in group.fields" :key="field.key" :class="{ wide: field.wide }"><dt>{{ field.label }}</dt><dd><a v-if="field.key === 'registrationLink' && safeRegistrationLink" :href="safeRegistrationLink" target="_blank" rel="noopener noreferrer">{{ field.value }}</a><template v-else>{{ field.value }}</template></dd></div></dl>
       <template v-if="group.id === 'certificate' && facts.certificateType === 'CE'">
-        <h4>证书 Rev. 记录</h4><el-table :data="facts.ceCertificates ?? []" border empty-text="未记录"><el-table-column label="Rev."><template #default="{ row }">{{ text(row.revision) }}</template></el-table-column><el-table-column label="证书编号"><template #default="{ row }">{{ text(row.certificateNo) }}</template></el-table-column><el-table-column label="签发日期"><template #default="{ row }">{{ text(row.issueDate) }}</template></el-table-column></el-table>
+        <h4>证书 Rev. 记录</h4><el-table :data="facts.ceCertificates ?? []" border empty-text="未记录"><el-table-column v-if="facts.classification === 'Class III'" label="证书类别"><template #default="{ row }">{{ text(ceCertificateLabel(row.certificateType)) }}</template></el-table-column><el-table-column label="Rev."><template #default="{ row }">{{ text(row.revision) }}</template></el-table-column><el-table-column label="证书编号"><template #default="{ row }">{{ text(row.certificateNo) }}</template></el-table-column><el-table-column label="签发日期"><template #default="{ row }">{{ text(row.issueDate) }}</template></el-table-column></el-table>
       </template>
       <template v-if="group.id === 'products' && facts.ownProduct === true"><ProductBindings :products="facts.projectProducts ?? []" /><p v-if="!facts.projectProducts?.length" class="empty">关联产品：未记录</p></template>
     </section>
@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import { computed, ref, nextTick } from 'vue'
 import type { DccRegistrationCertificateDetailVO } from '@/api/dcc/registrationCertificate'
-import { parseFacts, factLabels, fieldsFor, factOptions } from '../shared/facts'
+import { ceCertificateLabel, certificateFactLabel, displayFactFields, parseFacts, factLabels, fieldsFor, factOptions } from '../shared/facts'
 import { formatEntrustedEnterpriseNames } from '../shared/state'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import ProductBindings from '../components/ProductBindings.vue'
@@ -32,9 +32,9 @@ interface Field { key: string; label: string; value: string; wide?: boolean }
 const groups = computed(() => {
   const f = facts.value
   const d = props.detail
-  const fact = (key: string): Field => ({ key, label: key === 'expiryDate' && d.status === 'OLD' ? '原有效期至' : key === 'certificateStatus' ? d.status === 'OLD' ? '证载状态（历史记录）' : '证载状态（原记录）' : factLabels[key] ?? key, value: factOptions(key, f.certificateType).find(option => option.value === f[key])?.label ?? text(f[key]), wide: ['remark','changeDescription','otherContentDescription','registrationLink'].includes(key) })
+  const fact = (key: string): Field => ({ key, label: key === 'expiryDate' && d.status === 'OLD' ? '原有效期至' : key === 'certificateStatus' ? d.status === 'OLD' ? '证载状态（历史记录）' : '证载状态（原记录）' : certificateFactLabel(f, key), value: factOptions(key, f.certificateType).find(option => option.value === f[key])?.label ?? text(f[key]), wide: ['remark','changeDescription','otherContentDescription','registrationLink'].includes(key) })
   const detail = (key: keyof DccRegistrationCertificateDetailVO, label = factLabels[key] ?? key): Field => ({ key, label, value: text(d[key]), wide: ['structureComposition','intendedUse','technicalRequirements','modelSpecification','productionAddress','residenceAddress'].includes(key) })
-  const productKeys = ['productNameEn','tradeName','productCode','customerHeld','customerName']
+  const productKeys = ['tradeName','customerTradeName','productCode','customerHeld','customerName']
   const notes = ['remark','changeDescription','otherContentDescription']
   const ceModels = Array.isArray(f.modelSpecifications) ? f.modelSpecifications.join('；') : ''
   const sameCeModel = f.certificateType === 'CE' && ceModels && (ceModels === d.modelSpecification || f.modelSpecifications?.join('\n') === d.modelSpecification)
@@ -42,10 +42,10 @@ const groups = computed(() => {
     .filter(key => !(key === 'modelSpecification' && sameCeModel))
     .map(key => detail(key as keyof DccRegistrationCertificateDetailVO,
       key === 'modelSpecification' && f.certificateType === 'CE' ? '型号规格（证件字段）' : undefined))
-  const all = [...fieldsFor(f.certificateType), ...(f.certificateType === 'FDA' && f.customerHeld === true ? ['customerName'] : [])]
+  const all = displayFactFields(f, fieldsFor(f.certificateType)).filter(key => key !== 'productNameEn')
   return [
     { id: 'certificate', title: '证件信息', fields: all.filter(key => !productKeys.includes(key) && !notes.includes(key) && key !== 'registrationLink').map(fact).concat(all.includes('registrationLink') ? [fact('registrationLink')] : []) },
-    { id: 'products', title: '产品归属与关联', fields: [detail('productName','产品中文名称'), fact('ownProduct'), detail('ownerCompanyName','数据所属公司'), detail('projectCode','项目代码'), ...all.filter(key => productKeys.includes(key)).map(fact), ...(f.certificateType === 'CE' ? [fact('modelSpecifications')].map(field => ({ ...field, label: sameCeModel ? '型号规格' : '型号规格（产品信息）', wide: true })) : [])] },
+    { id: 'products', title: '产品归属与关联', fields: [...(f.certificateType === 'DOMESTIC' ? [detail('productName','产品中文名称')] : [fact('productNameEn'), ...(d.productName?.trim() && d.productName.trim() !== f.productNameEn?.trim() ? [detail('productName','产品名称备注')] : [])]), fact('ownProduct'), detail('ownerCompanyName','数据所属公司'), detail('projectCode','项目代码'), ...all.filter(key => productKeys.includes(key)).map(fact), ...(f.certificateType === 'CE' ? [fact('modelSpecifications')].map(field => ({ ...field, label: sameCeModel ? '型号规格' : '型号规格（产品信息）', wide: true })) : [])] },
     { id: 'production', title: '生产信息', fields: productionFields.concat([{ key: 'enterprises', label: '受托生产企业', value: formatEntrustedEnterpriseNames(d.entrustedEnterprisesJson, '未记录'), wide: true }]) },
     { id: 'notes', title: '补充说明', fields: [{ key: 'remark', label: '备注', value: text(d.remark), wide: true }, ...notes.filter(key => key !== 'remark').map(fact)] },
     { id: 'filing', title: '建档信息', fields: [detail('uploadOperatorName','上传人'), { key: 'uploadedAt', label: '上传时间（北京时间）', value: formatRegistrationCertificateDateTime(d.uploadedAt) }, detail('uploadApproverName','审核人'), { key: 'uploadApprovedAt', label: '首次正式建档时间（北京时间）', value: formatRegistrationCertificateDateTime(d.uploadApprovedAt) }] }

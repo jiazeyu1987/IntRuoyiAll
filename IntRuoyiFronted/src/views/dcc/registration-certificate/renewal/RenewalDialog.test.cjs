@@ -6,29 +6,31 @@ const ts = require('typescript')
 const source = fs.readFileSync(__dirname + '/RenewalDialog.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const script = ts.transpileModule(source.replace(/^import[\s\S]*?from '[^']+'\r?$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
 const facts = {}
+const validity = {};new Function('exports', ts.transpileModule(fs.readFileSync(__dirname + '/../shared/validityDates.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(validity)
 new Function('exports', ts.transpileModule(fs.readFileSync(__dirname + '/../shared/facts.ts', 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(facts)
 function load(type, valid = true, historyResult = Promise.resolve([])) {
   const calls = [], messages = []
-  const props = { modelValue: true, certificate: { factsJson: JSON.stringify({ certificateType: type, classification: type === 'CE' ? 'IIb' : '二类', ceCertificates: [{ revision: "R04", certificateNo: "CE-CURRENT" }] }), certificateId: 1, rowVersion: 2, versionId: 3 } }
+  const props = { modelValue: true, certificate: { factsJson: JSON.stringify({ certificateType: type, classification: type === 'CE' ? 'IIb' : '二类', ceCertificates: [{ revision: "R04", certificateNo: "CE-CURRENT" }] }), certificateId: 1, rowVersion: 2, versionId: 3, expiryDate:'2025-02-28' } }
   const context = {
     defineOptions() {}, defineProps: () => props, defineEmits: () => () => {},
     useMessage: () => ({ error: value => messages.push(['error', value]), success: value => messages.push(['success', value]) }), ref: value => ({ value }), reactive: value => value,
     computed: getter => typeof getter === 'function' ? { get value() { return getter() } } : { get value() { return getter.get() }, set value(v) { getter.set(v) } },
     watch: (_source, callback) => callback(),
-    ...facts, formatRegistrationCertificateChangeType: type => ({MODEL_SPECIFICATION: '型号规格'})[type] || '未识别变更项目', FormData, Date, generateUUID: () => 'uuid',
+    ...facts, ...validity, trackDraft() {}, formatRegistrationCertificateChangeType: type => ({MODEL_SPECIFICATION: '型号规格'})[type] || '未识别变更项目', FormData, Date, generateUUID: () => 'uuid',
     createSubmissionKey: () => { let key; return { get: () => key ??= 'uuid', clear: () => { key = undefined } } },
     formatRegistrationCertificateDate: String, resolveRegistrationCertificateUserMessage: error => error.message,
     submitRegistrationCertificateRenewal: async (...args) => calls.push(args),
     getRegistrationCertificateHistory: () => historyResult
   }
   vm.createContext(context)
-  vm.runInContext(script + ';globalThis.exposed={isCeRenewal,form,formRef,selectedFile,submit,rules,revalidateRenewalDateFields,submitError,historyError,historyLoading,saving,currentCertificateNo,resetForm,renewalDateLabel,formatRegistrationCertificateChangeType}', context)
+  vm.runInContext(script + ';globalThis.exposed={ceFacts,isCeRenewal,form,formRef,selectedFile,submit,rules,revalidateRenewalDateFields,submitError,nextEffective,renewalDifference,saving,currentCertificateNo,domesticInstructionFiles,resetForm}', context)
   const e = context.exposed
-  e.formRef.value = { validate: async callback => { callback(valid); return valid } }
+  const initialExpiry = e.form.expiryDate
+  e.formRef.value = { clearValidate() {}, validate: async callback => { callback(valid); return valid } }
   e.selectedFile.value = new Blob(['certificate'], { type: 'application/pdf' })
-  Object.assign(e.form, { approvalDate: '2020-01-01', effectiveDate: '2020-02-01', expiryDate: '2030-01-01', certificateNo: 'CE-NEW' })
-  return { e, calls, context, messages }
+  Object.assign(e.form, { approvalDate: '2020-01-01', effectiveDate: '2020-02-01', expiryDate: type === 'CE' ? '2030-01-01' : initialExpiry, certificateNo: 'CE-NEW' })
+  return { e, calls, context, messages, initialExpiry }
 }
 const settleHistory = async () => { await Promise.resolve(); await Promise.resolve() }
 test('CE renewal preselects historical classification and submits the changed standard value', async () => {
@@ -36,11 +38,15 @@ test('CE renewal preselects historical classification and submits the changed st
   assert.equal(e.isCeRenewal.value, true)
   assert.equal(e.form.classification, 'Class IIb')
   e.form.classification = 'Class Im'
+  e.ceFacts.value.classification = e.form.classification
+  const records = [{revision:'R04',certificateNo:'CE-CURRENT'}, {revision:'R05',certificateNo:'CE-NEW',issueDate:'2020-01-01'}]
+  e.ceFacts.value.ceCertificates = records
   await e.submit()
   assert.equal(calls.length, 1)
   const payload = calls[0][1]
   assert.equal(payload.get('approvalDate'), '2020-01-01')
   assert.equal(payload.get('expiryDate'), '2030-01-01')
+  assert.deepEqual(JSON.parse(payload.get('ceCertificatesJson')), records)
   assert.equal(payload.get('certificateNo'), 'CE-NEW')
   assert.equal(payload.get('classification'), 'Class Im')
   for (const field of ['effectiveDate', 'categoryChanged']) assert.equal(payload.has(field), false)
@@ -73,9 +79,15 @@ test('normal form validation failure returns without submission or rejected prom
   assert.equal(calls.length, 0)
 })
 
-test('CE empty number and domestic missing effective date retain explicit validation feedback', () => {
-  for (const [type, field, expected] of [['CE', 'certificateNo', '请输入延续后的注册证号'], ['DOMESTIC', 'effectiveDate', '请选择生效日期']]) {
-    const { e } = load(type)
+test('CE empty number and domestic missing effective date retain explicit validation feedback', async () => {
+  const ce = load('CE')
+  ce.e.ceFacts.value.ceCertificates[0].certificateNo = ''
+  await ce.e.submit()
+  assert.equal(ce.calls.length, 0)
+  assert.match(ce.e.submitError.value, /第1条CE证书编号/)
+  for (const [field, expected] of [['certificateNo', '请输入延续后的注册证号'], ['effectiveDate', '请选择生效日期']]) {
+    const { e } = load('DOMESTIC')
+    e.form.categoryChanged = true
     let error
     e.rules[field][0].validator({}, '', value => { error = value })
     assert.equal(error.message, expected)
@@ -105,13 +117,17 @@ test('CE current identity and reopening reset use the current Rev number', () =>
   const { e } = load('CE')
   assert.equal(e.currentCertificateNo.value, 'CE-CURRENT')
 })
-test('domestic renewal cannot submit when history needed for void selection cannot be read', async () => {
-  const { e, calls } = load('DOMESTIC', true, Promise.reject(new Error('history unavailable')))
+test('domestic renewal no longer depends on history for manual void selection', async () => {
+  let reads=0
+  const { e, calls, context } = load('DOMESTIC')
+  context.getRegistrationCertificateHistory=()=>{reads++;throw new Error('must not read retired manual choices')}
   await settleHistory()
-  assert.equal(e.historyLoading.value, false)
-  assert.equal(e.historyError.value, 'history unavailable')
+  assert.equal(e.submitError.value, '')
+  assert.doesNotMatch(source, /getRegistrationCertificateHistory|voidChangeIds|voidOriginalCertificate/)
   await e.submit()
-  assert.equal(calls.length, 0)
+  assert.equal(calls.length, 1)
+  assert.equal(reads,0)
+  assert.equal(calls[0][1].has('voidChangeIds'),false)
 })
 test('first blur has explicit Chinese feedback and no implicit required validator', () => {
   const { e } = load('DOMESTIC')
@@ -122,10 +138,42 @@ test('first blur has explicit Chinese feedback and no implicit required validato
   assert.ok(!fs.readFileSync(__dirname + '/RenewalDialog.vue','utf8').includes('prop="effectiveDate" required'))
 })
 
-test('renewal void-change options render dates and item kinds as readable labels', () => {
+test('renewal compares entered dates with day after prior expiry without changing the entered value', () => {
   const { e } = load('DOMESTIC')
-  assert.equal(e.renewalDateLabel([2026, 12, 18]), '2026-12-18')
-  assert.equal(e.renewalDateLabel('2026-12-18'), '2026-12-18')
-  assert.equal(e.renewalDateLabel(null), '日期未记录')
-  assert.equal(e.formatRegistrationCertificateChangeType('MODEL_SPECIFICATION'), '型号规格')
+  assert.equal(e.nextEffective.value,'2025-03-01')
+  assert.match(e.renewalDifference.value,/重叠/)
+  e.form.effectiveDate='2025-03-02'
+  assert.match(e.renewalDifference.value,/空档/)
+  assert.equal(e.form.effectiveDate,'2025-03-02')
+  e.form.effectiveDate='2025-03-01'
+  assert.equal(e.renewalDifference.value,'')
+})
+
+test('domestic expiry comes from the original expiry plus five years and instructions stay optional and independent',async()=>{
+ const {e,calls,initialExpiry}=load('DOMESTIC')
+ assert.equal(initialExpiry,'2030-02-28')
+ e.resetForm()
+ // Reopening loads the server-derived prior expiry, independently from approval dates.
+ // The helper used by the actual watcher must retain the calendar-day boundary.
+ assert.equal(validity.addNaturalYears('2025-02-28',5),'2030-02-28')
+ Object.assign(e.form,{approvalDate:'2020-01-01',effectiveDate:'2020-02-01',expiryDate:'2030-02-28'})
+ e.selectedFile.value=new Blob(['main'],{type:'application/pdf'})
+ e.domesticInstructionFiles.value=[{raw:new Blob(['one'])},{raw:new Blob(['two'])}]
+ await e.submit()
+ assert.equal(calls.length,1)
+ const data=calls[0][1]
+ assert.equal(data.get('expiryDate'),'2030-02-28')
+ assert.equal(data.getAll('domesticInstructionFiles').length,2)
+ assert.equal(data.has('voidOriginalCertificate'),false)
+ assert.equal(data.has('voidChangeIds'),false)
+})
+
+test('FDA and first-class filing cannot enter the renewal submission chain',async()=>{
+ for(const type of ['FDA','DOMESTIC']){
+  const {e,calls}=load(type)
+  if(type==='DOMESTIC')e.form.classification='第一类'
+  await e.submit()
+  assert.equal(calls.length,0)
+  assert.match(e.submitError.value,type==='FDA'?/FDA不适用/:/备案凭证不办理延续/)
+ }
 })

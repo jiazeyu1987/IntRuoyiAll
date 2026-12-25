@@ -36,6 +36,9 @@ public class MesFrontlineActiveOrderRespVO {
     private String productCode;
     @Schema(description = "产品名称", requiredMode = Schema.RequiredMode.REQUIRED)
     private String productName;
+    @Schema(description = "生产工单的型号规格")
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private String productSpecification;
     @Schema(description = "生产批次号")
     private String batchCode;
     @Schema(description = "生产数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "125.5")

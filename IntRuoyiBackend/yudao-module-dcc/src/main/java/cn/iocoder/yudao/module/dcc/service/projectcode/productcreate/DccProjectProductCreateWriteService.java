@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.projectcode.productcreate;
 
+import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.productcatalog.DccProductCatalogDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
@@ -51,6 +52,7 @@ public class DccProjectProductCreateWriteService {
     private DccProjectCodeMapper projectCodeMapper;
     @Resource
     private DccProductCatalogMapper productCatalogMapper;
+    @Resource private DccProductCatalogDirectoryService directory;
     @Resource private cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator rowNumbers;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectLeaderService leaderService;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectAttributesService attributesService;
@@ -109,6 +111,7 @@ public class DccProjectProductCreateWriteService {
         if (productCatalogMapper.insert(productCatalog) != 1 || productCatalog.getId() == null) {
             throw exception(WRITE_INCOMPLETE, "产品目录");
         }
+        directory.linkDetail(productCatalog.getId());
         DccProjectProductRelationDO relation = DccProjectProductRelationDO.builder()
                 .requestId(request.getId())
                 .projectCodeId(projectCode.getId())

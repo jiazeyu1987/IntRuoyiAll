@@ -343,6 +343,17 @@
                       </span>
                     </el-tooltip>
                     <el-button
+                      v-if="canWithdrawApplication(row)"
+                      link
+                      type="warning"
+                      data-approval-action="withdraw"
+                      :loading="withdrawingId === row.sourceTaskId"
+                      :disabled="Boolean(withdrawingId)"
+                      @click="withdrawApplication(row)"
+                    >
+                      撤回
+                    </el-button>
+                    <el-button
                       v-if="canReviewAction(row)"
                       link
                       type="primary"
@@ -623,7 +634,8 @@ import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import { readBusinessEvidence } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { withdrawRegistrationCertificateApplication } from '@/api/dcc/registrationCertificate'
 import {
   edhrReadDisplay,
   bpmMissingPermissionReason,
@@ -1449,6 +1461,56 @@ const openTimeline = async (row: ApprovalTaskSummaryVO) => {
     ElMessage.error(message)
   } finally {
     if (isCurrent()) timelineLoading.value = false
+  }
+}
+
+const withdrawingId = ref<string>()
+const canWithdrawApplication = (row: ApprovalTaskSummaryVO) =>
+  queryParams.viewType === 'MY_INITIATED' &&
+  row.moduleCode === 'DCC' &&
+  isRegistrationCertificateTask(row) &&
+  !row.businessDeleted &&
+  row.businessStatus === 'BPM_BOUND' &&
+  Boolean(row.sourceTaskId && row.availableActions?.includes('WITHDRAW'))
+
+const withdrawApplication = async (row: ApprovalTaskSummaryVO) => {
+  const id = row.sourceTaskId
+  if (!id || withdrawingId.value || !canWithdrawApplication(row)) return
+  const sessionKey = approvalInvalidation.syncSession().key
+  const routeKey = buildApprovalCenterRouteStateKey()
+  const isCurrent = () =>
+    approvalInvalidation.isCurrent(sessionKey) && routeKey === buildApprovalCenterRouteStateKey()
+  withdrawingId.value = id
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `请填写撤回原因（申请编号 ${id}）`,
+      `撤回${row.businessTitle}`,
+      {
+        confirmButtonText: '确认撤回',
+        cancelButtonText: '取消',
+        inputValidator: (input) => {
+          if (!input?.trim()) return '请填写撤回原因'
+          return input.trim().length <= 512 || '撤回原因不能超过 512 个字符'
+        }
+      }
+    )
+    if (!isCurrent() || !canWithdrawApplication(row)) return
+    const result = await withdrawRegistrationCertificateApplication(id, value.trim())
+    if (!isCurrent()) return
+    if (result?.status !== 'WITHDRAWN' || String(result.requestId) !== id) {
+      throw new Error('未能确认撤回结果，请刷新申请列表核对')
+    }
+    ElMessage.success('申请已撤回')
+  } catch (error) {
+    if (error === 'cancel' || error === 'close' || !isCurrent()) return
+    ElMessage.error(resolveErrorMessage(error))
+  } finally {
+    withdrawingId.value = undefined
+  }
+  try {
+    await getList(true)
+  } catch (error) {
+    if (isCurrent()) ElMessage.warning(`申请列表刷新失败：${resolveErrorMessage(error)}`)
   }
 }
 

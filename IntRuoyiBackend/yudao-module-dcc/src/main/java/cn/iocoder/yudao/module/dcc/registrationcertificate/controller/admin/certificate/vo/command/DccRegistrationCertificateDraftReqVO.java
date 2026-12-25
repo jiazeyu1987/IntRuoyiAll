@@ -29,10 +29,10 @@ public class DccRegistrationCertificateDraftReqVO {
     @NotBlank
     @Size(max = 128)
     private String certificateNo;
+    @NotNull
     private LocalDate approvalDate;
     @NotNull
     private LocalDate effectiveDate;
-    @NotNull
     private LocalDate expiryDate;
     @NotBlank
     @Size(max = 64)
@@ -55,7 +55,7 @@ public class DccRegistrationCertificateDraftReqVO {
         DccRegistrationCertificateClassification.requireStandard("DOMESTIC", classification);
         return new DccRegistrationCertificateDraftData(
                 ownerCompanyId, productMasterId, productName, projectCodeId, firstObtainedDate,
-                certificateNo, approvalDate, effectiveDate, expiryDate, classification,
+                certificateNo, approvalDate, effectiveDate, approvalDate.plusYears(5).minusDays(1), classification,
                 registrantName, modelSpecification, structureComposition, intendedUse,
                 technicalRequirements, residenceAddress, productionAddress,
                 entrustedProduction, selfProduction, entrustedEnterpriseIds, remark);

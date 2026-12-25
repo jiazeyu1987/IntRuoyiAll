@@ -52,6 +52,12 @@ public final class DccRegistrationCertificateClassification {
                   ' ', ''), 'Ⅰ', 'I')), '') IN ('DOMESTIC|第一类','DOMESTIC|一类','DOMESTIC|I类','DOMESTIC|I')
             """.trim();
 
+    /** These initial applications can be approved without a REGISTRATION_CERTIFICATE file. */
+    public static final String OPTIONAL_PRIMARY_SQL = "(" + FILING_SQL + """
+             OR (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA'
+                 AND JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.submissionType')) = 'EXEMPT'))
+            """;
+
     public static boolean isFiling(String type, String value) {
         return "DOMESTIC".equals(type) && "第一类".equals(label(type, value));
     }

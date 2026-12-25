@@ -782,7 +782,7 @@
                   <th>检验日期</th>
                   <th colspan="4">检验项目</th>
                   <th>检验类型</th>
-                  <th>检测数量（件）</th>
+                  <th>检测数量（支）</th>
                   <th>检测结果</th>
                   <th>检验设备</th>
                   <th>判定</th>
@@ -2025,7 +2025,7 @@
                 <th>检验日期</th>
                 <th colspan="4">检验项目</th>
                 <th>检验类型</th>
-                <th>检测数量（件）</th>
+                <th>检测数量（支）</th>
                 <th>检测结果</th>
                 <th>检验设备</th>
                 <th>判定</th>
@@ -3514,7 +3514,7 @@ const formatActiveOrderPqcItemSampleSummary = (
   const passed = items.filter(item => normalizePqcInspectionJudgement(item) === '通过')
   const positions = failed.map(item => item.sampleNo == null ? '样本号未记录' : String(item.sampleNo)).join('、')
   const unknown = items.length - passed.length - failed.length
-  return `OK ${passed.length} 件 · NG ${failed.length} 件${positions ? `（样本 ${positions}）` : ''}${unknown ? ` · 判定未记录 ${unknown} 件` : ''}`
+  return `OK ${passed.length} 支 · NG ${failed.length} 支${positions ? `（样本 ${positions}）` : ''}${unknown ? ` · 判定未记录 ${unknown} 支` : ''}`
 
 }
 
@@ -3587,7 +3587,7 @@ const buildActiveOrderPqcProcessInspectionItemRows = (
 
 const formatPqcSubmissionQuantity = (value?: number | string) => {
   const text = normalizeActiveOrderPqcText(value)
-  return text ? `${text} 件` : '未记录'
+  return text ? `${text} 支` : '未记录'
 }
 
 
@@ -3882,9 +3882,9 @@ const pqcInspectionRecordSummary = computed(() => {
     concessionCount: submissions.filter(submission => submission.qaConcessionClosed).length,
     itemCount: pqcInspectionRecordRows.value.length,
     inspectionQuantityText: inspectionQuantities.length
-      ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 件`
+      ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 支`
       : '-',
-    batchQuantityText: batchQuantity === '-' ? '-' : `${batchQuantity} 件`,
+    batchQuantityText: batchQuantity === '-' ? '-' : `${batchQuantity} 支`,
     judgementText: summarizePqcInspectionJudgements(
       submissions.flatMap((submission) => submission.processInspectionItems ?? [])
     )

@@ -193,7 +193,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         DccRegistrationCertificateAccessRequestDO request = request("BPM_BOUND");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
         when(grantService.createGrantsForApprovedRequest(eq(TENANT_ID), eq(200L), eq(1001L),
                 eq("approval-1"), any(LocalDateTime.class)))
                 .thenReturn(List.of(DccRegistrationCertificateGrantDO.builder().id(7001L).build()));
@@ -219,7 +219,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         request.setDetailJson("{\"operation\":\"RENEWAL_CERTIFICATE\"}");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
 
         DccRegistrationCertificateApprovalResult result = service.approve(
                 TENANT_ID, 200L,
@@ -241,7 +241,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         request.setDetailJson("{\"operation\":\"UPLOAD_CERTIFICATE\"}");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
 
         DccRegistrationCertificateApprovalResult result = service.approve(
                 TENANT_ID, 200L,
@@ -271,7 +271,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         DccRegistrationCertificateAccessRequestDO request = request("BPM_BOUND");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
 
         DccRegistrationCertificateApprovalResult rejected = service.reject(
                 TENANT_ID, 200L,
@@ -289,10 +289,49 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         verify(bpmProcessInstanceApi).cancelProcessInstance(ACTOR_ID, "proc-1", "申请人撤回");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"UPLOAD_CERTIFICATE", "CHANGE_CERTIFICATE", "RENEWAL_CERTIFICATE"})
+    void requesterCanWithdrawBeforeLocalDecision(String operation) {
+        var request = request("BPM_BOUND");
+        request.setRequestType(REQUEST_TYPE_UPLOAD_CERTIFICATE);
+        request.setDetailJson("{\"operation\":\"" + operation + "\"}");
+        var binding = binding("RUNNING");
+        binding.setBpmProcessInstanceId("DCC-LOCAL:1001");
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
+        when(bindingMapper.selectByRequestId(TENANT_ID, 1001L)).thenReturn(binding);
+        when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "DCC-LOCAL:1001")).thenReturn(binding);
+
+        assertThrows(ServiceException.class, () -> service.withdrawApplication(TENANT_ID, 200L, 1001L, "误填"));
+        assertEquals("WITHDRAWN", service.withdrawApplication(TENANT_ID, ACTOR_ID, 1001L, " 误填 ").status());
+        assertEquals("WITHDRAWN", binding.getStatus());
+        assertEquals("误填", request.getWithdrawReason());
+        verify(registrationHandlingTasks).recordWithdrawal(TENANT_ID, ACTOR_ID, 1001L, "误填");
+        verify(requestMapper).withdrawRequestedFiles(TENANT_ID, 1001L);
+        if ("CHANGE_CERTIFICATE".equals(operation)) {
+            verify(changeService).withdrawChangeRequest(TENANT_ID, 1001L);
+        }
+        if (!"UPLOAD_CERTIFICATE".equals(operation)) {
+            verify(productBindings, never()).releasePending(any(), any());
+        }
+        assertThrows(ServiceException.class, () -> service.approve(TENANT_ID, 200L,
+                new DccRegistrationCertificateApprovalCallbackCommand("DCC-LOCAL:1001", "late", null, null)));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"APPROVED", "REJECTED", "WITHDRAWN"})
+    void cannotWithdrawAfterDecision(String status) {
+        var request = request(status);
+        request.setRequestType(REQUEST_TYPE_UPLOAD_CERTIFICATE);
+        request.setDetailJson("{\"operation\":\"CHANGE_CERTIFICATE\"}");
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
+        assertThrows(ServiceException.class, () -> service.withdrawApplication(TENANT_ID, ACTOR_ID, 1001L, "误填"));
+        assertEquals(status, request.getStatus());
+    }
+
     @Test
     void withdrawingInitialUploadReleasesOnlyItsPendingProductReservations() {
         var request=request("SUBMITTED");request.setRequestType(REQUEST_TYPE_UPLOAD_CERTIFICATE);request.setDetailJson("{\"operation\":\"UPLOAD_CERTIFICATE\"}");
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
         service.withdraw(TENANT_ID,ACTOR_ID,1001L,"重新选择产品");
         verify(productBindings).releasePending(TENANT_ID,request.getCertificateId());
     }
@@ -304,7 +343,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         request.setDetailJson("{\"operation\":\"UPLOAD_CERTIFICATE\"}");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
 
         DccRegistrationCertificateApprovalResult rejected = service.reject(
                 TENANT_ID, 200L,
@@ -321,7 +360,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
     @Test
     void withdrawIsRestrictedToRequesterAndRevokeNeedsActiveGrantReason() {
         DccRegistrationCertificateAccessRequestDO request = request("SUBMITTED");
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.withdraw(TENANT_ID, 200L, 1001L, "申请人撤回"));
         assertEquals(REGISTRATION_CERTIFICATE_ACCESS_WITHDRAW_CONFLICT.getCode(), error.getCode());
@@ -352,7 +391,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         DccRegistrationCertificateBpmBindingDO binding = binding("APPROVED");
         binding.setDetailJson("{\"terminalApprovalKey\":\"approval-1\"}");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
 
         ServiceException error = assertThrows(ServiceException.class, () -> service.approve(
                 TENANT_ID, 200L,
@@ -368,7 +407,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         DccRegistrationCertificateAccessRequestDO request = request("BPM_BOUND");
         DccRegistrationCertificateBpmBindingDO binding = binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID, "proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
 
         DccRegistrationCertificateApprovalResult result = service.cancelFromNative(
                 TENANT_ID, ACTOR_ID,
@@ -410,7 +449,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         request.setDetailJson("{\"operation\":\"MODIFY_CERTIFICATE_ATTRIBUTES\"}");
         var binding=binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID,"proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
         var command=new DccRegistrationCertificateApprovalCallbackCommand("proc-1","attribute-approval",null,null);
         assertEquals("APPROVED",service.approve(TENANT_ID,200L,command).status());
         assertEquals("APPROVED",service.approve(TENANT_ID,200L,command).status());
@@ -426,7 +465,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         request.setDetailJson("{\"operation\":\"MODIFY_CERTIFICATE_ATTRIBUTES\"}");
         var binding=binding("RUNNING");
         when(bindingMapper.selectByProcessInstanceId(TENANT_ID,"proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
+        when(requestMapper.selectForDecision(TENANT_ID, 1001L)).thenReturn(request);
         assertEquals("REJECTED",service.reject(TENANT_ID,200L,new DccRegistrationCertificateApprovalCallbackCommand("proc-1","attribute-reject","项目不符",null)).status());
         request.setStatus("BPM_BOUND");binding.setStatus("RUNNING");
         when(bindingMapper.selectByRequestId(TENANT_ID,1001L)).thenReturn(binding);

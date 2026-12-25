@@ -246,7 +246,7 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                    AND v.status = 'PENDING_EFFECTIVE'
                    AND v.deleted = 0
                  WHERE c.tenant_id = ?
-                   AND c.status = 'ACTIVE'
+                   AND c.status IN ('ACTIVE','PENDING_FIRST_EFFECTIVE')
                    AND c.pending_version_id IS NOT NULL
                    AND c.deleted = 0
                    AND v.effective_date <= ?
@@ -257,7 +257,7 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                  ORDER BY c.id
                 """.formatted(DccRegistrationCertificateClassification.FILING_SQL), (rs, rowNum) -> new DueCandidate(
                 rs.getLong("certificate_id"),
-                rs.getLong("current_version_id"),
+                rs.getObject("current_version_id", Long.class),
                 rs.getLong("pending_version_id"),
                 rs.getInt("row_version"),
                 rs.getObject("effective_date", LocalDate.class)), tenantId, businessDate);

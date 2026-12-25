@@ -205,6 +205,10 @@ test('actual full Vue page handler owns directory generation identity and query'
  test('MES formal handoff identity uses handoff navigation and frozen tasks never navigate', async () => {
   const source=units.find(u=>u.ownerModule==='mes').sources.find(s=>s.descriptor.sourceId==='EDHR_WORK_TASK')
   formalCalls=[]
+  for (const taskType of ['PRODUCTION_HANDOFF', 'PQC_HANDOFF']) {
+    await assert.rejects(() => source.open({}, { id:'handoff:77', taskType, businessScopeId:'90', actionUrl:'/formal' }), /生产执行菜单/)
+  }
+  assert.equal(formalCalls.length, 0)
   await source.open({}, {id:'handoff:77', taskType:'QA_DECISION_HANDOFF', businessScopeId:'90',actionUrl:'/formal'})
   assert.equal(formalCalls.length,1)
   assert.equal(formalCalls[0][1].handoffTaskId,'77')

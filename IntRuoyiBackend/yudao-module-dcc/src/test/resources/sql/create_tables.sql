@@ -2543,7 +2543,7 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_change` (
   `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  CONSTRAINT `chk_dcc_reg_cert_change_status` CHECK (`status` IN ('PENDING_APPROVAL', 'APPLIED', 'REJECTED', 'VOIDED')),
+  CONSTRAINT `chk_dcc_reg_cert_change_status_v2` CHECK (`status` IN ('PENDING_APPROVAL', 'APPLIED', 'REJECTED', 'VOIDED', 'WITHDRAWN')),
   CONSTRAINT `chk_dcc_reg_cert_change_selected_count` CHECK (`selected_item_count` > 0),
   UNIQUE KEY `uk_dcc_reg_cert_change_event` (`tenant_id`, `event_id`),
   UNIQUE KEY `uk_dcc_reg_cert_change_approval_request` (`tenant_id`, `approval_request_id`)
@@ -2750,9 +2750,9 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_access_request_file` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_reg_cert_request_file_scope` (`tenant_id`, `request_id`, `business_file_id`),
   CONSTRAINT `chk_dcc_reg_cert_request_file_kind` CHECK (TRIM(`file_kind`) <> ''),
-  CONSTRAINT `chk_dcc_reg_cert_request_file_download` CHECK (
-    (`download_requested` = TRUE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED', 'GRANTED'))
-    OR (`download_requested` = FALSE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED'))
+  CONSTRAINT `chk_dcc_reg_cert_request_file_download_v2` CHECK (
+    (`download_requested` = TRUE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED', 'GRANTED', 'WITHDRAWN'))
+    OR (`download_requested` = FALSE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED', 'WITHDRAWN'))
   )
 );
 
@@ -3004,7 +3004,18 @@ CREATE TABLE IF NOT EXISTS dcc_project_product_identity_claim (
     PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS dcc_product_catalog_node (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
+  depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), source_key VARCHAR(64),
+  sort_order BIGINT NOT NULL, creator VARCHAR(64), updater VARCHAR(64), UNIQUE(tenant_id,source_key)
+);
+INSERT INTO dcc_product_catalog_node(tenant_id,parent_id,depth,name,source_key,sort_order)
+SELECT 1,0,1,'瑛泰产品（含璞慧、七木）','瑛泰产品',1 WHERE NOT EXISTS (
+  SELECT 1 FROM dcc_product_catalog_node WHERE tenant_id=1 AND source_key='瑛泰产品'
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_product_catalog` (
+  directory_node_id BIGINT,
   `id` bigint NOT NULL AUTO_INCREMENT,
   `data_source` varchar(64) NOT NULL,
   `original_row_no` int NOT NULL,

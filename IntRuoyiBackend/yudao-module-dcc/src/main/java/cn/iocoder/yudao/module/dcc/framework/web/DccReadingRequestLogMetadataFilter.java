@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.framework.web;
 
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.change.DccRegistrationCertificateChangeController;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.module.dcc.controller.admin.filepreview.DccPreviewReadingSessionController;
@@ -26,15 +27,14 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.apilog.core.interceptor.ApiAccessLogInterceptor.ATTRIBUTE_HANDLER_METHOD;
 import static cn.iocoder.yudao.framework.apilog.core.interceptor.ApiAccessLogInterceptor.ATTRIBUTE_PROTECTED_REQUEST_URI;
 
-/** Reading evidence stays private even when authentication rejects a request before MVC. */
+/** Reading evidence and registration revocation PINs stay private even when authentication rejects a request before MVC. */
 public final class DccReadingRequestLogMetadataFilter extends OncePerRequestFilter {
-    private record Endpoint(PathPattern pattern, Method method) { }
+    private record Endpoint(PathPattern pattern, Method method, ObjectProvider<?> controller) { }
     private final List<Endpoint> endpoints;
-    private final ObjectProvider<DccPreviewReadingSessionController> controller;
 
     public DccReadingRequestLogMetadataFilter(WebProperties properties,
-            ObjectProvider<DccPreviewReadingSessionController> controller) {
-        this.controller = controller;
+            ObjectProvider<DccPreviewReadingSessionController> controller,
+            ObjectProvider<DccRegistrationCertificateChangeController> changes) {
         var api = properties.getAdminApi();
         Assert.notNull(api, "DCC reading admin API configuration is required");
         Assert.hasText(api.getPrefix(), "DCC reading admin API prefix is required");
@@ -53,9 +53,25 @@ public final class DccReadingRequestLogMetadataFilter extends OncePerRequestFilt
                     "DCC reading access auditing must remain enabled without request parameters");
             Assert.state(mapping.path().length == 1 && mapping.path()[0].startsWith("/"),
                     "DCC reading endpoint must have one absolute mapping");
-            mappings.add(new Endpoint(new PathPatternParser().parse(api.getPrefix() + mapping.path()[0]), method));
+            mappings.add(new Endpoint(new PathPatternParser().parse(api.getPrefix() + mapping.path()[0]), method, controller));
         }
         Assert.notEmpty(mappings, "DCC reading endpoint mappings are required");
+        var changeType = DccRegistrationCertificateChangeController.class;
+        Assert.state(new AntPathMatcher(".").match(api.getController(), changeType.getPackageName()),
+                "Registration change controller must receive the admin API prefix");
+        var root = AnnotatedElementUtils.findMergedAnnotation(changeType, RequestMapping.class);
+        Assert.state(root != null && root.path().length == 1, "Registration change path required");
+        var revoke = java.util.Arrays.stream(changeType.getDeclaredMethods())
+                .filter(method -> method.getName().equals("voidCertificate") && !method.isSynthetic())
+                .findFirst().orElseThrow();
+        var mapping = AnnotatedElementUtils.findMergedAnnotation(revoke, RequestMapping.class);
+        var privacy = AnnotatedElementUtils.findMergedAnnotation(revoke, ApiAccessLog.class);
+        Assert.state(privacy != null && privacy.enable() && !privacy.requestEnable(),
+                "Registration revocation PIN must never be logged");
+        Assert.state(mapping != null && mapping.path().length == 1 && mapping.path()[0].startsWith("/"),
+                "Registration revocation path required");
+        mappings.add(new Endpoint(new PathPatternParser().parse(api.getPrefix() + root.path()[0] + mapping.path()[0]),
+                revoke, changes));
         endpoints = List.copyOf(mappings);
     }
 
@@ -68,7 +84,7 @@ public final class DccReadingRequestLogMetadataFilter extends OncePerRequestFilt
             if (!endpoint.pattern().matches(path.pathWithinApplication())) continue;
             request.setAttribute(ATTRIBUTE_PROTECTED_REQUEST_URI,
                     request.getContextPath() + endpoint.pattern().getPatternString());
-            request.setAttribute(ATTRIBUTE_HANDLER_METHOD, new HandlerMethod(controller.getObject(), endpoint.method()));
+            request.setAttribute(ATTRIBUTE_HANDLER_METHOD, new HandlerMethod(endpoint.controller().getObject(), endpoint.method()));
             break;
         }
         chain.doFilter(request, response);

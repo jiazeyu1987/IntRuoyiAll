@@ -19,7 +19,16 @@ public record DccRegistrationCertificateRenewalCommand(
         String certificateNo,
         String classification,
         Boolean voidOriginalCertificate,
-        List<Long> voidChangeIds) {
+        List<Long> voidChangeIds, String ceCertificatesJson) {
+    public DccRegistrationCertificateRenewalCommand(Long tenantId, Long actorId, String idempotencyKey,
+            String requestTraceId, Long certificateId, Integer expectedRowVersion, Long currentVersionId,
+            Long businessFileId, LocalDate approvalDate, LocalDate effectiveDate, LocalDate expiryDate,
+            Boolean categoryChanged, String certificateNo, String classification, Boolean voidOriginalCertificate,
+            List<Long> voidChangeIds) {
+        this(tenantId, actorId, idempotencyKey, requestTraceId, certificateId, expectedRowVersion, currentVersionId,
+                businessFileId, approvalDate, effectiveDate, expiryDate, categoryChanged, certificateNo,
+                classification, voidOriginalCertificate, voidChangeIds, null);
+    }
     public DccRegistrationCertificateRenewalCommand(Long tenantId, Long actorId, String idempotencyKey,
             String requestTraceId, Long certificateId, Integer expectedRowVersion, Long currentVersionId,
             Long businessFileId, LocalDate approvalDate, LocalDate effectiveDate, LocalDate expiryDate,

@@ -31,7 +31,7 @@ public class MesWmProductReceiptDetailRespVO {
     @Schema(description = "规格型号", example = "标准型")
     private String specification;
 
-    @Schema(description = "计量单位名称", example = "件")
+    @Schema(description = "计量单位名称", example = "支")
     private String unitMeasureName;
 
     @Schema(description = "上架数量", example = "100.00")
