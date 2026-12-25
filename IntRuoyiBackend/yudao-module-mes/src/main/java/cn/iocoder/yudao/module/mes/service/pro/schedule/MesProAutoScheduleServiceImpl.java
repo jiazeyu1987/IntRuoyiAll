@@ -3491,7 +3491,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), "工序#" + scheduleOrderProcess.getProcessId()));
         String quantityText = targetQuantity == null ? "剩余数量" : formatQuantity(targetQuantity);
         return processName + "已向后搜索 " + LINE_CAPACITY_SEARCH_DAY_LIMIT
-                + " 天仍未找到足够产线计划产能，" + quantityText + " 件无法全部排产";
+                + " 天仍未找到足够产线计划产能，" + quantityText + " 支无法全部排产";
     }
 
     private int calculateRouteProcessWindowSearchMinutes(MesProRouteProcessDO routeProcess,
@@ -3551,7 +3551,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 : StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(),
                 StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), "工序#" + scheduleOrderProcess.getProcessId()));
         String quantityText = targetQuantity == null ? "剩余数量" : formatQuantity(targetQuantity);
-        return processName + "未来可用工作日历产能不足，" + quantityText + " 件无法全部排产";
+        return processName + "未来可用工作日历产能不足，" + quantityText + " 支无法全部排产";
     }
 
     private void applyAnalysisLineSummary(MesProScheduleCalendarWorkOrderAnalysisRespVO analysis,

@@ -1586,7 +1586,7 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
                                   Long routeProcessId, Long qaProcessId, MesQaInspectionRegulationItemDO item,
                                   String inspectionType, String itemCode, String itemName, int sampleNo) {
         String prefix = inspectionType + "|" + itemCode + "|" + sampleNo + "|";
-        String labelPrefix = inspectionTypeLabel(inspectionType) + " / " + itemName + " / 第" + sampleNo + "件 / ";
+        String labelPrefix = inspectionTypeLabel(inspectionType) + " / " + itemName + " / 第" + sampleNo + "支 / ";
         addPqcField(fields, fieldCodes, routeProcessId, qaProcessId, prefix + "itemCode", labelPrefix + "检验项目编号", "STRING");
         addPqcField(fields, fieldCodes, routeProcessId, qaProcessId, prefix + "itemName", labelPrefix + "检验项目名称", "STRING");
         addPqcField(fields, fieldCodes, routeProcessId, qaProcessId, prefix + "inspectionMethod", labelPrefix + "检验方法", "STRING");

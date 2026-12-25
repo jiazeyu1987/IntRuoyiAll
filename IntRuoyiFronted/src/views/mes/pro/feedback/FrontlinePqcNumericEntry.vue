@@ -23,17 +23,17 @@
     <p v-if="notice" role="status">{{ notice }}</p>
 
     <div v-if="mode === 'continuous'" class="entry-continuous">
-      <label :for="`${id}-current`">第 {{ current + 1 }} / {{ quantity }} 件</label>
+      <label :for="`${id}-current`">第 {{ current + 1 }} / {{ quantity }} 支</label>
       <div class="entry-current-control">
-        <button type="button" :disabled="current === 0" aria-label="上一件" @click="move(-1)"
-          >上一件</button
+        <button type="button" :disabled="current === 0" aria-label="上一支" @click="move(-1)"
+          >上一支</button
         >
         <input
           :id="`${id}-current`"
           ref="currentInput"
           type="text"
           inputmode="decimal"
-          aria-label="当前件测量值"
+          aria-label="当前样本测量值"
           v-decimal-display
           :value="valueAt(current)"
           :aria-invalid="status(current) === '数字无效'"
@@ -44,22 +44,22 @@
         <button
           type="button"
           :disabled="current === quantity - 1"
-          aria-label="下一件"
+          aria-label="下一支"
           @click="advance"
-          >下一件</button
+          >下一支</button
         >
       </div>
       <p :class="{ 'entry-error': status(current) !== '已填' }"
-        >{{ status(current) }}；输入后按 Enter 进入下一件，可点“上一件”修改。</p
+        >{{ status(current) }}；输入后按 Enter 进入下一支，可点“上一支”修改。</p
       >
-      <div class="entry-recent" aria-label="最近录入的件号">
+      <div class="entry-recent" aria-label="最近录入的样本序号">
         <button
           v-for="index in recentIndexes"
           :key="index"
           type="button"
           @click="selectPiece(index)"
         >
-          第 {{ index + 1 }} 件：{{ displayDecimal(valueAt(index)) || '未填' }} {{ unit }}
+          第 {{ index + 1 }} 支：{{ displayDecimal(valueAt(index)) || '未填' }} {{ unit }}
         </button>
       </div>
       <p>测量值保存在当前检验草稿中，确认后统一签名提交。</p>
@@ -69,7 +69,7 @@
       <table>
         <thead
           ><tr
-            ><th>件号</th><th>测量值 {{ unit ? `（${unit}）` : '' }}</th
+            ><th>样本序号</th><th>测量值 {{ unit ? `（${unit}）` : '' }}</th
             ><th>状态</th></tr
           ></thead
         >
@@ -86,7 +86,7 @@
                 type="text"
                 inputmode="decimal"
                 data-pqc-piece-number-input
-                :aria-label="`第 ${piece} 件测量值`"
+                :aria-label="`第 ${piece} 支测量值`"
                 v-decimal-display
                 :value="valueAt(piece - 1)"
                 :aria-invalid="status(piece - 1) === '数字无效'"
@@ -101,7 +101,7 @@
 
     <div v-else class="entry-paste">
       <label :for="`${id}-paste`"
-        >从 Excel 复制一列，每行一个测量值，依次对应第 1～{{ quantity }} 件</label
+        >从 Excel 复制一列，每行一个测量值，依次对应第 1～{{ quantity }} 支</label
       >
       <textarea
         :id="`${id}-paste`"
@@ -116,7 +116,7 @@
       <div v-if="pasteText" class="entry-preview"
         ><table>
           <thead
-            ><tr><th>件号</th><th>测量值</th><th>状态</th></tr></thead
+            ><tr><th>样本序号</th><th>测量值</th><th>状态</th></tr></thead
           >
           <tbody
             ><tr v-for="(value, index) in preview.values" :key="index"
@@ -135,7 +135,7 @@
         class="entry-primary"
         :disabled="!pasteText || preview.errors.length > 0 || (hasExisting && !confirmOverwrite)"
         @click="applyPaste"
-        >确认写入 {{ quantity }} 件</button
+        >确认写入 {{ quantity }} 支</button
       >
     </div>
   </div>
@@ -232,7 +232,7 @@ const advance = () => {
     return
   }
   if (current.value === props.quantity - 1) {
-    notice.value = '已到最后一件，请核对后点击“完成”。'
+    notice.value = '已到最后一支，请核对后点击“完成”。'
     return
   }
   move(1)

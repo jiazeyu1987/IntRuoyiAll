@@ -71,12 +71,12 @@ assert.ok(
   'Day summary reported quantity must be rendered through integer quantity formatter.'
 )
 assert.ok(
-  dialogSource.includes('{{ buildQuantityLabel(group.workOrderPlanQuantity) }} 件计划'),
+  dialogSource.includes('{{ buildQuantityLabel(group.workOrderPlanQuantity) }} 支计划'),
   'Grouped work-order card plan quantity must be rendered through integer quantity formatter.'
 )
 assert.ok(
-  dialogSource.includes('{{ buildQuantityLabel(group.dailyProcessQuantity) }} 件当日') &&
-    dialogSource.includes('{{ buildQuantityLabel(group.processTaskQuantity) }} 件总量'),
+  dialogSource.includes('{{ buildQuantityLabel(group.dailyProcessQuantity) }} 支当日') &&
+    dialogSource.includes('{{ buildQuantityLabel(group.processTaskQuantity) }} 支总量'),
   'Grouped work-order card daily and total process quantities must be rendered through integer quantity formatter.'
 )
 assert.ok(

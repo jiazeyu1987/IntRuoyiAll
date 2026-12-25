@@ -17,7 +17,7 @@ assert.match(
 )
 assert.match(
   element('frontline-production-process-submitted'),
-  /工序完成量[\s\S]*data-frontline-production-process-submitted-quantity>\s*\{\{ selectedProductionProcessSubmittedQuantityLabel \}\} 件/
+  /工序完成量[\s\S]*data-frontline-production-process-submitted-quantity>\s*\{\{ selectedProductionProcessSubmittedQuantityLabel \}\} 支/
 )
 assert.match(api, /interface FrontlineDeviceRouteProcessVO [^{]*\{[^}]*submittedQuantity:\s*number/)
 const submitted = declaration('selectedProductionProcessSubmittedQuantityLabel')

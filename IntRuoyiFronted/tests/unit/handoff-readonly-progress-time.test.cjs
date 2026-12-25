@@ -92,7 +92,7 @@ test('production picker caps progress without hiding excess quantities or roundi
 test('production rows show the last submitted material quantity, distinguishing zero from no report', () => {
   const file = 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
   const panel = fs.readFileSync(path.join(root, file), 'utf8')
-  assert.match(panel, /<span title="上次报工数量（件）">上次<\/span>/)
+  assert.match(panel, /<span title="上次报工数量（支）">上次<\/span>/)
   assert.match(panel, /data-production-last-output-quantity>\{\{ productionLastOutputQuantity\(material\) \}\}/)
   const process = { lastOutputQuantities: {} }
   const { productionLastOutputQuantity } = evaluate(declarations(file),

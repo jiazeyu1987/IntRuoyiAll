@@ -3951,7 +3951,7 @@
               v-model="itemRow.sampleValuesText"
               type="textarea"
               :rows="3"
-              placeholder="逐件样本值，每行或逗号分隔"
+              placeholder="逐支样本值，每行或逗号分隔"
               data-pqc-inspection-correction-samples
             />
           </div>
@@ -7910,7 +7910,7 @@ const resolvePqcListJudgement = (row: SubmissionTableRow) => {
   return item?.judgement || item?.itemResult
 }
 
-// 与检验填报已签名行一致：每个项目按实际样本数计件，任务总量不是单项数量。
+// 与检验填报已签名行一致：每个项目按实际样本数以支为单位显示，任务总量不是单项数量。
 const formatPqcItemQuantity = (item: PqcItemSnapshotDetail) =>
   item.submittedSampleCount ? formatSubmissionQuantity(item.submittedSampleCount) : '未取得样本'
 
@@ -7936,8 +7936,8 @@ const resolvePqcSampleSummary = (row: SubmissionTableRow) => {
       if (resultType !== 'BOOLEAN') return ''
       const failed = sampleValues.filter((value) => value === '不合格').length
       if (!failed) return ''
-      if (items.length > 1) return `${prefix}不合格 ${failed}/${sampleValues.length} 件`
-      return failed < sampleValues.length ? `（${failed}/${sampleValues.length} 件）` : ''
+      if (items.length > 1) return `${prefix}不合格 ${failed}/${sampleValues.length} 支`
+      return failed < sampleValues.length ? `（${failed}/${sampleValues.length} 支）` : ''
     })
     .filter(Boolean)
     .join('；')
@@ -7967,7 +7967,7 @@ const formatSubmissionQuantity = (value: unknown) => {
   if (value === undefined || value === null || String(value).trim() === '') {
     return '--'
   }
-  return `${displayDecimal(String(value).trim())} 件`
+  return `${displayDecimal(String(value).trim())} 支`
 }
 
 const formatPqcItemLossQuantity = (detail: PqcItemSnapshotDetail) =>
@@ -9551,7 +9551,7 @@ const buildPqcCorrectionRequest = () => {
     }
     const sampleValues = parsePqcSampleText(item.sampleValuesText)
     if (sampleValues.length < item.sampleQuantity) {
-      throw new Error(`PQC项目 ${item.itemName || itemCode} 的样本数量不能少于规程要求的${item.sampleQuantity}件`)
+      throw new Error(`PQC项目 ${item.itemName || itemCode} 的样本数量不能少于规程要求的${item.sampleQuantity}支`)
     }
     return {
       itemCode,

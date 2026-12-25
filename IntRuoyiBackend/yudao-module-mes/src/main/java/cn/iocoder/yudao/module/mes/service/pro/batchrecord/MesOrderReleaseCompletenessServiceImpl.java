@@ -156,11 +156,11 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     "INSPECTION", MODULE_QMS, "PQC_INSPECTION_TASK", String.valueOf(activeOrder.getId()),
                     String.valueOf(activeOrder.getId()),
                     summarizeText("PQC 检验结果证据不完整", missingResultEvidence),
-                    "补齐正式 PQC 提交、逐件判定、非让步任务的组长汇集和必要不合格处置依据后重新预检");
+                    "补齐正式 PQC 提交、逐支判定、非让步任务的组长汇集和必要不合格处置依据后重新预检");
         }
         return pass(MesProEdhrReleaseServiceImpl.CHECK_INSPECTION_RESULT, "检验结果检查",
                 "INSPECTION", MODULE_QMS, "PQC_INSPECTION_TASK", String.valueOf(activeOrder.getId()),
-                String.valueOf(activeOrder.getId()), "PQC 检验任务身份完整，正式检验结论、逐件判定和必要处置依据完整");
+                String.valueOf(activeOrder.getId()), "PQC 检验任务身份完整，正式检验结论、逐支判定和必要处置依据完整");
     }
 
     @Override
@@ -707,7 +707,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
             String expectedResult = expectedInspectionResult(pieceDetails);
             if (!Objects.equals(expectedResult, record.getInspectionResult())) {
-                missing.add(taskText + " 检验结论与逐件判定不一致，expected=" + expectedResult
+                missing.add(taskText + " 检验结论与逐支判定不一致，expected=" + expectedResult
                         + ", actual=" + record.getInspectionResult());
                 continue;
             }
@@ -775,7 +775,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             return "实际检验数量无效";
         }
         if (CollUtil.isEmpty(pieceDetails)) {
-            return "缺少逐件判定明细";
+            return "缺少逐支判定明细";
         }
         Map<String, Integer> plan = requirePqcTaskItemPlan(task);
         Set<String> actualItems = pieceDetails.stream().map(MesPqcInspectionPieceDetailDO::getItemCode).collect(Collectors.toSet());
@@ -783,14 +783,14 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 MesPqcInspectionPieceDetailDO::getItemCode, Collectors.summingInt(detail -> 1)));
         if (!plan.keySet().equals(actualItems) || !cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan
                 .matchesActualQuantities(task, actualQuantities, task.getActualInspectionQuantity(), plan)) {
-            return "逐件判定项目或检验数量与冻结计划不一致";
+            return "逐支判定项目或检验数量与冻结计划不一致";
         }
         for (var entry : plan.entrySet()) {
             var samples = pieceDetails.stream().filter(detail -> Objects.equals(entry.getKey(), detail.getItemCode()))
                     .map(MesPqcInspectionPieceDetailDO::getSampleNo).toList();
             if (!cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan
                     .completeSamples(entry.getValue(), samples)) {
-                return "逐件判定样本号不完整，itemCode=" + entry.getKey();
+                return "逐支判定样本号不完整，itemCode=" + entry.getKey();
             }
         }
         Set<String> pieceKeys = new LinkedHashSet<>();
@@ -808,11 +808,11 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     || StrUtil.isBlank(detail.getMeasuredValue())
                     || !Objects.equals(detail.getItemResult(), detail.getMeasuredValue())
                     || !isPqcInspectionResult(detail.getJudgement())) {
-                return "逐件判定明细字段不完整或无效";
+                return "逐支判定明细字段不完整或无效";
             }
             String pieceKey = detail.getSampleNo() + "|" + detail.getItemCode();
             if (!pieceKeys.add(pieceKey)) {
-                return "逐件判定明细存在重复样本项目，sampleNo=" + detail.getSampleNo()
+                return "逐支判定明细存在重复样本项目，sampleNo=" + detail.getSampleNo()
                         + ", itemCode=" + detail.getItemCode();
             }
         }
@@ -839,7 +839,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             return "缺少 PQC 组长聚合明细";
         }
         if (aggregateDetails.size() != pieceDetails.size()) {
-            return "PQC 组长聚合明细数量与逐件明细不一致";
+            return "PQC 组长聚合明细数量与逐支明细不一致";
         }
         Map<Long, MesPqcProcessInspectionAggregateDetailDO> aggregateByPieceId = aggregateDetails.stream()
                 .filter(Objects::nonNull)
@@ -847,12 +847,12 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 .collect(Collectors.toMap(MesPqcProcessInspectionAggregateDetailDO::getSourcePieceDetailId,
                         detail -> detail, (left, right) -> left, LinkedHashMap::new));
         if (aggregateByPieceId.size() != pieceDetails.size()) {
-            return "PQC 组长聚合明细未逐件关联正式明细";
+            return "PQC 组长聚合明细未逐支关联正式明细";
         }
         for (MesPqcInspectionPieceDetailDO pieceDetail : pieceDetails) {
             MesPqcProcessInspectionAggregateDetailDO aggregateDetail = aggregateByPieceId.get(pieceDetail.getId());
             if (!aggregateDetailMatchesTask(task, record, pieceDetail, aggregateDetail)) {
-                return "PQC 组长聚合明细与正式任务或逐件明细不一致";
+                return "PQC 组长聚合明细与正式任务或逐支明细不一致";
             }
         }
         return null;

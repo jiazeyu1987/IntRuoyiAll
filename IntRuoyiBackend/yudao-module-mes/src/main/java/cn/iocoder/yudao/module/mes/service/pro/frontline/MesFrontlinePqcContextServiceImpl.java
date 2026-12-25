@@ -314,7 +314,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             candidates.add(new MesFrontlineActiveOrderCandidate(activeOrder.getId(),
                     workOrder.getId(), workOrder.getCode(),
                     workOrder.getName(), workOrder.getProductId(), item.getCode(), item.getName(),
-                    workOrder.getBatchCode(), workOrder.getQuantity(),
+                    workOrder.getMaterialSpecification(), workOrder.getBatchCode(), workOrder.getQuantity(),
                     route.getId(), activeOrder.getRouteVersionId(), route.getCode(), route.getName(),
                     context.latestSubmitTime(), inspectionProgressPercent, readBlockReason != null, readBlockReason));
         }

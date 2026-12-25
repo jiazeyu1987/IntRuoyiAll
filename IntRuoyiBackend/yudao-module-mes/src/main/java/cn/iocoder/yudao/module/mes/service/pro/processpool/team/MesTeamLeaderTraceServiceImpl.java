@@ -287,7 +287,7 @@ public class MesTeamLeaderTraceServiceImpl implements MesTeamLeaderTraceService 
         }
         if (pqcEvent.getFeedbackSourceId() == null || pqcEvent.getSignatureId() == null) {
             block(section, "PQC_EVENT_MISSING", "PQC 事件缺少任务或签名来源", "pqcEvent",
-                    "补齐 PQC 任务、逐件明细和签名来源");
+                    "补齐 PQC 任务、逐支明细和签名来源");
         }
         completeIfNoBlocker(section);
         return section;

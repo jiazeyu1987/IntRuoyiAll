@@ -46,7 +46,7 @@ public class MesWmProductReceiptRespVO {
     @ExcelProperty("规格型号")
     private String specification;
 
-    @Schema(description = "计量单位名称", example = "件")
+    @Schema(description = "计量单位名称", example = "支")
     @ExcelProperty("计量单位")
     private String unitMeasureName;
 

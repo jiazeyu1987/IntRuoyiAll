@@ -409,12 +409,12 @@ class MesOrderReleaseCompletenessServiceTest {
                 .setJudgement(MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_SUCCESS);
         var mismatch = service.evaluateInspectionResult(batch);
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, mismatch.checkResult());
-        assertTrue(mismatch.failureReason().contains("检验结论与逐件判定不一致"), mismatch.failureReason());
+        assertTrue(mismatch.failureReason().contains("检验结论与逐支判定不一致"), mismatch.failureReason());
 
         when(pqcPieceDetailMapper.selectListByTaskId(task.getId())).thenReturn(List.of());
         var missing = service.evaluateInspectionResult(batch);
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, missing.checkResult());
-        assertTrue(missing.failureReason().contains("缺少逐件判定明细"), missing.failureReason());
+        assertTrue(missing.failureReason().contains("缺少逐支判定明细"), missing.failureReason());
     }
 
     @Test
@@ -535,7 +535,7 @@ class MesOrderReleaseCompletenessServiceTest {
         MesOrderReleaseCompletenessCheck result = service.evaluateInspectionResult(batch);
 
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
-        assertTrue(result.failureReason().contains("检验结论与逐件判定不一致"));
+        assertTrue(result.failureReason().contains("检验结论与逐支判定不一致"));
     }
 
     @Test

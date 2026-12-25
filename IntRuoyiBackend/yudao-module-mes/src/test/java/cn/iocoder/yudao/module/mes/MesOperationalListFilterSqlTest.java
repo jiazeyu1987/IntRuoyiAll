@@ -160,7 +160,7 @@ class MesOperationalListFilterSqlTest {
             request.setPageNo(2);
             request.setPageSize(20);
             request.setEventType(eventType);
-            request.setListFilters("[{\"key\":\"completionQuantity\",\"operator\":\"contains\",\"value\":\"17 件%\"},{\"key\":\"inspectionTask\",\"operator\":\"contains\",\"value\":\"首检\"}]");
+            request.setListFilters("[{\"key\":\"completionQuantity\",\"operator\":\"contains\",\"value\":\"17 支%\"},{\"key\":\"inspectionTask\",\"operator\":\"contains\",\"value\":\"首检\"}]");
             var filters = ListFilterQueryUtils.wrapper(request, MesSubmissionListFilters.FIELDS);
             Map<String, Object> parameters = Map.of("reqVO", request, "ew", filters);
             for (String statement : java.util.List.of("selectTimelineCount", "selectTimelinePage")) {
@@ -168,7 +168,8 @@ class MesOperationalListFilterSqlTest {
                         .getBoundSql(parameters).getSql();
                 assertTrue(sql.contains("list_filter_payload.root_payload"));
                 assertTrue(sql.contains("LATERAL"));
-                assertFalse(sql.contains("17 件%"), "User values must remain bound parameters");
+                assertTrue(sql.contains("' 支'"), "Quantity filters must match the displayed unit");
+                assertFalse(sql.contains("17 支%"), "User values must remain bound parameters");
                 assertFalse(sql.contains("GROUP_CONCAT"), "Group display must not be truncated at group_concat_max_len");
                 assertNotNull(CCJSqlParserUtil.parse(sql));
                 assertTenantRewrite(sql);

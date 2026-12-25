@@ -1907,7 +1907,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         for (var task : tasks) {
             if (changedIds.contains(task.getId()) && PQC_STATUS_PENDING.equals(task.getTaskStatus())
                     && !pqcPieceDetailMapper.selectListByTaskIdForUpdate(task.getId()).isEmpty()) {
-                throw invalidParamException("检验项目 {} 已有逐件记录，请先完成复核", task.getQaItemCode());
+                throw invalidParamException("检验项目 {} 已有逐支记录，请先完成复核", task.getQaItemCode());
             }
         }
         return inspection;

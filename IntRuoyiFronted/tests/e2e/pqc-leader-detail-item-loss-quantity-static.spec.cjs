@@ -39,8 +39,8 @@ assert.match(
 )
 assert.match(
   page,
-  /const formatPqcItemLossQuantity[\s\S]*lossQuantity[\s\S]*\?\? 0[\s\S]*件/,
-  '项目损耗数量缺失时必须显示0件。'
+  /const formatSubmissionQuantity =[\s\S]*?\} 支`[\s\S]*?const formatPqcItemLossQuantity[\s\S]*?formatSubmissionQuantity\(detail\.lossQuantity \?\? 0\)/,
+  '项目损耗数量缺失时必须显示0支。'
 )
 
 console.log('PASS: PQC组长项目明细损耗数量静态合同')

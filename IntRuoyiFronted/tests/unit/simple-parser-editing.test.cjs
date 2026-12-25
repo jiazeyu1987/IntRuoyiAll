@@ -20,7 +20,10 @@ function load(source, imports = {}, globals = {}) {
   return context.exports
 }
 const editing = load(read('parser/useParserEditing.ts'), { vue })
-const pqc = load(read('parser/simplePqc.ts'))
+const pqc = load(read('parser/simplePqc.ts'), {
+  '@/utils/qcSampling': require('../helpers/load-source-module.cjs')('src/utils/qcSampling.ts')
+})
+const errorMessages = require('../helpers/load-chinese-errors.cjs')()
 const commonValidation = load(read('simple-common-parser/draft.ts'), { '../parser/simplePqc': pqc })
 const production = load(read('parser/simpleRecognition.ts'), { pizzip: require('pizzip') })
 const fixture = () => pqc.makeDraft({ regulationName: '检验规程', regulationCode: 'PQC-1', versionNo: 'A/1',
@@ -40,6 +43,7 @@ function page(kind) {
     document: { querySelector() {} }
   }
   const imports = {
+    '@/utils/errorMessage': errorMessages,
     vue, 'vue-router': { useRouter: () => ({ push() {} }), onBeforeRouteLeave() {} },
     'element-plus': { ElMessageBox: { confirm: async text => { confirms.push(text) } } }, vuedraggable: {},
     '../parser/useParserEditing': editing, './useParserEditing': editing,
@@ -369,7 +373,7 @@ for (const kind of ['production', 'pqc', 'common']) test(`${kind}: actual trial 
       assert.equal(trialStates[1].quantity.value, 9)
     } else {
       assert.equal(trialStates.length, 1)
-      assert.match(trialStates[0].resultSummary.value, /合格 1 件/)
+      assert.match(trialStates[0].resultSummary.value, /合格 1 支/)
     }
     assert.equal(JSON.stringify(kind === 'production' ? state.processes.value : state.draft.value), before)
     assert.equal(state.dirty.value, false)

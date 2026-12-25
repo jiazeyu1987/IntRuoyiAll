@@ -138,7 +138,7 @@
                 :disabled="!!qaSamplingIssue"
                 @click="setQaCurrentItemResult('PIECE')"
               >
-                逐件选择
+                逐支选择
               </button>
             </div>
 
@@ -177,7 +177,7 @@
                 :min="1"
                 :precision="0"
               />
-              <b>件</b>
+              <b>支</b>
             </div>
             <p v-if="qaSamplingIssue" role="status">{{ qaSamplingIssue }}</p>
 
@@ -188,7 +188,7 @@
               </div>
               <div>
                 <dt>首检数量</dt>
-                <dd>{{ formatOptionalNumber(qaCurrentItem.firstInspectionQuantity, '件') }}</dd>
+                <dd>{{ formatOptionalNumber(qaCurrentItem.firstInspectionQuantity, '支') }}</dd>
               </div>
               <div>
                 <dt>巡检检验水平</dt>

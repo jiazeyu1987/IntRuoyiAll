@@ -26,7 +26,7 @@ assert.doesNotMatch(panel, /data-frontline-production-material-tab|aria-label="�
 assert.doesNotMatch(rows, /role="tab"|@click="switchProductionMaterial|material\.batchCodes/)
 assert.match(rows, /formatProductionMaterialName\(material\)/)
 assert.match(rows, /productionOutputSubmittedQuantity\(material\)/)
-assert.match(rows, /frontline-production-material-heading[\s\S]*累计 \/ 目标[\s\S]*上次[\s\S]*本次报工（件）/)
+assert.match(rows, /frontline-production-material-heading[\s\S]*累计 \/ 目标[\s\S]*上次[\s\S]*本次报工（支）/)
 assert.match(rows, /v-if="directProductionProgress"[\s\S]*data-submitted-production-quantity/)
 assert.match(panel, /const resolveProductionProgressQuantity[\s\S]*const factor = material\.quantityFactor/)
 assert.match(rows, /type="number"[\s\S]*data-production-output-quantity/)

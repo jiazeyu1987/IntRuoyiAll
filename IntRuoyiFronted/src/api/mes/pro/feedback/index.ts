@@ -458,6 +458,7 @@ export interface FrontlineActiveOrderVO {
   workOrderCode?: string
   workOrderName?: string
   dccProjectCode: string | null
+  productSpecification: string | null
   productId: number | string
   productCode?: string
   productName: string

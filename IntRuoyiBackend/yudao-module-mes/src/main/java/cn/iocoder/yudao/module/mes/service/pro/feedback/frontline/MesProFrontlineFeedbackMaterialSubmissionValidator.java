@@ -76,7 +76,7 @@ public class MesProFrontlineFeedbackMaterialSubmissionValidator {
             throw invalid("输出数量必须大于 0");
         }
         if (outputQuantity.stripTrailingZeros().scale() > 0) {
-            throw invalid("输出数量必须为整数件");
+            throw invalid("输出数量必须为整数（单位为支）");
         }
         if (lossQuantity == null || lossQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw invalid("损耗数量不能为空或小于 0");

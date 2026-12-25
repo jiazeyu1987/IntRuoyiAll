@@ -438,7 +438,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         }
         for (var piece : pieces) {
             if (pieceDetailMapper.updateById(new MesPqcInspectionPieceDetailDO().setId(piece.getId()).setTaskId(target.getId())) != 1)
-                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "巡检逐件记录迁移失败");
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "巡检逐支记录迁移失败");
         }
         if (pqcTaskMapper.updateById(new MesPqcInspectionTaskDO().setId(target.getId())
                 .setTaskStatus(source.getTaskStatus()).setActualInspectionQuantity(source.getActualInspectionQuantity())

@@ -59,6 +59,18 @@ const headerStart = panel.indexOf('<header class="frontline-pqc-page-toolbar" da
 const headerEnd = panel.indexOf('</header>', headerStart)
 assert.ok(headerStart >= 0 && headerEnd > headerStart, 'PQC top summary header must exist.')
 const header = panel.slice(headerStart, headerEnd)
+assert.match(activeOrderType, /productSpecification: string \| null/)
+assert.match(candidate, /String productSpecification/)
+assert.match(responseVo, /private String productSpecification;/)
+assert.match(
+  header,
+  /data-pqc-production-order-quantity[\s\S]*v-if="selectedActiveOrder"[\s\S]*label="项目代码"[\s\S]*data-pqc-project-code[\s\S]*selectedActiveOrder\.dccProjectCode[\s\S]*label="型号规格"[\s\S]*data-pqc-product-specification[\s\S]*selectedActiveOrder\.productSpecification[\s\S]*data-pqc-sampling-standard/,
+  '检验填报的项目代码和型号规格必须跟随当前订单，位于生产数量与抽样标准之间。'
+)
+assert.ok(
+  header.includes('<el-form-item v-if="selectedActiveOrder.productSpecification?.trim()" label="型号规格">'),
+  '型号规格缺失、为空或只有空白时，连同标签一起隐藏。'
+)
 
 for (const token of [
   'data-pqc-order-summary-card',

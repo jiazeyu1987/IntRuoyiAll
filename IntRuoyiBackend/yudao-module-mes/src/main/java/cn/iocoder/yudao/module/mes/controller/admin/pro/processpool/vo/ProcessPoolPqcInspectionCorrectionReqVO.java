@@ -81,9 +81,9 @@ public class ProcessPoolPqcInspectionCorrectionReqVO {
         @Schema(description = "实际检验设备编号")
         private String selectedEquipmentNumber;
 
-        @Schema(description = "逐件样本值", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotEmpty(message = "逐件样本值不能为空")
-        private List<@NotBlank(message = "逐件样本值不能为空") String> sampleValues;
+        @Schema(description = "逐支样本值", requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotEmpty(message = "逐支样本值不能为空")
+        private List<@NotBlank(message = "逐支样本值不能为空") String> sampleValues;
 
         private MesProcessPoolPqcInspectionCorrectionCommand.ItemResultCommand toCommand() {
             return new MesProcessPoolPqcInspectionCorrectionCommand.ItemResultCommand()

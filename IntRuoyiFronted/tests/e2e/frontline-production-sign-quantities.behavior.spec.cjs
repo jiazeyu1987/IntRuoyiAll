@@ -41,7 +41,7 @@ function prepare({ output, defects = {}, materials = [], anyOutput = false }) {
     context: { templateCode: 'PRODUCTION_SIMPLIFIED' }
   }
   const panel = loadPanelFunctions([
-    'productionScrapQuantity', 'assertProductionWholeQuantity', 'productionMaterialOutputQuantity',
+    'productionScrapQuantity', 'ProductionQuantityInputError', 'assertProductionWholeQuantity', 'productionMaterialOutputQuantity',
     'assertProductionSubmissionReady', 'resolveProductionProgressQuantity', 'tryResolveProductionProgressQuantity',
     'resolveProductionLossQuantity', 'buildProductionLossDetailsFromDraft', 'buildProductionLossDetailsPayload',
     'buildProductionLossDetailsForSubmitScope', 'buildProductionMaterialDetailsPayload', 'buildProductionFieldValues',

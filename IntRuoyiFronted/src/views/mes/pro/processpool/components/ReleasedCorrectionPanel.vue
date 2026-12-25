@@ -191,7 +191,7 @@
             >添加样本</el-button
           >
         </section>
-        <p>所有项目的逐件结果与损耗数量将一起更正。系统保存时按原检验标准检查。</p>
+        <p>所有项目的逐支结果与损耗数量将一起更正。系统保存时按原检验标准检查。</p>
       </div>
       <el-form-item v-else-if="selected.type === 'file'" label="新版本附件"
         ><input type="file" @change="chooseFile" /></el-form-item

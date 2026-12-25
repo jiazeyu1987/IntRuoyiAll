@@ -112,7 +112,7 @@ final class MesActiveOrderInspectionUpdate {
 
     private void add(MesPqcInspectionTaskDO next, String name, String action) {
         additions.add(next);
-        changes.add(new MesActiveOrderUpdate.Change(name, action, "待检 " + next.getPlannedInspectionQuantity() + " 件"));
+        changes.add(new MesActiveOrderUpdate.Change(name, action, "待检 " + next.getPlannedInspectionQuantity() + " 支"));
     }
 
     private Key key(MesPqcInspectionTaskDO task) {

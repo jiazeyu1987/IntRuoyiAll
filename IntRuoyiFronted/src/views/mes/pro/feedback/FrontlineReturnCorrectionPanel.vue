@@ -32,13 +32,13 @@
             <strong>{{ contextForDraft?.workOrderCode || draft.row.workOrderCode }}<template v-if="contextForDraft?.batchCode"> / {{ contextForDraft.batchCode }}</template></strong>
             <span>
               <template v-if="contextForDraft?.productName">{{ contextForDraft.productName }}</template><template v-else>报工表单：{{ draft.row.formName }}</template>
-              <template v-if="contextForDraft?.orderQuantity"> | 订单数量 {{ displayDecimal(contextForDraft.orderQuantity) }} 件</template>
+              <template v-if="contextForDraft?.orderQuantity"> | 订单数量 {{ displayDecimal(contextForDraft.orderQuantity) }} 支</template>
             </span>
           </div>
           <span class="return-header-divider" aria-hidden="true"></span>
           <div class="return-process-summary">
             <strong>{{ contextForDraft?.processName || '本人退回报工' }}</strong>
-            <span v-if="contextForDraft?.processSubmittedQuantity">工序完成量 {{ displayDecimal(contextForDraft.processSubmittedQuantity) }} 件</span>
+            <span v-if="contextForDraft?.processSubmittedQuantity">工序完成量 {{ displayDecimal(contextForDraft.processSubmittedQuantity) }} 支</span>
           </div>
           <span class="return-header-divider" aria-hidden="true"></span>
           <div v-if="contextForDraft?.employeeName" class="return-employee"><Icon icon="ep:user" :size="28" /> {{ contextForDraft.employeeName }}</div>
@@ -64,13 +64,13 @@
           <section class="return-data-card return-product-card" aria-label="产品报工">
             <header class="return-card-heading">
               <h2><span class="return-card-icon" aria-hidden="true"><Icon icon="ep:box" :size="32" /></span>产品报工</h2>
-              <div v-if="materialProgress" class="return-card-total">折算工序进度 <strong>{{ displayDecimal(materialProgress.quantity ?? '—') }}</strong> 件</div>
-              <div v-else-if="draft.production" class="return-card-total">本次报工 <strong>{{ displayDecimal(draft.production.outputQuantity) }}</strong> 件</div>
-              <div v-else-if="draft.pqc" class="return-card-total">检验数量 <strong>{{ displayDecimal(draft.pqc.actualInspectionQuantity) }}</strong> 件</div>
+              <div v-if="materialProgress" class="return-card-total">折算工序进度 <strong>{{ displayDecimal(materialProgress.quantity ?? '—') }}</strong> 支</div>
+              <div v-else-if="draft.production" class="return-card-total">本次报工 <strong>{{ displayDecimal(draft.production.outputQuantity) }}</strong> 支</div>
+              <div v-else-if="draft.pqc" class="return-card-total">检验数量 <strong>{{ displayDecimal(draft.pqc.actualInspectionQuantity) }}</strong> 支</div>
             </header>
             <div class="return-table-heading">
               <span>序号</span><span>{{ materialProgress ? '物料名称' : '产品名称' }}</span>
-              <span>{{ materialProgress ? '产出数量（件）' : '本次报工（件）' }}</span>
+              <span>{{ materialProgress ? '产出数量（支）' : '本次报工（支）' }}</span>
             </div>
             <template v-if="draft.production && materialProgress">
               <div v-for="(material, index) in draft.production.materialDetails" :key="material.materialId" class="return-product-row is-rejected">
@@ -80,7 +80,7 @@
                   <button type="button" :aria-label="materialLabel(material.materialId) + '产出数量减少'" :disabled="material.outputQuantity <= 0" @click="material.outputQuantity--">−</button>
                   <input v-decimal-display v-model.number="material.outputQuantity" type="number" min="0" step="1" :aria-label="materialLabel(material.materialId) + '产出数量'" />
                   <button type="button" :aria-label="materialLabel(material.materialId) + '产出数量增加'" @click="material.outputQuantity++">＋</button>
-                  <span>件</span>
+                  <span>支</span>
                 </div>
               </div>
               <p class="return-field-error" role="status">{{ materialProgress.error || '请核对产出数量' }}</p>
@@ -90,14 +90,14 @@
                 <span class="return-row-number">01</span>
                 <div class="return-product-name">
                   <strong><template v-if="contextForDraft?.productName">{{ contextForDraft.productName }}</template><template v-else>报工表单：{{ draft.row.formName }}</template></strong>
-                  <small v-if="contextForDraft?.orderQuantity">订单数量：{{ displayDecimal(contextForDraft.orderQuantity) }} 件</small>
+                  <small v-if="contextForDraft?.orderQuantity">订单数量：{{ displayDecimal(contextForDraft.orderQuantity) }} 支</small>
                   <small v-else>订单：{{ draft.row.workOrderCode }}</small>
                 </div>
                 <div class="return-stepper">
                   <button type="button" aria-label="减少报工数量" :disabled="draft.production.outputQuantity <= 1" @click="draft.production.outputQuantity--">−</button>
                   <input v-decimal-display v-model.number="draft.production.outputQuantity" type="number" min="1" step="1" aria-label="更正完成数量" />
                   <button type="button" aria-label="增加报工数量" @click="draft.production.outputQuantity++">＋</button>
-                  <span>件</span>
+                  <span>支</span>
                 </div>
                 <p v-if="outputQuantityRejected" class="return-field-error" role="note">!　请核对报工数量</p>
               </div>
@@ -107,19 +107,19 @@
               <div class="return-product-row">
                 <span class="return-row-number">01</span>
                 <div class="return-product-name"><strong>{{ draft.row.formName }}</strong><small>正式检验数量</small></div>
-                <div class="return-stepper"><input :value="draft.pqc.actualInspectionQuantity" type="number" disabled aria-label="正式检验数量" /><span>件</span></div>
+                <div class="return-stepper"><input :value="draft.pqc.actualInspectionQuantity" type="number" disabled aria-label="正式检验数量" /><span>支</span></div>
               </div>
               <label class="return-inline-field">损耗数量
-                <input v-decimal-display v-model.number="draft.pqc.scrapQuantity" type="number" min="0" :max="draft.pqc.actualInspectionQuantity" step="1" aria-label="更正PQC损耗数量" /> 件
+                <input v-decimal-display v-model.number="draft.pqc.scrapQuantity" type="number" min="0" :max="draft.pqc.actualInspectionQuantity" step="1" aria-label="更正PQC损耗数量" /> 支
               </label>
               <article v-for="item in draft.pqc.items" :key="item.itemCode" class="return-item-card">
                 <h3>{{ item.itemName }}（<MaterialCodeLink :code="item.itemCode" />）</h3>
                 <p>接收标准：{{ item.standardText }}<template v-if="item.lowerLimit != null || item.upperLimit != null">（{{ item.lowerLimit }} ～ {{ item.upperLimit }} {{ item.unit }}）</template></p>
                 <p>原检验设备：{{ item.selectedEquipmentNumber }}</p>
                 <div class="return-samples">
-                  <label v-for="(_, index) in item.sampleValues" :key="index">第 {{ index + 1 }} 件
-                    <select v-if="isBoolean(item)" v-model="item.sampleValues[index]" :aria-label="`${item.itemName}第${index + 1}件`"><option value="合格">合格</option><option value="不合格">不合格</option></select>
-                    <input v-else v-model="item.sampleValues[index]" :type="item.resultType === 'NUMERIC' ? 'number' : 'text'" step="any" :aria-label="`${item.itemName}第${index + 1}件`" />
+                  <label v-for="(_, index) in item.sampleValues" :key="index">第 {{ index + 1 }} 支
+                    <select v-if="isBoolean(item)" v-model="item.sampleValues[index]" :aria-label="`${item.itemName}第${index + 1}支`"><option value="合格">合格</option><option value="不合格">不合格</option></select>
+                    <input v-else v-model="item.sampleValues[index]" :type="item.resultType === 'NUMERIC' ? 'number' : 'text'" step="any" :aria-label="`${item.itemName}第${index + 1}支`" />
                   </label>
                 </div>
               </article>
@@ -129,10 +129,10 @@
           <section class="return-data-card return-loss-card" aria-label="损耗登记">
             <header class="return-card-heading">
               <h2><span class="return-card-icon is-warning" aria-hidden="true"><Icon icon="ep:warning-filled" :size="32" /></span>损耗登记</h2>
-              <div v-if="draft.production" class="return-card-total">合计 <strong>{{ displayDecimal(productionLossTotal) }}</strong> 件</div>
-              <div v-else-if="draft.pqc" class="return-card-total">损耗 <strong>{{ displayDecimal(draft.pqc.scrapQuantity) }}</strong> 件</div>
+              <div v-if="draft.production" class="return-card-total">合计 <strong>{{ displayDecimal(productionLossTotal) }}</strong> 支</div>
+              <div v-else-if="draft.pqc" class="return-card-total">损耗 <strong>{{ displayDecimal(draft.pqc.scrapQuantity) }}</strong> 支</div>
             </header>
-            <div class="return-table-heading"><span>损耗原因</span><span>损耗数量（件）</span></div>
+            <div class="return-table-heading"><span>损耗原因</span><span>损耗数量（支）</span></div>
             <template v-if="draft.production">
               <label v-for="loss in draft.production.lossDetails" :key="`loss:${loss.reasonId}`" class="return-loss-row">
                 <span>{{ recordedObjectLabel('lossReasons', loss.reasonId, '损耗原因') }}</span>
@@ -161,7 +161,7 @@
               </article>
               <p v-if="draft.production.lossDetails.length === 0 && draft.production.materialDetails.length === 0" class="return-empty">原报工未记录损耗</p>
             </template>
-            <p v-else-if="draft.pqc" class="return-loss-row"><span>检验损耗</span><strong>{{ displayDecimal(draft.pqc.scrapQuantity) }} 件</strong></p>
+            <p v-else-if="draft.pqc" class="return-loss-row"><span>检验损耗</span><strong>{{ displayDecimal(draft.pqc.scrapQuantity) }} 支</strong></p>
           </section>
 
           <section class="return-data-card return-equipment-card" aria-label="设备与工艺参数">

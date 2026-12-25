@@ -90,8 +90,8 @@ public class MesFrontlinePqcSubmitReqVO {
         @Schema(description = "实际检验设备编号；选择检验设备时传")
         private String selectedEquipmentNumber;
 
-        @Schema(description = "逐件样本值", requiredMode = Schema.RequiredMode.REQUIRED)
-        @NotNull(message = "逐件样本值不能为空")
+        @Schema(description = "逐支样本值", requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotNull(message = "逐支样本值不能为空")
         private List<String> sampleValues;
     }
 }

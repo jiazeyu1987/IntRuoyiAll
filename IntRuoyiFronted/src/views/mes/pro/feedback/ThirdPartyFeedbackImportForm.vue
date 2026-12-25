@@ -43,7 +43,7 @@
           >
             <span class="direct-import-result__work-order-title">{{ group.workOrderCode }}</span>
             <span class="direct-import-result__work-order-meta">
-              {{ group.processCount }} 道工序 / {{ formatQuantity(group.totalFeedbackQuantity) }} 件
+              {{ group.processCount }} 道工序 / {{ formatQuantity(group.totalFeedbackQuantity) }} 支
             </span>
             <span class="direct-import-result__work-order-link">更新结果</span>
             <span class="direct-import-result__work-order-tags">

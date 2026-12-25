@@ -1041,7 +1041,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                                 controls-position="right"
                                 :disabled="commonRegulationItemsSaving"
                               />
-                              <span>件</span>
+                              <span>支</span>
                             </div>
                           </div>
                         </template>
@@ -1768,7 +1768,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                           :precision="0"
                           controls-position="right"
                         />
-                        <span>件</span>
+                        <span>支</span>
                       </div>
                     </div>
                   </template>

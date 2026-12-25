@@ -8,7 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
 
-/** 折算不足一件时，分配行只标记原始物料的归属，不代表可拆分的生产数量。 */
+/** 折算不足一支时，分配行只标记原始物料的归属，不代表可拆分的生产数量。 */
 public final class MesProductionOutputSource {
     private MesProductionOutputSource() {}
 

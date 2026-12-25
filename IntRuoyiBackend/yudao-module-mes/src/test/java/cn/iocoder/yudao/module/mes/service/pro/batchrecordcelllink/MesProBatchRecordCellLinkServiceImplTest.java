@@ -174,9 +174,9 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals(1, result.getPqcProcesses().size());
         assertEquals(8001L, result.getPqcProcesses().get(0).getId());
         assertPqcSourceField(result, "FIRST|LEAK|1|measuredValue",
-                "首检 / 泄漏测试 / 第1件 / 实测值", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 实测值", "STRING", 5001L);
         assertPqcSourceField(result, "FIRST|LEAK|1|selectedEquipmentName",
-                "首检 / 泄漏测试 / 第1件 / 检验设备名称", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 检验设备名称", "STRING", 5001L);
         assertPqcSourceField(result, "FIRST|DCC|dccProjectCode",
                 "首检 / DCC项目代码", "STRING", 5001L);
     }
@@ -197,7 +197,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("PQC_AGGREGATE_DETAIL", result.getDefaultSourceReportId());
         assertEquals("process-inspection-report", result.getDefaultTargetReportId());
         assertPqcSourceField(result, "FIRST|LEAK|1|measuredValue",
-                "首检 / 泄漏测试 / 第1件 / 实测值", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 实测值", "STRING", 5001L);
     }
 
     @Test
@@ -225,7 +225,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("PQC_AGGREGATE_DETAIL", result.getDefaultSourceReportId());
         assertEquals("process-inspection-report", result.getDefaultTargetReportId());
         assertPqcSourceField(result, "FIRST|LEAK|1|measuredValue",
-                "首检 / 泄漏测试 / 第1件 / 实测值", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 实测值", "STRING", 5001L);
     }
 
     @Test
@@ -244,7 +244,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("ROUTE_VERSION", result.getScopeType());
         assertEquals(3001L, result.getScopeId());
         assertPqcSourceField(result, "FIRST|LEAK|1|selectedEquipmentNumber",
-                "首检 / 泄漏测试 / 第1件 / 设备编号", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 设备编号", "STRING", 5001L);
     }
 
     @Test
@@ -1383,7 +1383,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("PQC_AGGREGATE_DETAIL", row.getSourceReportId());
         assertEquals("FIRST|LEAK|1|measuredValue", row.getSourceFieldCode());
         assertEquals("QA_PROCESS:8001|FIRST|LEAK|1|measuredValue", row.getSourceCellKey());
-        assertEquals("首检 / 泄漏测试 / 第1件 / 实测值", row.getSourceFieldName());
+        assertEquals("首检 / 泄漏测试 / 第1支 / 实测值", row.getSourceFieldName());
         assertEquals("process-inspection-report", row.getTargetReportId());
         assertEquals("1:2", row.getTargetCellKey());
         verify(routeProcessMapper, never()).selectListByRouteId(any());
@@ -1601,7 +1601,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("PQC_AGGREGATE_DETAIL", result.getDefaultSourceReportId());
         assertEquals("FORMTPL:7001", result.getDefaultTargetReportId());
         assertPqcSourceField(result, "FIRST|LEAK|1|measuredValue",
-                "首检 / 泄漏测试 / 第1件 / 实测值", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 实测值", "STRING", 5001L);
     }
 
     @Test
@@ -1647,7 +1647,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("FORMTPL:7001", result.getDefaultTargetReportId());
         assertEquals("过程检验记录 V3.0", result.getForms().get(0).getReportName());
         assertPqcSourceField(result, "FIRST|LEAK|1|measuredValue",
-                "首检 / 泄漏测试 / 第1件 / 实测值", "STRING", 5001L);
+                "首检 / 泄漏测试 / 第1支 / 实测值", "STRING", 5001L);
     }
 
     @Test
@@ -1664,7 +1664,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
                         "PQC_AGGREGATE_DETAIL", 1001L, "V3.0", 5002L, 8102L, null);
 
         assertPqcSourceField(result, "FIRST|FINE-CLEAN|1|measuredValue",
-                "首检 / 精洗外观 / 第1件 / 实测值", "STRING", 5002L);
+                "首检 / 精洗外观 / 第1支 / 实测值", "STRING", 5002L);
     }
 
     @Test
@@ -1681,7 +1681,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
                         "PQC_AGGREGATE_DETAIL", 1001L, "V3.0", 5006L, 8106L, null);
 
         assertPqcSourceField(result, "FIRST|LIGHT-CURE|1|measuredValue",
-                "首检 / 光固强度 / 第1件 / 实测值", "STRING", 5006L);
+                "首检 / 光固强度 / 第1支 / 实测值", "STRING", 5006L);
     }
 
     @Test
@@ -1832,7 +1832,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
         assertEquals("PQC_AGGREGATE_DETAIL", row.getSourceReportId());
         assertEquals("QA_PROCESS:8001|FIRST|LEAK|1|measuredValue", row.getSourceCellKey());
         assertEquals("FIRST|LEAK|1|measuredValue", row.getSourceFieldCode());
-        assertEquals("首检 / 泄漏测试 / 第1件 / 实测值", row.getSourceFieldName());
+        assertEquals("首检 / 泄漏测试 / 第1支 / 实测值", row.getSourceFieldName());
         assertEquals("FORMTPL:32", row.getTargetReportId());
         assertEquals("3:1", row.getTargetCellKey());
     }
@@ -2454,8 +2454,7 @@ class MesProBatchRecordCellLinkServiceImplTest {
     }
     private static String qaStageRules() {
         return "[{\"key\":\"FIRST\",\"inspectionType\":\"FIRST\",\"required\":true},"
-                + "{\"key\":\"PATROL_AM\",\"inspectionType\":\"PATROL\",\"required\":true},"
-                + "{\"key\":\"PATROL_PM\",\"inspectionType\":\"PATROL\",\"required\":true},"
+                + "{\"key\":\"PATROL\",\"inspectionType\":\"PATROL\",\"required\":true},"
                 + "{\"key\":\"FINAL\",\"inspectionType\":\"FINAL\",\"required\":false}]";
     }
 

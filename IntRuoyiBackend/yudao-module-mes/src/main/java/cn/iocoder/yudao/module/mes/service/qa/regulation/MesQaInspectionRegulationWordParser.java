@@ -42,7 +42,7 @@ public class MesQaInspectionRegulationWordParser {
     private static final Pattern DATE_PATTERN = Pattern.compile(
             "(20\\d{2})\\s*[./年-]\\s*(\\d{1,2})\\s*[./月-]\\s*(\\d{1,2})\\s*日?");
     private static final Pattern FIRST_QUANTITY_PATTERN = Pattern.compile(
-            "(?:首件|首检)\\s*(?:数量\\s*)?[：:]?\\s*(?:为\\s*)?(\\d+)\\s*件");
+            "(?:首件|首检)\\s*(?:数量\\s*)?[：:]?\\s*(?:为\\s*)?(\\d+)\\s*[支件]");
     private static final Pattern AQL_PATTERN = Pattern.compile(
             "(?i)AQL\\s*[=＝:：]\\s*([+-]?\\d+(?:\\.\\d+)?)");
     private static final Pattern INSPECTION_LEVEL_PATTERN = Pattern.compile(

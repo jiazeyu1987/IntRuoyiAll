@@ -91,9 +91,9 @@ assert(!shiftCalculation.includes('Math.round') && shiftCalculation.includes('to
   '班次产能计算必须保留 6 位精度。')
 
 assert(
-  taskCalendarSource.includes("buildCapacityLabel(row.effectiveHourlyCapacity, '件/小时')") &&
+  taskCalendarSource.includes("buildCapacityLabel(row.effectiveHourlyCapacity, '支/小时')") &&
     taskCalendarSource.includes(
-      "buildCapacityLabel(workOrderAnalysis.value.bottleneckHourlyCapacity, '件/小时')"
+      "buildCapacityLabel(workOrderAnalysis.value.bottleneckHourlyCapacity, '支/小时')"
     ),
   '任务日历有效小时产能和瓶颈小时产能必须使用小数产能格式化。'
 )

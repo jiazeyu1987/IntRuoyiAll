@@ -2614,7 +2614,7 @@ async function completePqcPieceDetailsForSubmission(page, regulationEvidence) {
     await samples.nth(item.quantity - 1).waitFor({ state: 'visible' })
     assert.equal(await samples.count(), item.quantity, '逐件行数必须等于当前项目的检验数量。')
     for (let index = 0; index < item.quantity; index++) {
-      await expectTextIncludes(samples.nth(index), `第 ${index + 1} 件`)
+      await expectTextIncludes(samples.nth(index), `第 ${index + 1} 支`)
     }
     if (item.resultType === 'BOOLEAN') {
       await modal.getByRole('button', { name: /^全部合格$/ }).click()

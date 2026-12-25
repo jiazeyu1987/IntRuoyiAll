@@ -14,11 +14,11 @@
       <section class="card product">
         <header>
           <h2><Icon icon="ep:box" :size="38" />产品报工</h2>
-          <span v-if="materialProgress">折算工序进度 <b>{{ displayDecimal(materialProgress.quantity ?? '—') }}</b> 件</span>
-          <span v-else>本次报工 <b>{{ displayDecimal(draft.outputQuantity) }}</b> 件</span>
+          <span v-if="materialProgress">折算工序进度 <b>{{ displayDecimal(materialProgress.quantity ?? '—') }}</b> 支</span>
+          <span v-else>本次报工 <b>{{ displayDecimal(draft.outputQuantity) }}</b> 支</span>
         </header>
         <template v-if="materialProgress">
-          <div class="product-grid titles"><span>序号</span><span>物料名称</span><span>产出数量（件）</span></div>
+          <div class="product-grid titles"><span>序号</span><span>物料名称</span><span>产出数量（支）</span></div>
           <div v-for="(item, index) in draft.materials" :key="item.materialId" class="product-grid attention">
             <span class="index">{{ String(index + 1).padStart(2, '0') }}</span>
             <div class="name">{{ item.name }}</div>
@@ -31,10 +31,10 @@
           <strong class="verify" role="status"><Icon icon="ep:warning-filled" :size="28" />{{ materialProgress.error || '请核对产出数量' }}</strong>
         </template>
         <template v-else>
-          <div class="product-grid titles"><span>序号</span><span>产品名称</span><span>本次报工（件）</span></div>
+          <div class="product-grid titles"><span>序号</span><span>产品名称</span><span>本次报工（支）</span></div>
           <div class="product-grid attention">
             <span class="index">01</span>
-            <div class="name">{{ product }}<small>订单数量：{{ displayDecimal(quantity) }} 件</small></div>
+            <div class="name">{{ product }}<small>订单数量：{{ displayDecimal(quantity) }} 支</small></div>
             <div>
               <div class="stepper">
                 <button type="button" aria-label="减少报工数量" :disabled="draft.outputQuantity <= 1" @click="draft.outputQuantity--">−</button>
@@ -49,9 +49,9 @@
       <section class="card loss">
         <header>
           <h2><Icon icon="ep:warning-filled" :size="38" />损耗登记</h2>
-          <span>合计 <b>{{ displayDecimal(totalLoss) }}</b> 件</span>
+          <span>合计 <b>{{ displayDecimal(totalLoss) }}</b> 支</span>
         </header>
-        <div class="loss-grid titles"><span>损耗原因</span><span>损耗数量（件）</span></div>
+        <div class="loss-grid titles"><span>损耗原因</span><span>损耗数量（支）</span></div>
         <section v-for="group in lossGroups" :key="group.key">
           <h3 v-if="group.name">{{ group.name }}</h3>
           <div v-for="loss in group.rows" :key="loss.reasonId" class="loss-grid loss-row">

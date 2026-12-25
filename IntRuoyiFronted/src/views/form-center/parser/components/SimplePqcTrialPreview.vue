@@ -18,7 +18,7 @@
               ><div class="frontline-production-order-summary__product">{{
                 draft.regulationName
               }}</div></div
-            ><div class="frontline-production-order-quantity">{{ batchQuantity }} 件</div></div
+            ><div class="frontline-production-order-quantity">{{ batchQuantity }} 支</div></div
           >
         </button>
         <div
@@ -129,7 +129,7 @@
                 <button
                   v-if="item.resultType === 'BOOLEAN'"
                   class="pass"
-                  :class="{ active: resultSummary.startsWith(`合格 ${quantity} 件 · 不合格 0 件`) }"
+                  :class="{ active: resultSummary.startsWith(`合格 ${quantity} 支 · 不合格 0 支`) }"
                   type="button"
                   :disabled="!quantity"
                   @click="bulk('合格')"
@@ -138,14 +138,14 @@
                 <button
                   v-if="item.resultType === 'BOOLEAN'"
                   class="fail"
-                  :class="{ active: resultSummary.startsWith(`合格 0 件 · 不合格 ${quantity} 件`) }"
+                  :class="{ active: resultSummary.startsWith(`合格 0 支 · 不合格 ${quantity} 支`) }"
                   type="button"
                   :disabled="!quantity"
                   @click="bulk('不合格')"
                   >全部不良</button
                 >
                 <button class="manual" type="button" :disabled="!quantity" @click="openPieces"
-                  ><span>{{ item.resultType === 'BOOLEAN' ? '逐件选择' : '逐件填写' }}</span
+                  ><span>{{ item.resultType === 'BOOLEAN' ? '逐支选择' : '逐支填写' }}</span
                   ><em role="status" :aria-label="resultSummary">{{
                     quantity == null ? resultSummary : `已完成 ${completedCount}/${quantity}`
                   }}</em
@@ -194,7 +194,7 @@
               >
                 +
               </button>
-              <span>件</span>
+              <span>支</span>
             </div>
             <div class="frontline-pqc-number-field">
               <label for="trialPqcScrapQuantity">损耗</label>
@@ -221,7 +221,7 @@
               >
                 +
               </button>
-              <span>件</span>
+              <span>支</span>
             </div></div
           >
           <div
@@ -293,28 +293,28 @@
         class="frontline-pqc-piece-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="逐件检验"
+        aria-label="逐支检验"
         @click.self="pieceVisible = false"
         ><section class="frontline-pqc-piece-dialog"
-          ><h3>{{ item.itemName }}（{{ quantity }}件）</h3
+          ><h3>{{ item.itemName }}（{{ quantity }}支）</h3
           ><div class="frontline-pqc-piece-list"
             ><article v-for="n in visiblePieces" :key="n" class="frontline-pqc-piece-row"
-              ><span>第 {{ n }} 件</span
+              ><span>第 {{ n }} 支</span
               ><div v-if="item.resultType === 'NUMERIC'" class="frontline-pqc-piece-value-control"
-                ><button type="button" :aria-label="`第${n}件减少`" @click="stepPiece(n - 1, -1)"
+                ><button type="button" :aria-label="`第${n}支减少`" @click="stepPiece(n - 1, -1)"
                   >-</button
                 ><input
                   v-model.number="pieceValues[n - 1]"
                   type="number"
                   :step="10 ** -(item.standardPrecision ?? 2)"
-                  :aria-label="`第${n}件测量值`"
-                /><button type="button" :aria-label="`第${n}件增加`" @click="stepPiece(n - 1, 1)"
+                  :aria-label="`第${n}支测量值`"
+                /><button type="button" :aria-label="`第${n}支增加`" @click="stepPiece(n - 1, 1)"
                   >+</button
                 ><span>{{ item.standardUnit }}</span></div
               ><el-input
                 v-else-if="item.resultType === 'TEXT'"
                 v-model="pieceValues[n - 1]"
-                :aria-label="`第${n}件文字记录`"
+                :aria-label="`第${n}支文字记录`"
                 type="textarea" /><div v-else class="frontline-pqc-piece-choice"
                 ><el-switch
                   class="frontline-pqc-piece-switch"
@@ -322,7 +322,7 @@
                   active-text="合格"
                   inactive-text="不合格"
                   :model-value="pieceValues[n - 1] === '合格'"
-                  :aria-label="`第${n}件检验结果`"
+                  :aria-label="`第${n}支检验结果`"
                   @update:model-value="
                     pieceValues[n - 1] = $event ? '合格' : '不合格'
                   " /></div></article></div
@@ -520,8 +520,8 @@ const resultSummary = computed(() => {
     else fail++
   }
   return item.value.resultType === 'TEXT'
-    ? `已填写 ${quantity.value - pending} 件 · 未填写 ${pending} 件`
-    : `合格 ${pass} 件 · 不合格 ${fail} 件 · 未填写 ${pending} 件`
+    ? `已填写 ${quantity.value - pending} 支 · 未填写 ${pending} 支`
+    : `合格 ${pass} 支 · 不合格 ${fail} 支 · 未填写 ${pending} 支`
 })
 function bulk(value: string) {
   trialMessage.value = ''

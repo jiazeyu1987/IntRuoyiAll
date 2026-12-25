@@ -395,7 +395,7 @@ class MesFrontlinePqcContextServiceTest {
         when(activeOrderMapper.selectActiveList()).thenReturn(activeOrders);
         when(pqcTaskMapper.selectActiveOrderIdsByTaskStatus(Set.of(5001L, 5002L, 5003L), "PENDING"))
                 .thenReturn(Set.of(5001L, 5003L));
-        when(workOrderMapper.selectListByIds(any())).thenReturn(List.of(workOrder(1001L)));
+        when(workOrderMapper.selectListByIds(any())).thenReturn(List.of(workOrder(1001L).setMaterialSpecification("20 mL")));
         when(routeMapper.selectListByIdsIgnoreDeleted(any())).thenReturn(List.of(route()));
         when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion(PRODUCT_ID));
         when(itemService.getItemMap(Set.of(PRODUCT_ID))).thenReturn(Map.of(PRODUCT_ID, productItem()));
@@ -406,6 +406,8 @@ class MesFrontlinePqcContextServiceTest {
                 result.stream().map(MesFrontlineActiveOrderCandidate::activeOrderId).toList());
         assertEquals(List.of(1001L, 1001L),
                 result.stream().map(MesFrontlineActiveOrderCandidate::workOrderId).toList());
+        assertEquals(List.of("20 mL", "20 mL"),
+                result.stream().map(MesFrontlineActiveOrderCandidate::productSpecification).toList());
         assertEquals(List.of(ROUTE_VERSION_ID, ROUTE_VERSION_ID),
                 result.stream().map(MesFrontlineActiveOrderCandidate::routeVersionId).toList());
         verify(pqcTaskMapper).selectInitialListByActiveOrderIds(Set.of(5001L, 5002L));

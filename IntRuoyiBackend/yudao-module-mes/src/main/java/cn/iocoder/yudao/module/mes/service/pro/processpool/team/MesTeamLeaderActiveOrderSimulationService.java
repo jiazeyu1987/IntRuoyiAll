@@ -1123,7 +1123,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         List<MesPqcInspectionPieceDetailDO> existingDetails = pqcPieceDetailMapper.selectListByTaskId(task.getId());
         if (!existingDetails.isEmpty()) {
             throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
-                    "待提交 PQC 任务已经存在逐件明细，taskId=" + task.getId());
+                    "待提交 PQC 任务已经存在逐支明细，taskId=" + task.getId());
         }
         PqcPieceBuildResult pieceBuildResult = buildSimulatedPieceDetails(activeOrder, task,
                 actualInspectionQuantity, simulationStage, simulationRunId);

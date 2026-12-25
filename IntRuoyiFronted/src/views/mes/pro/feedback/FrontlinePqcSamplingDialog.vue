@@ -7,14 +7,14 @@
     destroy-on-close
   >
     <div class="sampling-info">
-      <strong>GB/T 2828.1-2012 · 正常一次抽样量（件）</strong>
+      <strong>GB/T 2828.1-2012 · 正常一次抽样量（支）</strong>
       <el-checkbox v-if="canMatch" v-model="onlyCurrent">
-        只看当前生产数量（{{ quantity }} 件）
+        只看当前生产数量（{{ quantity }} 支）
       </el-checkbox>
     </div>
     <p class="sampling-note">
       按检验水平和批量查行，点击 AQL 数值可高亮整列。批量为 1
-      件或抽样量达到批量时全检，实际应检数以本轮任务为准。
+      支或抽样量达到批量时全检，实际应检数以本轮任务为准。
     </p>
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <div v-else-if="loading" role="status" class="sampling-loading">正在加载抽样标准…</div>
@@ -23,7 +23,7 @@
         <thead>
           <tr>
             <th class="level" rowspan="2" scope="col">检验水平</th>
-            <th class="batch" rowspan="2" scope="col">批量（件）</th>
+            <th class="batch" rowspan="2" scope="col">批量（支）</th>
             <th class="code" rowspan="2" scope="col">样本量<br />字码</th>
             <th :colspan="AQL_VALUES.length" scope="colgroup">
               <span class="aql-title">AQL（接收质量限）</span>

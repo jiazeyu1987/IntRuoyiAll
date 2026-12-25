@@ -1,4 +1,4 @@
-// 仅限制显示位数，整件排程仍使用原始需求量向上取整。
+// 仅限制显示位数，排程数量仍使用原始需求量向上取整。
 const quantityText = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 2 })
 export const formatQuantity = (value?: number | null) => {
   if (value == null) return '—'

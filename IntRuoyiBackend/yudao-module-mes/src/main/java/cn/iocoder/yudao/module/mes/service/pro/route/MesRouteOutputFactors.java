@@ -11,7 +11,7 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 
-/** 路线未配置的输出物料按每件 1 个计算。只在读路线、生成新快照时补齐，不改写已冻结订单。 */
+/** 路线未配置的输出物料按每支 1 个计算。只在读路线、生成新快照时补齐，不改写已冻结订单。 */
 public final class MesRouteOutputFactors {
     static final BigDecimal DEFAULT_FACTOR = BigDecimal.ONE;
 

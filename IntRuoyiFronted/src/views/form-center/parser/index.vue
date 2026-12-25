@@ -172,12 +172,12 @@
                     :precision="0"
                     controls-position="right"
                   />
-                  <b>件</b>
+                  <b>支</b>
                 </div>
                 <div class="form-parser-quantity-row form-parser-quantity-row--readonly">
                   <span>损耗数量</span>
                   <strong>{{ lossQuantity }}</strong>
-                  <b>件</b>
+                  <b>支</b>
                 </div>
 
                 <div class="form-parser-material-block">

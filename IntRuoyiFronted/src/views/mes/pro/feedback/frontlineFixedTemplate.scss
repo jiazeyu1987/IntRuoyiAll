@@ -4026,6 +4026,27 @@
     }
   }
 
+  .frontline-picker__process-table {
+    .frontline-picker__order-cell {
+      word-break: break-all;
+    }
+
+    :deep(.cell) {
+      padding-inline: 6px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    :deep(td.el-table__cell) {
+      padding-block: 2px;
+    }
+
+    :deep(.el-button) {
+      width: 100%;
+      min-height: 40px;
+    }
+  }
+
   .frontline-picker__order-cell {
     white-space: normal;
     overflow-wrap: anywhere;
