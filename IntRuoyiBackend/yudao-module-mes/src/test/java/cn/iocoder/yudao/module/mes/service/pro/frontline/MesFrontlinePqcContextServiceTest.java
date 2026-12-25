@@ -383,6 +383,8 @@ class MesFrontlinePqcContextServiceTest {
         when(historyReader.read(any(), any(), any())).thenReturn(
                 new MesFrontlinePqcReviewHistoryReader.Projection("PENDING", List.of()));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcReviewHistoryReader", historyReader);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "productionTimeReader",
+                mock(MesPqcProductionTimeReader.class));
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
     }
 
@@ -969,6 +971,8 @@ class MesFrontlinePqcContextServiceTest {
         List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(
                 ACTIVE_ORDER_ID, loginUserId, actualEmployeeId);
 
+        verify((MesPqcProductionTimeReader) org.springframework.test.util.ReflectionTestUtils
+                .getField(service, "productionTimeReader")).apply(ACTIVE_ORDER_ID, result);
         MesFrontlinePqcProcessRespVO.PqcInspectionItem processItem = result.get(0).getInspectionItems().get(0);
         assertEquals(1101L, processItem.getLastSelectedEquipmentId());
         assertEquals("FM-001", processItem.getLastSelectedEquipmentNumber());

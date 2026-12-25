@@ -172,14 +172,17 @@ public class MesActiveOrderHandoffService {
         require(pqc!=null&&Objects.equals(pqc.getTenantId(),tenant()),"PQC正式任务不存在");
         var order=order(pqc.getActiveOrderId(),true); pqcRouteProcess(pqc,order);
         require("PENDING".equals(pqc.getTaskStatus()),"只有待检验的正式任务可以创建个人接手");
-        require(initialInspection(pqc, order), "只有加入日第1组第1轮的检验可以创建接手");
+        require(initialInspection(pqc, order), "只有当前有效范围的检验可以创建接手");
         create(order,"PQC_HANDOFF","PQC_INSPECTION_TASK",pqcTaskId,pqcTaskId,
                 owners.pqcEmployees(),actor,false,"请完成整单本轮全部适用工序检验并签名提交",null,false,null,atOrderJoin);
     }
 
     private static boolean initialInspection(MesPqcInspectionTaskDO task, MesProcessPoolActiveOrderDO order) {
         return Integer.valueOf(1).equals(task.getInspectionGroupNo()) && Integer.valueOf(1).equals(task.getRoundNo())
-                && order.getJoinedAt()!=null && order.getJoinedAt().toLocalDate().equals(task.getBusinessDate());
+                && !Boolean.TRUE.equals(task.getSuperseded()) && task.getBusinessDate() != null
+                && ((order.getJoinedAt() != null && order.getJoinedAt().toLocalDate().equals(task.getBusinessDate()))
+                    || (task.getDailyProductionQuantity() != null && task.getDailyProductionQuantity() > 0
+                        && ("FIRST".equals(task.getInspectionType()) || "PATROL".equals(task.getInspectionType()))));
     }
 
     public void cancelPqcHandoff(Long pqcTaskId,Long actor) {
@@ -281,7 +284,7 @@ public class MesActiveOrderHandoffService {
         validate(task);
         // DONE 仅供签名复核的幂等重放；不得把取消或过期的待办用于新复核。
         require("DONE".equals(task.getStatus()) || tasks.isCurrentTodo(tenant(), task.getId()),
-                "PQC复核已结束或不属于加入日第1组第1轮，禁止办理");
+                "PQC复核已结束或不属于当前有效范围，禁止办理");
         require(owners.frozenPqcReviewers(event,task).contains(actor),"当前账号不是本事件冻结的PQC复核办理人");
         owners.user(actor,"mes:pro-process-pool-team-leader:review");
     }
@@ -854,7 +857,7 @@ public class MesActiveOrderHandoffService {
             var order=orders.selectById(task.getActiveOrderId());pqcRouteProcess(pqc,order);
             require("PENDING".equals(pqc.getTaskStatus()),"原PQC检验已提交或撤销，请刷新个人任务");
             require(tasks.isCurrentTodo(tenant(),task.getId()),
-                    "原PQC检验不属于当前工单加入日第1组第1轮的待接手任务，禁止导航");
+                    "原PQC检验不属于当前工单当前有效范围的待接手任务，禁止导航");
             owners.qualifiedPqcSubmitter(actor);
         }
         if (isCurrent && "TODO".equals(task.getStatus()) && MesHandoffExecutionScope.EXECUTION_TYPES.contains(task.getTaskType())

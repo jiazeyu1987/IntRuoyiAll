@@ -12,6 +12,8 @@ public interface MesFrontlinePqcContextService {
     List<MesFrontlineActiveOrderCandidate> projectActiveOrders(
             List<cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO> orders);
 
+    void saveDailyInspection(Long loginUserId, MesPqcDailyInspection request);
+
     void cancelPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo);
 
     void restorePatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo);

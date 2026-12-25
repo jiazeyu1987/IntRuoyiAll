@@ -442,6 +442,9 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
         }
 
+        Map<String, Map<LocalDate, Long>> dailyQuantities = new LinkedHashMap<>();
+        Set<LocalDate> initialDates = new LinkedHashSet<>();
+        Map<String, Set<LocalDate>> datesByProcess = new LinkedHashMap<>();
         Map<LocalDate, Set<String>> firstProcessesByDate = new LinkedHashMap<>();
         Map<LocalDate, Map<Integer, Set<String>>> patrolProcessesByDateAndRound = new LinkedHashMap<>();
         Map<String, List<MesPqcInspectionTaskDO>> finalTasksByStage = new LinkedHashMap<>();
@@ -463,6 +466,19 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
             Map<String, Integer> taskItemPlan = requirePqcTaskItemPlan(task);
             boolean finalInspection = "FINAL".equals(expectedStage.inspectionType());
+            if (!finalInspection) {
+                String process = pqcProcessIdentity(task.currentRegulationVersionId(), task.currentQaProcessId());
+                datesByProcess.computeIfAbsent(process, ignored -> new LinkedHashSet<>()).add(task.getBusinessDate());
+                if (task.getDailyProductionQuantity() == null) {
+                    initialDates.add(task.getBusinessDate());
+                } else {
+                    Long total = dailyQuantities.computeIfAbsent(process, ignored -> new LinkedHashMap<>())
+                            .putIfAbsent(task.getBusinessDate(), task.getDailyProductionQuantity());
+                    if (task.getDailyProductionQuantity() <= 0 || total != null && !total.equals(task.getDailyProductionQuantity())) {
+                        missing.add(fullPqcTaskIdentity(task) + " 当天生产数量无效或不一致");
+                    }
+                }
+            }
             var occurrence = new StageOccurrence(identity, finalInspection ? null : task.getBusinessDate(), task.getRoundNo());
             Set<String> coveredItems = itemsByStageOccurrence.computeIfAbsent(occurrence, ignored ->
                     new LinkedHashSet<>());
@@ -508,11 +524,15 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (dates.isEmpty() && !requiredProcesses.isEmpty()) {
             missing.add("缺少加入活跃订单时生成的首检或巡检任务");
         }
-        for (LocalDate date : dates) {
-            Set<String> first = firstProcessesByDate.getOrDefault(date, Set.of());
-            var patrolRounds = patrolProcessesByDateAndRound.getOrDefault(date, Map.of());
-            int maxRound = patrolRounds.keySet().stream().mapToInt(Integer::intValue).max().orElse(1);
-            for (String process : requiredProcesses) {
+        // 各工序独立分日。未分日的工序保持初始批次检查，不能给其他工序追加应检日期。
+        for (String process : requiredProcesses) {
+            Set<LocalDate> expectedDates = dailyQuantities.containsKey(process)
+                    ? datesByProcess.get(process) : initialDates;
+            if (!dates.isEmpty() && expectedDates.isEmpty()) missing.add(process + " 缺少首检或巡检任务");
+            for (LocalDate date : expectedDates) {
+                Set<String> first = firstProcessesByDate.getOrDefault(date, Set.of());
+                var patrolRounds = patrolProcessesByDateAndRound.getOrDefault(date, Map.of());
+                int maxRound = patrolRounds.keySet().stream().mapToInt(Integer::intValue).max().orElse(1);
                 if (expectedStages.containsKey(process + "|FIRST") && !first.contains(process)) {
                     missing.add("businessDate=" + date + ", " + process + " 缺少当天首检任务");
                 }

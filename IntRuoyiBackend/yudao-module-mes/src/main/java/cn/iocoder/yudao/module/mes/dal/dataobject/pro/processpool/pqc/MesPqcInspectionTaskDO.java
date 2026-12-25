@@ -53,6 +53,8 @@ public class MesPqcInspectionTaskDO extends TenantBaseDO {
     private String inspectionType;
     private String inspectionRuleKey;
     private LocalDate businessDate;
+    /** 手动登记的工序日合计。未分日的初始任务及整单末检为空。 */
+    private Long dailyProductionQuantity;
     private String shiftCode;
     private Integer roundNo;
     private Integer plannedInspectionQuantity;
