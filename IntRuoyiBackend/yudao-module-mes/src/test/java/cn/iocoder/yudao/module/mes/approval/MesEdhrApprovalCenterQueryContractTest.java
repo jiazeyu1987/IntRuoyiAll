@@ -219,7 +219,8 @@ public class MesEdhrApprovalCenterQueryContractTest {
         var query = handoffs.approvalCenterQuery(1L, 12L, false, false, "  PQC_%  ");
         String sql = query.getSqlSegment();
         assertTrue(sql.contains("notification_only IS NULL OR notification_only ="));
-        assertTrue(sql.contains("CAST(task_type AS BINARY) <> CAST('QA_DECISION_HANDOFF' AS BINARY)"));
+        assertTrue(sql.contains("CAST(task_type AS BINARY) NOT IN (CAST('QA_DECISION_HANDOFF' AS BINARY), "
+                + "CAST('PRODUCTION_HANDOFF' AS BINARY), CAST('PQC_HANDOFF' AS BINARY))"));
         assertTrue(sql.contains("CAST(task_type AS BINARY) NOT IN (CAST('PRODUCTION_REVIEW' AS BINARY), CAST('PQC_REVIEW' AS BINARY))"));
         assertTrue(sql.contains("FIND_IN_SET("));
         assertTrue(sql.contains("ao.tenant_id=mes_active_order_handoff_task.tenant_id"));
@@ -341,10 +342,14 @@ public class MesEdhrApprovalCenterQueryContractTest {
             db.createStatement().execute("INSERT INTO mes_active_order_handoff_task(id,tenant_id,deleted,notification_only,candidate_user_snapshot,completed_by,active_order_id,status,task_type,source_id,source_type,work_order_id) VALUES"
                     + "(15,1,FALSE,FALSE,'12',NULL,1,'TODO','PQC_HANDOFF',55,'PQC_INSPECTION_TASK',274),"
                     + "(16,1,FALSE,FALSE,'12',NULL,1,'TODO','PQC_HANDOFF',56,'PQC_INSPECTION_TASK',274),"
-                    + "(17,1,FALSE,FALSE,'12',12,1,'DONE','PQC_HANDOFF',56,'PQC_INSPECTION_TASK',274)");
+                    + "(17,1,FALSE,FALSE,'12',12,1,'DONE','PQC_HANDOFF',56,'PQC_INSPECTION_TASK',274),"
+                    + "(18,1,FALSE,FALSE,'12',NULL,1,'TODO','PRODUCTION_HANDOFF',1,'ACTIVE_ORDER',274),"
+                    + "(19,1,FALSE,FALSE,'12',12,1,'DONE','PRODUCTION_HANDOFF',1,'ACTIVE_ORDER',274),"
+                    + "(20,1,FALSE,FALSE,'12',NULL,1,'TODO','PRODUCTION_RETURN',1,'PROCESS_POOL_EVENT',274)");
             for (boolean global : List.of(false, true)) {
-                assertEquals(List.of(15L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,global,false,null), "mes_active_order_handoff_task"));
+                assertEquals(List.of(20L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,global,false,null), "mes_active_order_handoff_task"));
             }
+            db.createStatement().execute("UPDATE mes_active_order_handoff_task SET status='CANCELED' WHERE id=20");
             db.createStatement().execute("UPDATE mes_pqc_inspection_task SET task_status='SUBMITTED' WHERE id=55");
             assertEquals(List.of(), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,false,false,null), "mes_active_order_handoff_task"));
             db.createStatement().execute("UPDATE mes_pqc_inspection_task SET task_status='PENDING',work_order_id=275 WHERE id=55");
@@ -352,8 +357,8 @@ public class MesEdhrApprovalCenterQueryContractTest {
             db.createStatement().execute("UPDATE mes_pqc_inspection_task SET work_order_id=274 WHERE id=55");
             db.createStatement().execute("UPDATE mes_pro_process_pool_active_order SET work_order_id=275 WHERE id=1");
             assertEquals(List.of(), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,false,false,null), "mes_active_order_handoff_task"));
-            assertEquals(List.of(17L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,false,true,null), "mes_active_order_handoff_task"));
-            assertEquals(List.of(12L,17L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,true,true,null), "mes_active_order_handoff_task"));
+            assertEquals(List.of(17L,19L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,false,true,null), "mes_active_order_handoff_task"));
+            assertEquals(List.of(12L,17L,19L), idsForTable(db, handoffs.approvalCenterQuery(1L,12L,true,true,null), "mes_active_order_handoff_task"));
         }
     }
 

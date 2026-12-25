@@ -29,7 +29,10 @@ const registration: ModuleRegistration = {
       },
       open: async (router, payload, isCurrent) => {
         if (payload.blockedReason) throw new Error(payload.blockedReason)
-        if (['PRODUCTION_HANDOFF', 'PRODUCTION_REVIEW', 'PRODUCTION_RETURN', 'PQC_HANDOFF', 'PQC_REVIEW', 'PQC_RETURN', 'QA_DECISION_HANDOFF', 'QA_REVIEW'].includes(payload.taskType)) {
+        if (payload.taskType === 'PRODUCTION_HANDOFF' || payload.taskType === 'PQC_HANDOFF') {
+          throw new Error('普通填报已移至生产执行菜单，请刷新个人工作台。')
+        }
+        if (['PRODUCTION_REVIEW', 'PRODUCTION_RETURN', 'PQC_REVIEW', 'PQC_RETURN', 'QA_DECISION_HANDOFF', 'QA_REVIEW'].includes(payload.taskType)) {
           const id = payload.id?.match(/^handoff:([1-9][0-9]*)$/)?.[1]
           requireIdentity(id, '交接任务编号')
           const target = resolveActiveOrderHandoffTarget({ handoffTaskId: id, handoffType: payload.taskType,

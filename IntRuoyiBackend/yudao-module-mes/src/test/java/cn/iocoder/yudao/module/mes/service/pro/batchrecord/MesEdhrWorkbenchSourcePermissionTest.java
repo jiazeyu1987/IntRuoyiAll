@@ -89,7 +89,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     }
 
     @Test
-    void existingPqcHandoffsStayExcludedRegardlessOfSourceOrSnapshot() throws Exception {
+    void ordinaryHandoffsStayExcludedRegardlessOfSourceOrSnapshot() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             inspection(db, 1, 7, 10, 100, 1, 1, "2026-12-17", "FIRST", "PENDING");
@@ -106,7 +106,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
             update(db, "UPDATE mes_active_order_handoff_task SET responsibility_snapshot_json='{}' WHERE id=9");
             assertEveryRead(db, List.of());
             handoff(db, 10, 7, 10, 100, "PRODUCTION_HANDOFF", 10);
-            assertEveryRead(db, List.of(10L));
+            assertEveryRead(db, List.of());
         }
     }
 
@@ -134,7 +134,7 @@ public class MesEdhrWorkbenchSourcePermissionTest {
             handoff(db, 10, 7, 10, 100, "PQC_RETURN", 10);
             handoff(db, 11, 7, 10, 100, "PRODUCTION_RETURN", 999);
             handoff(db, 12, 7, 10, 100, "PRODUCTION_HANDOFF", 999);
-            assertEveryRead(db, List.of(6L, 7L, 10L, 11L, 12L));
+            assertEveryRead(db, List.of(6L, 7L, 10L, 11L));
             String projection = bound(EXPORT, parameters(query(), 1)).getSql();
             assertTrue(projection.contains("LEFT JOIN mes_pqc_inspection_task pt"));
             assertTrue(projection.contains("检验类型缺失，请核对记录"));
@@ -144,20 +144,20 @@ public class MesEdhrWorkbenchSourcePermissionTest {
     }
 
     @Test
-    void currentStatusTenantAndFrozenCandidateOwnershipStillApplyToProductionHandoffs() throws Exception {
+    void currentStatusTenantAndFrozenCandidateOwnershipStillApplyToProductionReturns() throws Exception {
         try (var db = fixtures()) {
             order(db, 10, 7, 100, "ACTIVE", 0);
             order(db, 20, 7, 200, "CLOSED", 0);
             order(db, 30, 8, 300, "ACTIVE", 0);
-            for (int i : List.of(1, 4, 5, 6, 7, 8)) handoff(db, i, 7, 10, 100, "PRODUCTION_HANDOFF", i);
+            for (int i : List.of(1, 4, 5, 6, 7, 8)) handoff(db, i, 7, 10, 100, "PRODUCTION_RETURN", i);
             update(db, "UPDATE mes_active_order_handoff_task SET status='DONE' WHERE id=4");
             update(db, "UPDATE mes_active_order_handoff_task SET notification_only=1 WHERE id=5");
             update(db, "UPDATE mes_active_order_handoff_task SET deleted=1 WHERE id=6");
             update(db, "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='142' WHERE id=7");
             update(db, "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot=NULL WHERE id=8");
-            handoff(db, 9, 7, 20, 200, "PRODUCTION_HANDOFF", 1);
-            handoff(db, 10, 7, 30, 300, "PRODUCTION_HANDOFF", 1);
-            handoff(db, 11, 8, 10, 100, "PRODUCTION_HANDOFF", 1);
+            handoff(db, 9, 7, 20, 200, "PRODUCTION_RETURN", 1);
+            handoff(db, 10, 7, 30, 300, "PRODUCTION_RETURN", 1);
+            handoff(db, 11, 8, 10, 100, "PRODUCTION_RETURN", 1);
             // Export has no personal candidate filter; the live reads and identity still do.
             assertPersonalReads(db, query(), List.of(1L));
             assertEquals(List.of(1L, 7L, 8L), ids(db, EXPORT, parameters(query(), 1)));

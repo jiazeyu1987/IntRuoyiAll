@@ -20,6 +20,25 @@ function script(file, bindings, names) {
   const code = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
   return Function(...Object.keys(bindings), code + '; return {' + names.join(',') + '};')(...Object.values(bindings))
 }
+for (const mode of ['Production', 'Pqc']) {
+  test(mode + ' 普通入口和退回照常填报，旧接手链接关闭，已办仍只读', async () => {
+    const filename = path.join(root, 'src/views/mes/pro/edhr-batch/Batch' + mode + 'FillPage.vue')
+    const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
+    const template = vue.compile(descriptor.template.content)
+    const render = async query => {
+      const app = vue.createSSRApp({ render: template, setup: () => ({ route: { query } }) })
+      for (const name of ['FrontlineFixedTemplatePanel', 'CompletedHandoffDetail', 'ElAlert']) {
+        app.component(name, { render: () => vue.h('span', name) })
+      }
+      return require('vue/server-renderer').renderToString(app)
+    }
+    assert.match(await render({}), /FrontlineFixedTemplatePanel/)
+    assert.match(await render({ handoffTaskId: '12', returnTaskId: '12' }), /FrontlineFixedTemplatePanel/)
+    assert.match(await render({ handoffTaskId: '12' }), /ElAlert/)
+    assert.match(await render({ handoffTaskId: '12', handoffReadOnly: '1' }), /CompletedHandoffDetail/)
+  })
+}
+
 function navigation(context) {
  const exports={};const module={exports};const text=fs.readFileSync(path.join(root,'src/utils/activeOrderHandoffNavigation.ts'),'utf8');const code=ts.transpileModule(text,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText
  Function('exports','module','require','window',code)(exports,module,() => ({handoffNavigationContext:async id => typeof context==='function'?context(id):context}),{location:{origin:'http://localhost:8081'}});return module.exports
@@ -27,6 +46,19 @@ function navigation(context) {
 const taskId='1900000000000000001'
 const returnTask=()=>({id:taskId,activeOrderId:'413',sourceId:'176',roundId:'700',taskType:'PRODUCTION_RETURN',status:'TODO',reason:'次数需核对',actionUrl:'/mes/pro/feedback/edhr-batch-production-fill?activeOrderId=413&eventId=176&handoffTaskId='+taskId+'&roundId=700&handoffType=PRODUCTION_RETURN&returnTaskId='+taskId+'&rejectedReviewId=700'})
 const params=task=>({actionUrl:task.actionUrl,handoffTaskId:task.id,activeOrderId:task.activeOrderId,handoffType:task.taskType})
+test('站内信不再打开普通填报，退回更正仍指向原任务', () => {
+  const { getNotifyMessageTargets } = require('../helpers/load-source-module.cjs')('src/utils/notifyMessageNavigation.ts', {
+    '@/utils/activeOrderHandoffNavigation': navigation(null),
+    '@/utils/exactJavaLong': {}, '@/store/modules/approvalCenterInvalidation': {},
+    './dccDistributionNavigation': {}, './dccOfflineTrainingRecord': {}, '@/utils/edhrWorkTaskNavigation': {}
+  })
+  for (const handoffType of ['PRODUCTION_HANDOFF', 'PQC_HANDOFF']) {
+    assert.deepEqual(getNotifyMessageTargets({ templateParams: { handoffType, handoffTaskId: taskId } }), [])
+  }
+  const [target] = getNotifyMessageTargets({ templateParams: params(returnTask()) })
+  assert.equal(target.query.returnTaskId, taskId)
+})
+
 test('通知精确深链保留 Snowflake 身份，拒绝重复/改轮次/异站',()=>{
  const nav=navigation(null),task=returnTask();assert.equal(nav.resolveActiveOrderHandoffTarget(params(task)).query.returnTaskId,taskId)
  for(const url of [task.actionUrl+'&roundId=700',task.actionUrl.replace('rejectedReviewId=700','rejectedReviewId=701'),'https://outside.example'+task.actionUrl])assert.throws(()=>nav.resolveActiveOrderHandoffTarget({...params(task),actionUrl:url}))

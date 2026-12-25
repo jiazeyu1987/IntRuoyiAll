@@ -294,6 +294,8 @@ export const getNotifyMessageTargets = (message?: NotifyMessageLike | null): Not
     } catch (error) { return [{ type: 'invalidRegistration', label: '通知无法跳转', error: error instanceof Error ? error.message : String(error) }] }
   }
   if (templateParams.handoffTaskId !== undefined) {
+    // 旧接手通知保留消息内容，普通填报仅从生产执行菜单进入。
+    if (templateParams.handoffType === 'PRODUCTION_HANDOFF' || templateParams.handoffType === 'PQC_HANDOFF') return []
     const target = resolveActiveOrderHandoffTarget(templateParams)
     return target ? [target] : []
   }
