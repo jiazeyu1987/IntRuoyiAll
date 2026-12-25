@@ -52,7 +52,10 @@ assert.match(activeOrderType, /quantity:\s*number/, 'Production quantity must be
 assert.match(candidate, /BigDecimal quantity/, 'Backend active-order candidate must carry production quantity.')
 assert.match(responseVo, /private BigDecimal quantity;/, 'Active-order response must expose production quantity.')
 
-const headerStart = panel.indexOf('<header class="frontline-operator-top is-pqc">')
+const styles = fs.readFileSync(
+  path.join(frontendRoot, 'src/views/mes/pro/feedback/frontlineFixedTemplate.scss'), 'utf8'
+).replace(/\r\n/g, '\n')
+const headerStart = panel.indexOf('<header class="frontline-pqc-page-toolbar" data-pqc-page-toolbar>')
 const headerEnd = panel.indexOf('</header>', headerStart)
 assert.ok(headerStart >= 0 && headerEnd > headerStart, 'PQC top summary header must exist.')
 const header = panel.slice(headerStart, headerEnd)
@@ -60,15 +63,23 @@ const header = panel.slice(headerStart, headerEnd)
 for (const token of [
   'data-pqc-order-summary-card',
   'data-pqc-order-code',
-  'data-pqc-product-name',
-  'data-pqc-product-quantity',
+  'data-pqc-batch-code',
+  'data-pqc-production-order-quantity',
+  "{{ selectedProductionOrderQuantityLabel || '—' }}"
+]) {
+  assert.ok(header.includes(token), `PQC order summary must include: ${token}`)
+}
+
+const productionStart = panel.indexOf('<div class="frontline-production-order-summary"')
+const production = panel.slice(productionStart, panel.indexOf('</div>', panel.indexOf('data-frontline-production-order-quantity', productionStart)))
+for (const token of [
   'class="frontline-production-order-summary"',
   'class="frontline-production-order-summary__value"',
   'class="frontline-production-order-quantity"',
   '{{ productionProductNameLabel }}',
-  '{{ selectedProductionOrderQuantityLabel }} 件'
+  '{{ selectedProductionOrderQuantityLabel }}'
 ]) {
-  assert.ok(header.includes(token), `PQC order summary must include: ${token}`)
+  assert.ok(production.includes(token), `Production order summary must include: ${token}`)
 }
 
 assert.match(
@@ -78,7 +89,7 @@ assert.match(
 )
 assert.match(
   panel,
-  /const formatProductionQuantity = \(quantity: number\)[\s\S]*Number\.isFinite\(quantity\)[\s\S]*quantity <= 0[\s\S]*return String\(quantity\)/,
+  /const formatProductionQuantity = \(quantity: number\)[\s\S]*Number\.isFinite\(quantity\)[\s\S]*quantity <= 0[\s\S]*return displayDecimal\(quantity\)/,
   'Production quantity formatting must reject invalid values and remove insignificant trailing zeros.'
 )
 
@@ -88,7 +99,7 @@ assert.doesNotMatch(
   'PQC must use the production layout without the old three-column field labels.'
 )
 
-const summaryCard = extractBlock(panel, '.frontline-production-order-summary {')
+const summaryCard = extractBlock(styles, '\n.frontline-production-order-summary {')
 for (const token of [
   'display: grid;',
   'grid-template-columns: minmax(0, 1fr) minmax(92px, 0.35fr);',
@@ -98,7 +109,7 @@ for (const token of [
   assert.ok(summaryCard.includes(token), `Order summary card style must include: ${token}`)
 }
 
-const sharedTypography = extractBlock(panel, '.frontline-production-stage,\n.frontline-operator-top.is-pqc {')
+const sharedTypography = extractBlock(styles, '.frontline-production-stage,\n.frontline-operator-top.is-pqc {')
 for (const token of [
   'font-size: 16px;',
   'font-size: 20px;',
@@ -110,15 +121,17 @@ for (const token of [
 ]) {
   assert.ok(sharedTypography.includes(token), `Both headers must share typography: ${token}`)
 }
-const pqcTop = extractBlock(panel.slice(panel.lastIndexOf('\n.frontline-operator-top.is-pqc {')), '\n.frontline-operator-top.is-pqc {')
+const pqcTop = extractBlock(styles.slice(styles.lastIndexOf('\n.frontline-operator-top.is-pqc {')), '\n.frontline-operator-top.is-pqc {')
 assert.ok(pqcTop.includes('text-wrap: balance;'), 'Long PQC process names must wrap in balanced lines.')
-assert.doesNotMatch(pqcTop, /font-size: clamp\(/, 'PQC must not override shared typography with larger viewport-based fonts.')
+const toolbar = extractBlock(panel, '.frontline-pqc-page-toolbar {')
+assert.ok(toolbar.includes('flex-wrap: wrap;'))
+assert.doesNotMatch(toolbar, /font-size: clamp\(/, 'PQC toolbar must not override shared typography with larger viewport-based fonts.')
 
 for (const token of [
   'grid-template-rows: clamp(130px, 7.8125vw, 150px) minmax(0, 1fr);',
   'grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.55fr) minmax(0, 0.6fr) minmax(160px, 0.55fr);'
 ]) {
-  assert.ok(panel.includes(token), `PQC responsive layout must include: ${token}`)
+  assert.ok(styles.includes(token), `PQC responsive layout must include: ${token}`)
 }
 
 console.log('PASS: frontline PQC uses the production order, product, and quantity layout')

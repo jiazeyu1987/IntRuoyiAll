@@ -335,6 +335,8 @@ class MesProEdhrDeviationServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(signatureService.authenticateDeviation(eq(201L), any(), any())).thenReturn(new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                71L, "SYSTEM_USER", 201L, 201L, "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "deviation-test"));
         TenantContextHolder.setTenantId(71L);
         lenient().when(createRequestMapper.reserveOrLock(org.mockito.ArgumentMatchers.eq(71L),
                 org.mockito.ArgumentMatchers.eq("req-1"), org.mockito.ArgumentMatchers.anyString()))

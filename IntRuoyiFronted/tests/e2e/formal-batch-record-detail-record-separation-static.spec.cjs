@@ -23,8 +23,8 @@ assert(
   '详情批记录必须有稳定的记录范围标识'
 )
 assert(
-  activeOrderPanel.includes('批记录状态'),
-  '共享详情面板必须明确标识批记录状态'
+  !activeOrderPanel.includes('data-active-order-detail-record-boundary'),
+  '详情批记录保留范围标识，页签上方不显示状态栏'
 )
 
 const formSurfaceStart = batchDetailPage.indexOf('class="edhr-batch-detail__form-surface"')

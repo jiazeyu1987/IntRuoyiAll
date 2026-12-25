@@ -1,8 +1,9 @@
-// 保留需求精度；整件排程的向上取整只用于说明剩余排程数量。
+// 仅限制显示位数，整件排程仍使用原始需求量向上取整。
+const quantityText = new Intl.NumberFormat('zh-CN', { useGrouping: false, maximumFractionDigits: 2 })
 export const formatQuantity = (value?: number | null) => {
   if (value == null) return '—'
   const quantity = Number(value)
-  return Number.isFinite(quantity) ? String(quantity) : '—'
+  return Number.isFinite(quantity) ? quantityText.format(quantity) : '—'
 }
 
 export const wholePieceScheduleHint = (remainingQuantity?: number | null) => {

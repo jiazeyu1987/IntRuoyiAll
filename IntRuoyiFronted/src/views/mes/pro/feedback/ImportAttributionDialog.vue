@@ -164,6 +164,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -284,12 +285,12 @@ const resolveOverproduceQuantity = (
 
 const formatQuantity = (value?: number | string) => {
   if (typeof value === 'string') {
-    return value
+    return displayDecimal(value)
   }
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return '-'
   }
-  return Number(value)
+  return displayDecimal(value)
 }
 
 const formatCandidateLabel = (candidate: ProFeedbackImportCandidateVO) =>

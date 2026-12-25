@@ -27,7 +27,7 @@
       <el-table-column label="BOM 物料名称" align="center" prop="itemName" width="150" />
       <el-table-column label="规格型号" align="center" prop="specification" width="150" />
       <el-table-column label="单位" align="center" prop="unitName" width="80" />
-      <el-table-column label="用料比例" align="center" prop="quantity" width="100" />
+      <el-table-column label="用料比例" align="center" :formatter="decimalColumn" prop="quantity" width="100" />
       <el-table-column label="备注" align="center" prop="remark" min-width="120" />
       <el-table-column label="操作" align="center" width="130" fixed="right">
         <template #default="scope">
@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { ProRouteProductBomApi, ProRouteProductBomVO } from '@/api/mes/pro/route/productbom'
 import { ProRouteProcessApi, type ProRouteBaseProcessVO } from '@/api/mes/pro/route/process'

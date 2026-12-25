@@ -9,11 +9,11 @@ const panel = fs.readFileSync(
 )
 
 const resetDraftHandler = panel.match(
-  /const resetProductionSubmissionDraft\s*=\s*\(\)\s*=>\s*\{[\s\S]*?(?=\nconst handleResetProduction)/
+  /const resetProductionSubmissionDraft\s*=\s*\(\)\s*=>\s*\{[\s\S]*?\n\}/
 )?.[0]
 assert.ok(
   resetDraftHandler,
-  'production must own an explicit single-submission draft reset before exposing manual reset.'
+  'production must own an explicit single-submission draft reset between submissions.'
 )
 assert.match(
   resetDraftHandler,

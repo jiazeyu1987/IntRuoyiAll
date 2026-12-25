@@ -213,8 +213,8 @@
       <el-form-item label="更正原因"
         ><el-input v-model="reason" type="textarea" :rows="3" maxlength="512" show-word-limit
       /></el-form-item>
-      <el-form-item label="电子签名密码"
-        ><el-input v-model="password" type="password" autocomplete="off" show-password
+      <el-form-item label="电子签名"
+        ><SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password" :disabled="saving"
       /></el-form-item>
     </el-form>
     <template #footer
@@ -239,6 +239,8 @@
   /></el-dialog>
 </template>
 <script setup lang="ts">
+import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch } from 'vue'
 import { formatDate } from '@/utils/formatTime'
 import { ElMessage } from 'element-plus'
@@ -259,6 +261,8 @@ import {
   type ReleasedAttachmentVersion,
   type ReleasedCorrectionField
 } from '@/api/mes/pro/edhr/releasedCorrections'
+
+const signatureFields = createSignature()
 const formatSignedTime = (row: { signedAt: string | number }) => formatDate(new Date(row.signedAt))
 const props = defineProps<{ batchId: string; activeOrderId?: number; readOnly?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -476,7 +480,7 @@ const save = async () => {
         password: password.value
       }).forEach(([key, entry]) => data.append(key, String(entry)))
       data.append('file', file.value)
-      await uploadReleasedAttachment(data)
+      await uploadReleasedAttachment(data, signatureFields.capture())
     } else
       await saveReleasedCorrection({
         batchId,
@@ -496,7 +500,7 @@ const save = async () => {
                         .value
                     : value.value,
         reason: reason.value.trim(),
-        password: password.value
+        ...signatureFields.capture(), password: password.value
       })
     if (batchId !== props.batchId || requestGeneration !== generation) return
     visible.value = false

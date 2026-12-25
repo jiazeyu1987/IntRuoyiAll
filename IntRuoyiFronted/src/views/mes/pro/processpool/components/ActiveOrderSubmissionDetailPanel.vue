@@ -9,9 +9,6 @@
     }"
     :data-active-order-detail-record-scope="recordScope"
   >
-    <div v-if="(!detail || error) && $slots['summary-actions']" class="active-order-detail-actions">
-      <slot name="summary-actions"></slot>
-    </div>
     <el-alert
       v-if="error"
       :title="error"
@@ -25,45 +22,6 @@
       </template>
     </el-alert>
     <template v-else-if="detail">
-      <div
-        class="team-leader-workbench__active-order-detail-summary"
-        :class="{
-          'is-status-only': embedded || hideOrderSummary,
-          'has-summary-actions': Boolean($slots['summary-actions'])
-        }"
-      >
-        <div v-if="!embedded && !hideOrderSummary">
-          <span>生产订单</span>
-          <strong><WorkOrderCodeLink :code="activeOrderWorkOrderDisplay.workOrderCode" /></strong>
-        </div>
-        <div v-if="!embedded && !hideOrderSummary">
-          <span>工艺路线</span>
-          <strong>{{ detail.routeName }}</strong>
-        </div>
-        <div
-          class="team-leader-workbench__active-order-detail-record-boundary"
-          data-active-order-detail-record-boundary
-        >
-          <strong>批记录状态</strong>
-          <div
-            v-if="detail.activeOrderStatus?.statusLabel"
-            class="team-leader-workbench__active-order-current-status"
-            data-active-order-current-status
-          >
-            <el-tag :type="activeOrderStatusTagType">
-              {{ detail.activeOrderStatus.statusLabel }}
-            </el-tag>
-          </div>
-        </div>
-        <div v-if="!embedded && !hideOrderSummary">
-          <span>工序数</span>
-          <strong>{{ detail.processes.length }}</strong>
-        </div>
-        <div v-if="$slots['summary-actions']" class="active-order-detail-actions">
-          <slot name="summary-actions"></slot>
-        </div>
-      </div>
-
       <el-tabs
         v-model="activeTab"
         @update:model-value="rememberDetailTab"
@@ -97,7 +55,7 @@
                   <th>生产批号</th>
                   <td><ProductionBatchCodeLink :code="activeOrderWorkOrderDisplay.batchCode" /></td>
                   <th>生产数量</th>
-                  <td>{{ activeOrderWorkOrderDisplay.quantity }}</td>
+                  <td>{{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}</td>
                 </tr>
                 <tr>
                   <th>生产指令</th>
@@ -312,7 +270,7 @@
             :closable="false"
             show-icon
           />
-          <ReleaseOrderExceptions list :order-exceptions="orderExceptions" />
+          <ReleaseOrderExceptions :order-exceptions="orderExceptions" />
         </el-tab-pane>
         <el-tab-pane
           v-if="showSummaryTab && (detail.formalLossSummary || pqcReleaseApplicationId != null || recordScope === 'FORMAL_BATCH_SOURCE_DETAIL')"
@@ -963,7 +921,7 @@
               <el-table-column label="物料编码" prop="materialCode" min-width="150" />
               <el-table-column label="物料名称" prop="materialName" min-width="120" />
               <el-table-column label="实发数量" min-width="100">
-                <template #default="{ row }">{{ row.actualQuantity ?? '未记录' }} {{ row.unit }}</template>
+                <template #default="{ row }">{{ displayDecimal(row.actualQuantity ?? '未记录') }} {{ row.unit }}</template>
               </el-table-column>
               <el-table-column :label="detail.reviewPickTrace.source === 'ERP_CURRENT' ? '当前源单批号（参考）' : '冻结绑定批号'" min-width="180">
                 <template #default="{ row }">{{ row.lotNumber ?? row.missingReason }}</template>
@@ -1235,7 +1193,7 @@
             <div>
               <span>数量</span>
               <strong >
-                {{ activeOrderWorkOrderDisplay.quantity }}
+                {{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}
               </strong>
             </div>
             <div>
@@ -1293,7 +1251,7 @@
               <el-table-column label="数量">
                 <template #default="{ row }">
                   <strong class="team-leader-workbench__work-order-list-emphasis">
-                    {{ row.quantity }}
+                    {{ displayDecimal(row.quantity) }}
                   </strong>
                 </template>
               </el-table-column>
@@ -1500,7 +1458,7 @@
                   <th>批号</th>
                   <td><ProductionBatchCodeLink :code="activeOrderWorkOrderDisplay.batchCode" /></td>
                   <th>生产数量</th>
-                  <td>{{ activeOrderWorkOrderDisplay.quantity }}</td>
+                  <td>{{ displayDecimal(activeOrderWorkOrderDisplay.quantity) }}</td>
                 </tr>
                 <tr>
                   <th colspan="8" class="team-leader-workbench__pqc-loss-description">
@@ -2267,6 +2225,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
@@ -2347,7 +2306,6 @@ import ReleasedCorrectionPanel from './ReleasedCorrectionPanel.vue'
 import { getReleasedCorrections, getReleasedAttachmentVersions } from '@/api/mes/pro/edhr/releasedCorrections'
 
 const props = defineProps<{
-  hideOrderSummary?: boolean
   orderExceptions?: ReleaseOrderException[]
   orderExceptionsError?: string
   detail?: TeamLeaderActiveOrderDetailRespVO
@@ -2622,14 +2580,6 @@ watch(
   { immediate: true }
 )
 onBeforeUnmount(() => { conditionalTabGeneration += 1 })
-const activeOrderStatusTagType = computed(() => {
-  const status = props.detail?.activeOrderStatus?.status
-  if (status === 'RELEASED') return 'success'
-  if (status === 'PQC_RELEASE_REJECTED') return 'warning'
-  if (status === 'PQC_RELEASE_PENDING') return 'warning'
-  if (status === 'REPORT_UPLOAD_PENDING' || status === 'MANAGER_RELEASE_PENDING') return 'primary'
-  return 'info'
-})
 const activeOrderDossierMutationLockReason = computed(() => {
   if (props.handoffReadOnly || (props.readOnly && !dossierFiles.value?.uploadTasks?.length)) return '当前详情仅可查看，不能修改资料文件'
   const status = props.detail?.activeOrderStatus?.status
@@ -3340,7 +3290,7 @@ const formatProductionRecordParameterValue = (
 ) => {
   const value = parameter.correctionHistory?.slice(-1)[0]?.afterValue ?? (parameter.textValue || parameter.value)
   if (value === undefined || value === null || value === '') return '未记录'
-  return `${value}${parameter.unit || ''}`
+  return `${displayDecimal(value)}${parameter.unit || ''}`
 }
 
 const formatProductionRecordMaterialText = (row: ActiveOrderProductionRecordRow) => {
@@ -3365,7 +3315,7 @@ const formatProductionRecordDeviceMeteringValidityText = (value?: boolean) => {
 
 const formatProductionRecordLimitText = (value?: number | string, unit = '') => {
   if (value === undefined || value === null || value === '') return ''
-  return `${value}${unit}`
+  return `${displayDecimal(value)}${unit}`
 }
 
 const formatProductionRecordParameterRange = (
@@ -3729,7 +3679,7 @@ const formatPqcInspectionMeasuredValues = (
   const values = items
     .map((item) => normalizePqcPassFailText(item.measuredValue || item.itemResult))
     .filter(Boolean)
-  return values.length ? values.join('，') : '-'
+  return values.length ? values.map(displayDecimal).join('，') : '-'
 }
 
 const formatPqcInspectionRecordEquipmentText = (
@@ -4984,73 +4934,9 @@ span.input-material-code--unmatched {
   justify-self: start;
 }
 
-.team-leader-workbench__active-order-current-status {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 8px;
-  color: var(--el-text-color-regular);
-  font-size: 14px;
-}
-
-.team-leader-workbench__active-order-detail-summary {
-  display: grid;
-  grid-template-columns: minmax(180px, 0.9fr) minmax(280px, 0.8fr) minmax(140px, 0.7fr) 90px;
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 6px;
-  background: var(--el-border-color-light);
-}
-
-.team-leader-workbench__active-order-detail-summary.is-status-only {
-  grid-template-columns: 1fr;
-}
-
-.team-leader-workbench__active-order-detail-summary.has-summary-actions {
-  grid-template-columns: minmax(180px, 0.9fr) minmax(280px, 0.8fr) minmax(140px, 0.7fr) 90px auto;
-}
-
-.team-leader-workbench__active-order-detail-summary.is-status-only.has-summary-actions {
-  grid-template-columns: 1fr auto;
-}
-
-.active-order-detail-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.team-leader-workbench__active-order-detail-summary > div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 12px 14px;
-  background: var(--el-bg-color);
-}
-
-.team-leader-workbench__active-order-detail-summary > .active-order-detail-actions {
-  display: flex;
-}
-
-.team-leader-workbench__active-order-detail-summary span,
 .team-leader-workbench__active-order-process-metrics span {
   color: var(--el-text-color-secondary);
   font-size: 12px;
-}
-
-.team-leader-workbench__active-order-detail-summary strong {
-  overflow: hidden;
-  color: var(--el-text-color-primary);
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.team-leader-workbench__active-order-detail-record-boundary > strong {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-  font-weight: 400;
 }
 
 .team-leader-workbench__active-order-process-detail {
@@ -5810,11 +5696,6 @@ span.input-material-code--unmatched {
 }
 
 @media (max-width: 760px) {
-  .team-leader-workbench__active-order-detail-summary,
-  .team-leader-workbench__active-order-detail-summary.has-summary-actions {
-    grid-template-columns: 1fr;
-  }
-
   .team-leader-workbench__active-order-process-header {
     align-items: flex-start;
     flex-direction: column;

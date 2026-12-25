@@ -459,7 +459,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         org.mockito.Mockito.doReturn(List.of(process)).when(service).listProcessesByActiveOrder(1L);
         when(own.listOwnReturned(101L, "PQC")).thenReturn(List.of(new MesFrontlineReturnCorrectionService.ReturnRow(
                 "123", 1011L, 1L, 9L, 4L, null, null, 101L, 9L, 0L,
-                "WO-1", "检验", "数值不正确", LocalDateTime.now())));
+                "WO-1", "检验", "数值不正确", LocalDateTime.now(), false)));
 
         assertEquals(101L, service.switchPqcActualEmployee(101L, 1L, 2L, 3L, 11L, 101L).actualEmployeeId());
         when(own.listOwnReturned(101L, "PQC")).thenReturn(List.of());

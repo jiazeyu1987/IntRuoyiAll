@@ -613,13 +613,6 @@
                 aria-label="详情批记录"
                 data-edhr-source-detail-record
               >
-                <div class="edhr-batch-detail__source-detail-record-head">
-                  <div>
-                    <div class="edhr-batch-detail__section-title">详情批记录</div>
-                    <div class="edhr-batch-detail__muted">正式批记录来源详情</div>
-                  </div>
-                  <el-tag type="info" effect="plain">来源详情</el-tag>
-                </div>
                 <component
                   :is="ActiveOrderSubmissionDetailPanel"
                   :detail="inlineActiveOrderSubmissionDetail"
@@ -1022,7 +1015,7 @@
           <RecordChangeUserSelect v-model="reopenApproverUserId" :load-user-options="getEdhrRecordChangeApprovers" exclude-current-user placeholder="请选择本次变更审批人" />
         </el-form-item>
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="reopenFields" v-if="reopenDialogVisible"
             v-model="reopenForm.password"
             @keyup.enter="submitReopenBatch"
           />
@@ -1117,7 +1110,7 @@
           />
         </el-form-item>
         <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="skipFields" v-if="specialNodeSkipDialogVisible"
             v-model="specialNodeSkipForm.password"
             @keyup.enter="submitSpecialNodeSkip"
           />
@@ -1477,7 +1470,7 @@
       />
       <el-form label-width="110px">
         <el-form-item label="电子签名" required>
-          <SignatureCredentialInput
+          <SignatureCredentialInput :signature="releaseFields" v-if="releaseSignatureConfirmVisible"
             v-model="releaseSignatureForm.password"
             @keyup.enter="confirmReleaseSignatureSubmit"
           />
@@ -1560,6 +1553,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'
 import { useTestMode } from '@/store/modules/testMode'
 
@@ -1677,6 +1671,9 @@ import { createSecureUuid } from '@/utils/uuid'
 import { stringifyEdhrExecutionPageQuery } from '@/utils/edhrWorkTaskNavigation'
 import { parsePositiveRouteQueryId, sameRouteQueryId } from '@/utils/routeQueryId'
 import { useUserStore } from '@/store/modules/user'
+const reopenFields = createSignature()
+const skipFields = createSignature()
+const releaseFields = createSignature()
 
 const testModeEnabled = useTestMode()
 
@@ -4944,7 +4941,7 @@ const submitReopenBatch = async () => {
       approverUserId: reopenApproverUserId.value,
       reasonCategory: reopenForm.reasonCategory,
       reasonText: reopenForm.reasonText.trim(),
-      password: reopenForm.password.trim(),
+      ...reopenFields.capture(), password: reopenForm.password.trim(),
       comment: reopenForm.comment.trim() || undefined
     })
     reopenDialogVisible.value = false
@@ -5220,7 +5217,7 @@ const submitReleaseByOwnerSignature = async (releaseTransactionId: string) => {
   return await submitEdhrRelease({
     releaseTransactionId,
     idempotencyKey: releaseTransactionForm.idempotencyKey.trim(),
-    password,
+    ...releaseFields.capture(), password,
     submitReason: releaseTransactionForm.approvalOpinion.trim() || '负责人电子签名放行'
   }, { ignoreErrorMessage: true, isRequestContextCurrent: releaseSignatureGuard.capture() , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
 }
@@ -5553,7 +5550,7 @@ const submitSpecialNodeSkip = async () => {
     await skipEdhrBatchSpecialNode({
       taskId,
       reason: specialNodeSkipForm.reason.trim(),
-      password: specialNodeSkipForm.password.trim(),
+      ...skipFields.capture(), password: specialNodeSkipForm.password.trim(),
       attachments: currentSkipTaskIsOptional.value ? [] : buildSpecialNodeSubmitAttachments(taskId)
     })
     specialNodeSkipDialogVisible.value = false
@@ -7491,13 +7488,6 @@ watch(
   background: #f8fafc;
   border: 1px solid #dbe3ef;
   border-radius: 8px;
-}
-
-.edhr-batch-detail__source-detail-record-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 .edhr-batch-detail__release-stage-next {

@@ -7,7 +7,8 @@ const submit = element('frontline-production-submit-panel')
 assert.doesNotMatch(quantity, /<div class="panel-title">填数量<\/div>/)
 assert.doesNotMatch(device, /<div class="panel-title">填设备<\/div>/)
 assert.match(device, /<h2>设备选择<\/h2>/)
-assert.match(submit, /<h2>提交前确认<\/h2>/)
+assert.doesNotMatch(submit, />\s*提交前确认\s*</)
+assert.match(submit, /aria-label="提交前确认"/)
 
 // Clearance belongs to the submit area even if there is no equipment.
 assert.doesNotMatch(device, /data-production-clearance-confirmations/)
@@ -24,7 +25,7 @@ assertStyle(
   }
 )
 assertStyle('.frontline-production-submit-panel .frontline-production-clearance-confirmations', {
-  'grid-column': '2',
+  'grid-column': '1 / -1',
   'grid-row': '1',
   display: 'flex'
 })

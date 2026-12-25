@@ -155,6 +155,11 @@ class MesActiveOrderSignatureEvidenceServiceTest {
                 cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(original));
         json.put("authenticationMethod", "SESSION_PLUS_PASSWORD");
         when(signatureQueryService.getById(7701L)).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(json.toString(), ElectronicSignatureEvidenceDTO.class));
+        assertEquals("VALID", service.getTeam(3001L, 8101L, 7701L).verification().verificationStatus());
+        var differentOperator = (com.fasterxml.jackson.databind.node.ObjectNode) cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(original.canonicalContentJson());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) differentOperator.get("signatureIdentity")).put("operatorId", 3002L);
+        json.put("canonicalContentJson", differentOperator.toString());
+        when(signatureQueryService.getById(7701L)).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(json.toString(), ElectronicSignatureEvidenceDTO.class));
         assertThrows(RuntimeException.class, () -> service.getTeam(3001L, 8101L, 7701L));
     }
 

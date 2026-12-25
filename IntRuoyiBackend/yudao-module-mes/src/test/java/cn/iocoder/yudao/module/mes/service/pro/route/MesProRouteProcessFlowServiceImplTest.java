@@ -166,6 +166,30 @@ class MesProRouteProcessFlowServiceImplTest {
     }
 
     @Test
+    void productionRecordOnlyChangesOnLockedDraftAndDoesNotChangeSop() {
+        var candidate = stubProductionCandidate();
+        var old = new cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile("81", "表格.ods");
+        var next = new cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile("82", "表格.ods");
+        var snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        snapshot.getJSONObject("configSnapshots").put("productionRecord", old);
+        candidate.setRouteSnapshotJson(snapshot.toJSONString());
+        var request = productionCandidateRequest();
+        request.setProductionRecord(next);
+        assertThrows(ServiceException.class, () -> flowService.saveGraph(request));
+        request.setProductionProcessConfig(productionConfig(9902L,
+                List.of(productionProcess(21L, 201L), productionProcess(22L, 202L))));
+        when(versionFiles.bind("record", next, old)).thenReturn(next);
+        assertTrue(flowService.saveGraph(request).getValid());
+        ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
+        verify(routeCandidateConfigService).saveConfigSnapshots(eq(9902L), eq("original-hash"), saved.capture());
+        assertEquals(next, saved.getValue().get("productionRecord"));
+        var graph = JSON.parseObject(JSON.toJSONString(saved.getValue().get("flowGraph")));
+        assertFalse(graph.containsKey("productionRecord"));
+        assertEquals("/original.pdf", graph.getJSONArray("nodes").getJSONObject(0).getString("sopFileUrl"));
+        assertEquals(old, MesVersionFileService.recordOf(candidate));
+    }
+
+    @Test
     void deleteThenUploadChangesOnlyCandidateNodeAndUsesSnapshotLock() {
         MesProRouteVersionDO candidate = stubProductionCandidate();
         String before = candidate.getRouteSnapshotJson();
@@ -328,6 +352,8 @@ class MesProRouteProcessFlowServiceImplTest {
     private cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService sopLog;
     @Mock
     private MesRouteProcessSopPreviewService sopFiles;
+    @Mock
+    private MesVersionFileService versionFiles;
     @InjectMocks
     private MesProRouteProcessFlowServiceImpl flowService;
 

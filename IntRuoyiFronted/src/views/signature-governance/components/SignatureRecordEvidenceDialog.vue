@@ -10,6 +10,9 @@
         <el-descriptions-item label="签署账号编号">{{ state.selected.evidence.actorId }}</el-descriptions-item>
         <el-descriptions-item label="业务动作">{{ state.selected.evidence.actionCode }}</el-descriptions-item>
         <el-descriptions-item label="签名含义">{{ state.selected.evidence.meaningLabel || '未记录' }}</el-descriptions-item>
+        <el-descriptions-item v-if="state.selected.businessOccurredAt != null" label="实际完成时间（北京时间）">
+          {{ signatureRecordSignedAt(state.selected.businessOccurredAt) }}
+        </el-descriptions-item>
         <el-descriptions-item label="签署时间">{{ signatureRecordSignedAt(state.selected.evidence.signedAt) }}</el-descriptions-item>
         <el-descriptions-item label="证据格式">{{ state.selected.verification.evidenceFormatVersion }}</el-descriptions-item>
         <el-descriptions-item label="签署原因" :span="2">{{ state.selected.evidence.reason || '未记录' }}</el-descriptions-item>

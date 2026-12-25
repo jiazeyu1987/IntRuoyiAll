@@ -9,13 +9,15 @@
   </el-select>
   <el-input v-else-if="valueType === 'TEXT_STANDARD'" :model-value="value" @update:model-value="update" />
   <div v-else class="numeric-reading" :class="{ 'is-out-of-range': warning }">
-    <el-input-number :aria-label="String($attrs['aria-label'] ?? '')" :model-value="typeof value === 'number' ? value : undefined"
+    <el-input-number v-decimal-display :aria-label="String($attrs['aria-label'] ?? '')" :model-value="typeof value === 'number' ? value : undefined"
       :precision="!rangeDescription && valueType === 'INTEGER' ? 0 : undefined" :controls="false" @update:model-value="update" />
     <small aria-live="polite">{{ warning ? warning + '，' : '' }}{{ rangeText }}</small>
   </div>
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -43,13 +45,13 @@ const warning = computed(() => {
 const rangeText = computed(() => {
   const unit = props.unit || ''
   if (props.rangeDescription) return `${props.rangeDescription} ${unit}`.trim()
-  if (low.value !== undefined && high.value !== undefined) return `阈值范围：${low.value}–${high.value}${unit}`
+  if (low.value !== undefined && high.value !== undefined) return `阈值范围：${displayDecimal(low.value)}–${displayDecimal(high.value)}${unit}`
   if (low.value === undefined && high.value === undefined) {
     return props.standardText ? `标准：${props.standardText}（未设上下限）` : '未设上下限'
   }
   return [
-    low.value === undefined ? '' : `下限 ${low.value}${unit}`,
-    high.value === undefined ? '' : `上限 ${high.value}${unit}`
+    low.value === undefined ? '' : `下限 ${displayDecimal(low.value)}${unit}`,
+    high.value === undefined ? '' : `上限 ${displayDecimal(high.value)}${unit}`
   ].filter(Boolean).join('，')
 })
 const emit = defineEmits<{ (event: 'change', value: number | string | undefined): void }>()

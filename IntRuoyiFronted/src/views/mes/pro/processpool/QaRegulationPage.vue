@@ -139,6 +139,7 @@
             <span class="qa-regulation-page__header-field-label">生效日期</span>
             <el-date-picker
               v-model="qaRegulationDraft.effectiveDate"
+              :disabled="qaHistoryReadonly"
               aria-label="生效日期"
               value-format="YYYY-MM-DD"
               type="date"
@@ -158,6 +159,7 @@
             data-qa-regulation-header-save
             :loading="qaRegulationSaving"
             :disabled="
+              qaHistoryReadonly ||
               !selectedDccProjectCode ||
               qaCurrentConfigurationLoading ||
               qaRegulationPublishing ||
@@ -171,6 +173,7 @@
             type="primary"
             :loading="qaRegulationPublishing"
             :disabled="
+              qaHistoryReadonly ||
               !selectedDccProjectCode ||
               qaCurrentConfigurationLoading ||
               qaRegulationSaving || qaPublishBlockers.length > 0 ||
@@ -212,6 +215,18 @@
         </div>
       </div>
 
+      <VersionFileEditor
+        v-if="selectedDccProjectCode && !qaCurrentConfigurationLoading && !qaCurrentConfigurationLoadError"
+        :key="String(qaRegulationDraft.dccProjectCodeId)"
+        v-model="qaRegulationDraft.regulationFile"
+        kind="inspection"
+        label="规程文件"
+        :saved-id="qaRegulationDraft.savedRegulationFileId"
+        :version-id="loadedQaVersionId"
+        :editable="canEditCommonRegulationBindings && (!selectedQaRegulationVersionId || selectedQaRegulationVersionStatus === 'DRAFT' || selectedQaRegulationVersionStatus === 'PUBLISHED')"
+        :disabled="qaRegulationSaving || qaRegulationPublishing || qaEquipmentAutoSaving"
+        @uploading="qaRegulationDraft.fileUploading = $event"
+      />
       <div
         v-if="dccProjectCodeLoadError"
         class="qa-regulation-page__load-error"
@@ -1379,7 +1394,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
         "
         v-loading="qaCurrentConfigurationLoading"
       >
-        <div class="qa-regulation-page__overview-stack">
+        <el-form class="qa-regulation-page__overview-stack" :disabled="qaHistoryReadonly" @submit.prevent>
           <el-card
             shadow="never"
             class="qa-regulation-page__overview-card qa-regulation-page__common-binding-card"
@@ -1496,7 +1511,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
               </el-button>
             </div>
           </el-card>
-        </div>
+        </el-form>
       </ContentWrap>
 
       <ContentWrap
@@ -1507,7 +1522,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
           v-model="qaRegulationDraft.batchRanges"
           :product-processes="groupQaRegulationItems"
           :common-version-ids="commonRegulationBindingRows.map(row => row.commonRegulationVersionId)"
-          :readonly="!canEditCommonRegulationBindings || qaRegulationPublishing || qaRegulationSaving"
+          :readonly="qaHistoryReadonly || !canEditCommonRegulationBindings || qaRegulationPublishing || qaRegulationSaving"
         />
       </ContentWrap>
 
@@ -1526,6 +1541,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
             <template #header>规程信息</template>
             <el-form
               :model="qaRegulationDraft"
+              :disabled="qaHistoryReadonly"
               label-width="88px"
               class="qa-regulation-page__form qa-regulation-page__basic-form"
               data-qa-regulation-basic-form
@@ -1600,7 +1616,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                 <el-button
                   type="primary"
                   plain
-                  :disabled="!selectedDccProjectCode"
+                  :disabled="qaHistoryReadonly || !selectedDccProjectCode"
                   @click="addQaRegulationItem"
                 >
                   新增 QA 工序/检验项目
@@ -1632,6 +1648,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
             <template
               #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }"
             >
+              <el-form :disabled="qaHistoryReadonly" @submit.prevent>
               <el-table
                 stripe
                 :data="resolveRows(pagedQaRegulationItems)"
@@ -2120,6 +2137,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                   </template>
                 </el-table-column>
               </el-table>
+              </el-form>
             </template>
           </UnifiedListTemplate>
         </el-card>
@@ -2337,6 +2355,8 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
 </template>
 
 <script setup lang="ts">
+import VersionFileEditor from '../route/components/VersionFileEditor.vue'
+
 import { preferredOption, readPreference, rememberPreference } from '@/hooks/web/useOperationPreferences'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
@@ -2461,6 +2481,10 @@ interface QaRegulationItem extends QaItemInspectionState {
 }
 
 interface QaRegulationDraft {
+  regulationFile?: import('@/api/mes/versionFile').VersionFile
+  savedRegulationFileId?: string
+  fileSourceVersionId?: number
+  fileUploading?: boolean
   batchRanges: QaBatchRange[]
   draftRevision?: number
   loadedVersionNo?: string
@@ -2609,6 +2633,10 @@ const {
 } = useUserTableColumns('mes.qa.regulation.items.processMethods.v3', qaItemsDefaultColumns)
 
 const createEmptyQaRegulationDraft = (): QaRegulationDraft => ({
+  regulationFile: undefined,
+  savedRegulationFileId: undefined,
+  fileSourceVersionId: undefined,
+  fileUploading: false,
   batchRanges: [],
   regulationId: undefined,
   dccProjectCodeId: undefined,
@@ -2707,6 +2735,7 @@ const discardQaItemEquipment = (row: QaRegulationItem) => {
 }
 const qaEquipmentDirtyRows = reactive(new Set<QaRegulationItem>())
 const qaContentSnapshot = () => JSON.stringify({
+  regulationFile: qaRegulationDraft.regulationFile,
   batchRanges: qaRegulationDraft.batchRanges,
   versionNo: qaRegulationDraft.versionNo,
   items: qaRegulationItems.value.map(({ equipmentOptions, ...item }) => item),
@@ -3132,6 +3161,7 @@ const selectedQaRegulationVersionStatus = computed(
   () =>
     selectedQaRegulationVersionOption.value?.lifecycleStatus || qaRegulationDraft.lifecycleStatus
 )
+const qaHistoryReadonly = computed(() => selectedQaRegulationVersionStatus.value === 'RETIRED')
 
 const resolveQaRegulationLifecycleStatusText = (status?: string) => {
   if (!status) {
@@ -3423,6 +3453,9 @@ const applyQaRegulationConfiguration = (
   qaConfigurationExists.value = true
   qaPublishedVersionNo.value =
     configuration.lifecycleStatus === 'PUBLISHED' ? configuration.versionNo : ''
+  qaRegulationDraft.regulationFile = configuration.regulationFile
+  qaRegulationDraft.savedRegulationFileId = configuration.regulationFile?.fileId
+  qaRegulationDraft.fileSourceVersionId = configuration.fileSourceVersionId
   selectedQaRegulationVersionId.value = configuration.publishedVersionId
   loadedQaVersionId.value = configuration.publishedVersionId
   savedQaContent.value = qaContentSnapshot()
@@ -4975,6 +5008,7 @@ const buildCommonRegulationItemsUpgradePayload = async (): Promise<QaCommonRegul
 }
 
 const buildQaRegulationSavePayload = (draftOnly = false): ProductQaRegulationDraftReqVO => {
+  if (qaRegulationDraft.fileUploading) throw new Error('规程文件正在上传，请稍后保存')
   if (
     qaCurrentConfigurationLoading.value || qaCurrentConfigurationLoadError.value ||
     commonRegulationBindingLoading.value || commonRegulationBindingLoadError.value ||
@@ -4992,6 +5026,8 @@ const buildQaRegulationSavePayload = (draftOnly = false): ProductQaRegulationDra
       ? qaRegulationDraft.finalInspectionNotApplicableReason.trim() || undefined
       : resolveRequiredText(qaRegulationDraft.finalInspectionNotApplicableReason, '末检不适用依据')
   return {
+    regulationFile: qaRegulationDraft.regulationFile,
+    fileSourceVersionId: qaRegulationDraft.fileSourceVersionId,
     regulationId: qaRegulationDraft.regulationId,
     dccProjectCodeId: resolveDccProjectId(qaRegulationDraft.dccProjectCodeId),
     expectedDraftRevision:
@@ -5096,6 +5132,7 @@ const previewQaRegulationDraft = async () => {
   try {
     const submittedContent = JSON.parse(qaContentSnapshot())
     const result = await QcTemplateApi.saveQaRegulationDraft(payload)
+    qaRegulationDraft.savedRegulationFileId = payload.regulationFile?.fileId
     qaRegulationDraft.loadedVersionNo = result.versionNo
     qaRegulationDraft.draftRevision = result.draftRevision
     qaRegulationDraft.regulationId = result.regulationId

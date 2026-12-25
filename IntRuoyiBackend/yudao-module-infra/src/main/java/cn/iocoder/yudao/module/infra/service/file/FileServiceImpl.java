@@ -317,6 +317,8 @@ public class FileServiceImpl implements FileService {
     @Override
     @SneakyThrows
     public FilePresignedUrlRespVO presignPutUrl(String name, String directory) {
+        VersionFilePaths.requireOrdinary(directory);
+
         // 1. 生成上传的 path，需要保证唯一
         String path = generateUploadPath(name, directory);
 
@@ -338,6 +340,7 @@ public class FileServiceImpl implements FileService {
     public Long createFile(FileCreateReqVO createReqVO) {
         TenantContextHolder.getRequiredTenantId();
         createReqVO.setUrl(HttpUtils.removeUrlQuery(createReqVO.getUrl())); // 目的：移除私有桶情况下，URL 的签名参数
+        Assert.isFalse(inStorageDirectory(createReqVO.getPath(), "mes/edhr-document"), "请通过业务页面上传版本文件");
         Assert.isFalse(isDossierStoragePath(createReqVO.getPath()), "不能从通用文件接口登记活跃订单资料");
         FileDO file = BeanUtils.toBean(createReqVO, FileDO.class);
         fileMapper.insert(file);
@@ -506,6 +509,7 @@ public class FileServiceImpl implements FileService {
     }
 
     private void validateDeleteAllowed(FileDO file) {
+        Assert.isFalse(inStorageDirectory(file.getPath(), "mes/edhr-document"), "业务版本原件不能删除或移动");
         if (isRouteSopPath(file.getPath())) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
                     "工序 SOP 原件用于版本追溯，请在工艺候选版本中删除关联");
@@ -529,6 +533,7 @@ public class FileServiceImpl implements FileService {
         for (String segment : normalized.split("/")) {
             Assert.isFalse("..".equals(segment), "移动目标路径不能包含上级目录");
         }
+        Assert.isFalse(inStorageDirectory(normalized, "mes/edhr-document"), "不能移入业务版本文件目录");
         Assert.isFalse(isRouteSopPath(normalized), "不能向工序 SOP 目录移动文件");
         Assert.isFalse(isDossierStoragePath(normalized),
                 "不能向活跃订单资料保留目录移动文件");

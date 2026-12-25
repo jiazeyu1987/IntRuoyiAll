@@ -7,6 +7,9 @@ const timeoutMessage = '请求超时，未收到处理结果，请刷新核对�
 /** 只转换错误的展示文案，调用方仍须拒绝请求并保留原始错误和状态码。 */
 export const toChineseErrorMessage = (message: string | number, code?: number | string): string => {
   const text = String(message).trim()
+  // 已打开的页面可能仍引用发布前的脚本或样式，刷新待办列表不会重新加载这些文件。
+  if (/^(?:Unable to preload CSS for |Failed to fetch dynamically imported module: )/.test(text))
+    return '页面文件加载失败，请按 Ctrl+F5 刷新整个页面后重试。若仍失败，请联系管理员。'
   // 转换服务的已知错误必须给出原因，不能被通用提示遮住。
   if (text.includes('yudao.dcc.conversion.text-font is missing or unreadable'))
     return 'TXT 正文转 PDF 失败：中文字体未配置或无法读取，请联系管理员检查 yudao.dcc.conversion.text-font 配置及字体文件权限'

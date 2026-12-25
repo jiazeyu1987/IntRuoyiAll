@@ -82,7 +82,7 @@ public class MesEdhrDeviationApprovalOutcomeReader {
                 || signature.signedAt().isAfter(task.getCompletedAt())) return unknown(task, deviation.getStatus());
         if (!JSON.isValidObject(signature.canonicalContentJson())
                 || !JSON.parseObject(MesBatchRecordSignatureSubjectAdapter.canonicalBusinessContent(subject, action,
-                        signature.reason())).equals(JSON.parseObject(signature.canonicalContentJson()))) {
+                        signature.reason())).equals(JSON.parseObject(signature.businessContent().toString()))) {
             return unknown(task, deviation.getStatus());
         }
         var verified = signatures.verifyEvidence(signature.id());

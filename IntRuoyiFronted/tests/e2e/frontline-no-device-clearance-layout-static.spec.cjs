@@ -19,7 +19,7 @@ assertStyle(
   { 'grid-row': '2', 'grid-column': '1 / -1' }
 )
 assertStyle('.frontline-production-submit-panel .frontline-production-clearance-confirmations', {
-  'grid-column': '2',
+  'grid-column': '1 / -1',
   'grid-row': '1',
   display: 'flex'
 })

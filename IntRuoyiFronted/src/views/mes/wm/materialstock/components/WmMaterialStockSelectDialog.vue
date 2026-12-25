@@ -123,7 +123,7 @@
             <el-table-column label="仓库" align="center" prop="warehouseName" min-width="100" />
             <el-table-column label="库区" align="center" prop="locationName" min-width="100" />
             <el-table-column label="库位" align="center" prop="areaName" min-width="100" />
-            <el-table-column label="在库数量" align="center" prop="quantity" min-width="100" />
+            <el-table-column label="在库数量" align="center" :formatter="decimalColumn" prop="quantity" min-width="100" />
             <el-table-column
               label="入库日期"
               align="center"
@@ -150,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import BatchCodeLink from '@/components/BatchCodeLink.vue'
 import { dateFormatter2 } from '@/utils/formatTime'

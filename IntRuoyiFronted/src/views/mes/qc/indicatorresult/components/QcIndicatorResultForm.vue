@@ -51,6 +51,7 @@
             >
               <el-input-number
                 v-model="item.valueNumber"
+                v-decimal-display
                 :precision="item.valueType === MesQcResultValueType.FLOAT ? 4 : 0"
                 placeholder="请输入"
                 class="!w-1/1"
@@ -93,6 +94,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { QcIndicatorResultApi } from '@/api/mes/qc/indicatorresult'
 import { getStrDictOptions } from '@/utils/dict'
 import { MesQcResultValueType } from '@/views/mes/utils/constants'

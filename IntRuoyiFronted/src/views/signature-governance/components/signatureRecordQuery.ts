@@ -13,6 +13,7 @@ export interface SignatureRecordFilters {
   signerKeyword?: string
   actionCode?: string
   signedAt?: string[]
+  businessOccurredAt?: string[]
 }
 
 export function buildSignatureRecordQuery(filters: SignatureRecordFilters) {
@@ -26,8 +27,10 @@ export function buildSignatureRecordQuery(filters: SignatureRecordFilters) {
     signerKeyword: text(filters.signerKeyword),
     actionCode: text(filters.actionCode)
   }
-  if (filters.signedAt?.length === 2) {
-    params.signedAt = filters.signedAt.map((value, index) =>
+  for (const key of ['signedAt', 'businessOccurredAt'] as const) {
+    const range = filters[key]
+    if (range?.length !== 2) continue
+    params[key] = range.map((value, index) =>
       /^\d{4}-\d{2}-\d{2}$/.test(value)
         ? `${value} ${index === 0 ? '00:00:00' : '23:59:59'}`
         : value

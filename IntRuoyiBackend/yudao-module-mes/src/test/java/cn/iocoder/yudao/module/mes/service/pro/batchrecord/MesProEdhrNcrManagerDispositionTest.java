@@ -76,7 +76,7 @@ class MesProEdhrNcrManagerDispositionTest {
         MesProcessPoolActiveOrderReleaseApplicationDO application =
                 new MesProcessPoolActiveOrderReleaseApplicationDO()
                         .setId(2001L)
-                        .setReleaseTransactionId(5001L);
+                        .setReleaseApprovalWorkTaskId(6001L).setReleaseTransactionId(5001L);
         MesProEdhrReleaseTransactionDO transaction = new MesProEdhrReleaseTransactionDO()
                 .setId(5001L)
                 .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_REJECTED)
@@ -86,7 +86,7 @@ class MesProEdhrNcrManagerDispositionTest {
         ReflectionTestUtils.invokeMethod(service, "closeManagerReleaseForNonconformance",
                 application, "NONCONFORMANCE_VOID", 900L, LocalDateTime.now());
 
-        verify(workTaskService).cancelReleaseApprovalTask(5001L, "NONCONFORMANCE_VOID");
+        verify(workTaskService).cancelReleaseApprovalTaskById(6001L, "NONCONFORMANCE_VOID");
     }
 
     @Mock
@@ -108,7 +108,7 @@ class MesProEdhrNcrManagerDispositionTest {
     @Mock
     private cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper signatureRecordMapper;
     @Mock
-    private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQueryService;
+    private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
     @Mock
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Mock
@@ -277,10 +277,20 @@ class MesProEdhrNcrManagerDispositionTest {
                             .contentHash(hash).evidenceHash("manager-disposition-evidence").verificationStatus("VALID").build();
                     signature.setTenantId(122L);
                     when(signatureRecordMapper.selectById(9000L)).thenReturn(signature);
-                    // Independent verified Query-port input for the NCR consumer contract only.
-                    // Time/audit prerequisites are supplied by this mock, not verified from the
-                    // incomplete signature fixture; verifiedAt does not supply its signedAt.
-                    when(signatureQueryService.verifyEvidence(9000L)).thenReturn(
+                    // Supply a verified fact to isolate disposition from the signature kernel.
+                    var fact = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService.VerifiedSignatureFact.class);
+                    when(verifiedSignatureFacts.requireVerifiedFact(9000L)).thenReturn(fact);
+                    when(fact.tenantId()).thenReturn(122L);
+                    when(fact.actorId()).thenReturn(900L);
+                    when(fact.moduleCode()).thenReturn("MES");
+                    when(fact.actionCode()).thenReturn("QA_DISPOSITION");
+                    when(fact.subjectType()).thenReturn("MES_BATCH_RECORD");
+                    when(fact.subjectId()).thenReturn(subject);
+                    when(fact.subjectVersion()).thenReturn(snapshot.subjectVersion());
+                    when(fact.reason()).thenReturn("QA disposition");
+                    when(fact.authenticationMethod()).thenReturn("SESSION_PLUS_PIN");
+                    when(fact.canonicalContentJson()).thenReturn(snapshot.canonicalContentJson());
+                    when(fact.verification()).thenReturn(
                             new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO(
                                     9000L, "VALID", hash, hash, "manager-disposition-evidence",
                                     "manager-disposition-evidence", "SHA-256", null,

@@ -90,8 +90,13 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private GxpAuditEventMapper auditEventMapper;
 
+    @MockitoBean
+    private cn.iocoder.yudao.module.signature.api.SignatureImageProvider signatureImages;
+
     @org.junit.jupiter.api.BeforeEach
     void noCreationFactWasPersistedByTheMockedAppend() {
+        when(adminUserApi.getUser(anyLong())).thenReturn(new AdminUserRespDTO().setId(101L).setNickname("张三"));
+        when(signatureImages.capture(anyLong())).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree("{\"state\":\"CAPTURED\",\"snapshot\":{\"imageId\":\"1\",\"versionNo\":\"1\",\"fileId\":\"3\",\"fileUrl\":\"signed.png\",\"contentType\":\"image/png\",\"fileSize\":\"120\",\"imageStatus\":\"ACTIVE\",\"verifiedStatus\":\"VALID\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}"));
         when(systemIdentity.identityDomain()).thenReturn("SYSTEM_USER"); when(employeeIdentity.identityDomain()).thenReturn("MES_EMPLOYEE_PROFILE");
         when(systemIdentity.credentialType(anyLong())).thenReturn("PASSWORD"); when(employeeIdentity.credentialType(anyLong())).thenReturn("PASSWORD");
         when(auditEventMapper.selectSignatureCreationEvents(anyLong(), anyString())).thenReturn(java.util.List.of());
@@ -165,6 +170,33 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void lateSignatureKeepsDeclarationSeparateAndDetectsChangedTime() {
+        var command = new ElectronicSignatureCommand("TEST", "APPROVE", "TEST_RECORD", "R001", "V1",
+                "test", "审批通过", "late-signature", null, null);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader(SignatureBusinessTime.HEADER, "2025-12-23T18:20:00");
+        var previous = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            var result = signatureService.sign(command);
+            var record = signatureRecordMapper.selectById(result.signatureId());
+            assertEquals(LocalDateTime.of(2025, 12, 23, 18, 20), record.getBusinessOccurredAt());
+            assertEquals(result.signedAt(), record.getSignedAt());
+            assertTrue(record.getSignedAt().isAfter(record.getBusinessOccurredAt()));
+            assertEquals("CONSISTENT", signatureQueryService.verifyEvidence(record.getId()).digestStatus());
+            request.removeHeader(SignatureBusinessTime.HEADER);
+            assertServiceException(() -> signatureService.sign(command), ESIGN_DUPLICATE_IDEMPOTENCY_KEY);
+            signatureRecordMapper.updateById(new ElectronicSignatureRecordDO().setId(result.signatureId())
+                    .setBusinessOccurredAt(record.getBusinessOccurredAt().minusMinutes(1)));
+            assertEquals("MISMATCH", signatureQueryService.verifyEvidence(record.getId()).digestStatus());
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    @Test
     public void testSign_successBindsActorServerTimeAndContentHash() {
         ElectronicSignatureCommand command = buildCommand("idem-001", "V1", "审批通过");
         when(gxpAuditService.append(any())).thenReturn(new GxpAuditAppendResult(9001L, 1L, "a".repeat(64), false));
@@ -186,7 +218,9 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             ElectronicSignatureRecordDO record = signatureRecordMapper.selectById(result.signatureId());
             assertEquals(101L, record.getActorId());
             assertEquals("SESSION_PLUS_PASSWORD", record.getAuthenticationMethod());
-            assertEquals("{\"name\":\"record\",\"version\":\"V1\"}", record.getCanonicalContentJson());
+            var frozen = signatureQueryService.getById(record.getId());
+            assertEquals("{\"name\":\"record\",\"version\":\"V1\"}", frozen.businessContent().toString());
+            assertEquals("CAPTURED", frozen.imageState());
             assertTrue(record.getTimeEvidenceId().startsWith("SERVER_CLOCK:"));
 
             ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
@@ -204,6 +238,7 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             assertEquals("ELECTRONIC_SIGNATURE_RECORDED", auditCommand.getAfterState().getState());
             assertEquals("{}", auditCommand.getBeforeState().getCanonicalJson());
             assertTrue(auditCommand.getAfterState().getCanonicalJson().contains("\"signatureId\":" + result.signatureId()));
+            assertTrue(auditCommand.getAfterState().getCanonicalJson().contains("\"businessOccurredAt\":\"2026-09-08T09:00:00\""));
             assertTrue(auditCommand.getAfterState().getCanonicalJson().contains("\"verificationStatus\":\"VALID\""));
         }
     }
@@ -318,10 +353,11 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             ElectronicSignatureEvidenceDTO item = evidence.get(0);
             assertEquals(signed.signatureId(), item.id());
             assertEquals("APPROVE", item.actionCode());
-            assertNull(item.actorDisplayName());
-            assertEquals("MISSING", item.identitySnapshotStatus());
-            verify(adminUserApi, never()).getUser(101L);
-            assertEquals("{\"name\":\"record\",\"version\":\"V1\"}", item.canonicalContentJson());
+            assertEquals("张三", item.actorDisplayName());
+            assertEquals("SNAPSHOT", item.identitySnapshotStatus());
+            verify(adminUserApi, times(1)).getUser(101L);
+            verify(signatureImages, times(1)).capture(101L);
+            assertEquals("{\"name\":\"record\",\"version\":\"V1\"}", item.businessContent().toString());
 
             ElectronicSignatureVerificationDTO verification = signatureQueryService.verifyEvidence(signed.signatureId());
             assertEquals("INCOMPLETE", verification.verificationStatus());
@@ -340,7 +376,8 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             ElectronicSignatureResult signed = signatureService.sign(command);
             signatureRecordMapper.updateById(new ElectronicSignatureRecordDO()
                     .setId(signed.signatureId())
-                    .setCanonicalContentJson("{\"version\": \"V1\", \"name\": \"record\"}"));
+                    .setCanonicalContentJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(
+                            signatureRecordMapper.selectById(signed.signatureId()).getCanonicalContentJson()).toPrettyString()));
 
             ElectronicSignatureVerificationDTO verification = signatureQueryService.verifyEvidence(signed.signatureId());
             assertEquals("INCOMPLETE", verification.verificationStatus());
@@ -359,7 +396,8 @@ public class ElectronicSignatureServiceImplTest extends BaseDbUnitTest {
             ElectronicSignatureResult result = signatureService.sign(command);
 
             assertEquals(
-                    "3384dfd06702cb579f9488985d8fc899340d06626fc28f18a1cbf9acfe68ef2f",
+                    cn.hutool.crypto.digest.DigestUtil.sha256Hex(ElectronicSignatureJsonCanonicalizer.canonicalize(
+                            signatureRecordMapper.selectById(result.signatureId()).getCanonicalContentJson())),
                     result.contentHash());
         }
     }

@@ -37,7 +37,7 @@
         <el-table-column label="物料名称" align="center" prop="itemName" min-width="150" />
         <el-table-column label="规格型号" align="center" prop="specification" min-width="120" />
         <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-        <el-table-column label="到货数量" align="center" prop="arrivalQuantity" width="100" />
+        <el-table-column label="到货数量" align="center" :formatter="decimalColumn" prop="arrivalQuantity" width="100" />
         <el-table-column label="是否检验" align="center" prop="iqcCheckFlag" width="90">
           <template #default="scope">
             <el-tag :type="scope.row.iqcCheckFlag ? 'success' : 'info'" size="small">
@@ -45,7 +45,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="合格数量" align="center" prop="qualifiedQuantity" width="100" />
+        <el-table-column label="合格数量" align="center" :formatter="decimalColumn" prop="qualifiedQuantity" width="100" />
         <el-table-column label="检验单号" align="center" prop="iqcCode" width="140"><template #default="{ row }"><InspectionCodeLink kind="iqc" :code="row.iqcCode" /></template></el-table-column>
         <el-table-column label="备注" align="center" prop="remark" min-width="120" />
       </el-table>
@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import InspectionCodeLink from '@/components/InspectionCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { WmArrivalNoticeLineApi, WmArrivalNoticeLineVO } from '@/api/mes/wm/arrivalnotice/line'

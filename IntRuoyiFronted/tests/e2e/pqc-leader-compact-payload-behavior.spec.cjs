@@ -15,6 +15,7 @@ const quantities = source.slice(source.indexOf('const formatSubmissionQuantity =
 const inspectionType = source.slice(source.indexOf('const resolvePqcInspectionTypeText ='),
   source.indexOf('const resolveSubmissionReviewStatusText ='))
 const context = {
+  displayDecimal: require('../helpers/decimalDisplay.cjs').displayDecimal,
   parseExactIntegerJson: JSON.parse,
   isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
   activeLeaderTab: { value: 'PQC' }, isPqcFormHistoryTab: { value: false },

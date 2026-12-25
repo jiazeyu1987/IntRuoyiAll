@@ -213,15 +213,12 @@ public class MesProductionSignatureEvidenceService {
                 evidence.reason()));
         var signedContent = JSON.parseObject(evidence.canonicalContentJson());
         var identity = signedContent.getJSONObject("signatureIdentity");
-        if("V2".equals(trusted.verification().evidenceFormatVersion())) {
-            for(String key:Set.of("evidenceFormatVersion","commandHashVersion","signatureIdentity","signatureTime","signatureImage","nodePosition")) signedContent.remove(key);
-        } else signedContent.remove("signatureIdentity");
         if (identity != null) require(Objects.equals(identity.getLong("signerId"), actorId)
                 && Objects.equals(identity.getLong("tenantId"), TenantContextHolder.getRequiredTenantId())
                 && positive(identity.getLong("operatorId"))
                 && Set.of("SYSTEM_USER", "MES_EMPLOYEE_PROFILE").contains(identity.getString("domain")));
         require(Objects.equals(DigestUtil.sha256Hex(evidence.subjectId()), evidence.subjectVersion())
-                && JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(signedContent.toJSONString())));
+                && JsonUtils.parseTree(expected.canonicalContentJson()).equals(evidence.businessContent()));
         // Original subject contents are never rewritten. The mandatory audited event association
         // below is the primary business binding for every event, even when the subject is unscoped.
         boolean unscoped = subject[9].isEmpty() && subject[10].isEmpty() && subject[11].isEmpty();

@@ -24,6 +24,7 @@ public class MesActiveOrderHandoffController {
     @lombok.Data
     @lombok.EqualsAndHashCode(callSuper = true)
     public static class OwnTask extends MesActiveOrderHandoffTaskDO {
+        private boolean approvalWithdrawn;
         private boolean notificationDeliveryEnabled;
         private boolean notificationReceiptAvailable;
     }
@@ -31,10 +32,12 @@ public class MesActiveOrderHandoffController {
     public CommonResult<List<OwnTask>> own(@RequestParam(defaultValue="false") boolean historyOnly) {
         Long actor = SecurityFrameworkUtils.getLoginUserId();
         var rows = historyOnly ? handoff.listOwnHistory(actor) : handoff.listOwnTasks(actor);
+        var withdrawals = handoff.productionWithdrawalTaskIds(rows);
         var receiptTaskIds = delivery.ownReceiptTaskIds(rows.stream().map(MesActiveOrderHandoffTaskDO::getId).toList(), actor);
         return success(rows.stream().map(task -> {
             var row = BeanUtils.toBean(task, OwnTask.class);
             boolean enabled = delivery.notificationDeliveryEnabled(task);
+            row.setApprovalWithdrawn(withdrawals.contains(task.getId()));
             row.setNotificationDeliveryEnabled(enabled);
             row.setNotificationReceiptAvailable(enabled || receiptTaskIds.contains(task.getId()));
             return row;

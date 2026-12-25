@@ -91,7 +91,7 @@
           <section class="ncr-workspace__card">
             <h3>电子签名</h3>
             <el-form-item label-width="0" required :error="errors.signature">
-              <SignatureCredentialInput :model-value="signature" :disabled="busy" role="group" aria-label="电子签名" data-edhr-ncr-signature-password @update:model-value="emit('update:signature', $event)" />
+              <SignatureCredentialInput :key="review.id" :signature="signatureSession" :model-value="signature" :disabled="busy" role="group" aria-label="电子签名" data-edhr-ncr-signature-password @update:model-value="emit('update:signature', $event)" />
             </el-form-item>
           </section>
         </el-form>
@@ -160,6 +160,7 @@ const props = defineProps<{
   uploadingCount: number
   opinion: string
   signature: string
+  signatureSession: import('@/components/SignatureCredentialInput/signatureTime').SignatureSession
   errors: ReviewValidationErrors
 }>()
 const emit = defineEmits<{

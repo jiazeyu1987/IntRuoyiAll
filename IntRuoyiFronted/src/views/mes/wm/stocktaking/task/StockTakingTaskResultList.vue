@@ -20,8 +20,8 @@
       <el-table-column label="仓库" align="center" prop="warehouseName" min-width="120" />
       <el-table-column label="库区" align="center" prop="locationName" min-width="120" />
       <el-table-column label="库位" align="center" prop="areaName" min-width="120" />
-      <el-table-column label="数量" align="center" prop="quantity" min-width="120" />
-      <el-table-column label="盘点数量" align="center" prop="takingQuantity" min-width="120" />
+      <el-table-column label="数量" align="center" :formatter="decimalColumn" prop="quantity" min-width="120" />
+      <el-table-column label="盘点数量" align="center" :formatter="decimalColumn" prop="takingQuantity" min-width="120" />
       <el-table-column v-if="!isReadOnly" label="操作" align="center" width="160" fixed="right">
         <template #default="scope">
           <el-button link type="primary" @click="openForm('update', scope.row.id)">编辑</el-button>
@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import {
   StockTakingResultApi,

@@ -205,13 +205,36 @@ public class MesActiveOrderHandoffService {
                 task.getRowVersion()+1,task,tasks.selectById(task.getId()),"正式巡检轮次恢复，沿用原冻结责任");
     }
 
-    /** 普通报工在取得账本锁后、签名前核对，防止旧页面把刚被驳回的报工另报一笔。 */
+    /** 旧的普通驳回待办仅留在原办理入口，不能接管生产作业。按正式复核轮次区分撤回批准。 */
+    @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
+    public Set<Long> productionWithdrawalTaskIds(List<MesActiveOrderHandoffTaskDO> rows) {
+        var returns = rows.stream().filter(task -> "TODO".equals(task.getStatus()) &&
+                (("PRODUCTION_REVIEW".equals(task.getTaskType()) && EVENT_REJECTED_REVIEW.equals(task.getSourceType()))
+                || ("PRODUCTION_RETURN".equals(task.getTaskType()) && "PROCESS_POOL_EVENT".equals(task.getSourceType())))).toList();
+        if (returns.isEmpty()) return Set.of();
+        var byId = reviews.selectBatchIds(returns.stream().map(MesActiveOrderHandoffTaskDO::getRoundId).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(MesProcessPoolSubmissionReviewDO::getId, r -> r));
+        Set<Long> ids = new HashSet<>();
+        for (var task : returns) {
+            var review = byId.get(task.getRoundId());
+            require(review != null && Objects.equals(tenant(), review.getTenantId())
+                    && Objects.equals(task.getSourceId(), review.getEventId())
+                    && "PRODUCTION".equals(review.getLeaderType()) && "REJECTED".equals(review.getReviewStatus()),
+                    "生产整改待办与原复核轮次不一致");
+            if (review.withdrawsProductionApproval()) ids.add(task.getId());
+        }
+        return ids;
+    }
+
     public void requireNoPendingProductionReturn(Long activeOrderId, Long routeProcessId, Long employeeId, String domain) {
-        for (var task : tasks.pendingProductionReturns(tenant(), activeOrderId, routeProcessId)) {
+        var pending = tasks.pendingProductionReturns(tenant(), activeOrderId, routeProcessId);
+        var withdrawals = productionWithdrawalTaskIds(pending);
+        for (var task : pending) {
+            if (!withdrawals.contains(task.getId())) continue;
             var original = event(task.getSourceId());
             if (!Objects.equals(original.getActualEmployeeId(), employeeId)) continue;
             require(!Objects.equals(owners.submissionIdentity(original).domain(), domain),
-                    "本工序有被驳回的报工，请刷新后先修改原报工并重新提交。");
+                    "本工序有已撤回批准的报工，请刷新后先修改原报工并重新提交。");
         }
     }
 
@@ -337,8 +360,8 @@ public class MesActiveOrderHandoffService {
         require(latest!=null&&Objects.equals(latest.getId(),reviewId),"旧复核轮次禁止关闭或创建新轮交接");
         Long routeProcessId=submissionRouteProcess(event,order);
         Long round=review.getSourceRevisionId()==null?eventId:review.getSourceRevisionId();
-        if(production && "REJECTED".equals(review.getReviewStatus()) && review.getSourceRevisionId()==null
-                && review.getSupersededReviewId()!=null) {
+        boolean withdrawal = production && review.withdrawsProductionApproval();
+        if (withdrawal) {
             // A signed rejection revokes a previous approval. Its return round is reviewId;
             // the previous review task must remain completed by the previous approval.
             var approval=reviews.selectById(review.getSupersededReviewId());
@@ -363,6 +386,12 @@ public class MesActiveOrderHandoffService {
         if("REJECTED".equals(review.getReviewStatus())) {
             require(review.getReviewRemark()!=null&&!review.getReviewRemark().isBlank(),"退回原因不能为空");
             var identity=owners.submissionIdentity(event);
+            // 普通生产驳回已撤销产量分配。保留签名和原因，现场沟通后由实际员工另行报工。
+            if (production && !withdrawal) {
+                require(identity.isSystemUser() || Objects.equals(owners.profileProductionLeader(event), review.getLeaderUserId()),
+                        "临时人员退回原生产组长责任不一致");
+                return;
+            }
             if (production && identity.isSystemUser()) {
                 createCorrectionRound(order,"PRODUCTION_REVIEW",EVENT_REJECTED_REVIEW,eventId,reviewId,review.getLeaderUserId().toString(),
                         review.getLeaderUserId(),false,"生产记录已退回，请责任组长整改并由原员工确认签名："+review.getReviewRemark(),routeProcessId,false,"LEADER_PRODUCTION_RETURN");
@@ -417,6 +446,33 @@ public class MesActiveOrderHandoffService {
                     "生产整改缺少正式组长办理来源");
         }
         return task;
+    }
+
+    public MesActiveOrderHandoffTaskDO requireWrongEmployeeReturn(MesProProcessPoolEventDO event,
+            MesProcessPoolSubmissionReviewDO review, Long actor) {
+        require(Objects.equals(actor, review.getLeaderUserId()) && Objects.equals(review.getTenantId(), tenant())
+                && Objects.equals(review.getEventId(), event.getId()) && "PRODUCTION".equals(review.getLeaderType())
+                && "REJECTED".equals(review.getReviewStatus()) && "PRODUCTION_SUBMIT".equals(event.getEventType()),
+                "仅原生产组长可结束本轮误报整改");
+        if (owners.submissionIdentity(event).isSystemUser()) {
+            return requireProductionReturnRound(event, review);
+        }
+        var order = order(active(event), true);
+        var task = tasks.byIdentity(order.getId(), "PRODUCTION_REVIEW", EVENT_REJECTED_REVIEW, event.getId(), review.getId());
+        access(task, actor);
+        require(Objects.equals(actor, owners.profileProductionLeader(event)) && current(task)
+                && "TODO".equals(task.getStatus()) && tasks.isCurrentTodo(tenant(), task.getId())
+                && Objects.equals(task.getWorkOrderId(), event.getWorkOrderId())
+                && Objects.equals(task.getRouteProcessId(), event.getRouteProcessId())
+                && "LEADER_PROFILE_RETURN".equals(JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).path("correctionOrigin").asText()),
+                "临时人员报工整改已变化，请刷新");
+        return task;
+    }
+
+    public void cancelWrongEmployeeReturn(MesActiveOrderHandoffTaskDO task, Long actor, Long signatureId) {
+        require(signatureId != null && signatureId > 0, "结束误报整改缺少组长签名");
+        close(task, actor, signatureId, "CANCELED", LocalDateTime.now(),
+                "员工选错，原组长签名结束报工整改，签名编号 " + signatureId);
     }
 
     public void completeApprovedProductionCorrection(Long eventId, Long reviewId, Long revisionId, Long actor) {

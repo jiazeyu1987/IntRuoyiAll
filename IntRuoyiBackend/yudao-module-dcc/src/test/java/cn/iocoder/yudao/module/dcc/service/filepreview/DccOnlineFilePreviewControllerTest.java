@@ -41,6 +41,18 @@ class DccOnlineFilePreviewControllerTest extends BaseMockitoUnitTest {
     @Mock
     private DccOnlineFilePreviewService previewService;
 
+    @Mock
+    private cn.iocoder.yudao.module.infra.service.file.FileService files;
+
+    @Test
+    void versionDocumentsRequireTheirBusinessScopeBeforePreview() {
+        when(files.getFile(81L)).thenReturn(cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO.builder()
+                .path("mes/edhr-document/4/inspection/test.pdf").build());
+        org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> controller.getPreviewMetadata(81L, auditRequest()));
+        org.mockito.Mockito.verifyNoInteractions(previewService);
+    }
+
     @InjectMocks
     private DccOnlineFilePreviewController controller;
 

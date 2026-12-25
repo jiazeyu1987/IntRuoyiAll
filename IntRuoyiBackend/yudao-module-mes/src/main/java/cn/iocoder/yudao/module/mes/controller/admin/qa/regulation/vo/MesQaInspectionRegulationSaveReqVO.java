@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +18,10 @@ public class MesQaInspectionRegulationSaveReqVO implements MesQaInspectionRegula
 
     @Schema(description = "QA 检验规程 ID")
     private Long regulationId;
+
+    private MesVersionFile regulationFile;
+    private Long fileSourceVersionId;
+
 
     @NotNull(message = "缺少草稿编辑版本，请重新加载")
     @jakarta.validation.constraints.Min(0)

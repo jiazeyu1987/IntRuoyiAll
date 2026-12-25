@@ -11,7 +11,7 @@ function harness(password) {
   const calls = [], errors = []
   const c = {
     route: { query: {} }, SOURCE_TYPE_PQC_SUBMISSION: 'PQC_SUBMISSION',
-    createLoading: { value: false }, createDialogVisible: { value: true },
+    createFields: { capture: () => ({}) }, createLoading: { value: false }, createDialogVisible: { value: true },
     selectedActiveOrderId: { value: 8101 }, entryForm: { qaReviewerUserId: 21, nonconformanceReason: '不良', signaturePassword: password },
     reviewContextGeneration: 1, createContextGeneration: 1, listRequestSequence: 1,
     listLoading: { value: false }, activeOrderCandidatesLoading: { value: false },
@@ -37,9 +37,11 @@ test('missing create credential stops before sending any business write', async 
 })
 test('create submits actor credential and clears it after the receipt', async () => {
   const { c, calls } = harness(' 123456 ')
+  c.createFields.capture = () => ({ signatureBusinessOccurredAt: '2025-12-23T16:30:00' })
   await c.submitCreateReview()
   assert.equal(calls.length, 1)
   assert.equal(calls[0].signaturePassword, '123456')
+  assert.equal(calls[0].signatureBusinessOccurredAt, '2025-12-23T16:30:00')
   assert.equal(calls[0].activeOrderId, 8101)
   assert.equal(c.entryForm.signaturePassword, '')
 })

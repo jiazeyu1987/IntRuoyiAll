@@ -45,4 +45,8 @@ public class SignatureGovernanceRecordPageReqVO extends PageParam {
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
     private LocalDateTime[] signedAt;
 
+    @Schema(description = "实际完成时间范围（北京时间）")
+    @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)
+    private LocalDateTime[] businessOccurredAt;
+
 }

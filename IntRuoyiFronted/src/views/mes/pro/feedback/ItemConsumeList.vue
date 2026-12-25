@@ -6,7 +6,7 @@
       <el-table-column label="物资编码" align="center" prop="itemCode" min-width="120" ><template #default="{ row }"><MaterialCodeLink :code="row.itemCode" /></template></el-table-column>
       <el-table-column label="物资名称" align="center" prop="itemName" min-width="140" />
       <el-table-column label="规格型号" align="center" prop="specification" min-width="120" />
-      <el-table-column label="消耗数量" align="center" prop="quantity" min-width="100" />
+      <el-table-column label="消耗数量" align="center" :formatter="decimalColumn" prop="quantity" min-width="100" />
       <el-table-column label="单位" align="center" prop="unitName" min-width="80" />
       <el-table-column label="批次号" align="center" prop="batchCode" min-width="120" />
     </el-table>
@@ -21,6 +21,7 @@
 </template>
 
 <script lang="ts" setup>
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { getItemConsumeLinePage } from '@/api/mes/wm/itemconsume/line'
 
 defineOptions({ name: 'ItemConsumeList' })

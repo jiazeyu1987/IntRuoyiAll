@@ -19,7 +19,7 @@ function harness(getSignatureSettings) {
     assertPqcFormalSubmissionReady() {}, assertPqcSignatureAndQuantityReady() {},
     assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
     draft: { fieldValues: {} }, buildPqcFieldValues: () => ({}), payloadPreview: ref(),
-    pqcSignaturePassword: ref(''), pqcSignatureCredentialType: ref(), pqcSignatureDialogVisible: ref(false),
+    pqcFields: { capture: () => ({}) }, pqcSignaturePassword: ref(''), pqcSignatureCredentialType: ref(), pqcSignatureDialogVisible: ref(false),
     pqcSubmitGuard: { capture: () => () => current },
     approvalInvalidation: { syncSession: () => ({ key: 'test-session' }) },
     // Stop before writing business data: these tests exercise credential selection and validation only.

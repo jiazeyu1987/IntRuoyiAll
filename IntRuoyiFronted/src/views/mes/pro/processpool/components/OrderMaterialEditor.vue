@@ -26,7 +26,7 @@
                 row.usage === 'ISSUE' ? '需要领用' : '工序间流转'
               }}</template></el-table-column
             >
-            <el-table-column prop="quantity" label="应发数量" />
+            <el-table-column :formatter="decimalColumn" prop="quantity" label="应发数量" />
           </el-table>
         </div>
       </details>
@@ -91,6 +91,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { onMounted, ref } from 'vue'
 import request from '@/config/axios'
 import { formatDateTimeValue } from '@/utils/formatTime'

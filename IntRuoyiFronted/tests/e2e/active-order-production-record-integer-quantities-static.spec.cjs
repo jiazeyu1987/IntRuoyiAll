@@ -40,7 +40,10 @@ const lastDevice = deviceNames.indexOf('buildProductionRecordRowDeviceGroups')
 wanted.push(...deviceNames.slice(firstDevice, lastDevice + 1).filter(name => !wanted.includes(name)))
 const chunks = sf.statements.filter(n => ts.isVariableStatement(n) && n.declarationList.declarations.some(d => wanted.includes(d.name.getText(sf)))).map(n => n.getText(sf)).join('\n')
 const js = ts.transpile(chunks, { target: ts.ScriptTarget.ES2020 })
-const api = new Function(js + ';return {' + wanted.join(',') + '}')()
+const api = new Function('displayDecimal', js + ';return {' + wanted.join(',') + '}')(
+  require('../helpers/decimalDisplay.cjs').displayDecimal
+)
+assert(api.formatProductionRecordParameterValue({ value: 12.3456, unit: 'mm' }) === '12.35mm')
 const buildRows = api.buildProductionRecordRows
 const check = require('node:assert/strict')
 const eventBase = { eventId: 327089, originalOutputQuantity: 25, originalLossQuantity: 1, submittedQuantity: 22 }

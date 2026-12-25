@@ -145,6 +145,7 @@
             label="设备标准小时产能"
             align="center"
             prop="standardHourlyCapacity"
+            :formatter="decimalColumn"
             :width="getMachineryColumnWidthString('standardHourlyCapacity', 140)"
           />
           <el-table-column
@@ -222,6 +223,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { getDictOptions as listColumnDictOptions } from '@/utils/dict'

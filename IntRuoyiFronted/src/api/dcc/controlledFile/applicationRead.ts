@@ -214,11 +214,13 @@ export const getDelayedEffectiveConfirmation = async (fileId: Identity, taskId: 
   return value
 }
 export const confirmDelayedEffectiveness = async (context: DelayedEffectiveConfirmationContext,
-  command: DelayedEffectiveConfirmationCommand): Promise<DelayedEffectiveConfirmationResult> => {
+  command: DelayedEffectiveConfirmationCommand,
+  signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields
+): Promise<DelayedEffectiveConfirmationResult> => {
   const validated = buildDelayedEffectiveConfirmationCommand(context, command.selectedEffectiveTime, command.password, command.reason, command.idempotencyKey)
   if (JSON.stringify(validated) !== JSON.stringify(command)) throw new Error('延迟生效确认请求与精确任务合同不一致')
   const value = await request.post<DelayedEffectiveConfirmationResult>({ url: `/dcc/controlled-files/${identity(context.controlledFileId)}/delayed-effective-confirm`,
-    data: validated, ignoreErrorMessage: true })
+    data: validated, signatureFields, ignoreErrorMessage: true })
   return validateDelayedEffectiveConfirmationResult(context, validated, value)
 }
 export interface SignoffAssignmentContext {

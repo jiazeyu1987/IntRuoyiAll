@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.qa.regulation.vo;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesVersionFile;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,6 +22,10 @@ public class MesQaInspectionRegulationPublishedVersionRespVO implements MesQaIns
 
     private Long dccProjectCodeId;
     private Long regulationId;
+
+    private MesVersionFile regulationFile;
+    private Long fileSourceVersionId;
+
     private Long publishedVersionId;
     private String versionNo;
     private Long draftRevision;

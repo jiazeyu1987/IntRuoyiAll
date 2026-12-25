@@ -12,7 +12,7 @@
         <el-input v-model="reason" type="textarea" maxlength="500" placeholder="请填写本次确认原因" />
       </el-form-item>
       <el-form-item label="签名凭据" required>
-        <SignatureCredentialInput v-model="password" name="dcc-delayed-effective-signature-password" />
+        <SignatureCredentialInput :signature="signatureFields" :key="idempotencyKey" v-model="password" name="dcc-delayed-effective-signature-password" />
       </el-form-item>
     </el-form>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -23,14 +23,17 @@
 </template>
 <script setup lang="ts">
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { generateUUID } from '@/utils'
 import { buildDelayedEffectiveConfirmationCommand, validateDelayedEffectiveConfirmationResult,
   type DelayedEffectiveConfirmationContext, type DelayedEffectiveConfirmationCommand,
   type DelayedEffectiveConfirmationResult } from '@/api/dcc/controlledFile/applicationRead'
+
+const signatureFields = createSignature()
 const props = defineProps<{
   context: DelayedEffectiveConfirmationContext
-  save: (command: DelayedEffectiveConfirmationCommand) => Promise<DelayedEffectiveConfirmationResult>
+  save: (command: DelayedEffectiveConfirmationCommand, fields: SignatureFields) => Promise<DelayedEffectiveConfirmationResult>
 }>()
 const emit = defineEmits<{ saved: [result: DelayedEffectiveConfirmationResult] }>()
 const selectedEffectiveTime = ref(''), password = ref(''), reason = ref(''), error = ref('')
@@ -50,7 +53,7 @@ const confirmEffective = async () => {
   try {
     const command = buildDelayedEffectiveConfirmationCommand(context, selectedEffectiveTime.value,
       password.value, reason.value, idempotencyKey.value)
-    const result = await props.save(command)
+    const result = await props.save(command, signatureFields.capture())
     if (!mounted || token !== generation) return
     validateDelayedEffectiveConfirmationResult(context, command, result)
     password.value = ''; saved.value = true; emit('saved', result)

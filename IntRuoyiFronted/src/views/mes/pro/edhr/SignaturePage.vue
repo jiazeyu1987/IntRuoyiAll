@@ -95,8 +95,8 @@
                     <strong>{{ formatSignatureSignedAt(row.signedAt) || '--' }}</strong>
                   </div>
                   <div class="edhr-signature-evidence__item">
-                    <span>业务发生时间</span>
-                    <strong>{{ formatSignatureSignedAt(row.selectedSignedAt) || '--' }}</strong>
+                    <span>实际完成时间</span>
+                    <strong>{{ formatSignatureSignedAt(row.businessOccurredAt) || '--' }}</strong>
                   </div>
                   <div class="edhr-signature-evidence__item">
                     <span>历史显示时间证据</span>
@@ -276,7 +276,8 @@ const SIGNATURE_ACTION_LABELS: Record<EdhrSignatureActionType, string> = {
   ARCHIVE_SEAL: '归档封存'
 }
 const SIGNATURE_MODE_LABELS: Record<EdhrSignatureSummaryVO['signatureMode'], string> = {
-  PASSWORD: '密码签名'
+  PASSWORD: '密码签名',
+  PIN: 'PIN 码签名'
 }
 const SIGNATURE_TIME_MODE_LABELS: Record<
   NonNullable<EdhrSignatureSummaryVO['signatureTimeMode']>,

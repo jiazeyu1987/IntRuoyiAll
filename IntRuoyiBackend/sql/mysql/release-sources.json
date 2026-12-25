@@ -1349,7 +1349,9 @@
     "20261223_dcc_registration_certificate_project_identity.sql",
     "20261224_dcc_registration_certificate_entrusted_names.sql",
     "20261224_dcc_registration_certificate_direct_correction.sql",
-    "20261224_dcc_registration_certificate_upload_draft.sql"
+    "20261224_dcc_registration_certificate_upload_draft.sql",
+    "20261223_mes_pqc_in_process_order_read.sql",
+    "20261224_signature_business_time.sql"
   ],
   "migrationScopes": [
     {

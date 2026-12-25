@@ -1,6 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageService;
+import cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest;
+import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor;
+import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
+import cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner;
+import cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService;
+import java.time.Clock;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -66,6 +74,7 @@ public class MesProBatchRecordExecutionSignatureService {
     public static final String ACTION_FORM_REVIEW = "FORM_REVIEW";
     public static final String ACTION_PRODUCTION_SUBMIT = "PRODUCTION_SUBMIT";
     public static final String ACTION_PQC_SUBMIT = "PQC_SUBMIT";
+    public static final String ACTION_RELEASE_SUBMIT = "RELEASE_SUBMIT";
     public static final String ACTION_PQC_RELEASE = "PQC_RELEASE";
     public static final String ACTION_MARKET_RELEASE_REJECT = "MARKET_RELEASE_REJECT";
     public static final String ACTION_MARKET_RELEASE = "MARKET_RELEASE";
@@ -122,6 +131,20 @@ public class MesProBatchRecordExecutionSignatureService {
     private ElectronicSignatureService electronicSignatureService;
     @Resource
     private GxpAuditService gxpAuditService;
+    @Resource
+    private MesSystemSignatureAuthenticator authentication;
+    @Resource
+    private SystemSignatureAuthenticationService systemSigners;
+    @Resource
+    private Clock clock;
+    @Resource
+    private DccElectronicSignatureImageService signatureImages;
+    @Resource
+    private ElectronicSignatureTransactionExecutor signatureWriter;
+    @Resource
+    private ElectronicSignatureVerifiedFactService signatureVerifier;
+    @Resource
+    private MesBatchRecordSignatureSubjectAdapter subjectAdapter;
 
     @Transactional(rollbackFor = Exception.class)
     public Long recordSubmitSignature(Long executionId, String password, String comment) {
@@ -166,9 +189,8 @@ public class MesProBatchRecordExecutionSignatureService {
         if (releaseApplicationId == null || releaseApplicationId <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
-        return recordSignatureForActor(actorId, executionId, password, comment, ACTION_PQC_RELEASE,
-                null, null, null, null, null, null, null, "PQC_RELEASE_APPLICATION", releaseApplicationId,
-                "PQC生产放行", ACTION_PQC_RELEASE, null, null, null, null, null);
+        return signBusinessAction(actorId, executionId, password, comment, ACTION_PQC_RELEASE,
+                "PQC_RELEASE_APPLICATION", releaseApplicationId, "PQC生产放行", null).signatureId();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -177,10 +199,8 @@ public class MesProBatchRecordExecutionSignatureService {
         if (executionId == null || executionId <= 0 || releaseTransactionId == null || releaseTransactionId <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
-        return recordSignatureForActor(actorId, executionId, password, comment, ACTION_MARKET_RELEASE,
-                null, null, null, null, null, null, null,
-                "EDHR_MARKET_RELEASE", releaseTransactionId, "上市放行",
-                ACTION_MARKET_RELEASE, comment, null, null, null, null);
+        return signBusinessAction(actorId, executionId, password, comment, ACTION_MARKET_RELEASE,
+                "EDHR_MARKET_RELEASE", releaseTransactionId, "上市放行", null).signatureId();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -200,6 +220,10 @@ public class MesProBatchRecordExecutionSignatureService {
         if (batchExecutionId == null || batchExecutionId <= 0 || StrUtil.isBlank(actionType)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
+        if (ACTION_NONCONFORMANCE_REJECT.equals(actionType) || ACTION_MARKET_RELEASE_REJECT.equals(actionType)) {
+            return signBusinessAction(actorId, batchExecutionId, password, comment, actionType,
+                    "EDHR_BATCH", batchExecutionId, reviewSourceName, aggregateHash).signatureId();
+        }
         return recordSignatureForActor(actorId, batchExecutionId, password, comment, actionType,
                 null, null, null, null, null, null, null, "EDHR_BATCH", batchExecutionId,
                 reviewSourceName, actionType, comment, null, null, aggregateHash, null);
@@ -211,9 +235,8 @@ public class MesProBatchRecordExecutionSignatureService {
         if (reviewId == null || reviewId <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
-        return recordSignatureForActor(actorId, 0L, password, comment, ACTION_QA_DISPOSITION,
-                null, null, null, null, null, null, null, "EDHR_NONCONFORMANCE_REVIEW", reviewId,
-                "eDHR不合格评审处置", ACTION_QA_DISPOSITION, comment, null, null, aggregateHash, null);
+        return signBusinessAction(actorId, 0L, password, comment, ACTION_QA_DISPOSITION,
+                "EDHR_NONCONFORMANCE_REVIEW", reviewId, "eDHR不合格评审处置", aggregateHash).signatureId();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -222,15 +245,19 @@ public class MesProBatchRecordExecutionSignatureService {
         if (reviewId == null || reviewId <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
-        return recordSignatureForActor(actorId, 0L, password, comment, ACTION_NONCONFORMANCE_REVIEW_CREATE,
-                null, null, null, null, null, null, null, "EDHR_NONCONFORMANCE_REVIEW", reviewId,
-                "eDHR不合格评审创建", ACTION_NONCONFORMANCE_REVIEW_CREATE, comment, null, null, aggregateHash, null);
+        return signBusinessAction(actorId, 0L, password, comment, ACTION_NONCONFORMANCE_REVIEW_CREATE,
+                "EDHR_NONCONFORMANCE_REVIEW", reviewId, "eDHR不合格评审创建", aggregateHash).signatureId();
+    }
+
+    // Deviation initiation can lock the receiver's user row before it writes the signature.
+    public AuthenticatedSigner authenticateDeviation(Long actorId, String credential, String requestKey) {
+        return authentication.authenticate(actorId, credential, requestKey);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public Long recordDeviationInitiationSignature(Long actorId, Long batchExecutionId,
                                                    Long deviationId, String deviationCode,
-                                                   String batchExecutionCode, String password,
+                                                   String batchExecutionCode, AuthenticatedSigner signer,
                                                    String contentHash) {
         if (batchExecutionId == null || batchExecutionId <= 0
                 || deviationId == null || deviationId <= 0
@@ -238,30 +265,26 @@ public class MesProBatchRecordExecutionSignatureService {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
         String intent = "发起偏差 " + deviationCode + "，批记录 " + batchExecutionCode;
-        return recordSignatureForActor(actorId, 0L, password, intent, ACTION_DEVIATION_INITIATION,
-                null, null, null, null, null, null, null,
-                "EDHR_DEVIATION", deviationId, intent, ACTION_DEVIATION_INITIATION,
-                intent, null, null, contentHash, null);
+        return signDeviation(actorId, signer, ACTION_DEVIATION_INITIATION, "EDHR_DEVIATION", deviationId,
+                intent, ACTION_DEVIATION_INITIATION, intent, null, contentHash);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public Long recordActiveOrderDeviationInitiationSignature(Long actorId, Long activeOrderId,
-            Long deviationId, String deviationCode, String workOrderCode, String password, String contentHash) {
+            Long deviationId, String deviationCode, String workOrderCode, AuthenticatedSigner signer, String contentHash) {
         if (activeOrderId == null || activeOrderId <= 0 || deviationId == null || deviationId <= 0
                 || StrUtil.isBlank(deviationCode) || StrUtil.isBlank(contentHash)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
         String intent = "发起偏差 " + deviationCode + "，活跃订单#" + activeOrderId + "，工单 " + workOrderCode;
-        return recordSignatureForActor(actorId, 0L, password, intent, ACTION_DEVIATION_INITIATION,
-                null, null, null, null, null, null, null,
-                "EDHR_DEVIATION", deviationId, intent, ACTION_DEVIATION_INITIATION,
-                intent, null, null, contentHash, null);
+        return signDeviation(actorId, signer, ACTION_DEVIATION_INITIATION, "EDHR_DEVIATION", deviationId,
+                intent, ACTION_DEVIATION_INITIATION, intent, null, contentHash);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public Long recordDeviationHandlingSignature(Long actorId, Long deviationId, Long handlingId,
                                                  String deviationCode, String node, Integer contentVersion,
-                                                 String contentHash, String password, String comment) {
+                                                 String contentHash, AuthenticatedSigner signer, String comment) {
         if (deviationId == null || deviationId <= 0 || handlingId == null || handlingId <= 0
                 || StrUtil.isBlank(deviationCode) || StrUtil.isBlank(node)
                 || contentVersion == null || contentVersion <= 0 || StrUtil.isBlank(contentHash)) {
@@ -277,10 +300,85 @@ public class MesProBatchRecordExecutionSignatureService {
             default -> throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         };
         String intent = "偏差 " + deviationCode + " 处理节点 " + node;
-        return recordSignatureForActor(actorId, 0L, password, intent, actionType,
-                null, null, null, null, null, null, null,
-                "EDHR_DEVIATION_HANDLING", handlingId, intent, node, comment,
-                (long) contentVersion, contentHash, contentHash, null);
+        return signDeviation(actorId, signer, actionType, "EDHR_DEVIATION_HANDLING", handlingId,
+                intent, node, StrUtil.blankToDefault(StrUtil.trim(comment), intent), contentVersion.longValue(), contentHash);
+    }
+
+    private Long signDeviation(Long actorId, AuthenticatedSigner signer, String action, String source,
+                               Long sourceId, String intent, String decision, String reason, Long version, String hash) {
+        String subjectId = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, action,
+                null, null, null, null, null, null, null, source, sourceId, intent, decision,
+                version, version == null ? null : hash, hash, null);
+        return writeSnapshot(actorId, signer, action, subjectId, source, sourceId, reason, hash).signatureId();
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ElectronicSignatureResult recordReleaseSubmission(Long actorId, Long batchId, Long transactionId,
+            String credential, String reason, String requestKey) {
+        if (batchId == null || batchId <= 0 || transactionId == null || transactionId <= 0
+                || StrUtil.hasBlank(reason, requestKey)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
+        }
+        String hash = DigestUtil.sha256Hex(JsonUtils.toJsonString(List.of(
+                ACTION_RELEASE_SUBMIT, batchId, transactionId, actorId, reason, requestKey)));
+        return signBusinessAction(actorId, batchId, credential, reason, ACTION_RELEASE_SUBMIT,
+                "EDHR_RELEASE_TRANSACTION", transactionId, "负责人提交放行申请", hash);
+    }
+
+    private ElectronicSignatureResult signBusinessAction(Long actorId, Long executionId, String credential,
+            String opinion, String action, String source, Long sourceId, String title, String hash) {
+        String subjectId = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(executionId, action,
+                null, null, null, null, null, null, null, source, sourceId, title, action, null, null, hash, null);
+        if (ACTION_PQC_RELEASE.equals(action)) {
+            subjectId = MesBatchRecordSignatureSubjectAdapter.withOpinionSource(subjectId, opinion);
+        }
+        String reason = StrUtil.blankToDefault(StrUtil.trim(opinion), action);
+        var signer = authentication.authenticate(actorId, credential, subjectId);
+        return writeSnapshot(actorId, signer, action, subjectId, source, sourceId, reason, hash);
+    }
+
+    private ElectronicSignatureResult writeSnapshot(Long actorId, AuthenticatedSigner signer, String action,
+            String subjectId, String source, Long sourceId, String reason, String hash) {
+        if (signer == null || !AuthorizedSignatureIdentity.SYSTEM_USER.equals(signer.domain())
+                || !signer.actorId().equals(actorId) || !signer.operatorId().equals(actorId)
+                || !signer.tenantId().equals(TenantContextHolder.getRequiredTenantId())
+                || !actorId.equals(SecurityFrameworkUtils.getLoginUserId())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
+        }
+        gxpAuditService.assertLedgerLockHeld();
+        systemSigners.lockAndRevalidate(signer, clock.instant());
+        authorizationService.validateElectronicSignatureEnabledLocked(actorId);
+        var user = adminUserApi.getUser(actorId);
+        if (user == null || StrUtil.isBlank(user.getNickname())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
+        }
+        var image = signatureImages.requireActiveSnapshotLocked(actorId);
+        // Only the frozen version and file metadata belong in the signed content, never the image bytes.
+        var captured = JsonUtils.parseTree(JsonUtils.toJsonString(Map.of("state", "CAPTURED", "snapshot", Map.of(
+                "imageId", image.getImageId().toString(), "versionNo", image.getVersionNo().toString(),
+                "fileId", image.getFileId().toString(), "fileUrl", image.getFileUrl(), "sha256", image.getSha256(),
+                "contentType", image.getContentType(), "fileSize", image.getFileSize().toString(),
+                "imageStatus", image.getImageStatus(), "verifiedStatus", image.getVerifiedStatus()))));
+        String subjectVersion = MesBatchRecordSignatureSubjectAdapter.subjectVersion(subjectId);
+        String subjectType = MesBatchRecordSignatureSubjectAdapter.SUBJECT_TYPE;
+        var command = new ElectronicSignatureCommand(subjectAdapter.moduleCode(), action, subjectType, subjectId,
+                subjectVersion, null, reason, "MES|" + actorId + "|" + action + "|" + DigestUtil.sha256Hex(subjectId),
+                null, null);
+        var subject = subjectAdapter.loadAndAuthorize(new SignatureSubjectCommand(actorId, command.moduleCode(),
+                action, subjectType, subjectId, subjectVersion, reason));
+        var definition = subjectAdapter.supportedActions().stream()
+                .filter(item -> item.actionCode().equals(action)).findFirst().orElseThrow();
+        Map<String, String> key = new java.util.LinkedHashMap<>();
+        key.put("source", source);
+        key.put("id", sourceId.toString());
+        if (hash != null) key.put("contentHash", hash);
+        var stableKey = JsonUtils.parseTree(JsonUtils.toJsonString(key));
+        var request = new AuthenticatedSignatureRequest(command, subject, definition, stableKey, user.getNickname(), captured);
+        var signed = signatureWriter.executeAuthenticated(request, signer);
+        MesSignatureContentProtocol.parseVerifiedContent(signatureVerifier.requireVerifiedFact(signed.signatureId()),
+                signer.tenantId());
+        signatureImages.markReferencedLocked(actorId, image.getImageId());
+        return signed;
     }
 
     public void validatePqcSubmitSignature(Long actorId, String password) {
@@ -934,8 +1032,7 @@ public class MesProBatchRecordExecutionSignatureService {
                         : "MES|" + actorId + "|" + actionType + "|" + subjectId,
                 businessOccurredAt(signatureTimeEvidence),
                 businessTimeZone(signatureTimeEvidence));
-        if (!Set.of(ACTION_PRODUCTION_SUBMIT, ACTION_PQC_SUBMIT, ACTION_TEAM_LEADER_REVIEW, ACTION_PQC_RELEASE, ACTION_QA_DISPOSITION, ACTION_NONCONFORMANCE_REVIEW_CREATE,
-                ACTION_MARKET_RELEASE, ACTION_MARKET_RELEASE_REJECT).contains(actionType)) {
+        if (!Set.of(ACTION_PRODUCTION_SUBMIT, ACTION_PQC_SUBMIT, ACTION_TEAM_LEADER_REVIEW).contains(actionType)) {
             return electronicSignatureService.sign(command);
         }
         AdminUserDO signer = adminUserService.getUser(actorId);

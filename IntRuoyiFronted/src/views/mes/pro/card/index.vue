@@ -81,7 +81,7 @@
       <el-table-column label="产品物料名称" align="center" prop="itemName" min-width="120" />
       <el-table-column label="规格型号" align="center" prop="specification" width="120" />
       <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-      <el-table-column label="流转数量" align="center" prop="transferedQuantity" width="100" />
+      <el-table-column label="流转数量" align="center" :formatter="decimalColumn" prop="transferedQuantity" width="100" />
       <el-table-column label="单据状态" align="center" prop="status" min-width="100">
         <template #default="scope">
           <dict-tag :type="DICT_TYPE.MES_PRO_WORK_ORDER_STATUS" :value="scope.row.status" />
@@ -145,6 +145,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { checkPermi } from '@/utils/permission'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'

@@ -34,6 +34,7 @@
           type="text"
           inputmode="decimal"
           aria-label="当前件测量值"
+          v-decimal-display
           :value="valueAt(current)"
           :aria-invalid="status(current) === '数字无效'"
           @input="update(current, $event)"
@@ -58,7 +59,7 @@
           type="button"
           @click="selectPiece(index)"
         >
-          第 {{ index + 1 }} 件：{{ valueAt(index) || '未填' }} {{ unit }}
+          第 {{ index + 1 }} 件：{{ displayDecimal(valueAt(index)) || '未填' }} {{ unit }}
         </button>
       </div>
       <p>测量值保存在当前检验草稿中，确认后统一签名提交。</p>
@@ -86,6 +87,7 @@
                 inputmode="decimal"
                 data-pqc-piece-number-input
                 :aria-label="`第 ${piece} 件测量值`"
+                v-decimal-display
                 :value="valueAt(piece - 1)"
                 :aria-invalid="status(piece - 1) === '数字无效'"
                 @input="update(piece - 1, $event)"
@@ -119,7 +121,7 @@
           <tbody
             ><tr v-for="(value, index) in preview.values" :key="index"
               ><td>{{ index + 1 }}</td
-              ><td>{{ value || '空行' }}</td
+              ><td>{{ displayDecimal(value) || '空行' }}</td
               ><td>{{ valueStatus(value) }}</td></tr
             ></tbody
           >
@@ -140,6 +142,8 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { isPqcNumericValue, parsePqcNumericColumn } from './pqcNumericEntry'
 

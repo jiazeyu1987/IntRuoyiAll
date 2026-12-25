@@ -17,7 +17,7 @@ function component(file, api = {}, props = {}, crypto = httpCrypto) {
   assert.deepEqual(template.errors, [])
   const code = ts.transpileModule(script.content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
   const module = { exports: {} }, emitted = [], notices = []
-  const ranges = { exports: {} }
+  const ranges = { exports: {}, require: require('../helpers/decimalDisplay.cjs').requireDisplay }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'src/views/mes/pro/shared/parameterRanges.ts'), 'utf8'),
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, ranges)
   const diffModule = { exports: {} }

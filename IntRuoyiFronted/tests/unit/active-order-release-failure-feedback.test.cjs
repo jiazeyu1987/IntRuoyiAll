@@ -112,7 +112,7 @@ test('无报工、无检验时可人工确认带异常申请，不补写数量�
   h.context.ElMessageBox.confirm = async (_, title, options) => { button = options.confirmButtonText }
   h.context.applyTeamLeaderActiveOrderRelease = async data => { payload = data }
   await h.context.run(row)
-  assert.equal(button, '确认异常并继续')
+  assert.equal(button, '确认完工')
   assert.equal(payload.confirmIncompleteProgress, true)
   assert.deepEqual(Object.keys(payload).sort(), ['activeOrderId', 'applyRemark', 'confirmIncompleteProgress', 'idempotencyKey'])
   assert.deepEqual(h.errors, [])

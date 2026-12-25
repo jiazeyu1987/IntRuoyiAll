@@ -111,9 +111,14 @@ class MesPqcLeaderActiveTaskServiceTest {
         when(regulationMapper.selectBatchIds(List.of(REGULATION_ID))).thenReturn(List.of(
                 MesQaInspectionRegulationDO.builder().id(REGULATION_ID).regulationCode("COMMON")
                         .regulationName("通用规程").ownerModule(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON).build()));
+        when(regulationProcessMapper.selectBatchIds(List.of(QA_PROCESS_ID))).thenReturn(List.of(
+                MesQaInspectionRegulationProcessDO.builder().id(QA_PROCESS_ID)
+                        .regulationVersionId(REGULATION_VERSION_ID).processCode("QA-PACK")
+                        .processName("大中包装过程检验规程").sort(1).build()));
         var result = service.listActiveTasks();
         assertEquals(1, result.size());
         assertEquals("COMMON", result.get(0).getQaRegulationCode());
+        assertEquals("中大包装", result.get(0).getQaProcessName());
     }
 
     private void stubFormalContext(long regulationVersionId) {

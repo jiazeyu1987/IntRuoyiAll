@@ -38,7 +38,7 @@
           </el-col>
           <el-col :xs="24" :md="12">
             <el-form-item label="签名凭据">
-              <SignatureCredentialInput
+              <SignatureCredentialInput :signature="signatureFields" :key="revisionForm.eventId"
                 v-model="revisionForm.signaturePassword"
               />
             </el-form-item>
@@ -131,6 +131,7 @@
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BusinessJsonInput from '@/components/BusinessData/BusinessJsonInput.vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -138,6 +139,8 @@ import {
   type ProcessPoolEventRevisionFieldChangeVO,
   type ProcessPoolEventRevisionUpdateReqVO
 } from '@/api/mes/pro/processpool/eventRevision'
+
+const signatureFields = createSignature()
 
 defineOptions({ name: 'MesProProcessPoolEventRevision' })
 
@@ -219,7 +222,7 @@ const buildRequestPayload = (): ProcessPoolEventRevisionUpdateReqVO => {
     eventId: requirePositiveNumber(revisionForm.eventId, '工序提交记录编号'),
     afterPayload: revisionForm.afterPayloadJson.trim(),
     changeReason: revisionForm.changeReason.trim(),
-    signaturePassword: revisionForm.signaturePassword.trim(),
+    ...signatureFields.capture(), signaturePassword: revisionForm.signaturePassword.trim(),
     changedFields: changedFields.value.map((item) => ({ ...item }))
   }
 }

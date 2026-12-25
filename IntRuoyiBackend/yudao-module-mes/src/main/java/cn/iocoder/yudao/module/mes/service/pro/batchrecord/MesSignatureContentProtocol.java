@@ -71,7 +71,10 @@ public final class MesSignatureContentProtocol {
                 if(!business.has(key)) throw invalid("MES_SIGNATURE_METADATA_MISSING");
                 business.remove(key);
             }
-        } else business.remove("signatureIdentity");
+        } else {
+            business.remove("signatureIdentity");
+            business.remove("signatureImage");
+        }
         String userOpinion = userOpinion(subject, fact);
         String expectedJson = MesBatchRecordSignatureSubjectAdapter.canonicalBusinessContent(
                 fact.subjectId(), fact.actionCode(), fact.reason());
@@ -176,7 +179,7 @@ public final class MesSignatureContentProtocol {
                 || !Objects.equals(tenantId, expectedTenantId) || !Objects.equals(tenantId, fact.tenantId())
                 || !Objects.equals(signerId, fact.actorId())
                 || !("SYSTEM_USER".equals(domain)
-                    && (SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD") || v2 && SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_PASSWORD") && Objects.equals(signerId,operatorId))
+                    && (SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD") || SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_PASSWORD") && Objects.equals(signerId,operatorId))
                     || "MES_EMPLOYEE_PROFILE".equals(domain)
                     && SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD")))
             throw invalid("MES_SIGNATURE_IDENTITY_CONFLICT");

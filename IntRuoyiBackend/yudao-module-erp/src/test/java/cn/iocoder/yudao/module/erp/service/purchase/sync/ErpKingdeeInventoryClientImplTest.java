@@ -20,6 +20,129 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class ErpKingdeeInventoryClientImplTest {
 
+    private static final LocalDateTime START = LocalDateTime.of(2026, 1, 1, 0, 0);
+    private static final String SERVICES = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.";
+
+    private static String inventoryRow(int id, String material, String warehouse, String lot, int qty, boolean change) {
+        return "[\"%s\",\"Product\",null,%d,\"%s\",\"Warehouse\",\"%s\",\"PCS\",\"O\",\"Org\",%s%d]"
+                .formatted(material, qty, warehouse, lot, change ? "\"2026-01-01 10:00:00\"," : "", id);
+    }
+
+    private static void expectPage(MockRestServiceServer server, String filter, String rows) {
+        server.expect(requestTo(SERVICES + "DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(header(HttpHeaders.COOKIE, "session=inventory"))
+                .andExpect(content().string(containsString(filter)))
+                .andExpect(content().string(containsString("FID+ASC")))
+                .andRespond(withSuccess(rows, MediaType.APPLICATION_JSON));
+    }
+
+    private static void expectChanges(MockRestServiceServer server, String changes) {
+        server.expect(requestTo(SERVICES + "AuthService.ValidateUser.common.kdsvc"))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "session=inventory; Path=/"));
+        expectPage(server, "FUpdateTime", changes);
+        if (!changes.equals("[]")) expectPage(server, "FID+%3E", "[]");
+    }
+
+    @Test void autoSnapshotLogsInOnceAndUsesThreeBatchesFor65Groups() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        var client = new ErpKingdeeInventoryClientImpl(rest);
+        expectChanges(server, groupRows(1, 65, true));
+        for (int first : List.of(1, 33, 65)) {
+            int last = Math.min(first + 31, 65);
+            expectPage(server, "FMATERIALID.FNumber+%3D+%27M" + first + "%27", groupRows(first, last, false));
+            expectPage(server, "FID+%3E+%27" + last + "%27", "[]");
+        }
+        var rows = client.fetchChangedInventorySnapshot(buildProperties("https://k3.example.com"), START, START.plusDays(1));
+        assertEquals(65, rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            assertEquals("M" + (i + 1), rows.get(i).getMaterialNumber());
+            assertEquals(7, rows.get(i).getQuantity().intValueExact());
+        }
+        server.verify();
+    }
+
+    private static String groupRows(int first, int last, boolean changed) {
+        return java.util.stream.IntStream.rangeClosed(first, last)
+                .mapToObj(id -> inventoryRow(id, "M" + id, "W", "L", changed ? 1 : 7, changed))
+                .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+    }
+
+    @Test void autoSnapshotReadsAllPagesBeforeZeroingMissingGroupsAndRetainsUnchangedLots() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectChanges(server, "[" + inventoryRow(1, "M", "W1", "L1", 1, true) + ","
+                + inventoryRow(2, "M", "W1", "L2", 2, true) + ","
+                + inventoryRow(3, "M", "W2", "L3", 3, true) + ","
+                + inventoryRow(4, "M", "W3", "L4", 4, true) + "]");
+        expectPage(server, "+or+", "[" + inventoryRow(1, "M", "W1", "L1", 0, false) + "]");
+        expectPage(server, "FID+%3E+%271%27", "[" + inventoryRow(3, "M", "W2", "L3", 8, false) + ","
+                + inventoryRow(9, "M", "W1", "UNCHANGED", 6, false) + "]");
+        expectPage(server, "FID+%3E+%279%27", "[]");
+        var rows = new ErpKingdeeInventoryClientImpl(rest)
+                .fetchChangedInventorySnapshot(buildProperties("https://k3.example.com"), START, START.plusDays(1));
+        assertEquals(List.of("W1", "W1", "W2", "W3"), rows.stream().map(ErpKingdeeInventoryRow::getWarehouseNumber).toList());
+        assertEquals(List.of("L1", "UNCHANGED", "L3", "L4"), rows.stream().map(ErpKingdeeInventoryRow::getLotNumber).toList());
+        assertEquals(List.of(0, 6, 8, 0), rows.stream().map(row -> row.getQuantity().intValueExact()).toList());
+        server.verify();
+    }
+
+    @Test void autoSnapshotRejectsUnexpectedGroupsAndRepeatedSourceIds() {
+        for (String wrongPage : List.of("[" + inventoryRow(2, "M1", "OTHER", "L", 1, false) + "]",
+                groupRows(1, 1, false))) {
+            var rest = new RestTemplate();
+            var server = MockRestServiceServer.bindTo(rest).build();
+            expectChanges(server, groupRows(1, 1, true));
+            expectPage(server, "FMATERIALID.FNumber", groupRows(1, 1, false));
+            expectPage(server, "FID+%3E", wrongPage);
+            assertThrows(IllegalStateException.class, () -> new ErpKingdeeInventoryClientImpl(rest)
+                    .fetchChangedInventorySnapshot(buildProperties("https://k3.example.com"), START, START.plusDays(1)));
+            server.verify();
+        }
+    }
+
+    @Test void failedSecondPageMustNotTurnUnseenGroupsIntoZeroStock() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectChanges(server, groupRows(1, 2, true));
+        expectPage(server, "+or+", groupRows(1, 1, false));
+        expectPage(server, "FID+%3E", "{\"IsSuccess\":false,\"Errors\":[{\"Message\":\"query rejected\"}]}");
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> new ErpKingdeeInventoryClientImpl(rest).fetchChangedInventorySnapshot(
+                        buildProperties("https://k3.example.com"), START, START.plusDays(1)));
+        server.verify();
+    }
+
+    @Test void rejectedChangeIsReportedOnceAndCannotBeReplacedByAnotherLotInItsGroup() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        var client = new ErpKingdeeInventoryClientImpl(rest);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        String invalid = inventoryRow(1, "M1", "W", "BAD", 1, true).replace("\"Product\"", "null");
+        expectChanges(server, "[" + invalid + "," + inventoryRow(2, "M1", "W", "L", 1, true) + ","
+                + inventoryRow(3, "M2", "W", "L", 2, true) + "]");
+        expectPage(server, "FMATERIALID.FNumber+%3D+%27M2%27", groupRows(2, 2, false));
+        expectPage(server, "FID+%3E", "[]");
+        var rows = client.fetchChangedInventorySnapshot(buildProperties("https://k3.example.com"), START, START.plusDays(1));
+        assertEquals(2, rows.size());
+        org.junit.jupiter.api.Assertions.assertNotNull(rows.get(0).getSourceReadFailure());
+        assertEquals("M2", rows.get(1).getMaterialNumber());
+        org.mockito.Mockito.verify(executor).rejectRead(org.mockito.Mockito.eq("O|W|M1|BAD"),
+                org.mockito.Mockito.eq("M1"), org.mockito.Mockito.eq("INVENTORY_READ"), org.mockito.Mockito.any());
+        server.verify();
+    }
+
+    @Test void autoSnapshotWithoutChangesDoesNotReadAnyGroups() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectChanges(server, "[]");
+        assertEquals(List.of(), new ErpKingdeeInventoryClientImpl(rest)
+                .fetchChangedInventorySnapshot(buildProperties("https://k3.example.com"), START, START.plusDays(1)));
+        server.verify();
+    }
+
     @Test
     void invalidIncrementalCursorIsFatalBeforeRecordIsolation() {
         var client = new ErpKingdeeInventoryClientImpl(new RestTemplate());

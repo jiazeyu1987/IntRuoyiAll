@@ -10,6 +10,11 @@ import java.util.List;
 @Mapper
 public interface ShowroomChangeRequestMapper extends BaseMapperX<ShowroomChangeRequestDO> {
 
+    default ShowroomChangeRequestDO selectForSignature(Long id) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomChangeRequestDO>()
+                .eq(ShowroomChangeRequestDO::getId, id).last("FOR UPDATE"));
+    }
+
     default List<ShowroomChangeRequestDO> selectListByTarget(String targetType, Long targetId) {
         return selectList(new LambdaQueryWrapperX<ShowroomChangeRequestDO>()
                 .eq(ShowroomChangeRequestDO::getTargetType, targetType)

@@ -56,7 +56,7 @@
                 <span v-if="row[column.key] == null" :title="row.readBlockReason"
                   >无法读取</span
                 >
-                <span v-else>{{ row[column.key] }}%</span>
+                <span v-else>{{ formatProgress(row[column.key]) }}%</span>
               </template>
               <template v-else-if="column.key === 'status'">
                 <el-tag
@@ -67,7 +67,9 @@
               </template>
               <span v-else-if="column.key === 'joinedAt'">{{ formatDate(row.joinedAt) }}</span>
               <WorkOrderCodeLink :code="row.workOrderCode" v-else-if="column.key === 'workOrderCode'" />
-              <ProductCodeLink v-else-if="column.key === 'productCode'" :code="row.productCode" /><span v-else>{{ row[column.key] }}</span>
+              <ProductCodeLink v-else-if="column.key === 'productCode'" :code="row.productCode" />
+              <span v-else-if="column.key === 'quantity'">{{ displayDecimal(row.quantity) }}</span>
+              <span v-else>{{ row[column.key] }}</span>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="100" fixed="right" align="center">
@@ -85,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -107,6 +110,7 @@ import { resolveInProcessOrderStatus } from './inProcessOrderStatus'
 import { formatDate } from '@/utils/formatTime'
 
 defineOptions({ name: 'MesInProcessOrder' })
+const formatProgress = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format
 const router = useRouter()
 const openDetail = (row: InProcessOrder) => {
   const activeOrderId = parsePositiveRouteQueryId(row.id)

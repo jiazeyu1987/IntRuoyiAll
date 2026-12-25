@@ -167,6 +167,7 @@ public class MesNcrScopeAuditTransactionTest {
         signatureUsers = new AdminUserApiImpl();
         inject(signatureUsers, "userService", tx(userService));
         inject(signatureUsers, "userMapper", session.getMapper(AdminUserMapper.class));
+        inject(signatureUsers, "userPostMapper", mock(cn.iocoder.yudao.module.system.dal.mysql.dept.UserPostMapper.class));
         // sign() resolves the formal credential type through the provider, then reauthenticates
         // through AdminUserApi. PIN authentication does not consult password-age configuration.
         signatureAuthentication = (SystemSignatureAuthenticationService) tx(new SystemSignatureAuthenticationService(
@@ -808,6 +809,7 @@ public class MesNcrScopeAuditTransactionTest {
         var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
         inject(kernel, "signatureRecordMapper", records);
         inject(kernel, "adminUserApi", signatureUsers);
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(kernel);
         inject(kernel, "authenticationProviders", List.of(signatureAuthentication));
         inject(kernel, "subjectAdapters", List.of(new MesBatchRecordSignatureSubjectAdapter()));
         inject(kernel, "gxpAuditService", actualAudit);
@@ -841,21 +843,28 @@ public class MesNcrScopeAuditTransactionTest {
 
     /** Use the actual NCR business signer and kernel, with the existing real PIN provider and user service. */
     private void useRealNcrCreationSigner() {
-        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
-        inject(kernel, "signatureRecordMapper", signatures);
-        inject(kernel, "adminUserApi", signatureUsers);
-        inject(kernel, "authenticationProviders", List.of(signatureAuthentication));
-        inject(kernel, "subjectAdapters", List.of(new MesBatchRecordSignatureSubjectAdapter()));
-        inject(kernel, "gxpAuditService", actualAudit);
+        var auth = new MesSystemSignatureAuthenticator();
+        inject(auth, "authentication", tx(new cn.iocoder.yudao.module.signature.service.ElectronicSignatureAuthenticationFacade(
+                List.of(signatureAuthentication))));
+        var clock = java.time.Clock.systemUTC();
         var business = new MesProBatchRecordExecutionSignatureService();
+        inject(business, "authentication", tx(auth));
+        inject(business, "clock", clock);
+        inject(business, "systemSigners", signatureAuthentication);
         inject(business, "adminUserApi", signatureUsers);
-        inject(business, "adminUserService", ReflectionTestUtils.getField(signatureUsers, "userService"));
-        var authorization = mock(cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService.class);
-        when(authorization.isElectronicSignatureEnabled(21L)).thenReturn(true);
-        inject(business, "authorizationService", authorization);
-        // Organization lookups and the authorization boundary are doubles; PIN authentication is real.
-        inject(business, "permissionService", mock(cn.iocoder.yudao.module.system.service.permission.PermissionService.class));
-        inject(business, "electronicSignatureService", tx(kernel));
+        inject(business, "gxpAuditService", actualAudit);
+        inject(business, "subjectAdapter", new MesBatchRecordSignatureSubjectAdapter());
+        inject(business, "signatureWriter", tx(new cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor(
+                signatures, actualAudit, List.of(signatureAuthentication), clock)));
+        inject(business, "signatureVerifier", verifiedFacts);
+        // Use the real provider, PIN, ledger and evidence verification with a fixed authorized image.
+        inject(business, "authorizationService", mock(cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService.class));
+        var images = mock(cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageService.class);
+        when(images.requireActiveSnapshotLocked(21L)).thenReturn(
+                cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageSnapshot.builder()
+                        .imageId(71L).versionNo(3).fileId(91L).fileUrl("/file/91").sha256("a".repeat(64))
+                        .contentType("image/png").fileSize(512L).imageStatus("ACTIVE").verifiedStatus("VALID").build());
+        inject(business, "signatureImages", images);
         inject(service, "signatureService", tx(business));
         jdbc.update("INSERT INTO mes_pro_edhr_batch_execution_origin(id,tenant_id,batch_execution_id,"
                 + "active_order_id,work_order_id,entry_type) VALUES(9101,1,9001,8101,3001,'ACTIVE_ORDER_COMPLETION')");
@@ -872,7 +881,9 @@ public class MesNcrScopeAuditTransactionTest {
         var review = service.create(signedCreationRequest(SIGNATURE_PIN));
         var record = signatures.selectList(null).get(0);
         assertEquals("NONCONFORMANCE_REVIEW_CREATE", record.getActionCode());
-        assertEquals("SESSION_PLUS_SELECTED_USER_PIN", record.getAuthenticationMethod());
+        assertEquals("SESSION_PLUS_PIN", record.getAuthenticationMethod());
+        assertEquals("V2", record.getEvidenceFormatVersion());
+        assertEquals("CAPTURED", JsonUtils.parseTree(record.getCanonicalContentJson()).at("/signatureImage/state").asText());
         var evidence = signatureQuery.getById(record.getId());
         assertEquals("SYSTEM_USER", evidence.identityDomain());
         assertEquals("SNAPSHOT", evidence.identitySnapshotStatus());
@@ -903,7 +914,7 @@ public class MesNcrScopeAuditTransactionTest {
         var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.create(signedCreationRequest("000000")));
         assertEquals(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.ESIGN_IDENTITY_BAD_CREDENTIALS.getCode(), failure.getCode());
-        assertRestored(before);
+        assertCreationRolledBack(before, "BAD_CREDENTIALS");
     }
 
     @Test
@@ -913,6 +924,18 @@ public class MesNcrScopeAuditTransactionTest {
         installFailureTrigger();
         assertThrows(RuntimeException.class, () -> service.create(signedCreationRequest(SIGNATURE_PIN)));
         assertTrue(FAILURE_SAW_WRITES.get(), "Failure must follow actual business, signature and both audit writes");
+        assertCreationRolledBack(before, "SUCCESS");
+    }
+
+    private void assertCreationRolledBack(Map<String, List<Map<String, Object>>> before, String outcome) {
+        // Authentication is independent of the business transaction, even on a subsequent rollback.
+        String table = "system_signature_authentication_event";
+        assertTrue(before.get(table).isEmpty());
+        var events = jdbc.queryForList("SELECT * FROM " + table);
+        assertEquals(1, events.size());
+        assertEquals(outcome, events.get(0).get("outcome"));
+        assertEquals(21L, ((Number) events.get(0).get("actor_id")).longValue());
+        before.put(table, events);
         assertRestored(before);
     }
 

@@ -14,7 +14,6 @@
         :disabled="disabled || uploading"
         :before-upload="beforeUpload"
         :http-request="uploadSop"
-        accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
       >
         <el-button
           :disabled="disabled || uploading"
@@ -60,8 +59,7 @@
         </template>
       </el-dialog>
       <p class="text-12px text-[var(--el-text-color-secondary)]">
-        支持 PDF、Word（DOC、DOCX）、PNG、JPG、JPEG、WebP，小于
-        5MB。保存仅修改当前草稿，发布后生效。
+        文件须小于 5MB，发布后生效。
       </p>
     </template>
     <RouteSopLibrary
@@ -138,10 +136,6 @@ const setUploading = (value: boolean) => {
 }
 const beforeUpload: UploadProps['beforeUpload'] = (file) => {
   if (props.fileUrl || !props.editable || props.disabled || uploading.value) return false
-  if (!/\.(pdf|docx?|png|jpe?g|webp)$/i.test(file.name)) {
-    message.error('请选择 PDF、Word（DOC、DOCX）或 PNG、JPG、JPEG、WebP 图片')
-    return false
-  }
   if (!file.size || file.size >= 5 * 1024 * 1024) {
     message.error('SOP 文件不能为空，且必须小于 5MB')
     return false

@@ -43,6 +43,7 @@
         <el-input-number
           v-model="formData.changeRate"
           :step="1"
+          v-decimal-display
           :precision="4"
           :min="0"
           class="!w-1/1"
@@ -70,6 +71,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { getBoolDictOptions, getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { MdUnitMeasureApi, MdUnitMeasureVO } from '@/api/mes/md/unitmeasure'
 import { CommonStatusEnum } from '@/utils/constants'

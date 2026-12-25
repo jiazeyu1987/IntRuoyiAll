@@ -162,6 +162,8 @@ class MesSignatureContentProtocolTest {
         ReflectionTestUtils.setField(writer,"authenticationProviders",List.of(systemIdentity,employeeIdentity));
         ReflectionTestUtils.setField(writer, "signatureRecordMapper", records);
         ReflectionTestUtils.setField(writer, "adminUserApi", users);
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(writer);
+        when(users.getUser(anyLong())).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setNickname("签署时姓名"));
         ReflectionTestUtils.setField(writer, "gxpAuditService", auditWriter);
         ReflectionTestUtils.setField(writer, "subjectAdapters", List.of(adapter));
         var verifier = new SignatureCreationVerificationService();
@@ -214,7 +216,7 @@ class MesSignatureContentProtocolTest {
         assertEquals("V1", content.formatVersion());
         assertEquals("0", content.subject().executionId());
         assertEquals("", content.subject().signatureChallengeHash());
-        assertNull(content.identity());
+        assertEquals("签署时姓名", content.identity().displayName());
         assertNull(content.opinionSource());
         assertBusiness(content.businessContentJson(), expectedBusiness(parts, "PRODUCTION_SUBMIT", "生产提交", null), false);
         assertOriginal(fact);
@@ -249,9 +251,9 @@ class MesSignatureContentProtocolTest {
         assertNull(content.opinionSource());
         assertNull(content.userOpinion());
         assertNull(content.subject().opinionSource());
-        assertNull(content.identity());
+        assertEquals("签署时姓名", content.identity().displayName());
         assertFalse(tree(content.businessContentJson()).has("opinionSource"));
-        assertTrue(fact.verification().reasonCodes().contains("IDENTITY_SNAPSHOT_MISSING"));
+        assertFalse(fact.verification().reasonCodes().contains("IDENTITY_SNAPSHOT_MISSING"));
         assertBusiness(content.businessContentJson(), expectedFull("APPROVE", "审批节点", "APPROVE", null), false);
     }
 
@@ -375,26 +377,20 @@ class MesSignatureContentProtocolTest {
     }
 
     @Test
-    void controlledExplicitNullIdentityRemainsMissingWithoutFillingCurrentName() {
+    void producerCannotOverrideSignerWithNull() {
         installControlledProducer(MODULE, TYPE, "APPROVE", snapshot -> {
             ObjectNode body = (ObjectNode) tree(snapshot.canonicalContentJson());
             body.putNull("signatureIdentity");
             return replaceSnapshot(snapshot, TYPE, snapshot.subjectVersion(), body.toString());
         });
-        var fact = sign(realSubject("APPROVE", "审批节点"), "APPROVE", "批准", "ordinary");
-        assertTrue(tree(fact.canonicalContentJson()).get("signatureIdentity").isNull());
-        var content = parse(fact, 1L);
-        assertNull(content.identity());
-        assertTrue(fact.verification().reasonCodes().contains("IDENTITY_SNAPSHOT_MISSING"));
-        assertFalse(tree(content.businessContentJson()).has("signatureIdentity"));
-        assertBusiness(content.businessContentJson(), expectedFull("APPROVE", "审批节点", "批准", null), false);
-        assertOriginal(fact);
+        assertThrows(ServiceException.class, () ->
+                write(realSubject("APPROVE", "审批节点"), MODULE, TYPE, "APPROVE", null, "批准", "ordinary"));
+        verify(records, never()).insert(any(ElectronicSignatureRecordDO.class));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"textual", "outOfRange"})
     void controlledInvalidIdentityHasNoTokenAndNeverBypassesIssuer(String input) {
-        // sign() ordinary preserves this controlled selected-domain snapshot; issuer rejects it.
         installControlledProducer(MODULE, TYPE, "APPROVE", snapshot -> {
             ObjectNode body = (ObjectNode) tree(snapshot.canonicalContentJson());
             var identity = body.putObject("signatureIdentity");
@@ -406,12 +402,10 @@ class MesSignatureContentProtocolTest {
             else identity.put("signerId", new java.math.BigInteger("9223372036854775808"));
             return replaceSnapshot(snapshot, TYPE, snapshot.subjectVersion(), body.toString());
         });
-        write(realSubject("APPROVE", "审批节点"), MODULE, TYPE, "APPROVE", null, "批准", "ordinary");
-        clearPorts();
-        assertThrows(ServiceException.class, () -> verifiedFacts.requireVerifiedFact(10L));
-        verify(records, times(1)).selectById(10L);
-        verify(audits, never()).selectSignatureCreationEvents(anyLong(), anyString());
-        // No token exists: there is intentionally no parser call or manufactured VALID marker.
+        assertThrows(ServiceException.class, () ->
+                write(realSubject("APPROVE", "审批节点"), MODULE, TYPE, "APPROVE", null, "批准", "ordinary"));
+        verify(records, never()).insert(any(ElectronicSignatureRecordDO.class));
+        verify(audits, never()).insert(any(GxpAuditEventDO.class));
     }
 
     @ParameterizedTest

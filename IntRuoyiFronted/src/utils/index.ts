@@ -1,4 +1,5 @@
 import { toNumber } from 'lodash-es'
+import { displayDecimal } from './decimalDisplay'
 import { createSecureUuid } from './uuid'
 
 /**
@@ -366,7 +367,6 @@ export const calculateRelativeRate = (value?: number, reference?: number) => {
 
 // ========== ERP 专属方法 ==========
 
-const ERP_COUNT_DIGIT = 3
 const ERP_PRICE_DIGIT = 2
 
 /**
@@ -393,7 +393,7 @@ export const erpNumberFormatter = (num: number | string | undefined, digit: numb
 }
 
 /**
- * 【ERP】格式化数量，保留三位小数
+ * 【ERP】格式化数量，最多显示两位小数
  *
  * 例如说：库存数量
  *
@@ -401,18 +401,18 @@ export const erpNumberFormatter = (num: number | string | undefined, digit: numb
  * @return 格式化后的数量
  */
 export const erpCountInputFormatter = (num: number | string | undefined) => {
-  return erpNumberFormatter(num, ERP_COUNT_DIGIT)
+  return num == null || !Number.isFinite(Number(num)) ? '' : displayDecimal(num)
 }
 
 // noinspection JSCommentMatchesSignature
 /**
- * 【ERP】格式化数量，保留三位小数
+ * 【ERP】格式化数量，最多显示两位小数
  *
  * @param cellValue 数量
  * @return 格式化后的数量
  */
 export const erpCountTableColumnFormatter = (_, __, cellValue: any, ___) => {
-  return erpNumberFormatter(cellValue, ERP_COUNT_DIGIT)
+  return erpCountInputFormatter(cellValue)
 }
 
 /**

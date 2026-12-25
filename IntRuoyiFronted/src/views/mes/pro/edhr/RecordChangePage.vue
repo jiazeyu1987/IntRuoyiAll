@@ -301,7 +301,7 @@
         <el-form-item v-if="actionMode !== 'approve'" label="审批人" required>
           <RecordChangeUserSelect v-model="actionForm.approverUserId" :load-user-options="getEdhrRecordChangeApprovers" exclude-current-user placeholder="请选择本次变更审批人" />
         </el-form-item>
-        <el-form-item label="签名凭据" required><SignatureCredentialInput v-model="actionForm.password" /></el-form-item>
+        <el-form-item label="签名凭据" required><SignatureCredentialInput :signature="actionFields" v-if="actionVisible" v-model="actionForm.password" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="actionForm.comment" type="textarea" :rows="2" /></el-form-item>
       </el-form>
       <template #footer>
@@ -318,6 +318,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {
   edhrDateTimeFormatter,
   formatEdhrDateTime
@@ -340,6 +341,7 @@ import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import { useUserStore } from '@/store/modules/user'
 import RecordChangeUserSelect from '@/views/system/user/components/UserSelect.vue'
 import { decideEdhrRecordChange, resubmitEdhrRecordChange, getEdhrRecordChangeApprovers, requestVoidExecution, approveVoidExecution, requestReopenBatch, requestReopenExecution, requestSupplement, saveSupplementDraft, submitSupplement, approveReopenBatch, approveReopenExecution, approveSupplement } from '@/api/mes/pro/edhr/change'
+const actionFields = createSignature()
 
 defineOptions({ name: 'MesProFeedbackEdhrRecordChange' })
 
@@ -383,7 +385,7 @@ const performAction = async (draft: boolean) => {
   actionLoading.value = true; actionError.value = ''
   try {
     if (actionMode.value === 'request') {
-      const payload = { ...actionForm, approverUserId: actionForm.approverUserId ? actionForm.approverUserId : undefined,
+      const payload = { ...(draft ? {} : actionFields.capture()), ...actionForm, approverUserId: actionForm.approverUserId ? actionForm.approverUserId : undefined,
         executionId: actionForm.targetScope === 'EXECUTION' ? actionForm.executionId : undefined }
       if (draft) await saveSupplementDraft(payload)
       else if (actionForm.changeType === 'VOID') await requestVoidExecution(payload)
@@ -392,10 +394,10 @@ const performAction = async (draft: boolean) => {
       else await requestReopenExecution(payload)
     } else {
       if (!actionRecord.value?.id) throw new Error('变更记录身份缺失，请重新加载。')
-      const payload = { changeEventId: actionRecord.value.id, password: actionForm.password, comment: actionForm.comment,
+      const payload = { changeEventId: actionRecord.value.id, ...actionFields.capture(), password: actionForm.password, comment: actionForm.comment,
         approverUserId: actionForm.approverUserId ? actionForm.approverUserId : undefined }
       if (actionMode.value === 'resubmit') await resubmitEdhrRecordChange({ ...payload, reasonCategory: actionForm.reasonCategory, reasonText: actionForm.reasonText })
-      else if (actionMode.value === 'approve' && decision.value !== 'APPROVE') await decideEdhrRecordChange({ changeEventId: actionRecord.value.id, password: actionForm.password, decision: decision.value, reason: decisionReason.value })
+      else if (actionMode.value === 'approve' && decision.value !== 'APPROVE') await decideEdhrRecordChange({ changeEventId: actionRecord.value.id, ...actionFields.capture(), password: actionForm.password, decision: decision.value, reason: decisionReason.value })
       else if (actionMode.value === 'submit') await submitSupplement(payload)
       else if (actionRecord.value.changeType === 'VOID' && actionRecord.value.targetScope === 'EXECUTION') await approveVoidExecution(payload)
       else if (actionRecord.value.changeType === 'SUPPLEMENT') await approveSupplement(payload)

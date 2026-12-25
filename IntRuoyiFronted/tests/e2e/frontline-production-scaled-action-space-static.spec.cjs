@@ -13,15 +13,26 @@ assertStyle(stage + '.frontline-production-top-actions > button', {
   padding: '0 16px'
 })
 assertStyle(stage + '.frontline-production-layout > .frontline-production-submit-panel', {
-  'grid-template-columns': 'minmax(170px, 0.42fr) minmax(0, 1.2fr) minmax(340px, 1fr)',
-  'grid-template-rows': 'minmax(76px, auto) auto',
-  'min-height': '124px',
-  overflow: 'visible'
+  'grid-template-columns': 'subgrid',
+  'grid-template-rows': 'minmax(136px, auto)'
+})
+const card = element('frontline-production-confirmation-card')
+assert.ok(card.includes(element('frontline-production-clearance-confirmations')))
+assertStyle('.frontline-production-confirmation-card', {
+  'grid-column': '1 / -2',
+  'grid-row': '1'
 })
 assertStyle(stage + '.frontline-production-submit-panel .frontline-production-submit-bar', {
-  'grid-column': '3',
+  'grid-column': '-2 / -1',
   'grid-row': '1',
-  'min-height': '64px',
-  'grid-template-columns': 'minmax(120px, 0.6fr) minmax(220px, 1.4fr)',
-  gap: '10px'
+  display: 'flex',
+  'flex-direction': 'column'
+})
+assert.doesNotMatch(element('frontline-production-submit-bar'), /frontline-production-reset-button|重填/)
+assertStyle('.frontline-production-submit-panel .frontline-production-submit-button', {
+  flex: '1'
+})
+assertStyle('.frontline-production-submit-panel [data-production-submit-open-confirmation] .frontline-production-action-icon', {
+  width: '80px',
+  height: '80px'
 })

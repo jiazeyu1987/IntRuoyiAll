@@ -20,6 +20,13 @@ function component(name) {
     if (name === '@/components/SignatureCredentialInput/SignatureCredentialInput.vue') {
       return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/SignatureCredentialInput.vue')) }
     }
+    if (name === './signatureTime' || name === '@/components/SignatureCredentialInput/signatureTime') {
+      const output = ts.transpileModule(fs.readFileSync(path.join(frontend, 'src/components/SignatureCredentialInput/signatureTime.ts'), 'utf8'),
+        { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+      const value = { exports: {} }
+      vm.runInNewContext(output, value)
+      return value.exports
+    }
     if (name === './PinCodeInput.vue') {
       return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/PinCodeInput.vue')) }
     }

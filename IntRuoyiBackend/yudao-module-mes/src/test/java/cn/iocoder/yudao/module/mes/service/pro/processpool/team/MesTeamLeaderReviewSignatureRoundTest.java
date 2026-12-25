@@ -116,6 +116,7 @@ class MesTeamLeaderReviewSignatureRoundTest {
         audit = mock(GxpAuditService.class);
         var unified = new ElectronicSignatureServiceImpl();
         ReflectionTestUtils.setField(unified, "adminUserApi", credentials);
+        cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(unified);
         var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         when(provider.identityDomain()).thenReturn("SYSTEM_USER");
         when(provider.credentialType(anyLong())).thenReturn("PASSWORD");

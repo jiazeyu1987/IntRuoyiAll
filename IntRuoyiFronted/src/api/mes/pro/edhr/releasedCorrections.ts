@@ -56,8 +56,8 @@ export const saveReleasedCorrection = (data: {
   reason: string
   password: string
 }) => request.post({ url, data })
-export const uploadReleasedAttachment = (data: FormData) =>
-  request.upload({ url: '/mes/pro/edhr/released-record-corrections/attachment-upload', data })
+export const uploadReleasedAttachment = (data: FormData, signatureFields: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields) =>
+  request.upload({ url: '/mes/pro/edhr/released-record-corrections/attachment-upload', data, signatureFields })
 export interface ReleasedAttachmentVersion {
   id: number
   fileId: number

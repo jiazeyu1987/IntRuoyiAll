@@ -148,7 +148,7 @@ class MesFrontlineActiveOrderControllerTest {
                         980645L, 3001L, "P-OLD", "旧版精洗", 10, 4001L, "WS-OLD", "旧版工位",
                         new BigDecimal("1.500000"), new BigDecimal("150.000000"),
                         new BigDecimal("45.000000"), new BigDecimal("3"), Boolean.FALSE, java.util.Map.of(9001L, new BigDecimal("45.000000")),
-                        java.util.Map.of(9001L, BigDecimal.TEN), true, 980645L)));
+                        java.util.Map.of(9001L, BigDecimal.TEN), BigDecimal.TEN, true, 980645L)));
 
         CommonResult<List<MesFrontlineActiveOrderProcessRespVO>> response =
                 controller.getProductionActiveOrderProcesses(48L);
@@ -163,6 +163,7 @@ class MesFrontlineActiveOrderControllerTest {
         assertEquals(new BigDecimal("45.000000"), process.getSubmittedQuantity());
         assertEquals(new BigDecimal("45.000000"), process.getOutputSubmittedQuantities().get(9001L));
         assertEquals(BigDecimal.TEN, process.getLastOutputQuantities().get(9001L));
+        assertEquals(BigDecimal.TEN, process.getLastSubmittedQuantity());
         assertEquals(true, process.isReportAnyOutput());
         assertEquals(4001L, process.getWorkstationId());
     }

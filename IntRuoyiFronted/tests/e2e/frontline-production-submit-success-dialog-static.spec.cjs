@@ -37,7 +37,11 @@ assert.match(
 
 const submitHandler = declaration('handleProductionFormalSubmit')
 const requestIndex = submitHandler.indexOf('await ProFeedbackApi.frontlineSubmit(formalPayload,')
-const validReceiptIndex = submitHandler.indexOf("submitResult.submissionStatus !== 'SUBMITTED'")
+const validReceiptIndex = submitHandler.indexOf('submitResult = requireProductionReceipt(result)')
+assert.match(
+  declaration('requireProductionReceipt'),
+  /result\?\.submissionStatus !== 'SUBMITTED' \|\| !result\.processPoolEventId[\s\S]*throw/
+)
 const refreshIndex = submitHandler.indexOf(
   'await refreshProductionSelectedProcessSubmittedQuantity(isCurrent)'
 )
@@ -59,7 +63,7 @@ assert.match(
 )
 assert.match(
   declaration('openProductionSubmitSuccessDialog'),
-  /productionSubmitSuccessText\.value = `\$\{selectedEmployeeLabel\.value\}[\s\S]*selectedProcessLabel\.value[\s\S]*resolveProductionProgressQuantity\(materialDetails\)[\s\S]*productionSubmitSuccessOpen\.value = true/,
+  /productionSubmitSuccessText\.value = `\$\{selectedEmployeeLabel\.value\}[\s\S]*selectedProcessLabel\.value[\s\S]*displayDecimal\(resolveProductionProgressQuantity\(materialDetails\)\)[\s\S]*productionSubmitSuccessOpen\.value = true/,
   'Capture the employee, process and reported quantity before opening the receipt.'
 )
 assert.match(

@@ -26,7 +26,9 @@ public class MesQcSamplingController {
 
     @GetMapping("/table")
     @Operation(summary = "获取GB/T 2828.1表1的正常一次名义样本量对照表")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:qc-template:query','form:parser:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:qc-template:query','form:parser:query')"
+            + " or (@ss.hasPermission('mes:pro-feedback:query')"
+            + " and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission'))")
     public CommonResult<List<MesQcSamplingTable.Row>> table() {
         return success(MesQcSamplingTable.rows());
     }

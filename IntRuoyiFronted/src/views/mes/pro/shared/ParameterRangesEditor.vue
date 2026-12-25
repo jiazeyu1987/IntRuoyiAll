@@ -10,10 +10,10 @@
         <el-input :model-value="row.productSpecification" :aria-label="`区间 ${index + 1} 产品型号`"
           placeholder="产品型号" @update:model-value="update(index, { productSpecification: $event || undefined })"
           @change="update(index, { productSpecification: $event.trim() || undefined })" />
-        <el-input-number :model-value="row.lowerLimit" :controls="false" placeholder="下限"
+        <el-input-number v-decimal-display :model-value="row.lowerLimit" :controls="false" placeholder="下限"
           :aria-label="`区间 ${index + 1} 下限`" @update:model-value="update(index, { lowerLimit: $event })" />
         <span>至</span>
-        <el-input-number :model-value="row.upperLimit" :controls="false" placeholder="上限"
+        <el-input-number v-decimal-display :model-value="row.upperLimit" :controls="false" placeholder="上限"
           :aria-label="`区间 ${index + 1} 上限`" @update:model-value="update(index, { upperLimit: $event })" />
         <el-button link type="primary" :disabled="row.lowerLimit == null" @click="update(index, { upperLimit: row.lowerLimit })">固定</el-button>
         <el-button link type="danger" :disabled="parameter.ranges?.length === 1" @click="remove(index)">删除</el-button>
@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import type { DeviceParameterRange, DeviceParameterRanges, ParameterValidationMode } from '@/api/mes/pro/parameterRanges'
 
 interface Rule extends DeviceParameterRanges {

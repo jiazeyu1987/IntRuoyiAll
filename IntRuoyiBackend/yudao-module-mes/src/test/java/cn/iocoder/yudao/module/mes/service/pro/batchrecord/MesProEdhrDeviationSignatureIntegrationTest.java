@@ -61,6 +61,8 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.api.BeforeEach
     void stubAdministrator() {
+        when(signatureService.authenticateDeviation(eq(701L), anyString(), anyString())).thenReturn(new cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner(
+                1L, "SYSTEM_USER", 701L, 701L, "46bcfeb1-bd42-4536-973f-51a73ce8ed80", 1L, "deviation-test"));
         when(administratorService.requireReceiver(701L)).thenReturn(
                 new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesDeviationAdministratorRespVO()
                         .setId(701L).setNickname("发起管理员"));
@@ -95,7 +97,7 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
     void productionOrderPersistsNullableBatchSignatureHashAndDispatchesExactSource() {
         var req = productionRequest();
         when(signatureService.recordActiveOrderDeviationInitiationSignature(eq(701L), eq(91001L), anyLong(),
-                anyString(), eq("WO-PRODUCTION"), anyString(), anyString())).thenReturn(88003L);
+                anyString(), eq("WO-PRODUCTION"), any(), anyString())).thenReturn(88003L);
         AtomicReference<GxpAuditCommand> audit = new AtomicReference<>();
         doAnswer(call -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
@@ -161,8 +163,7 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
     @Test
     void invalidInitiationCredentialRollsBackDeviationRequestAndNumber() {
         MesProEdhrBatchExecutionDO batch = createBatch();
-        when(signatureService.recordDeviationInitiationSignature(eq(701L), eq(batch.getId()), anyLong(),
-                anyString(), anyString(), eq("bad-password"), anyString()))
+        when(signatureService.authenticateDeviation(eq(701L), eq("bad-password"), anyString()))
                 .thenThrow(new IllegalStateException("SIGNATURE_INVALID"));
 
         assertThrows(IllegalStateException.class,
@@ -178,7 +179,7 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
     void signedCanonicalIntakeAndGxpAuditAppendShareTransactionAndReplayDoesNotResign() {
         MesProEdhrBatchExecutionDO batch = createBatch();
         when(signatureService.recordDeviationInitiationSignature(eq(701L), eq(batch.getId()), anyLong(),
-                anyString(), anyString(), anyString(), anyString())).thenReturn(88001L);
+                anyString(), anyString(), any(), anyString())).thenReturn(88001L);
         AtomicReference<GxpAuditCommand> auditCommand = new AtomicReference<>();
         doAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
@@ -223,7 +224,7 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(created.getId(), replay.getId());
         verify(signatureService, times(1)).recordDeviationInitiationSignature(eq(701L), eq(batch.getId()),
-                anyLong(), anyString(), anyString(), anyString(), anyString());
+                anyLong(), anyString(), anyString(), any(), anyString());
         verify(gxpAuditService, times(1)).append(any(GxpAuditCommand.class));
     }
 
@@ -231,7 +232,7 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
     void missingGxpPolicyAppendFailureRollsBackSignedDeviationAndReservation() {
         MesProEdhrBatchExecutionDO batch = createBatch();
         when(signatureService.recordDeviationInitiationSignature(eq(701L), eq(batch.getId()), anyLong(),
-                anyString(), anyString(), anyString(), anyString())).thenReturn(88002L);
+                anyString(), anyString(), any(), anyString())).thenReturn(88002L);
         doThrow(new IllegalStateException("GXP_AUDIT_POLICY_NOT_FOUND"))
                 .when(gxpAuditService).append(any(GxpAuditCommand.class));
 
@@ -243,14 +244,15 @@ class MesProEdhrDeviationSignatureIntegrationTest extends BaseDbUnitTest {
         assertEquals(0L, count("mes_pro_edhr_deviation_create_request"));
         assertEquals(0L, count("mes_pro_edhr_deviation_sequence"));
         verify(signatureService).recordDeviationInitiationSignature(eq(701L), eq(batch.getId()),
-                anyLong(), anyString(), anyString(), anyString(), anyString());
+                anyLong(), anyString(), anyString(), any(), anyString());
     }
 
     private SignatureCapture captureSignature(Long batchExecutionId, String credential) {
         org.mockito.ArgumentCaptor<Long> deviationIdCaptor = org.mockito.ArgumentCaptor.forClass(Long.class);
         org.mockito.ArgumentCaptor<String> contentHashCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(signatureService).authenticateDeviation(eq(701L), eq(credential), anyString());
         verify(signatureService).recordDeviationInitiationSignature(eq(701L), eq(batchExecutionId),
-                deviationIdCaptor.capture(), anyString(), anyString(), eq(credential), contentHashCaptor.capture());
+                deviationIdCaptor.capture(), anyString(), anyString(), org.mockito.ArgumentMatchers.argThat(s -> s.actorId().equals(701L)), contentHashCaptor.capture());
         return new SignatureCapture(deviationIdCaptor.getValue(), contentHashCaptor.getValue());
     }
 

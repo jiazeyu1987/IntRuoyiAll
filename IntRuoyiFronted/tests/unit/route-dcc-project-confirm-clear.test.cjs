@@ -25,7 +25,7 @@ function setup({ products = [{ itemId: 1001 }], draftProducts = [], routeVersion
     isDraftCandidateVersion: { value: Boolean(routeVersionId) },
     routeVersionEditContext: { value: routeVersionId ? { routeVersionId } : undefined },
     dccProjectBindingForm: { dccProjectCodeId: 201 },
-    dccProjectBinding: { value: { version: 3, dccProjectCodeId: 200 } },
+    dccProjectBinding: { value: { version: 3, dccProjectCodeId: 200, projectLocked: false } },
     savedDccProjectCode: { value: savedProject },
     getProjectCode: async () => selectedProject,
     ProRouteProductApi: { getRouteProductListByRoute: async (routeId, versionId) => {
@@ -60,6 +60,17 @@ function setup({ products = [{ itemId: 1001 }], draftProducts = [], routeVersion
   vm.runInContext(script, state)
   return { state, calls, savedProject, selectedProject }
 }
+
+test('published route shows saved project only and stops changes before reading products', async () => {
+  const { state, calls } = setup({ routeVersionId: 500, readError: new Error('must not read products') })
+  state.dccProjectBinding.value.projectLocked = true
+  await assert.rejects(state.save(), /已锁定/)
+  assert.equal(calls.confirmations.length, 0)
+  assert.equal(calls.saves.length, 0)
+  assert.equal(state.dccProjectBindingLoading.value, false)
+  assert.match(source, /<el-form-item\s+v-if="canEditStartSettings && dccProjectBinding.projectLocked === false"\s+label="项目代码"/)
+  assert.match(source, /<el-button\s+v-if="canEditStartSettings && dccProjectBinding.projectLocked === false"\s+class="route-dcc-project-binding__save"/)
+})
 
 for (const action of ['cancel', 'close']) {
   test(`${action} leaves saved project and product relations unchanged`, async () => {

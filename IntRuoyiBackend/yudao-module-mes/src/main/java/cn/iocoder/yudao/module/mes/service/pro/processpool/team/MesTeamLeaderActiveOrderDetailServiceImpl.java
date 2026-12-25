@@ -51,6 +51,7 @@ import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMate
 import cn.iocoder.yudao.module.mes.service.pro.frontline.PqcResultValueValidator;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
+import cn.iocoder.yudao.module.mes.service.qa.regulation.QaProcessDisplayName;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureEvidenceDTO;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureVerificationDTO;
@@ -459,9 +460,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     || !Objects.equals(identity.getString("displayName"), signature.actorDisplayName())) {
                 throw new IllegalStateException("REWORK_DETAIL_QA_IDENTITY_MISMATCH");
             }
-            actualCanonical.remove("signatureIdentity");
         }
-        if (!JsonUtils.parseTree(expectedCanonical.canonicalContentJson()).equals(JsonUtils.parseTree(actualCanonical.toJSONString()))) {
+        if (!JsonUtils.parseTree(expectedCanonical.canonicalContentJson()).equals(signature.businessContent())) {
             throw new IllegalStateException("REWORK_DETAIL_QA_CANONICAL_MISMATCH");
         }
         return new MesTeamLeaderActiveOrderDetail.ReworkSourceDetail()
@@ -1799,8 +1799,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             this.firstTask = firstTask;
             this.qaProcess = qaProcess;
             this.productQaSource = productQaSource;
-            this.qaProcessDisplayName = resolvePqcSubmissionProcessDisplayName(productQaSource,
-                    qaProcess.getProcessName());
+            this.qaProcessDisplayName = productQaSource ? qaProcess.getProcessName()
+                    : QaProcessDisplayName.forCommonRegulation(qaProcess.getProcessName());
         }
 
         private void add(MesPqcInspectionTaskDO task, List<MesPqcProcessInspectionAggregateDetailDO> details,
@@ -1914,20 +1914,6 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         private void setQaProcessDisplaySort(Integer qaProcessDisplaySort) {
             this.qaProcessDisplaySort = qaProcessDisplaySort;
         }
-    }
-
-    private static String resolvePqcSubmissionProcessDisplayName(boolean productQaSource, String processName) {
-        if (productQaSource) {
-            return processName;
-        }
-        String normalized = trimToNull(processName);
-        if (Objects.equals("初包装", normalized) || Objects.equals("初包装过程检验规程", normalized)) {
-            return "小包装";
-        }
-        if (Objects.equals("大中包装", normalized) || Objects.equals("大中包装过程检验规程", normalized)) {
-            return "中大包装";
-        }
-        return processName;
     }
 
     private static Integer addScrapQuantity(Integer current, Integer next) {

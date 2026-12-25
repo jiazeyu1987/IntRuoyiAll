@@ -30,9 +30,14 @@ public class SignatureCreationVerificationService {
         if (events.size() != 1) return result("MISMATCH", "AUDIT_LINK_DUPLICATE", null);
         GxpAuditEventDO audit = events.get(0);
         if (!integrity(audit, expected.tenantId())) return result("MISMATCH", "AUDIT_INTEGRITY_FAILED", audit == null ? null : audit.getId());
-        String reasonSource = "APPROVE".equals(expected.afterState().get("actionCode")) && StrUtil.isBlank(expected.reason())
+        var state = expected.afterState();
+        boolean receipt = "V1".equals(expected.evidenceFormatVersion()) && SignatureCreationProtocolRegistry.isFileReceipt(
+                (String) state.get("moduleCode"), (String) state.get("subjectType"), (String) state.get("actionCode"));
+        String operation = receipt ? "signature.dcc.distribution-receipt.create" : protocol.operationId();
+        String reasonCode = receipt ? "SIGNATURE_DCC_DISTRIBUTION_RECEIPT_CREATE" : "SIGNATURE_RECORD_CREATE";
+        String reasonSource = (receipt || "APPROVE".equals(state.get("actionCode"))) && StrUtil.isBlank(expected.reason())
                 ? "SYSTEM" : "USER";
-        if (!Objects.equals(protocol.operationId(), audit.getOperationId())
+        if (!Objects.equals(operation, audit.getOperationId())
                 || !"SIGNATURE".equals(audit.getDomain()) || !"SIGNATURE_RECORD".equals(audit.getSubjectType())
                 || !"CREATE".equals(audit.getAction())
                 || !Objects.equals(protocol.sourceType(), audit.getSourceType())
@@ -48,7 +53,7 @@ public class SignatureCreationVerificationService {
                 || !Objects.equals(expected.idempotencyKey(), audit.getIdempotencyKey())
                 || !"NO_SIGNATURE_RECORD".equals(audit.getBeforeState())
                 || !"ELECTRONIC_SIGNATURE_RECORDED".equals(audit.getAfterState())
-                || !"SIGNATURE_RECORD_CREATE".equals(audit.getReasonCode()) || !reasonSource.equals(audit.getReasonSource())
+                || !reasonCode.equals(audit.getReasonCode()) || !reasonSource.equals(audit.getReasonSource())
                 || !Objects.equals(tree("{}"), tree(audit.getBeforeStateJson()))
                 || !Objects.equals(tree(JsonUtils.toJsonString(expected.afterState())), tree(audit.getAfterStateJson()))
                 || !Objects.equals(tree("[]"), tree(audit.getRelationManifestJson()))

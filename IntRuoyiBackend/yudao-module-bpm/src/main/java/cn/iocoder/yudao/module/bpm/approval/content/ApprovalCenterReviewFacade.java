@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.bpm.approval.content;
 
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.service.*;
@@ -45,6 +46,8 @@ public class ApprovalCenterReviewFacade {
     }
     static String requestHash(Long actor,ApprovalIdentity identity,ApprovalTaskReviewCommand command) {
         if(command.getModuleCode()==null || !command.getModuleCode().name().equals(identity.ownerCode())) throw new IllegalArgumentException("APPROVAL_REQUEST_OWNER_MISMATCH");
-        var values=new LinkedHashMap<String,Object>();values.put("requestHashVersion","AC_REVIEW_V1");values.put("tenantId",identity.tenantId().toString());values.put("actorId",actor.toString());values.put("operatorId",actor.toString());values.put("identity",ApprovalContentJson.parse(identityJson(identity)));values.put("prepareId",command.getPrepareId());values.put("expectedSubjectVersion",command.getExpectedSubjectVersion());values.put("expectedContentHash",command.getExpectedContentHash());values.put("contentPolicyVersion",command.getContentPolicyVersion());values.put("action",command.getResult().name());values.put("reason",command.getReason());values.put("idempotencyKey",command.getIdempotencyKey());return ApprovalContentJson.hash(ApprovalContentJson.canonical(ApprovalContentJson.parse(JsonUtils.toJsonString(values))));
+        var values=new LinkedHashMap<String,Object>();values.put("requestHashVersion","AC_REVIEW_V1");values.put("tenantId",identity.tenantId().toString());values.put("actorId",actor.toString());values.put("operatorId",actor.toString());values.put("identity",ApprovalContentJson.parse(identityJson(identity)));values.put("prepareId",command.getPrepareId());values.put("expectedSubjectVersion",command.getExpectedSubjectVersion());values.put("expectedContentHash",command.getExpectedContentHash());values.put("contentPolicyVersion",command.getContentPolicyVersion());values.put("action",command.getResult().name());values.put("reason",command.getReason());values.put("idempotencyKey",command.getIdempotencyKey());
+        SignatureBusinessTime.bindRequest(values);
+        return ApprovalContentJson.hash(ApprovalContentJson.canonical(ApprovalContentJson.parse(JsonUtils.toJsonString(values))));
     }
 }

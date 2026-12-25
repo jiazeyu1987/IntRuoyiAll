@@ -25,10 +25,10 @@
       </el-table-column>
       <el-table-column label="检测工具" align="center" prop="indicatorTool" width="120" />
       <el-table-column label="检测方法" align="center" prop="checkMethod" min-width="180" />
-      <el-table-column label="标准值" align="center" prop="standardValue" width="100" />
+      <el-table-column label="标准值" align="center" :formatter="decimalColumn" prop="standardValue" width="100" />
       <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-      <el-table-column label="误差上限" align="center" prop="thresholdMax" width="100" />
-      <el-table-column label="误差下限" align="center" prop="thresholdMin" width="100" />
+      <el-table-column label="误差上限" align="center" :formatter="decimalColumn" prop="thresholdMax" width="100" />
+      <el-table-column label="误差下限" align="center" :formatter="decimalColumn" prop="thresholdMin" width="100" />
       <el-table-column label="操作" align="center" width="130" fixed="right">
         <template #default="scope">
           <el-button
@@ -75,6 +75,7 @@
               <el-input-number
                 v-model="formData.standardValue"
                 placeholder="请输入标准值"
+                v-decimal-display
                 :precision="4"
                 class="!w-1/1"
               />
@@ -97,6 +98,7 @@
               <el-input-number
                 v-model="formData.thresholdMax"
                 placeholder="请输入"
+                v-decimal-display
                 :precision="4"
                 class="!w-1/1"
               />
@@ -107,6 +109,7 @@
               <el-input-number
                 v-model="formData.thresholdMin"
                 placeholder="请输入"
+                v-decimal-display
                 :precision="4"
                 class="!w-1/1"
               />
@@ -149,6 +152,8 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { decimalColumn } from '@/utils/decimalDisplay'
 import { DICT_TYPE } from '@/utils/dict'
 import {
   QcTemplateIndicatorApi,

@@ -32,13 +32,13 @@
             <strong>{{ contextForDraft?.workOrderCode || draft.row.workOrderCode }}<template v-if="contextForDraft?.batchCode"> / {{ contextForDraft.batchCode }}</template></strong>
             <span>
               <template v-if="contextForDraft?.productName">{{ contextForDraft.productName }}</template><template v-else>报工表单：{{ draft.row.formName }}</template>
-              <template v-if="contextForDraft?.orderQuantity"> | 订单数量 {{ contextForDraft.orderQuantity }} 件</template>
+              <template v-if="contextForDraft?.orderQuantity"> | 订单数量 {{ displayDecimal(contextForDraft.orderQuantity) }} 件</template>
             </span>
           </div>
           <span class="return-header-divider" aria-hidden="true"></span>
           <div class="return-process-summary">
             <strong>{{ contextForDraft?.processName || '本人退回报工' }}</strong>
-            <span v-if="contextForDraft?.processSubmittedQuantity">工序完成量 {{ contextForDraft.processSubmittedQuantity }} 件</span>
+            <span v-if="contextForDraft?.processSubmittedQuantity">工序完成量 {{ displayDecimal(contextForDraft.processSubmittedQuantity) }} 件</span>
           </div>
           <span class="return-header-divider" aria-hidden="true"></span>
           <div v-if="contextForDraft?.employeeName" class="return-employee"><Icon icon="ep:user" :size="28" /> {{ contextForDraft.employeeName }}</div>
@@ -48,11 +48,14 @@
         <section class="return-rejection-banner" role="status" data-own-return-rejection-banner>
           <span class="return-rejection-icon" aria-hidden="true">!</span>
           <div class="return-rejection-copy">
-            <strong>报工已驳回</strong>
+            <strong>{{ draft.row.approvalWithdrawn ? '已撤回批准' : '报工已驳回' }}</strong>
             <span class="return-rejection-divider" aria-hidden="true"></span>
             <div>
-              <p><b>驳回原因：</b>{{ draft.row.rejectionReason }}</p>
-              <small><template v-if="draft.production">驳回人：{{ draft.rejectedByName }}　</template>驳回时间：{{ formatDateTimeValue(draft.row.rejectedAt) }}</small>
+              <p><b>{{ draft.row.approvalWithdrawn ? '撤回原因' : '驳回原因' }}：</b>{{ draft.row.rejectionReason }}</p>
+              <small>
+                <template v-if="draft.production">{{ draft.row.approvalWithdrawn ? '撤回人' : '驳回人' }}：{{ draft.rejectedByName }}　</template>
+                {{ draft.row.approvalWithdrawn ? '撤回时间' : '驳回时间' }}：{{ formatDateTimeValue(draft.row.rejectedAt) }}
+              </small>
             </div>
           </div>
         </section>
@@ -61,9 +64,9 @@
           <section class="return-data-card return-product-card" aria-label="产品报工">
             <header class="return-card-heading">
               <h2><span class="return-card-icon" aria-hidden="true"><Icon icon="ep:box" :size="32" /></span>产品报工</h2>
-              <div v-if="materialProgress" class="return-card-total">折算工序进度 <strong>{{ materialProgress.quantity ?? '—' }}</strong> 件</div>
-              <div v-else-if="draft.production" class="return-card-total">本次报工 <strong>{{ draft.production.outputQuantity }}</strong> 件</div>
-              <div v-else-if="draft.pqc" class="return-card-total">检验数量 <strong>{{ draft.pqc.actualInspectionQuantity }}</strong> 件</div>
+              <div v-if="materialProgress" class="return-card-total">折算工序进度 <strong>{{ displayDecimal(materialProgress.quantity ?? '—') }}</strong> 件</div>
+              <div v-else-if="draft.production" class="return-card-total">本次报工 <strong>{{ displayDecimal(draft.production.outputQuantity) }}</strong> 件</div>
+              <div v-else-if="draft.pqc" class="return-card-total">检验数量 <strong>{{ displayDecimal(draft.pqc.actualInspectionQuantity) }}</strong> 件</div>
             </header>
             <div class="return-table-heading">
               <span>序号</span><span>{{ materialProgress ? '物料名称' : '产品名称' }}</span>
@@ -75,7 +78,7 @@
                 <div class="return-product-name"><strong>{{ materialLabel(material.materialId) }}</strong></div>
                 <div class="return-stepper">
                   <button type="button" :aria-label="materialLabel(material.materialId) + '产出数量减少'" :disabled="material.outputQuantity <= 0" @click="material.outputQuantity--">−</button>
-                  <input v-model.number="material.outputQuantity" type="number" min="0" step="1" :aria-label="materialLabel(material.materialId) + '产出数量'" />
+                  <input v-decimal-display v-model.number="material.outputQuantity" type="number" min="0" step="1" :aria-label="materialLabel(material.materialId) + '产出数量'" />
                   <button type="button" :aria-label="materialLabel(material.materialId) + '产出数量增加'" @click="material.outputQuantity++">＋</button>
                   <span>件</span>
                 </div>
@@ -87,12 +90,12 @@
                 <span class="return-row-number">01</span>
                 <div class="return-product-name">
                   <strong><template v-if="contextForDraft?.productName">{{ contextForDraft.productName }}</template><template v-else>报工表单：{{ draft.row.formName }}</template></strong>
-                  <small v-if="contextForDraft?.orderQuantity">订单数量：{{ contextForDraft.orderQuantity }} 件</small>
+                  <small v-if="contextForDraft?.orderQuantity">订单数量：{{ displayDecimal(contextForDraft.orderQuantity) }} 件</small>
                   <small v-else>订单：{{ draft.row.workOrderCode }}</small>
                 </div>
                 <div class="return-stepper">
                   <button type="button" aria-label="减少报工数量" :disabled="draft.production.outputQuantity <= 1" @click="draft.production.outputQuantity--">−</button>
-                  <input v-model.number="draft.production.outputQuantity" type="number" min="1" step="1" aria-label="更正完成数量" />
+                  <input v-decimal-display v-model.number="draft.production.outputQuantity" type="number" min="1" step="1" aria-label="更正完成数量" />
                   <button type="button" aria-label="增加报工数量" @click="draft.production.outputQuantity++">＋</button>
                   <span>件</span>
                 </div>
@@ -107,7 +110,7 @@
                 <div class="return-stepper"><input :value="draft.pqc.actualInspectionQuantity" type="number" disabled aria-label="正式检验数量" /><span>件</span></div>
               </div>
               <label class="return-inline-field">损耗数量
-                <input v-model.number="draft.pqc.scrapQuantity" type="number" min="0" :max="draft.pqc.actualInspectionQuantity" step="1" aria-label="更正PQC损耗数量" /> 件
+                <input v-decimal-display v-model.number="draft.pqc.scrapQuantity" type="number" min="0" :max="draft.pqc.actualInspectionQuantity" step="1" aria-label="更正PQC损耗数量" /> 件
               </label>
               <article v-for="item in draft.pqc.items" :key="item.itemCode" class="return-item-card">
                 <h3>{{ item.itemName }}（<MaterialCodeLink :code="item.itemCode" />）</h3>
@@ -126,8 +129,8 @@
           <section class="return-data-card return-loss-card" aria-label="损耗登记">
             <header class="return-card-heading">
               <h2><span class="return-card-icon is-warning" aria-hidden="true"><Icon icon="ep:warning-filled" :size="32" /></span>损耗登记</h2>
-              <div v-if="draft.production" class="return-card-total">合计 <strong>{{ productionLossTotal }}</strong> 件</div>
-              <div v-else-if="draft.pqc" class="return-card-total">损耗 <strong>{{ draft.pqc.scrapQuantity }}</strong> 件</div>
+              <div v-if="draft.production" class="return-card-total">合计 <strong>{{ displayDecimal(productionLossTotal) }}</strong> 件</div>
+              <div v-else-if="draft.pqc" class="return-card-total">损耗 <strong>{{ displayDecimal(draft.pqc.scrapQuantity) }}</strong> 件</div>
             </header>
             <div class="return-table-heading"><span>损耗原因</span><span>损耗数量（件）</span></div>
             <template v-if="draft.production">
@@ -135,13 +138,13 @@
                 <span>{{ recordedObjectLabel('lossReasons', loss.reasonId, '损耗原因') }}</span>
                 <div class="return-stepper is-compact">
                   <button type="button" aria-label="减少损耗数量" :disabled="loss.quantity <= 0" @click="loss.quantity--">−</button>
-                  <input v-model.number="loss.quantity" type="number" min="0" step="1" aria-label="更正损耗数量" />
+                  <input v-decimal-display v-model.number="loss.quantity" type="number" min="0" step="1" aria-label="更正损耗数量" />
                   <button type="button" aria-label="增加损耗数量" @click="loss.quantity++">＋</button>
                 </div>
               </label>
               <article v-for="material in draft.production.materialDetails" :key="`material-loss:${material.materialId}`" class="return-material-loss">
                 <h3>{{ materialLabel(material.materialId) }}</h3>
-                <label class="return-loss-row"><span>物料损耗数量</span><input v-model.number="material.lossQuantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" /></label>
+                <label class="return-loss-row"><span>物料损耗数量</span><input v-decimal-display v-model.number="material.lossQuantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" /></label>
                 <label v-if="material.lossQuantity > 0 && !material.lossDetails?.length" class="return-loss-row">
                   <span>新增损耗原因</span>
                   <select v-model="newLossReasonIds[material.materialId]" :aria-label="materialLabel(material.materialId) + '新增损耗原因'">
@@ -153,12 +156,12 @@
                 </label>
                 <label v-for="loss in material.lossDetails" :key="`material-reason:${material.materialId}:${loss.reasonId}`" class="return-loss-row">
                   <span>{{ recordedObjectLabel('lossReasons', loss.reasonId, '损耗原因') }}</span>
-                  <input v-model.number="loss.quantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" />
+                  <input v-decimal-display v-model.number="loss.quantity" type="number" min="0" step="1" aria-label="更正物料损耗数量" />
                 </label>
               </article>
               <p v-if="draft.production.lossDetails.length === 0 && draft.production.materialDetails.length === 0" class="return-empty">原报工未记录损耗</p>
             </template>
-            <p v-else-if="draft.pqc" class="return-loss-row"><span>检验损耗</span><strong>{{ draft.pqc.scrapQuantity }} 件</strong></p>
+            <p v-else-if="draft.pqc" class="return-loss-row"><span>检验损耗</span><strong>{{ displayDecimal(draft.pqc.scrapQuantity) }} 件</strong></p>
           </section>
 
           <section class="return-data-card return-equipment-card" aria-label="设备与工艺参数">
@@ -174,13 +177,13 @@
                 <h3 v-if="material.deviceParameterReadings.length" class="return-parameter-group">{{ materialLabel(material.materialId) }}</h3>
                 <label v-for="reading in material.deviceParameterReadings" :key="`${reading.deviceId}:${reading.parameterCode}`" class="return-parameter-row">
                   <span>{{ recordedParameterLabel(reading.deviceId, reading.parameterCode) }}</span>
-                  <input v-if="reading.value != null" v-model.number="reading.value" type="number" step="any" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
+                  <input v-if="reading.value != null" v-decimal-display v-model.number="reading.value" type="number" step="any" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
                   <input v-else v-model="reading.textValue" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
                 </label>
               </template>
               <label v-for="reading in draft.production.deviceParameterReadings" :key="`parameter:${reading.deviceId}:${reading.parameterCode}`" class="return-parameter-row">
                 <span>{{ recordedParameterLabel(reading.deviceId, reading.parameterCode) }}</span>
-                <input v-if="reading.value != null" v-model.number="reading.value" type="number" step="any" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
+                <input v-if="reading.value != null" v-decimal-display v-model.number="reading.value" type="number" step="any" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
                 <input v-else v-model="reading.textValue" :aria-label="recordedParameterLabel(reading.deviceId, reading.parameterCode)" />
               </label>
               <p v-if="productionParameterCount === 0" class="return-empty">原报工未记录工艺参数</p>
@@ -197,7 +200,7 @@
 
         <section class="return-correction-credentials" aria-label="更正签名信息">
           <label>更正原因<textarea v-model="reason" maxlength="500" aria-label="更正原因" placeholder="请说明本次修改内容"></textarea></label>
-          <label>本人签名凭据<SignatureCredentialInput v-model="password" /></label>
+          <label>本人签名凭据<SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password" /></label>
         </section>
         <footer class="return-correction-footer">
           <div class="return-footer-confirmation"><strong>提交前确认</strong><span>核对原退回记录，填写更正原因并本人签名</span></div>
@@ -211,8 +214,11 @@
 </template>
 
 <script setup lang="ts">
+import { vDecimalDisplay } from '@/directives/decimalDisplay'
+import { displayDecimal } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import { computed, ref, watch, onBeforeUnmount, onDeactivated } from 'vue'
@@ -231,6 +237,7 @@ import {
   type OwnReturnPqcItem
 } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import type { ReturnedMaterialProgress } from './productionRejectedReport'
+const signatureFields = createSignature()
 interface ReturnCorrectionContext {
   activeOrderId?: number
   routeProcessId?: number
@@ -527,11 +534,11 @@ const resubmit = async () => {
     const saved =
       props.mode === 'production'
         ? await resubmitOwnProduction({
-            ...context,
+            ...signatureFields.capture(), ...context,
             correction: { ...JSON.parse(JSON.stringify(detail.production!)), ...signed }
           }, options)
         : await resubmitOwnPqc({
-            ...context,
+            ...signatureFields.capture(), ...context,
             correction: {
               ...signed,
               actualInspectionQuantity: detail.pqc!.actualInspectionQuantity,

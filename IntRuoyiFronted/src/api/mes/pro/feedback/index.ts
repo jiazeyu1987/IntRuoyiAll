@@ -260,6 +260,7 @@ export interface FrontlineDeviceRouteProcessVO {
   workstationCode?: string
   workstationName?: string
   submittedQuantity: number
+  lastSubmittedQuantity?: number | null
   totalLossQuantity: number
   outputSubmittedQuantities: Record<string, number>
   lastOutputQuantities: Record<string, number>
@@ -1248,11 +1249,12 @@ export const ProFeedbackApi = {
     request.post<ProFrontlineFeedbackSubmitRespVO | null>({
       url: '/mes/pro/feedback/frontline/submit-receipt', data, ignoreErrorMessage: true, isRequestContextCurrent
     }),
-  frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  frontlineSubmit: async (data: ProFrontlineFeedbackSubmitReqVO, options?: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<ProFrontlineFeedbackSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/submit`,
       // Allow the formal transaction and its acknowledgement to finish; never auto-retry.
       timeout: 150000,
+      signatureFields: options?.signatureFields,
       data,
       ignoreErrorMessage: true,
       isRequestContextCurrent: options?.isRequestContextCurrent,
@@ -1460,9 +1462,10 @@ export const ProFeedbackApi = {
     })
   },
   // PQC 检验提交到工序池
-  submitFrontlinePqcInspection: async (data: FrontlinePqcInspectionSubmitReqVO, options?: { isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
+  submitFrontlinePqcInspection: async (data: FrontlinePqcInspectionSubmitReqVO, options?: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent?: () => boolean; isSuccessReceiptContextCurrent?: () => boolean }) => {
     return await request.post<FrontlinePqcInspectionSubmitRespVO>({
       url: `/mes/pro/feedback/frontline/device-account/pqc/submit`,
+      signatureFields: options?.signatureFields,
       timeout: 180000,
       data,
       ignoreErrorMessage: true,
@@ -1472,7 +1475,7 @@ export const ProFeedbackApi = {
   },
   submitFrontlinePqcProcess: async (
     data: FrontlinePqcInspectionSubmitReqVO[],
-    options: { isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
+    options: { signatureFields?: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields; isRequestContextCurrent: () => boolean; isSuccessReceiptContextCurrent: () => boolean }
   ) => request.post<FrontlinePqcInspectionSubmitRespVO[]>({
     url: '/mes/pro/feedback/frontline/device-account/pqc/submit-process',
     timeout: 180000,

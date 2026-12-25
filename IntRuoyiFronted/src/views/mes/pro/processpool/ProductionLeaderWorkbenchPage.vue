@@ -19,7 +19,7 @@
       <form v-else @submit.prevent="verifyEntry">
         <h2>{{ isPackagingLeader ? '包装组长' : '生产班长' }}身份验证</h2>
         <p>请输入本人的电子签名凭据。</p>
-        <SignatureCredentialInput
+        <SignatureCredentialInput credential-only
           :key="entryGeneration"
           v-model="credential"
           :disabled="verifying"

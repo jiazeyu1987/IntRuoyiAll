@@ -71,6 +71,7 @@ public class SignatureGovernanceRecordRespVO {
 
     @Schema(description = "签名时间")
     private LocalDateTime signedAt;
+    private LocalDateTime businessOccurredAt;
 
     @Schema(description = "证据 Hash")
     private String evidenceHash;

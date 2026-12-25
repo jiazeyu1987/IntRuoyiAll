@@ -34,6 +34,8 @@ import static org.mockito.Mockito.*;
 
 class MesProEdhrNcrReleaseGateTest {
     private final MesProEdhrReleaseServiceImpl release = new MesProEdhrReleaseServiceImpl();
+    private final cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority =
+            mock(cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi.class);
     private final MesProEdhrNonconformanceReviewServiceImpl reviews = new MesProEdhrNonconformanceReviewServiceImpl();
     { org.springframework.test.util.ReflectionTestUtils.setField(reviews, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
     private final MesProEdhrReleaseTransactionMapper transactions = mock(MesProEdhrReleaseTransactionMapper.class);
@@ -48,9 +50,17 @@ class MesProEdhrNcrReleaseGateTest {
 
     private final cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper changes = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper.class);
 
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+    }
+
     @BeforeEach
     void setUp() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
         var lifecycle = new MesEdhrBatchLifecycleGuard();
+        var access = mock(MesMarketReleaseAccess.class);
+        ReflectionTestUtils.setField(lifecycle, "marketReleaseAccess", access);
         ReflectionTestUtils.setField(lifecycle, "reviewMapper", reviewMapper);
         ReflectionTestUtils.setField(lifecycle, "changeMapper", changes);
         ReflectionTestUtils.setField(lifecycle, "batchMapper", batches);
@@ -60,6 +70,8 @@ class MesProEdhrNcrReleaseGateTest {
         ReflectionTestUtils.setField(release, "batchExecutionMapper", batches);
         ReflectionTestUtils.setField(release, "nonconformanceReviewService", reviews);
         ReflectionTestUtils.setField(release, "executionSignatureService", signatures);
+        ReflectionTestUtils.setField(release, "approvalAuthority", approvalAuthority);
+        ReflectionTestUtils.setField(release, "marketReleaseAccess", access);
         ReflectionTestUtils.setField(release, "adminUserApi", users);
         ReflectionTestUtils.setField(release, "authoritativeContextPort", authority);
         ReflectionTestUtils.setField(release, "managerApprovalService", managerApprovalService);

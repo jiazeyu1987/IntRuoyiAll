@@ -94,7 +94,7 @@
         <el-table-column label="产品物料名称" align="left" prop="itemName" min-width="150" />
         <el-table-column label="规格型号" align="center" prop="specification" width="120" />
         <el-table-column label="单位" align="center" prop="unitMeasureName" width="80" />
-        <el-table-column label="流转数量" align="center" prop="transferedQuantity" width="100" />
+        <el-table-column label="流转数量" align="center" :formatter="decimalColumn" prop="transferedQuantity" width="100" />
       </el-table>
       <Pagination
         :total="total"
@@ -111,6 +111,7 @@
 </template>
 
 <script setup lang="ts">
+import { decimalColumn } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { ProCardApi, ProCardVO } from '@/api/mes/pro/card'

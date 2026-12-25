@@ -42,6 +42,9 @@ public class MesProBatchRecordExecutionSignatureDO extends BaseDO {
 
     private LocalDateTime signedAt;
 
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private LocalDateTime businessOccurredAt;
+
     private LocalDateTime selectedSignedAt;
 
     private LocalDateTime signatureDisplayAt;

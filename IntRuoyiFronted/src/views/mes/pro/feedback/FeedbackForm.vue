@@ -303,6 +303,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayDecimal } from '@/utils/decimalDisplay'
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
@@ -440,7 +441,7 @@ const formatFeedbackQuantity = (quantity: unknown) => {
   if (!Number.isFinite(numberValue)) {
     throw new Error('报工成功提示生成失败：缺少有效完成数量。')
   }
-  return Number.isInteger(numberValue) ? String(numberValue) : String(numberValue)
+  return displayDecimal(numberValue)
 }
 
 const buildFeedbackSuccessMessage = (feedback: Record<string, any>) => {

@@ -1,42 +1,30 @@
 <template>
   <ContentWrap>
     <ActiveOrderDetailLayout data-edhr-batch-active-order-detail-page>
-      <div class="edhr-batch-active-order-detail">
-        <el-tooltip content="返回" placement="top">
-          <el-button
-            class="edhr-batch-active-order-detail__back"
-            aria-label="返回"
-            circle
-            data-edhr-batch-source-detail-back
-            @click="goBack"
-          >
-            <Icon icon="ep:back" :size="18" />
-          </el-button>
-        </el-tooltip>
-        <ActiveOrderSubmissionDetailPanel
-          :detail="detail"
-          :order-exceptions="orderExceptions"
-          :order-exceptions-error="orderExceptionsError"
-          :production-material-lists="productionMaterialLists"
-          :production-material-list-loading="productionMaterialListLoading"
-          :production-material-list-error="productionMaterialListError"
-          :loading="loading"
-          :error="error"
-          :read-only="isHistoryDetail || marketReleaseReadOnly"
-          :released-batch-id="batchExecutionId"
-          :initial-active-tab="initialActiveTab"
-          audit-scope-type="BATCH"
-          :audit-scope-id="auditDetailQuery"
-          record-scope="FORMAL_BATCH_SOURCE_DETAIL"
-          @retry="loadDetail"
-        />
-        <BatchReverseTracePanel
-          @operation-blocked="workflowLog.blocked"
-          v-model:visible="reverseTraceVisible"
-          :anchor-batch-execution-id="batchExecutionId"
-          :restore-key="reverseTraceRestoreKey"
-        />
-      </div>
+      <ActiveOrderSubmissionDetailPanel
+        :detail="detail"
+        :order-exceptions="orderExceptions"
+        :order-exceptions-error="orderExceptionsError"
+        :production-material-lists="productionMaterialLists"
+        :production-material-list-loading="productionMaterialListLoading"
+        :production-material-list-error="productionMaterialListError"
+        :loading="loading"
+        :error="error"
+        :read-only="isHistoryDetail || marketReleaseReadOnly"
+        :released-batch-id="batchExecutionId"
+        :initial-active-tab="initialActiveTab"
+        audit-scope-type="BATCH"
+        :audit-scope-id="auditDetailQuery"
+        record-scope="FORMAL_BATCH_SOURCE_DETAIL"
+        @retry="loadDetail"
+      />
+      <BatchReverseTracePanel
+        @operation-blocked="workflowLog.blocked"
+        v-model:visible="reverseTraceVisible"
+        :anchor-batch-execution-id="batchExecutionId"
+        :restore-key="reverseTraceRestoreKey"
+      />
+      <el-button data-edhr-batch-source-detail-back @click="goBack">返回</el-button>
     </ActiveOrderDetailLayout>
   </ContentWrap>
 </template>
@@ -267,21 +255,3 @@ watch(
   { immediate: true }
 )
 </script>
-
-<style scoped>
-.edhr-batch-active-order-detail {
-  position: relative;
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.edhr-batch-active-order-detail__back {
-  position: absolute;
-  top: 18px;
-  right: 0;
-  z-index: 2;
-}
-.edhr-batch-active-order-detail :deep(.team-leader-workbench__active-order-detail-summary) {
-  margin-right: 44px;
-}
-</style>

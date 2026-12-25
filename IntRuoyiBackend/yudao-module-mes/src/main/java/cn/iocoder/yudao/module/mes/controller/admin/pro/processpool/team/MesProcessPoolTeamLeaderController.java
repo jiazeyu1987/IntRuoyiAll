@@ -281,6 +281,20 @@ public class MesProcessPoolTeamLeaderController {
                 .build()));
     }
 
+    public record CloseWrongEmployeeReturnRequest(
+            @jakarta.validation.constraints.NotNull Long eventId,
+            @jakarta.validation.constraints.NotNull cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionReviewExpectedContext expectedReview,
+            @jakarta.validation.constraints.NotBlank String signaturePassword) {}
+
+    @PostMapping("/submission/close-wrong-employee-return")
+    @Operation(summary = "原生产组长签名结束选错员工的报工整改")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:review')")
+    public CommonResult<Boolean> closeWrongEmployeeReturn(@Valid @RequestBody CloseWrongEmployeeReturnRequest request) {
+        reportAllocationService.closeWrongEmployeeReturn(request.eventId(), SecurityFrameworkUtils.getLoginUserId(),
+                request.expectedReview(), request.signaturePassword());
+        return success(true);
+    }
+
     @PostMapping("/work-order/abnormal/report")
     @Operation(summary = "标记并上报生产工单异常")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:abnormal')")

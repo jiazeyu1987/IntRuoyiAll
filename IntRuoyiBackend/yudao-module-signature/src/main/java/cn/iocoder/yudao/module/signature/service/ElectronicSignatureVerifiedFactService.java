@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationProtocolRegistry;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_COMMAND_INVALID;
@@ -84,6 +85,7 @@ public class ElectronicSignatureVerifiedFactService {
                 record.getMeaningLabel(),
                 record.getReason(),
                 record.getSignedAt(),
+                record.getBusinessOccurredAt(),
                 record.getTimeEvidenceId(),
                 record.getAuthenticationMethod(),
                 record.getContentHash(),
@@ -136,10 +138,13 @@ public class ElectronicSignatureVerifiedFactService {
             if (!"CONSISTENT".equals(digest)) reasons.add("MISSING".equals(digest) ? "DIGEST_MISSING" : "DIGEST_MISMATCH");
         }
         String time = timeConsistency(record, reasons);
+        boolean receipt = SignatureCreationProtocolRegistry.isFileReceipt(record.moduleCode(), record.subjectType(), record.actionCode());
         if (!"VALID".equals(record.verificationStatus())
                 || StrUtil.hasBlank(record.moduleCode(), record.actionCode(), record.subjectType(),
                         record.subjectId(), record.subjectVersion(), record.meaningCode(), record.meaningLabel(),
-                        record.policyVersion(), record.idempotencyKey()) || invalidReason(record.actionCode(), record.reason())) {
+                        record.policyVersion(), record.idempotencyKey())
+                || (receipt ? record.reason() == null || !record.actionCode().equals(record.meaningCode())
+                            : invalidReason(record.actionCode(), record.reason()))) {
             digest = "MISMATCH"; reasons.add("SIGNATURE_FACT_INVALID");
         }
         Long operator = operator(record, content, reasons);
@@ -147,9 +152,9 @@ public class ElectronicSignatureVerifiedFactService {
         Long auditEventId = null;
         if (formatSupported && operator != null) {
             var result = signatureCreationVerificationService.verifySignatureCreation(new SignatureAuditExpectation(
-                    record.tenantId(), record.id(), "V1", record.subjectType() + ":" + record.subjectId(),
+                    record.tenantId(), record.id(), "V1", SignatureCreationProtocolRegistry.auditSubject(receipt, record.subjectType(), record.subjectId()),
                     record.subjectVersion(), operator, record.reason(), record.contentHash(),
-                    record.idempotencyKey() == null ? null : "SIGNATURE:" + DigestUtil.sha256Hex(record.idempotencyKey()),
+                    SignatureCreationProtocolRegistry.auditKey(receipt, record.idempotencyKey()),
                     afterState(record)));
             audit = result.auditBindingStatus(); reasons.addAll(result.reasonCodes());
             auditEventId = result.auditEventId();
@@ -170,6 +175,9 @@ public class ElectronicSignatureVerifiedFactService {
     private static String timeConsistency(FrozenFact record, List<String> reasons) {
         if (record.signedAt() == null || StrUtil.isBlank(record.timeEvidenceId())) {
             reasons.add("TIME_EVIDENCE_MISSING"); return "MISSING";
+        }
+        if (record.businessOccurredAt() != null && record.businessOccurredAt().isAfter(record.signedAt())) {
+            reasons.add("TIME_VALUE_MISMATCH"); return "MISMATCH";
         }
         String source = timeSource(record.timeEvidenceId());
         if ("UNKNOWN".equals(source)) {
@@ -205,7 +213,8 @@ public class ElectronicSignatureVerifiedFactService {
             String domain = text(identity, "domain");
             Long signer = strictId(identity.get("signerId")), tenant = strictId(identity.get("tenantId")), operator = strictId(identity.get("operatorId"));
             if (Objects.equals(record.actorId(), signer) && Objects.equals(record.tenantId(), tenant) && operator != null
-                    && ("SYSTEM_USER".equals(domain) && SignatureCredentialPolicy.matchesMethod(record.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD")
+                    && ("SYSTEM_USER".equals(domain) && (SignatureCredentialPolicy.matchesMethod(record.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD")
+                        || signer.equals(operator) && SignatureCredentialPolicy.matchesMethod(record.authenticationMethod(), "SESSION_PLUS_PASSWORD"))
                     || "MES_EMPLOYEE_PROFILE".equals(domain) && SignatureCredentialPolicy.matchesMethod(record.authenticationMethod(), "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD"))) return operator;
         }
         reasons.add("IDENTITY_BINDING_MISMATCH"); return null;
@@ -245,7 +254,8 @@ public class ElectronicSignatureVerifiedFactService {
                 StrUtil.nullToEmpty(ElectronicSignatureJsonCanonicalizer.canonicalize(r.beforeContentJson())),
                 StrUtil.nullToEmpty(ElectronicSignatureJsonCanonicalizer.canonicalize(r.afterContentJson())),
                 StrUtil.nullToEmpty(ElectronicSignatureJsonCanonicalizer.canonicalize(r.fieldDiffJson())),
-                "SHA-256", r.keyVersion(), r.policyVersion(), r.verificationStatus());
+                "SHA-256", r.keyVersion(), r.policyVersion(), r.verificationStatus())
+                + SignatureBusinessTime.evidenceSuffix(r.businessOccurredAt());
     }
 
     private static Map<String, Object> afterState(FrozenFact r) {
@@ -257,6 +267,7 @@ public class ElectronicSignatureVerifiedFactService {
         state.put("contentHash", r.contentHash()); state.put("beforeContentHash", r.beforeContentHash()); state.put("afterContentHash", r.afterContentHash());
         state.put("evidenceHash", r.evidenceHash()); state.put("policyVersion", r.policyVersion()); state.put("verificationStatus", r.verificationStatus());
         state.put("processInstanceId", r.processInstanceId()); state.put("taskId", r.taskId()); state.put("nodeCode", r.nodeCode()); state.put("nodeOrder", r.nodeOrder());
+        SignatureBusinessTime.addTo(state, r.businessOccurredAt());
         return state;
     }
 
@@ -275,6 +286,7 @@ public class ElectronicSignatureVerifiedFactService {
             String meaningLabel,
             String reason,
             LocalDateTime signedAt,
+            LocalDateTime businessOccurredAt,
             String timeEvidenceId,
             String authenticationMethod,
             String contentHash,
@@ -297,7 +309,7 @@ public class ElectronicSignatureVerifiedFactService {
             Integer nodeOrder, String evidenceFormatVersion, String commandHashVersion) {}
 
     private Evaluation evaluateV2(FrozenFact frozen) {
-        var r = ElectronicSignatureRecordDO.builder().id(frozen.id()).moduleCode(frozen.moduleCode()).actionCode(frozen.actionCode()).subjectType(frozen.subjectType()).subjectId(frozen.subjectId()).subjectVersion(frozen.subjectVersion()).actorId(frozen.actorId()).meaningCode(frozen.meaningCode()).meaningLabel(frozen.meaningLabel()).reason(frozen.reason()).signedAt(frozen.signedAt()).timeEvidenceId(frozen.timeEvidenceId()).authenticationMethod(frozen.authenticationMethod()).contentHash(frozen.contentHash()).beforeContentHash(frozen.beforeContentHash()).afterContentHash(frozen.afterContentHash()).canonicalContentJson(frozen.canonicalContentJson()).beforeContentJson(frozen.beforeContentJson()).afterContentJson(frozen.afterContentJson()).fieldDiffJson(frozen.fieldDiffJson()).evidenceHash(frozen.evidenceHash()).algorithm(frozen.algorithm()).keyVersion(frozen.keyVersion()).policyVersion(frozen.policyVersion()).verificationStatus(frozen.verificationStatus()).idempotencyKey(frozen.idempotencyKey()).commandHash(frozen.commandHash()).processInstanceId(frozen.processInstanceId()).taskId(frozen.taskId()).nodeCode(frozen.nodeCode()).nodeOrder(frozen.nodeOrder()).evidenceFormatVersion(frozen.evidenceFormatVersion()).commandHashVersion(frozen.commandHashVersion()).build();
+        var r = ElectronicSignatureRecordDO.builder().id(frozen.id()).moduleCode(frozen.moduleCode()).actionCode(frozen.actionCode()).subjectType(frozen.subjectType()).subjectId(frozen.subjectId()).subjectVersion(frozen.subjectVersion()).actorId(frozen.actorId()).meaningCode(frozen.meaningCode()).meaningLabel(frozen.meaningLabel()).reason(frozen.reason()).signedAt(frozen.signedAt()).businessOccurredAt(frozen.businessOccurredAt()).timeEvidenceId(frozen.timeEvidenceId()).authenticationMethod(frozen.authenticationMethod()).contentHash(frozen.contentHash()).beforeContentHash(frozen.beforeContentHash()).afterContentHash(frozen.afterContentHash()).canonicalContentJson(frozen.canonicalContentJson()).beforeContentJson(frozen.beforeContentJson()).afterContentJson(frozen.afterContentJson()).fieldDiffJson(frozen.fieldDiffJson()).evidenceHash(frozen.evidenceHash()).algorithm(frozen.algorithm()).keyVersion(frozen.keyVersion()).policyVersion(frozen.policyVersion()).verificationStatus(frozen.verificationStatus()).idempotencyKey(frozen.idempotencyKey()).commandHash(frozen.commandHash()).processInstanceId(frozen.processInstanceId()).taskId(frozen.taskId()).nodeCode(frozen.nodeCode()).nodeOrder(frozen.nodeOrder()).evidenceFormatVersion(frozen.evidenceFormatVersion()).commandHashVersion(frozen.commandHashVersion()).build();
         r.setTenantId(frozen.tenantId()); var reasons = new ArrayList<String>();
         JsonNode content = readFact(r.getCanonicalContentJson());
         boolean format = content != null && content.isObject() && "V2".equals(r.getCommandHashVersion())
@@ -365,6 +377,7 @@ public class ElectronicSignatureVerifiedFactService {
         public String meaningLabel() { return fact.meaningLabel(); }
         public String reason() { return fact.reason(); }
         public LocalDateTime signedAt() { return fact.signedAt(); }
+        public LocalDateTime businessOccurredAt() { return fact.businessOccurredAt(); }
         public String timeEvidenceId() { return fact.timeEvidenceId(); }
         public String authenticationMethod() { return fact.authenticationMethod(); }
         public String contentHash() { return fact.contentHash(); }

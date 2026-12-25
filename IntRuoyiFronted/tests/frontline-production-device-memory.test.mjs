@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { compile, computed } from 'vue'
+import decimals from './helpers/decimalDisplay.cjs'
+import { compile, computed, createSSRApp } from 'vue'
+import { renderToString } from 'vue/server-renderer'
 
 const panel = readFileSync(new URL('../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', import.meta.url), 'utf8')
 const source = panel.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
@@ -17,12 +19,14 @@ const names = new Set([
   'persistActiveProductionMaterialDraft', 'restoreProductionMaterialDraft',
   'clearProductionMaterialDrafts', 'syncProductionMaterialDrafts', 'resetProductionMaterialDrafts',
   'formatProductionMaterialName', 'formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity', 'productionLastOutputQuantity',
+  'directProductionProgress', 'adjustSubmittedProductionQuantity',
   'reportAnyOutput', 'isOtherOutputSelected',
   'productionMaterialOutputQuantity', 'updateProductionOutputQuantity', 'adjustProductionOutputQuantity', 'assertProductionWholeQuantity',
   'resolveProductionProgressQuantity', 'tryResolveProductionProgressQuantity',
   'buildProductionMaterialDetailsPayload', 'buildProductionLossDetailsFromDraft',
   'buildProductionSelectedDevicesFromKeys', 'buildProductionSelectedDeviceFromDevice',
   'switchProductionMaterial', 'rememberProductionMaterialDeviceDrafts', 'resetProductionSubmissionDraft',
+  'requireProductionReceipt',
   'syncProductionDeviceParameterDraft', 'ensureProductionDefaultDeviceSelection',
   'resetProductionDeviceParameterDraft', 'resetProductionDeviceMeteringValidityDraft'
 ])
@@ -37,7 +41,10 @@ const ref = value => ({ value })
 const plain = value => JSON.parse(JSON.stringify(value))
 
 function harness(storage = new Map(), materials = [{ key: '101' }, { key: '102' }]) {
+  const session = { tenantId: 1, visitTenantId: undefined }
   const r = {
+    displayDecimal: decimals.displayDecimal,
+    session, getTenantId: () => session.tenantId, getVisitTenantId: () => session.visitTenantId,
     computed, productionMaterialDrafts: {}, productionMaterialLastDeviceDrafts: {},
     PRODUCTION_MATERIAL_DEVICE_MEMORY_STORAGE_PREFIX: 'mes.frontline.production-device-memory.v1',
     userStore: { getUser: { id: 7 } },
@@ -232,13 +239,43 @@ test('processes without output material rows remember the product device and par
   assert.equal(reopened.deviceParameterDraft.second.temperature, 25)
 })
 
+test('device memory is isolated by login tenant and visited tenant across route versions', () => {
+  const r = harness(new Map(), [])
+  enter(r, 72)
+  r.rememberProductionMaterialDeviceDrafts([])
+  for (const version of [10, 11]) {
+    r.deviceState.selectedActiveOrder.routeVersionId = version
+    for (const [tenantId, visitTenantId] of [[1, 2], [2, 1]]) {
+      Object.assign(r.session, { tenantId, visitTenantId })
+      r.resetProductionMaterialDrafts()
+      assert.equal(r.selectedProductionDeviceKey.value, 'first')
+      assert.equal(r.deviceParameterDraft.second.temperature, 25)
+    }
+    Object.assign(r.session, { tenantId: 1, visitTenantId: undefined })
+    r.resetProductionMaterialDrafts()
+    assert.equal(r.selectedProductionDeviceKey.value, 'second')
+    assert.equal(r.deviceParameterDraft.second.temperature, version === 10 ? 72 : 25)
+  }
+  r.session.tenantId = undefined
+  assert.throws(() => r.resetProductionMaterialDrafts(), /设备参数记忆缺少当前租户/)
+})
+
 test('formal success saves device memory before refreshing the selected process or resetting drafts', () => {
-  const handler = source.slice(source.indexOf('const handleProductionFormalSubmit = async'), source.indexOf('const assertPqcSignatureAndQuantityReady ='))
-  const receipt = handler.indexOf("submitResult.submissionStatus !== 'SUBMITTED'")
+  const { requireProductionReceipt } = harness()
+  for (const result of [null, { submissionStatus: 'SUBMITTED' }, { submissionStatus: 'QUANTITY_BLOCKED', processPoolEventId: 1 }]) {
+    assert.throws(() => requireProductionReceipt(result), { code: 'INVALID_RECEIPT' })
+  }
+  const confirmed = { submissionStatus: 'SUBMITTED', processPoolEventId: 1 }
+  assert.equal(requireProductionReceipt(confirmed), confirmed)
+
+  const handler = ast.statements.find(statement => ts.isVariableStatement(statement) &&
+    statement.declarationList.declarations.some(decl => decl.name.getText(ast) === 'handleProductionFormalSubmit')).getText(ast)
+  const receipt = handler.indexOf('submitResult = requireProductionReceipt(result)')
+  const recovered = handler.indexOf('submitResult = requireProductionReceipt(await ProFeedbackApi.getFrontlineSubmitReceipt(')
   const remember = handler.indexOf('rememberProductionMaterialDeviceDrafts(materialDetails)')
   const refresh = handler.indexOf('await refreshProductionSelectedProcessSubmittedQuantity')
   const reset = handler.indexOf('resetProductionSubmissionDraft()')
-  assert.ok(receipt >= 0 && remember > receipt && refresh > remember && reset > remember)
+  assert.ok(receipt >= 0 && recovered > receipt && remember > recovered && refresh > remember && reset > remember)
 })
 
 test('string Long product IDs load without blocking and preserve distinct product memories beyond JS integer precision', () => {
@@ -269,6 +306,54 @@ test('missing or malformed product identities still report an explicit error', (
 })
 
 
+function renderQuantityList(r) {
+  const start = panel.indexOf('<div class="frontline-production-material-list"')
+  const end = panel.indexOf('</section>', start)
+  assert.ok(start >= 0 && end > start)
+  assert.doesNotMatch(panel.slice(start, end), /frontline-production-material-rules|折算规则|当前物料/)
+  const render = compile(panel.slice(start, end))
+  return () => render({
+    ...r, reportAnyOutput: r.reportAnyOutput.value, configuredProductionMaterials: r.configuredProductionMaterials.value,
+    directProductionProgress: r.directProductionProgress.value, submittedProductionQuantity: r.submittedProductionQuantity.value,
+    payloadLoading: false, selectedProductionMaterialKey: r.selectedProductionMaterialKey.value
+  }, [])
+}
+
+test('direct reporting uses the shared four columns and keeps its own quantity controls', async () => {
+  const r = harness(new Map(), [])
+  Object.assign(r.deviceState.selectedProcess, { submittedQuantity: 47, targetQuantity: 100, lastSubmittedQuantity: 10 })
+  const list = renderQuantityList(r)
+  let tree
+  const renderRow = () => renderToString(createSSRApp({ render: () => (tree = list()) }))
+  await renderRow()
+  const [heading, row, materials] = tree.children.slice(-3)
+  assert.deepEqual(heading.children.map(cell => cell.children), ['报工项目', '累计 / 目标', '上次', '本次报工（件）'])
+  assert.equal(row.props.class, 'frontline-production-material-row is-current')
+  assert.deepEqual(row.children[0].children.map(cell => cell.children), ['生产数量', '47 / 100', '10'])
+  assert.equal(materials.children.length, 0)
+  const [minus, input, plus] = row.children[1].children
+  assert.equal(input.props.placeholder, '0')
+  assert.equal(row.children[0].props.for, input.props.id)
+  assert.equal(minus.props.disabled, true)
+  plus.props.onClick()
+  assert.equal(r.tryResolveProductionProgressQuantity([]), 1)
+  assert.match(await renderRow(), /value="1"/)
+  tree.children.at(-2).children[1].children[0].props.onClick()
+  assert.equal(r.submittedProductionQuantity.value, 0)
+  assert.deepEqual(plain(r.buildProductionMaterialDetailsPayload()), [])
+})
+
+test('direct reporting distinguishes first submission from missing progress data', () => {
+  const progress = fields => {
+    const r = harness(new Map(), [])
+    Object.assign(r.deviceState.selectedProcess, fields)
+    return r.directProductionProgress.value
+  }
+  assert.deepEqual(plain(progress({ submittedQuantity: 0, targetQuantity: 100 })), { cumulative: '0 / 100', last: '—' })
+  assert.throws(() => progress({ submittedQuantity: 1, targetQuantity: 100 }), /上次报工数据缺失/)
+  assert.throws(() => progress({ submittedQuantity: 0 }), /工序目标数量无效/)
+})
+
 test('six output rows accept independent quantities, including zero, and keep losses with the right material', () => {
   const materials = Array.from({ length: 6 }, (_, i) => ({
     key: String(i + 1), materialId: i + 1, materialName: `物料${i + 1}`, quantityFactor: 2, plannedQuantity: 100
@@ -279,14 +364,9 @@ test('six output rows accept independent quantities, including zero, and keep lo
   r.deviceState.selectedProcess.outputSubmittedQuantities = Object.fromEntries(materials.map(m => [m.key, 0]))
   r.deviceState.selectedProcess.reportAnyOutput = false
   r.deviceState.selectedProcess.lastOutputQuantities = { 1: 12 }
-  const start = panel.indexOf('<div v-else class="frontline-production-material-list"')
-  const end = panel.indexOf('</section>', start)
-  assert.ok(start >= 0 && end > start)
-  assert.doesNotMatch(panel.slice(start, end), /frontline-production-material-rules|折算规则|当前物料/)
-  const render = compile(panel.slice(start, end).replace('<div v-else', '<div'))
-  const list = () => render({ ...r, reportAnyOutput: r.reportAnyOutput.value, configuredProductionMaterials: materials, payloadLoading: false,
-    selectedProductionMaterialKey: r.selectedProductionMaterialKey.value }, [])
-  const [heading, body] = list().children.slice(-2)
+  const list = renderQuantityList(r)
+  const [heading, direct, body] = list().children.slice(-3)
+  assert.equal(direct.type, Symbol.for('v-cmt'))
   assert.deepEqual(heading.children.map(cell => cell.children), ['物料名称', '累计 / 目标', '上次', '本次报工（件）'])
   assert.deepEqual(body.children[0].children[0].children.map(cell => cell.children), ['物料1', '0 / 100', '12'])
   const rows = () => list().children.at(-1).children

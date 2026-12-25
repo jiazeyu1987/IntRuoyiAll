@@ -18,7 +18,7 @@
     <el-form v-if="editable" label-position="top" :disabled="saving" class="mt-12px">
       <el-form-item label="新参数值"><el-input v-model="value" maxlength="512" /></el-form-item>
       <el-form-item label="更正原因"><el-input v-model="reason" type="textarea" maxlength="512" /></el-form-item>
-      <el-form-item label="电子签名密码"><el-input v-model="password" type="password" autocomplete="off" /></el-form-item>
+      <el-form-item label="电子签名"><SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password" :disabled="saving" /></el-form-item>
     </el-form>
     <template #footer>
       <el-button :disabled="saving" @click="close">关闭</el-button>
@@ -29,12 +29,15 @@
 </template>
 
 <script setup lang="ts">
+import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 import { correctReleasedParameter } from '@/api/mes/pro/edhr/batchExecution'
 import type { TeamLeaderActiveOrderSubmissionDeviceParameterRespVO } from '@/api/mes/pro/processpool/teamLeader'
 import { hasPermission } from '@/directives/permission/hasPermi'
+const signatureFields = createSignature()
 
 const props = defineProps<{ batchId: string; parameter: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO; readOnly?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -63,7 +66,7 @@ const save = async () => {
   try {
     await correctReleasedParameter({ batchId: props.batchId, fieldKey: props.parameter.correctionKey,
       revision: openedRevision.value, value: value.value.trim(),
-      reason: reason.value.trim(), password: password.value })
+      reason: reason.value.trim(), ...signatureFields.capture(), password: password.value })
     close()
     ElMessage.success('参数已更正，修改历史已保存')
     emit('saved')

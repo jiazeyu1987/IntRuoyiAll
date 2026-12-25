@@ -1,9 +1,6 @@
 <template>
   <ContentWrap :class="{ 'edhr-record-viewport': !detailVisible }">
     <ActiveOrderDetailLayout v-if="detailVisible" data-edhr-batch-voided-detail>
-      <el-button data-edhr-batch-voided-detail-back @click="detailVisible = false">
-        返回
-      </el-button>
       <ActiveOrderSubmissionDetailPanel
         :detail="orderDetail?.detail"
         :order-exceptions="orderDetail?.orderExceptions"
@@ -20,6 +17,9 @@
           </el-descriptions>
         </template>
       </ActiveOrderSubmissionDetailPanel>
+      <el-button data-edhr-batch-voided-detail-back @click="detailVisible = false">
+        返回
+      </el-button>
     </ActiveOrderDetailLayout>
     <div v-else class="edhr-record-viewport__body">
       <el-form :inline="true" :model="queryParams" class="mt-16px" @submit.prevent="handleQuery">
