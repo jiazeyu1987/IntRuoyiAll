@@ -101,7 +101,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { createSecureUuid } from '@/utils/uuid'
 import { getUploadDraft, saveUploadDraft, downloadUploadDraftFile, type UploadDraftFile } from '@/api/dcc/registrationCertificate'
 import { appendMaterials, restoreMaterials } from './draftMaterials'
@@ -275,14 +275,16 @@ const completionHint = computed(() => {
 
 const message=useMessage()
 let generation = 0
+let companySearchVersion = 0
 const searchOwnerCompanies = async (keyword = '') => {
  const current = generation
+ const version = ++companySearchVersion
  companyLoading.value = true
  try {
   const found = await getUploadOwnerCompanies({ keyword })
-  if (current === generation) companies.value = found
+  if (current === generation && version === companySearchVersion) companies.value = found
  } finally {
-  if (current === generation) companyLoading.value = false
+  if (current === generation && version === companySearchVersion) companyLoading.value = false
  }
 }
 let projectSearchVersion=0
@@ -338,11 +340,14 @@ const revalidateProjects = async (restoring = false) => {
   if (version === projectSearchVersion) projectLoading.value = false
  }
 }
+let restoringType = false
 watch(companyId, (value, previous) => {
+ // 切回时公司与已选项目一起恢复，只有手动变更公司才重新筛选项目。
+ if (restoringType) return
  if (!hydrating.value && dialogVisible.value && value !== previous && (previous != null || projectCodeIds.value.length)) {
   void revalidateProjects()
  }
-})
+}, { flush: 'sync' })
 let enterpriseSearchVersion = 0
 const searchEnterprises = async (keyword = '') => {
  const current = generation
@@ -353,7 +358,14 @@ const searchEnterprises = async (keyword = '') => {
    enterprises.value = found
 }
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
+// 只在本次弹窗内保留各类型的表单和文件引用，暂存和提交仍只读取当前类型。
+const activeDraft = reactive({
+ facts, productName, companyId, projectCodeIds, companies, projects, enterprises,
+ entrustedProduction, selfProduction, entrustedEnterpriseIds, ...materialSlots
+})
+const typeDrafts = new Map<CertificateFacts['certificateType'], typeof activeDraft>()
 const resetForm = () => {
+ typeDrafts.clear()
  submissionKey.clear()
  originalMaterials = undefined
  lastSave = undefined
@@ -501,8 +513,42 @@ const submit=async()=>{
    message.error(error.value)
  }finally{saving.value=false}
 }
-watch(filing, (current, previous) => {
-  if (hydrating.value || current === previous || facts.value.certificateType !== 'DOMESTIC') return
+const certificateType = () => facts.value.certificateType
+watch(certificateType, (type, previous) => {
+ if (!props.modelValue || hydrating.value || type === previous) return
+ // 标签已改写类型，保存时还原离开前的类型。
+ typeDrafts.set(previous, { ...activeDraft, facts: { ...facts.value, certificateType: previous } })
+ ++companySearchVersion
+ companyLoading.value = false
+ ++enterpriseSearchVersion
+ ++projectSearchVersion
+ projectLoading.value = false
+ const draft = typeDrafts.get(type)
+ if (draft) {
+  restoringType = true
+  try {
+   Object.assign(activeDraft, draft)
+  } finally {
+   restoringType = false
+  }
+ } else {
+  facts.value = { certificateType: type, ownProduct: facts.value.ownProduct, classification: '', ...(type === 'CE' ? { ceCertificates: [] } : {}) }
+  projectCodeIds.value = taskProjectId.value != null ? [String(taskProjectId.value)] : []
+  productName.value=''
+  entrustedProduction.value = undefined
+  selfProduction.value = undefined
+  entrustedEnterpriseIds.value = []
+  enterprises.value = []
+  clearFiles()
+ }
+ restoreRetainedFiles()
+ materialValidationAttempted.value = false
+ error.value = ''
+ localValidationError.value = ''
+})
+
+watch([facts, filing], ([form, current], [previousForm, previous]) => {
+  if (hydrating.value || current === previous || form !== previousForm || form.certificateType !== 'DOMESTIC') return
   const { certificateType, ownProduct, classification } = facts.value
   facts.value = { certificateType, ownProduct, classification }
   clearFiles()
@@ -512,26 +558,13 @@ watch(filing, (current, previous) => {
   materialValidationAttempted.value = false
   error.value = ''
 })
-watch(() => facts.value.submissionType, (type, previous) => {
- if (type === previous || hydrating.value || facts.value.certificateType !== 'FDA') return
+watch([facts, () => facts.value.submissionType], ([form, type], [previousForm, previous]) => {
+ if (type === previous || hydrating.value || form !== previousForm || form.certificateType !== 'FDA') return
  restoreRetainedFiles()
  clearFiles()
  materialValidationAttempted.value = false
  error.value = ''
  localValidationError.value = ''
-})
-watch(()=>facts.value.certificateType,(type,previous)=>{
- if(!previous||type===previous||hydrating.value)return
- restoreRetainedFiles()
- materialValidationAttempted.value=false
- error.value=''
- facts.value={certificateType:type,ownProduct:facts.value.ownProduct,classification:'',...(type==='CE'?{ceCertificates:[]}:{})}
- localValidationError.value=''
- projectCodeIds.value=taskProjectId.value != null ? [String(taskProjectId.value)] : [];productName.value=''
- entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[]
- enterprises.value=[]
- ++enterpriseSearchVersion
- clearFiles()
 })
 
 watch([() => props.modelValue, () => props.requestId, () => props.draftId], async ([visible, requestId, savedId]) => {

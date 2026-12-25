@@ -585,6 +585,64 @@ test('reopening a rejected domestic upload preserves the actual approval date', 
  try{c.props.modelValue=true;await drain();assert.equal(c.state.facts.approvalDate,'2024-01-01');await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1);assert.equal(JSON.parse(calls[0].get('factsJson')).approvalDate,'2024-01-01')}finally{c.app.unmount()}
 })
 
+test('新建注册证往返切换保留各类型填写内容和附件，关闭后清空', async () => {
+ const c = mount('upload/UploadDialog.vue', {modelValue:false}, uploadApi())
+ const s = c.state
+ const select = async type => { s.facts.certificateType = type; await drain() }
+ try {
+  c.props.modelValue = true
+  await drain()
+  await fillUpload(s, domestic())
+  s.projectCodeIds = ['501']
+  s.projects = [{id:'501',projectCode:'P501'}]
+  s.entrustedProduction = true
+  s.entrustedEnterpriseIds = [9]
+  const file = raw('国内.pdf')
+  s.files = [file]
+  await select('CE')
+  s.companyId = 20
+  s.productName = '欧盟产品'
+  s.facts.ceCertificates.push({revision:'Rev.01',certificateNo:'CE-1'})
+  s.ceDocFiles = [raw('doc.pdf')]
+  await select('FDA')
+  s.facts.submissionType = 'PMA'
+  await drain()
+  s.files = [raw('letter.pdf')]
+  s.fdaSummaryFiles = [raw('summary.pdf')]
+  await select('DOMESTIC')
+  assert.equal(s.companyId, 10)
+  assert.equal(s.productName, '测试产品')
+  assert.deepEqual(s.projectCodeIds, ['501'])
+  assert.equal(s.projects[0].projectCode, 'P501')
+  assert.equal(s.facts.certificateNo, '原证号')
+  assert.equal(s.entrustedProduction, true)
+  assert.deepEqual(s.entrustedEnterpriseIds, [9])
+  assert.equal(s.files[0].raw, file.raw)
+  assert.equal(s.fdaSummaryFiles.length, 0)
+  s.facts.classification = '第一类'
+  await drain()
+  s.facts.certificateNo = '备案号'
+  await select('CE')
+  assert.equal(s.productName, '欧盟产品')
+  assert.equal(s.facts.ceCertificates[0].certificateNo, 'CE-1')
+  assert.equal(s.ceDocFiles[0].name, 'doc.pdf')
+  await select('FDA')
+  assert.equal(s.facts.submissionType, 'PMA')
+  assert.equal(s.files[0].name, 'letter.pdf')
+  assert.equal(s.fdaSummaryFiles[0].name, 'summary.pdf')
+  await select('DOMESTIC')
+  assert.equal(s.facts.certificateNo, '备案号')
+  c.props.modelValue = false
+  await drain()
+  s.handleClosed()
+  c.props.modelValue = true
+  await drain()
+  await select('CE')
+  assert.equal(s.productName, '')
+  assert.equal(s.ceDocFiles.length, 0)
+ } finally { c.app.unmount() }
+})
+
 for (const from of ['DOMESTIC','CE','FDA']) {
  for (const to of ['DOMESTIC','CE','FDA'].filter(type=>type!==from)) {
   test(`new certificate ${from} -> ${to} clears selected projects and stale product facts`,async()=>{
