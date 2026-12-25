@@ -471,6 +471,7 @@ CREATE TABLE mes_pqc_inspection_piece_detail (
 CREATE INDEX idx_mes_pqc_piece_task ON mes_pqc_inspection_piece_detail(tenant_id, task_id, sample_no);
 
 CREATE TABLE mes_pqc_inspection_task (
+    daily_production_quantity bigint,
     plan_route_version_id bigint,
     plan_regulation_version_id bigint,
     plan_qa_process_id bigint,

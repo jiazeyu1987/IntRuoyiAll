@@ -100,6 +100,7 @@ class MesFrontlineActiveOrderProcessServiceTest {
         when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID, latest.getId()))).thenReturn(List.of(latest, first));
         var process = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
         assertEquals(new BigDecimal("47.000000"), process.submittedQuantity());
+        assertEquals(process, service.listPqcProductionProgress(ACTIVE_ORDER_ID).get(0));
         assertEquals(BigDecimal.TEN, process.lastSubmittedQuantity());
         assertTrue(process.lastOutputQuantities().isEmpty());
     }

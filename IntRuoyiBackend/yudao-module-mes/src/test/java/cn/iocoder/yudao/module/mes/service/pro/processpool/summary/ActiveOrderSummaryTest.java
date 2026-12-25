@@ -69,6 +69,7 @@ class ActiveOrderSummaryTest {
 
     private void add(long tenant, long id, long leader, long sort, int visible, int production, int pqc) {
         var row = new MesTeamLeaderActiveOrderRow().setId(id).setWorkOrderCode("WO-" + id)
+                .setReportedProductionProgressPercent(BigDecimal.valueOf(65)).setProductionProgressPercent(BigDecimal.TEN)
                 .setErpFixedQuantitySnapshot(new BigDecimal("2.100000"));
         var inspection = new MesFrontlineActiveOrderRespVO().setActiveOrderId(id).setReadBlocked(true)
                 .setReadBlockReason("冻结").setQuantity(BigDecimal.TEN);
@@ -94,6 +95,9 @@ class ActiveOrderSummaryTest {
         assertEquals(List.of(104L, 102L, 101L), pqc.stream().map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
         assertEquals("冻结", pqc.get(0).getReadBlockReason());
         assertEquals(BigDecimal.TEN, pqc.get(0).getQuantity());
+        assertEquals(BigDecimal.valueOf(65), pqc.get(0).getProductionProgressPercent());
+        reader.requirePqcVisible(101L);
+        assertThrows(IllegalStateException.class, () -> reader.requirePqcVisible(103L));
         when(access.isPackagingLeader(12L)).thenReturn(true);
         assertEquals(3, reader.leaderList(12L).size());
         assertThrows(NullPointerException.class, () -> reader.production(null));

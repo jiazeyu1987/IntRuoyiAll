@@ -242,6 +242,14 @@ export interface ProFrontlineParameterAuditItemVO extends DeviceParameterRanges 
   snapshotSource: 'FROZEN' | 'MISSING_LEGACY' | 'CURRENT_ROUTE_PROCESS_AT_SUBMIT'
 }
 
+export interface FrontlineProductionProgress {
+  routeProcessId: number
+  processName: string
+  submittedQuantity: number
+  targetQuantity: number
+  totalLossQuantity: number
+}
+
 export interface FrontlineDeviceRouteProcessVO {
   activeOrderId?: number
   routeVersionId: number
@@ -334,7 +342,21 @@ export interface FrontlinePqcReviewHistoryVO {
   revisionId?: number
 }
 
+export interface PqcDailyInspectionRequest {
+  activeOrderId: number
+  sourceTaskId: number
+  sourceDate: string
+  expectedDailyQuantity?: number | null
+  productionDate: string
+  quantity: number
+  add: boolean
+  initialDate?: string
+  initialQuantity?: number
+}
+
 export interface FrontlinePqcTaskOptionVO {
+  dailyProductionQuantity?: number | null
+  productionTimeWarning?: boolean
   inspectionGroupNo: number
   pqcTaskId: number
   routeProcessId?: number | null
@@ -1375,6 +1397,18 @@ export const ProFeedbackApi = {
       ignoreErrorMessage: true
     })
   },
+  savePqcDailyInspection: (data: PqcDailyInspectionRequest) =>
+    request.post<boolean>({
+      url: '/mes/pro/feedback/frontline/device-account/pqc/daily-inspection',
+      data,
+      ignoreErrorMessage: true
+    }),
+  getPqcProductionProgress: (activeOrderId: number) =>
+    request.get<FrontlineProductionProgress[]>({
+      url: '/mes/pro/feedback/frontline/device-account/pqc/active-order/production-progress',
+      params: { activeOrderId },
+      ignoreErrorMessage: true
+    }),
   // 获取 PQC 当前活跃订单
   getFrontlinePqcActiveOrders: async () => {
     return await request.get<FrontlineActiveOrderVO[]>({

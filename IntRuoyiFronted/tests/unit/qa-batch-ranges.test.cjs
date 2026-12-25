@@ -46,7 +46,7 @@ function setup() {
   const errors = []
   const ctx = {
     computed, ref, nextTick, ALL_PQC_RANGES, allSwitchablePqcProcessOptions: ref(processes),
-    selectedPqcBusinessDate: ref(day), selectedPqcPatrolRound: ref(), activePqcTaskOptionId: ref(),
+    isPqcSpecificTaskEntry: ref(false), selectedPqcBusinessDate: ref(day), selectedPqcPatrolRound: ref(), activePqcTaskOptionId: ref(),
     getBrowsablePqcTaskOptions: process => process.pqcTaskOptions,
     mapPqcInspectionItem: item => item, getPqcRowApproval() {}, toDateTimeValue: value => new Date(value),
     isPqcNavigationUnavailable: ref(false), isPqcProcessNavigationBlocked: ref(false),
@@ -74,10 +74,15 @@ test('inspection defaults to all ranges and includes only pending tasks in batch
   assert.doesNotMatch(panel, /readPreference\('inspection\.range'\)/)
   const { api, ctx, selected } = setup()
   assert.equal(api.selectedPqcRange.value, ALL_PQC_RANGES)
-  assert.equal(api.hasPqcBatchPassChoices.value, true)
+  assert.equal(api.hasPqcBatchPassChoices.value, false)
   assert.equal(api.hasPqcBatchSelectableRows.value, true)
+  api.handlePqcBatchSelectionChange(api.pqcRouteInspectionRows.value.filter(row => [1, 3].includes(row.process.qaProcessId)))
+  api.handlePqcBatchPass()
+  assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2', '21', '22'])
+  api.handlePqcBatchSelectionChange(api.pqcRouteInspectionRows.value)
   api.handlePqcBatchPass()
   assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2', '11', '12', '21', '22', '32'])
+  api.handlePqcBatchSelectionChange([])
   api.startPqcBatchSelection()
   assert.deepEqual(selected.map(row => row.process.qaProcessId), [1, 2, 3, 4])
   api.handlePqcBatchSelectionChange(selected)
@@ -113,7 +118,7 @@ test('unsegmented inspection keeps manual selection and does not auto-check task
   const { api, ctx, selected } = setup()
   ctx.allSwitchablePqcProcessOptions.value.forEach(process => { process.batchRangeName = undefined })
   assert.equal(api.pqcRangeNames.value.length, 0)
-  assert.equal(api.hasPqcBatchPassChoices.value, true)
+  assert.equal(api.hasPqcBatchPassChoices.value, false)
   api.startPqcBatchSelection()
   assert.equal(selected.length, 0)
 })
@@ -122,11 +127,18 @@ test('range selection constrains batch pass, select-all, signature and stale tas
   const { api, ctx, selected, errors } = setup()
   api.selectedPqcRange.value = '前'
   api.handlePqcBatchPass()
-  assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2', '32'])
+  assert.deepEqual(Object.keys(ctx.pqcPieceValues), [])
+  api.handlePqcBatchSelectionChange([api.pqcRouteInspectionRows.value[0]])
+  assert.equal(api.hasPqcBatchPassChoices.value, true)
+  api.handlePqcBatchPass()
+  assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2'])
+  api.handlePqcBatchSelectionChange([])
   api.startPqcBatchSelection()
   assert.deepEqual(selected.map(row => row.process.qaProcessId), [1, 4])
   api.handlePqcBatchSelectionChange(api.pqcRouteInspectionRows.value)
   assert.deepEqual([...ctx.pqcBatchSelectedTaskIds.value], [1, 2, 32])
+  api.handlePqcBatchPass()
+  assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['1', '2', '32'])
   await api.handlePqcBatchSignatureAction([11])
   assert.match(errors[0], /超出当前检验范围/)
   api.resetPqcBatchSignatureState()
@@ -168,4 +180,19 @@ test('leader defaults to all eligible submissions, specific ranges still match b
   assert.equal(context.selectedApprovalRows.value.length, 0)
   rows[0].pending = false
   assert.equal(rows.filter(actions.canBatchApproveSubmission).length, 0)
+})
+
+test('selecting an added day only fills and signs that day of the same process', () => {
+  const { api, ctx } = setup()
+  const tasks = ctx.allSwitchablePqcProcessOptions.value[0].pqcTaskOptions
+  tasks.forEach(t => { t.dailyProductionQuantity = 5000 })
+  tasks.push(...tasks.map(t => ({ ...t, businessDate: '2026-12-19', pqcTaskId: 100 + t.pqcTaskId })))
+  const rows = api.pqcRouteInspectionRows.value
+  assert.deepEqual(rows.slice(0, 4).map(row => row.taskOption.pqcTaskId), [1, 2, 101, 102])
+  assert.equal(api.pqcSignatureGroups.value.get(rows[0].rowKey).rowspan, 2)
+  assert.equal(api.pqcSignatureGroups.value.get(rows[2].rowKey).rowspan, 2)
+  api.handlePqcBatchSelectionChange([rows[2]])
+  assert.deepEqual([...ctx.pqcBatchSelectedTaskIds.value], [101, 102])
+  api.handlePqcBatchPass()
+  assert.deepEqual(Object.keys(ctx.pqcPieceValues), ['101', '102'])
 })

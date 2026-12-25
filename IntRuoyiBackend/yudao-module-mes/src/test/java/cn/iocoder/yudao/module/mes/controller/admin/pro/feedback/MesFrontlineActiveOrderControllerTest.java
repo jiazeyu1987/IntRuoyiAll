@@ -51,6 +51,21 @@ class MesFrontlineActiveOrderControllerTest {
     private MesFrontlineDeviceAccountController controller;
 
     @Test
+    void pqcProgressOnlyReadsVisibleOrderAndProjectsProductionFields() {
+        var process = new MesFrontlineActiveOrderProcess(48L, 2001L, 501L, "R", "路线",
+                980645L, 3001L, "P", "精洗", 10, 4001L, "WS", "工位", BigDecimal.ONE, BigDecimal.TEN);
+        when(activeOrderProcessService.listPqcProductionProgress(48L)).thenReturn(List.of(process));
+        var order = org.mockito.Mockito.inOrder(summaries, activeOrderProcessService);
+        var progress = controller.getPqcProductionProgress(48L).getData().get(0);
+        order.verify(summaries).requirePqcVisible(48L);
+        order.verify(activeOrderProcessService).listPqcProductionProgress(48L);
+        assertEquals("精洗", progress.processName());
+        assertEquals(BigDecimal.TEN, progress.targetQuantity());
+        assertEquals(BigDecimal.ZERO, progress.submittedQuantity());
+        assertEquals(BigDecimal.ZERO, progress.totalLossQuantity());
+    }
+
+    @Test
     void getPqcActiveOrders_mapsFormalProductNameAndProductionQuantity() {
         when(summaries.pqc()).thenReturn(List.of(ActiveOrderListPayload.pqc(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
