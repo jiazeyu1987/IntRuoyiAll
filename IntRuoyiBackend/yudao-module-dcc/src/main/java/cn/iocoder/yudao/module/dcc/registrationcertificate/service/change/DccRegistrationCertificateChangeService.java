@@ -526,6 +526,16 @@ public class DccRegistrationCertificateChangeService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    public void withdrawChangeRequest(Long tenantId, Long requestId) {
+        ChangeApplication application = requirePendingChangeApplication(tenantId, requestId, "WITHDRAWN");
+        requireSingle(jdbcTemplate.update("""
+                UPDATE dcc_registration_certificate_change SET status = 'WITHDRAWN'
+                 WHERE id = ? AND tenant_id = ? AND status = ? AND approval_request_id = ? AND deleted = 0
+                """, application.changeId(), tenantId, STATUS_PENDING_APPROVAL, requestId),
+                REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
     public void rejectChangeRequest(Long tenantId, Long approverId, Long requestId) {
         rejectChangeRequest(tenantId, approverId, requestId, businessClock.now());
     }

@@ -68,6 +68,7 @@ export function renewalDecisions(a: RegistrationArchive, archives: RegistrationA
 function formatChangeStatus(status: string) {
   if (status === 'APPLIED') return '已变更'
   if (status === 'PENDING_APPROVAL') return '待审批'
+  if (status === 'WITHDRAWN') return '已撤回'
   if (status === 'REJECTED') return '已驳回'
   if (status === 'VOIDED') return '已作废'
   throw new Error('未识别的变更状态：' + status)

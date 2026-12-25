@@ -17,6 +17,8 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccReg
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadSubmitResult;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest.vo.DccRegistrationCertificateAccessReasonReqVO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,7 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -111,6 +115,20 @@ public class DccRegistrationCertificateUploadController {
             projectProduct(@RequestParam("projectCodeId") Long projectCodeId) {
         return success(uploadService.getProjectProduct(
                 TenantContextHolder.getRequiredTenantId(), getLoginUserId(), projectCodeId));
+    }
+
+    private static final String MY_APPLICATIONS = "@ss.hasRole('dcc_registration_certificate_upload') or "
+            + "@ss.hasAnyPermissions('dcc:registration-certificate:upload:create', "
+            + "'dcc:registration-certificate:change:submit', 'dcc:registration-certificate:renewal:upload')";
+
+    @PostMapping("/my-requests/{requestId}/withdraw")
+    @Operation(summary = "撤回本人待审批的注册证新建、变更或延续申请")
+    @PreAuthorize(MY_APPLICATIONS)
+    public CommonResult<DccRegistrationCertificateApprovalResult> withdraw(
+            @PathVariable("requestId") Long requestId,
+            @Valid @RequestBody DccRegistrationCertificateAccessReasonReqVO input) {
+        return success(approvalService.withdrawApplication(
+                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), requestId, input.getReason()));
     }
 
     @GetMapping("/my-requests")

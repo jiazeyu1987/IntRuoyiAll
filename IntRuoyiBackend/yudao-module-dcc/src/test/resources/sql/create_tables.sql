@@ -2543,7 +2543,7 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_change` (
   `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  CONSTRAINT `chk_dcc_reg_cert_change_status` CHECK (`status` IN ('PENDING_APPROVAL', 'APPLIED', 'REJECTED', 'VOIDED')),
+  CONSTRAINT `chk_dcc_reg_cert_change_status_v2` CHECK (`status` IN ('PENDING_APPROVAL', 'APPLIED', 'REJECTED', 'VOIDED', 'WITHDRAWN')),
   CONSTRAINT `chk_dcc_reg_cert_change_selected_count` CHECK (`selected_item_count` > 0),
   UNIQUE KEY `uk_dcc_reg_cert_change_event` (`tenant_id`, `event_id`),
   UNIQUE KEY `uk_dcc_reg_cert_change_approval_request` (`tenant_id`, `approval_request_id`)
@@ -2750,9 +2750,9 @@ CREATE TABLE IF NOT EXISTS `dcc_registration_certificate_access_request_file` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_reg_cert_request_file_scope` (`tenant_id`, `request_id`, `business_file_id`),
   CONSTRAINT `chk_dcc_reg_cert_request_file_kind` CHECK (TRIM(`file_kind`) <> ''),
-  CONSTRAINT `chk_dcc_reg_cert_request_file_download` CHECK (
-    (`download_requested` = TRUE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED', 'GRANTED'))
-    OR (`download_requested` = FALSE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED'))
+  CONSTRAINT `chk_dcc_reg_cert_request_file_download_v2` CHECK (
+    (`download_requested` = TRUE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED', 'GRANTED', 'WITHDRAWN'))
+    OR (`download_requested` = FALSE AND `status` IN ('REQUESTED', 'APPROVED', 'REJECTED', 'WITHDRAWN'))
   )
 );
 

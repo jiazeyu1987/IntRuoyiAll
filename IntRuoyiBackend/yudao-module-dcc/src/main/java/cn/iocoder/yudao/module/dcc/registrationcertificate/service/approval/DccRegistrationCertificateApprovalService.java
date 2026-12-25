@@ -294,15 +294,29 @@ public class DccRegistrationCertificateApprovalService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    public DccRegistrationCertificateApprovalResult withdrawApplication(
+            Long tenantId, Long actorId, Long requestId, String reason) {
+        return withdraw(tenantId, actorId, requestId, reason, true);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
     public DccRegistrationCertificateApprovalResult withdraw(
             Long tenantId, Long actorId, Long requestId, String reason) {
+        return withdraw(tenantId, actorId, requestId, reason, false);
+    }
+
+    private DccRegistrationCertificateApprovalResult withdraw(
+            Long tenantId, Long actorId, Long requestId, String reason, boolean applicationOnly) {
         if (tenantId == null || actorId == null || requestId == null || requestId <= 0 || isBlank(reason)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_WITHDRAW_CONFLICT);
         }
-        DccRegistrationCertificateAccessRequestDO request = requestMapper.selectById(requestId);
+        DccRegistrationCertificateAccessRequestDO request = requestMapper.selectForDecision(tenantId, requestId);
         requireRequestTenant(request, tenantId);
         if (!Objects.equals(actorId, request.getRequesterUserId())
                 || (!STATUS_SUBMITTED.equals(request.getStatus()) && !STATUS_BPM_BOUND.equals(request.getStatus()))) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_WITHDRAW_CONFLICT);
+        }
+        if (applicationOnly && !isWithdrawableApplication(request, JsonUtils.parseObject(request.getDetailJson(), Map.class))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_WITHDRAW_CONFLICT);
         }
         DccRegistrationCertificateBpmBindingDO binding = bindingMapper.selectByRequestId(tenantId, requestId);
@@ -322,7 +336,7 @@ public class DccRegistrationCertificateApprovalService {
         request.setWithdrawReason(reason.trim());
         request.setCompletedAt(request.getWithdrawnAt());
         requireUpdated(requestMapper.updateById(request));
-        if (isInitialUploadRequest(request)) productBindings.releasePending(tenantId, request.getCertificateId());
+        completeApplicationWithdrawal(tenantId, request);
         registrationHandlingTasks.recordWithdrawal(tenantId, actorId, requestId, reason.trim());
         if (binding != null && !binding.getBpmProcessInstanceId().startsWith("DCC-LOCAL:")) {
             bpmProcessInstanceApi.cancelProcessInstance(actorId, binding.getBpmProcessInstanceId(), reason.trim());
@@ -361,9 +375,30 @@ public class DccRegistrationCertificateApprovalService {
         recordTerminalApprovalKey(binding, command.approvalKey());
         requireUpdated(requestMapper.updateById(request));
         requireUpdated(bindingMapper.updateById(binding));
-        if (isInitialUploadRequest(request)) productBindings.releasePending(tenantId, request.getCertificateId());
+        completeApplicationWithdrawal(tenantId, request);
         registrationHandlingTasks.recordWithdrawal(tenantId, actorId, request.getId(), command.rejectReason().trim());
         return result(request, binding, List.of());
+    }
+
+    public static boolean isWithdrawableApplication(DccRegistrationCertificateAccessRequestDO request, Map<?, ?> snapshot) {
+        if (!REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType()) || snapshot == null
+                || Boolean.TRUE.equals(snapshot.get("historicalApprovalDateSupplement"))) {
+            return false;
+        }
+        Object operation = snapshot.get("operation");
+        return OPERATION_UPLOAD_CERTIFICATE.equals(operation) || OPERATION_CHANGE_CERTIFICATE.equals(operation)
+                || OPERATION_RENEWAL_CERTIFICATE.equals(operation);
+    }
+
+    private void completeApplicationWithdrawal(Long tenantId, DccRegistrationCertificateAccessRequestDO request) {
+        if (isInitialUploadRequest(request)) {
+            productBindings.releasePending(tenantId, request.getCertificateId());
+        } else if (isChangeUploadRequest(request)) {
+            changeService.withdrawChangeRequest(tenantId, request.getId());
+        } else if (!isRenewalUploadRequest(request)) {
+            return;
+        }
+        requestMapper.withdrawRequestedFiles(tenantId, request.getId());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -480,7 +515,7 @@ public class DccRegistrationCertificateApprovalService {
 
     private DccRegistrationCertificateAccessRequestDO requireBoundRequest(
             Long tenantId, DccRegistrationCertificateBpmBindingDO binding) {
-        DccRegistrationCertificateAccessRequestDO request = requestMapper.selectById(binding.getRequestId());
+        DccRegistrationCertificateAccessRequestDO request = requestMapper.selectForDecision(tenantId, binding.getRequestId());
         requireRequestTenant(request, tenantId);
         return request;
     }

@@ -776,6 +776,12 @@ export const submitRegistrationCertificateRenewal = async (
   })
 }
 
+export const withdrawRegistrationCertificateApplication = (id: number | string, reason: string) =>
+  request.post<DccRegistrationCertificateApprovalResultVO>({
+    url: `/dcc/registration-certificates/uploads/my-requests/${id}/withdraw`,
+    data: { reason }
+  })
+
 export const getMyRegistrationCertificateUploads = () => request.get<any[]>({url:'/dcc/registration-certificates/uploads/my-requests'})
 export const getMyRegistrationCertificateUpload = (id:number|string) => request.get<any>({url:'/dcc/registration-certificates/uploads/my-request',params:{id}})
 export const getPendingRegistrationCertificateApprovals = () => request.get<any[]>({url:'/dcc/registration-certificates/approval-detail/pending'})

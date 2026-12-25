@@ -90,7 +90,7 @@ export interface RegistrationArchive {
   applications: Application[]
   changes: Change[]
   unapprovedChanges: Array<Pick<Change, 'id' | 'sourceSnapshotId' | 'requestId' | 'approvalDate'> & {
-    status: 'PENDING_APPROVAL' | 'REJECTED'
+    status: 'PENDING_APPROVAL' | 'REJECTED' | 'WITHDRAWN'
   }>
   changeItems: Array<{ changeId: Id; itemType: string; beforeValueJson: string; afterValueJson: string }>
   modifications: Array<{ snapshotId: Id; eventType: string; occurredAt: Time; detailJson: string; requestId?: Id }>

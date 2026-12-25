@@ -69,6 +69,8 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     @Resource
     private DccRegistrationCertificateChangeService service;
     @Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateAccessRequestMapper requestMapper;
+    @Resource
     private JdbcTemplate jdbcTemplate;
     @MockitoBean
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService entrustedNames;
@@ -445,6 +447,24 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate_version WHERE id = 2001"));
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate_file WHERE id = 4001"));
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE event_type = 'CERTIFICATE_VOIDED' AND certificate_id = 1001"));
+    }
+
+    @Test
+    void withdrawalReleasesPendingChangeWithoutApplyingIt() {
+        seedCurrentCertificate();
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString())).thenReturn(9002L, 9003L);
+        Long id = service.submitChangeForApproval(command("withdraw-first", 3, Map.of("PRODUCT_NAME", "Product B"), null, null, null, null));
+        var request = requestMapper.selectForDecision(1L, id);
+        request.setStatus("WITHDRAWN");
+        request.setWithdrawnAt(java.time.LocalDateTime.now());
+        request.setWithdrawReason("资料有误");
+        assertEquals(1, requestMapper.updateById(request));
+        service.withdrawChangeRequest(1L, id);
+        assertEquals(1, requestMapper.withdrawRequestedFiles(1L, id));
+        assertEquals("WITHDRAWN", text("SELECT status FROM dcc_registration_certificate_access_request_file WHERE request_id=?", id));
+        assertEquals("WITHDRAWN", text("SELECT status FROM dcc_registration_certificate_change WHERE approval_request_id=?", id));
+        Long next = service.submitChangeForApproval(command("after-withdrawal", 3, Map.of("PRODUCT_NAME", "Product C"), null, null, null, null));
+        assertEquals("PENDING_APPROVAL", text("SELECT status FROM dcc_registration_certificate_change WHERE approval_request_id=?", next));
     }
 
     @Test

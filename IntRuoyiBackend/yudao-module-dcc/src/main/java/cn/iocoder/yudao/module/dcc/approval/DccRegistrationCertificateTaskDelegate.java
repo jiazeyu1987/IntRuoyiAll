@@ -107,6 +107,9 @@ public class DccRegistrationCertificateTaskDelegate {
         addTag(tags, "所属公司名称", snapshot.get("ownerCompanyName"));
         addTag(tags, "申请说明", row.getPurpose());
         tags.add("申请编号：" + sourceId);
+        boolean withdrawable = context.getViewType() == ApprovalTaskViewType.MY_INITIATED
+                && "BPM_BOUND".equals(row.getStatus())
+                && DccRegistrationCertificateApprovalService.isWithdrawableApplication(row, snapshot);
         boolean reviewed = Set.of("APPROVED", "REJECTED").contains(row.getStatus());
         String node = switch (row.getStatus()) {
             case "BPM_BOUND" -> "注册部经理审批";
@@ -127,7 +130,7 @@ public class DccRegistrationCertificateTaskDelegate {
                 .approvalRemark(reviewed ? text(detail.get("reviewComment")) : null).processInstanceId(row.getBpmProcessInstanceId())
                 .requiresSignature(true).detailRoute("/mdm/registration-certificate/detail/" + row.getCertificateId())
                 .detailQuery(Map.of("requestId", sourceId, "processInstanceId", row.getBpmProcessInstanceId(), "from", "approval-center"))
-                .availableActions(actionable ? Set.of("APPROVE", "REJECT") : Set.of())
+                .availableActions(actionable ? Set.of("APPROVE", "REJECT") : withdrawable ? Set.of("WITHDRAW") : Set.of())
                 .capabilities(Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT, ApprovalTaskCapability.NOTIFICATION))
                 .build();
     }

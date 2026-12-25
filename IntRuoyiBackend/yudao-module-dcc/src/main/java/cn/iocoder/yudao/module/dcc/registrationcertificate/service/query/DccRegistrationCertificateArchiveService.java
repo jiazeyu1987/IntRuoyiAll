@@ -96,7 +96,7 @@ public class DccRegistrationCertificateArchiveService {
                     ON result_snapshot.tenant_id=ch.tenant_id AND result_snapshot.id=ch.resulting_snapshot_id AND result_snapshot.deleted=0
                  WHERE ch.tenant_id=? AND ch.certificate_id=? AND ch.deleted=0
                    AND CASE WHEN ch.resulting_snapshot_id IS NULL THEN ch.source_version_id ELSE result_snapshot.version_id END=?
-                   AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED') ORDER BY i.change_id,i.sort_order,i.id
+                   AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED','WITHDRAWN') ORDER BY i.change_id,i.sort_order,i.id
                 """, tenantId, certificateId, versionId);
         var modifications = jdbc.queryForList("""
                 SELECT a.snapshot_id AS snapshotId,a.event_type AS eventType,a.occurred_at AS occurredAt,
@@ -173,7 +173,7 @@ public class DccRegistrationCertificateArchiveService {
                     ON result_snapshot.tenant_id=ch.tenant_id AND result_snapshot.id=ch.resulting_snapshot_id AND result_snapshot.deleted=0
                  WHERE ch.tenant_id=? AND ch.certificate_id=? AND ch.deleted=0
                    AND CASE WHEN ch.resulting_snapshot_id IS NULL THEN ch.source_version_id ELSE result_snapshot.version_id END=?
-                  AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED') ORDER BY ch.applied_at,ch.id
+                  AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED','WITHDRAWN') ORDER BY ch.applied_at,ch.id
                 """, (rs, n) -> {
             var data = rs.getString("detail_json");
             var details = data == null ? null : JsonUtils.parseObject(data, ChangeDetails.class);
