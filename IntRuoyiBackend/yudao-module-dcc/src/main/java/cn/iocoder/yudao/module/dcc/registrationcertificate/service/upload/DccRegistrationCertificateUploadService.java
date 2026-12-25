@@ -238,8 +238,8 @@ public class DccRegistrationCertificateUploadService {
                 detail.draftSnapshotRevision(), fileId);
         DccRegistrationCertificateVersionDO version;
         if (requestFile == null) {
-            version = requireVersion(tenantId, request.getCertificateId(), "CURRENT");
-            if (DccRegistrationCertificateFacts.parse(detail.factsJson()).isFdaExempt()) {
+            version = requireVersion(tenantId, request.getCertificateId(), "CURRENT", "PENDING_EFFECTIVE");
+            if (!DccRegistrationCertificateFacts.parse(detail.factsJson()).isFiling()) {
                 bindAdditionalFiles(tenantId, approverId, version.getId(), requestId, null);
                 projectCodeFileAssociationService.bindAdditionalVersionMaterials(tenantId, version.getId(), approverId);
             }
@@ -254,7 +254,8 @@ public class DccRegistrationCertificateUploadService {
         DccRegistrationCertificateSnapshotDO snapshot = requireVersionSnapshot(tenantId, version);
         entrustedNames.publishSnapshot(tenantId,snapshot.getId());
         var approvedFacts = DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
-        if (fileId == null && !approvedFacts.isFiling() && !approvedFacts.isFdaExempt())
+        if (fileId == null && !approvedFacts.isFiling() && !approvedFacts.isFdaExempt()
+                && !approvedFacts.allowsOptionalDomesticFiles(detail.ownerCompanyName()))
             throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         businessEventNotifier.notifyNewCertificateFormalized(
                 tenantId, request.getOwnerCompanyId(), request.getCertificateId(), version.getId(),
@@ -313,10 +314,12 @@ public class DccRegistrationCertificateUploadService {
         var retainedPrimary = retained.stream().filter(f -> FILE_KIND_REGISTRATION_CERTIFICATE.equals(f.getFileKind())).findFirst().orElse(null);
         UploadFile uploadFile = command.file() != null ? requireUploadFile(command.file()) : retainedPrimary == null ? null
                 : new UploadFile(retainedPrimary.getOriginalName(), retainedPrimary.getMimeType(), retainedPrimary.getFileSize(), null, retainedPrimary.getSha256());
-        if (!facts.isFiling() && !facts.isFdaExempt() && uploadFile == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         facts.validateCreation();
         MdmEnterpriseRespDTO ownerCompany = resolveOwnerCompany(tenantId, actorId, command.companyId());
         Long ownerCompanyId = ownerCompany.getId();
+        boolean optionalFiles = facts.allowsOptionalDomesticFiles(ownerCompany.getName());
+        if (!facts.isFiling() && !facts.isFdaExempt() && !optionalFiles && uploadFile == null)
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
         DccProjectCodeDO projectCode = requireProjectCode(tenantId, actorId, command.projectCodeId(), handlingTaskId != null);
         Long projectCodeId = projectCode == null ? null : projectCode.getId();
         String productName = "DOMESTIC".equals(facts.getCertificateType()) ? requireProductName(command.productName())
@@ -360,8 +363,12 @@ public class DccRegistrationCertificateUploadService {
         List<UploadFile> fdaLabeling = command.fdaLabelingFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> fdaOther = command.fdaOtherFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         if ("DOMESTIC".equals(facts.getCertificateType()) && !facts.isFiling()) {
-            requireDomesticCategory(command.domesticTechnicalFiles(), retained, "DOMESTIC_TECHNICAL_REQUIREMENTS", "技术要求");
-            requireDomesticCategory(command.domesticInstructionFiles(), retained, "DOMESTIC_INSTRUCTIONS", "说明书");
+            if (!optionalFiles) {
+                requireDomesticCategory(command.domesticModelFiles(), retained, "DOMESTIC_MODEL_SPECIFICATION", "型号规格表");
+                requireDomesticCategory(command.domesticTechnicalFiles(), retained, "DOMESTIC_TECHNICAL_REQUIREMENTS", "技术要求");
+                requireDomesticCategory(command.domesticInstructionFiles(), retained, "DOMESTIC_INSTRUCTIONS", "说明书");
+                requireDomesticCategory(command.domesticOtherFiles(), retained, "DOMESTIC_OTHER_FILE", "其他");
+            }
         } else if (!command.domesticModelFiles().isEmpty() || !command.domesticTechnicalFiles().isEmpty()
                 || !command.domesticInstructionFiles().isEmpty() || !command.domesticOtherFiles().isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
@@ -661,15 +668,15 @@ public class DccRegistrationCertificateUploadService {
                     throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             }
         }
-        return requireSingleRequestFile(request.getTenantId(), request.getId());
-    }
-
-    private DccRegistrationCertificateAccessRequestFileDO requireSingleRequestFile(Long tenantId, Long requestId) {
         List<DccRegistrationCertificateAccessRequestFileDO> requestFiles =
-                requestFileMapper.selectByRequestId(tenantId, requestId);
+                requestFileMapper.selectByRequestId(request.getTenantId(), request.getId());
         requestFiles = requestFiles == null ? List.of() : requestFiles.stream()
                 .filter(file -> FILE_KIND_REGISTRATION_CERTIFICATE.equals(file.getFileKind())
                         && (isBlank(file.getDetailJson()) || !Boolean.TRUE.equals(JsonUtils.parseObject(file.getDetailJson(), Map.class).get("additional")))).toList();
+        if (requestFiles.isEmpty() && !isBlank(detail.factsJson())
+                && DccRegistrationCertificateFacts.parse(detail.factsJson()).allowsOptionalDomesticFiles(detail.ownerCompanyName())) {
+            return null;
+        }
         if (requestFiles.size() != 1) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
@@ -693,7 +700,8 @@ public class DccRegistrationCertificateUploadService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
         return new UploadRequestDetail(payloadHash, draftRowVersion, draftSnapshotRevision,
-                parsed.get("factsJson") instanceof String factsJson ? factsJson : null);
+                parsed.get("factsJson") instanceof String factsJson ? factsJson : null,
+                parsed.get("ownerCompanyName") instanceof String name ? name : null);
     }
 
     public void validateDraftScope(Long tenantId, Long actorId, Long companyId, List<Long> projectIds, Long taskId) {
@@ -768,12 +776,12 @@ public class DccRegistrationCertificateUploadService {
         return normalizedProductName;
     }
 
-    private DccRegistrationCertificateVersionDO requireVersion(Long tenantId, Long certificateId, String status) {
+    private DccRegistrationCertificateVersionDO requireVersion(Long tenantId, Long certificateId, String... statuses) {
         List<DccRegistrationCertificateVersionDO> versions = versionMapper.selectList(
                 new LambdaQueryWrapperX<DccRegistrationCertificateVersionDO>()
                         .eq(DccRegistrationCertificateVersionDO::getTenantId, tenantId)
                         .eq(DccRegistrationCertificateVersionDO::getCertificateId, certificateId)
-                        .eq(DccRegistrationCertificateVersionDO::getStatus, status));
+                        .in(DccRegistrationCertificateVersionDO::getStatus, List.of(statuses)));
         if (versions == null || versions.size() != 1) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT);
         }
@@ -1010,6 +1018,6 @@ public class DccRegistrationCertificateUploadService {
     }
 
     private record UploadRequestDetail(String payloadHash, Integer draftRowVersion, Integer draftSnapshotRevision,
-                                       String factsJson) {
+                                       String factsJson, String ownerCompanyName) {
     }
 }

@@ -121,7 +121,7 @@ public class DccRegistrationCertificatePrerequisiteValidator {
         requireExactEnterprises(owners, List.of(draft.ownerCompanyId()), tenantId,
                 REGISTRATION_CERTIFICATE_OWNER_COMPANY_REQUIRED);
         return new DccRegistrationCertificateResolvedDraft(productName,
-                resolveProductionRelation(tenantId, draft), projectProduct);
+                resolveProductionRelation(tenantId, draft), projectProduct, owners.get(0).getName());
     }
 
     private String resolveProductName(DccRegistrationCertificateDraftData draft, boolean domestic) {

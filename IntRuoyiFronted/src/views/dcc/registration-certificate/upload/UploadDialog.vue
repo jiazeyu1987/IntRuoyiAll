@@ -61,14 +61,14 @@
 
             </template>
             <template v-else>
-              <UploadMaterialSlot v-model="files" prototype title="注册证" required hint="选择文件" :error-message="primaryMaterialError"/>
+              <UploadMaterialSlot v-model="files" prototype title="注册证" :required="domesticRequired" hint="选择文件" :error-message="primaryMaterialError"/>
               <div class="upload-category">
                 <div class="upload-category__heading">补充材料 <span class="upload-category__hint">支持多选或拖拽</span></div>
                 <div class="upload-category__rows">
-                  <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表"/>
-                  <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" required :error-message="domesticTechnicalError"/>
-                  <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书" required :error-message="domesticInstructionError"/>
-                  <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他"/>
+                  <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表" :required="domesticRequired" :error-message="domesticModelError"/>
+                  <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" :required="domesticRequired" :error-message="domesticTechnicalError"/>
+                  <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书" :required="domesticRequired" :error-message="domesticInstructionError"/>
+                  <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他" :required="domesticRequired" :error-message="domesticOtherError"/>
                 </div>
               </div>
             </template>
@@ -184,18 +184,30 @@ const materialSlots = {
 }
 const clearFiles = () => { for (const slot of Object.values(materialSlots)) slot.value = [] }
 const materialValidationAttempted=ref(false)
-const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
+const selectedCompany = computed(() => companies.value.find(c => String(c.id) === String(companyId.value)))
+const domesticRequired = computed(() => !filing.value && facts.value.certificateType === 'DOMESTIC'
+  && selectedCompany.value?.name.trim() === '上海瑛泰医疗器械股份有限公司')
+const primaryRequired = computed(() => !filing.value && !isFdaExempt(facts.value) && (facts.value.certificateType !== 'DOMESTIC' || domesticRequired.value))
+const primaryMaterialError=computed(()=>materialValidationAttempted.value&&primaryRequired.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
 const hasRetained=(kind:string)=>retainedFiles.value.some(f=>f.retained&&f.fileKind===kind)
 const summaryMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!fdaSummaryFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY')?'请上传Summary':'')
 const labelingMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!fdaLabelingFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING')?'请上传Labeling':'')
 
-const domesticTechnicalError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='DOMESTIC'&&!domesticTechnicalFiles.value.length&&!hasRetained('DOMESTIC_TECHNICAL_REQUIREMENTS')?'请上传技术要求':'')
-const domesticInstructionError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='DOMESTIC'&&!domesticInstructionFiles.value.length&&!hasRetained('DOMESTIC_INSTRUCTIONS')?'请上传说明书':'')
+const domesticMaterials = [
+  { files: domesticModelFiles, kind: 'DOMESTIC_MODEL_SPECIFICATION', title: '型号规格表' },
+  { files: domesticTechnicalFiles, kind: 'DOMESTIC_TECHNICAL_REQUIREMENTS', title: '技术要求' },
+  { files: domesticInstructionFiles, kind: 'DOMESTIC_INSTRUCTIONS', title: '说明书' },
+  { files: domesticOtherFiles, kind: 'DOMESTIC_OTHER_FILE', title: '其他' }
+]
+const domesticChecks = computed(() => domesticMaterials.map(item => !!item.files.value.length || hasRetained(item.kind)))
+const [domesticModelError, domesticTechnicalError, domesticInstructionError, domesticOtherError] =
+  domesticMaterials.map((item, index) => computed(() => materialValidationAttempted.value && domesticRequired.value &&
+    !domesticChecks.value[index] ? '请上传' + item.title : ''))
 const indicationsMaterialError=computed(()=>materialValidationAttempted.value&&is510k(facts.value)&&!fdaIndicationsFiles.value.length&&!hasRetained('FDA_INDICATIONS_FOR_USE')?'请上传Indications for Use':'')
 const missingMaterial = computed(() => {
   if (filing.value || isFdaExempt(facts.value)) return ''
-  const missing = primaryMaterialError.value || domesticTechnicalError.value ||
-    domesticInstructionError.value || indicationsMaterialError.value
+  const missing = primaryMaterialError.value || domesticModelError.value || domesticTechnicalError.value ||
+    domesticInstructionError.value || domesticOtherError.value || indicationsMaterialError.value
   if (missing) return missing
   if (summaryMaterialError.value) return 'FDA产品描述文件缺少Summary'
   if (!is510k(facts.value) && labelingMaterialError.value) return 'FDA产品描述文件缺少Labeling'
@@ -231,7 +243,7 @@ const completion = computed(() => {
   check('是否自行生产', selfProduction.value)
  }
  if (entrustedProduction.value) check('受托企业名称', entrustedEnterpriseIds.value)
- if (!filing.value && !isFdaExempt(f)) {
+ if (primaryRequired.value) {
   const material = (name: string, list: UploadUserFile[], kind: string) =>
     checks.push([name, list.length > 0 || hasRetained(kind)])
   material(f.certificateType === 'FDA' ? (is510k(f) ? 'SE Letter' : '批准信函') : f.certificateType === 'CE' ? '证书' : '注册证文件',
@@ -241,9 +253,8 @@ const completion = computed(() => {
    if (is510k(f)) material('Indications for Use', fdaIndicationsFiles.value, 'FDA_INDICATIONS_FOR_USE')
    else material('Labeling', fdaLabelingFiles.value, 'FDA_PRODUCT_DESCRIPTION_LABELING')
   }
-  if (f.certificateType === 'DOMESTIC') {
-   material('技术要求', domesticTechnicalFiles.value, 'DOMESTIC_TECHNICAL_REQUIREMENTS')
-   material('说明书', domesticInstructionFiles.value, 'DOMESTIC_INSTRUCTIONS')
+  if (domesticRequired.value) {
+   for (const item of domesticMaterials) material(item.title, item.files.value, item.kind)
   }
  }
  const missing = checks.filter(([, present]) => !present).map(([name]) => name)
@@ -282,7 +293,10 @@ const searchOwnerCompanies = async (keyword = '') => {
  companyLoading.value = true
  try {
   const found = await getUploadOwnerCompanies({ keyword })
-  if (current === generation && version === companySearchVersion) companies.value = found
+  if (current === generation && version === companySearchVersion) {
+    const selected = selectedCompany.value
+    companies.value = selected && !found.some(c => String(c.id) === String(selected.id)) ? [selected, ...found] : found
+  }
  } finally {
   if (current === generation && version === companySearchVersion) companyLoading.value = false
  }

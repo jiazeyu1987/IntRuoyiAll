@@ -164,7 +164,7 @@ class DccRegistrationCertificateFormalizationTest {
     @Test
     void formalize_rejectsProjectionDriftBeforeLookingUpTheFile() {
         DccRegistrationCertificateResolvedDraft drifted = new DccRegistrationCertificateResolvedDraft(
-                "other product", matchingResolvedDraft().productionRelation(), null);
+                "other product", matchingResolvedDraft().productionRelation(), null, "上海瑛泰医疗器械股份有限公司");
 
         ServiceException error = assertThrows(ServiceException.class, () -> service.formalize(
                 draftState(LocalDate.of(2026, 8, 17)), drifted, 1L, 99L, 1, 5001L));
@@ -189,6 +189,17 @@ class DccRegistrationCertificateFormalizationTest {
         assertEquals(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT.getCode(), error.getCode());
         assertNotNull(error.getCause());
         assertSame(drift, error.getCause());
+    }
+
+    @Test
+    void otherCompanyCanFormalizeWithoutPrimaryFile() {
+        var resolved = new DccRegistrationCertificateResolvedDraft("Product A",
+                matchingResolvedDraft().productionRelation(), null, "其他公司");
+        when(versionMapper.update(any(), any())).thenReturn(1);
+        when(certificateMapper.update(any(), any())).thenReturn(1);
+        var result = service.formalize(draftState(LocalDate.of(2026, 8, 17)), resolved, 1L, 99L, 1, null);
+        assertNull(result.businessFileId());
+        org.mockito.Mockito.verifyNoInteractions(fileMapper);
     }
 
     @Test
@@ -240,7 +251,7 @@ class DccRegistrationCertificateFormalizationTest {
     private static DccRegistrationCertificateResolvedDraft matchingResolvedDraft() {
         return new DccRegistrationCertificateResolvedDraft("Product A",
                 new DccRegistrationCertificateProductionRelation(true, false,
-                        List.of(new DccRegistrationCertificateEntrustedEnterprise(30L, "Factory A"))), null);
+                        List.of(new DccRegistrationCertificateEntrustedEnterprise(30L, "Factory A"))), null, "上海瑛泰医疗器械股份有限公司");
     }
 
     private static DccRegistrationCertificateFileDO stagedFile() {

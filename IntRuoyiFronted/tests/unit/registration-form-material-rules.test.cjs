@@ -130,17 +130,21 @@ async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;aw
 const managerPermissions=['dcc:registration-certificate:access-request:approve','dcc:registration-certificate:upload:create','dcc:registration-certificate:query-current']
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
 
-test('CN creation requires technical requirements and instructions independently; removal restores the error',async()=>{
- const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
+test('Shanghai domestic creation requires all five material categories; removal restores the error',async()=>{
+ const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({getUploadOwnerCompanies:async()=>[{id:10,name:"上海瑛泰医疗器械股份有限公司"}],submitRegistrationCertificateUpload:async data=>calls.push(data)}))
  try{
   c.props.modelValue=true;await drain();await fillUpload(c.state,{...domestic(),certificateStatus:undefined});c.state.files=[raw('certificate.pdf')]
+  await c.state.submit();assert.match(c.state.error,/型号规格表/)
+  c.state.domesticModelFiles=[raw('model.pdf')]
   await c.state.submit();assert.match(c.state.error,/技术要求/);assert.equal(calls.length,0)
   c.state.domesticTechnicalFiles=[raw('tech1.pdf'),raw('tech2.pdf')]
   await c.state.submit();assert.match(c.state.error,/说明书/)
   c.state.domesticInstructionFiles=[raw('instructions.pdf')]
+  await c.state.submit();assert.match(c.state.error,/其他/)
+  c.state.domesticOtherFiles=[raw('other.pdf')]
   await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
   assert.equal(calls[0].getAll('domesticTechnicalFiles').length,2);assert.equal(calls[0].getAll('domesticInstructionFiles').length,1)
-  assert.equal(calls[0].getAll('domesticModelFiles').length,0)
+  assert.equal(calls[0].getAll('domesticModelFiles').length,1)
   c.state.domesticTechnicalFiles=[];await c.state.submit();assert.match(c.state.error,/技术要求/);assert.equal(calls.length,1)
  }finally{c.app.unmount()}
 })
@@ -915,6 +919,7 @@ test('FDA 新建重提从 PMA 切至 510(k) 不带入 PMA 批准信函或 Labeli
 test('补件或恢复留用后，页脚只提示仍缺的材料，不能清掉服务端错误', async () => {
   let attempts = 0
   const c = mount('upload/UploadDialog.vue', {modelValue:false}, uploadApi({
+    getUploadOwnerCompanies:async()=>[{id:10,name:'上海瑛泰医疗器械股份有限公司'}],
     submitRegistrationCertificateUpload: async () => { attempts++; throw new Error('本次申请保存失败') }
   }))
   try {
@@ -925,6 +930,8 @@ test('补件或恢复留用后，页脚只提示仍缺的材料，不能清掉�
     await s.submit()
     assert.equal(s.error, '请上传正式注册证文件')
     s.files = [raw('证书.pdf')]
+    s.domesticModelFiles = [raw('型号.pdf')]
+    s.domesticOtherFiles = [raw('其他.pdf')]
     await vue.nextTick()
     assert.equal(s.error, '请上传技术要求')
     s.domesticTechnicalFiles = [raw('技术要求.pdf')]

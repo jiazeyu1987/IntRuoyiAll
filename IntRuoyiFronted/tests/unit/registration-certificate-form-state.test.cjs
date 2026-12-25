@@ -52,6 +52,44 @@ function mount(path,props,api={},permissions=[],roles=[]){
  return {props:reactive,state,app,messages}
 }
 const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'第二类',certificateNo:'原证号',approvalDate:'2024-01-01',projectCode:'CUSTOMER-PRJ-01',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
+test('domestic files follow the selected company independently of product ownership and search results',async()=>{
+ const owner={id:22,name:'上海瑛泰医疗器械股份有限公司'}
+ const other={id:10,name:'上海瑛泰医疗器械股份有限公司分公司'}
+ const calls=[]
+ const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({
+  getUploadOwnerCompanies:async({keyword})=>keyword?[other]:[other,owner],
+  submitRegistrationCertificateUpload:async data=>calls.push(data)
+ }))
+ try{
+  c.props.modelValue=true
+  await drain()
+  const s=c.state
+  await fillUpload(s,{...domestic(),ownProduct:false})
+  s.domesticTechnicalFiles=[]
+  s.domesticInstructionFiles=[]
+  const total=s.completion.total
+  s.companyId='22'
+  await s.searchOwnerCompanies('分公司')
+  assert.equal(s.completion.total,total+5)
+  await s.submit()
+  assert.equal(calls.length,0)
+  assert.match(s.primaryMaterialError,/注册证/)
+  assert.match(s.domesticModelError,/型号规格表/)
+  assert.match(s.domesticTechnicalError,/技术要求/)
+  assert.match(s.domesticInstructionError,/说明书/)
+  assert.match(s.domesticOtherError,/其他/)
+  s.retainedFiles=['REGISTRATION_CERTIFICATE','DOMESTIC_MODEL_SPECIFICATION','DOMESTIC_TECHNICAL_REQUIREMENTS','DOMESTIC_INSTRUCTIONS','DOMESTIC_OTHER_FILE'].map(fileKind=>({fileKind,retained:true}))
+  assert.equal(s.missingMaterial,'')
+  s.retainedFiles=[]
+  s.companyId=10
+  await drain()
+  assert.equal(s.missingMaterial,'')
+  assert.equal(s.completion.total,total)
+  await s.submit()
+  assert.equal(calls.length,1,s.error)
+  assert.equal(calls[0].has('file'),false)
+ }finally{c.app.unmount()}
+})
 const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[{id:11,projectCode:'P-11'},{id:12,projectCode:'P-12'}],getUploadEntrustedEnterprises:async()=>[],...extra})
 async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;await drain();if(!s.projectCodeIds.length)s.projectCodeIds=[11];s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true;await drain()}
 const managerPermissions=['dcc:registration-certificate:access-request:approve','dcc:registration-certificate:upload:create','dcc:registration-certificate:query-current']
@@ -697,7 +735,7 @@ test('filing predicates recognize only domestic aliases and never foreign class 
 })
 test('filing keeps owner, projects and production while removing dates, files and validation errors in both directions',async()=>{
   const submitted=[]
-  const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>submitted.push(data)}))
+  const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({getUploadOwnerCompanies:async()=>[{id:10,name:'上海瑛泰医疗器械股份有限公司'}],submitRegistrationCertificateUpload:async data=>submitted.push(data)}))
   try {
     c.props.modelValue=true;await drain()
     const s=c.state

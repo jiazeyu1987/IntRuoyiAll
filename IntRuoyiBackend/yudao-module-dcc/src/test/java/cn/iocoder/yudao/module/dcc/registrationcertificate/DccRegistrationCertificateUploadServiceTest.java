@@ -694,13 +694,88 @@ class DccRegistrationCertificateUploadServiceTest {
                 LocalDate.of(2025, 1, 2), LocalDate.of(2026, 1, 1), "DOMESTIC", true);
     }
 
+    @Test
+    void shanghaiCompanyRequiresModelEvenForOtherProducts() {
+        mockOwnedCompany("上海瑛泰医疗器械股份有限公司");
+        mockProjectCode();
+        var command = uploadCommand(1001L, 501L, "产品", false, true, List.of(), null, false);
+        var error = assertThrows(ServiceException.class, () ->
+                uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "model", "trace", command));
+        assertEquals("请上传型号规格表", error.getMessage());
+        org.mockito.Mockito.verifyNoInteractions(commandService, fileService);
+    }
+
+    @Test
+    void otherCompanyCanSubmitWithoutAnyFiles() {
+        mockOwnedCompany();
+        mockProjectCode();
+        var base = uploadCommand(1001L, "产品", false, true, List.of());
+        var command = new DccRegistrationCertificateUploadCommand(1001L, 501L, "产品", base.certificateNo(),
+                base.firstObtainedDate(), base.effectiveDate(), base.expiryDate(), base.classification(),
+                false, true, List.of(), null, null, base.factsJson(), List.of(), List.of(), null, List.of(), null);
+        when(commandService.createDraft(eq(TENANT_ID), eq(ACTOR_ID), eq("optional"), eq("trace"), any())).thenReturn(9002L);
+        var version = DccRegistrationCertificateVersionDO.builder().id(9102L).certificateId(9002L).status("DRAFT").build();
+        version.setTenantId(TENANT_ID);
+        when(versionMapper.selectList(any())).thenReturn(List.of(version));
+        when(requestMapper.insert(any(DccRegistrationCertificateAccessRequestDO.class))).thenReturn(1);
+        when(businessClock.now()).thenReturn(LocalDateTime.of(2026, 8, 29, 10, 0));
+        var result = uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID, "optional", "trace", command);
+        assertNull(result.businessFileId());
+        org.mockito.Mockito.verifyNoInteractions(fileService, requestFileMapper);
+    }
+
+    @Test
+    void approveOtherCompanyWithOnlyInstructionsBindsThemToPendingVersion() {
+        String facts = uploadFacts(false);
+        var request = DccRegistrationCertificateAccessRequestDO.builder()
+                .id(9401L).ownerCompanyId(501L).certificateId(9001L).requesterUserId(ACTOR_ID)
+                .requestType("UPLOAD_CERTIFICATE").status("APPROVED")
+                .detailJson(JsonUtils.toJsonString(java.util.Map.of("operation", "UPLOAD_CERTIFICATE", "payloadHash", "hash",
+                        "draftRowVersion", 1, "draftSnapshotRevision", 1,
+                        "ownerCompanyName", "其他公司", "factsJson", facts))).build();
+        request.setTenantId(TENANT_ID);
+        when(requestMapper.selectById(9401L)).thenReturn(request);
+        var link = DccRegistrationCertificateAccessRequestFileDO.builder()
+                .id(9502L).requestId(9401L).businessFileId(9302L)
+                .fileKind("DOMESTIC_INSTRUCTIONS").status("REQUESTED").build();
+        link.setTenantId(TENANT_ID);
+        when(requestFileMapper.selectByRequestId(TENANT_ID, 9401L)).thenReturn(List.of(link));
+        var file = DccRegistrationCertificateFileDO.builder().id(9302L).ownerType("VERSION")
+                .ownerId(9101L).fileKind("DOMESTIC_INSTRUCTIONS").status("STAGED").build();
+        file.setTenantId(TENANT_ID);
+        when(fileMapper.selectById(9302L)).thenReturn(file);
+        when(fileMapper.updateById(file)).thenReturn(1);
+        when(requestFileMapper.updateById(link)).thenReturn(1);
+        var version = DccRegistrationCertificateVersionDO.builder().id(9101L).certificateId(9001L)
+                .status("PENDING_EFFECTIVE").effectiveDate(LocalDate.of(2027, 1, 1)).build();
+        version.setTenantId(TENANT_ID);
+        when(versionMapper.selectList(any())).thenReturn(List.of(version));
+        var snapshot = DccRegistrationCertificateSnapshotDO.builder().id(9901L).versionId(9101L)
+                .productName("产品").factsJson(facts).build();
+        snapshot.setTenantId(TENANT_ID);
+        when(snapshotMapper.selectListByVersionId(9101L)).thenReturn(List.of(snapshot));
+
+        uploadService.approveUploadRequest(TENANT_ID, 88L, 9401L, "approval");
+
+        verify(commandService).formalizeApprovedUpload(TENANT_ID, 88L, ACTOR_ID, "approval", "approval",
+                9001L, 1, 1, null);
+        assertEquals("APPROVED", link.getStatus());
+        assertEquals("BOUND", file.getStatus());
+        verify(projectCodeFileAssociationService).bindAdditionalVersionMaterials(TENANT_ID, 9101L, 88L);
+        verify(projectCodeFileAssociationService, never()).bindVersionRegistrationFile(any(), any(), any(), any());
+    }
+
     private void mockOwnedCompany() {
+        mockOwnedCompany("上海七木医疗器械有限公司");
+    }
+
+    private void mockOwnedCompany(String name) {
         lenient().when(companyScopeApi.getEnabledCompanyIdsForUser(ACTOR_ID)).thenReturn(Set.of(501L));
         MdmEnterpriseRespDTO owner = MdmEnterpriseRespDTO.builder()
                 .id(501L)
                 .tenantId(TENANT_ID)
                 .enterpriseCode("COMP-501")
-                .name("上海七木医疗器械有限公司")
+                .name(name)
                 .type(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType())
                 .status("ENABLE")
                 .revision(1)

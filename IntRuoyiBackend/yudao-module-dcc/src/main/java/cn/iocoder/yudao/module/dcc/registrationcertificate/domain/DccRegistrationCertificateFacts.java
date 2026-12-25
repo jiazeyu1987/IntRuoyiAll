@@ -330,6 +330,12 @@ public class DccRegistrationCertificateFacts {
         });
     }
 
+    public boolean allowsOptionalDomesticFiles(String ownerCompanyName) {
+        return "DOMESTIC".equals(certificateType) && !isFiling()
+                && ownerCompanyName != null && !ownerCompanyName.isBlank()
+                && !"上海瑛泰医疗器械股份有限公司".equals(ownerCompanyName.trim());
+    }
+
     public boolean isExpired(LocalDate at) { return !isFda() && !isFiling() && expiryDate != null && expiryDate.isBefore(at); }
     public String toJson() { return JsonUtils.toJsonString(this); }
     @com.fasterxml.jackson.annotation.JsonIgnore
