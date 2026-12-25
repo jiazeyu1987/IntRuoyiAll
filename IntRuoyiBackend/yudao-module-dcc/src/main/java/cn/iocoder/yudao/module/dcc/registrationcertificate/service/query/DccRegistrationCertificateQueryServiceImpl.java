@@ -16,6 +16,11 @@ import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.mdm.api.companyscope.MdmCompanyScopeApi;
 import cn.iocoder.yudao.module.mdm.api.enterprise.MdmEnterpriseApi;
 import cn.iocoder.yudao.module.mdm.api.enterprise.dto.MdmEnterpriseRespDTO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateCatalogPage.Match;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateCatalogPage.Selection;
+import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -71,6 +76,9 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
             "T_2",
             "T_1", "CE_T_18", "CE_T_12", "CE_T_3");
 
+    @jakarta.annotation.Resource
+    private DccProductCatalogDirectoryService directory;
+
     private final DccRegistrationCertificateQueryMapper queryMapper;
     private final MdmCompanyScopeApi companyScopeApi;
     private final MdmEnterpriseApi enterpriseApi;
@@ -103,7 +111,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
     public PageResult<DccRegistrationCertificatePageItem> getPage(
             Long tenantId, Long actorId, DccRegistrationCertificatePageQuery query,
             DccRequestAuditContext auditContext) {
-        DccRegistrationCertificatePageQuery normalized = normalize(query);
+        DccRegistrationCertificatePageQuery normalized = normalizeWithoutDirectory(query);
         normalized.setBusinessDate(businessClock.businessDate());
         validateSort(normalized, CURRENT_SORT_FIELDS);
         validateCurrentReminderState(normalized);
@@ -121,7 +129,56 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .toList(), total);
     }
 
+    private Selection catalogSelection(Long tenantId, Long actorId, DccRegistrationCertificatePageQuery query,
+                                       DccProductCatalogDirectoryService.Directory tree, List<Long> ancestors) {
+        if (tenantId != DccProductCatalogDirectoryService.tenant()) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_COMPANY_SCOPE_DENIED);
+        }
+        var matches = queryMapper.selectCatalogMatches(tenantId, scopedCompanyIds(actorId), query);
+        return new Selection(tree, query.getDirectoryId(), ancestors, matches);
+    }
+
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccRegistrationCertificateCatalogPage getCatalogPage(
+            Long tenantId, Long actorId, DccRegistrationCertificatePageQuery query, DccRequestAuditContext auditContext) {
+        if (query.getDirectoryId() == null) query.setDirectoryId(0L);
+        var normalized = normalize(query);
+        normalized.setBusinessDate(businessClock.businessDate());
+        validateSort(normalized, CURRENT_SORT_FIELDS);
+        validateCurrentReminderState(normalized);
+        normalized.setListFilterWrapper(DccRegistrationCertificateQueryMapper.SqlProvider.listFilterWrapper(normalized, false));
+        var tree = directory.directory();
+        var ancestors = normalized.getDirectoryAncestors() == null ? List.<Long>of() : normalized.getDirectoryAncestors();
+        var selection = catalogSelection(tenantId, actorId, normalized, tree, ancestors);
+        int size = normalized.getPageSize();
+        int total = selection.rows.size();
+        int pageNo = Math.min(normalized.getPageNo(), Math.max(1, (total + size - 1) / size));
+        int start = (pageNo - 1) * size;
+        var visible = selection.rows.subList(start, Math.min(total, start + size));
+        List<DccRegistrationCertificatePageItem> items = List.of();
+        boolean hasCertificates = total > 0;
+        if (!visible.isEmpty()) {
+            // Read facts, enforce company checks and audit once per visible version through the original list.
+            var ids = visible.stream().map(Match::getVersionId).distinct().toList();
+            var page = getPage(tenantId, actorId, DccRegistrationCertificatePageQuery.builder()
+                    .exportVersionIds(ids).pageSize(ids.size()).build(), auditContext);
+            var versions = page.getList().stream().collect(Collectors.toMap(
+                    DccRegistrationCertificatePageItem::getVersionId, Function.identity()));
+            items = visible.stream().map(match -> versions.get(match.getVersionId()).toBuilder()
+                    .productCatalogId(match.getProductCatalogId()).catalogProductCode(match.getCatalogProductCode())
+                    .build()).toList();
+        } else {
+            var unfiltered = DccRegistrationCertificatePageQuery.builder().businessDate(normalized.getBusinessDate())
+                    .directoryId(selection.directoryId).build();
+            hasCertificates = !catalogSelection(tenantId, actorId, unfiltered, tree, null).rows.isEmpty();
+        }
+        return new DccRegistrationCertificateCatalogPage(tree, selection.directoryId, selection.counts,
+                selection.certificateTotal(), selection.versions().size(), total, pageNo, hasCertificates, items);
+    }
+
+    @Override
+    @PreAuthorize("#p2 == null or #p2.directoryId == null or (" + DIRECTORY_READ + ")")
     public List<DccRegistrationCertificatePageItem> getExportRows(Long tenantId, Long actorId,
             DccRegistrationCertificatePageQuery query, List<Long> versionIds, int limit) {
         var normalized = normalize(query);
@@ -130,6 +187,17 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         validateCurrentReminderState(normalized);
         normalized.setExportVersionIds(versionIds);
         normalized.setListFilterWrapper(DccRegistrationCertificateQueryMapper.SqlProvider.listFilterWrapper(normalized, false));
+        if (normalized.getDirectoryId() != null) {
+            var selection = catalogSelection(tenantId, actorId, normalized, directory.directory(), null);
+            var ids = selection.versions();
+            if (ids.size() > limit) throw new ExportLimitExceeded();
+            if (ids.isEmpty()) return List.of();
+            var versions = getExportRows(tenantId, actorId, DccRegistrationCertificatePageQuery.builder().build(),
+                    ids, limit).stream().collect(Collectors.toMap(DccRegistrationCertificatePageItem::getVersionId,
+                            Function.identity()));
+            return ids.stream().map(id -> java.util.Objects.requireNonNull(versions.get(id),
+                    "导出范围已变化，请刷新列表")).toList();
+        }
         var rows = queryMapper.selectPage(tenantId, scopedCompanyIds(actorId), normalized, limit + 1, 0);
         if (rows.size() > limit) throw new ExportLimitExceeded();
         var names = companyNames(tenantId, rows);
@@ -168,7 +236,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
     public PageResult<DccRegistrationCertificateOldIndexItem> getOldIndexPage(
             Long tenantId, Long actorId, DccRegistrationCertificatePageQuery query,
             DccRequestAuditContext auditContext) {
-        DccRegistrationCertificatePageQuery normalized = normalize(query);
+        DccRegistrationCertificatePageQuery normalized = normalizeWithoutDirectory(query);
         validateSort(normalized, OLD_INDEX_SORT_FIELDS);
         validateOldIndexReminderState(normalized);
         normalized.setListFilterWrapper(DccRegistrationCertificateQueryMapper.SqlProvider.listFilterWrapper(normalized, true));
@@ -295,6 +363,8 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         DccRegistrationCertificateReminderEvaluation reminder = reminderState(tenantId, row);
         return DccRegistrationCertificateDetail.builder()
                 .certificateId(row.getCertificateId())
+                .currentVersionId(row.getCurrentVersionId())
+                .pendingVersionId(row.getPendingVersionId())
                 .rowVersion(row.getRowVersion())
                 .hasPendingChange(Boolean.TRUE.equals(row.getHasPendingChange()))
                 .hasPendingRenewal(Boolean.TRUE.equals(row.getHasPendingRenewal()))
@@ -399,6 +469,13 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .build();
     }
 
+    private static DccRegistrationCertificatePageQuery normalizeWithoutDirectory(DccRegistrationCertificatePageQuery query) {
+        if (query != null && (query.getDirectoryId() != null || query.getDirectoryAncestors() != null)) {
+            throw new ServiceException(400, "请使用目录查询入口选择产品目录");
+        }
+        return normalize(query);
+    }
+
     private static DccRegistrationCertificatePageQuery normalize(DccRegistrationCertificatePageQuery query) {
         DccRegistrationCertificatePageQuery value = query == null
                 ? DccRegistrationCertificatePageQuery.builder().build() : query;
@@ -411,8 +488,10 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         if (value.getPageSize() > 100) {
             value.setPageSize(100);
         }
+        value.setKeyword(trimToNull(value.getKeyword()));
         if (value.getCombinedFilters() != null) {
             var expressions = DccRegistrationCertificateQueryMapper.SqlProvider.currentExpressions();
+            if (value.getDirectoryId() != null) expressions.put("catalogProductCode", "product.product_code");
             value.setCombinedFilters(value.getCombinedFilters().entrySet().stream().collect(java.util.stream.Collectors.toMap(
                 Map.Entry::getKey, entry -> entry.getValue() == null ? List.of() : entry.getValue().stream().map(text -> text == null ? "" : text.trim()).filter(text -> !text.isEmpty()).toList())));
             value.getCombinedFilters().forEach((key, values) -> {
@@ -450,7 +529,9 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
             return;
         }
         if (query.getSortField() == null || query.getSortOrder() == null
-                || !(allowedFields.contains(query.getSortField()) || allowedFields == CURRENT_SORT_FIELDS && DccRegistrationCertificateQueryMapper.SqlProvider.currentExpressions().containsKey(query.getSortField()))
+                || !(allowedFields.contains(query.getSortField()) || allowedFields == CURRENT_SORT_FIELDS
+                && (DccRegistrationCertificateQueryMapper.SqlProvider.currentExpressions().containsKey(query.getSortField())
+                || query.getDirectoryId() != null && "catalogProductCode".equals(query.getSortField())))
                 || !SORT_ORDERS.contains(query.getSortOrder())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_SORT_INVALID);
         }

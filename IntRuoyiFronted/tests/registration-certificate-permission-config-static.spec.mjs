@@ -15,7 +15,7 @@ const configComponentPath = `${appRoot ? `${appRoot}/` : ''}src/views/dcc/regist
 const configApiPath = `${appRoot ? `${appRoot}/` : ''}src/api/dcc/registrationCertificate/reminderConfig.ts`
 const listPagePath = `${appRoot ? `${appRoot}/` : ''}src/views/dcc/registration-certificate/index/index.vue`
 const configControllerPath =
-  '../IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/config/DccRegistrationCertificateReminderConfigController.java'
+  backendRoot + '/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/config/DccRegistrationCertificateReminderConfigController.java'
 
 for (const file of [
   sqlPath,
@@ -67,9 +67,12 @@ assert.match(sql, /visible`\s*=\s*b'0'|b'0'\s+AS `visible`|,\s*b'0'\s*,\s*b'1'/,
 
 const profileIndex = read(profileIndexPath)
 const configPage = read(`${appRoot ? `${appRoot}/` : ''}src/views/dcc/registration-certificate/config/index.vue`)
-assert.match(configPage, /ReminderScheduleSetting ref="scheduleRef" :can-update="canUpdate"/, 'owning page retains schedule editor and independent update permission')
-assert.match(configPage, /dcc:registration-certificate:config:query/, 'query permission is independent')
-assert.match(configPage, /dcc:registration-certificate:config:update/, 'update permission is independent')
+assert.match(configPage, /<div v-if="canQuery"[^>]*>\s*<header[\s\S]*?<ReminderScheduleSetting\s+ref="scheduleRef"\s+:can-update="canUpdate"/)
+assert.match(configPage, /<ReminderConfigDialog\s+ref="reminderRef"\s+embedded\b/)
+assert.match(configPage, /const canQuery = computed\(\(\) =>\s*hasExplicitConfigPermission\('dcc:registration-certificate:config:query'\)\s*\)/)
+assert.match(configPage, /const canUpdate = computed\(\(\) =>\s*hasExplicitConfigPermission\('dcc:registration-certificate:config:update'\)\s*\)/)
+const access = read(join(appRoot, 'src/utils/businessConfigAccess.ts'))
+assert.match(access, /export const hasExplicitConfigPermission = \(permission: string\) =>\s*useUserStore\(\)\.permissions\.has\(permission\)\s*(?:\/\/|export|$)/)
 assert.doesNotMatch(configPage, /query-current/, 'standalone configuration does not demand list permission')
 assert.doesNotMatch(profileIndex, /RegistrationCertificateConfig|REGISTRATION_CERTIFICATE_CONFIG_QUERY_PERMISSION/, 'Profile no longer imports DCC configuration')
 assert.match(profileIndex, /<el-tab-pane\s+name="workbench"\s+lazy>/, 'workbench remains lazy')
@@ -82,6 +85,7 @@ for (const token of [
   'DccRegistrationCertificateReminderConfigUpdateReqVO',
   'getRegistrationCertificateReminderConfig',
   'updateRegistrationCertificateReminderConfig',
+  'updateRegistrationCertificateReminderSchedule',
   '/dcc/registration-certificates/reminder-config',
   'expectedRowVersion'
 ]) {
@@ -111,23 +115,34 @@ assert.doesNotMatch(
   'config APIs must not inherit golden-finger, doc-control role or authenticated-only authorization'
 )
 
+assert.match(configController, /@PutMapping\("\/schedule"\)[^{}]*@PreAuthorize\("@ss\.hasPermission\('dcc:registration-certificate:config:update'\)"\)[^{}]*updateSchedule\(/)
+assert.match(configController, /configService\.updateForCompany\(TenantContextHolder\.getRequiredTenantId\(\), getLoginUserId\(\),\s*reqVO\.getOwnerCompanyId\(\)/)
+assert.match(configApi, /updateRegistrationCertificateReminderSchedule = async [^{]*\{\s*return await request\.put<[^>]+>\(\{\s*url: .\$\{REMINDER_CONFIG_URL\}\/schedule./)
+
 const configComponent = read(configComponentPath)
 for (const token of [
   'data-testid="registration-certificate-config"',
   'getRegistrationCertificateReminderConfig',
-  'updateRegistrationCertificateReminderConfig',
+  'updateRegistrationCertificateReminderSchedule',
   'dailyRunTime',
   'Asia/Shanghai',
   'expectedRowVersion',
   'canUpdate',
-  '接收规则',
-  '注册部经理',
   'thresholdRecipientUserIds'
 ]) {
   assert.match(configComponent, new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), `config component must contain ${token}`)
 }
 assert.match(configComponent, /onMounted\(loadConfig\)/, 'config component must load only after the authorized pane mounts')
 assert.doesNotMatch(configComponent, /catch\s*\(\s*\)\s*\{\s*\}|mock|placeholder|defaultSuccess|admin/, 'config component must not swallow errors, mock, or default to admin recipients')
+
+assert.match(configComponent, /if \(!props\.canUpdate\)\s*\{[^}]*return\s*\}/)
+assert.match(configComponent, /await updateRegistrationCertificateReminderSchedule\(\{\s*enabled: form\.enabled,\s*dailyRunTime: form\.dailyRunTime,\s*expectedRowVersion: form\.rowVersion\s*\}\)/)
+const recipients = read(join(appRoot, 'src/views/dcc/registration-certificate/config/ReminderConfigDialog.vue'))
+assert.match(recipients, /通知接收规则/)
+assert.match(recipients, /if \(!hasExplicitConfigPermission\('dcc:registration-certificate:config:query'\)\)\s*\{[^}]*return/)
+assert.match(recipients, /if \(!hasExplicitConfigPermission\('dcc:registration-certificate:config:update'\)\)\s*\{[^}]*return/)
+assert.match(recipients, /await updateRegistrationCertificateReminderConfig\(\{\s*ownerCompanyId: ownerCompanyId\.value,[^}]*expectedRowVersion: formData\.rowVersion,[^}]*thresholdRecipientUserIds:/)
+assert.doesNotMatch(recipients, /catch\s*\(\s*\)\s*\{\s*\}|mock|defaultSuccess|['"]admin['"]|注册部经理/)
 
 const listPage = read(listPagePath)
 assert.match(listPage, /\/mdm\/registration-certificate\/detail\/\$\{certificateId\}/, 'list detail navigation must match the 基础数据 dynamic route')

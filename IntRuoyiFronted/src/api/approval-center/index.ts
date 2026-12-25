@@ -228,7 +228,8 @@ export const reviewApprovalTask = async (data: ApprovalTaskReviewReqVO, options?
     isRequestContextCurrent: options?.isRequestContextCurrent,
     isSuccessReceiptContextCurrent: options?.isSuccessReceiptContextCurrent,
     url: '/approval-center/tasks/review',
-    timeout: options?.timeout,
+    // 注册证审核通过时同步归档材料，与同一流程的材料提交采用相同等待时间。
+    timeout: options?.timeout ?? (data.moduleCode === 'DCC' && data.sourceTaskType === 'DCC_REGISTRATION_CERTIFICATE_REQUEST' ? 120_000 : undefined),
     data
   })
 }

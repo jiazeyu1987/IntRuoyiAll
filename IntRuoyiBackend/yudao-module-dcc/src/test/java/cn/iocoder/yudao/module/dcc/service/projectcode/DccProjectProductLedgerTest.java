@@ -77,11 +77,7 @@ class DccProjectProductLedgerTest extends BaseDbUnitTest {
     @MockitoBean DccProjectAccessService access;
     @BeforeEach void accounts() {
         DccProjectProductRegressionFixture.roles(reviewerDataSource,permissions);
-        var watermark=new GxpAuditLedgerSequenceDO();watermark.setTenantId(1L);watermark.setNextLedgerSequence(1L);sequences.insert(watermark);
-        var activation=new GxpAuditPolicyActivationDO();activation.setTenantId(1L);activation.setPolicyVersion("B-REV-01-ISOLATED");
-        activation.setPolicyHash("a".repeat(64));activation.setPreviousActivationHash("0".repeat(64));activation.setRequestId("isolated-project-ledger-policy");
-        activation.setActorId(1L);activation.setApprovalReference("isolated-test");activation.setActivatedAtUtc(java.time.LocalDateTime.now());
-        activation.setEffectiveAfterSequence(0L);activation.setCanonicalActivationJson("{}");activation.setActivationHash("b".repeat(64));activations.insert(activation);
+        DccProjectProductRegressionFixture.activateLedger(sequences, activations, "B-REV-01-ISOLATED");
         when(projectActors.canUpdate(1L)).thenReturn(true);
         when(projectActors.isApprover(1L)).thenReturn(true); // Keep formal authority explicit in ledger fixture.
         var leader=new AdminUserRespDTO();leader.setId(7L);leader.setStatus(0);leader.setNickname("正式负责人");
@@ -116,13 +112,22 @@ class DccProjectProductLedgerTest extends BaseDbUnitTest {
         return input;
     }
     @Test void createPersistsCompleteRequestAndMatchingUnifiedLedgerEvent() {
-        policy("dcc.project-product.create");var input=input();
+        policy("dcc.project-product.create");
+        policy("dcc.project-product.complete");
+        var input=input();
         Long id=service.createRequest(9L,input);
-        var recorded=events.selectList();assertEquals(1,recorded.size(),"新建不能仅写状态/模板使用标记而漏统一账本");
-        var event=recorded.get(0);assertEquals("dcc.project-product.create",event.getOperationId());
+        var recorded=events.selectList();
+        assertEquals(2,recorded.size(),"直接创建和完成各写一条账本事件");
+        var event=recorded.stream().filter(e -> "dcc.project-product.create".equals(e.getOperationId())).findFirst().orElseThrow();
+        var completion=recorded.stream().filter(e -> "dcc.project-product.complete".equals(e.getOperationId())).findFirst().orElseThrow();
+        assertEquals(event.getSubjectId(), completion.getSubjectId());
+        assertEquals("WRITING", completion.getBeforeState());
+        assertEquals("COMPLETED", completion.getAfterState());
+        assertEquals("COMPLETED", requests.selectById(id).getStatus());
+        assertEquals(DccProjectProductCreateService.DIRECT_CREATE_CONTRACT, requests.selectById(id).getReviewContract());
         assertEquals("DCC_PROJECT_PRODUCT_REQUEST:"+id,event.getSubjectId());assertEquals(9L,event.getActorId());
         assertEquals("actual-applicant-9",event.getActorUsername());assertEquals("正式账号9",event.getActorDisplayName());
-        assertEquals("PENDING_REVIEW",event.getAfterState());assertEquals("ABSENT",event.getBeforeState());
+        assertEquals("WRITING",event.getAfterState());assertEquals("ABSENT",event.getBeforeState());
         assertTrue(event.getAfterStateJson().contains("目标甲"));assertTrue(event.getAfterStateJson().contains("来源根目录"));
         assertEquals(3,claims.selectList().size());assertTrue(templates.selectById(input.getFolderTemplateId()).getEverUsed());
         assertEquals("正式新建申请原因",event.getReason());assertEquals("正式新建申请原因",requests.selectById(id).getCreationReason());
@@ -237,7 +242,7 @@ class DccProjectProductLedgerTest extends BaseDbUnitTest {
         for(String op:List.of("create","review","resubmit"))policy("dcc.project-product."+op);
         var input=input();input.setCreationReason(" ");
         assertThrows(RuntimeException.class,()->service.createRequest(9L,input));assertTrue(requests.selectList().isEmpty());
-        input.setCreationReason("首次申请明确原因");Long id=service.createRequest(9L,input());
+        input.setCreationReason("首次申请明确原因");Long id=historical(input);
         login(1L);service.review(1L,id,"原审核驳回原因",false);
         String original=JsonUtils.toJsonString(requests.selectById(id));login(9L);
         input.setCreationReason(null);input.setResubmissionReason("仅本次重提意图");

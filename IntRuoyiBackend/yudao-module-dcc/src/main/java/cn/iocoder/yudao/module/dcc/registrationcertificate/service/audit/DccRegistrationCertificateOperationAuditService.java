@@ -107,7 +107,7 @@ public class DccRegistrationCertificateOperationAuditService {
                    AND v.status != 'DRAFT'
                    AND v.deleted = 0
                  ORDER BY v.version_no ASC, v.id ASC
-                """.formatted(DccRegistrationCertificateClassification.FILING_SQL), (rs, rowNum) -> new OperationAuditRow(
+                """.formatted(DccRegistrationCertificateClassification.OPTIONAL_PRIMARY_SQL), (rs, rowNum) -> new OperationAuditRow(
                 rs.getLong("version_id"),
                 rs.getObject("operator_id", Long.class),
                 rs.getObject("operated_at", LocalDateTime.class),

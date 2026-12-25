@@ -25,7 +25,6 @@ import type { Id, RegistrationArchive } from '@/api/dcc/registrationCertificate/
 import { buildFields } from './fields'
 import type { DccRegistrationCertificateDetailVO as Detail } from '@/api/dcc/registrationCertificate'
 import { same } from './materials'
-import { formatRegistrationCertificateDate as date } from '../shared/state'
 import { formatRegistrationCertificateDateTime as dateTime } from '../shared/dateTimeDisplay'
 const props = defineProps<{ detail: Detail; archives: RegistrationArchive[]; activeVersion: Id; activeSnapshot: Id; historical: boolean; options: { key: string; action: string }[] }>()
 const expanded = ref('')
@@ -42,16 +41,13 @@ const rows = computed(() => {
     .map(snapshot => {
       const data = buildFields(props.detail, archive, snapshot, true)
       const fields = [
-        { key: 'title', label: '产品名称', text: [data.title, data.subtitle].filter(Boolean).join(' / ') || '—' },
-        ...(!data.exempt ? [{ key: 'number', label: data.numberLabel, text: data.number || '—' }] : []),
-        ...(data.type === 'CE' && data.facts.firstObtainedDate
-          ? [{ key: 'firstObtainedDate', label: '首次批准日期', text: date(data.facts.firstObtainedDate) }] : []),
-        ...data.primary,
-        ...data.revisionRows.map((r, i) => ({ key: 'rev-' + i, label: 'CE 证书记录',
-          text: ['Rev. ' + (r.revision || '—'), r.certificateNo, date(r.issueDate)].filter(Boolean).join(' · ') })),
-        ...data.products.map((p, i) => ({ key: 'product-' + i, label: '关联产品',
-          text: [p.productCode, p.productName].filter(Boolean).join(' · ') || '—' })),
-        ...data.groups.filter(group => group.title !== '上传与建档').flatMap(group => group.fields)
+        ...data.heading,
+        ...data.summaryRows.flat(),
+        ...data.groups.flatMap(group => [
+          ...group.fields,
+          ...(group.revisions ?? []).map((row, i) => ({ key: 'rev-' + i, label: 'CE 证书记录',
+            text: data.revisionColumns.map(column => column.text(row)).filter(Boolean).join(' · ') }))
+        ])
       ]
       const key = [archive.version.id, snapshot.id].join('/')
       return { key, versionId: archive.version.id, snapshot, label: actions.get(key) + '留档', fields }

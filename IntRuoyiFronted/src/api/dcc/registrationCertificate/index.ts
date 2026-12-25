@@ -36,6 +36,7 @@ export type DccRegistrationCertificateReminderFilterState =
   | 'CE_T_3'
 
 export type RegistrationCertificateSortField =
+  | 'catalogProductCode' | 'displayNumber'
   | 'firstApprovalDate'
   | 'certificateHolder' | 'registrationLink' | 'tradeName' | 'notifiedBodyCode' | 'regulationCode' | 'listingNumber' | 'customerHeld' | 'customerName' | 'ownProduct' | 'changeDescription' | 'firstObtainedDate' | 'approvalDate' | 'effectiveDate' | 'expiryDate' | 'remark' | 'ceRevision' | 'ceCertificateNo' | 'ceIssueDate' | 'registrantName' | 'modelSpecification' | 'structureComposition' | 'intendedUse' | 'technicalRequirements' | 'residenceAddress' | 'productionAddress' | 'entrustedProduction' | 'selfProduction' | 'entrustedEnterpriseName'
   | 'certificateType' | 'certificateStatus' | 'productNameEn' | 'productCode' | 'kpNumber' | 'submissionType' | 'approvalLetterStatus' | 'factoryRegistrationStatus' | 'listingDate'
@@ -57,6 +58,9 @@ export type RegistrationCertificateSortField =
 export type DccRegistrationCertificateLocalDateValue = string | [number, number, number]
 
 export interface DccRegistrationCertificatePageReqVO extends PageParam {
+  directoryId?: number
+  directoryAncestors?: number[]
+  keyword?: string
   combinedFilters?: Record<string, string[]>
   certificateType?: string
   fieldFilters?: Record<string,string>
@@ -95,6 +99,8 @@ export interface DccRegistrationCertificatePageReqVO extends PageParam {
 }
 
 export interface DccRegistrationCertificatePageItemVO {
+  productCatalogId?: number | string
+  catalogProductCode?: string
   entrustedProduction?: boolean
   selfProduction?: boolean
   historicalImport?: boolean
@@ -144,7 +150,19 @@ export interface DccRegistrationCertificateOldIndexItemVO {
   status: DccRegistrationCertificateStatus
 }
 
+export interface RegistrationCatalogDetail {
+  id: number | string
+  source: string
+  categoryOne: string
+  categoryTwo: string
+  sequence?: string
+  name: string
+  productCode?: string
+}
+
 export interface DccRegistrationCertificateDetailVO {
+  catalogDetailIds?: Array<number | string>
+  catalogDetails?: RegistrationCatalogDetail[]
   hasPendingChange?: boolean
   hasPendingRenewal?: boolean
   factsJson?: string
@@ -268,6 +286,7 @@ export interface DccRegistrationCertificateRenewalVoidReqVO {
 }
 
 export interface DccRegistrationCertificateVoidReqVO {
+  signaturePin: string
   expectedRowVersion: number
   approvalDate: string
   voidReason: string
@@ -276,7 +295,7 @@ export interface DccRegistrationCertificateVoidReqVO {
 export interface DccRegistrationCertificateUploadSubmitReqVO {
   companyId: number | string
   productName: string
-  projectCodeId?: number | string
+  projectCodeId: number | string
   certificateNo: string
   firstObtainedDate: string
   effectiveDate: string
@@ -526,6 +545,53 @@ export const formalizeRegistrationCertificate = async (
   })
 }
 
+export interface UploadDraftSummary {
+  id: string
+  revision: number
+  updatedAt: number | string
+  certificateType: 'DOMESTIC' | 'CE' | 'FDA'
+  classification?: string
+  submissionType?: string
+  number?: string
+  productName?: string
+  productNameEn?: string
+}
+export interface UploadDraftFile {
+  id: number | string
+  slot: string
+  name: string
+  type: string
+  size: number
+}
+export interface UploadDraft<Facts> {
+  id: string
+  revision: number
+  form: {
+    companyId?: number | string
+    productName?: string
+    entrustedProduction?: boolean
+    selfProduction?: boolean
+    entrustedEnterpriseNames?: string[]
+    handlingTaskId?: number | string
+    facts: Facts
+  }
+  files: UploadDraftFile[]
+}
+const uploadDraftBase = '/dcc/registration-certificates/uploads/drafts'
+export const getMyUploadDrafts = () => request.get<UploadDraftSummary[]>({ url: uploadDraftBase })
+export const getUploadDraft = <Facts>(id: string) =>
+  request.get<UploadDraft<Facts>>({ url: `${uploadDraftBase}/${id}` })
+export const saveUploadDraft = async <Facts>(data: FormData) => {
+  const response = await request.upload<{ data: UploadDraft<Facts> }>({
+    url: uploadDraftBase, data, timeout: REGISTRATION_MATERIAL_SUBMIT_TIMEOUT_MS, ignoreErrorMessage: true
+  })
+  return response.data
+}
+export const downloadUploadDraftFile = async (id: string, fileId: string | number) =>
+  registrationCertificateDownloadResult(await request.downloadOriginal({
+    url: `${uploadDraftBase}/${id}/files/${fileId}`
+  }))
+
 export const submitRegistrationCertificateUpload = async (
   data: FormData,
   idempotencyKey: string
@@ -542,6 +608,7 @@ export const submitRegistrationCertificateUpload = async (
 }
 
 export const getUploadEntrustedEnterprises = async (params?: {
+  certificateType?: 'DOMESTIC' | 'CE' | 'FDA'
   keyword?: string
 }) => {
   return await request.get<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>({
@@ -709,6 +776,12 @@ export const submitRegistrationCertificateRenewal = async (
   })
 }
 
+export const withdrawRegistrationCertificateApplication = (id: number | string, reason: string) =>
+  request.post<DccRegistrationCertificateApprovalResultVO>({
+    url: `/dcc/registration-certificates/uploads/my-requests/${id}/withdraw`,
+    data: { reason }
+  })
+
 export const getMyRegistrationCertificateUploads = () => request.get<any[]>({url:'/dcc/registration-certificates/uploads/my-requests'})
 export const getMyRegistrationCertificateUpload = (id:number|string) => request.get<any>({url:'/dcc/registration-certificates/uploads/my-request',params:{id}})
 export const getPendingRegistrationCertificateApprovals = () => request.get<any[]>({url:'/dcc/registration-certificates/approval-detail/pending'})
@@ -732,7 +805,7 @@ const attributeBase = '/dcc/registration-certificates/attribute-modifications'
 export const submitCertificateAttributes = (id: number | string, data: RegistrationCertificateAttributeInput, key: string) =>
   request.post({ url: `${attributeBase}/${id}`, data, headers: { 'Idempotency-Key': key } })
 export const getAttributeCompanies = (keyword = '') => request.get({ url: `${attributeBase}/companies`, params: { keyword } })
-export const getAttributeProjects = (params: { keyword?: string; ids?: string }) => request.get({ url: `${attributeBase}/projects`, params })
+export const getAttributeProjects = (params: { keyword?: string; ids?: string }) => request.get<DccRegistrationCertificateUploadProjectCodeRespVO[]>({ url: `${attributeBase}/projects`, params })
 export const getAttributeProjectProduct = (projectCodeId: number | string): Promise<DccRegistrationCertificateProjectProduct | null> =>
   request.get({ url: `${attributeBase}/project-product`, params: { projectCodeId } })
 

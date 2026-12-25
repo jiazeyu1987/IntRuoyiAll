@@ -17,6 +17,8 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccReg
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadSubmitResult;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest.vo.DccRegistrationCertificateAccessReasonReqVO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,7 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -56,15 +60,15 @@ public class DccRegistrationCertificateUploadController {
         this.projectCodeService = projectCodeService;
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateEntrustedNameService entrustedNames;
     @GetMapping("/entrusted-enterprises")
     @Operation(summary = "获得注册证上传受托企业候选")
-    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
-    public CommonResult<List<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO>> listEntrustedEnterprises(
-            @RequestParam(value = "keyword", required = false) String keyword) {
-        Long tenantId = TenantContextHolder.getRequiredTenantId();
-        return success(uploadService.listEntrustedEnterprises(tenantId, keyword).stream()
-                .map(DccRegistrationCertificateUploadEntrustedEnterpriseRespVO::from)
-                .toList());
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create') or @ss.hasPermission('dcc:registration-certificate:change:submit') or @ss.hasAnyRoles('super_admin', 'tenant_admin')")
+    public CommonResult<List<java.util.Map<String,Object>>> listEntrustedEnterprises(
+            @RequestParam("certificateType") String certificateType,
+            @RequestParam(value="keyword", required=false) String keyword) {
+        return success(entrustedNames.candidates(TenantContextHolder.getRequiredTenantId(),certificateType,keyword));
     }
 
     @GetMapping("/owner-companies")
@@ -81,7 +85,7 @@ public class DccRegistrationCertificateUploadController {
 
     @GetMapping("/project-codes")
     @Operation(summary = "获得注册证上传实际项目代码候选")
-    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
+    @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create') or @ss.hasPermission('dcc:registration-certificate:change:submit') or @ss.hasAnyRoles('super_admin', 'tenant_admin')")
     public CommonResult<List<java.util.Map<String,Object>>> listProjectCodes(
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "sourceRequestId", required = false) Long sourceRequestId,
@@ -95,7 +99,9 @@ public class DccRegistrationCertificateUploadController {
         Long tenantId=TenantContextHolder.getRequiredTenantId();
         uploadService.rejectedCertificateId(tenantId,getLoginUserId(),sourceRequestId);
         if (ids != null) return success(uploadService.selectedProjectCandidates(tenantId, getLoginUserId(), ids));
-        return success(projectCodeService.getProjectCodePage(query).getList().stream().map(item->{
+        return success(projectCodeService.getProjectCodePage(getLoginUserId(), query).getList().stream()
+                .filter(item -> !item.isLibrary() && item.getProjectCode() != null && !item.getProjectCode().isBlank())
+                .map(item->{
             java.util.Map<String,Object> row=new java.util.LinkedHashMap<>();
             row.put("id",item.getId());row.put("projectCode",item.getProjectCode());row.put("projectName",item.getProjectName());
             return row;
@@ -111,6 +117,20 @@ public class DccRegistrationCertificateUploadController {
                 TenantContextHolder.getRequiredTenantId(), getLoginUserId(), projectCodeId));
     }
 
+    private static final String MY_APPLICATIONS = "@ss.hasRole('dcc_registration_certificate_upload') or "
+            + "@ss.hasAnyPermissions('dcc:registration-certificate:upload:create', "
+            + "'dcc:registration-certificate:change:submit', 'dcc:registration-certificate:renewal:upload')";
+
+    @PostMapping("/my-requests/{requestId}/withdraw")
+    @Operation(summary = "撤回本人待审批的注册证新建、变更或延续申请")
+    @PreAuthorize(MY_APPLICATIONS)
+    public CommonResult<DccRegistrationCertificateApprovalResult> withdraw(
+            @PathVariable("requestId") Long requestId,
+            @Valid @RequestBody DccRegistrationCertificateAccessReasonReqVO input) {
+        return success(approvalService.withdrawApplication(
+                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), requestId, input.getReason()));
+    }
+
     @GetMapping("/my-requests")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:registration-certificate:upload:create', 'dcc:registration-certificate:change:submit')")
     public CommonResult<List<java.util.Map<String,Object>>> myRequests() {
@@ -123,6 +143,9 @@ public class DccRegistrationCertificateUploadController {
         return success(uploadService.getMyRequest(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), id));
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.upload.DccRegistrationCertificateUploadDraftService drafts;
+
     @PostMapping
     @Operation(summary = "提交注册证上传审批")
     @PreAuthorize("@ss.hasRole('dcc_registration_certificate_upload') or @ss.hasPermission('dcc:registration-certificate:upload:create')")
@@ -134,10 +157,18 @@ public class DccRegistrationCertificateUploadController {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         Long actorId = getLoginUserId();
         String requestTraceId = DccRequestAuditContext.from(request, TracerUtils.getTraceId()).requestId();
+        if (reqVO.getDraftId() != null) {
+            Long previousRequest = drafts.prepareSubmission(tenantId, actorId, reqVO, idempotencyKey);
+            if (previousRequest != null) return success(previousRequest);
+        } else if (reqVO.getDraftFileIds() != null || reqVO.getDraftRevision() != null) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("草稿附件缺少所属草稿");
+        }
         DccRegistrationCertificateUploadSubmitResult result = uploadService.submitUploadForApproval(
                 tenantId, actorId, idempotencyKey, requestTraceId, reqVO.toCommand());
         approvalService.startNativeApproval(
                 tenantId, actorId, new DccRegistrationCertificateApprovalStartCommand(result.requestId()));
+        if (reqVO.getDraftId() != null)
+            drafts.markSubmitted(tenantId, actorId, reqVO.getDraftId(), reqVO.getDraftRevision(), idempotencyKey, result.requestId());
         return success(result.requestId());
     }
 }

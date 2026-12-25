@@ -81,6 +81,30 @@ function mount(component, props, dialog = false) {
 }
 const rows = Array.from({ length: 45 }, (_, id) => ({ id }))
 
+test('registration layout owns both page and limit without a second preference overwriting either', () => {
+  const key = 'dcc.registrationCertificate.current.listV3.CE'
+  const captured = []
+  const props = { page: 2, limit: 30, total: 200, pageSizeManagedByParent: true }
+  const view = mount(List, { ...props, tableKey: key })
+  assert.equal(view.state.resolvedLimit, 30)
+  assert.equal(view.state.resolvedPage, 2)
+  assert.deepEqual(view.updates, [])
+  view.unmount()
+
+  storage.clear()
+  const page = mount(Pagination, { ...props, storageKey: key + ':page', onPagination: event => captured.push(event) })
+  assert.deepEqual(page.updates, [])
+  page.state.handleSizeChange(50)
+  assert.deepEqual(captured, [{ page: 2, limit: 50 }])
+  assert.equal(storage.size, 0)
+  page.unmount()
+
+  const index = fs.readFileSync(path.resolve(__dirname,
+    '../../src/views/dcc/registration-certificate/index/index.vue'), 'utf8')
+  assert.match(index, /<UnifiedListTemplate\s[^>]*page-size-managed-by-parent/)
+  assert.doesNotMatch(index, /useOperationPreferences/)
+})
+
 for (const dialog of [true, false]) {
   const size = dialog ? 10 : 20
   test(`${dialog ? 'dialog' : 'page'}: local rows start with ${size} and page correctly`, async () => {

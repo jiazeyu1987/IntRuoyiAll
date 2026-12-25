@@ -12,7 +12,7 @@
           {{ required ? '必传' : '选传' }}
         </span>
         <span v-else-if="prototype || !files.length" class="upload-material-slot__optional">{{
-          prototype ? '支持多文件' : required ? '必传 · 可多选' : '选填 · 可多选'
+          single ? '限一份文件' : prototype ? '支持多文件' : required ? '必传 · 可多选' : '选填 · 可多选'
         }}</span>
         <template v-if="!prototype && files.length"
           ><span class="upload-material-slot__count">已选 {{ files.length }} 项</span
@@ -27,7 +27,8 @@
       class="upload-material-slot__picker"
       action="#"
       :aria-label="title"
-      multiple
+      :multiple="!single"
+      :disabled="single && !!files.length"
       drag
       :auto-upload="false"
       :show-file-list="false"
@@ -45,7 +46,7 @@
       >
       <div v-else class="upload-material-slot__add"
         ><el-icon class="upload-material-slot__plus"><Plus /></el-icon
-        ><span>继续拖拽或点击添加文件</span></div
+        ><span>{{ single ? '更换前请先移除已选文件' : '继续拖拽或点击添加文件' }}</span></div
       >
     </el-upload>
     <p v-if="grouped && prototype && hint !== '选择文件'" class="upload-material-slot__context">{{ hint }}</p>
@@ -61,6 +62,7 @@
         ><span v-if="prototype" class="upload-material-slot__file-type">{{ file.name.split('.').pop()?.toUpperCase() }}</span><el-icon v-else class="upload-material-slot__file-icon"><Document /></el-icon
         ><span class="upload-material-slot__file-name" :title="file.name">{{ file.name }}</span
         ><span class="upload-material-slot__file-size">{{ formatSize(file.size) }}</span
+        ><el-button v-if="file.viewDraft" link type="primary" native-type="button" @click="file.viewDraft">查看</el-button
         ><button
           type="button"
           class="upload-material-slot__remove"
@@ -89,10 +91,11 @@ import { Document, InfoFilled, Plus, Upload, Warning } from '@element-plus/icons
 import type { UploadUserFile } from 'element-plus'
 const props = withDefaults(
   defineProps<{
-    modelValue: UploadUserFile[]
+    modelValue: Array<UploadUserFile & { viewDraft?: () => void }>
     prototype?: boolean
     grouped?: boolean
     stacked?: boolean
+    single?: boolean
     title: string
     hint?: string
     notice?: string

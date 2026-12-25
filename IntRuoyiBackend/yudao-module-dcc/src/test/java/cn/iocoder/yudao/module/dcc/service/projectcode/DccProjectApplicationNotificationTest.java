@@ -42,7 +42,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /** Actual Spring/H2 request + official notify services + Gxp; account/template ports are explicit fixtures. */
-@Import({DccProjectReviewerConfigurationService.class,DccProjectProductCreateServiceImpl.class,
+@Import({DccProjectReviewerRoleService.class,DccProjectReviewerConfigurationService.class,DccProjectProductCreateServiceImpl.class,
         cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator.class,
         DccW01ProjectProductJdbcFixture.class,
         DccProjectProductCreateWriteService.class,DccProjectProductCreateStateService.class,
@@ -56,7 +56,18 @@ import static org.mockito.Mockito.*;
 @Sql(scripts={"/sql/dcc_b_gxp_audit_tables.sql","/sql/g49_project_application_notify_tables.sql"},
         executionPhase=Sql.ExecutionPhase.BEFORE_TEST_METHOD)
 @Sql(scripts="/sql/dcc_b_gxp_audit_clean.sql",executionPhase=Sql.ExecutionPhase.AFTER_TEST_METHOD)
+// 站内信表要求完整的 system_users（含 canonical_username），与其他项目用例的简表隔离。
+@org.springframework.test.context.TestPropertySource(properties =
+        "spring.datasource.url=jdbc:h2:mem:project_notify;MODE=MYSQL;DATABASE_TO_UPPER=false;NON_KEYWORDS=value;")
 class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
+    @Resource DccFolderTemplateService folderService;
+    @Resource DccProjectProductAuditService productAudit;
+    @Resource DccProjectReviewerConfigurationService reviewerConfiguration;
+    @Resource DccProjectReviewerRoleService reviewerRoles;
+    @Resource GxpAuditLedgerSequenceMapper sequences;
+    @Resource GxpAuditPolicyActivationMapper activations;
+    @MockitoBean cn.iocoder.yudao.module.bpm.approval.service.ApprovalFlowableTaskQueryService centerQuery;
+    @MockitoBean cn.iocoder.yudao.module.dcc.approval.DccRegistrationCertificateTaskDelegate registrations;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private cn.iocoder.yudao.module.dcc.registrationcertificate.service.handling.DccRegistrationHandlingTaskService registrationHandlingTasks;
     @Resource javax.sql.DataSource source;
@@ -80,6 +91,8 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
 
     JdbcTemplate jdbc() { return new JdbcTemplate(source); }
     @BeforeEach void fixtures() {
+        DccProjectProductRegressionFixture.activateLedger(sequences, activations, "G49_ISOLATED");
+        DccProjectProductRegressionFixture.reviewerRole(source, permissions, 2L);
         for (long id:List.of(1L,2L,7L,9L)) {
             String name=id==1?"admin":"actor-"+id;
             var user=new AdminUserRespDTO().setId(id).setTenantId(1L).setStatus(0).setUsername(name).setNickname("账号"+id);
@@ -94,8 +107,10 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
         template.setParams(List.of("businessTitle","eventName","reason","notifyTargetType","notifyTargetId","actionUrl"));
         when(templates.getNotifyTemplateByCodeFromCache(template.getCode())).thenReturn(template);
         when(templates.formatNotifyTemplateContent(anyString(),anyMap())).thenAnswer(a->JsonUtils.toJsonString(a.getArgument(1)));
-        when(tasks.getTaskTodoPage(any(),any())).thenReturn(new PageResult<>(List.of(),0L));
-        when(tasks.getTaskDonePage(any(),any())).thenReturn(new PageResult<>(List.of(),0L));
+        when(offlineTraining.page(any())).thenReturn(new PageResult<>(List.of(),0L));
+        when(registrations.page(any())).thenReturn(new PageResult<>(List.of(),0L));
+        when(centerQuery.todo(any(),eq("DCC_TASK"),any())).thenReturn(new PageResult<>(List.of(),0L));
+        when(centerQuery.done(any(),eq("DCC_TASK"),any())).thenReturn(new PageResult<>(List.of(),0L));
         for(String operation:List.of("create","review","approve","complete","resubmit")) {
             var p=new GxpAuditPolicyOperationDO();p.setTenantId(1L);p.setOperationId("dcc.project-product."+operation);
             p.setPolicyVersion("G49_ISOLATED");p.setSourceType("SERVICE_METHOD");p.setSourceLocator("ISOLATED_TEST");
@@ -118,32 +133,43 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
         r.setDefaultAttributes(new DccProjectAttributes(List.of("CE"),null,"Y","N","N",null));r.setProductCode("G49-PR");r.setProductName("通知产品");r.setClassification("一类");r.setCreationReason("新建真实原因");r.setResubmissionReason("修正真实原因");return r;
     }
     List<Map<String,Object>> messages() { return jdbc().queryForList("SELECT user_id,business_key,template_params FROM system_tenant_notify_message WHERE tenant_id=1 ORDER BY id"); }
-    @Test void createFreezesReviewerAndPersistsOneOfficialMessageWithRequestAndLedger() {
-        Long id=service.createRequest(9L,input());
+    // 旧两阶段申请的初始状态与首次正式通知在同一个 H2 事务内建立。
+    private Long historicalWithTodo(DccProjectProductCreateReqVO input) {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(source));
+        return tx.execute(status -> {
+            Long id = DccProjectProductRegressionFixture.historical(source, folderService, requests, claims,
+                    productAudit, input, 9L, reviewerConfiguration.requireConfigured());
+            notification.reviewTodo(requests.selectById(id), input.getCreationReason());
+            return id;
+        });
+    }
+    @Test void historicalReviewPersistsOneOfficialMessageWithRequestAndLedger() {
+        Long id=historicalWithTodo(input());
         assertEquals(1,messages().size());assertEquals(2L,((Number)messages().get(0).get("user_id")).longValue());
         assertTrue(messages().get(0).get("template_params").toString().contains("/mdm/product-catalog?requestId="+id));
         assertEquals(3,claims.selectList().size());assertEquals(1,events.selectList().size());
     }
     @Test void missingNotifyTemplateRollsBackActualRequestClaimsAndGxp() {
         when(templates.getNotifyTemplateByCodeFromCache(anyString())).thenReturn(null);
-        assertThrows(RuntimeException.class,()->service.createRequest(9L,input()));
+        assertThrows(RuntimeException.class,()->historicalWithTodo(input()));
         assertTrue(requests.selectList().isEmpty());assertTrue(claims.selectList().isEmpty());assertTrue(events.selectList().isEmpty());assertTrue(messages().isEmpty());
     }
     @Test void reviewPassSendsApprovalTaskToExactCurrentTenantAdmin() {
-        Long id=service.createRequest(9L,input());login(2L);service.review(2L,id,"审核实际原因",true);
+        Long id=historicalWithTodo(input());login(2L);service.review(2L,id,"审核实际原因",true);
         assertEquals(2,messages().size());assertEquals(1L,((Number)messages().get(1).get("user_id")).longValue());
         assertEquals("PENDING_APPROVAL",requests.selectById(id).getStatus());
     }
     @ParameterizedTest @ValueSource(booleans={false,true})
     void eachRejectionNotifiesOriginalApplicantWithoutRewritingOriginalIdentity(boolean atApproval) {
-        Long id=service.createRequest(9L,input());login(2L);
+        Long id=historicalWithTodo(input());login(2L);
         if(atApproval) {service.review(2L,id,"真实审核通过",true);login(1L);service.approve(1L,id,"真实批准驳回",false);}
         else service.review(2L,id,"真实审核驳回",false);
         assertEquals(atApproval?3:2,messages().size());var message=messages().get(messages().size()-1);
         assertEquals(9L,((Number)message.get("user_id")).longValue());assertEquals("REJECTED",requests.selectById(id).getStatus());
     }
     @Test void frozenReviewerGetsNativeTodoWithoutFabricatingFileOrBpmIdentity() {
-        Long id=service.createRequest(9L,input());
+        Long id=historicalWithTodo(input());
         var page=adapter.page(ApprovalTaskQueryContext.of(2L,ApprovalTaskViewType.TODO,ApprovalModuleCode.DCC,null,1,10));
         assertEquals(1,page.getTotal());var row=page.getList().get(0);
         assertEquals(String.valueOf(id),row.getBusinessKey());assertEquals("DCC_PROJECT_PRODUCT_REVIEW",row.getSourceTaskType());
@@ -153,13 +179,14 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     @Test void lateFailureAfterActualOfficialMessageInsertRollsBackAllSameTransactionRows() {
         doAnswer(call -> { call.callRealMethod(); throw new IllegalStateException("ACTUAL_MESSAGE_POST_INSERT_FAILURE"); })
                 .when(messageApi).sendSingleMessageIdempotentlyToAdmin(any());
-        assertThrows(RuntimeException.class, () -> service.createRequest(9L,input()));
+        var failure = assertThrows(IllegalStateException.class, () -> historicalWithTodo(input()));
+        assertEquals("ACTUAL_MESSAGE_POST_INSERT_FAILURE", failure.getMessage());
         assertTrue(requests.selectList().isEmpty());assertTrue(claims.selectList().isEmpty());
         assertTrue(events.selectList().isEmpty());assertTrue(messages().isEmpty());
     }
 
     @Test void officialMessageReplayIsZeroWriteAndConflictingPayloadRejects() {
-        Long id=service.createRequest(9L,input());
+        Long id=historicalWithTodo(input());
         var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(source));
         tx.executeWithoutResult(ignored -> notification.reviewTodo(requests.selectById(id),"新建真实原因"));
         assertEquals(1,messages().size());
@@ -168,7 +195,7 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     }
 
     @Test void noEligibleAdminOrDisabledRecipientCannotLeaveReviewDecisionCommitted() {
-        Long id=service.createRequest(9L,input());login(2L);
+        Long id=historicalWithTodo(input());login(2L);
         jdbc().update("UPDATE system_users SET status=1 WHERE id=1");
         String before=JsonUtils.toJsonString(requests.selectById(id));int eventCount=events.selectList().size();
         assertThrows(RuntimeException.class,()->service.review(2L,id,"真实审核意见",true));
@@ -177,7 +204,7 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     }
 
     @Test void exactAuthorizedReadRetainsRejectedOriginalAndAccurateSuccessorWhileOtherActorCannotRead() {
-        var input=input();Long id=service.createRequest(9L,input);login(2L);service.review(2L,id,"修正原因",false);
+        var input=input();Long id=historicalWithTodo(input);login(2L);service.review(2L,id,"修正原因",false);
         login(9L);Long next=service.resubmitRejectedRequest(9L,id,input);
         var original=service.getRequest(9L,id);
         assertEquals("REJECTED",original.getStatus());assertEquals(next,original.getResubmittedRequestId());
@@ -188,7 +215,7 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     }
 
     @Test void completedRequestHasExactReadableOriginalIdentityAndStageDoneFacts() {
-        Long id=service.createRequest(9L,input());login(2L);service.review(2L,id,"通过审核",true);login(1L);service.approve(1L,id,"批准意见",true);
+        Long id=historicalWithTodo(input());login(2L);service.review(2L,id,"通过审核",true);login(1L);service.approve(1L,id,"批准意见",true);
         assertEquals("COMPLETED",service.getRequest(9L,id).getStatus());
         var done=adapter.page(ApprovalTaskQueryContext.of(2L,ApprovalTaskViewType.DONE,ApprovalModuleCode.DCC,"G49-P",1,10));
         assertEquals(1,done.getTotal());assertEquals(ApprovalTaskReviewResult.APPROVE,done.getList().get(0).getApprovalResult());
@@ -196,7 +223,7 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     }
 
     @Test void currentActorKeywordAndExactNativeTimelineCannotBorrowFileOrForeignStageIdentity() {
-        Long id=service.createRequest(9L,input());
+        Long id=historicalWithTodo(input());
         assertEquals(0,adapter.page(ApprovalTaskQueryContext.of(7L,ApprovalTaskViewType.TODO,ApprovalModuleCode.DCC,null,1,10)).getTotal());
         assertEquals(0,adapter.page(ApprovalTaskQueryContext.of(2L,ApprovalTaskViewType.TODO,ApprovalModuleCode.DCC,"other-code",1,10)).getTotal());
         var todo=adapter.page(ApprovalTaskQueryContext.of(2L,ApprovalTaskViewType.TODO,ApprovalModuleCode.DCC,"G49-P",1,10)).getList().get(0);
@@ -207,10 +234,11 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     }
 
     @Test void actualDetailControllerSerializesEveryLongAsStringWithoutChangingAttemptNumber() throws Exception {
-        Long id=service.createRequest(9L,input());
+        Long id=historicalWithTodo(input());
         var row=requests.selectById(id);row.setRelationId(9007199254740993L);row.setWriteAttemptNo(2);requests.updateById(row);
         var controller=new cn.iocoder.yudao.module.dcc.controller.admin.projectcode.DccProjectProductCreateController();
         org.springframework.test.util.ReflectionTestUtils.setField(controller,"service",service);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller,"reviewerRoles",reviewerRoles);
         var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/dcc/project-product-requests/"+id))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.id").value(id.toString()))
@@ -221,7 +249,8 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
 
     @Test void reviewerWithoutFormalQueryPermissionCannotReceiveAnUnopenableTaskOrMessage() {
         when(permissions.hasAnyPermissions(2L,"dcc:project-code:query")).thenReturn(false);
-        assertThrows(RuntimeException.class,()->service.createRequest(9L,input()));
+        var failure = assertThrows(IllegalStateException.class, () -> historicalWithTodo(input()));
+        assertEquals("PROJECT_REVIEWER_PERMISSION_REQUIRED", failure.getMessage());
         assertTrue(requests.selectList().isEmpty());assertTrue(events.selectList().isEmpty());assertTrue(messages().isEmpty());
     }
 
@@ -230,7 +259,7 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
         assertThrows(RuntimeException.class,()->service.createRequest(9L,input()));
         assertTrue(requests.selectList().isEmpty());assertTrue(messages().isEmpty());
         when(permissions.hasAnyPermissions(9L,"dcc:project-code:query")).thenReturn(true);
-        Long id=service.createRequest(9L,input());login(2L);
+        Long id=historicalWithTodo(input());login(2L);
         when(permissions.hasAnyPermissions(1L,"dcc:project-code:query")).thenReturn(false);
         assertThrows(RuntimeException.class,()->service.review(2L,id,"实际审核通过",true));
         assertEquals("PENDING_REVIEW",requests.selectById(id).getStatus());assertEquals(1,messages().size());
@@ -238,7 +267,7 @@ class DccProjectApplicationNotificationTest extends BaseDbUnitTest {
     }
 
     @Test void nativeTimelineKeepsReviewPassWhenTheLaterApprovalRejects() {
-        Long id=service.createRequest(9L,input());
+        Long id=historicalWithTodo(input());
         var originalTask=adapter.page(ApprovalTaskQueryContext.of(2L,ApprovalTaskViewType.TODO,ApprovalModuleCode.DCC,null,1,10)).getList().get(0);
         login(2L);service.review(2L,id,"审核实际通过",true);login(1L);service.approve(1L,id,"批准实际驳回",false);
         var query=cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext.of(2L,ApprovalModuleCode.DCC,

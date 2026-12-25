@@ -12,65 +12,23 @@ assert.match(
   /const APPROVER_ROLE_CODE = 'dcc_registration_certificate_approver'/,
   '生命周期 E2E 必须显式锁定注册部经理角色码。'
 )
-assert.match(
-  lifecycle,
-  /const APPROVER_PASSWORD = process\.env\.REG_CERT_E2E_APPROVER_PASSWORD \|\| 'admin123'/,
-  '生命周期 E2E 必须使用统一的本地审批密码。'
-)
-assert.match(
-  lifecycle,
-  /async function ensureActiveSignatureImage\(page, headers, username\)/,
-  '生命周期 E2E 必须在审批前确保签名图片已启用。'
-)
-assert.match(
-  lifecycle,
-  /async function getApproverCandidates\(page, headers\)/,
-  '生命周期 E2E 必须先读取审批候选人列表。'
-)
-assert.match(
-  lifecycle,
-  /\/admin-api\/system\/user\/page'/,
-  '生命周期 E2E 必须通过真实接口读取候选人用户。'
-)
-assert.match(
-  lifecycle,
-  /\/admin-api\/system\/user\/update-password'/,
-  '生命周期 E2E 必须先将候选人密码统一到本地测试密码。'
-)
-assert.match(
-  lifecycle,
-  /\/admin-api\/dcc\/electronic-signature-authorizations\/my-image\/upload'/,
-  '生命周期 E2E 必须上传候选人的电子签名图片。'
-)
-assert.match(
-  lifecycle,
-  /\/admin-api\/dcc\/electronic-signature-authorizations\/my-image\/[^']*\/enable/,
-  '生命周期 E2E 必须启用上传后的电子签名图片。'
-)
-assert.match(
-  lifecycle,
-  /for \(const candidate of approverCandidates\) \{[\s\S]{0,200}?await updateUserPassword\(page, headers, candidate\.id, APPROVER_PASSWORD\)/,
-  '生命周期 E2E 必须在审批前准备所有候选账号。'
-)
-assert.match(
-  lifecycle,
-  /async function approveRequestInApprovalCenter\(browser, request, label, candidates, evidence\)/,
-  '生命周期 E2E 审批辅助函数必须接收候选人列表。'
-)
-assert.match(
-  lifecycle,
-  /for \(const reviewer of candidates\)/,
-  '生命周期 E2E 必须逐个尝试候选审批人，而不是绑定单一账号。'
-)
-assert.match(
-  lifecycle,
-  /password:\s*APPROVER_PASSWORD/,
-  '生命周期 E2E 必须用统一的本地审批密码登录候选人。'
-)
-assert.match(
-  lifecycle,
-  /submitAndApproveOldViewAccess\(/,
-  '旧证查看审批必须复用同一候选人池。'
-)
+// The existing lifecycle script uses an explicitly configured reviewer. Do not
+// require a shared plaintext password, user enumeration or account resets.
+assert.match(lifecycle, /const APPROVER_PASSWORD = process\.env\.REG_CERT_E2E_APPROVER_PASSWORD \|\| ''/)
+assert.match(lifecycle, /approverUsername:\s*process\.env\.REG_CERT_E2E_APPROVER_USERNAME/)
+const candidates = lifecycle.slice(lifecycle.indexOf('async function getApproverCandidates('),
+  lifecycle.indexOf('async function uploadSignatureImage('))
+assert.match(candidates, /expect\(APPROVER_PASSWORD,[^\n]*\.toBeTruthy\(\)[\s\S]*username: config\.approverUsername/)
+assert.doesNotMatch(candidates, /\/system\/user\/(?:page|update-password|reset-password)/)
+assert.match(lifecycle, /const approverCandidates = await getApproverCandidates\([\s\S]*const approvalUsers = buildApprovalUsers\(approverCandidates\)/)
+assert.match(lifecycle, /async function ensureActiveSignatureImage\(page, headers, username\)/)
+assert.match(lifecycle, /\/admin-api\/dcc\/electronic-signature-authorizations\/my-image\/upload/)
+assert.match(lifecycle, /\/admin-api\/dcc\/electronic-signature-authorizations\/my-image\/[^']*\/enable/)
+const review = lifecycle.slice(lifecycle.indexOf('async function approveRequestInApprovalCenter('),
+  lifecycle.indexOf('approval task must be visible to one approver candidate'))
+assert.match(review, /for \(const reviewer of candidates\)[\s\S]*await login\(reviewerPage, \{\s*username: reviewer\.username,\s*password: reviewer\.password/)
+assert.match(review, /approval-center\/todo\?keyword=[\s\S]*tasks\.findIndex\([\s\S]*request\.bpmProcessInstanceId[\s\S]*request\.requestId[\s\S]*if \(!approvalTask\)[\s\S]*continue/)
+assert.match(review, /await ensureActiveSignatureImage\(reviewerPage, reviewerHeaders, reviewer\.username\)[\s\S]*approvalTask\.availableActions[^\n]*\.toContain\('APPROVE'\)[\s\S]*reviewDialog/)
+assert.match(lifecycle, /await submitAndApproveOldViewAccess\([^)]*approvalUsers,\s*evidence\s*\)/)
 
 console.log('registration certificate lifecycle reviewer routing static checks passed')

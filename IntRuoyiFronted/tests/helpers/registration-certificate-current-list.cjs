@@ -20,11 +20,9 @@ const rowClass = new Function('return ' + table[0].match(/:row-class-name="([^"]
 
 // Execute the real permission checks and handlers, substituting only external services.
 const names = [
-  'REGISTRATION_CERTIFICATE_MANAGER_ROLE', 'canChangeRegistrationCertificate',
-  'canRenewRegistrationCertificate', 'canDeleteRegistrationCertificate', 'deletingCertificate',
-  'isCurrentColumnVisible', 'getCurrentColumnWidthString', 'openDetail', 'openChange',
-  'openRenewalDialog', 'selectedChangeCertificate', 'showChangeDialog',
-  'selectedRenewalCertificate', 'showRenewalDialog', 'selectedModifyId', 'showModifyDialog'
+  'REGISTRATION_CERTIFICATE_MANAGER_ROLE', 'canDeleteRegistrationCertificate', 'deletingCertificate',
+  'isCurrentColumnVisible', 'getCurrentColumnWidthString', 'openDetail', 'openRow',
+  'openModify', 'enterAction', 'actionsFor', 'selectedRow', 'showActions'
 ]
 const ast = ts.createSourceFile('index.ts', parse(page).descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declarations = ast.statements.filter(node => ts.isVariableStatement(node) &&
@@ -33,7 +31,7 @@ const js = ts.transpileModule(declarations.map(item => item.getText(ast)).join('
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
 }).outputText
 const setup = new Function('currentColumns', 'userStore', 'checkPermi', 'checkRole', 'router',
-  'ElMessage', 'ref', 'computed', 'parseFacts', 'isFiling', js + '\nreturn {' + names.join(',') + '}')
+  'ElMessage', 'ref', 'computed', 'parseFacts', 'isFiling', 'layout', 'currentQuerySucceeded', 'handlingOptions', js + '\nreturn {' + names.join(',') + '}')
 
 const columnsFor = api => load(base + 'index/useCurrentListColumns.ts', {
   vue, './listModel': model, '@/api/system/userTableColumnConfig': api
@@ -67,8 +65,8 @@ async function mountColumns(types, configs) {
   return { ...columns, reads, unmount: () => app.unmount() }
 }
 
-async function renderCurrentList({ types = [], row, cell, roles = [], permissions = [], config } = {}) {
-  const columns = [], buttons = [], routes = [], warnings = [], deletes = []
+async function renderCurrentList({ types = [], row, cell, roles = [], permissions = [], config, succeeded = true } = {}) {
+  const columns = [], buttons = [], routes = [], warnings = [], persists = []
   let current, actions
   const app = vue.createSSRApp({
     setup() {
@@ -77,16 +75,23 @@ async function renderCurrentList({ types = [], row, cell, roles = [], permission
         required => required.some(code => permissions.includes(code)),
         required => required.some(role => roles.includes(role)),
         { push: target => routes.push(target) }, { warning: text => warnings.push(text) },
-        vue.ref, vue.computed, facts.parseFacts, facts.isFiling)
+        vue.ref, vue.computed, facts.parseFacts, facts.isFiling, { persist: () => persists.push(true) }, vue.ref(succeeded),
+        load(base + 'handling/options.ts', {
+          '../shared/facts': facts, '../shared/state': state,
+          '@/utils/permission': {
+            checkPermi: required => required.some(code => permissions.includes(code)),
+            checkRole: required => required.some(role => roles.includes(role))
+          }
+        }).handlingOptions)
       return {
-        ...actions, ...state, parseFacts: facts.parseFacts, isFiling: facts.isFiling, cellValue: model.cellValue,
+        ...actions, ...state, parseFacts: facts.parseFacts, isFiling: facts.isFiling, cellValue: model.cellValue, productNames: model.productNames,
         currentColumns: current.columns, sortColumnAttrs: item => ({ sortable: item.sortable }),
-        currentQuerySucceeded: true, selectingAll: false,
-        handleDeleteCertificate: item => deletes.push(item)
+        currentQuerySucceeded: succeeded, selectingAll: false, selectedVersionIds: new Set()
       }
     },
     render
   })
+  app.component('Icon', () => vue.h('i'))
   app.component('el-checkbox', require('element-plus').ElCheckbox)
   app.component('el-table-column', (props, { slots }) => {
     columns.push({ ...props })
@@ -95,14 +100,14 @@ async function renderCurrentList({ types = [], row, cell, roles = [], permission
   })
   app.component('el-button', (props, { slots }) => {
     const label = slots.default().map(node => node.children).join('').trim()
-    buttons.push({ label, disabled: Boolean(props.disabled), click: props.onClick })
+    buttons.push({ label, disabled: Boolean(props.disabled), click: () => props.onClick({ stopPropagation() {} }) })
     return vue.h('button', label)
   })
   app.component('el-tag', (props, { slots }) => vue.h('span', { class: props.type }, slots.default()))
   app.component('el-popover', (props, { slots }) => slots.reference())
   const html = (await renderToString(app)).replace(/<!--.*?-->/g, '')
   return {
-    html, columns, buttons, routes, warnings, deletes, actions,
+    html, columns, buttons, routes, warnings, persists, actions,
     rowClass: row && rowClass({ row }), config: current.columns.value, key: current.tableKey.value
   }
 }
@@ -116,11 +121,7 @@ async function verifyProjectCodes() {
     const grouped = await renderCurrentList({ row, cell: 'projectCode' })
     const single = await renderCurrentList({ row, cell: 'projectCode', types: [certificateType] })
     const columns = single.columns.filter(column => column.prop === 'projectCode')
-    assert.equal(columns.length, certificateType === 'FDA' ? 0 : 1)
-    if (certificateType === 'FDA') {
-      assert.equal(grouped.html, '<div><span>—</span></div>')
-      continue
-    }
+    assert.equal(columns.length, 1)
     assert.equal(columns[0].label, '项目代码')
     assert.equal(columns[0].sortable, 'custom')
     assert.equal(single.html, '<div><span>PR-17、PR-42</span></div>', 'query results must expose actual project code')

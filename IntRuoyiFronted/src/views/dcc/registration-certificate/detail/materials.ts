@@ -1,7 +1,7 @@
 import type {
   Application, ArchiveFile, ArchiveSnapshot, Change, FdaSelection, Id, RegistrationArchive, Time
 } from '@/api/dcc/registrationCertificate/archive'
-import { is510k, isFiling, parseFacts, type CertificateFacts } from '../shared/facts'
+import { is510k, isFiling, isFdaExempt, parseFacts, type CertificateFacts } from '../shared/facts'
 import { formatRegistrationCertificateDateTime } from '../shared/dateTimeDisplay'
 import { formatRegistrationCertificateDate } from '../shared/state'
 
@@ -14,9 +14,9 @@ export const fileIconKind = (fileName?: string) => {
   return 'generic'
 }
 export const same = (a?: Id, b?: Id) => a != null && b != null && String(a) === String(b)
-export const operationLabel = { initial: '新建', change: '变更', renewal: '延续', support: '支持材料', supplement: '历史补录' }
+export const operationLabel = { initial: '新建', change: '变更', renewal: '延续', support: '支持材料', supplement: '历史补录', modification: '管理员修改' }
 type Operation = keyof typeof operationLabel
-export type Scope = 'current' | 'initial' | 'change' | 'renewal' | 'history'
+export type Scope = 'current' | 'initial' | 'change' | 'renewal' | 'history' | 'modification'
 export type Treatment = '本次上传' | '沿用' | '已替换' | '退出关联' | '已作废' | '历史留档'
 export interface Entry {
   key: string
@@ -58,10 +58,10 @@ const labels: Record<string, string> = {
   DOMESTIC_INSTRUCTIONS: '说明书', DOMESTIC_OTHER_FILE: '其他',
   CHANGE_MODEL_SPECIFICATION: '型号规格变更对比表', CHANGE_TECHNICAL_REQUIREMENTS: '技术要求变更对比表',
   CHANGE_OTHER_FILE: '其他', CE_DOC: 'DOC', CE_IFU: '说明书', CE_OTHER_FILE: '其他',
-  CE_PRODUCT_PROOF_LETTER: '产品证明信', CE_RENEWAL_CONTRACT: 'CE延续合同', CE_RENEWAL_QUOTATION: 'CE延续报价',
+  CE_PRODUCT_PROOF_LETTER: '产品证明信', CE_PRODUCT_LIST_PROOF: '产品清单证明信', CE_RENEWAL_CONTRACT: 'CE延续合同', CE_RENEWAL_QUOTATION: 'CE延续报价',
   FDA_SE_LETTER: 'Substantially Equivalent (SE) Letter', FDA_PRODUCT_DESCRIPTION_SUMMARY: '510(k) Summary',
   FDA_INDICATIONS_FOR_USE: 'Indications for Use', FDA_PRODUCT_DESCRIPTION_LABELING: 'Labeling',
-  FDA_PRODUCT_DESCRIPTION_OTHER: '其他', FDA_PRODUCT_DESCRIPTION: '产品描述',
+  FDA_LISTING_SCREENSHOT: '列名截图', FDA_PRODUCT_DESCRIPTION_OTHER: '其他', FDA_PRODUCT_DESCRIPTION: '产品描述',
   RENEWAL_ACCEPTANCE_RECEIPT: '延续受理单', RENEWAL_SUPPLEMENT_NOTICE: '立卷发补单',
   CERTIFICATE_ATTACHMENT: '历史附件'
 }
@@ -75,9 +75,9 @@ export const selectionProblems = (selection: FdaSelection, number?: string) => {
   }
   return messages
 }
-const domestic = ['DOMESTIC_MODEL_SPECIFICATION', 'DOMESTIC_TECHNICAL_REQUIREMENTS', 'DOMESTIC_OTHER_FILE']
+const domestic = ['DOMESTIC_INSTRUCTIONS', 'DOMESTIC_MODEL_SPECIFICATION', 'DOMESTIC_TECHNICAL_REQUIREMENTS', 'DOMESTIC_OTHER_FILE']
 const changeKinds = ['CHANGE_MODEL_SPECIFICATION', 'CHANGE_TECHNICAL_REQUIREMENTS', 'CHANGE_OTHER_FILE']
-const ce = ['CE_DOC', 'CE_IFU', 'CE_OTHER_FILE']
+const ce = ['CE_PRODUCT_LIST_PROOF', 'CE_DOC', 'CE_IFU', 'CE_OTHER_FILE']
 const isRenewal = (a: RegistrationArchive) => a.version.versionType === 'RENEWAL_CERTIFICATE'
 export const snapshotFor = (archive: RegistrationArchive, id: Id) => {
   const snapshot = archive.snapshots.find(s => same(s.id, id) && same(s.versionId, archive.version.id))
@@ -89,9 +89,10 @@ const toDate = (at?: Time) => formatRegistrationCertificateDateTime(at, '—').s
 const byId = <T extends { id: Id }>(files: T[]) => Array.from(new Map(files.map(f => [String(f.id), f])).values())
 export const appData = (app?: Application) => app?.detailJson ? JSON.parse(app.detailJson) : {}
 export const versionRequest = (a: RegistrationArchive) => {
-  const filing = a.version.versionType === 'INITIAL_CERTIFICATE' && isFiling(parseFacts(versionSnapshot(a).factsJson))
+  const initial = parseFacts(versionSnapshot(a).factsJson)
+  const fileOptional = !isRenewal(a) && (isFiling(initial) || isFdaExempt(initial))
   const candidates = a.applications.filter(app => app.status === 'APPROVED' &&
-    ((filing && !app.files.length) || app.files.some(file => file.ownerType === 'VERSION' && same(file.ownerId, a.version.id) &&
+    ((fileOptional && !app.files.length) || app.files.some(file => file.ownerType === 'VERSION' && same(file.ownerId, a.version.id) &&
       a.files.some(f => same(f.id, file.id)))) &&
     appData(app).operation === (isRenewal(a) ? 'RENEWAL_CERTIFICATE' : 'UPLOAD_CERTIFICATE'))
   if (candidates.length > 1) throw new Error('同一版本对应多次正式建档申请，无法确认材料来源。')
@@ -106,14 +107,28 @@ export function entriesFor(a: RegistrationArchive): Entry[] {
   const snapshot = versionSnapshot(a)
   const request = versionRequest(a)
   const base = a.files.filter(f => f.fileStatus === 'BOUND')
+  const modifications = a.modifications.filter(m => JSON.parse(m.detailJson).mode === 'DIRECT')
+  const modifiedSnapshots = new Set(modifications.map(m => String(m.snapshotId)))
   const at = request?.requestedAt ?? a.version.formalizedAt
   const entry: Entry = {
     key: 'version-' + a.version.id, operation: isRenewal(a) ? 'renewal' : 'initial', archive: a,
     snapshot, facts: parseFacts(snapshot.factsJson), request, at, date: toDate(at),
-    files: base.filter(f => f.ownerType === 'VERSION' && same(f.ownerId, a.version.id))
+    files: base.filter(f => f.ownerType === 'VERSION' && same(f.ownerId, a.version.id) &&
+      (f.sourceSnapshotId == null || !modifiedSnapshots.has(String(f.sourceSnapshotId))))
   }
   const entries = [entry]
+  for (const modification of modifications) {
+    const modified = snapshotFor(a, modification.snapshotId)
+    const changes = JSON.parse(modification.detailJson).fileChanges ?? []
+    const ids = new Set(changes.flatMap((change: {replacement: Array<{id: Id}>}) => change.replacement.map(file => String(file.id))))
+    const files = base.filter(file => ids.has(String(file.id)) && same(file.sourceSnapshotId, modified.id))
+    entries.push({ ...entry, key: 'modification-' + modified.id, operation: 'modification', snapshot: modified,
+      facts: parseFacts(modified.factsJson), request: undefined, at: modification.occurredAt,
+      date: toDate(modification.occurredAt), files })
+  }
   for (const change of a.changes) {
+    // A late approval that was voided before activation has no effective snapshot.
+    if (change.resultingSnapshotId == null) continue
     const snapshot = snapshotFor(a, change.resultingSnapshotId)
     const request = a.applications.find(r => same(r.id, change.requestId))
     const files = base.filter(f => f.ownerType === 'CHANGE' && same(f.ownerId, change.id))
@@ -137,13 +152,13 @@ export function classify(entry: Entry, file: ArchiveFile) {
   const kind = file.fileKind
   const isChange = operation === 'change'
   const isRegistration = kind === 'REGISTRATION_CERTIFICATE'
-  const category = is510k(facts) && isRegistration && operation === 'initial' ? 'FDA_SE_LETTER' : kind
+  const category = is510k(facts) && isRegistration && (operation === 'initial' || operation === 'modification') ? 'FDA_SE_LETTER' : kind
   let label = labels[category] ?? kind
   let section: Material['section'] = '附件'
   let upload = false
   if (type === 'FDA') {
     if (is510k(facts)) {
-      upload = (category === 'FDA_SE_LETTER' ? (isRegistration && operation === 'initial') || isChange
+      upload = (category === 'FDA_SE_LETTER' ? (isRegistration && (operation === 'initial' || operation === 'modification')) || isChange
         : fdaKinds.includes(category)) || kind === 'FDA_PRODUCT_DESCRIPTION_OTHER'
     } else {
       if (isRegistration || kind === 'CHANGE_APPROVAL') {
@@ -151,8 +166,8 @@ export function classify(entry: Entry, file: ArchiveFile) {
         section = '主件'
       }
       if (kind === 'FDA_PRODUCT_DESCRIPTION_SUMMARY') label = 'Summary'
-      upload = (facts.submissionType !== 'EXEMPT' && section === '主件') ||
-        ['FDA_PRODUCT_DESCRIPTION_SUMMARY', 'FDA_PRODUCT_DESCRIPTION_LABELING', 'FDA_PRODUCT_DESCRIPTION_OTHER'].includes(kind)
+      upload = facts.submissionType === 'EXEMPT' ? kind === 'FDA_LISTING_SCREENSHOT' :
+        section === '主件' || ['FDA_PRODUCT_DESCRIPTION_SUMMARY', 'FDA_PRODUCT_DESCRIPTION_LABELING', 'FDA_PRODUCT_DESCRIPTION_OTHER'].includes(kind)
     }
   } else if (isChange && kind === 'CHANGE_APPROVAL') {
     section = '批件'
@@ -167,8 +182,8 @@ export function classify(entry: Entry, file: ArchiveFile) {
   } else if (type === 'CE') {
     upload = ce.includes(kind)
   } else {
-    upload = isChange ? changeKinds.includes(kind)
-      : domestic.includes(kind) || (operation === 'initial' && kind === 'DOMESTIC_INSTRUCTIONS')
+    upload = isChange ? changeKinds.includes(kind) || kind === 'DOMESTIC_INSTRUCTIONS'
+      : domestic.includes(kind)
   }
   let treatment: Treatment = upload ? '本次上传' : '历史留档'
   if (operation === 'support' || operation === 'supplement') treatment = '历史留档'
@@ -216,8 +231,29 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
     (historical || entry.change.status === 'APPLIED') && !entry.change.historicalSupplement &&
     !isSame(entry.archive) && relationIds.includes(String(entry.change.id))
   const relevant = allEntries.filter(e => visible.includes(e) || linked(e))
+  // Ordinary attachments accumulate; only instructions supersede earlier instructions.
+  // Administrator replacements use the exact audited IDs, never a category/name guess.
+  const replacementKinds = new Set(['DOMESTIC_INSTRUCTIONS', 'CE_IFU'])
+  const candidates = relevant.filter(entry => isSame(entry.archive) && entry.snapshot.revisionNo <= snapshot.revisionNo &&
+    entry.operation !== 'supplement' && entry.operation !== 'support' && (historical || entry.change?.status !== 'VOIDED'))
+  const latest = new Map<string, number>()
+  for (const entry of candidates) for (const file of entry.files) if (replacementKinds.has(file.fileKind)) {
+    latest.set(file.fileKind, Math.max(latest.get(file.fileKind) ?? -1, entry.snapshot.revisionNo))
+  }
+  const replacedIds = new Set<string>()
+  for (const modification of selected.modifications) {
+    if (snapshotFor(selected, modification.snapshotId).revisionNo > snapshot.revisionNo) continue
+    const data = JSON.parse(modification.detailJson)
+    if (data.mode !== 'DIRECT') continue
+    for (const change of data.fileChanges ?? []) for (const file of change.previous ?? []) replacedIds.add(String(file.id))
+  }
   // A → B → A is a new filing for A. Even optional attachments must come from
   // the uninterrupted K-number history ending at the selected snapshot.
+  // 只在连续的同一提交类型内沿用材料。切出豁免再切回不能自动取回旧截图。
+  const lastFdaSwitch = facts.certificateType === 'FDA' && !is510k(facts) ? selected.snapshots.reduce((latest, s) => {
+    if (s.revisionNo >= snapshot.revisionNo || s.revisionNo <= latest) return latest
+    return parseFacts(s.factsJson).submissionType === facts.submissionType ? latest : s.revisionNo
+  }, -1) : -1
   const lastOtherSubmission = is510k(facts) ? selected.snapshots.reduce((latest, s) => {
     if (s.revisionNo >= snapshot.revisionNo || s.revisionNo <= latest) return latest
     const prior = parseFacts(s.factsJson)
@@ -262,6 +298,10 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
         applicable = false
         if (ceMain && recorded && status !== '已作废') status = '已替换'
       }
+      if (isCandidate && entry.snapshot.revisionNo <= lastFdaSwitch) {
+        applicable = false
+        if (treatment === '本次上传') status = '退出关联'
+      }
       if (isCandidate && (is510k(entry.facts) || is510k(facts))) {
         if (!is510k(facts) || !is510k(entry.facts) || !facts.kpNumber ||
             facts.kpNumber !== entry.facts.kpNumber || entry.snapshot.revisionNo <= lastOtherSubmission) {
@@ -275,6 +315,11 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
           applicable = facts.fdaFileReferences[file.fileKind].some((id: Id) => same(id, file.id))
           if (!applicable) status = '退出关联'
         }
+      }
+      if (isCandidate && ((ownVersion && replacementKinds.has(file.fileKind) &&
+          entry.snapshot.revisionNo < (latest.get(file.fileKind) ?? entry.snapshot.revisionNo)) || replacedIds.has(String(file.id)))) {
+        applicable = false
+        status = '已替换'
       }
       if (applicable) status = statusAtTime
       const row: Material = { ...file, source: entry, label, section, treatment, applicable, status, order }
@@ -341,7 +386,7 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
     return { entry, rows: sortedRows(rows) }
   }).sort(groupSort)
   if (relationIds.length && !pending) {
-    const missing = relationIds.filter(id => !baseRows.some(r => r.ownerType === 'CHANGE' && same(r.ownerId, id) && r.section === '批件'))
+    const missing = relationIds.filter(id => !archives.some(a => a.changes.some(change => same(change.id, id) && change.instructionsOnly) || a.changeItems.some(item => same(item.changeId,id) && item.itemType === 'INSTRUCTIONS_ONLY')) && !baseRows.some(r => r.ownerType === 'CHANGE' && same(r.ownerId, id) && r.section === '批件'))
     if (missing.length) {
       notices.push('有 ' + missing.length + ' 项沿用批件未返回可查看原件，请核对批件状态和文件绑定。')
       for (const id of missing) {
@@ -358,6 +403,17 @@ export function materialView(archives: RegistrationArchive[], selected: Registra
     return inherited ? withTreatment(row, '沿用') : row
   }))
   return { groups, current, all: byId(baseRows), notices }
+}
+
+// Forms and the read-only detail must use the same set of applicable originals.
+export function approvedVersionFiles(archive: RegistrationArchive, versionId: Id, snapshotId: Id) {
+  if (!same(archive.version.id, versionId) || !same(archive.snapshotId, snapshotId) ||
+      !['CURRENT', 'PENDING_EFFECTIVE'].includes(archive.version.status)) {
+    throw new Error('注册证版本或快照已变化，请重新打开办理页面')
+  }
+  const view = materialView([archive], archive, snapshotFor(archive, snapshotId), false)
+  const applicable = new Set(view.current.map(file => String(file.id)))
+  return archive.files.filter(file => applicable.has(String(file.id)))
 }
 
 export function filterGroups(view: MaterialView, scope: Scope, focus: string, keyword: string, category: string, kpNumber = '') {

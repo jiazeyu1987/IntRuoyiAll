@@ -8,8 +8,10 @@ export const typeNames: Record<string, string> = { DOMESTIC: '国内', CE: 'CE',
 export const labels: Record<string, string> = {
   certificateType: '注册证类型',
   status: '注册证状态',
-  productNameEn: '产品名称（英文）',
-  productName: '产品名称（中文）',
+  productNameEn: '产品英文名称',
+  productName: '产品名称',
+  displayNumber: '证书编号',
+  catalogProductCode: '产品编码',
   projectCode: '项目代码',
   submissionType: '注册提交类型',
   certificateNo: '注册证号',
@@ -47,8 +49,8 @@ export const typeColumns: Record<string, string[]> = {
     'entrustedProduction'
   ],
   CE: [
-    'productNameEn',
     'productName',
+    'productNameEn',
     'projectCode',
     'ceCertificateNo',
     'classification',
@@ -59,8 +61,9 @@ export const typeColumns: Record<string, string[]> = {
     'notifiedBodyCode'
   ],
   FDA: [
-    'productNameEn',
     'productName',
+    'productNameEn',
+    'projectCode',
     'submissionType',
     'kpNumber',
     'productCode',
@@ -73,9 +76,13 @@ export const typeColumns: Record<string, string[]> = {
     'factoryRegistrationStatus'
   ]
 }
-export const orderedColumns = Object.keys(labels).filter(
-  (key) => !['ownerCompanyId', 'firstObtainedDate'].includes(key)
-)
+const common = ['certificateType', 'status', 'productName', 'displayNumber', 'catalogProductCode']
+export const mergedKey = (key: string) =>
+  ['certificateNo', 'ceCertificateNo', 'kpNumber'].includes(key) ? 'displayNumber'
+    : key === 'productNameEn' ? 'productName' : key
+export const orderedColumns = [...common, ...Object.keys(labels).filter(key =>
+  mergedKey(key) === key && !common.includes(key) && !['ownerCompanyId', 'firstObtainedDate'].includes(key)
+)]
 export const selectedTypes = (filters?: Record<string, string[]>) =>
   filters?.certificateType?.length
     ? certificateTypes.filter((type) => filters.certificateType.includes(type))
@@ -88,17 +95,14 @@ export const listScope = (filters?: Record<string, string[]>): ListScope => {
     return 'domesticRegistration'
   return 'mixed'
 }
-const registrationKeys = typeColumns.DOMESTIC.filter(key => !['productionMode', 'approvalDate'].includes(key))
+const registrationKeys = typeColumns.DOMESTIC.filter(key => key !== 'productionMode')
 const filingKeys = ['certificateType', 'classification', 'productName', 'certificateNo', 'productionMode', 'approvalDate', 'projectCode', 'status']
 export const defaultKeys = (types: string[], scope: ListScope = 'mixed') =>
-  scope === 'filing' ? filingKeys : scope === 'domesticRegistration' ? [...registrationKeys, 'status'] : types.length === 1
-    ? [...typeColumns[types[0]], 'status']
-    : orderedColumns.filter(
-        (key) =>
-          ['certificateType', 'status'].includes(key) ||
-          types.some((type) => typeColumns[type].includes(key))
-      )
+  orderedColumns.filter(key => common.includes(key) ||
+    (scope === 'filing' ? filingKeys.includes(key) : scope === 'domesticRegistration'
+      ? registrationKeys.includes(key) : types.some(type => typeColumns[type].includes(key))))
 export const applicable = (key: string, types: string[], scope: ListScope = 'mixed') => {
+  if (common.includes(key)) return true
   if (scope === 'domesticRegistration')
     return registrationKeys.includes(key) || ['certificateType', 'status', 'ownerCompanyId', 'ownerCompanyName', 'firstObtainedDate', 'reminder'].includes(key)
   if (scope === 'filing') return filingKeys.includes(key) || ['ownerCompanyId', 'ownerCompanyName'].includes(key)
@@ -126,12 +130,29 @@ export const fieldLabel = (key: string, types: string[], scope: ListScope = 'mix
     : types.length === 1 && types[0] === 'FDA' && key === 'classification'
       ? '产品分类'
       : labels[key]
+export const productNames = (row: { productName?: string; factsJson?: string }) => {
+  const facts = parseFacts(row.factsJson)
+  return [
+    { language: 'en', value: ['CE', 'FDA'].includes(facts.certificateType) ? facts.productNameEn?.trim() : undefined },
+    { language: 'zh', value: row.productName?.trim() }
+  ].filter((name, index, names) => name.value && names.findIndex(item => item.value === name.value) === index)
+}
+export const rowKey = (row: { certificateId: string | number; versionId: string | number; productCatalogId?: number | string }) =>
+  [row.certificateId, row.versionId, row.productCatalogId ?? ''].join(':')
 export const cellValue = (row: any, key: string) => {
   const facts = parseFacts(row.factsJson)
   const filing = isFiling(facts)
+  if (key === 'productName') return productNames(row).map(item => item.value).join('\n')
+  if (key === 'catalogProductCode') return row.catalogProductCode ?? ''
+  if (key === 'displayNumber') {
+    if (facts.certificateType === 'FDA')
+      return facts.submissionType === 'EXEMPT' ? '豁免' : (facts.kpNumber ?? '')
+    if (facts.certificateType === 'DOMESTIC') return facts.certificateNo ?? ''
+    if (facts.certificateType !== 'CE') return ''
+    key = 'ceCertificateNo'
+  }
   if (!applicable(key, [facts.certificateType], filing ? 'filing' : 'mixed')) return ''
   if (key === 'productionMode') return filing ? productionLabel(row.entrustedProduction, row.selfProduction) : ''
-  if (key === 'approvalDate' && facts.certificateType === 'DOMESTIC' && !filing) return ''
   if (key === 'certificateType') return typeNames[facts.certificateType]
   if (key === 'classification') return classificationLabel(facts.certificateType, row.classification)
   if (key === 'ceCertificateNo')
@@ -159,6 +180,7 @@ export const cellValue = (row: any, key: string) => {
 export const filterFields = [
   'certificateType',
   'ownerCompanyId',
+  'catalogProductCode',
   'classification',
   'status',
   'productName',

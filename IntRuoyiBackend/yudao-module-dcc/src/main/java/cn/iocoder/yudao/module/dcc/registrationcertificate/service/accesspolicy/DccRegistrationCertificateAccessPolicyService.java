@@ -132,6 +132,25 @@ public class DccRegistrationCertificateAccessPolicyService {
         assertCompanyScope(actorId, certificate.getOwnerCompanyId());
     }
 
+    /** Technical requirements and IFUs stay inside registration. A file grant alone cannot change that boundary. */
+    public static boolean internalMaterial(String kind) {
+        return "DOMESTIC_TECHNICAL_REQUIREMENTS".equals(kind) || "DOMESTIC_INSTRUCTIONS".equals(kind)
+                || "CHANGE_TECHNICAL_REQUIREMENTS".equals(kind);
+    }
+
+    public boolean canViewInternalMaterial(Long tenantId, Long actorId) {
+        return tenantId != null && actorId != null && (permissionApi.hasAnyRoles(actorId,
+                "super_admin", "tenant_admin", APPROVER_ROLE_CODE, "dcc_registration_certificate_upload")
+                || isRegistrationDepartment(tenantId, actorId));
+    }
+
+    public void assertMaterialPreviewAllowed(Long tenantId, Long actorId, Long businessFileId) {
+        var file = fileMapper.selectById(businessFileId);
+        if (file == null || !Objects.equals(file.getTenantId(), tenantId) || !FILE_STATUS_BOUND.equals(file.getStatus())
+                || internalMaterial(file.getFileKind()) && !canViewInternalMaterial(tenantId, actorId))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+    }
+
     public void assertDownloadAllowed(Long tenantId, Long actorId, Long businessFileId, LocalDateTime at) {
         if (!canUseManagerDownload(actorId)) {
             requireDownloadGrant(tenantId, actorId, businessFileId, at);
@@ -241,6 +260,8 @@ public class DccRegistrationCertificateAccessPolicyService {
         }
         DccRegistrationCertificateDO certificate = requireLiveCertificate(tenantId, grant.getCertificateId());
         assertCompanyScope(actorId, certificate.getOwnerCompanyId());
+        if (internalMaterial(file.getFileKind()) && !canViewInternalMaterial(tenantId, actorId))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         if (isExpired(tenantId, version, at) && !isRegistrationDepartment(tenantId, actorId))
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         return grant;

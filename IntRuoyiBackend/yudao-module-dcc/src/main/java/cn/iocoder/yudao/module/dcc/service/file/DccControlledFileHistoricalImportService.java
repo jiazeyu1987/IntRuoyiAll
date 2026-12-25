@@ -161,10 +161,19 @@ public class DccControlledFileHistoricalImportService {
             if(masters.selectByNewLogicalIdentity(storage.tenantId,storage.projectId,path.id(),number)!=null)
                 throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
             names.requireNumberAvailableForNewFile(number);
+            var deleted = masters.selectDeletedIdentity(storage.tenantId, storage.projectId, path.id(), number);
+            if (deleted != null && !names.releaseDeletedIdentity(storage.tenantId, deleted.getId()))
+                throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
             var master=DccControlledFileMasterDO.builder().tenantId(storage.tenantId).categoryId(storage.categoryId)
                     .directoryId(storage.storageDirectoryId).fileName(name).fileNumber(number).normalizedFileNumber(number)
                     .dccProjectCodeId(storage.projectId).fileTypeTaxonomyLeafId(path.id()).status("ACTIVE_CHAIN").build();
-            masters.insert(master);
+            try {
+                masters.insert(master);
+            } catch (org.springframework.dao.DuplicateKeyException conflict) {
+                if (masters.selectByNewLogicalIdentity(storage.tenantId, storage.projectId, path.id(), number) != null)
+                    throw exception(CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
+                throw conflict;
+            }
             names.claimIdentity(storage.tenantId,name,storage.projectId,path.id(),number,master.getId());
             var ticket=DccControlledFileUploadTypePolicy.isPdfName(name)?null:
                     prepareConversionSource(actor,storage.categoryId,content,name,upload.getContentType());

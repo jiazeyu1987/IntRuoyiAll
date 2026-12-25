@@ -23,6 +23,20 @@ class DccCatalogPackageServiceTest {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(ds);
         var target = new DccCatalogPackageService();
+        ReflectionTestUtils.setField(target,"directory",
+                new cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService(jdbc));
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS dcc_product_catalog_node (
+                  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT NOT NULL, parent_id BIGINT NOT NULL,
+                  depth INT NOT NULL, name VARCHAR(512) NOT NULL, product_sequence VARCHAR(64), source_key VARCHAR(64),
+                  sort_order BIGINT NOT NULL, creator VARCHAR(64), updater VARCHAR(64), UNIQUE(tenant_id,source_key)
+                );
+                """);
+        jdbc.execute("""
+                INSERT INTO dcc_product_catalog_node(tenant_id,parent_id,depth,name,source_key,sort_order)
+                VALUES (10,0,1,'瑛泰产品','瑛泰产品',1),(11,0,1,'瑛泰产品','瑛泰产品',1),
+                       (10,0,1,'子公司产品','子公司产品',2),(11,0,1,'子公司产品','子公司产品',2)
+                """);
         ReflectionTestUtils.setField(target,"jdbc",jdbc); ReflectionTestUtils.setField(target,"json",new ObjectMapper());
         var transactions = new TransactionInterceptor(new DataSourceTransactionManager(ds),new AnnotationTransactionAttributeSource());
         var allocator = new DccProductCatalogRowNumberAllocator(); ReflectionTestUtils.setField(allocator,"jdbc",jdbc);
@@ -37,7 +51,7 @@ class DccCatalogPackageServiceTest {
             for(String field:spec.columns()) ddl.append(",").append(field).append(" VARCHAR(10000)");
             ddl.append(",tenant_id BIGINT,deleted INT DEFAULT 0,creator VARCHAR(64),updater VARCHAR(64),update_time TIMESTAMP");
             if(name.equals("PROJECT")) ddl.append(",library_scope VARCHAR(16) DEFAULT 'PROJECT',project_leader_user_id BIGINT,product_master_id BIGINT,last_import_batch_id BIGINT");
-            else ddl.append(",project_name VARCHAR(255),project_code VARCHAR(64),UNIQUE(data_source,original_row_no)");
+            else ddl.append(",directory_node_id BIGINT,project_name VARCHAR(255),project_code VARCHAR(64),UNIQUE(data_source,original_row_no)");
             jdbc.execute(ddl.append(")").toString());
         }
         jdbc.execute("CREATE TABLE dcc_data_relation(id BIGINT AUTO_INCREMENT PRIMARY KEY,product_catalog_id BIGINT,project_code_id BIGINT,registration_certificate_id BIGINT,relation_status VARCHAR(32),relation_source VARCHAR(32),confirmed_by BIGINT,confirmed_time TIMESTAMP,tenant_id BIGINT,creator VARCHAR(64),updater VARCHAR(64),deleted INT DEFAULT 0)");

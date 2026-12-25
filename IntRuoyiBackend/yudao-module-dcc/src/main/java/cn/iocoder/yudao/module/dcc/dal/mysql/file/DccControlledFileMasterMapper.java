@@ -21,6 +21,28 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
     DccControlledFileMasterDO selectByIdAndTenantForUpdate(@Param("tenantId") Long tenantId,
                                                            @Param("id") Long id);
 
+    @Select("""
+            SELECT id FROM dcc_controlled_file_master
+            WHERE tenant_id = #{tenantId} AND dcc_project_code_id = #{projectId}
+              AND file_type_taxonomy_leaf_id = #{leafId} AND normalized_file_number = #{number}
+              AND deleted = 1
+            """)
+    DccControlledFileMasterDO selectDeletedIdentity(@Param("tenantId") Long tenantId, @Param("projectId") Long projectId,
+                                                    @Param("leafId") Long leafId, @Param("number") String number);
+
+    @Select("""
+            SELECT id, normalized_file_number FROM dcc_controlled_file_master
+            WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 1 FOR UPDATE
+            """)
+    DccControlledFileMasterDO lockDeletedMaster(@Param("tenantId") Long tenantId, @Param("id") Long id);
+
+    // Keep the original file_number and version history. Only the unique lookup key is reusable.
+    @Update("""
+            UPDATE dcc_controlled_file_master SET normalized_file_number = NULL
+            WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 1 AND normalized_file_number IS NOT NULL
+            """)
+    int releaseDeletedNumber(@Param("tenantId") Long tenantId, @Param("id") Long id);
+
     @Update("""
             UPDATE dcc_controlled_file_master
             SET current_active_controlled_file_id = NULL,

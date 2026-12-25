@@ -497,7 +497,7 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         change(42,701,701,null,"APPLIED");
         jdbc.update("""
                 INSERT INTO dcc_registration_certificate_version(id,tenant_id,certificate_id,version_no,version_type,status,
-                formalized_at,base_snapshot_id) VALUES(602,1,501,2,'RENEWAL_CERTIFICATE','PENDING_EFFECTIVE',CURRENT_TIMESTAMP,701)
+                formalized_at,base_snapshot_id,approval_date) VALUES(602,1,501,2,'RENEWAL_CERTIFICATE','PENDING_EFFECTIVE',CURRENT_TIMESTAMP,701,'2025-04-09')
                 """);
         insertSnapshot(702,602,1,"{\"certificateType\":\"DOMESTIC\"}");
         jdbc.update("UPDATE dcc_registration_certificate SET pending_version_id=602 WHERE id=501");
@@ -505,7 +505,7 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
                 INSERT INTO dcc_registration_certificate_lifecycle_event(id,tenant_id,owner_company_id,certificate_id,
                   source_version_id,target_version_id,source_snapshot_id,target_snapshot_id,event_key,event_type,
                   event_sequence,detail_json,occurred_at)
-                VALUES(801,1,20,501,601,602,701,702,'renew','RENEWAL_UPLOADED',1,
+                VALUES(801,1,20,501,601,602,701,702,'renew','RENEWAL_UPLOADED',2,
                   '{"voidOriginalCertificate":true,"voidChangeIds":[41]}',CURRENT_TIMESTAMP)
                 """);
         var before = archive.load(1L,99L,detail);
@@ -525,12 +525,12 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
                 INSERT INTO dcc_registration_certificate_lifecycle_event(id,tenant_id,owner_company_id,certificate_id,
                   source_version_id,target_version_id,source_snapshot_id,target_snapshot_id,event_key,event_type,
                   event_sequence,detail_json,occurred_at)
-                VALUES(802,1,20,501,601,602,701,703,'activate','ACTIVATION_APPLIED',3,'{}',CURRENT_TIMESTAMP)
+                VALUES(802,1,20,501,601,602,701,703,'activate','ACTIVATION_APPLIED',4,'{}',CURRENT_TIMESTAMP)
                 """);
         jdbc.update("""
                 INSERT INTO dcc_registration_certificate_activation_replay
                   (tenant_id,activation_event_id,source_event_id,certificate_id,source_sequence,applied_sequence,replay_result,detail_json)
-                VALUES(1,802,1043,501,2,1,'APPLIED','{}')
+                VALUES(1,802,1042,501,1,1,'APPLIED','{}'), (1,802,1043,501,3,2,'APPLIED','{}')
                 """);
         document(2,"CHANGE",41,"CHANGE_APPROVAL",pdf("voided",1));
         byte[] retained = pdf("retained",1);
@@ -565,9 +565,11 @@ class DccRegistrationCertificateArchiveDeliveryTest extends BaseDbUnitTest {
         assertThrows(ServiceException.class,() -> delivery.downloadAtSource(1L,99L,3L,detail,703L,"wrong-snapshot",context));
         assertArrayEquals(retained, delivery.downloadAtSource(1L,99L,3L,detail,701L,"retained",context).bytes());
         insertSnapshot(704,602,3,"{\"certificateType\":\"DOMESTIC\",\"domesticChangeIds\":[44]}");
+        jdbc.update("UPDATE dcc_registration_certificate_change SET resulting_snapshot_id=704 WHERE id=44");
         updatePointer(704);
-        assertTrue(archive.load(1L,99L,detail).files().isEmpty());
+        assertEquals(List.of(5L), archive.load(1L,99L,detail).files().stream()
+                .map(row -> ((Number) row.get("id")).longValue()).toList());
         assertThrows(ServiceException.class,() -> delivery.download(1L,99L,3L,"withdrawn",context));
-        assertThrows(ServiceException.class,() -> delivery.download(1L,99L,5L,"never-retained",context));
+        assertNotNull(delivery.download(1L,99L,5L,"late-approved-retained",context).bytes());
     }
 }

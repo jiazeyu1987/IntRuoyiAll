@@ -55,20 +55,42 @@ public class DccProductCatalogRegistrationSyncService {
             var current = loadProjection(id);
             var currentFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(current.snapshot().getFactsJson());
             summaries.add(new cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO.RegistrationCertificateSummary(
-                    id, current.snapshot().getProductName(), certificateNumber(currentFacts)));
+                    id, currentFacts.displayName(current.snapshot().getProductName()), certificateNumber(currentFacts)));
         }
         row.setRegistrationCertificates(List.copyOf(summaries));
+        // A confirmed catalog relation keeps its history. A revoked certificate is no longer
+        // a current projection, even if its original relation still names it explicitly.
+        if (certificateId != null && !productBindings.containsProduct(tenantId, certificateId, row.getId())) {
+            throw exception(DCC_DATA_RELATION_TARGET_INVALID);
+        }
+        if (certificateId != null) {
+            var linked = certificateMapper.selectById(certificateId);
+            if (linked == null || !Objects.equals(tenantId, linked.getTenantId())) {
+                throw exception(DCC_DATA_RELATION_TARGET_INVALID);
+            }
+            if ("VOIDED".equals(linked.getStatus())) {
+                certificateId = null;
+                row.setRegistrationCertificateId(null);
+                row.setRegistrationCertificateName(null);
+                row.setRegistrationCertificateNumber(null);
+                row.setCertificateHolder(null);
+                row.setRegistrationPlace(null);
+                row.setEffectiveDate(null);
+                row.setExpiryDate(null);
+                row.setClassification(null);
+                row.setRegistrationInfoLink(null);
+            }
+        }
         if (certificateId == null) {
             if (summaries.size() != 1) return;
             certificateId = summaries.get(0).certificateId();
+            if (!productBindings.containsProduct(tenantId, certificateId, row.getId())) throw exception(DCC_DATA_RELATION_TARGET_INVALID);
         }
-        if (!productBindings.containsProduct(tenantId, certificateId, row.getId())) throw exception(DCC_DATA_RELATION_TARGET_INVALID);
-        var certificate = certificateMapper.selectById(certificateId);
-        var projection = loadProjection(certificate);
+        var projection = loadProjection(certificateId);
         var snapshot = projection.snapshot();
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         row.setRegistrationCertificateId(certificateId);
-        row.setRegistrationCertificateName(snapshot.getProductName());
+        row.setRegistrationCertificateName(facts.displayName(snapshot.getProductName()));
         row.setRegistrationCertificateNumber(certificateNumber(facts));
         row.setCertificateHolder(facts.getCertificateHolder());
         row.setRegistrationPlace(snapshot.getResidenceAddress());

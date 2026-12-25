@@ -1,4 +1,4 @@
-import { isFiling, factLabels, factOptions, fieldsFor, parseFacts } from './facts'
+import { ceCertificateLabel, isFiling, displayFactFields, certificateFactLabel, factOptions, fieldsFor, parseFacts } from './facts'
 
 const changeLabels: Record<string, string> = {
   CERTIFICATE_INFORMATION: '注册证信息',
@@ -54,7 +54,7 @@ const certificateInformation = (json: string) => {
   if (facts.projectProduct) {
     lines.push(`关联产品：${scalar(facts.projectProduct.productName)}`, `关联产品代码：${scalar(facts.projectProduct.productCode)}`)
   }
-  for (const field of fieldsFor(type)) {
+  for (const field of displayFactFields(facts, fieldsFor(type))) {
     const value = facts[field]
     const options = factOptions(field, type)
     const statusLabels: Record<string, string> = { VALID: '有效', EXPIRED: '失效', SUSPENDED: '暂停', REVOKED: '撤销' }
@@ -62,7 +62,7 @@ const certificateInformation = (json: string) => {
       ? statusLabels[String(value)] ?? '字段选项异常' : options.length
       ? options.find(option => option.value === value)?.label ?? '字段选项异常'
       : scalar(value)
-    lines.push(`${factLabels[field]}：${text}`)
+    lines.push(`${certificateFactLabel(facts, field)}：${text}`)
   }
   if (type === 'DOMESTIC' && !facts.ownProduct) lines.push(`项目代码：${scalar(facts.projectCode)}`)
   if (type === 'CE') {
@@ -74,7 +74,7 @@ const certificateInformation = (json: string) => {
     }
 
     lines.push(`证书Rev.记录：${(facts.ceCertificates ?? []).map(row =>
-      `Rev. ${scalar(row.revision)} / 证书编号：${scalar(row.certificateNo)} / 签发日期：${scalar(row.issueDate)}`
+      `${[ceCertificateLabel(row.certificateType), row.revision?.startsWith('Rev.') ? row.revision : 'Rev. ' + scalar(row.revision)].filter(Boolean).join(' ')} / 证书编号：${scalar(row.certificateNo)} / 签发日期：${scalar(row.issueDate)}`
     ).join('；') || '无'}`)
   }
   return lines.join('\n')

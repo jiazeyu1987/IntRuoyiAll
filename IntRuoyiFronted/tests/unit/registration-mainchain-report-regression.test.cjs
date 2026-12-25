@@ -19,7 +19,8 @@ function mount(path,props,api={}){
   if(id==='vue')return vue
   if(id==='@/api/dcc/registrationCertificate')return {getUploadEntrustedEnterprises:async()=>[],...api}
   if(id==='@/api/common/filePreview')return {buildDccRegistrationCertificatePreviewSource:businessFileId=>({type:'DCC_REGISTRATION_CERTIFICATE',businessFileId})}
-  if(id==='@/utils')return {generateUUID:()=> 'test-key'}
+  if(id==='@/utils/uuid')return {createSecureUuid:()=> 'test-key'}
+  if(id==='./draftMaterials')return loadTs('src/views/dcc/registration-certificate/upload/draftMaterials.ts')
   if(id.endsWith('/applicationDisplay'))return loadDisplayModule('src/views/dcc/registration-certificate/shared/applicationDisplay.ts')
   if(id.endsWith('/state')){const state={};new Function('exports',transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts','utf8')))(state);return state}
   if(id.endsWith('/facts'))return factsModule
@@ -32,32 +33,32 @@ function mount(path,props,api={}){
  const reactive=vue.reactive(props),app=renderer.createApp({render:()=>vue.h(exports.default,reactive)}),host=app.mount({children:[]})
  return {props:reactive,state:host.$.subTree.component.setupState,app,messages}
 }
-const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'第二类',certificateNo:'原证号',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
-const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[],getUploadEntrustedEnterprises:async()=>[],...extra})
-async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
+const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'第二类',certificateNo:'原证号',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2028-12-31',ceCertificates:[]})
+const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[{id:11,projectCode:"P-11"}],getUploadEntrustedEnterprises:async()=>[],...extra})
+async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;await drain();s.projectCodeIds=['11'];s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
 
 // Exercises the real upload component; transport is isolated, no business API is called.
-test('DOMESTIC: reject a supplied approval date and submit the three actual creation dates and required files', async () => {
+test('DOMESTIC: require the approval date and submit it in facts with the first, effective, expiry dates and required files', async () => {
  const calls = []
  const c = mount('upload/UploadDialog.vue', { modelValue: false }, uploadApi({ submitRegistrationCertificateUpload: async body => calls.push(body) }))
  try {
   c.props.modelValue = true
   await drain()
-  await fillUpload(c.state, { ...domestic(), approvalDate: '2026-11-28' })
+  await fillUpload(c.state, domestic())
   c.state.files = [raw('certificate.pdf')]
   c.state.domesticTechnicalFiles = [raw('technical.pdf')]
   c.state.domesticInstructionFiles = [raw('instructions.pdf')]
   await c.state.submit()
-  assert.match(c.state.error, /新建国内注册证不支持批准日期字段/)
+  assert.match(c.state.error, /请填写.*批.*日期/)
   assert.equal(calls.length, 0)
-  delete c.state.facts.approvalDate
+  c.state.facts.approvalDate = '2024-01-01'
   await c.state.submit()
   assert.equal(c.state.error, '')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].get('companyId'), '10')
   const submitted = JSON.parse(calls[0].get('factsJson'))
-  assert.equal(Object.hasOwn(submitted, 'approvalDate'), false)
+  assert.equal(submitted.approvalDate, '2024-01-01')
   assert.equal(calls[0].has('approvalDate'), false)
   for (const key of ['firstObtainedDate', 'effectiveDate', 'expiryDate']) {
     assert.equal(submitted[key], domestic()[key])
@@ -81,7 +82,7 @@ test('CE: explicit approval date survives actual upload submission', async () =>
  try {
   c.props.modelValue=true; await drain()
   c.state.facts.certificateType='CE'; await drain()
-  await fillUpload(c.state, {certificateType:'CE', ownProduct:false, classification:'Class IIa', certificateStatus:'VALID', approvalDate:'2026-11-28', expiryDate:'2027-11-28', ceCertificates:[]})
+  await fillUpload(c.state, {certificateType:'CE', ownProduct:false, classification:'Class IIa', certificateStatus:'VALID', approvalDate:'2026-11-28', expiryDate:'2027-11-28', productNameEn:'Approval Test',notifiedBodyCode:'0123',ceCertificates:[{revision:'Rev.00',certificateNo:'CE-1'}]})
   c.state.files=[raw('certificate.pdf')]
   await c.state.submit()
   assert.equal(c.state.error,''); assert.equal(calls.length,1)

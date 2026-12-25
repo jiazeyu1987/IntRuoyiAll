@@ -136,13 +136,10 @@ assert.match(
   /import\s+UnifiedListTemplate\s+from\s+['\"]@\/components\/UnifiedListTemplate\/index\.vue['\"]/,
   'registration-certificate lists must use the project UnifiedListTemplate'
 )
-assert.equal(
-  (index.match(/<UnifiedListTemplate\b/g) || []).length,
-  2,
-  'current and old certificate tabs must each render a UnifiedListTemplate'
-)
-assert.match(index, /currentRequest\.run\(\(\) => getRegistrationCertificatePage\(query\)/)
-assert.match(index, /oldRequest\.run\(\(\) => getRegistrationCertificateOldIndexPage\(\{ \.\.\.oldQueryParams \}\)/)
+assert.equal((index.match(/<UnifiedListTemplate\b/g) || []).length, 1)
+assert.doesNotMatch(index, /registration-certificate-old-index|OLD_TABLE_KEY|label="老证"/)
+assert.match(index, /currentRequest\.run\(\(\) => requestPage\(query\)/)
+assert.match(index, /if \(canReadDirectory\.value\) return getRegistrationCatalogPage\(query\)\s+return getRegistrationCertificatePage\(query\)/)
 const currentTable = index.match(/:data-user-table-key="CURRENT_TABLE_KEY"[\s\S]*?<\/el-table>/)
 assert.ok(currentTable)
 assert.match(currentTable[0], /formatRegistrationCertificateStatus\(row\.status, row\.visualState\)/)
@@ -162,22 +159,17 @@ for (const mode of ['DOMESTIC', 'CE', 'FDA', 'DOMESTIC-CE', 'DOMESTIC-FDA', 'CE-
 }
 assert.equal(identities.size, 7)
 assert.equal((await renderCurrentList()).key, 'dcc.registrationCertificate.current.listV3.DOMESTIC-CE-FDA')
-assert.match(index, /const OLD_TABLE_KEY = 'dcc\.registrationCertificate\.old\.unifiedViewActionV1'/)
-assert.match(index, /tableKey:\s*CURRENT_TABLE_KEY[^}]*}\s*=\s*useCurrentListColumns\(appliedExportQuery\)/)
-assert.doesNotMatch(index, /dcc\.registrationCertificate\.(?:current|old)\.actionsCompactV3/)
+assert.match(index, /tableKey:\s*CURRENT_TABLE_KEY[^}]*}\s*=\s*useCurrentListColumns\(appliedExportQuery, canReadDirectory\.value\)/)
 assert.match(index, /:table-key="CURRENT_TABLE_KEY"/, 'current list must bind the standard list identity')
-assert.match(index, /:table-key="OLD_TABLE_KEY"/, 'old list must bind the standard list identity')
 for (const token of [
   'getRegistrationCertificatePage',
-  'getRegistrationCertificateOldIndexPage',
+  'getRegistrationCatalogPage',
   'formatRegistrationCertificateStatus',
   'data-testid="registration-certificate-read-page"',
-  'data-testid="registration-certificate-old-index"',
   'data-testid="registration-certificate-tabs"',
   'el-tab-pane',
   'activeTab',
-  '注册证',
-  '老证'
+  '注册证'
 ]) {
   assert.match(
     index,
@@ -203,7 +195,8 @@ assert.match(detail, /await getRegistrationCertificateHistory\(resolvedCertifica
 assert.match(detail, /<ArchiveWorkspace\b[^>]*:detail="detail"[^>]*:historical-record="detail\.status === 'OLD'"/)
 assert.match(detail, /:authorized="downloadAuthorizedFileIds"[^>]*@preview="openMaterial"[^>]*@download="downloadAttachment"/)
 assert.match(fieldsSource, /formatRegistrationCertificateStatus\(a\.version\.status,/)
-assert.match(fieldsSource, /formatEntrustedEnterpriseNames\(s\.entrustedEnterprisesJson\)/)
+assert.match(fieldsSource, /snapshotEnterpriseNames\(s\)/)
+assert.match(fieldsSource, /clean\(snapshot\.entrustedEnterprisesJson\)/)
 assert.match(workspace, /<MaterialRows\s+v-else :rows="view\.current" compact v-bind="rowProps"\s+@preview="emit\('preview', \$event, view\.current\)" @download="download"/)
 assert.match(materialRows, /:data-testid="anchor\(row\)" :data-business-file-id="row\.id"/)
 assert.match(materialRows, /'registration-certificate-detail-attachment'/)
@@ -279,7 +272,7 @@ const materials = load(base + 'detail/materials.ts', deps)
 const fields = load(base + 'detail/fields.ts', { ...deps, './materials': materials })
 const links = load(base + 'detail/fieldMaterials.ts', { './materials': materials })
 
-// Select only setup declarations used by the two rendered fragments. No page
+// Select only setup declarations used by the rendered fragments. No page
 // lifecycle, router or network callbacks run during this offline check.
 function selectBindings(source, names, dependencies) {
   const { descriptor, errors } = parse(source)
@@ -294,17 +287,20 @@ function selectBindings(source, names, dependencies) {
 }
 const setupWorkspace = selectBindings(workspace, [
   'versionId', 'snapshotId', 'archive', 'snapshot', 'historical', 'data', 'view',
-  'keyword', 'matches', 'sections', 'matching', 'groupElements', 'setGroup', 'rowProps', 'tab', 'focus', 'download',
-  'wideField', 'canCopy', 'linkedFiles', 'fieldFiles', 'relatedKey', 'showProducts', 'editable', 'pending', 'activeField',
+  'keyword', 'query', 'matches', 'hit', 'topMatches', 'highlighted', 'matching', 'groupElements', 'setGroup',
+  'rowProps', 'tab', 'focus', 'downloadTarget', 'download',
+  'wideField', 'canCopy', 'linkedFiles', 'fieldFiles', 'relatedKey', 'pending', 'activeField',
   'preview', 'previewField', 'showRelated', 'materialScroll', 'showMaterials', 'copy'
 ], ['props', 'archives', 'computed', 'ref', 'same', 'snapshotFor', 'buildFields', 'materialView', 'emit', 'message',
   'beforeActivation', 'fieldMaterials'])
 const setupRows = selectBindings(materialRows, ['anchor', 'sections'], ['props', 'computed'])
+const summaryTemplate = workspace.match(/<template v-for="\(row, index\) in data\.summaryRows"[\s\S]*?<\/template>(?=\s*<\/div>\s*<div id="tabs")/)
+assert.ok(summaryTemplate, 'the visible rows must render in the header')
 const groupTemplate = workspace.match(/<section v-for="g in matching"[\s\S]*?<\/section>/)
 const filesTemplate = workspace.match(/<MaterialRows\s+v-if="relatedKey"[\s\S]*?<div v-if="!view\.current\.length" class="empty">未返回适用材料<\/div>/)
 assert.ok(groupTemplate, 'detail field groups must render through the archive workspace')
 assert.ok(filesTemplate, 'the material card must include an explicit empty state')
-const renderDetail = vue.compile('<div>' + groupTemplate[0] + filesTemplate[0] + '</div>')
+const renderDetail = vue.compile('<div>' + summaryTemplate[0] + groupTemplate[0] + filesTemplate[0] + '</div>')
 const renderRows = vue.compile(parse(materialRows).descriptor.template.content)
 const formalFile = {
   id: '9223372036854775704', ownerType: 'VERSION', ownerId: 21, fileStatus: 'BOUND',
@@ -346,12 +342,12 @@ async function renderArchive({ old = false, bound = true, authorized = false, re
   app.provide(ID_INJECTION_KEY, { prefix: 17, current: 0 })
   for (const component of [ElCard, ElEmpty, ElButton, ElTag]) app.component(component.name, component)
   app.component('MaterialRows', {
-    props: { rows: Array, compact: Boolean, batch: Boolean, historical: Boolean, busy: String, authorized: Set },
+    props: { rows: Array, compact: Boolean, batch: Boolean, historical: Boolean, busy: String, authorized: Set, requestPicker: Object },
     emits: ['preview', 'download'],
     setup: (props, { emit }) => ({ ...setupRows(props, vue.computed), emit, operationLabel: materials.operationLabel }),
     render: renderRows
   })
-  app.component('ProductBindings', () => assert.fail('no product binding for a non-owned certificate'))
+  assert.doesNotMatch(workspace, /ProductBindings|追加产品|关联产品/)
   app.component('RegistrationFileIcon', props => vue.h('span', { title: props.fileName }))
   const html = (await renderToString(app)).replace(/<!--.*?-->/g, '')
   assert.doesNotMatch(html, /其他版本|尚未绑定|其他业务|未绑定名称|enterpriseName|entrustedEnterprisesJson/)
@@ -360,21 +356,27 @@ async function renderArchive({ old = false, bound = true, authorized = false, re
     bindings.download(formalFile.id)
     assert.deepEqual(events, [old
       ? ['download', formalFile.id, { certificateId: 11, versionId: 21, sourceSnapshotId: 31 }]
-      : ['download', formalFile.id]])
+      : ['download', formalFile.id, undefined]])
   }
   return html
 }
 
+const displayedFields = html => Object.fromEntries(
+  [...html.matchAll(/<div class="label">([^<]+)<\/div><div class="fieldval">([^<]+)<\/div>/g)]
+    .map(([, label, value]) => [label, value.trim()])
+)
 const current = await renderArchive({ remark: '正式备注' })
+const currentFields = displayedFields(current)
 for (const [label, value] of [
   ['型号规格', 'M-17'], ['结构组成', '导管与接头'], ['适用范围', '输送用'],
   ['产品技术要求', '技术编号 T-3'], ['住所', '注册地甲'], ['生产地址', '生产地乙'],
-  ['受托企业', '受托甲、受托乙'], ['备注', '正式备注']
+  ['备注', '正式备注']
 ]) {
-  assert.ok(current.includes('<div class="label">' + label + '</div><div class="fieldval">' + value + '</div>'),
-    label + ' must show its own value')
+  assert.equal(currentFields[label], value, label + ' must show its own value')
 }
-assert.match(current, /<strong>主体与生产信息<\/strong>[\s\S]*受托甲、受托乙[\s\S]*<strong>补充说明<\/strong>[\s\S]*正式备注/)
+assert.match(current, /class="facts line0"[\s\S]*是否委托生产<\/span><strong>是<\/strong>[\s\S]*受托企业名称<\/span><strong>受托甲、受托乙<\/strong>[\s\S]*<strong>补充说明<\/strong>[\s\S]*正式备注/)
+assert.equal((current.match(/受托甲、受托乙/g) || []).length, 1)
+assert.doesNotMatch(current, /主体与生产信息|class="facts line1"|<strong>证件信息<\/strong>|建档信息/)
 assert.equal((current.match(/<div class="label">备注<\/div>/g) || []).length, 1)
 assert.match(current, /data-testid="registration-certificate-detail-attachment" data-business-file-id="9223372036854775704"/)
 assert.match(current, /<div class="filename"><button class="link">正式注册证原件\.pdf<\/button><\/div>/)
@@ -384,13 +386,13 @@ assert.doesNotMatch(current, /单独下载|registration-certificate-detail-attac
 const granted = await renderArchive({ authorized: true })
 assert.match(granted, /registration-certificate-detail-attachment-download[^>]*>[\s\S]*单独下载/)
 assert.doesNotMatch(granted, /未获下载授权/)
-assert.match(granted, /<div class="label">备注<\/div><div class="fieldval emptyval">—<\/div>/)
+assert.doesNotMatch(granted, /<div class="label">备注<\/div>|emptyval/)
 const missing = await renderArchive({ bound: false, authorized: true })
 assert.match(missing, /未返回适用材料/)
 assert.doesNotMatch(missing, /registration-certificate-detail-attachment|正式注册证原件|单独下载|已提供/)
 const old = await renderArchive({ old: true, authorized: true, remark: '当前证备注' })
-assert.match(old, /<div class="label">受托企业<\/div><div class="fieldval">历史受托方<\/div>/)
-assert.match(old, /<div class="label">备注<\/div><div class="fieldval">原证备注<\/div>/)
+assert.match(old, /<span class="label">受托企业名称<\/span><strong>历史受托方<\/strong>/)
+assert.equal(displayedFields(old)['备注'], '原证备注')
 assert.doesNotMatch(old, /当前证备注|受托甲|受托乙/)
 
 const history = read(historyPath)

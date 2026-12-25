@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 const exists = (relativePath) => existsSync(join(root, relativePath))
 
@@ -130,7 +131,7 @@ assert.match(
   /item\.fileKind\s*===\s*'REGISTRATION_CERTIFICATE'[\s\S]*item\.fileStatus\s*===\s*'BOUND'/,
   'renewal history files must enter download-request candidates only from formal bound facts'
 )
-assert.match(materials, /const base = a\.files\.filter\(f => f\.fileStatus === 'BOUND'\)[\s\S]*files: base\.filter\(f => f\.ownerType === 'VERSION' && same\(f\.ownerId, a\.version\.id\)\)/,
+assert.match(materials, /const base = a\.files\.filter\(f => f\.fileStatus === 'BOUND'\)[\s\S]*files: base\.filter\(f => f\.ownerType === 'VERSION' && same\(f\.ownerId, a\.version\.id\) &&\s*\(f\.sourceSnapshotId == null \|\| !modifiedSnapshots\.has\(String\(f\.sourceSnapshotId\)\)\)\)/,
   'archive renewal files must require BOUND and the exact certificate version')
 assert.match(materials, /const isRegistration = kind === 'REGISTRATION_CERTIFICATE'/,
   'the renewal primary file must retain the registration certificate file kind')

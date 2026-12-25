@@ -2109,6 +2109,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (controlledFileMasterMapper.deleteById(master.getId()) != 1) {
             throw new IllegalStateException("Controlled file master deletion was incomplete: " + master.getId());
         }
+        nameClaimService.releaseDeletedIdentity(tenantId, master.getId());
     }
 
     @Override

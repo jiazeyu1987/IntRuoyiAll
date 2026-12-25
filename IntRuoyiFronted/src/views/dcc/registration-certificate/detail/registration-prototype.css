@@ -1,4 +1,4 @@
-/* 注册证详情页_材料关联复检版.html, style (lines 2–13).
+/* 注册证详情页_最终版.html, style (lines 2–22).
  * Scoped to the real detail root. Demo frame, sample paper and mock dialogs are omitted.
  * The shell and responsive exceptions are below the source rules.
  */
@@ -26,18 +26,59 @@
 :where(.registration-detail-prototype) .small { font-size:12px }
 :where(.registration-detail-prototype) .mono { font-variant-numeric:tabular-nums }
 .registration-detail-prototype { display:flex;flex-direction:column;overflow:hidden }
-:where(.registration-detail-prototype) .header { background:#fff;padding:16px 22px 13px;border-bottom:1px solid var(--line) }
-:where(.registration-detail-prototype) h1 { margin:0 0 6px;font-size:22px;line-height:1.35;font-weight:650;color:var(--dark);overflow-wrap:anywhere }
+:where(.registration-detail-prototype) .header { background:#fff;padding:14px 22px 11px;border-bottom:1px solid var(--line) }
+:where(.registration-detail-prototype) h1 { margin:0 0 5px;font-size:19px;line-height:1.35;font-weight:650;color:var(--dark);overflow-wrap:anywhere }
 :where(.registration-detail-prototype) .chip { font-size:12px;padding:2px 8px;border-radius:3px;background:#edf1f3;color:#596b76;display:inline-block;white-space:nowrap }
 :where(.registration-detail-prototype) .good { background:#e8f4e9;color:#34804a }
 :where(.registration-detail-prototype) .warn { background:#fff2dc;color:#976b1b }
 :where(.registration-detail-prototype) .bad { background:#fceaea;color:#a94444 }
 :where(.registration-detail-prototype) .headright { text-align:right }
-:where(.registration-detail-prototype) .summary { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px;border-top:1px solid #edf0f2;padding-top:12px;gap:12px }
-:where(.registration-detail-prototype) .summary>div { padding-left:14px;border-left:1px solid #e4eaed;min-width:0 }
-:where(.registration-detail-prototype) .summary>div:first-child { border:none;padding:0 }
 :where(.registration-detail-prototype) .label { color:#76838e;font-size:12px }
-:where(.registration-detail-prototype) .summary strong { display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere;margin-top:3px }
+:where(.registration-detail-prototype) .facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e7eef0;
+}
+:where(.registration-detail-prototype) .fact {
+  flex: 1 1 106px;
+  min-width: 0;
+  padding-inline: 9px;
+  border-left: 1px solid #dfe8eb;
+}
+:where(.registration-detail-prototype) .fact:first-child { border:0;padding-left:0 }
+:where(.registration-detail-prototype) .fact strong {
+  display: block;
+  min-width: 0;
+  margin-top: 3px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:where(.registration-detail-prototype) .line1 {
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #e0e8ea;
+}
+:where(.registration-detail-prototype) .line1 .fact {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: min(165px, 100%);
+  max-width: 100%;
+  padding-inline-end: 13px;
+}
+:where(.registration-detail-prototype) .line1 strong { margin:0 }
+:where(.registration-detail-prototype) .line1 a { color:var(--a);text-decoration:none }
+:where(.registration-detail-prototype) .line1 a:hover { text-decoration:underline }
+:where(.registration-detail-prototype) .line1 :is(.label,.link) { flex:none;white-space:nowrap }
+:where(.registration-detail-prototype) .top-matches { display:flex;flex-wrap:wrap;gap:10px;align-items:center }
 :where(.registration-detail-prototype) .tabs { background:white;border-bottom:1px solid var(--line);padding:0 22px;display:flex;gap:27px;overflow:auto;flex:none }
 :where(.registration-detail-prototype) .tabs button { border:0;border-radius:0;background:none;border-bottom:2px solid transparent;white-space:nowrap;padding:12px 0 }
 :where(.registration-detail-prototype) .tabs button.on { border-color:var(--a);color:var(--a);font-weight:600 }
@@ -56,13 +97,14 @@
 :where(.registration-detail-prototype) .pad { padding:12px }
 :where(.registration-detail-prototype) .fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) }
 :where(.registration-detail-prototype) .field { min-width:0;display:grid;grid-template-columns:minmax(96px,36%) minmax(0,1fr);gap:10px;padding:10px 12px;border-bottom:1px solid #edf0f2;align-items:start }
-:where(.registration-detail-prototype) .field.wide { grid-column:1/-1;grid-template-columns:minmax(110px,18%) minmax(0,1fr) }
+:where(.registration-detail-prototype) .field.wide,
+:where(.registration-detail-prototype) .fields .field:last-child:nth-child(odd) { grid-column:1/-1;grid-template-columns:minmax(110px,18%) minmax(0,1fr) }
 :where(.registration-detail-prototype) .field:nth-child(odd):not(.wide) { border-right:1px solid #edf0f2 }
 :where(.registration-detail-prototype) .fieldval { min-width:0;overflow-wrap:anywhere;white-space:pre-wrap }
 :where(.registration-detail-prototype) .emptyval { color:#a1aab1 }
 :where(.registration-detail-prototype) .navbox { padding:9px 11px;background:white;border:1px solid var(--line);border-radius:4px;margin-bottom:10px;flex:none }
 :where(.registration-detail-prototype) .nav { display:flex;gap:5px;flex-wrap:wrap;margin-top:7px }
-:where(.registration-detail-prototype) .nav button { border:0;background:#edf2f4;padding:4px 8px;font-size:12px }
+:where(.registration-detail-prototype) .nav button { border:0;background:#edf2f4;padding:5px 14px;font-size:12px }
 :where(.registration-detail-prototype) .nav button.on { background:#e4f3ef;color:#00877c;font-weight:600 }
 :where(.registration-detail-prototype) .search { display:flex;gap:7px;align-items:center }
 :where(.registration-detail-prototype) .search input { flex:1;min-width:0 }
@@ -94,8 +136,6 @@
 :where(.registration-detail-prototype) .statline { font-size:12px;margin:5px 0 }
 :where(.registration-detail-prototype) .previewfoot { padding:8px 10px;border-top:1px solid var(--line) }
 .registration-detail-prototype { --a:#007f76;--muted:#627480 }
-:where(.registration-detail-prototype) .summary { grid-template-columns:repeat(auto-fit,minmax(125px,1fr)) }
-:where(.registration-detail-prototype) .summary strong { font-size:14px }
 :where(.registration-detail-prototype) .panel,
 :where(.registration-detail-prototype) .navbox { border-radius:8px }
 :where(.registration-detail-prototype) .header h1 { font-size:19px }
@@ -138,7 +178,6 @@
 :where(.registration-detail-prototype) .file .docicon { margin-right:4px }
 :where(.registration-detail-prototype) .previewbar .fn { font-size:13px }
 :where(.registration-detail-prototype) .ops button.chosen { color:white;background:var(--a) }
-:where(.registration-detail-prototype) .summary { grid-template-columns:repeat(auto-fit,minmax(128px,1fr)) }
 
 /* The surrounding system already owns the page header, menu and available height. */
 .registration-detail-prototype {
@@ -158,7 +197,7 @@
   scrollbar-width: thin;
 }
 .registration-detail-prototype .header .grow { overflow-wrap: anywhere; }
-.registration-detail-prototype .headright { max-width: 100%; }
+.registration-detail-prototype .headright { flex: none; max-width: 100%; }
 .registration-detail-prototype .headright select { width: 325px; max-width: 100%; }
 .registration-detail-prototype .return { margin-top: 5px; }
 .registration-detail-prototype .scroll { overflow-anchor: none; overscroll-behavior: contain; scroll-behavior: auto; }
@@ -192,19 +231,29 @@
 /* Retain the prototype's two panels at 960px, including with the system menu open. */
 /* Keep the controlled viewer and its audit tools usable on short screens. */
 @media (max-height: 820px) {
-  .registration-detail-prototype:has(.work.preview,.work.enlarge) .summary { display: none; }
+  .registration-detail-prototype:has(.work.preview,.work.enlarge) .facts { display: none; }
   .registration-detail-prototype:has(.work.preview,.work.enlarge) .tabs button { padding-block: 7px; }
   .registration-detail-prototype:has(.work.preview,.work.enlarge) .header { padding-block: 6px; }
 }
+@container registration-detail (min-width: 951px) {
+  .registration-detail-prototype .line0 { flex-wrap: nowrap; }
+  .registration-detail-prototype .line0 [data-field="classification"] { flex: 0.7 1 74px; }
+  .registration-detail-prototype .line0 :is([data-field="certificateHolder"],[data-field="entrustedEnterpriseName"]) { flex: 2 1 158px; }
+  .registration-detail-prototype .line0 :is([data-field="firstObtainedDate"],[data-field="effectiveDate"],[data-field="expiryDate"]) {
+    min-width: 103px;
+    white-space: nowrap;
+  }
+  .registration-detail-prototype .line0 [data-field="entrustedProduction"] { min-width: 92px; }
+}
+@container registration-detail (max-width: 950px) {
+  .registration-detail-prototype .facts .fact { flex: 1 0 30%; padding-inline: 6px; border: none; }
+  .registration-detail-prototype .line1 .fact { flex: 1 1 auto; }
+}
 @container registration-detail (max-width: 920px) {
   .registration-detail-prototype .header { padding: 10px; }
-  .registration-detail-prototype .summary { grid-template-columns: repeat(auto-fit,minmax(104px,1fr)); gap: 5px; }
-  .registration-detail-prototype .summary > div { padding-left: 6px; }
-  .registration-detail-prototype .summary strong { font-size: 13px; }
   .registration-detail-prototype .tabs { padding: 0 10px; gap: 14px; }
   .registration-detail-prototype .main { padding: 8px; }
   .registration-detail-prototype .headright { text-align: left; }
-  .registration-detail-prototype .headright select { width: 289px; }
   .registration-detail-prototype .work:not(.single,.preview,.enlarge) { grid-template-columns: minmax(0,1.35fr) minmax(278px,1fr); gap: 8px; }
   .registration-detail-prototype .header .row { gap: 5px 7px; }
 }
@@ -232,13 +281,13 @@
   .registration-detail-prototype .work:not(.preview,.enlarge,.show-materials) > .right { display: none; }
   .registration-detail-prototype .header .grow { flex-basis: 100%; }
   .registration-detail-prototype .work.preview { grid-template-columns: minmax(0,41fr) minmax(0,59fr); }
-  .registration-detail-prototype:has(.work.preview,.work.enlarge) .summary { display: none; }
+  .registration-detail-prototype:has(.work.preview,.work.enlarge) .facts { display: none; }
   .registration-detail-prototype .header h1 { font-size: 17px; }
   .registration-detail-prototype .headright { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .registration-detail-prototype .return { margin-top: 0; }
 }
-@container registration-detail (max-width: 595px) {
-  .registration-detail-prototype .summary { grid-template-columns: repeat(3,1fr); }
+@container registration-detail (max-width: 580px) {
+  .registration-detail-prototype .line0 .fact { flex-basis: 46%; }
 }
 @container registration-detail (max-width: 525px) {
   .registration-detail-prototype .work:is(.preview,.enlarge) { grid-template-columns: 1fr; }
@@ -248,12 +297,9 @@
   .registration-detail-prototype .tabs button { padding-block: 7px; }
   .registration-detail-prototype .navbox { margin-bottom: 6px; padding: 5px 7px; }
   .registration-detail-prototype .banner { padding-block: 4px; margin-bottom: 6px; }
-  .registration-detail-prototype .summary { margin-top: 6px; padding-top: 6px; }
-  .registration-detail-prototype .summary strong { margin-top: 0; }
+  .registration-detail-prototype .facts { margin-top: 6px; padding-top: 6px; }
+  .registration-detail-prototype .fact strong { margin-top: 0; }
   .registration-detail-prototype .header { padding-block: 6px; }
-}
-@container registration-detail (min-width: 596px) and (max-width: 920px) {
-  .registration-detail-prototype .summary:has(> div:nth-child(7)) { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 @container archive-left (max-width: 340px) {
   .registration-detail-prototype .field, .registration-detail-prototype .field.wide { grid-template-columns: 1fr; gap: 1px; }

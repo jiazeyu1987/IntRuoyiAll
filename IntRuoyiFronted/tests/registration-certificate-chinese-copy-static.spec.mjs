@@ -1,8 +1,9 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const root = process.cwd()
+const root = fileURLToPath(new URL('../../', import.meta.url))
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 const viewsRoot = 'IntRuoyiFronted/src/views/dcc/registration-certificate'
 const state = read(`${viewsRoot}/shared/state.ts`)

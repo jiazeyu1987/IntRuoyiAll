@@ -42,6 +42,9 @@ class DccProductCatalogServiceImplTest extends BaseMockitoUnitTest {
     private DccProductCatalogMapper productCatalogMapper;
 
     @Mock
+    private DccProductCatalogDirectoryService directory;
+
+    @Mock
     private DccProjectCodeMapper projectCodeMapper;
 
     @Mock
@@ -283,6 +286,7 @@ class DccProductCatalogServiceImplTest extends BaseMockitoUnitTest {
 
         ArgumentCaptor<DccProductCatalogDO> captor = ArgumentCaptor.forClass(DccProductCatalogDO.class);
         verify(productCatalogMapper).updateById(captor.capture());
+        verify(directory).linkDetail(20L);
         assertEquals(20L, captor.getValue().getId());
         assertEquals("更新产品", captor.getValue().getProduct());
         assertEquals("新增项目", captor.getValue().getProjectName());

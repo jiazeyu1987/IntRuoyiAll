@@ -24,8 +24,11 @@ public record DccRegistrationCertificateRenewalChange(
                     ON r.tenant_id=c.tenant_id AND r.certificate_id=c.certificate_id AND r.id=c.approval_request_id
                    AND r.request_type='UPLOAD_CERTIFICATE' AND r.status='APPROVED' AND r.deleted=0
                   LEFT JOIN dcc_registration_certificate_snapshot s
-                    ON s.tenant_id=c.tenant_id AND s.version_id=c.source_version_id
+                    ON s.tenant_id=c.tenant_id
                    AND s.id=c.resulting_snapshot_id AND s.deleted=0
+                   AND EXISTS (SELECT 1 FROM dcc_registration_certificate_version sv
+                               WHERE sv.id=s.version_id AND sv.tenant_id=c.tenant_id
+                                 AND sv.certificate_id=c.certificate_id AND sv.deleted=0)
                  WHERE c.tenant_id=? AND c.certificate_id=? AND c.status IN ('APPLIED','VOIDED') AND c.deleted=0
                    AND (e.event_type='CHANGE_APPLIED' OR
                        (e.event_type='CHANGE_SUBMITTED' AND (c.approval_request_id IS NULL OR

@@ -30,7 +30,7 @@ public class DccRegistrationCertificateArchiveService {
     public record Change(Long id, Long sourceSnapshotId, Long resultingSnapshotId, Long requestId,
                          LocalDate approvalDate, LocalDateTime appliedAt, String status,
                          String sourceKpNumber, String targetKpNumber, Map<String, List<Long>> references,
-                         boolean historicalSupplement, String otherDescription) {}
+                         boolean historicalSupplement, String otherDescription, boolean instructionsOnly, Long sourceVersionId) {}
     public record Renewal(Long sourceVersionId, Long sourceSnapshotId, Long targetSnapshotId,
                           LocalDateTime submittedAt, Boolean voidOriginalCertificate, List<Long> voidChangeIds,
                           String sourceStatus, Long activatedSnapshotId, LocalDateTime activatedAt) {}
@@ -92,8 +92,11 @@ public class DccRegistrationCertificateArchiveService {
                        i.after_value_json AS afterValueJson
                   FROM dcc_registration_certificate_change_item i
                   JOIN dcc_registration_certificate_change ch ON ch.tenant_id=i.tenant_id AND ch.id=i.change_id
-                 WHERE ch.tenant_id=? AND ch.certificate_id=? AND ch.source_version_id=? AND ch.deleted=0
-                   AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED') ORDER BY i.change_id,i.sort_order,i.id
+                 LEFT JOIN dcc_registration_certificate_snapshot result_snapshot
+                    ON result_snapshot.tenant_id=ch.tenant_id AND result_snapshot.id=ch.resulting_snapshot_id AND result_snapshot.deleted=0
+                 WHERE ch.tenant_id=? AND ch.certificate_id=? AND ch.deleted=0
+                   AND CASE WHEN ch.resulting_snapshot_id IS NULL THEN ch.source_version_id ELSE result_snapshot.version_id END=?
+                   AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED','WITHDRAWN') ORDER BY i.change_id,i.sort_order,i.id
                 """, tenantId, certificateId, versionId);
         var modifications = jdbc.queryForList("""
                 SELECT a.snapshot_id AS snapshotId,a.event_type AS eventType,a.occurred_at AS occurredAt,
@@ -107,7 +110,10 @@ public class DccRegistrationCertificateArchiveService {
                 """, tenantId, certificateId, versionId);
         var renewal = renewal(tenantId, certificateId, versionId);
         if ("CURRENT".equals(version.status()) && renewal != null && renewal.activatedSnapshotId() != null) {
-            files.addAll(DccRegistrationCertificateRetainedApproval.files(jdbc, tenantId, certificateId, versionId));
+            var localIds = files.stream().map(f -> number(f, "id")).collect(java.util.stream.Collectors.toSet());
+            for (var retained : DccRegistrationCertificateRetainedApproval.files(jdbc, tenantId, certificateId, versionId)) {
+                if (!localIds.contains(number(retained, "id"))) files.add(retained);
+            }
         }
         return new Archive(version, detail.getSnapshotId(), relatedIds, snapshots, files,
                 evidence.applications(tenantId, certificateId, versionId), changes, grouped.get(false), items, modifications,
@@ -122,7 +128,7 @@ public class DccRegistrationCertificateArchiveService {
         var ids = new java.util.LinkedHashSet<Long>();
         if (renewal.voidChangeIds() != null) ids.addAll(renewal.voidChangeIds());
         for (var row : snapshots) {
-            if (!Objects.equals(number(row, "id"), renewal.activatedSnapshotId())) continue;
+            if (renewal.activatedSnapshotId() == null) break;
             var facts = DccRegistrationCertificateFacts.parse((String) row.get("factsJson"));
             if (!"DOMESTIC".equals(facts.getCertificateType())) return List.of();
             if (facts.getDomesticChangeIds() != null) ids.addAll(facts.getDomesticChangeIds());
@@ -135,6 +141,10 @@ public class DccRegistrationCertificateArchiveService {
                        EXISTS(SELECT 1 FROM dcc_registration_certificate_activation_replay p
                         JOIN dcc_registration_certificate_lifecycle_event e ON e.tenant_id=p.tenant_id
                           AND e.id=p.activation_event_id AND e.certificate_id=p.certificate_id
+                        JOIN dcc_registration_certificate_lifecycle_event u ON u.tenant_id=e.tenant_id
+                          AND u.certificate_id=e.certificate_id AND u.target_version_id=e.target_version_id
+                          AND u.event_type='RENEWAL_UPLOADED'
+                          AND p.source_sequence > u.event_sequence AND p.source_sequence < e.event_sequence
                         WHERE p.tenant_id=c.tenant_id AND p.certificate_id=c.certificate_id
                           AND e.target_version_id=? AND e.event_type='ACTIVATION_APPLIED'
                           AND p.source_event_id=c.event_id AND p.replay_result='APPLIED') AS replayed
@@ -149,18 +159,21 @@ public class DccRegistrationCertificateArchiveService {
 
     @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     private record ChangeDetails(String sourceKpNumber, String targetKpNumber, Map<String, List<Long>> fdaFileReferences,
-                                 Boolean historicalApprovalDateSupplement, String otherDescription) {}
+                                 Boolean historicalApprovalDateSupplement, String otherDescription, Boolean instructionsOnly) {}
 
     private List<Change> changes(Long tenantId, Long certificateId, Long versionId) {
         return jdbc.query("""
-                SELECT ch.id,ch.source_snapshot_id,ch.resulting_snapshot_id,ch.approval_request_id,ch.approval_date,
+                SELECT ch.id,ch.source_version_id,ch.source_snapshot_id,ch.resulting_snapshot_id,ch.approval_request_id,ch.approval_date,
                        ch.applied_at,ch.status,r.detail_json
                 FROM dcc_registration_certificate_change ch
                 LEFT JOIN dcc_registration_certificate_access_request r ON r.id=ch.approval_request_id
                   AND r.tenant_id=ch.tenant_id AND r.certificate_id=ch.certificate_id AND r.deleted=0
                   AND r.request_type='UPLOAD_CERTIFICATE' AND r.status='APPROVED'
-                WHERE ch.tenant_id=? AND ch.certificate_id=? AND ch.source_version_id=? AND ch.deleted=0
-                  AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED') ORDER BY ch.applied_at,ch.id
+                LEFT JOIN dcc_registration_certificate_snapshot result_snapshot
+                    ON result_snapshot.tenant_id=ch.tenant_id AND result_snapshot.id=ch.resulting_snapshot_id AND result_snapshot.deleted=0
+                 WHERE ch.tenant_id=? AND ch.certificate_id=? AND ch.deleted=0
+                   AND CASE WHEN ch.resulting_snapshot_id IS NULL THEN ch.source_version_id ELSE result_snapshot.version_id END=?
+                  AND ch.status IN ('APPLIED','VOIDED','PENDING_APPROVAL','REJECTED','WITHDRAWN') ORDER BY ch.applied_at,ch.id
                 """, (rs, n) -> {
             var data = rs.getString("detail_json");
             var details = data == null ? null : JsonUtils.parseObject(data, ChangeDetails.class);
@@ -170,7 +183,8 @@ public class DccRegistrationCertificateArchiveService {
                     rs.getString("status"), details == null ? null : details.sourceKpNumber(),
                     details == null ? null : details.targetKpNumber(), details == null ? null : details.fdaFileReferences(),
                     details != null && Boolean.TRUE.equals(details.historicalApprovalDateSupplement()),
-                    details == null ? null : details.otherDescription());
+                    details == null ? null : details.otherDescription(),
+                    details != null && Boolean.TRUE.equals(details.instructionsOnly()), rs.getLong("source_version_id"));
         }, tenantId, certificateId, versionId);
     }
 
@@ -180,7 +194,8 @@ public class DccRegistrationCertificateArchiveService {
     private Renewal renewal(Long tenantId, Long certificateId, Long versionId) {
         var rows = jdbc.query("""
                 SELECT e.source_version_id,e.source_snapshot_id,e.target_snapshot_id,e.occurred_at,e.detail_json,
-                       v.status AS source_status,a.target_snapshot_id AS activated_snapshot_id,a.occurred_at AS activated_at
+                       v.status AS source_status,a.target_snapshot_id AS activated_snapshot_id,a.occurred_at AS activated_at,
+                       a.detail_json AS activated_detail
                   FROM dcc_registration_certificate_lifecycle_event e
                   JOIN dcc_registration_certificate_version v ON e.source_version_id=v.id AND e.tenant_id=v.tenant_id
                        AND e.certificate_id=v.certificate_id AND v.deleted=0
@@ -190,6 +205,11 @@ public class DccRegistrationCertificateArchiveService {
                  WHERE e.tenant_id=? AND e.certificate_id=? AND e.target_version_id=? AND e.event_type='RENEWAL_UPLOADED'
                 """, (rs, n) -> {
             var choice = JsonUtils.parseObject(rs.getString("detail_json"), VoidSelection.class);
+            // Old completed renewals retain their submitted selection. New activations record the date-based result.
+            if (rs.getString("activated_detail") != null) {
+                var applied = JsonUtils.parseObject(rs.getString("activated_detail"), VoidSelection.class);
+                if (applied.voidChangeIds() != null) choice = applied;
+            }
             return new Renewal(rs.getLong("source_version_id"), rs.getObject("source_snapshot_id", Long.class),
                     rs.getObject("target_snapshot_id", Long.class), rs.getObject("occurred_at", LocalDateTime.class),
                     choice.voidOriginalCertificate(), choice.voidChangeIds(), rs.getString("source_status"),
@@ -214,7 +234,9 @@ public class DccRegistrationCertificateArchiveService {
                         .map(c -> new DccRegistrationCertificateFdaMaterials.Change(c.id(), c.sourceSnapshotId(),
                                 c.resultingSnapshotId(), c.sourceKpNumber(), c.targetKpNumber(), c.references())).toList(),
                 files.stream().map(f -> new DccRegistrationCertificateFdaMaterials.File(number(f, "id"),
-                        (String) f.get("ownerType"), number(f, "ownerId"), (String) f.get("fileKind"))).toList());
+                        (String) f.get("ownerType"), number(f, "ownerId"), (String) f.get("fileKind"),
+                        "VERSION".equals(f.get("ownerType")) && f.get("sourceSnapshotId") != null
+                                ? number(f, "sourceSnapshotId") : null)).toList());
     }
 
     /** No caller-provided file list, category, or K number is accepted for delivery. */

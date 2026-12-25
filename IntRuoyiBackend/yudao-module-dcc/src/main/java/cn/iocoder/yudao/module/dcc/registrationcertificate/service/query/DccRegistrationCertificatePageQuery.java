@@ -17,6 +17,9 @@ public class DccRegistrationCertificatePageQuery {
     private String listFilters;
     private QueryWrapper<Object> listFilterWrapper;
     private java.util.Map<String, java.util.List<String>> combinedFilters;
+    private Long directoryId;
+    private java.util.List<Long> directoryAncestors;
+    private String keyword;
     private String certificateType;
     private java.util.Map<String,String> fieldFilters;
     private String ceCertificateNo;

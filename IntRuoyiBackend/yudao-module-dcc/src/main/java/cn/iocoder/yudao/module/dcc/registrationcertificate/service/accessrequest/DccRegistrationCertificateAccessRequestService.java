@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateRetainedApproval;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.query.DccRegistrationCertificateCorrectionOrigins;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.enums.DccRegistrationCertificateFileKind;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -395,6 +396,8 @@ public class DccRegistrationCertificateAccessRequestService {
         for (Long id : ids) {
             var file = bound.get(id);
             if (file == null || !DccRegistrationCertificateFileKind.supports(file.getOwnerType(), file.getFileKind())) continue;
+            if (DccRegistrationCertificateAccessPolicyService.internalMaterial(file.getFileKind())
+                    && !policy.canViewInternalMaterial(tenantId, userId)) continue;
             var source = source(tenantId, certificate.getId(), file);
             if (source == null || isBlank(source.productName())) continue;
             Long retainedBy = "CHANGE".equals(file.getOwnerType()) && !"CURRENT".equals(source.status())
@@ -441,8 +444,9 @@ public class DccRegistrationCertificateAccessRequestService {
 
     // 与按来源下载一致：续证取上传事件的目标快照，base_snapshot_id 属于续证前的旧版。
     private Source source(Long tenantId, Long certificateId, DccRegistrationCertificateFileDO file) {
-        return jdbcTemplate.query("""
-                SELECT v.id,v.status,s.id AS latest_id,s.product_name,origin.id AS source_id
+        var source = jdbcTemplate.query("""
+                SELECT v.id,v.status,s.id AS latest_id,s.product_name,s.facts_json,
+                       origin.id AS source_id,origin.version_id AS origin_version
                   FROM dcc_registration_certificate_file f
                   LEFT JOIN dcc_registration_certificate_change ch
                     ON f.owner_type='CHANGE' AND ch.tenant_id=f.tenant_id AND ch.id=f.owner_id
@@ -456,7 +460,11 @@ public class DccRegistrationCertificateAccessRequestService {
                          WHEN 'CHANGE' THEN ch.source_version_id WHEN 'SUPPORTING_DOCUMENT' THEN sd.version_id END
                   JOIN dcc_registration_certificate_snapshot s ON s.version_id=v.id AND s.tenant_id=v.tenant_id AND s.deleted=0
                   LEFT JOIN dcc_registration_certificate_snapshot origin
-                    ON origin.tenant_id=v.tenant_id AND origin.version_id=v.id AND origin.deleted=0
+                    ON origin.tenant_id=v.tenant_id AND origin.deleted=0
+                   AND (origin.version_id=v.id OR (f.owner_type='CHANGE' AND EXISTS(
+                        SELECT 1 FROM dcc_registration_certificate_version ev
+                         WHERE ev.id=origin.version_id AND ev.tenant_id=v.tenant_id
+                           AND ev.certificate_id=v.certificate_id AND ev.deleted=0)))
                    AND origin.id=CASE
                         WHEN f.owner_type='CHANGE' THEN ch.resulting_snapshot_id
                         WHEN f.owner_type='VERSION' AND v.version_type='RENEWAL_CERTIFICATE' THEN
@@ -471,9 +479,23 @@ public class DccRegistrationCertificateAccessRequestService {
                  WHERE f.tenant_id=? AND f.id=? AND f.deleted=0 AND f.status='BOUND' AND v.certificate_id=?
                    AND (f.owner_type='SUPPORTING_DOCUMENT' OR origin.id IS NOT NULL)
                  ORDER BY s.revision_no DESC,s.id DESC LIMIT 1
-                """, rs -> rs.next() ? new Source(rs.getLong("id"), rs.getString("status"),
-                rs.getObject("source_id", Long.class), rs.getLong("latest_id"), rs.getString("product_name")) : null,
-                certificateId, certificateId, tenantId, file.getId(), certificateId);
+                """, rs -> {
+                    if (!rs.next()) return null;
+                    var name = rs.getString("product_name");
+                    if (isBlank(name) && rs.getString("facts_json") != null)
+                        name = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                                .parse(rs.getString("facts_json")).displayName(name);
+                    if ("CHANGE".equals(file.getOwnerType()) && rs.getLong("origin_version") != rs.getLong("id")
+                            && !DccRegistrationCertificateRetainedApproval.matchesResult(jdbcTemplate, tenantId,
+                                    file.getId(), certificateId, rs.getLong("source_id"), rs.getLong("origin_version"))) return null;
+                    return new Source(rs.getLong("id"), rs.getString("status"),
+                            rs.getObject("source_id", Long.class), rs.getLong("latest_id"), name);
+                }, certificateId, certificateId, tenantId, file.getId(), certificateId);
+        if (source == null || !"VERSION".equals(file.getOwnerType())) return source;
+        var replacement = DccRegistrationCertificateCorrectionOrigins.read(jdbcTemplate, tenantId, certificateId,
+                source.versionId()).snapshot(file.getId(), file.getFileKind());
+        return replacement == null ? source : new Source(source.versionId(), source.status(),
+                replacement, source.latestSnapshotId(), source.productName());
     }
 
     private String payloadHash(NormalizedCommand command) {

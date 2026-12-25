@@ -2,6 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), vm = require('node:vm'), ts = require('typescript'), vue = require('vue')
 const { parse } = require('vue/compiler-sfc')
+const { toChineseErrorMessage } = require('../helpers/load-chinese-errors.cjs')()
 const script = parse(fs.readFileSync('src/views/dcc/controlled-file/view/index.vue', 'utf8')).descriptor.scriptSetup.content
 const ast = ts.createSourceFile('viewer.ts', script, ts.ScriptTarget.Latest, true)
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b }); return { promise, resolve, reject } }
@@ -14,7 +15,7 @@ function load({ kind='TEXT', metadataTime='2026-10-15T00:30:10Z', bodyGate, loca
   }).join('\n')
   const metadata={previewKind:kind,fileName:'selected-body',previewRegisteredAt:metadataTime,
     onlyofficeDocumentUrl:'signed-office-url',watermark:{timestamp:'1999-01-01T00:00:00Z'},watermarkTraceCode:'trace'}
-  const host={exports:{},...vue,TextDecoder,Intl,Date,Number,URL:{createObjectURL:()=> 'blob:exact'},
+  const host={exports:{},...vue,toChineseErrorMessage,TextDecoder,Intl,Date,Number,URL:{createObjectURL:()=> 'blob:exact'},
     props:{title:'所选正文',...(local?{previewKind:kind,previewBlob:new Uint8Array([1,2])}: {})},
     previewUnmounted:false,renderVersion:vue.ref(0),loading:vue.ref(false),errorMessage:vue.ref(''),
     previewIdentitySnapshot:null,previewIdentityInvalidated:false,
@@ -29,8 +30,11 @@ function load({ kind='TEXT', metadataTime='2026-10-15T00:30:10Z', bodyGate, loca
     resetViewerTransformState(){},resetPreviewState:async()=>{},normalizePreviewKind:value=>value,
     getOnlineFilePreviewMetadata:async()=>metadata,withTraceableWatermark:value=>value,
     resolvePreviewBlob:async()=>bodyGate?bodyGate.promise:{bytes:new TextEncoder().encode('所选正文'),blob:{}},
-    getProtectedViewerRenderScale:()=>1,renderPdfPages:async()=>{host.pdfDocument.value={}},loadPdfTextIndex:async()=>{},
-    resolveViewerErrorMessage:error=>error.message,emit(){} }
+    pageEntries:vue.ref([]),getProtectedViewerRenderScale:()=>1,renderPdfPages:async()=>{
+      host.pdfDocument.value={}
+      host.pageEntries.value=[{pageNumber:1,width:612,height:792}]
+    },loadPdfTextIndex:async()=>{},
+    resolveViewerErrorMessage:error=>error.message,events:[],emit(name){host.events.push(name)} }
   vm.runInNewContext(ts.transpileModule(statements+'\nexports.api={'+names.join(',')+'}',{
     compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,host)
   return { host,api:host.exports.api,metadata }
@@ -65,6 +69,7 @@ test('media needs actual matching DOM load; stale generation, another src and er
 })
 test('PDF renders before showing registration, Office only its precise opened URL, and missing formal time stays unrecorded',async()=>{
   const pdf=load({kind:'PDF'});await pdf.api.loadPreview();assert.equal(pdf.api.registeredPreviewVisible.value,true)
+  assert.deepEqual(pdf.host.events,['pdfOpened'])
   const office=load({kind:'OFFICE'});await office.api.loadPreview();assert.equal(office.api.registeredPreviewVisible.value,false)
   office.api.handleOfficeOpened({documentUrl:'old-url'});assert.equal(office.api.registeredPreviewVisible.value,false)
   office.api.handleOfficeOpened({documentUrl:'signed-office-url'});assert.equal(office.api.registeredPreviewVisible.value,true)

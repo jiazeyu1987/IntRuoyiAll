@@ -58,11 +58,9 @@ class DccRegistrationCertificateCommandControllerTest {
                 deleteCertificate.getAnnotation(PreAuthorize.class).value());
         assertIdempotencyHeader(deleteCertificate, 1);
 
-        Method formalize = DccRegistrationCertificateCommandController.class.getDeclaredMethod(
-                "formalize", Long.class, String.class, DccRegistrationCertificateFormalizeReqVO.class, jakarta.servlet.http.HttpServletRequest.class);
-        assertEquals("/{id}/formalize", formalize.getAnnotation(PostMapping.class).value()[0]);
-        assertPermission(formalize, "dcc:registration-certificate:formalize");
-        assertIdempotencyHeader(formalize, 1);
+        org.junit.jupiter.api.Assertions.assertThrows(NoSuchMethodException.class, () ->
+            DccRegistrationCertificateCommandController.class.getDeclaredMethod("formalize", Long.class,String.class,
+                DccRegistrationCertificateFormalizeReqVO.class,jakarta.servlet.http.HttpServletRequest.class));
     }
 
     @Test
@@ -81,8 +79,8 @@ class DccRegistrationCertificateCommandControllerTest {
 
     @Test
     void draftRequest_keepsHiddenDraftFieldsOptional() throws Exception {
+        assertNotNull(DccRegistrationCertificateDraftReqVO.class.getDeclaredField("approvalDate").getAnnotation(NotNull.class));
         for (String fieldName : List.of(
-                "approvalDate",
                 "registrantName",
                 "modelSpecification",
                 "structureComposition",
@@ -120,7 +118,17 @@ class DccRegistrationCertificateCommandControllerTest {
         assertRoute(changeController, "applyChange", PostMapping.class, "",
                 "dcc:registration-certificate:change:submit", 1);
         assertRoute(changeController, "voidCertificate", PostMapping.class, "/void",
-                "dcc:registration-certificate:void", 1);
+                "dcc_project_code_admin", 1);
+        for (Class<?> type : java.util.List.of(changeController,
+                cn.iocoder.yudao.module.dcc.registrationcertificate.service.change.DccRegistrationCertificateChangeService.class)) {
+            Method revoke = java.util.Arrays.stream(type.getDeclaredMethods())
+                    .filter(m -> m.getName().equals("voidCertificate")).findFirst().orElseThrow();
+            assertEquals("@ss.hasAnyRoles('dcc_project_code_admin', 'dcc_registration_certificate_approver')",
+                    revoke.getAnnotation(PreAuthorize.class).value());
+            if (type == changeController) {
+                org.junit.jupiter.api.Assertions.assertFalse(revoke.getAnnotation(cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog.class).requestEnable());
+            }
+        }
 
         Class<?> supportingController = assertControllerPresent(
                 "cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.supportingdocument"

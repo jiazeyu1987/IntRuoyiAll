@@ -63,15 +63,16 @@ public class DccRegistrationCertificateChangeController {
                 requestTraceId, certificateId, reqVO.getExpectedRowVersion(),
                 reqVO.getApprovalDate(), reqVO.getStructuredValues(), reqVO.getOtherDescription(),
                 reqVO.getEntrustedProduction(), reqVO.getSelfProduction(),
-                reqVO.getEntrustedEnterprisesJson(), null, reqVO.getFile(), reqVO.getChangeTypes(), reqVO.getAttachments(), reqVO.getProductDescriptionFiles(), reqVO.getSourceRequestId(), reqVO.getRetainedFileIds(), reqVO.getAdditionalPrimaryFiles(),reqVO.getFdaSummaryFiles(),reqVO.getFdaLabelingFiles(),reqVO.getFdaOtherFiles(),reqVO.getCeProductProofFiles(),reqVO.getCeDocFiles(),reqVO.getCeIfuFiles(),reqVO.getCeOtherFiles(),reqVO.getModelSpecificationFiles(),reqVO.getTechnicalRequirementFiles(),reqVO.getOtherChangeFiles(),reqVO.getFdaIndicationsFiles()));
+                reqVO.getEntrustedEnterprisesJson(), null, reqVO.getFile(), reqVO.getChangeTypes(), reqVO.getAttachments(), reqVO.getProductDescriptionFiles(), reqVO.getSourceRequestId(), reqVO.getRetainedFileIds(), reqVO.getAdditionalPrimaryFiles(),reqVO.getFdaSummaryFiles(),reqVO.getFdaLabelingFiles(),reqVO.getFdaOtherFiles(),reqVO.getCeProductProofFiles(),reqVO.getCeDocFiles(),reqVO.getCeIfuFiles(),reqVO.getCeOtherFiles(),reqVO.getModelSpecificationFiles(),reqVO.getTechnicalRequirementFiles(),reqVO.getOtherChangeFiles(),reqVO.getFdaIndicationsFiles(), reqVO.getDomesticInstructionFiles(), reqVO.getFdaListingFiles()));
         approvalService.startNativeApproval(
                 tenantId, actorId, new DccRegistrationCertificateApprovalStartCommand(requestId));
         return success(requestId);
     }
 
     @PostMapping("/void")
-    @Operation(summary = "作废注册证")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:void')")
+    @Operation(summary = "撤销整张注册证")
+    @cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog(requestEnable = false)
+    @PreAuthorize("@ss.hasAnyRoles('dcc_project_code_admin', 'dcc_registration_certificate_approver')")
     public CommonResult<DccRegistrationCertificateChangeResult> voidCertificate(
             @PathVariable("certificateId") @Positive Long certificateId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
@@ -81,6 +82,6 @@ public class DccRegistrationCertificateChangeController {
         return success(changeService.voidCertificate(new DccRegistrationCertificateChangeCommand(
                 TenantContextHolder.getRequiredTenantId(), getLoginUserId(), idempotencyKey,
                 requestTraceId, certificateId, reqVO.getExpectedRowVersion(),
-                reqVO.getApprovalDate(), null, null, null, null, null, reqVO.getVoidReason())));
+                reqVO.getApprovalDate(), null, null, null, null, null, reqVO.getVoidReason()), reqVO.getSignaturePin()));
     }
 }

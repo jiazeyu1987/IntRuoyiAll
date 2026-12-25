@@ -101,6 +101,7 @@ const scopes = computed<{ value: Scope; label: string }[]>(() => {
   const items: { value: Scope; label: string }[] = [
     { value: 'current', label: pending.value ? '待生效材料' : props.historical ? '当时适用' : '当前适用' },
     { value: 'initial', label: '新建' },
+    { value: 'modification', label: '管理员修改' },
     { value: 'change', label: '变更' }
   ]
   if (!isFiling(props.facts) && props.facts.certificateType !== 'FDA') items.push({ value: 'renewal', label: '延续' })

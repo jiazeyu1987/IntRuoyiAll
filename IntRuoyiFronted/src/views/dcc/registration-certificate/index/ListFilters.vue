@@ -1,8 +1,40 @@
 <template>
-  <el-collapse v-model="expanded" class="mb-12px">
-    <el-collapse-item name="filters" title="分类组合筛选与日期范围">
+  <el-radio-group :model-value="quickType" aria-label="注册证快捷筛选" class="mb-12px" @change="selectQuickType">
+    <el-radio-button label="全部" value="ALL" />
+    <el-radio-button label="NMPA" value="DOMESTIC" />
+    <el-radio-button label="CE" value="CE" />
+    <el-radio-button label="FDA" value="FDA" />
+  </el-radio-group>
+  <div class="search-bar" data-testid="registration-certificate-current-filter-form">
+    <el-input
+      v-model="query.keyword" clearable class="keyword" aria-label="搜索注册证"
+      :placeholder="tree ? '搜索产品、产品编码或证书编号' : '搜索产品或证书编号'"
+      @keydown.enter.prevent="apply">
+      <template #prefix><Icon icon="ep:search" /></template>
+    </el-input>
+    <el-select
+      class="types" v-model="filters.certificateType" aria-label="注册证类型" multiple
+      clearable collapse-tags collapse-tags-tooltip placeholder="全部类型" @change="changeTypes">
+      <el-option v-for="(label, key) in typeNames" :key="key" :label="label" :value="key" />
+    </el-select>
+    <el-button @click="expanded = true"><Icon icon="ep:filter" class="mr-4px" />组合筛选</el-button>
+    <el-button type="primary" plain @click="apply">查询</el-button>
+    <el-button link type="primary" @click="clear">重置</el-button>
+    <div class="tools"><slot></slot></div>
+  </div>
+  <el-dialog
+    v-model="expanded" title="组合筛选" width="min(1220px, 95vw)" top="4vh"
+    append-to-body class="registration-filter-dialog" :close-on-click-modal="false">
       <el-form class="filter-form" label-width="var(--filter-label-width)" @submit.prevent="apply">
         <div class="fields">
+          <el-form-item v-if="tree" label="来源">
+            <el-select
+              :model-value="tree.path(query.directoryId ?? 0)[1]?.id ?? 0"
+              @change="(id: number) => { query.directoryId = id; query.directoryAncestors = [] }">
+              <el-option label="全部来源" :value="0" />
+              <el-option v-for="source in tree.children.get(0)" :key="source.id" :value="source.id" :label="source.name" />
+            </el-select>
+          </el-form-item>
           <el-form-item v-for="key in visibleFields" :key="key" :label="fieldLabel(key, types, scope)">
             <el-popover
               v-if="key === 'ownerCompanyId'"
@@ -125,11 +157,10 @@
         >
         <el-alert v-if="error" :title="error" type="error" :closable="false" />
       </el-form>
-    </el-collapse-item>
-  </el-collapse>
-  <div class="applied"
-    ><span v-if="!appliedTags.length">全部记录</span
-    ><el-tag v-for="tag in appliedTags" :key="tag.key" closable @close="remove(tag.key)">{{
+  </el-dialog>
+  <div v-if="appliedTags.length || applied.keyword || applied.sortField" class="applied">
+    <el-tag v-if="applied.keyword" closable @close="remove('keyword')">{{ applied.keyword }}</el-tag>
+    <el-tag v-for="tag in appliedTags" :key="tag.key" closable @close="remove(tag.key)">{{
       tag.text
     }}</el-tag
     ><span
@@ -144,6 +175,7 @@
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref, watchSyncEffect } from 'vue'
+import type { DirectoryTree } from './directoryModel'
 import { getRegistrationCertificateFilterCompanies } from '@/api/dcc/registrationCertificate'
 import { classificationOptions } from '../shared/facts'
 import {
@@ -163,9 +195,9 @@ import {
   typeNames
 } from './listModel'
 const query = defineModel<any>('query', { required: true })
-const props = defineProps<{ applied: any }>()
+const props = defineProps<{ applied: any; tree?: DirectoryTree }>()
 const emit = defineEmits<{ search: [] }>()
-const expanded = ref(['filters']),
+const expanded = ref(false),
   error = ref('')
 watchSyncEffect(() => {
   query.value.combinedFilters ??= {}
@@ -173,10 +205,10 @@ watchSyncEffect(() => {
 const filters = computed<Record<string, string[]>>(() => query.value.combinedFilters)
 const types = computed(() => selectedTypes(filters.value))
 const scope = computed(() => listScope(filters.value))
-const visibleFields = computed(() => filterFields.filter((key) => applicable(key, types.value, scope.value)))
+const visibleFields = computed(() => filterFields.filter((key) => (key !== 'catalogProductCode' || props.tree) && applicable(key, types.value, scope.value)))
 const visibleDates = computed(() => dateFields.filter((key) => applicable(key, types.value, scope.value)))
 const sortKeys = computed(() => [
-  ...defaultKeys(types.value, scope.value),
+  ...defaultKeys(types.value, scope.value).filter(key => key !== 'catalogProductCode' || props.tree),
   ...['ownerCompanyName', 'reminder', 'firstObtainedDate'].filter((key) =>
     applicable(key, types.value, scope.value)
   )
@@ -193,6 +225,15 @@ const setText = (key: string, value: any) => {
 }
 const syncDirection = () => {
   query.value.sortOrder = query.value.sortField ? query.value.sortOrder || 'asc' : undefined
+}
+const quickType = computed(() => {
+  const values = filters.value.certificateType ?? []
+  return values.length === 0 ? 'ALL' : values.length === 1 ? values[0] : ''
+})
+const selectQuickType = (value: string | number | boolean | undefined) => {
+  filters.value.certificateType = value === 'ALL' ? [] : [String(value)]
+  changeTypes()
+  apply()
 }
 const changeTypes = () => {
   delete filters.value.classification
@@ -225,14 +266,19 @@ const apply = () => {
     query.value.sortField = undefined
   syncDirection()
   query.value.pageNo = 1
+  query.value.keyword = query.value.keyword?.trim() || undefined
+  expanded.value = false
   emit('search')
 }
 const clear = () => {
-  const size = query.value.pageSize
+  const { pageSize, projectCodeId, productMasterId } = query.value
+  const { directoryId, directoryAncestors } = props.applied
   for (const key of Object.keys(query.value)) delete query.value[key]
-  Object.assign(query.value, { pageNo: 1, pageSize: size, combinedFilters: {} })
+  Object.assign(query.value, { pageNo: 1, pageSize, projectCodeId, productMasterId, directoryId,
+    directoryAncestors, combinedFilters: {} })
   apply()
 }
+defineExpose({ clear })
 const appliedTags = computed(() =>
   Object.entries(props.applied.combinedFilters ?? {})
     .filter(([, v]) => (v as string[]).length)
@@ -247,6 +293,8 @@ const appliedTags = computed(() =>
 )
 const remove = (key: string) => {
   query.value.combinedFilters = JSON.parse(JSON.stringify(props.applied.combinedFilters ?? {}))
+  query.value.keyword = key === 'keyword' ? undefined : props.applied.keyword
+  query.value.directoryId = props.applied.directoryId
   delete filters.value[key]
   if (key === 'certificateType') changeTypes()
   query.value.sortField = props.applied.sortField
@@ -296,6 +344,21 @@ const confirmCompany = () => {
 }
 </script>
 <style scoped>
+.search-bar, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.search-bar { padding-bottom: 10px; }
+.tools { margin-left: auto; }
+.search-bar :deep(.el-button) { margin: 0; }
+.keyword { flex: 1 1 230px; max-width: 360px; }
+.types { width: 142px; }
+.filter-form { max-height: calc(92vh - 86px); overflow-y: auto; padding: 3px 12px 0 0; }
+.footer { position: sticky; bottom: 0; z-index: 2; background: var(--el-bg-color); padding: 12px 0 4px; }
+.applied :deep(.el-tag__content) { max-width: 320px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 1500px) {
+  .search-bar, .tools { gap: 6px; }
+  .search-bar :deep(.el-button) { padding-inline: 9px; }
+  .keyword { max-width: 270px; }
+  .types { width: 124px; }
+}
 .filter-form {
   /* “产品名称（中文）”等八字标签需留出右侧间距。 */
   --filter-label-width: 128px;

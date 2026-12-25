@@ -88,8 +88,13 @@ test('draft type changes clear only inapplicable values and do not submit', () =
     'certificateType',
     'listingNumber',
     'productName',
-    'productNameEn'
+    'productNameEn',
+    'projectCode'
   ])
+  assert.deepEqual(view.query.combinedFilters.projectCode, ['P1'])
+  assert.equal(view.query.sortField, 'projectCode')
+  view.query.sortField = 'expiryDate'
+  state.changeTypes()
   assert.equal(view.query.sortField, undefined)
   assert.deepEqual(view.applied.combinedFilters, {})
   view.unmount()

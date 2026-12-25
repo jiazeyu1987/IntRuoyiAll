@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-const read = path => readFileSync(path, 'utf8')
+const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8')
 const base = 'IntRuoyiFronted/src/views/dcc/registration-certificate/'
 const detail = read(base + 'detail/index.vue')
 const evidence = read(base + 'history/EvidencePanel.vue')
