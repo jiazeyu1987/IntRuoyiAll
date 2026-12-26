@@ -31,6 +31,7 @@ public class DccRegistrationCertificateChangeApplyReqVO {
     private List<@Positive Long> retainedFileIds;
     private List<MultipartFile> attachments;
     private List<MultipartFile> fdaIndicationsFiles;
+    private List<MultipartFile> fdaListingFiles;
 
     private List<MultipartFile> productDescriptionFiles;
     private List<MultipartFile> fdaSummaryFiles;
@@ -43,4 +44,5 @@ public class DccRegistrationCertificateChangeApplyReqVO {
     private List<MultipartFile> modelSpecificationFiles;
     private List<MultipartFile> technicalRequirementFiles;
     private List<MultipartFile> otherChangeFiles;
+    private List<MultipartFile> domesticInstructionFiles;
 }

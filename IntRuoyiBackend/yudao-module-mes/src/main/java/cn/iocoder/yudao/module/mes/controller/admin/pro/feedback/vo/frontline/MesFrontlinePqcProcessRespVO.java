@@ -59,6 +59,9 @@ public class MesFrontlinePqcProcessRespVO {
     @Data
     public static class PqcTaskOption {
         private Long inspectionTotal;
+        private Long dailyProductionQuantity;
+        @Schema(description = "仅用于检验填报签名颜色，不影响提交")
+        private boolean productionTimeWarning;
         private Long quantitySourceEventId;
         @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
         private LocalDate submittedDate;

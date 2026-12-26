@@ -18,8 +18,10 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -46,45 +48,61 @@ public class MesProWorkOrderBatchCodeService {
     public boolean isCandidate(MesProWorkOrderDO order) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         return localActor(SecurityFrameworkUtils.getLoginUser(), tenantId) && tenantId.equals(order.getTenantId())
-                && StrUtil.isBlank(order.getBatchCode()) && openForSupplement(order);
+                && StrUtil.isBlank(order.getBatchCode()) && openForBatchChange(order);
     }
 
-    private static boolean openForSupplement(MesProWorkOrderDO order) {
+    public static boolean openForBatchChange(MesProWorkOrderDO order) {
         // ERP 已完成不等于 eDHR 已完工或放行，正式回执和各周期在提交时锁定核对。
         return order.getStatus() != null && SUPPLEMENT_STATUSES.contains(order.getStatus())
                 && !Boolean.TRUE.equals(order.getTemporaryFrozen()) && order.getCancelDate() == null
                 && order.getReleaseDecisionId() == null && order.getReleasedAt() == null && order.getReleasedBy() == null;
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    public void supplement(MesProWorkOrderSupplementBatchCodeReqVO request) {
-        Long tenantId = TenantContextHolder.getRequiredTenantId();
-        LoginUser actor = SecurityFrameworkUtils.getLoginUser();
-        if (!localActor(actor, tenantId)) throw invalidParamException("仅限本租户登录用户补录批号");
-        Long id = request.id();
-        if (id == null || id <= 0) throw invalidParamException("请提供有效的生产订单编号");
-        String batchCode = StrUtil.trim(request.batchCode());
+    public static String validateBatchCode(String input) {
+        String batchCode = StrUtil.trim(input);
         if (StrUtil.isBlank(batchCode) || batchCode.length() > 64 || Set.of("-", "--", "—").contains(batchCode)
                 || batchCode.chars().anyMatch(Character::isISOControl)) {
             throw invalidParamException("请按原始凭证填写 1 至 64 个字符的正式生产批号，不能填写占位符或控制字符");
         }
 
+        return batchCode;
+    }
+
+    public record LockedBatch(MesProWorkOrderDO order, List<MesProcessPoolActiveOrderDO> cycles) {}
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public LockedBatch lockForBatchChange(Long id) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        if (!localActor(SecurityFrameworkUtils.getLoginUser(), tenantId)) {
+            throw invalidParamException("仅限本租户登录用户维护批号");
+        }
+        if (id == null || id <= 0) throw invalidParamException("请提供有效的生产订单编号");
         // 与 ERP 同步、班长完工共用锁顺序。不能只看当前周期，历史完工回执也固定了批号。
         ledger.acquireLedgerLock();
         var cycles = activeOrders.selectAllByWorkOrderIdForUpdate(id);
         var order = orders.selectByIdForUpdate(id);
         if (order == null || !tenantId.equals(order.getTenantId())) throw invalidParamException("生产订单不存在");
-        if (StrUtil.isNotBlank(order.getBatchCode())) throw invalidParamException("生产订单已有批号，不能覆盖，请刷新列表");
-        if (!openForSupplement(order)) throw invalidParamException("生产订单已冻结、取消、放行或状态无效，不能补录批号");
+        if (!openForBatchChange(order)) throw invalidParamException("生产订单已冻结、取消、放行或状态无效，不能更改批号");
         if (cycles.stream().anyMatch(c -> c.getReleaseDecisionId() != null || c.getReleasedAt() != null
                 || c.getReleasedBy() != null || "COMPLETED".equals(c.getBusinessStatus())
                 || "RELEASED".equals(c.getBusinessStatus()))
                 || receipts.selectFirstByWorkOrderIdForUpdate(id) != null
                 || !releaseState.findReleaseApplicationLockedActiveOrderIdsForUpdate(
                         cycles.stream().map(MesProcessPoolActiveOrderDO::getId).toList()).isEmpty()) {
-            throw invalidParamException("生产订单已完工或已进入放行流程，不能补录批号");
+            throw invalidParamException("生产订单已完工或已进入放行流程，不能更改批号");
         }
-        if (orders.supplementBatchCode(order, batchCode) != 1) {
+        return new LockedBatch(order, cycles);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void supplement(MesProWorkOrderSupplementBatchCodeReqVO request) {
+        String batchCode = validateBatchCode(request.batchCode());
+        Long id = request.id();
+        var order = lockForBatchChange(id).order();
+        Long tenantId = order.getTenantId();
+        LoginUser actor = SecurityFrameworkUtils.getLoginUser();
+        if (StrUtil.isNotBlank(order.getBatchCode())) throw invalidParamException("生产订单已有批号，不能覆盖，请刷新列表");
+        if (orders.updateUnreleasedBatchCode(order, batchCode) != 1) {
             throw invalidParamException("生产订单已放行或批号已变化，未补录，请刷新列表");
         }
         var details = JsonNodeFactory.instance.objectNode()

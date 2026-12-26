@@ -71,7 +71,7 @@ public class MesReleasedPqcFields implements MesReleasedCorrectionFieldProvider 
                         if(view.getWorkOrderQuantity()==null || BigDecimal.valueOf(checked.quantity()).compareTo(view.getWorkOrderQuantity())>0) throw fail("检验数量不能超过原订单数量");
                         return checked;
                     };
-                    result.add(new MesReleasedCorrectionField(identity(batchId,taskId,"samples"),group,"逐件检验值、实际检验数量及损耗","pqc_samples",original,options,null,true,
+                    result.add(new MesReleasedCorrectionField(identity(batchId,taskId,"samples"),group,"逐支检验值、实际检验数量及损耗","pqc_samples",original,options,null,true,
                             "检验更正须复核：超限、不合格、检验数量或损耗变化均须重新评估放行影响",v -> check.apply(v),v -> {
                         var checked=check.apply(v);
                         Map<String,PqcSubmissionItemDetail> devices=new HashMap<>();
@@ -134,7 +134,7 @@ public class MesReleasedPqcFields implements MesReleasedCorrectionFieldProvider 
         if(!(value instanceof Map<?,?> map)||!(map.get("items") instanceof Map<?,?> items)||!items.keySet().equals(originals.keySet())) throw fail("检验项目必须与原任务完全一致");
         Map<String,List<PqcResultValueValidator.ValidatedValue>> checked=new TreeMap<>(); Map<String,Integer> quantities=new HashMap<>();
         for(var entry:originals.entrySet()) {
-            if(!(items.get(entry.getKey()) instanceof List<?> samples)||samples.isEmpty()) throw fail("必须填写每件检验值");
+            if(!(items.get(entry.getKey()) instanceof List<?> samples)||samples.isEmpty()) throw fail("必须填写每支样品的检验值");
             // The order quantity is the immutable upper bound in the frozen sampling evidence for patrol tasks.
             var evidence=MesPqcInspectionItemPlan.requireSampling(task).get(entry.getKey());
             if(evidence!=null && samples.size()>evidence.totalQuantity()) throw fail("检验样本数量不能超过原抽样批量");

@@ -545,7 +545,7 @@ public class MesStage5FinalReleaseSimulationServiceImpl implements MesStage5Fina
                 .setSourceBillNo(pickList.getSourceBillNo())
                 .setMaterialNumber("STAGE5-SIM-MATERIAL")
                 .setMaterialName("Stage5 simulated material")
-                .setUnitName("件")
+                .setUnitName("支")
                 .setRequestedQuantity(java.math.BigDecimal.ONE)
                 .setActualQuantity(java.math.BigDecimal.ONE)
                 .setBaseActualQuantity(java.math.BigDecimal.ONE)

@@ -188,6 +188,9 @@ export interface ProcessPoolTimelineEventVO {
 
 export interface ProcessPoolTimelineDetailVO extends ProcessPoolTimelineEventVO {
   readonlyActions?: ProcessPoolTimelineReadonlyActionsVO
+  pqcProcessSubmissions?: Pick<ProcessPoolTimelineEventVO,
+    'id' | 'submittedAt' | 'actualEmployeeUserName' | 'inspectionType' | 'roundNo' |
+    'submissionReviewStatus' | 'originalPayloadJson'>[]
 }
 
 export interface ProductionExecutionTraceBlockerVO {

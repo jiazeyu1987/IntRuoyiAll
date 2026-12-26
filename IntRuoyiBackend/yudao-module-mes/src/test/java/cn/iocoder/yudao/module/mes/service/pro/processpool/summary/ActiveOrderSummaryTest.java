@@ -69,6 +69,7 @@ class ActiveOrderSummaryTest {
 
     private void add(long tenant, long id, long leader, long sort, int visible, int production, int pqc) {
         var row = new MesTeamLeaderActiveOrderRow().setId(id).setWorkOrderCode("WO-" + id)
+                .setReportedProductionProgressPercent(BigDecimal.valueOf(65)).setProductionProgressPercent(BigDecimal.TEN)
                 .setErpFixedQuantitySnapshot(new BigDecimal("2.100000"));
         var inspection = new MesFrontlineActiveOrderRespVO().setActiveOrderId(id).setReadBlocked(true)
                 .setReadBlockReason("冻结").setQuantity(BigDecimal.TEN);
@@ -94,6 +95,9 @@ class ActiveOrderSummaryTest {
         assertEquals(List.of(104L, 102L, 101L), pqc.stream().map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
         assertEquals("冻结", pqc.get(0).getReadBlockReason());
         assertEquals(BigDecimal.TEN, pqc.get(0).getQuantity());
+        assertEquals(BigDecimal.valueOf(65), pqc.get(0).getProductionProgressPercent());
+        reader.requirePqcVisible(101L);
+        assertThrows(IllegalStateException.class, () -> reader.requirePqcVisible(103L));
         when(access.isPackagingLeader(12L)).thenReturn(true);
         assertEquals(3, reader.leaderList(12L).size());
         assertThrows(NullPointerException.class, () -> reader.production(null));
@@ -129,6 +133,8 @@ class ActiveOrderSummaryTest {
         when(leaders.projectActiveOrders(List.of(order))).thenReturn(List.of(row));
         when(inspections.projectActiveOrders(List.of(order))).thenReturn(List.of(pqcCandidate(false)));
         assertPickerVisibility(writer, true, true);
+        assertEquals("20 mL", reader.pqc().stream().filter(r -> r.getActiveOrderId() == 101L)
+                .findFirst().orElseThrow().getProductSpecification());
         when(releases.findReleaseApplicationLockedActiveOrderIds(List.of(101L))).thenReturn(Set.of(101L));
         assertPickerVisibility(writer, false, false);
         when(releases.findReleaseApplicationLockedActiveOrderIds(List.of(101L))).thenReturn(Set.of());
@@ -157,7 +163,7 @@ class ActiveOrderSummaryTest {
     }
 
     private static MesFrontlineActiveOrderCandidate pqcCandidate(boolean blocked) {
-        return new MesFrontlineActiveOrderCandidate(101L, 7L, "WO-7", "工单", 1L, "A", "产品", "B",
+        return new MesFrontlineActiveOrderCandidate(101L, 7L, "WO-7", "工单", 1L, "A", "产品", "20 mL", "B",
                 BigDecimal.TEN, 2L, 3L, "R", "路线", null, BigDecimal.ZERO, blocked, blocked ? "规程缺失" : null);
     }
 
@@ -167,6 +173,17 @@ class ActiveOrderSummaryTest {
         assertEquals(production, reader.production(11L).stream().anyMatch(r -> r.getActiveOrderId() == 101L));
         assertEquals(pqc, reader.pqc().stream().anyMatch(r -> r.getActiveOrderId() == 101L));
         assertTrue(reader.leaderList(11L).stream().anyMatch(r -> r.getId() == 101L));
+    }
+
+    @Test
+    void specificationMigrationQueuesOnlyVisiblePqcOrdersAcrossTenants() throws Exception {
+        sql.execute("SET MODE MySQL");
+        String migration = Files.readString(Path.of("../sql/mysql/20261225_mes_pqc_order_specification.sql"));
+        sql.execute(migration);
+        sql.execute(migration);
+        assertEquals(List.of("1/101", "1/102", "1/104", "2/105"), sql.query(
+                "SELECT tenant_id, active_order_id FROM mes_pro_active_order_dirty ORDER BY tenant_id, active_order_id",
+                (rs, i) -> rs.getLong(1) + "/" + rs.getLong(2)));
     }
 
     @Test

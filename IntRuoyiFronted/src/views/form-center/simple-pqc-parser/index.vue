@@ -229,7 +229,7 @@
               <div class="metadata">
                 <el-form-item
                   v-if="item.applicableInspectionTypes.includes('FIRST')"
-                  label="首检数量（件）"
+                  label="首检数量（支）"
                   ><el-input-number
                     v-model="item.firstInspectionQuantity"
                     data-issue-field="firstInspectionQuantity"
@@ -436,7 +436,7 @@
               ><p v-if="i.failureRule">不合格处理：{{ i.failureRule }}</p
               ><p
                 >抽样：{{ i.samplingPlanText }}；首检
-                {{ i.firstInspectionQuantity ?? '不适用' }} 件；巡检
+                {{ i.firstInspectionQuantity ?? '不适用' }} 支；巡检
                 {{ formatInspectionLevel(i) }}</p
               ><p
                 v-if="

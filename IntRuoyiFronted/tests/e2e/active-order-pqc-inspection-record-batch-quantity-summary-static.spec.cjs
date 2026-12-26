@@ -28,8 +28,8 @@ assert.doesNotMatch(
 
 assert.match(
   panel,
-  /const batchQuantity = formatTraceQuantity\(props\.detail\?\.workOrderQuantity\)[\s\S]*batchQuantityText:\s*batchQuantity === '-' \? '-' : `\$\{batchQuantity\} 件`/,
-  '批次数量必须取当前生产订单总数量 workOrderQuantity，并显示为“数量 件”。'
+  /const batchQuantity = formatTraceQuantity\(props\.detail\?\.workOrderQuantity\)[\s\S]*batchQuantityText:\s*batchQuantity === '-' \? '-' : `\$\{batchQuantity\} 支`/,
+  '批次数量必须取当前生产订单总数量 workOrderQuantity，并显示为“数量 支”。'
 )
 
 console.log('PASS: active order PQC inspection record batch quantity summary static contract')

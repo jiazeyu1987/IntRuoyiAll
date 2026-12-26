@@ -19,25 +19,6 @@ for (const file of [apiPath, indexPath]) {
 const api = read(apiPath)
 const index = read(indexPath)
 
-const extractArrayBlock = (source, declarationName) => {
-  const start = source.indexOf(`const ${declarationName}:`)
-  assert.notEqual(start, -1, `${declarationName} must exist`)
-  const assignment = source.indexOf('=', start)
-  assert.notEqual(assignment, -1, `${declarationName} must use an assigned array literal`)
-  const open = source.indexOf('[', assignment)
-  assert.notEqual(open, -1, `${declarationName} must use an array literal`)
-  let depth = 0
-  for (let position = open; position < source.length; position += 1) {
-    const char = source[position]
-    if (char === '[') depth += 1
-    if (char === ']') {
-      depth -= 1
-      if (depth === 0) return source.slice(start, position + 1)
-    }
-  }
-  assert.fail(`${declarationName} array literal must be closed`)
-}
-
 const extractTableBlock = (source, tableKeyName) => {
   const keyPosition = source.indexOf(`:data-user-table-key="${tableKeyName}"`)
   assert.notEqual(keyPosition, -1, `${tableKeyName} table must bind the user table key`)
@@ -61,9 +42,8 @@ const { useCurrentListColumns } = loadSource(view + '/index/useCurrentListColumn
     getUserTableColumnConfig: () => assert.fail('rendering default columns must not contact a server')
   }
 })
-const oldDefinitions = extractArrayBlock(index, 'oldColumnDefinitions')
 const currentTable = extractTableBlock(index, 'CURRENT_TABLE_KEY')
-const oldTable = extractTableBlock(index, 'OLD_TABLE_KEY')
+assert.doesNotMatch(index, /OLD_TABLE_KEY|registration-certificate-old-index/)
 
 assert.match(
   api,
@@ -76,14 +56,8 @@ assert.match(
   'old registration-certificate list item must expose the formal classification field'
 )
 
-assert.match(
-  oldDefinitions,
-  /key:\s*'classification'[\s\S]{0,80}label:\s*'分类'/,
-  'old registration-certificate column definitions must include classification'
-)
-
 // Compile the real v-for and row slot. Default columns do not load user preferences during SSR.
-assert.match(index, /columns:\s*currentColumns,[^}]*}\s*=\s*useCurrentListColumns\(appliedExportQuery\)/)
+assert.match(index, /columns:\s*currentColumns,[^}]*}\s*=\s*useCurrentListColumns\(appliedExportQuery, canReadDirectory\.value\)/)
 const dynamicColumn = currentTable.match(/<el-table-column\s+v-for="[^"]*currentColumns[^"]*"[\s\S]*?<\/el-table-column>/)
 assert.ok(dynamicColumn, 'current table must render its dynamic columns')
 const render = vue.compile('<div>' + dynamicColumn[0] + '</div>')
@@ -94,7 +68,7 @@ for (let mask = 1; mask < 8; mask++) {
   const expectedLabel = types.length === 1 && types[0] === 'FDA' ? '产品分类' : '分类'
   const headers = []
   const app = vue.createSSRApp({
-    components: { ElPopover: unexpectedCell, ElTag: unexpectedCell },
+    components: { ElPopover: unexpectedCell, ElTag: unexpectedCell, ElButton: unexpectedCell, Icon: unexpectedCell },
     setup() {
       const applied = vue.ref({ combinedFilters: types.length === 3 ? {} : { certificateType: types } })
       const { columns } = useCurrentListColumns(applied)
@@ -128,12 +102,6 @@ for (let mask = 1; mask < 8; mask++) {
   assert.deepEqual(headers, [expectedLabel], 'current registration-certificate table must render the classification column')
 }
 assert.match(
-  oldTable,
-  /isOldColumnVisible\('classification'\)[\s\S]{0,180}label="分类"[\s\S]{0,120}prop="classification"/,
-  'old registration-certificate table must render the classification column'
-)
-
-assert.match(
   index,
   /type: 'select',\s+queryParamKey: 'classification',\s+options: classificationFilterOptions\(/,
   'classification quick filter must keep querying the formal classification field with classification wording'
@@ -151,7 +119,7 @@ assert.ok(filters.includes(':value="`${type}|${value}`"'),
 assert.match(filters, /query\.value\.combinedFilters/)
 assert.match(filters, /delete filters\.value\.classification/)
 assert.doesNotMatch(
-  currentTable + oldTable + read(view + '/index/listModel.ts'),
+  currentTable + read(view + '/index/listModel.ts'),
   /classification[\s\S]{0,160}(displayText|mock|placeholder|defaultSuccess|localStorage|sessionStorage)/,
   'classification column must use the server field directly without fake local state'
 )

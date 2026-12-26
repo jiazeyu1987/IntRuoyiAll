@@ -137,12 +137,12 @@ class MesQaInspectionRegulationWordParserTest {
 
     @Test
     void parse_appliesExplicitRemarkFirstQuantityWithoutOverwritingItemRule() throws Exception {
-        var parsed = parseWithRemark("设备初次开机需要首件检验；首检数量为3件；过程巡检每班两次。");
+        var parsed = parseWithRemark("设备初次开机需要首件检验；首检数量为3支；过程巡检每班两次。");
         assertEquals(5, parsed.items().get(0).firstInspectionQuantity());
         assertEquals(3, parsed.items().get(1).firstInspectionQuantity());
         assertEquals("GB/T 2828.1，I，AQL=0.65", parsed.items().get(1).samplingPlanText());
         assertTrue(parsed.items().get(1).patrolApplicable());
-        assertTrue(parsed.ruleSourceText().contains("首检数量为3件"));
+        assertTrue(parsed.ruleSourceText().contains("首检数量为3支"));
     }
 
     @Test
@@ -153,7 +153,7 @@ class MesQaInspectionRegulationWordParserTest {
 
     @Test
     void parse_rejectsAmbiguousOrZeroRemarkFirstQuantity() {
-        for (String remark : List.of("首检数量为3件；首件数量：5件", "首检数量为0件")) {
+        for (String remark : List.of("首检数量为3支；首件数量：5件", "首检数量为0件")) {
             var failure = assertThrows(RuntimeException.class, () -> parseWithRemark(remark));
             assertTrue(failure.getMessage().contains("备注中的首检数量"), failure.getMessage());
         }
@@ -416,7 +416,7 @@ class MesQaInspectionRegulationWordParserTest {
 
             XWPFTableRow adjacentRow = inspection.getRow(1);
             setRow(adjacentRow, "1", "组装II硅化I", "外观", "", "表面完整，无毛刺、异物",
-                    "目视检查", "目测", "首检：13件；GB/T 2828.1，I，AQL=1.0");
+                    "目视检查", "目测", "首检：13支；GB/T 2828.1，I，AQL=1.0");
 
             XWPFTableRow remark = inspection.getRow(2);
             remark.getCell(0).setText("备注");

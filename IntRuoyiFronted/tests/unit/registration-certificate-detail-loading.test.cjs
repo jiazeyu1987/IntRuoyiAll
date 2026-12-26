@@ -63,10 +63,9 @@ test('detail loads when navigation supplies the certificate after mount and when
   } finally { c.app.unmount() }
 })
 test('CE detail renders the initial issue separately from approval and leaves missing history empty', async () => {
-  const { renderToString } = require('vue/server-renderer')
-  const source = fs.readFileSync('src/views/dcc/registration-certificate/detail/index.vue', 'utf8')
-  const summary = source.match(/<div class="summary">[\s\S]*?<\/div>\s*<\/div>(?=\s*<\/template>)/)[0]
-  const render = vue.compile(summary, { isCustomElement: tag => tag.startsWith('el-') })
+  const { buildFields } = load('views/dcc/registration-certificate/detail/fields', {
+    '../shared/facts': factsModule, '../shared/dateTimeDisplay': dateTime, '../shared/state': stateModule, './materials': materials
+  })
   const facts = { certificateType: 'CE', approvalDate: '2025-06-07', firstObtainedDate: '2021-02-03',
     ceCertificates: [{ revision: '02', issueDate: '2025-06-08' }] }
   const c = mount({ getRegistrationCertificateDetail: async id => ({
@@ -74,20 +73,21 @@ test('CE detail renders the initial issue separately from approval and leaves mi
   }) }, '13')
   try {
     await drain()
-    const html = () => renderToString(vue.createSSRApp({
-      setup: () => ({ detail: c.state.detail, facts: c.state.certificateFacts, primary: [],
-        parseFacts: factsModule.parseFacts, hasFactValue: factsModule.hasFactValue,
-        formatRegistrationCertificateDate: stateModule.formatRegistrationCertificateDate }),
-      render
-    }))
-    assert.match(await html(), /<div class="label">首次批准日期<\/div>\s*<strong>\s*2021-02-03<\/strong>/)
+    const summary = () => {
+      const snapshot = { id: '1', factsJson: c.state.detail.factsJson }
+      const archive = { version: { id: '22', status: 'CURRENT' }, snapshotId: snapshot.id }
+      return buildFields({ ...c.state.detail, snapshotId: snapshot.id }, archive, snapshot, false).summaryRows.flat()
+    }
+    assert.deepEqual(summary().find(item => item.key === 'firstObtainedDate'), {
+      key: 'firstObtainedDate', label: '首次获证日期', text: '2021-02-03', link: undefined
+    })
     assert.equal(c.state.certificateFacts.firstObtainedDate, '2021-02-03')
-    assert.doesNotMatch(await html(), /2025-06-07|2025-06-08/)
+    assert.doesNotMatch(JSON.stringify(summary()), /2025-06-07|2025-06-08/)
     assert.equal(c.state.certificateFacts.approvalDate, '2025-06-07')
     for (const firstObtainedDate of [null, undefined, '']) {
       c.state.detail.factsJson = JSON.stringify({ ...facts, firstObtainedDate })
       await drain()
-      assert.doesNotMatch(await html(), /首次批准日期|2025-06-07|2025-06-08/)
+      assert.doesNotMatch(JSON.stringify(summary()), /首次获证日期|首次批准日期|2025-06-07|2025-06-08/)
       assert.equal(c.state.certificateFacts.approvalDate, '2025-06-07')
     }
   } finally { c.app.unmount() }
@@ -209,7 +209,7 @@ test('material filtering preserves records, distinguishes selected-version evide
   // The material view now owns selection, grouping, deduplication and filters.
   const {materialView,filterGroups,same}=materials
   const archive = (id, status, files) => ({
-    version:{id,status,versionType:'INITIAL_CERTIFICATE'}, files, applications:[], changes:[],
+    version:{id,status,versionType:'INITIAL_CERTIFICATE'}, files, applications:[], changes:[], modifications:[],
     snapshotId:1, snapshots:[{id:1,versionId:id,revisionNo:1,factsJson:c.state.detail.factsJson}],
     fdaSelections:[], domesticDecisions:[]
   })
@@ -272,4 +272,20 @@ test('select all targets authorized ids only, leaving requests separate across m
     c.state.toggleAllAuthorized(false)
     assert.deepEqual([...c.state.checkedIds], ['13'])
   } finally {c.app.unmount()}
+})
+
+test('旧页单独下载被撤权时立即清除该文件勾选，保留其他文件的授权', async () => {
+ let allowed=true
+ const c=mount({
+  getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:20,factsJson:'{"certificateType":"CE"}'}),
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:allowed},{businessFileId:13,canDownload:true}],
+  downloadRegistrationCertificateFile:async()=>{allowed=false;throw new Error('注册证访问授权已撤销')}
+ },'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
+ try {
+  await drain();await c.state.handleEvidenceFilesLoaded([12,13]);c.state.toggleAllAuthorized(true)
+  await c.state.downloadAttachment(12)
+  assert.equal(allowed,false);assert.equal(c.state.canDirectDownload(12),false)
+  assert.deepEqual([...c.state.checkedIds],['13']);assert.equal(c.state.canDirectDownload(13),true)
+  assert.match(c.state.attachmentActionError,/撤销/)
+ } finally {c.app.unmount()}
 })

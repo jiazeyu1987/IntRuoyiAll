@@ -25,11 +25,38 @@ public record DccRegistrationCertificateDraftData(
         Boolean selfProduction,
         List<Long> entrustedEnterpriseIds,
         String remark,
+        String factsJson, List<String> entrustedEnterpriseNames) {
+ public DccRegistrationCertificateDraftData(
+        Long ownerCompanyId,
+        Long productMasterId,
+        String productName,
+        Long projectCodeId,
+        LocalDate firstObtainedDate,
+        String certificateNo,
+        LocalDate approvalDate,
+        LocalDate effectiveDate,
+        LocalDate expiryDate,
+        String classification,
+        String registrantName,
+        String modelSpecification,
+        String structureComposition,
+        String intendedUse,
+        String technicalRequirements,
+        String residenceAddress,
+        String productionAddress,
+        Boolean entrustedProduction,
+        Boolean selfProduction,
+        List<Long> entrustedEnterpriseIds,
+        String remark,
         String factsJson) {
+ this(ownerCompanyId,productMasterId,productName,projectCodeId,firstObtainedDate,certificateNo,approvalDate,effectiveDate,expiryDate,classification,registrantName,modelSpecification,structureComposition,intendedUse,technicalRequirements,residenceAddress,productionAddress,entrustedProduction,selfProduction,entrustedEnterpriseIds,remark,factsJson, null);
+ }
+
 
     public DccRegistrationCertificateDraftData {
         productName = trim(productName);
         entrustedEnterpriseIds = entrustedEnterpriseIds == null ? null : List.copyOf(entrustedEnterpriseIds);
+        entrustedEnterpriseNames = entrustedEnterpriseNames == null ? null : List.copyOf(entrustedEnterpriseNames);
     }
 
     public DccRegistrationCertificateDraftData(

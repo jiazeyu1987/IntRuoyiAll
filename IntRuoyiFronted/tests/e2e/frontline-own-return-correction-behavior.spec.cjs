@@ -15,7 +15,7 @@ const leader = parse(fs.readFileSync(path.join(feedbackDir, 'FrontlineRejectedPr
 const parent = parse(fs.readFileSync(path.join(feedbackDir, 'FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
 const parentAst = ts.createSourceFile('parent.ts', parent.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const quantityCode = parentAst.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d =>
-  ['assertProductionWholeQuantity', 'resolveProductionProgressQuantity', 'resolveReturnedMaterialProgress'].includes(d.name.getText(parentAst))
+  ['ProductionQuantityInputError', 'assertProductionWholeQuantity', 'resolveProductionProgressQuantity', 'resolveReturnedMaterialProgress'].includes(d.name.getText(parentAst))
 )).map(s => s.getText(parentAst)).join('\n')
 const resolveProgress = Function('resolveErrorMessage', ts.transpileModule(quantityCode, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }

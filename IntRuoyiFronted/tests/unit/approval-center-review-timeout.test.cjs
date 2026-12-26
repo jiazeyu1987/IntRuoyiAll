@@ -171,7 +171,8 @@ test('a refresh failure after navigation does not report against the new page', 
   const h = handler({ write: async () => { throw { code: 'ECONNABORTED' } },
     refresh: () => new Promise((_, reject) => { failRead = reject }) })
   const pending = h.submit()
-  while (!failRead) await Promise.resolve()
+  await new Promise(setImmediate)
+  assert.equal(typeof failRead, 'function', 'the list refresh must have started')
   h.changeRoute()
   failRead(new Error('旧页面查询失败'))
   await pending
@@ -189,7 +190,8 @@ test('HTTP review keys are UUID v4 and the same request key survives a denied re
   h.env.open({ moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: 'http-task', availableActions: ['APPROVE'] })
   const openingKey = h.env.reviewIdempotencyKey.value
   assert.match(openingKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  while (h.env.reviewPreviewLoading.value) await Promise.resolve()
+  await new Promise(setImmediate)
+  assert.equal(h.env.reviewPreviewLoading.value, false)
   const preparedKey = h.env.reviewIdempotencyKey.value
   assert.match(preparedKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   assert.notEqual(preparedKey, openingKey)
@@ -209,4 +211,24 @@ test('unavailable secure random source fails before an approval write', () => {
   assert.throws(() => h.env.open({ moduleCode: 'BPM' }), /安全随机数/)
   assert.equal(h.calls.writes, 0)
   assert.deepEqual(h.calls.successes, [])
+})
+
+test('only registration approval waits for material archiving and honors an explicit timeout', async () => {
+  const calls = []
+  const api = { exports: {}, require(name) {
+    assert.equal(name, '@/config/axios')
+    return { default: { post: async options => { calls.push(options); return true } } }
+  } }
+  const source = fs.readFileSync(path.join(__dirname, '../../src/api/approval-center/index.ts'), 'utf8')
+  vm.runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText, api)
+  const registration = { moduleCode: 'DCC', sourceTaskType: 'DCC_REGISTRATION_CERTIFICATE_REQUEST', result: 'APPROVE' }
+  await api.exports.reviewApprovalTask(registration)
+  await api.exports.reviewApprovalTask(registration, { timeout: 45000 })
+  await api.exports.reviewApprovalTask({ moduleCode: 'DCC', sourceTaskType: 'DCC_TASK' })
+  await api.exports.reviewApprovalTask({ moduleCode: 'BPM', sourceTaskType: 'BPM_TASK_TODO' })
+  assert.deepEqual(calls.map(request => request.timeout), [120000, 45000, undefined, undefined])
+  assert.equal(calls[0].data, registration)
+  assert.ok(calls.every(request => request.url === '/approval-center/tasks/review'))
 })

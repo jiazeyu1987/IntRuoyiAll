@@ -22,7 +22,10 @@ public final class DccRegistrationCertificateFdaMaterials {
     public record Snapshot(Long id, int revision, DccRegistrationCertificateFacts facts) {}
     public record Change(Long id, Long sourceSnapshotId, Long resultingSnapshotId,
                          String sourceKpNumber, String targetKpNumber, Map<String, List<Long>> references) {}
-    public record File(Long id, String ownerType, Long ownerId, String fileKind) {
+    public record File(Long id, String ownerType, Long ownerId, String fileKind, Long correctionSnapshotId) {
+        public File(Long id, String ownerType, Long ownerId, String fileKind) {
+            this(id, ownerType, ownerId, fileKind, null);
+        }
         String category() {
             if ("VERSION".equals(ownerType)) {
                 if ("REGISTRATION_CERTIFICATE".equals(fileKind)) return LETTER;
@@ -53,10 +56,13 @@ public final class DccRegistrationCertificateFdaMaterials {
         for (var change : changes) owners.put(change.id(), change);
         Map<String, List<Long>> initial = new LinkedHashMap<>();
         Map<Long, Map<String, List<Long>>> replacements = new LinkedHashMap<>();
+        Map<Long, Map<String, List<Long>>> corrected = new LinkedHashMap<>();
         for (var file : files) {
             if (!ORDER.contains(file.category()) || bound.putIfAbsent(file.id(), file) != null) continue;
             if ("VERSION".equals(file.ownerType()) && versionId.equals(file.ownerId())) {
-                initial.computeIfAbsent(file.category(), key -> new ArrayList<>()).add(file.id());
+                var source = file.correctionSnapshotId() == null ? initial
+                        : corrected.computeIfAbsent(file.correctionSnapshotId(), key -> new LinkedHashMap<>());
+                source.computeIfAbsent(file.category(), key -> new ArrayList<>()).add(file.id());
             } else if ("CHANGE".equals(file.ownerType())) {
                 replacements.computeIfAbsent(file.ownerId(), key -> new LinkedHashMap<>())
                         .computeIfAbsent(file.category(), key -> new ArrayList<>()).add(file.id());
@@ -68,7 +74,7 @@ public final class DccRegistrationCertificateFdaMaterials {
         boolean changed = false;
         for (var row : ordered) {
             var events = changes.stream().filter(c -> row.id().equals(c.resultingSnapshotId())).toList();
-            changed |= !events.isEmpty();
+            changed |= !events.isEmpty() || corrected.containsKey(row.id());
             if (!row.facts().is510k()) {
                 previous = null;
                 continue;
@@ -94,7 +100,7 @@ public final class DccRegistrationCertificateFdaMaterials {
             }
             if (references == null) errors.add("该历史快照未记录完整材料关联");
             if (errors.isEmpty()) {
-                var uploaded = row == first ? initial : events.isEmpty() ? Map.<String, List<Long>>of()
+                var uploaded = row == first ? initial : events.isEmpty() ? corrected.getOrDefault(row.id(), Map.of())
                         : replacements.getOrDefault(events.get(0).id(), Map.of());
                 for (int i = 0; i < ORDER.size(); i++) {
                     String category = ORDER.get(i);
@@ -118,7 +124,8 @@ public final class DccRegistrationCertificateFdaMaterials {
                         continue;
                     }
                     var owner = "CHANGE".equals(file.ownerType()) ? owners.get(file.ownerId()) : null;
-                    var origin = "VERSION".equals(file.ownerType()) && versionId.equals(file.ownerId()) ? first
+                    var origin = "VERSION".equals(file.ownerType()) && versionId.equals(file.ownerId())
+                            ? (file.correctionSnapshotId() == null ? first : byId.get(file.correctionSnapshotId()))
                             : owner == null ? null : byId.get(owner.resultingSnapshotId());
                     if (origin == null || origin.revision() > row.revision() || !origin.facts().is510k()
                             || (owner != null && !consistent(owner, byId))) {

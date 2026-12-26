@@ -4,7 +4,9 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.approval.DccRegistrationCertificateApprovalDetailController;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateAccessRequestDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalService;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateCatalogSelectionService;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +15,31 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class DccRegistrationCertificateApprovalDetailControllerTest {
+    @Test
+    void resolvesOnlyTheAuthorizedSubmissionBeforeAndAfterDetails() {
+        for (boolean allowed : List.of(false, true)) {
+            var approvals = mock(DccRegistrationCertificateApprovalService.class);
+            var catalog = mock(DccRegistrationCertificateCatalogSelectionService.class);
+            var controller = new DccRegistrationCertificateApprovalDetailController(approvals, mock(JdbcTemplate.class));
+            ReflectionTestUtils.setField(controller, "catalogSelections", catalog);
+            var request = DccRegistrationCertificateAccessRequestDO.builder().requestType("UPLOAD")
+                    .detailJson("""
+                            {"draft":{"factsJson":"{\\"catalogDetailIds\\":[7,8]}"},
+                             "input":{"factsChanges":{"catalogDetailIds":[8,9]}}}
+                            """).build();
+            when(approvals.requireApprovalDetailRequest(eq(1L), nullable(Long.class), eq(2L), eq("process"))).thenReturn(request);
+            when(catalog.canReadApprovalDetails(nullable(Long.class))).thenReturn(allowed);
+            TenantContextHolder.setTenantId(1L);
+            try {
+                var result = controller.get(2L, "process").getData();
+                assertEquals(allowed, result.containsKey("catalogDetails"));
+                verify(catalog, times(allowed ? 1 : 0)).details(1L, java.util.Set.of(7L, 8L, 9L));
+            } finally {
+                TenantContextHolder.clear();
+            }
+        }
+    }
+
     @Test
     void historicalNameDoesNotHideMissingFileSnapshots() {
         var approvals = mock(DccRegistrationCertificateApprovalService.class);

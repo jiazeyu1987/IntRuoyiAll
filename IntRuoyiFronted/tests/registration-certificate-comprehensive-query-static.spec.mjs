@@ -52,16 +52,17 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   const archive = { version: { id: 1, versionType: 'INITIAL_CERTIFICATE', status: 'CURRENT' },
     snapshots: [snapshot], applications: [], modifications: [], changes: [] }
   for (const [historical, projectCode, expected] of [
-    [false, 'BUSINESS-01', 'BUSINESS-01'], [false, undefined, '—'], [true, 'BUSINESS-01', 'HISTORY-01']
+    [false, 'BUSINESS-01', 'BUSINESS-01'], [false, undefined, undefined], [true, 'BUSINESS-01', 'HISTORY-01']
   ]) {
     const current = { versionId: 1, snapshotId: 2, projectCodeId: 97314, projectCode, factsJson }
     const data = buildFields(current, archive, snapshot, historical)
-    const fields = [...data.primary, ...data.groups.flatMap(group => group.fields)]
+    const fields = [...data.summaryRows.flat(), ...data.groups.flatMap(group => group.fields)]
     const classifications = fields.filter(field => field.key === 'classification')
     assert.deepEqual(classifications.map(field => field.text), [{ DOMESTIC: '第二类', CE: 'Class IIa', FDA: 'Class II' }[certificateType]])
     const project = fields.filter(field => field.key === 'projectCode')
-    assert.equal(project.length, 1)
-    assert.equal(project[0].text, expected, certificateType + ' must use the business value for this version')
+    assert.deepEqual(project, data.summaryRows[1].filter(field => field.key === 'projectCode'))
+    assert.deepEqual(project.map(field => field.text), expected === undefined ? [] : [expected],
+      certificateType + ' must use the business value for this version or hide the missing field')
     assert.ok(!fields.some(field => field.text === '97314' || field.key === 'projectCodeId'))
   }
 }

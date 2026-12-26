@@ -7,6 +7,10 @@ const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const facts = {}
 new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8')))(facts)
+const load = require('../helpers/load-source-module.cjs')
+const listModel = load('src/views/dcc/registration-certificate/index/listModel.ts', {
+  '../shared/facts': facts, '../shared/state': load('src/views/dcc/registration-certificate/shared/state.ts')
+})
 const scope = {}
 new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/index/exportScope.ts', 'utf8')))(scope)
 const drain = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); await vue.nextTick() }
@@ -22,6 +26,7 @@ function mount(api) {
     if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
     if (id === 'element-plus') return { ElMessage: { success: value => messages.push(value) } }
     if (id === '@/utils/download') return { default: { excel: (...args) => saved.push(args) } }
+    if (id === './listModel') return listModel
     if (id === './exportScope') return scope
     if (id === '../shared/facts') return facts
     if (id.endsWith('/excelExport')) return api
@@ -91,4 +96,27 @@ test('unknown result survives close/reopen; terminal failure permits a new scope
  assert.doesNotMatch(summary,/fieldFilters|listFilters|\{.*\}/)
  c.props.query.productName='后续修改';assert.equal(c.state.filterSummary,summary)
  }finally{c.app.unmount()}
+})
+
+test('export preview uses the selected path and distinct version scope even when the list changes', async () => {
+  const c = mount({ previewExcelExport: async () => preview })
+  try {
+    c.props.directoryPath = '全部产品 / 来源甲 / 长鞘'
+    c.props.query = { directoryId: 7, directoryAncestors: [0, 4], combinedFilters: {
+      catalogProductCode: ['0313140101'], projectCode: ['P-20'], productCode: ['ABC'], ownerCompanyId: ['1', '2']
+    } }
+    await vue.nextTick()
+    await c.state.open('FILTERED')
+    const summary = c.state.filterSummary
+    assert.match(summary, /全部产品 \/ 来源甲 \/ 长鞘/)
+    for (const label of ['产品编码 0313140101', '项目代码 P-20', '产品代码 ABC', '所属公司 2 家']) {
+      assert.ok(summary.includes(label), label)
+    }
+    assert.doesNotMatch(summary, /directoryId|directoryAncestors/)
+    c.props.directoryPath = '全部产品 / 来源乙'
+    await vue.nextTick()
+    assert.equal(c.state.filterSummary, summary)
+    assert.equal(scope.exportQueryKey({ directoryId: 0, directoryAncestors: [4] }), '{}')
+    assert.notEqual(scope.exportQueryKey({ directoryId: 7 }), scope.exportQueryKey({ directoryId: 8 }))
+  } finally { c.app.unmount() }
 })

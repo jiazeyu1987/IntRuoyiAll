@@ -126,5 +126,13 @@ test('column preferences isolate all seven modes, preserve legacy values and wid
     state.columns.value.find((column) => column.key === 'ownerCompanyName').visible,
     false
   )
+  const savePreference = api.saveUserTableColumnConfig
+  api.saveUserTableColumnConfig = async () => { throw new Error('写入被拒绝') }
+  await state.save(state.columns.value.map(c => c.key === 'expiryDate' ? { ...c, visible: false } : c))
+  assert.equal(state.columns.value.find(c => c.key === 'expiryDate').visible, true)
+  assert.match(state.loadError.value, /未保存.*写入被拒绝/)
+  api.saveUserTableColumnConfig = savePreference
+  await state.load()
+  assert.equal(state.loadError.value, '')
   app.unmount()
 })

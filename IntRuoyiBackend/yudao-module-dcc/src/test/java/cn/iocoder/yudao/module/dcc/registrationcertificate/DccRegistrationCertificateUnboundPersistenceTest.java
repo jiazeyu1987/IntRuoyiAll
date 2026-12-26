@@ -87,9 +87,10 @@ class DccRegistrationCertificateUnboundPersistenceTest extends BaseDbUnitTest {
                 new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProjectProduct.Binding("CONFIRMED", 889L)));
         facts.setProjectProduct(product); facts.setProjectProducts(List.of(product));
         facts.setFirstObtainedDate(LocalDate.of(2026, 1, 1));
-        facts.setEffectiveDate(LocalDate.of(2026, 8, 1)); facts.setExpiryDate(LocalDate.of(2031, 8, 1));
+        facts.setApprovalDate(LocalDate.of(2026, 8, 1));
+        facts.setEffectiveDate(LocalDate.of(2026, 8, 1)); facts.setExpiryDate(LocalDate.of(2031, 7, 31));
         var draft = new DccRegistrationCertificateDraftData(10L, null, "Task product", 40L,
-                facts.getFirstObtainedDate(), facts.getCertificateNo(), null, facts.getEffectiveDate(),
+                facts.getFirstObtainedDate(), facts.getCertificateNo(), facts.getApprovalDate(), facts.getEffectiveDate(),
                 facts.getExpiryDate(), "II", null, null, null, null, null, null, null,
                 false, true, List.of(), "Task test", facts.toJson());
         jdbc.update("INSERT INTO dcc_product_catalog (id,tenant_id,data_source,original_row_no,product,product_code) VALUES (888,1,'TEST',1,'Task product','TASK-PRODUCT')");

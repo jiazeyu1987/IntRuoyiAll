@@ -55,6 +55,7 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     @Resource private DccControlledFileVersionPolicy policy;
     @Resource private PlatformTransactionManager transactionManager;
     @Resource private DataSource dataSource;
+    @MockBean private DccBuiltinWorkflowService builtinWorkflows;
     @MockBean private DccProjectAccessService projectAccessService;
     @MockBean private DccApprovalFileOwnerSelectionService fileOwnerSelection;
     @MockBean private DccControlledFileCategoryPermissionSupport permissionSupport;
@@ -126,6 +127,8 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
                 any(DccFileCategoryPermissionActionEnum.class))).thenReturn(true);
         when(sourceOwnershipService.createVerifiedCopy(100L)).thenReturn(frozen);
         when(sourceOwnershipService.rollbackCleanup(any())).thenAnswer(c->{var source=c.<DccControlledFilePreparedSource>getArgument(0);return (Runnable)()->sourceOwnershipService.cleanupPreparedSource(source);});
+        when(builtinWorkflows.require(anyString())).thenAnswer(call ->
+                definitions.getProcessDefinition(exactDefinitions.get(call.<String>getArgument(0))));
         when(definitions.getProcessDefinition(anyString())).thenAnswer(call->preparedEngine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(call.getArgument(0)).singleResult());
         when(definitions.getProcessDefinitionBpmnModel(anyString())).thenAnswer(call->preparedEngine.getRepositoryService().getBpmnModel(call.getArgument(0)));
         when(bpmProcessInstanceService.getProcessInstance(anyString())).thenAnswer(call->preparedEngine.getRuntimeService().createProcessInstanceQuery()
@@ -286,7 +289,7 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         when(projectAccessService.hasProjectOwner(99L, 5L)).thenReturn(true);
         var options = tx().execute(status -> query.getRevisionOptions(99L, 20L));
         assertEquals("A/2", options.partialTarget().versionNo());
-        assertEquals("B/1", options.replacementTarget().versionNo());
+        assertEquals("B/0", options.replacementTarget().versionNo());
         assertEquals(21L, options.iterations().get(0).id());
         assertTrue(options.iterations().get(0).canPartial());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file", Integer.class));
@@ -397,7 +400,7 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     }
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"new metadata",""})
-    void publicCheckinSuccessCommitsTheClaimAndClearsOnlyItsLogicalLock(String remark) throws Exception {
+    void publicCheckinRequiresRemarkBeforeCommittingClaimAndClearingLock(String remark) throws Exception {
         var query=queryWithRealLifecycleMappers();
         jdbc.update("UPDATE dcc_controlled_file SET remark='original remark' WHERE id=21");
         byte[] body="exact unchanged original body".getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -424,6 +427,14 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         var reason=new DccControlledFileCheckoutReqVO(); reason.setReason("edit selected body");
         tx().execute(status -> query.checkoutControlledFile(99L,21L,reason));
         var request=a21ExplicitCheckinRequest(); request.setChangeDescription("remark changed"); request.setRemark(remark);
+        if (remark.isBlank()) {
+            cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException(
+                    () -> tx().execute(status -> query.checkinControlledFile(99L, 21L, request)),
+                    cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
+            assertNotNull(checkoutMapper.selectActiveByMasterIdForRead(1L, 10L));
+            assertEquals("original remark", fileMapper.selectById(21L).getRemark());
+            return;
+        }
         var result=tx().execute(status -> query.checkinControlledFile(99L,21L,request));
         assertEquals("A/1-2",result.getVersionNo()); assertNull(result.getRevisionChangeType());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE source_original_file_name='SOP.pdf' AND normalized_file_number='SOP-001' AND deleted=0",Integer.class));
@@ -472,7 +483,7 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"Z/1,REPLACEMENT,AA/1", "Z/9,PARTIAL,AA/1", "AZ/9,PARTIAL,BA/1", "ZZ/9,PARTIAL,AAA/1"})
+    @org.junit.jupiter.params.provider.CsvSource({"Z/1,REPLACEMENT,AA/0", "Z/9,PARTIAL,AA/0", "AZ/9,PARTIAL,BA/0", "ZZ/9,PARTIAL,AAA/0"})
     void actualRevisionCallerAllocatesConfirmedAlphabeticVersion(String baseline,String intent,String target) {
         String revision=baseline.split("/")[0]; int iteration=Integer.parseInt(baseline.split("/")[1]);
         jdbc.update("UPDATE dcc_controlled_file SET version_no=?,revision_code=?,iteration_no=? WHERE id=20",baseline,revision,iteration);
@@ -513,6 +524,55 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         assertEquals(99L, fileMapper.selectById(21L).getCheckedOutBy());
         verify(sourceOwnershipService, never()).prepareSubmissionSource(anyLong(), anyBoolean());
     }
+    private void simulateOldBrowserDeletion() {
+        assertEquals(1, fileMapper.deleteById(20L));
+        assertEquals(1, fileMapper.deleteById(21L));
+        assertEquals(1, masterMapper.deleteById(10L));
+    }
+
+    @Test void browserDeletionReleasesOnlyDeletedIdentityAndKeepsHistory() {
+        reserve();
+        assertFalse(claimService.releaseDeletedIdentity(1L, 10L));
+        simulateOldBrowserDeletion();
+        assertNull(masterMapper.selectDeletedIdentity(2L, 5L, 6L, "SOP-001"));
+        assertNull(masterMapper.selectDeletedIdentity(1L, 7L, 6L, "SOP-001"));
+        assertEquals(10L, masterMapper.selectDeletedIdentity(1L, 5L, 6L, "SOP-001").getId());
+        assertThrows(IllegalArgumentException.class, () -> claimService.releaseDeletedIdentity(2L, 10L));
+        assertTrue(claimService.releaseDeletedIdentity(1L, 10L));
+        assertNull(masterMapper.selectDeletedIdentity(1L, 5L, 6L, "SOP-001"));
+        assertEquals("SOP-001", jdbc.queryForObject("SELECT file_number FROM dcc_controlled_file_master WHERE id=10 AND deleted=1", String.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file WHERE master_id=10 AND deleted=1", Integer.class));
+        additionalMaster(11L);
+        claimService.claimIdentity(1L, "SOP.pdf", 5L, 6L, "SOP-001", 11L);
+        assertEquals(11L, jdbc.queryForObject("SELECT modern_master_id FROM dcc_source_name_reservation WHERE active=1", Long.class));
+    }
+
+    @Test void sameNameWithDifferentNumberReclaimsHistoricalDeletedOwner() {
+        reserve();
+        simulateOldBrowserDeletion();
+        additionalMaster(11L);
+        jdbc.update("UPDATE dcc_controlled_file_master SET normalized_file_number='SOP-002',file_number='SOP-002' WHERE id=11");
+        claimService.claimIdentity(1L, "SOP.pdf", 5L, 6L, "SOP-002", 11L);
+        assertNull(masterMapper.selectDeletedIdentity(1L, 5L, 6L, "SOP-001"));
+        assertEquals(11L, jdbc.queryForObject("SELECT master_id FROM dcc_controlled_file_name_claim WHERE deleted=0", Long.class));
+    }
+
+    @Test void browserDeletionDoesNotBypassObsoleteRetention() {
+        reserve();
+        claimService.retainObsoleteIdentity(1L, 10L, obsolete, deadline);
+        simulateOldBrowserDeletion();
+        assertFalse(claimService.releaseDeletedIdentity(1L, 10L));
+        assertEquals(10L, masterMapper.selectDeletedIdentity(1L, 5L, 6L, "SOP-001").getId());
+        assertEquals(1, jdbc.queryForObject("SELECT active FROM dcc_source_name_reservation WHERE modern_master_id=10", Integer.class));
+    }
+
+    @Test void deletingOnlyMasterCannotReleaseLiveVersions() {
+        reserve();
+        masterMapper.deleteById(10L);
+        assertThrows(IllegalStateException.class, () -> claimService.releaseDeletedIdentity(1L, 10L));
+        assertEquals(10L, masterMapper.selectDeletedIdentity(1L, 5L, 6L, "SOP-001").getId());
+    }
+
     private void rejectedInitialUpload() {
         reserve();
         jdbc.update("UPDATE dcc_controlled_file_master SET latest_controlled_file_id=NULL,current_active_controlled_file_id=NULL WHERE id=10");

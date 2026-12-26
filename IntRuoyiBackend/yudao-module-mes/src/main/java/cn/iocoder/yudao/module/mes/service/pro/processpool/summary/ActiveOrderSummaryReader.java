@@ -71,7 +71,22 @@ public class ActiveOrderSummaryReader {
     }
 
     public List<MesFrontlineActiveOrderRespVO> pqc() {
-        return picker("SELECT pqc_payload" + FROM + " AND pqc_visible = 1 ORDER BY joined_at DESC, active_order_id", tenant());
+        return jdbc.query("SELECT pqc_payload, leader_payload" + FROM
+                + " AND pqc_visible = 1 ORDER BY joined_at DESC, active_order_id", tenant(), (rs, i) -> {
+            var order = Objects.requireNonNull(JsonUtils.parseObject(rs.getString(1),
+                    MesFrontlineActiveOrderRespVO.class), "检验订单选择数据缺失");
+            var leader = Objects.requireNonNull(JsonUtils.parseObject(rs.getString(2),
+                    MesTeamLeaderActiveOrderRow.class), "生产进度汇总缺失");
+            order.setProductionProgressPercent(leader.getReportedProductionProgressPercent());
+            return order;
+        });
+    }
+
+    public void requirePqcVisible(Long activeOrderId) {
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1" + FROM
+                + " AND pqc_visible = 1 AND active_order_id = :id)", tenant().addValue("id", activeOrderId), Boolean.class))) {
+            throw new IllegalStateException("订单已不在检验填报范围，请刷新订单列表");
+        }
     }
 
     private MapSqlParameterSource scope(Long leader) {

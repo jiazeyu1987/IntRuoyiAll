@@ -10,7 +10,8 @@ const CERTIFICATE_TYPE_LABELS: Record<string, string> = {
 const FILE_REVIEW_LABELS: Record<string, string> = {
   REQUESTED: '待审批',
   APPROVED: '已通过',
-  REJECTED: '已驳回'
+  REJECTED: '已驳回',
+  WITHDRAWN: '已撤回'
 }
 
 export const formatApplicationCertificateType = (value?: string | null) =>

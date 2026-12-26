@@ -1,47 +1,46 @@
 import { formatEntrustedEnterpriseNames } from '../shared/state'
-import { productionLabel, isFiling, creationFieldsFor, fieldsFor, type CertificateFacts } from '../shared/facts'
+import { displayFactFields, productionLabel, isFiling, creationFieldsFor, fieldsFor, type CertificateFacts } from '../shared/facts'
 
 // Match the fields on UploadDialog / ChangeDialog, including their conditional FDA fields.
 export const approvalFactFields = (facts: CertificateFacts, operation: string): string[] => {
   if (isFiling(facts)) return ['classification', 'certificateNo', 'approvalDate']
-  const visibleHolder = (field: string) => field !== 'certificateHolder' || facts.certificateType !== 'FDA' || facts.customerHeld === true
-  const customerFields = facts.certificateType === 'FDA' && facts.customerHeld === true ? ['customerName'] : []
-  if (!['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE'].includes(operation)) {
-    return [...fieldsFor(facts.certificateType), ...customerFields].filter(visibleHolder)
-  }
-  return [
+  if (!['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE'].includes(operation))
+    return displayFactFields(facts, fieldsFor(facts.certificateType))
+  return displayFactFields(facts, [
     ...creationFieldsFor(facts.certificateType),
-    ...customerFields,
     ...(operation === 'CHANGE_CERTIFICATE' ? ['changeDescription', 'otherContentDescription'] : [])
-  ].filter(field => visibleHolder(field) && !(facts.certificateType === 'FDA' && facts.submissionType === 'EXEMPT' && ['kpNumber', 'approvalDate', 'approvalLetterStatus'].includes(field)))
+  ])
 }
 
 export const approvalSnapshotFields = (facts: CertificateFacts, operation: string, entrustedProduction?: boolean): string[] => {
   if (!['UPLOAD_CERTIFICATE', 'CHANGE_CERTIFICATE'].includes(operation)) return []
   const fields = ['productName']
-  if (facts.certificateType === 'FDA') return fields
+  if (facts.certificateType === 'FDA') return entrustedProduction
+    ? [...fields, 'selfProduction', 'entrustedProduction', 'entrustedEnterprisesJson'] : fields
   if (!isFiling(facts) && operation === 'CHANGE_CERTIFICATE') fields.push(...(facts.certificateType === 'CE'
-    ? ['intendedUse', 'structureComposition', 'residenceAddress', 'productionAddress', 'registrantName']
-    : ['modelSpecification', 'structureComposition', 'intendedUse', 'residenceAddress', 'productionAddress', 'registrantName']))
+    ? ['intendedUse', 'structureComposition', 'technicalRequirements', 'residenceAddress', 'productionAddress', 'registrantName']
+    : ['modelSpecification', 'structureComposition', 'technicalRequirements', 'intendedUse', 'residenceAddress', 'productionAddress', 'registrantName']))
   return [...fields, 'selfProduction', 'entrustedProduction', ...(entrustedProduction === true ? ['entrustedEnterprisesJson'] : [])]
 }
 
-// Show the choices saved on this request. Today's archive may already reflect a later renewal.
+// A submitted choice can document a historical request, never the outcome of a future activation.
 export function renewalDisposition(facts: CertificateFacts | undefined, submission?: {
   operation?: string
   voidOriginalCertificate?: boolean
   voidChangeIds?: Array<string | number>
 }): string {
   if (facts?.certificateType !== 'DOMESTIC' || isFiling(facts) || submission?.operation !== 'RENEWAL_CERTIFICATE') return ''
+  const rule = '现行规则按生效日换证。早于延续获批日的批件失效，同日及以后获批且仍有效的批件沿用。实际结果见延续记录。'
   const { voidOriginalCertificate, voidChangeIds } = submission
   if (typeof voidOriginalCertificate !== 'boolean' || !Array.isArray(voidChangeIds) ||
       voidChangeIds.some(id => typeof id === 'number' ? !Number.isSafeInteger(id) || id <= 0 :
         typeof id !== 'string' || !/^[1-9]\d*$/.test(id))) {
-    return '本次申请的作废选择记录不完整，无法核对。'
+    return rule + '历史作废选择记录不完整，无法核对。'
   }
+  if (!voidOriginalCertificate && !voidChangeIds.length) return rule
   const original = voidOriginalCertificate ? '作废原注册证' : '原注册证不作废'
   const changes = voidChangeIds.length ? '作废变更批件 ' + voidChangeIds.map(id => '#' + id).join('、') : '未选择作废变更批件'
-  return `${original}，${changes}。未选作废的有效批件随新证沿用。`
+  return `${rule}申请留档中的手工选择仅供追溯（${original}，${changes}）。`
 }
 
 // Frozen request values are also used by My Applications and the archive's approval history.

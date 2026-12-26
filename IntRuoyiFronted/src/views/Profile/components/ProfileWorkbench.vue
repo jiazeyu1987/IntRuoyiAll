@@ -495,10 +495,8 @@ const getTodoActionLabel = (row: ProfileWorkbenchTodoRow) => {
       DEVIATION_APPROVE: '去审核',
       DEVIATION_CLOSE: '去关闭',
       QA_REVIEW: '去评审',
-      PRODUCTION_HANDOFF: '去填写生产',
       PRODUCTION_REVIEW: '去复核生产',
       PRODUCTION_RETURN: '去更正生产',
-      PQC_HANDOFF: '去检验',
       PQC_REVIEW: '去复核检验',
       PQC_RETURN: '去更正检验',
       QA_DECISION_HANDOFF: '处理评审结果'

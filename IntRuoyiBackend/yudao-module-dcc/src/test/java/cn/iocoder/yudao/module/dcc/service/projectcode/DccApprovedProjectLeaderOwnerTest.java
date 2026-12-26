@@ -28,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Real writer/access/reader/Gxp kernel on isolated H2; formal user/permission directories are ports. */
-@Import({DccProjectProductCreateWriteService.class,cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator.class,DccProjectAccessServiceImpl.class,DccProjectLeaderService.class,
+@Import({cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogDirectoryService.class,
+        DccProjectProductCreateWriteService.class,cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogRowNumberAllocator.class,DccProjectAccessServiceImpl.class,DccProjectLeaderService.class,
  DccProjectAttributesService.class,DccFolderTemplateService.class,DccProjectProductAuditService.class,DccProjectConfigurationAuditService.class,GxpAuditServiceImpl.class,DccApprovedProjectLeaderOwnerTest.Beans.class})
 @Sql(scripts="/sql/dcc_b_gxp_audit_tables.sql",executionPhase=Sql.ExecutionPhase.BEFORE_TEST_METHOD)
 @Sql(scripts="/sql/dcc_b_gxp_audit_clean.sql",executionPhase=Sql.ExecutionPhase.AFTER_TEST_METHOD)
@@ -83,6 +84,11 @@ class DccApprovedProjectLeaderOwnerTest extends BaseDbUnitTest {
  }
  @Test void approvedProjectLeaderCanReadNewProjectAndFoldersThroughRealFormalAccess(){
   var completed=writer.writeApprovedRequest(approvedRequest());var projectId=completed.getGeneratedProjectCodeId();
+  assertEquals(1, jdbc.queryForObject("""
+          SELECT COUNT(*) FROM dcc_product_catalog p JOIN dcc_product_catalog_node n
+            ON n.tenant_id=p.tenant_id AND n.id=p.directory_node_id AND n.depth=4 AND n.name=p.product
+          WHERE p.tenant_id=1 AND p.id=? AND p.product_code='OWNER-PRODUCT1'
+          """, Integer.class, completed.getGeneratedProductCatalogId()));
   var read=folders.readProjectFolders(7L,projectId);assertEquals(1,read.size());assertEquals("正式目录",read.get(0).getName());assertTrue(access.listReadableProjectIds(7L).contains(projectId));
   var rules=accessRules.selectListByProjectCodeId(projectId);assertEquals(1,rules.size());assertEquals("USER",rules.get(0).getSubjectType());assertEquals("OWNER",rules.get(0).getAccessLevel());assertEquals(7L,rules.get(0).getSubjectId());assertEquals(1L,rules.get(0).getTenantId());assertTrue(rules.get(0).getActive());
   for(long other:new long[]{1,8,9}){assertThrows(RuntimeException.class,()->folders.readProjectFolders(other,projectId));assertFalse(access.listReadableProjectIds(other).contains(projectId));}

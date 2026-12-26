@@ -33,6 +33,16 @@ class MesActiveOrderActionLogTest {
         verify(audit, never()).record(any());
     }
 
+    @Test void dailyInspectionLogsTheChangedTasksInTheSameTransaction() {
+        when(users.getUser(7L)).thenReturn(new AdminUserDO().setId(7L).setNickname("张三"));
+        log.record(7L, 10L, "PQC_DAILY_INSPECTION", Map.of("added", java.util.List.of(101L, 102L)));
+        verify(audit).recordInCallerTransaction(argThat(command ->
+                "PQC_DAILY_INSPECTION".equals(command.getOperationType())
+                && "登记工序分日检验".equals(command.getActionName())
+                && java.util.List.of(101L, 102L).equals(JSON.parseObject(command.getMetadataJson())
+                        .getJSONArray("added").toJavaList(Long.class))));
+    }
+
     @Test void failedAuditIsNotReportedAsSuccessAndUnknownActionsAreRejected() {
         when(users.getUser(7L)).thenReturn(new AdminUserDO().setId(7L).setNickname("张三"));
         doThrow(new IllegalStateException("日志存储失败")).when(audit).recordInCallerTransaction(any());

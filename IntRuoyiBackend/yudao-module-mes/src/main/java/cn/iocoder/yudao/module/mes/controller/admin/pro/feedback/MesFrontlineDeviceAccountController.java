@@ -208,6 +208,19 @@ public class MesFrontlineDeviceAccountController {
         return success(orderSummaries.pqc());
     }
 
+    @GetMapping("/pqc/active-order/production-progress")
+    @Operation(summary = "查看检验订单的逐工序报工进度")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<List<ProductionProgress>> getPqcProductionProgress(@RequestParam("activeOrderId") @NotNull Long activeOrderId) {
+        orderSummaries.requirePqcVisible(activeOrderId);
+        return success(activeOrderProcessService.listPqcProductionProgress(activeOrderId).stream()
+                .map(p -> new ProductionProgress(p.routeProcessId(), p.processName(), p.submittedQuantity(),
+                        p.targetQuantity(), p.totalLossQuantity())).toList());
+    }
+
+    public record ProductionProgress(Long routeProcessId, String processName, java.math.BigDecimal submittedQuantity,
+                                     java.math.BigDecimal targetQuantity, java.math.BigDecimal totalLossQuantity) {}
+
     @GetMapping("/pqc/active-order/processes")
     @Operation(summary = "获得 PQC 活跃订单所属 DCC 项目的 QA 工序")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
@@ -245,6 +258,16 @@ public class MesFrontlineDeviceAccountController {
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.processpool.MesProcessPoolPqcInspectionCorrectionService pqcCorrectionService;
+
+    @PostMapping("/pqc/daily-inspection")
+    @Operation(summary = "登记或更新单道检验工序的当日产量")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<Boolean> saveDailyInspection(@Valid @RequestBody
+            cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcDailyInspection request) {
+        orderSummaries.requirePqcVisible(request.activeOrderId());
+        pqcContextService.saveDailyInspection(getLoginUserId(), request);
+        return success(true);
+    }
 
     @PostMapping("/pqc/patrol-round/cancel")
     @Operation(summary = "撤销整轮未提交巡检")

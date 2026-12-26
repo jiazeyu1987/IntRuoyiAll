@@ -13,6 +13,9 @@ import java.time.LocalDate;
 public class DccRegistrationCertificatePageReqVO extends PageParam {
 
     private java.util.Map<String, java.util.List<String>> combinedFilters;
+    private Long directoryId;
+    private java.util.List<Long> directoryAncestors;
+    private String keyword;
     private String certificateType;
     private java.util.Map<String,String> fieldFilters;
     private String ceCertificateNo;
@@ -63,6 +66,9 @@ public class DccRegistrationCertificatePageReqVO extends PageParam {
 
     public DccRegistrationCertificatePageQuery toQuery() {
         return DccRegistrationCertificatePageQuery.builder()
+                .directoryId(directoryId)
+                .directoryAncestors(directoryAncestors)
+                .keyword(keyword)
                 .pageNo(getPageNo())
                 .pageSize(getPageSize())
                 .listFilters(getListFilters())

@@ -37,14 +37,16 @@ public class DccRegistrationCertificateEvidenceService {
     }
 
     List<Map<String,Object>> files(Long tenantId, Long certificateId, Long versionId) {
-        return jdbc.queryForList("""
+        var result = jdbc.queryForList("""
             SELECT f.id,f.file_kind AS fileKind,f.original_name AS originalName,f.bound_at AS boundAt,
                    f.owner_type AS ownerType, f.owner_id AS ownerId, f.status AS fileStatus
               FROM dcc_registration_certificate_file f
              WHERE f.tenant_id=? AND f.deleted=0 AND f.status='BOUND'
                AND ((f.owner_type='VERSION' AND f.owner_id=?) OR
                     (f.owner_type='CHANGE' AND EXISTS(SELECT 1 FROM dcc_registration_certificate_change ch
-                     WHERE ch.tenant_id=f.tenant_id AND ch.id=f.owner_id AND ch.source_version_id=?
+                     JOIN dcc_registration_certificate_snapshot applied
+                       ON applied.tenant_id=ch.tenant_id AND applied.id=ch.resulting_snapshot_id AND applied.deleted=0
+                     WHERE ch.tenant_id=f.tenant_id AND ch.id=f.owner_id AND applied.version_id=?
                        AND ch.certificate_id=? AND ch.status='APPLIED' AND ch.deleted=0)) OR
                     (f.owner_type='SUPPORTING_DOCUMENT' AND EXISTS(SELECT 1 FROM dcc_registration_certificate_supporting_document sd
                      WHERE sd.id=f.owner_id AND sd.tenant_id=f.tenant_id AND sd.business_file_id=f.id
@@ -54,6 +56,13 @@ public class DccRegistrationCertificateEvidenceService {
                        AND sd.status='EFFECTIVE' AND sd.deleted=0)))
              ORDER BY f.bound_at,f.id
             """,tenantId,versionId,versionId,certificateId,versionId,certificateId);
+        var origins = DccRegistrationCertificateCorrectionOrigins.read(jdbc, tenantId, certificateId, versionId);
+        for (var row : result) {
+            if (!"VERSION".equals(row.get("ownerType"))) continue;
+            var snapshot = origins.snapshot(((Number) row.get("id")).longValue(), (String) row.get("fileKind"));
+            if (snapshot != null) row.put("sourceSnapshotId", snapshot);
+        }
+        return result;
     }
 
     List<Map<String,Object>> applications(Long tenantId, Long certificateId, Long versionId) {
@@ -68,7 +77,9 @@ public class DccRegistrationCertificateEvidenceService {
              WHERE r.tenant_id=? AND r.certificate_id=? AND r.request_type='UPLOAD_CERTIFICATE' AND r.deleted=0
                AND (EXISTS (SELECT 1 FROM dcc_registration_certificate_change ch
                       WHERE ch.tenant_id=r.tenant_id AND ch.certificate_id=r.certificate_id AND ch.deleted=0
-                        AND ch.source_version_id=? AND ch.approval_request_id=r.id)
+                        AND ch.approval_request_id=r.id AND (ch.source_version_id=? OR EXISTS (
+                            SELECT 1 FROM dcc_registration_certificate_snapshot applied WHERE applied.tenant_id=ch.tenant_id
+                              AND applied.id=ch.resulting_snapshot_id AND applied.version_id=? AND applied.deleted=0)))
                  OR (JSON_UNQUOTE(JSON_EXTRACT(r.detail_json,'$.operation'))='UPLOAD_CERTIFICATE'
                      AND EXISTS (SELECT 1 FROM dcc_registration_certificate_version v
                          JOIN dcc_registration_certificate_snapshot s ON s.tenant_id=v.tenant_id
@@ -86,8 +97,8 @@ public class DccRegistrationCertificateEvidenceService {
                   (bf.owner_type='CHANGE' AND EXISTS(SELECT 1 FROM dcc_registration_certificate_change ch
                    WHERE ch.tenant_id=bf.tenant_id AND ch.id=bf.owner_id AND ch.source_version_id=? AND ch.certificate_id=r.certificate_id AND ch.deleted=0)))))
              ORDER BY r.requested_at DESC,r.id DESC
-            """.formatted(DccRegistrationCertificateClassification.FILING_SQL),
-                tenantId,certificateId,versionId,versionId,versionId,versionId,versionId);
+            """.formatted(DccRegistrationCertificateClassification.OPTIONAL_PRIMARY_SQL),
+                tenantId,certificateId,versionId,versionId,versionId,versionId,versionId,versionId);
         for (var application : applications) {
             // Task-local opinions are the authoritative audit trail for both existing and new applications.
             Object processId = application.get("bpmProcessInstanceId");

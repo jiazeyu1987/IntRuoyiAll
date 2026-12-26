@@ -61,7 +61,7 @@ public final class RouteRecordComparison {
     private static String key(String p, String item) { return compact(p) + "\n" + compact(item); }
     private static String display(List<String> types, Integer quantity, String tool) {
         return String.join("、", types.stream().map(v -> switch (v) {
-            case "FIRST" -> "首检" + (quantity == null ? "（缺件数）" : quantity + "件");
+            case "FIRST" -> "首检" + (quantity == null ? "（缺少数量）" : quantity + "支");
             case "PATROL" -> "抽检";
             case "FINAL" -> "末检";
             default -> v;
@@ -118,7 +118,7 @@ public final class RouteRecordComparison {
                     add("检验项目", c.process(), c.name(), "冲突", c.source(), wanted, "", "末检适用性需按整个工序核对");
                 } else {
                     offer("检验项目", c.process(), c.name(), "新增", c.source(), wanted, "",
-                            "仅写入原件列明的项目、检验类型、首检件数和器具原文。自动生成内部编码，标准等留空待补。",
+                            "仅写入原件列明的项目、检验类型、首检数量和器具原文。自动生成内部编码，标准等留空待补。",
                             "QA_ADD", ignored -> insert(processes, c, order));
                 }
             } else {
@@ -134,7 +134,7 @@ public final class RouteRecordComparison {
                 boolean firstMatches = Objects.equals(c.first(), old.getFirstInspectionQuantity());
                 if (sameTypes && toolMatches && !firstMatches && c.first() != null) {
                     offer("检验项目", c.process(), c.name(), "修改", c.source(), wanted, current,
-                            "只修改首检件数，不更改抽样方案原文或接受标准，请提交前复核。", "QA_FIRST", ignored -> old.setFirstInspectionQuantity(c.first()));
+                            "只修改首检数量，不更改抽样方案原文或接受标准，请提交前复核。", "QA_FIRST", ignored -> old.setFirstInspectionQuantity(c.first()));
                 } else {
                     boolean same = toolMatches && sameTypes && firstMatches;
                     add("检验项目", c.process(), c.name(), same ? "一致" : "修改", c.source(), wanted, current,

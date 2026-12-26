@@ -72,6 +72,7 @@ public class DccRegistrationCertificateFilePreviewServiceImpl implements DccRegi
                     referenceService.requireBoundByBusinessFileId(tenantId, businessFileId);
             accessPolicyService.assertFilePreviewAllowed(
                     tenantId, userId, reference.certificateId(), reference.versionId(), businessClock.now());
+            accessPolicyService.assertMaterialPreviewAllowed(tenantId, userId, businessFileId);
             return reference;
         } catch (ServiceException ex) {
             recordFailure(tenantId, userId, businessFileId, auditContext, "REGISTRATION_CERTIFICATE_FILE_ACCESS_DENIED");

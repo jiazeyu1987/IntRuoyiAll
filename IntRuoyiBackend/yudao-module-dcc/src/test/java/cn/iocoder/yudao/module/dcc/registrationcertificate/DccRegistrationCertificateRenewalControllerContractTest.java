@@ -69,14 +69,16 @@ class DccRegistrationCertificateRenewalControllerContractTest {
         Set<String> fields = Arrays.stream(DccRegistrationCertificateRenewalUploadReqVO.class.getDeclaredFields())
                 .map(Field::getName)
                 .collect(Collectors.toSet());
-        assertEquals(Set.of("expectedRowVersion", "currentVersionId",
+        assertEquals(Set.of("expectedRowVersion", "currentVersionId", "sourceRequestId",
                 "approvalDate", "effectiveDate", "expiryDate",
                 "categoryChanged", "certificateNo", "classification", "file", "attachments",
-                "domesticModelFiles", "domesticTechnicalFiles", "domesticOtherFiles",
+                "domesticModelFiles", "domesticTechnicalFiles", "domesticOtherFiles", "domesticInstructionFiles",
                 "ceProductProofFiles", "ceDocFiles", "ceIfuFiles", "ceOtherFiles",
-                "voidOriginalCertificate", "voidChangeIds"), fields);
+                "voidOriginalCertificate", "voidChangeIds", "ceCertificatesJson"), fields);
+        assertField("ceCertificatesJson", String.class, false, false);
         assertField("expectedRowVersion", Integer.class, true, true);
         assertField("currentVersionId", Long.class, true, true);
+        assertField("sourceRequestId", Long.class, false, true);
         assertField("approvalDate", LocalDate.class, true, false);
         assertField("effectiveDate", LocalDate.class, false, false);
         assertField("expiryDate", LocalDate.class, true, false);

@@ -17,12 +17,14 @@ import java.util.Set;
 @Mapper
 public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspectionTaskDO> {
 
-    // 正式、模拟订单均在加入时生成第 1 组、第 1 轮，业务日期取加入日。
+    // 除加入日首批任务外，只纳入明确登记了当日产量的首检、巡检。
     // 历史补录可能倒填日期，不能按日期排序猜测；历史追溯仍使用未限定批次的查询。
     String INITIAL_TASK_SCOPE_SQL = """
             (%1$s.superseded = 0 AND %1$s.inspection_group_no = 1
               AND %1$s.round_no = 1
-              AND %1$s.business_date = DATE(ao.joined_at))
+              AND (%1$s.business_date = DATE(ao.joined_at)
+                   OR (%1$s.daily_production_quantity IS NOT NULL AND %1$s.daily_production_quantity > 0
+                       AND %1$s.inspection_type IN ('FIRST','PATROL'))))
             """;
 
     // 工作台计数、分页和整组复核使用同一首次任务定义，不以复核轮次代替检验轮次。

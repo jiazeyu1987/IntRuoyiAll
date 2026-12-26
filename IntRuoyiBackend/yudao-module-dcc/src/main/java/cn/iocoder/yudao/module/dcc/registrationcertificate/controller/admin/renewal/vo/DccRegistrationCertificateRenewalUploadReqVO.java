@@ -18,6 +18,8 @@ public class DccRegistrationCertificateRenewalUploadReqVO {
     @NotNull
     @Positive
     private Integer expectedRowVersion;
+    @Positive
+    private Long sourceRequestId;
     @NotNull
     @Positive
     private Long currentVersionId;
@@ -34,12 +36,15 @@ public class DccRegistrationCertificateRenewalUploadReqVO {
     private String certificateNo;
     @Size(max = 64)
     private String classification;
+    @Size(max = 65535)
+    private String ceCertificatesJson;
     @NotNull
     private MultipartFile file;
     private List<MultipartFile> attachments;
     private List<MultipartFile> domesticModelFiles;
     private List<MultipartFile> domesticTechnicalFiles;
     private List<MultipartFile> domesticOtherFiles;
+    private List<MultipartFile> domesticInstructionFiles;
 
     private List<MultipartFile> ceProductProofFiles;
     private List<MultipartFile> ceDocFiles;

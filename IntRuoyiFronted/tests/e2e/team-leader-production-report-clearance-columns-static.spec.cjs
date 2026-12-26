@@ -63,6 +63,7 @@ for (const [prop, label, key] of [
 }
 
 const managementColumns = extractArray(page, 'productionSubmissionDefaultColumns')
+assert.match(page, /const formatSubmissionQuantity =[^]*?return `\$\{displayDecimal\(String\(value\)\.trim\(\)\)\} 支`/)
 const quantityColumns = [
   ['reportQuantity', '报工数量', 'resolveSubmissionCompletionQuantity(row)'],
   ['workOrderQuantity', '订单总量', 'formatSubmissionQuantity(row.workOrderQuantity)'],
@@ -94,9 +95,13 @@ assert.deepEqual(
   defaultOrder,
   'production history must show the same quantity order as report management.'
 )
-for (const key of ['clearanceWorkplace', 'clearanceMaterial', 'clearanceCleaning', 'reportAllocations', 'operation']) {
+for (const key of ['clearanceWorkplace', 'clearanceMaterial', 'clearanceCleaning', 'reportAllocations']) {
   assert.ok(!defaultColumns.includes(`key: '${key}'`), `${key} must be hidden in history and its column picker.`)
 }
+const historyActions = extractColumn(page, 'operation')
+assert.match(historyActions, /v-if="isProductionReportHistoryTab && resolveRows\(submissionList\)\.some\(row => canWithdrawProductionApproval\(row\) \|\| canCloseWrongEmployeeReturn\(row\)\)"/)
+assert.doesNotMatch(historyActions, /openReview\(|openProductionApprove\(/)
+assert.match(defaultColumns, /key: 'operation',[^\n]*hideable: false, business: false/)
 for (const key of ['approvedBy', 'approvedAt', 'reviewStatus', 'reviewRemark']) {
   assert.ok(defaultColumns.includes(`key: '${key}'`))
 }

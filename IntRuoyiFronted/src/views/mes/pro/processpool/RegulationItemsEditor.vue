@@ -94,7 +94,7 @@
               controls-position="right"
               aria-label="首检数量"
             />
-            件
+            支
           </div>
         </template>
       </el-table-column>

@@ -63,6 +63,8 @@ const props = defineProps({
     type: Number,
     default: 20
   },
+  // 列表自行保存整组查询条件时，分页器不读写另一份条数偏好。
+  pageSizeManagedByParent: Boolean,
   // 稳定列表标识，用于记住当前列表的每页条数
   storageKey: {
     type: String,
@@ -101,6 +103,7 @@ const readRememberedPageSize = () => {
   return rememberedPageSize
 }
 const saveRememberedPageSize = (nextPageSize: number) => {
+  if (props.pageSizeManagedByParent) return
   if (!pageSizeStorageKey.value) return
   if (!isValidPageSize(nextPageSize)) {
     throw new Error(`列表分页条数不在允许范围内：${nextPageSize}`)
@@ -108,6 +111,7 @@ const saveRememberedPageSize = (nextPageSize: number) => {
   rememberPreference(pageSizeStorageKey.value, String(nextPageSize))
 }
 const applyRememberedPageSize = () => {
+  if (props.pageSizeManagedByParent) return
   const remembered = readRememberedPageSize()
   const nextPageSize = remembered ?? props.defaultPageSize
   if (nextPageSize === props.limit) {

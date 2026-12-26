@@ -26,7 +26,8 @@ function mount(get,downloads={}){
  new Function('exports','require','ref','computed','watch','shallowRef',transpile(script.content))(exports,id=>{
   if(id==='vue')return vue
   if(id==='@/config/axios')return {default:{get}}
-  if(id==='@/utils/permission')return {checkPermi:()=>true}
+  if(id==='@/utils/permission')return {checkPermi:()=>true,checkRole:roles=>roles.includes(downloads.role)}
+  if(id==='element-plus')return {ElMessageBox:downloads.messageBox}
   if(id==='@/utils/filt'||id==='@/api/dcc/registrationCertificate'||id==='@/api/dcc/registrationCertificate/archive')return downloads
   if(id.endsWith('/facts'))return facts
   if(id==='./fields')return approvalFields
@@ -34,6 +35,7 @@ function mount(get,downloads={}){
   if(id.endsWith('/dateTimeDisplay'))return dateTime
   if(id.endsWith('/state'))return registrationState
   if(id.endsWith('/changeDisplay'))return changes
+  if(id.endsWith('/shared/CatalogProductPicker.vue'))return {default:vue.defineComponent({name:'CatalogProductPicker',render:()=>null})}
   if(id.includes('FactsFields'))return {default:field}
   if(id.endsWith('/modify/AttributeComparison.vue'))return {default:comparison}
   if(id.includes('controlled-file/view'))return {default:viewer}
@@ -97,10 +99,10 @@ test('仅已批准且当前有授权的文件可下载，保存后刷新授权',
  panel.app.unmount()
 })
 
-test('domestic renewal displays the submitted choices without deriving selections from current data',async()=>{
+test('domestic renewal explains date-based activation and preserves explicit historical choices for audit only',async()=>{
  for(const [original,ids,expected] of [
   [true,[78,'9007199254740993'],'作废原注册证，作废变更批件 #78、#9007199254740993'],
-  [false,[],'原注册证不作废，未选择作废变更批件'],
+  [false,[],'同日及以后获批且仍有效的批件沿用'],
   [undefined,[],'作废选择记录不完整'],[true,undefined,'作废选择记录不完整']
  ]){
   const data=snapshot()
@@ -109,7 +111,10 @@ test('domestic renewal displays the submitted choices without deriving selection
   const c=mount(async()=>data)
   try{
    await drain()
-   assert.ok(c.nodes('el-descriptions-item').some(n=>n.props.label==='延续生效时的处置选择'))
+   assert.ok(c.nodes('el-descriptions-item').some(n=>n.props.label==='延续生效规则'))
+   assert.match(c.text(), /早于延续获批日的批件失效/)
+   if (original === false) assert.doesNotMatch(c.text(), /未选择作废|原注册证不作废/)
+   if (ids?.length) assert.match(c.text(), /手工选择仅供追溯/)
    assert.ok(c.text().includes(expected));assert.ok(!c.text().includes('#42'))
   }finally{c.app.unmount()}
  }
@@ -126,12 +131,13 @@ test('creation and change use their complete snapshot fields and pass readonly b
  for(const operation of ['UPLOAD_CERTIFICATE','CHANGE_CERTIFICATE']){
   const data=snapshot();data.submission.operation=operation
   data.submission.draft.factsJson=JSON.stringify({certificateType:'DOMESTIC',ownProduct:true})
-  Object.assign(data.submission.draft,{entrustedProduction:true,selfProduction:false,entrustedEnterprisesJson:'[{"enterpriseName":"受托企业甲"}]',modelSpecification:'未改动的型号',structureComposition:'未改动的结构'})
+  Object.assign(data.submission.draft,{entrustedProduction:true,selfProduction:false,entrustedEnterprisesJson:'[{"enterpriseName":"受托企业甲"}]',modelSpecification:'未改动的型号',structureComposition:'未改动的结构',technicalRequirements:'本次变更的产品技术要求'})
   const c=mount(async()=>data)
   try{await drain();const labels=c.nodes('el-descriptions-item').map(n=>n.props.label)
    assert.equal(labels.includes('型号规格'),operation==='CHANGE_CERTIFICATE')
    assert.equal(labels.includes('结构组成'),operation==='CHANGE_CERTIFICATE')
-   assert.equal(labels.includes('技术要求'),false)
+   assert.equal(labels.includes('技术要求'),operation==='CHANGE_CERTIFICATE')
+   assert.equal(c.text().includes('本次变更的产品技术要求'),operation==='CHANGE_CERTIFICATE')
    assert.ok(c.text().includes('受托企业甲'))
    if(operation==='CHANGE_CERTIFICATE')for(const value of ['未改动的型号','未改动的结构'])assert.ok(c.text().includes(value))
    const props=c.nodes('facts')[0].props;assert.equal(props['approval-operation'],operation);assert.ok('approval-readonly' in props);assert.ok('readonly' in props)
@@ -171,6 +177,22 @@ test('authorization denial is explicit and removes another submission and its pr
  try{await drain();c.nodes('el-button')[0].props.onClick();await drain();c.props.requestId=43;await drain();assert.ok(c.text().includes('当前任务无权查看该申请'));assert.ok(!c.text().includes('可读旧申请'));assert.equal(c.nodes('facts').length,0);assert.equal(c.nodes('table').length,0);assert.equal(c.nodes('viewer').length,0);assert.equal(c.state.loading,false)}finally{c.app.unmount()}
 })
 
+
+test('CE approval shows both same-revision certificates by type and labels the new letter', async () => {
+ const data=snapshot()
+ const facts={certificateType:'CE',classification:'Class III',ceCertificates:[
+  {certificateType:'EU_QMS',revision:'Rev.00',certificateNo:'QMS-1'},
+  {certificateType:'EU_TD',revision:'Rev.00',certificateNo:'TD-1',issueDate:'2026-12-01'}
+ ]}
+ data.submission.draft.factsJson=JSON.stringify(facts)
+ data.files=[{id:'77',fileKind:'CE_PRODUCT_LIST_PROOF',originalName:'清单.pdf'}]
+ data.changes=[{itemType:'CERTIFICATE_INFORMATION',afterValueJson:JSON.stringify({value:JSON.stringify(facts)})}]
+ const c=mount(async()=>data)
+ try {
+  await drain()
+  for(const expected of ['EU QMS Rev.00 / 证书编号：QMS-1','EU TD Rev.00 / 证书编号：TD-1','产品清单证明信']) assert.ok(c.text().includes(expected),expected)
+ }finally{c.app.unmount()}
+})
 
 test('actual change rendering decodes nested facts JSON and localized CE revisions enums and booleans',async()=>{
  const data=snapshot(),before={certificateType:'CE',certificateStatus:'SUSPENDED',ownProduct:true,ceCertificates:[{revision:'1',certificateNo:'CE-OLD',issueDate:''}]},after={certificateType:'CE',certificateStatus:'VALID',ownProduct:false,ceCertificates:[{revision:'2',certificateNo:'',issueDate:'2026-10-30'}]}
@@ -239,4 +261,38 @@ test('在审、驳回、撤回、非下载申请不显示统一下载入口',asy
   const c=mount(async()=>({...downloadRequest(),...state}),{getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:507,canDownload:true}]})
   try{await drain();assert.equal(headerDownload(c),undefined)}finally{c.app.unmount()}
  }
+})
+
+test('下载审批人按本单文件撤权，原因必填且撤权后其余文件保持授权', async()=>{
+ const calls=[]
+ const grants=[71,72].map(id=>({businessFileId:id,grantId:id+500,grantType:'DOWNLOAD',status:'ACTIVE'}))
+ const panel=mount(async()=>({...snapshot(),requestType:'DOWNLOAD_FILE',status:'APPROVED'}),{
+  role:'dcc_registration_certificate_approver',
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[],
+  getRegistrationCertificateAccessRequestStatus:async()=>({requestId:'42',requestType:'DOWNLOAD_FILE',requestStatus:'APPROVED',bpmProcessInstanceId:'process-A',grants}),
+  messageBox:{prompt:async(msg,title,o)=>{
+   assert.match(msg,/本次附件/);assert.notEqual(o.inputValidator('  '),true);assert.notEqual(o.inputValidator('字'.repeat(513)),true)
+   return {value:' 到期收回 '}
+  }},
+  revokeRegistrationCertificateGrant:async(id,body)=>{calls.push([id,body]);grants[1].status='REVOKED'}
+ })
+ try {
+  await drain()
+  const buttons=()=>panel.nodes('el-button').filter(n=>panel.text(n).trim()==='撤销下载授权')
+  assert.equal(buttons().length,2)
+  await buttons()[1].props.onClick()
+  await drain()
+  assert.deepEqual(calls,[[572,{reason:'到期收回'}]])
+  assert.equal(buttons().length,1)
+  assert.match(panel.text(),/已撤权/)
+ } finally { panel.app.unmount() }
+})
+test('无审批角色的申请人不加载撤权操作',async()=>{
+ let checks=0
+ const panel=mount(async()=>({...snapshot(),requestType:'DOWNLOAD_FILE',status:'APPROVED'}),{
+  getRegistrationCertificateFileDownloadGrantStatuses:async()=>[],
+  getRegistrationCertificateAccessRequestStatus:async()=>{checks++;throw Error('无授权')}
+ })
+ try {await drain(); assert.equal(checks,0);assert.doesNotMatch(panel.text(),/撤销下载授权/)}
+ finally { panel.app.unmount() }
 })

@@ -45,7 +45,9 @@ public interface MesActiveOrderHandoffTaskMapper extends BaseMapperX<MesActiveOr
         // Production and PQC reviews stay in their business workbenches; exclude before count/window.
         query.apply("COALESCE(CAST(task_type AS BINARY) NOT IN (CAST('PRODUCTION_REVIEW' AS BINARY), CAST('PQC_REVIEW' AS BINARY)), TRUE)");
         if (!done) {
-            query.apply("CAST(task_type AS BINARY) <> CAST('QA_DECISION_HANDOFF' AS BINARY)");
+            // 普通填报从业务菜单进入，已办记录仍可只读追溯。
+            query.apply("CAST(task_type AS BINARY) NOT IN (CAST('QA_DECISION_HANDOFF' AS BINARY), "
+                    + "CAST('PRODUCTION_HANDOFF' AS BINARY), CAST('PQC_HANDOFF' AS BINARY))");
             query.apply(MesHandoffExecutionScope.CURRENT_SQL);
         }
         if (!global) {

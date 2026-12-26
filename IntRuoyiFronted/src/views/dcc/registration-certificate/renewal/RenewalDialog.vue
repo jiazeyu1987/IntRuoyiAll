@@ -1,5 +1,6 @@
 <template>
-  <el-dialog
+  <component
+    :is="embedded ? InlineFormFrame : ElDialog"
     v-model="dialogVisible"
     class="registration-certificate-renewal-dialog"
     data-testid="registration-certificate-renewal-dialog"
@@ -12,12 +13,15 @@
     @closed="handleClosed"
   >
     <el-descriptions v-if="certificate" :column="2" border class="mb-16px">
-      <el-descriptions-item label="证件编号">{{ currentCertificateNo }}</el-descriptions-item>
-      <el-descriptions-item label="产品">{{ certificate.productName }}</el-descriptions-item>
+      <el-descriptions-item label="证件编号">{{ currentNumbers }}</el-descriptions-item>
+      <el-descriptions-item label="产品">{{ currentProductName }}</el-descriptions-item>
       <el-descriptions-item label="当前生效日">{{ formatRegistrationCertificateDate(certificate.effectiveDate) }}</el-descriptions-item>
       <el-descriptions-item label="当前有效期">{{ formatRegistrationCertificateDate(certificate.expiryDate) }}</el-descriptions-item>
     </el-descriptions>
 
+    <el-alert
+      v-if="retry" type="info" class="mb-16px" :closable="false"
+      :title="'重提申请 ' + retry.id + '。请核对日期并重新选择本次材料。' + (retry.originalName ? '原主件为 ' + retry.originalName : '')" />
     <el-form
       ref="formRef"
       class="registration-certificate-renewal-dialog__form"
@@ -25,6 +29,7 @@
       :rules="rules"
       label-width="128px"
       data-testid="registration-certificate-renewal-form"
+      @submit.prevent
     >
       <el-row :gutter="24">
         <el-col :span="12" :xs="24">
@@ -57,6 +62,7 @@
           <el-form-item label="有效期至" prop="expiryDate">
             <el-date-picker
               v-model="form.expiryDate"
+              :disabled="!isCeRenewal"
               clearable
               format="YYYY-MM-DD"
               placeholder="请选择日期"
@@ -65,6 +71,11 @@
               @change="revalidateRenewalDateFields"
             />
           </el-form-item>
+        </el-col>
+        <el-col v-if="!isCeRenewal && nextEffective" :span="24" class="mb-16px">
+          <el-alert
+            :type="renewalDifference ? 'warning' : 'info'" :closable="false"
+            :title="'原证到期次日为 ' + nextEffective + '，按原到期日加五年计算，新有效期至 ' + form.expiryDate + '。' + renewalDifference" />
         </el-col>
         <el-col v-if="!isCeRenewal" :span="12" :xs="24">
           <el-form-item label="产品分类是否变更" prop="categoryChanged">
@@ -78,7 +89,7 @@
             </el-select>
           </el-form-item>
         </el-col>
-        <template v-if="isCeRenewal || form.categoryChanged">
+        <template v-if="!isCeRenewal && form.categoryChanged">
           <el-col :span="12" :xs="24">
             <el-form-item label="注册证号" prop="certificateNo" required>
               <el-input
@@ -111,6 +122,9 @@
           </el-form-item>
         </el-col>
         <el-col :span="24" :xs="24">
+          <div v-if="isCeRenewal" class="certificate-creation-dialog mb-20px">
+            <CreationFactsFields v-model="ceFacts" section="certificate" ce-table-only approved />
+          </div>
           <div class="upload-material-grid">
             <el-form-item class="renewal-primary" label="延续注册证文件" label-position="top" required>
               <el-upload
@@ -135,48 +149,40 @@
               <div class="upload-category__rows">
                 <UploadMaterialSlot grouped v-model="domesticModelFiles" title="型号规格表" hint="选传，支持多个文件"/>
                 <UploadMaterialSlot grouped v-model="domesticTechnicalFiles" title="技术要求" hint="选传，支持多个文件"/>
+                <UploadMaterialSlot grouped v-model="domesticInstructionFiles" title="说明书" hint="选传，支持多个文件"/>
                 <UploadMaterialSlot grouped v-model="domesticOtherFiles" title="其他" hint="选传，支持多个文件"/>
               </div>
             </div>
           </div>
         </el-col>
-        <el-col v-if="!isCeRenewal" :span="24" :xs="24">
-          <el-divider content-position="left">延续生效时的作废选择</el-divider>
-          <el-checkbox v-model="voidOriginalCertificate">延续生效后作废原注册证</el-checkbox>
-          <div v-if="historyLoading" role="status">正在读取可供选择的变更批件…</div>
-          <div v-else class="renewal-void-list">
-            <el-checkbox v-for="item in appliedChanges" :key="item.changeId" v-model="voidChangeIds" :value="String(item.changeId)">
-              作废变更批件 #{{ item.changeId }}（{{ renewalDateLabel(item.approvalDate) }} · {{ item.itemType ? formatRegistrationCertificateChangeType(item.itemType) : '注册证变更' }} · {{ item.originalFileName || (item.carried ? '沿用批件，原版本文件名不可见' : '未记录文件名') }}）
-            </el-checkbox>
-          </div>
-          <el-alert title="此处只记录选择；原证和变更批件会等续证到达生效日后再作废。" type="info" :closable="false" />
-        </el-col>
+        <el-col v-if="!isCeRenewal" :span="24"><el-alert title="生效日期决定换证时间；延续获批日期之前的历史批件在换证时失效，同日及之后仍有效的批件继续使用。" type="info" :closable="false" /></el-col>
       </el-row>
     </el-form>
 
-    <el-alert v-if="historyError || submitError" :title="historyError || submitError" type="error" show-icon :closable="false" />
+    <el-alert v-if="submitError" :title="submitError" type="error" show-icon :closable="false" />
 
     <template #footer>
-      <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
-      <el-button :loading="saving" :disabled="historyLoading || !!historyError" type="primary" @click="submit">提交审批</el-button>
+      <el-button :disabled="saving" @click="embedded ? emit('cancel') : dialogVisible = false">取消</el-button>
+      <el-button :loading="saving" type="primary" @click="submit">提交审批</el-button>
     </template>
-  </el-dialog>
+  </component>
 </template>
 
 <script setup lang="ts">
+import { trackDraft, type DraftState } from '../shared/draftState'
+import { addNaturalYears } from '../shared/validityDates'
+import { ElDialog } from 'element-plus'
+import InlineFormFrame from '../shared/InlineFormFrame.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import OptionalCeMaterials from '../shared/OptionalCeMaterials.vue'
 import {
   submitRegistrationCertificateRenewal,
-  getRegistrationCertificateHistory,
-  type DccRegistrationCertificateHistoryItemVO,
   type DccRegistrationCertificatePageItemVO
 } from '@/api/dcc/registrationCertificate'
-import { getRegistrationArchive } from '@/api/dcc/registrationCertificate/archive'
 import { createSubmissionKey } from '../shared/submissionKey'
 const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
-import { isFiling, parseFacts, classificationOptions, isStandardClassification } from '../shared/facts'
-import { formatRegistrationCertificateChangeType } from '../shared/changeDisplay'
+import { isFiling, parseFacts, classificationOptions, isStandardClassification, emptyFacts, ceRecordError, type CertificateFacts } from '../shared/facts'
+import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
 import {
@@ -187,6 +193,9 @@ import {
 defineOptions({ name: 'RegistrationCertificateRenewalDialog' })
 
 const props = defineProps<{
+  embedded?: boolean
+  retry?: { id: number | string; approvalDate: string; effectiveDate?: string; expiryDate: string;
+    categoryChanged?: boolean; classification?: string; certificateNo?: string; originalName?: string; ceCertificatesJson?: string }
   modelValue: boolean
   certificate?: Pick<DccRegistrationCertificatePageItemVO, 'certificateId' | 'rowVersion' | 'versionId' | 'productName' | 'effectiveDate' | 'expiryDate' | 'factsJson' | 'certificateNo'>
 }>()
@@ -194,38 +203,22 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   saved: []
+  cancel: []; draftState: [DraftState]
 }>()
 
 const message = useMessage()
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const submitError = ref('')
-const historyLoading = ref(false)
-const historyError = ref('')
 const fileList = ref<UploadUserFile[]>([])
 const selectedFile = ref<File | null>(null)
-const attachments = ref<UploadUserFile[]>([])
-const domesticModelFiles=ref<UploadUserFile[]>([]),domesticTechnicalFiles=ref<UploadUserFile[]>([]),domesticOtherFiles=ref<UploadUserFile[]>([])
+const domesticModelFiles=ref<UploadUserFile[]>([]),domesticTechnicalFiles=ref<UploadUserFile[]>([]),domesticOtherFiles=ref<UploadUserFile[]>([]),domesticInstructionFiles=ref<UploadUserFile[]>([])
 const ceProductProofFiles = ref<UploadUserFile[]>([])
 const ceDocFiles = ref<UploadUserFile[]>([])
 const ceIfuFiles = ref<UploadUserFile[]>([])
 const ceOtherFiles = ref<UploadUserFile[]>([])
-const voidOriginalCertificate = ref(false)
-const voidChangeIds = ref<string[]>([])
-type RenewalChange = Pick<DccRegistrationCertificateHistoryItemVO, 'changeId' | 'changeStatus' | 'approvalDate' | 'originalFileName'> & { carried?: boolean; itemType?: DccRegistrationCertificateHistoryItemVO['itemType'] }
-const historyRows = ref<RenewalChange[]>([])
-let historyRequest = 0
-const appliedChanges = computed(() => [...new Map(historyRows.value
-  .filter((item) => item.changeId != null && item.changeStatus === 'APPLIED')
-  .map((item) => [String(item.changeId), item])).values()])
-const renewalDateLabel = (value: unknown) => {
-  if (Array.isArray(value) && value.length === 3 && value.every(part => Number.isInteger(Number(part)))) {
-    const [year, month, day] = value.map(Number)
-    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-  }
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value
-  return '\u65e5\u671f\u672a\u8bb0\u5f55'
-}
+const ceFacts = ref<CertificateFacts>(emptyFacts())
+let formGeneration = 0
 const RENEWAL_DATE_ORDER_MESSAGE = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const RENEWAL_APPROVAL_DATE_MESSAGE = '批准日期不能晚于当前日期'
 
@@ -241,6 +234,7 @@ const form = reactive({
 const certificate = computed(() => props.certificate)
 const currentFacts = computed(() => certificate.value ? parseFacts(certificate.value.factsJson) : undefined)
 const isCeRenewal = computed(() => currentFacts.value?.certificateType === 'CE')
+watch(() => form.classification, value => { if (isCeRenewal.value) ceFacts.value.classification = value })
 const currentCertificateNo = computed(() => {
   if (!certificate.value) return ''
   const facts = parseFacts(certificate.value.factsJson)
@@ -248,57 +242,49 @@ const currentCertificateNo = computed(() => {
     ? facts.ceCertificates?.at(-1)?.certificateNo ?? ''
     : certificate.value.certificateNo
 })
-const retainedApprovals = async (certificateId: string | number, versionId: string | number, ids: Array<string | number>) => {
-  const retained = new Set(ids.map(String))
-  const archive = await getRegistrationArchive(certificateId, versionId)
-  const decisions = archive.domesticDecisions.filter((row) => retained.has(String(row.changeId)))
-  if (new Set(decisions.map((row) => String(row.changeId))).size !== retained.size) {
-    throw new Error('沿用批件记录不完整，请刷新注册证后重试')
-  }
-  const active = decisions.filter((row) => row.status === 'APPLIED')
-  const originals = new Map(archive.files.filter(file => file.ownerType === 'CHANGE' &&
-    file.fileKind === 'CHANGE_APPROVAL' && file.fileStatus === 'BOUND' &&
-    String(file.accessVersionId) === String(versionId)).map(file => [String(file.ownerId), file.originalName]))
-  // 有权查看原版本时可同时核对变更项目。
-  const visible = new Set(archive.relatedVersionIds.map(String))
-  const sources = [...new Set(active.map((row) => String(row.sourceVersionId)).filter((id) => visible.has(id)))]
-  const history = (await Promise.all(sources.map((id) => getRegistrationCertificateHistory(certificateId, id)))).flat()
-  const visibleRows = new Map(history.filter((row) => row.changeStatus === 'APPLIED' && row.originalFileName)
-    .map((row) => [String(row.changeId), row]))
-  return active.map((row) => ({
-    changeId: row.changeId, changeStatus: row.status, approvalDate: row.approvalDate,
-    originalFileName: originals.get(String(row.changeId)) ?? visibleRows.get(String(row.changeId))?.originalFileName,
-    itemType: visibleRows.get(String(row.changeId))?.itemType, carried: true
-  }))
-}
+const currentProductName = computed(() => {
+  const names = [currentFacts.value?.productNameEn?.trim(), certificate.value?.productName?.trim()]
+  return [...new Set(names.filter(Boolean))].join(' · ')
+})
+const currentNumbers = computed(() => isCeRenewal.value
+  ? currentFacts.value?.ceCertificates?.map(row => row.certificateNo).filter(Boolean).join('、') || certificate.value?.certificateNo
+  : currentCertificateNo.value)
+const originalExpiry = computed(() => formatRegistrationCertificateDate(certificate.value?.expiryDate))
+const nextEffective = computed(() => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(originalExpiry.value) || isCeRenewal.value) return ''
+  const next = new Date(originalExpiry.value + 'T00:00:00Z')
+  next.setUTCDate(next.getUTCDate() + 1)
+  return next.toISOString().slice(0, 10)
+})
+const renewalDifference = computed(() => {
+  if (!form.effectiveDate || !nextEffective.value || form.effectiveDate === nextEffective.value) return ''
+  const difference = form.effectiveDate < nextEffective.value ? '与原证有效期重叠' : '与原证有效期之间存在空档'
+  return '所填生效日 ' + form.effectiveDate + ' ' + difference + '，请核对。'
+})
 
-watch(() => [props.modelValue, props.certificate], async (_, previous) => {
-  if (props.modelValue && previous) resetForm()
-  const request = ++historyRequest
-  historyRows.value = []
-  historyLoading.value = false
-  historyError.value = ''
-  voidChangeIds.value = []
-  voidOriginalCertificate.value = false
+watch(() => [props.modelValue, props.certificate, props.retry], (_, previous) => {
+  if (previous) resetForm()
+  ++formGeneration
   if (!props.modelValue || !props.certificate) return
+  const retry = props.retry
   form.classification = currentFacts.value?.classification ?? ''
+  if (!isCeRenewal.value && nextEffective.value) form.expiryDate = addNaturalYears(originalExpiry.value, 5)
   if (isCeRenewal.value) {
+    ceFacts.value = JSON.parse(JSON.stringify(currentFacts.value))
     form.certificateNo = currentCertificateNo.value
-    return
   }
-  const { certificateId, versionId, factsJson } = props.certificate
-  historyLoading.value = true
-  submitError.value = ''
-  try {
-    const rows = await getRegistrationCertificateHistory(certificateId, versionId)
-    const ids = parseFacts(factsJson).domesticChangeIds
-    const carried = ids?.length ? await retainedApprovals(certificateId, versionId, ids) : []
-    if (request === historyRequest) historyRows.value = [...carried, ...rows]
-  } catch (error) {
-    if (request === historyRequest) historyError.value = resolveRegistrationCertificateUserMessage(error, '读取历史变更批件失败')
-  } finally {
-    if (request === historyRequest) historyLoading.value = false
+  if (!retry) return
+  form.approvalDate = retry.approvalDate ?? ''
+  if (isCeRenewal.value) form.expiryDate = retry.expiryDate ?? ''
+  else {
+    form.effectiveDate = retry.effectiveDate ?? ''
+    form.categoryChanged = !!retry.categoryChanged
   }
+  if (isCeRenewal.value || form.categoryChanged) {
+    form.certificateNo = retry.certificateNo ?? ''
+    form.classification = retry.classification ?? form.classification
+  }
+  if (isCeRenewal.value && retry.ceCertificatesJson) ceFacts.value.ceCertificates = JSON.parse(retry.ceCertificatesJson)
 }, { immediate: true })
 
 const dialogVisible = computed({
@@ -375,7 +361,7 @@ const rules = reactive<FormRules>({
   certificateNo: [
     {
       validator: (_rule, value: string, callback) => {
-        if ((isCeRenewal.value || form.categoryChanged) && !value?.trim()) {
+        if (!isCeRenewal.value && form.categoryChanged && !value?.trim()) {
           callback(new Error('请输入延续后的注册证号'))
           return
         }
@@ -399,28 +385,24 @@ const rules = reactive<FormRules>({
 })
 
 const resetForm = () => {
-  ++historyRequest
+  ++formGeneration
   submissionKey.clear()
   submitError.value = ''
+  domesticInstructionFiles.value = []
   form.approvalDate = ''
   form.effectiveDate = ''
   form.expiryDate = ''
   form.categoryChanged = false
   form.certificateNo = ''
   form.classification = ''
+  ceFacts.value = emptyFacts()
   fileList.value = []
   selectedFile.value = null
-  attachments.value = []
   domesticModelFiles.value=[];domesticTechnicalFiles.value=[];domesticOtherFiles.value=[]
   ceProductProofFiles.value = []
   ceDocFiles.value = []
   ceIfuFiles.value = []
   ceOtherFiles.value = []
-  voidOriginalCertificate.value = false
-  voidChangeIds.value = []
-  historyRows.value = []
-  historyLoading.value = false
-  historyError.value = ''
   formRef.value?.clearValidate()
 }
 
@@ -450,14 +432,13 @@ const submit = async () => {
   if (saving.value || !props.modelValue) return
   saving.value = true
   try {
-    await submitRenewal(historyRequest)
+    await submitRenewal(formGeneration)
   } finally {
     saving.value = false
   }
 }
 
 const submitRenewal = async (request: number) => {
-  if (!isCeRenewal.value && (historyLoading.value || historyError.value)) return
   submitError.value = ''
   if (isFiling(currentFacts.value) || form.classification === '第一类') {
     submitError.value = '备案凭证不办理延续'
@@ -469,9 +450,13 @@ const submitRenewal = async (request: number) => {
   }
   if (!formRef.value) return
   const valid = await formRef.value.validate(() => undefined)
-  if (!valid || request !== historyRequest || !props.modelValue) return
+  if (!valid || request !== formGeneration || !props.modelValue) return
   if (!props.certificate) {
     message.error('缺少当前注册证行，无法提交延续申请')
+    return
+  }
+  if (!isCeRenewal.value && nextEffective.value && form.expiryDate !== addNaturalYears(originalExpiry.value, 5)) {
+    submitError.value = '延续到期日应为原证到期日加五年，请重新核对'
     return
   }
   if (!selectedFile.value) {
@@ -487,7 +472,13 @@ const submitRenewal = async (request: number) => {
     return
   }
 
+  if (isCeRenewal.value) {
+    const ceError = ceRecordError(ceFacts.value, currentFacts.value)
+    if (ceError) { submitError.value = ceError; return }
+    form.certificateNo = ceFacts.value.ceCertificates!.at(-1)!.certificateNo!.trim()
+  }
   const payload = new FormData()
+  if (props.retry) payload.append('sourceRequestId', String(props.retry.id))
   payload.append('approvalDate', form.approvalDate)
   if (!isCeRenewal.value) payload.append('effectiveDate', form.effectiveDate)
   payload.append('expiryDate', form.expiryDate)
@@ -498,10 +489,11 @@ const submitRenewal = async (request: number) => {
     payload.append('certificateNo', form.certificateNo.trim())
     payload.append('classification', form.classification.trim())
   }
+  if (isCeRenewal.value) payload.append('ceCertificatesJson', JSON.stringify(ceFacts.value.ceCertificates))
   payload.append('file', selectedFile.value)
-  if (!isCeRenewal.value) {
-    payload.append('voidOriginalCertificate', String(voidOriginalCertificate.value))
-    voidChangeIds.value.forEach((id) => payload.append('voidChangeIds', id))
+  for (const item of domesticInstructionFiles.value) {
+    if (!item.raw) throw new Error('说明书文件内容丢失，请重新选择')
+    payload.append('domesticInstructionFiles', item.raw)
   }
   const appendFiles = (key: string, files: UploadUserFile[]) => files.every((item) => {
     if (!item.raw) {
@@ -522,21 +514,23 @@ const submitRenewal = async (request: number) => {
       payload,
       submissionKey.get()
     )
-    if (request !== historyRequest) return
+    if (request !== formGeneration) return
     submissionKey.clear()
     message.success('延续注册证已提交注册部经理审批')
     dialogVisible.value = false
     emit('saved')
   } catch (error) {
-    if (request !== historyRequest) return
+    if (request !== formGeneration) return
     const messageText = resolveRegistrationCertificateUserMessage(error, '提交延续申请失败')
     submitError.value = messageText.includes('流程定义不存在')
       ? '未找到注册证延续审批流程。请联系流程配置负责人核对延续流程及业务绑定后重试。'
       : messageText
   }
 }
+trackDraft(() => dialogVisible.value && !!certificate.value, () => saving.value, () => ({form,ceFacts:ceFacts.value,fileList:fileList.value,domesticModelFiles:domesticModelFiles.value,domesticTechnicalFiles:domesticTechnicalFiles.value,domesticInstructionFiles:domesticInstructionFiles.value,domesticOtherFiles:domesticOtherFiles.value,ceProductProofFiles:ceProductProofFiles.value,ceDocFiles:ceDocFiles.value,ceIfuFiles:ceIfuFiles.value,ceOtherFiles:ceOtherFiles.value}), state => emit('draftState', state))
 </script>
 
+<style src="../upload/creationForm.css"></style>
 <style lang="scss">
 .registration-certificate-renewal-dialog {
   .upload-material-grid {

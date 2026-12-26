@@ -110,6 +110,7 @@ try:
   FixtureDB().query((sqlroot/(mid+'.sql')).read_text('utf8'))
   # The current release contract follows the latest forward trigger migration.
   FixtureDB().query((sqlroot/'20261211_dcc_registration_certificate_attribute_modification.sql').read_text('utf8'))
+  FixtureDB().query((sqlroot/'20261223_dcc_registration_certificate_project_identity.sql').read_text('utf8'))
   contract=(sqlroot/'database-contracts/dcc-certificate-retained-delete.sql').read_text('utf8')
   assert FixtureDB().query(contract)=='DATABASE_CONTRACT_PASS:dcc-certificate-retained-delete'
   checks.append(environment+': corrected forward migration and repeat succeed after disposal; deleted-certificate snapshots remain identical; undelete, later mutation and physical deletion blocked')
