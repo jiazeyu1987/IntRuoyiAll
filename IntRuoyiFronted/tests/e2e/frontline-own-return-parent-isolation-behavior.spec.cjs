@@ -50,15 +50,27 @@ test('PQC真实刷新入口只定位本人原退回订单、事件及复核轮�
    await page.refreshPqcActiveOrdersAndEnsureSelection()
    assert.deepEqual(calls,[['clear'],['invalidate',413],['order',413],['process',31],['task',55]])
    assert.equal(selectedPqcInspectionRuleKey.value,'PATROL');assert.equal(selectedPqcPatrolRound.value,2)
+   calls.length=0
+   values.handleSelectActiveOrder=async order=>{
+    state.selectedActiveOrder=order
+    state.processOptions=[{...process,pqcTaskOptions:[{...option,taskStatus:'SUBMITTED',returnedSubmission:undefined}]}]
+   }
+   const closed=functions(['initializePqcReturnedSelection'],values,'let initialHandoffEpoch=0;')
+   await assert.rejects(closed.initializePqcReturnedSelection(),/原检验已重新提交/)
+   assert.deepEqual(calls,[['clear'],['invalidate',413]])
   }
  }
 })
 for(const pqc of [false,true])test(`实际${pqc?'PQC原表单':'生产隔离'}mount旧RETURN不加载或默认选择当前新周期`,async()=>{
  const calls=[],errors=[],catalog=vue.ref([])
  const values={initialHandoffEpoch:0,frontlinePagePath:'/fill',route:{path:'/fill'},document:{addEventListener:()=>{}},window:{addEventListener:()=>{}},syncPqcFullscreenState:()=>{},handlePqcForegroundRefresh:()=>{},refreshProductionReturnsOnFocus:()=>{},handlePqcBeforeUnload:()=>{},scheduleProductionViewportScaleUpdate:()=>{},isPqcMode:{value:pqc},ResizeObserver:class{observe(){}},frontlinePanelRef:{value:null},hasInitialHandoffQuery:{value:false},hasReturnNotification:{value:!pqc},frontlineInitializing:vue.ref(true),draft:{fieldValues:{}},buildPqcFieldValues:()=>({}),hydrateContextFromRoute:()=>{if(!pqc)throw Error('generic hydrate must not run')},FrontlineTemplateApi:{getCatalog:async()=>[{code:'formal'}]},clearFrontlineEntryState:()=>calls.push('isolate'),catalog,initializeInitialHandoffSelection:()=>{throw Error('initial handoff must not run')},refreshPqcActiveOrdersAndEnsureSelection:()=>calls.push('pqc-original-return'),initializeProductionSelection:()=>{throw Error('generic production must not run')},showFrontlineError:e=>errors.push(e)}
+ const intervals=[]
+ values.pollPqcTaskLocks=()=>{}
+ values.window.setInterval=(handler,ms)=>{assert.equal(handler,values.pollPqcTaskLocks);return intervals.push(ms)}
  const mount=ast.statements.find(s=>ts.isExpressionStatement(s)&&s.expression.expression?.getText(ast)==='onMounted').expression.arguments[0].getText(ast)
- const code=ts.transpileModule('let productionViewportResizeObserver;let initialHandoffPageMounted=false;const mount='+mount,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
+ const code=ts.transpileModule('let pqcLockTimer,productionViewportResizeObserver;let initialHandoffPageMounted=false;const mount='+mount,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText
  await Function(...Object.keys(values),code+';return mount;')(...Object.values(values))()
+ assert.deepEqual(intervals,pqc?[15000]:[])
  assert.deepEqual(calls,[pqc?'pqc-original-return':'isolate']);assert.deepEqual(errors,[]);assert.equal(catalog.value[0].code,'formal')
 })
 test('实际隔离方法清空既有新周期与填写上下文并终止旧选择响应',()=>{

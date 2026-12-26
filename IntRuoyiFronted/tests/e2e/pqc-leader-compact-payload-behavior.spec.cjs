@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.resolve(__dirname,
 const helpers = source.slice(source.indexOf('const parsePqcOriginalPayload ='),
   source.indexOf('const normalizeProductionParameterStatus ='))
 const resolver = source.slice(source.indexOf('const resolvePqcItemSnapshotDetails ='),
-  source.indexOf('const pqcDetailRows ='))
+  source.indexOf('const pagedPqcDetailRows ='))
 const quantities = source.slice(source.indexOf('const formatSubmissionQuantity ='),
   source.indexOf('const resolveSubmissionLossQuantityValue ='))
 const inspectionType = source.slice(source.indexOf('const resolvePqcInspectionTypeText ='),
@@ -19,7 +19,7 @@ const context = {
   parseExactIntegerJson: JSON.parse,
   isRecord: value => value !== null && typeof value === 'object' && !Array.isArray(value),
   activeLeaderTab: { value: 'PQC' }, isPqcFormHistoryTab: { value: false },
-  computed: getter => ({ get value() { return getter() } }), submissionList: { value: [] }, console
+  computed: getter => ({ get value() { return getter() } }), submissionList: { value: [] }, detail: {}, console
 }
 vm.createContext(context)
 vm.runInContext(ts.transpileModule(helpers + resolver + quantities + inspectionType + `
@@ -27,6 +27,7 @@ globalThis.resolveItems = resolvePqcItemSnapshotDetails
 globalThis.displayItems = resolvePqcInspectionItemItems
 globalThis.sampleSummary = resolvePqcSampleSummary
 Object.assign(globalThis, { submissionTableRows, submissionCellSpan, submissionTableRowKey,
+  pqcDetailRows, pqcDetailProductionQuantity, missingPqcSubmissions,
   resolveSubmissionCompletionQuantity, resolvePqcListJudgement, isSubmissionHead, submissionEvent, formatPqcQuantitySummary })
 `, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
@@ -103,6 +104,32 @@ const task = (id, inspectionType, counts) => ({
 const patrol = task(2, 'PATROL', [125, 32, 125, 32, 32])
 const initial = task(1, 'FIRST', [13, 5, 13, 5, 5])
 const submissions = [patrol, initial]
+const submitted = (row, total) => ({
+  ...row, actualEmployeeUserName: '检验员' + row.id, submittedAt: row.id,
+  originalPayloadJson: JSON.stringify({ ...JSON.parse(row.originalPayloadJson), inspectionTotal: total })
+})
+context.detail.value = {
+  ...patrol,
+  pqcProcessSubmissions: [submitted(initial, 1800), submitted(patrol, 1800),
+    submitted({ ...patrol, id: 3, roundNo: 2 }, 900)]
+}
+const processRows = Array.from(context.pqcDetailRows.value)
+assert.equal(processRows.length, 15, 'Show every task without duplicating the selected snapshot')
+assert.equal(context.pqcDetailProductionQuantity.value, '1800 支、900 支')
+assert.deepEqual(processRows.filter(row => row.itemCode === 'P0').map(row =>
+  [row.inspectionType, row.roundNo, row.actualEmployeeUserName, row.submittedAt,
+    row.inspectionTotal, row.submittedSampleCount, row.lossQuantity]), [
+  ['FIRST', 1, '检验员1', 1, 1800, 13, 1],
+  ['PATROL', 1, '检验员2', 2, 1800, 125, 2],
+  ['PATROL', 2, '检验员3', 3, 900, 125, 2]
+])
+context.detail.value.pqcProcessSubmissions.push({ id: 4, originalPayloadJson: '{}' })
+assert.deepEqual(Array.from(context.missingPqcSubmissions.value), [4])
+const detailTab = source.slice(source.indexOf('data-pqc-leader-detail-tab'), source.indexOf('</ContentWrap>', source.indexOf('data-pqc-leader-detail-tab')))
+assert.match(detailTab, /:data="resolveRows\(pqcDetailRows\)"/)
+assert.match(detailTab, /:limit="Math.max\(1, pqcDetailTotal\)"/)
+assert.match(detailTab, /label="生产数量"[\s\S]*pqcDetailProductionQuantity/)
+assert.match(detailTab, /formatSubmissionQuantity\(row.inspectionTotal\)/)
 context.submissionList.value = submissions
 const rows = Array.from(context.submissionTableRows.value)
 assert.equal(rows.length, 10)

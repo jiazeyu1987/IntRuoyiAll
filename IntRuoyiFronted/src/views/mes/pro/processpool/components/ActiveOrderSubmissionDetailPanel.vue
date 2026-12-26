@@ -1535,7 +1535,7 @@
                       </button>
                     </template>
                     <span v-if="!row.approverSignatures.length">
-                      {{ blankSummaryField }}
+                      {{ row.reviewStatusText }}
                     </span>
                   </td>
                 </tr>
@@ -3994,7 +3994,7 @@ interface ActiveOrderPqcLossReportRow {
   disposalMethodText: string
   productionOperatorDateText: string
   inspectorConfirmationDateText: string
-  approverDateText: string
+  reviewStatusText: string
   productionOperatorSignatures: TeamLeaderActiveOrderSignatureDetailRespVO[]
   inspectorSignatures: TeamLeaderActiveOrderSignatureDetailRespVO[]
   approverSignatures: TeamLeaderActiveOrderSignatureDetailRespVO[]
@@ -4314,9 +4314,11 @@ const pqcLossReportRows = computed<ActiveOrderPqcLossReportRow[]>(() => {
       const productionSignatures = resolveLossProductionSignatures(submission)
       const productionOperatorDateText = formatLossReportSignaturesDateText(productionSignatures)
       const latestPqcSubmitterSignature = resolveLatestSignature(submission.submitterSignatures)
-      const latestPqcReviewerSignature = resolveLatestSignature(submission.reviewerSignatures)
+      // 驳回也会生成复核签名，只有本行全部复核通过才能作为批准签名展示。
+      const statuses = submission.reviewStatuses ?? []
+      const approved = statuses.length > 0 && statuses.every(status => status === 'APPROVED')
+      const approver = approved ? resolveLatestSignature(submission.reviewerSignatures) : undefined
       const inspectorSignatures = latestPqcSubmitterSignature ? [latestPqcSubmitterSignature] : []
-      const approverSignatures = latestPqcReviewerSignature ? [latestPqcReviewerSignature] : []
       rows.push({
         key: [
           submission.qaProcessId,
@@ -4331,10 +4333,10 @@ const pqcLossReportRows = computed<ActiveOrderPqcLossReportRow[]>(() => {
         disposalMethodText: '☑ 报废　☐ 其他：',
         productionOperatorDateText,
         inspectorConfirmationDateText: formatLossReportSignatureDateText(latestPqcSubmitterSignature),
-        approverDateText: formatLossReportSignatureDateText(latestPqcReviewerSignature),
+        reviewStatusText: approved && !approver ? '已批准（缺少签名）' : resolvePqcReviewStatusText(submission),
         productionOperatorSignatures: productionSignatures,
         inspectorSignatures,
-        approverSignatures
+        approverSignatures: approver ? [approver] : []
       })
   }
   return rows

@@ -74,6 +74,9 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
       publishEdhrSuccess() {}, isCurrent: () => true
     },
     assertPqcSignatureAndQuantityReady() {},
+    verifyPendingPqcSubmission: async (payloads, current) => current() &&
+      payloads.every(p => context.allSwitchablePqcProcessOptions.value.some(process =>
+        process.pqcTaskOptions.some(task => task.pqcTaskId === p.pqcTaskId && task.taskStatus === 'PENDING'))),
     assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
     cloneDeep: plain, deviceState: { selectedEmployee: { userId: 9 }, selectedActiveOrder: { activeOrderId: 1 } },
     pqcActionInProgress: { value: false }, pqcSignatureDialogVisible: { value: true },

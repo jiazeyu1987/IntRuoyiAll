@@ -257,6 +257,14 @@ public class MesProcessPoolTeamLeaderController {
         return success(workbenchService.getSubmissionDetail(SecurityFrameworkUtils.getLoginUserId(), leaderType, id));
     }
 
+    @GetMapping("/submission/pqc-process-detail")
+    @Operation(summary = "按活跃订单和检验工序查询组长可查看的PQC项目")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
+    public CommonResult<ProcessPoolTimelineDetailRespVO> getPqcProcessDetail(
+            @RequestParam("id") Long id, @RequestParam("history") boolean history) {
+        return success(workbenchService.getPqcProcessDetail(SecurityFrameworkUtils.getLoginUserId(), id, history));
+    }
+
     @org.springframework.web.bind.annotation.DeleteMapping("/submission/delete-orphan")
     @Operation(summary = "删除没有对应活跃订单的生产报工记录")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:review')")

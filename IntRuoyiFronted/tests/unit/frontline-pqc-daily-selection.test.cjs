@@ -101,6 +101,7 @@ function orderHarness(processes) {
     currentLoginUserId: ref(7), confirmPqcPageLeave: () => true,
     clearFrontlineError() {}, showFrontlineError: error => errors.push(String(error)),
     clearPqcExecutionSelection() {}, applyActiveOrderToContext() {}, closePicker() {},
+    applyPqcTaskLocks() {},
     clearPqcLocalTaskData: ids => clearedTaskIds.push(...ids),
     rememberSelectedPqcActiveOrder() {}, readLastSelectedPqcActiveOrderId: () => order.activeOrderId,
     loadFrontlinePqcActiveOrders: async () => [order],

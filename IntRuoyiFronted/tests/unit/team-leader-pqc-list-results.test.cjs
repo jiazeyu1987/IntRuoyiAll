@@ -16,6 +16,7 @@ const helpers = new Set([
   'normalizePqcSubmittedValues', 'normalizePqcItemLossQuantity', 'resolvePqcPayloadScrapQuantity',
   'toPqcItemSnapshotDetail', 'normalizePqcItemSnapshotDetails', 'resolvePqcItemSnapshotDetails',
   'resolvePqcEventItems', 'matchPqcInspectionItems', 'resolvePqcInspectionTasks',
+  'flattenPqcInspectionItems', 'resolvePqcInspectionTypeText', 'formatPqcProductionQuantity',
   'resolvePqcInspectionItemItems', 'resolvePqcSampleSummary'
 ])
 const declarations = ast.statements.filter(ts.isVariableStatement)
@@ -23,12 +24,28 @@ const declarations = ast.statements.filter(ts.isVariableStatement)
 const code = ts.transpileModule([
   read('utils/exactIntegerJson.ts').replace('export const', 'const'),
   ...declarations.map(s => s.getText(ast)),
-  'return { formatSubmissionQuantity, resolveSubmissionCompletionQuantity, resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement }'
+  'return { formatSubmissionQuantity, resolveSubmissionCompletionQuantity, resolveSubmissionLossQuantity, resolvePqcSampleSummary, formatPqcJudgement, resolvePqcInspectionTasks, formatPqcProductionQuantity }'
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 const createHelpers = new Function('activeLeaderTab', 'displayDecimal', code)
 const { displayDecimal } = require('../helpers/decimalDisplay.cjs')
 const { resolveSubmissionLossQuantity: loss, resolvePqcSampleSummary: summary, formatPqcJudgement: result } =
   createHelpers({ value: 'PQC' }, displayDecimal)
+
+test('PQC review keeps inspection type and round visible beside the item', () => {
+  const columns = ast.statements.filter(ts.isVariableStatement)
+    .flatMap(s => [...s.declarationList.declarations])
+    .find(d => d.name.getText(ast) === 'pqcSubmissionDefaultColumns')
+  const defaults = Function('return ' + columns.initializer.getText(ast))()
+  const task = defaults[defaults.findIndex(c => c.key === 'inspectionItems') + 1]
+  assert.equal(task.key, 'inspectionTask')
+  assert.equal(task.hideable, false)
+  const template = parse(read('views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')).descriptor.template.content
+  const itemEnd = template.indexOf('</el-table-column>', template.indexOf('prop="inspectionItems"'))
+  const nextColumn = template.slice(itemEnd + '</el-table-column>'.length).split('</el-table-column>')[0]
+  assert.match(nextColumn, /prop="inspectionTask"/)
+  assert.match(nextColumn, /resolvePqcInspectionTypeText\(row.inspectionType\)/)
+  assert.match(nextColumn, /row.roundNo/)
+})
 
 test('production report and history show 支 for all four quantities and preserve missing values', () => {
   const production = createHelpers({ value: 'PRODUCTION' }, displayDecimal)
@@ -42,6 +59,21 @@ test('production report and history show 支 for all four quantities and preserv
   assert.equal(production.formatSubmissionQuantity(row.processReportedQuantity), '3819.00 支')
   assert.equal(production.resolveSubmissionLossQuantity(row), '0 支')
   assert.equal(production.formatSubmissionQuantity(null), '--')
+})
+
+test('PQC detail uses the submitted sampling lot size and distinguishes grouped rounds', () => {
+  const { resolvePqcInspectionTasks, formatPqcProductionQuantity } = createHelpers({ value: 'PQC' }, displayDecimal)
+  const quantity = row => formatPqcProductionQuantity(resolvePqcInspectionTasks(row))
+  const snapshot = (roundNo, inspectionTotal) => JSON.stringify({
+    inspectionType: 'PATROL', roundNo, inspectionTotal, actualInspectionQuantity: 125, scrapQuantity: 2
+  })
+  const row = { workOrderQuantity: 5000, originalPayloadJson: snapshot(1, 1800) }
+  assert.equal(quantity(row), '1800 支')
+  assert.equal(quantity({ ...row, originalPayloadJson: snapshot(1) }), '--')
+  const grouped = second => quantity({ ...row, groupedOriginalPayloadJsons: [row.originalPayloadJson, snapshot(2, second)] })
+  assert.equal(grouped(1800), '1800 支')
+  assert.equal(grouped(900), '巡检 / 第 1 轮：1800 支；巡检 / 第 2 轮：900 支')
+  assert.equal(grouped(undefined), '巡检 / 第 1 轮：1800 支；巡检 / 第 2 轮：--')
 })
 
 function inspection(pqcResult, scrapQuantity, resultType, sampleValues) {
