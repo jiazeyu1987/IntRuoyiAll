@@ -935,6 +935,51 @@
           AND pool_event.id = #{id}
     </select>
 
+    <!-- 按提交时的检验工序区分同名工序。逐事件读取，不按签名组取代表行。 -->
+    <select id="selectPqcProcessSubmissions"
+            resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO$PqcProcessSubmission">
+        SELECT pool_event.id,
+               pool_event.server_submit_time AS submittedAt,
+               COALESCE(NULLIF(inspector.nickname, ''), NULLIF(inspector.username, '')) AS actualEmployeeUserName,
+               task.inspection_type AS inspectionType,
+               task.round_no AS roundNo,
+               COALESCE(latest_submission_review.review_status, 'PENDING') AS submissionReviewStatus,
+               CAST(pool_event.raw_payload AS CHAR) AS originalPayloadJson
+        FROM mes_pro_process_pool_event selected_event
+        JOIN mes_pro_process_pool_event pool_event
+          ON pool_event.tenant_id = selected_event.tenant_id
+         AND pool_event.work_order_id = selected_event.work_order_id
+         AND pool_event.qa_process_id = selected_event.qa_process_id
+         AND pool_event.event_type = 'PQC_INSPECTION' AND pool_event.deleted = 0
+        JOIN mes_pqc_inspection_task task
+          ON task.tenant_id = pool_event.tenant_id AND task.deleted = 0
+         AND pool_event.feedback_source_type = 'MES_PQC_INSPECTION_TASK'
+         AND task.id = pool_event.pqc_task_id AND task.active_order_id = #{activeOrderId}
+        LEFT JOIN system_users inspector
+          ON inspector.id = pool_event.actual_employee_id
+         AND inspector.tenant_id = pool_event.tenant_id AND inspector.deleted = 0
+        <include refid="LatestSubmissionReviewJoin"/>
+        WHERE selected_event.id = #{eventId} AND selected_event.deleted = 0
+          AND selected_event.event_type = 'PQC_INSPECTION'
+          AND pool_event.id IN
+          <foreach collection="allowedIds" item="allowedId" open="(" separator="," close=")">
+              #{allowedId}
+          </foreach>
+        <choose>
+            <when test="history">
+                AND latest_submission_review.review_status = 'APPROVED'
+            </when>
+            <otherwise>
+                AND (latest_submission_review.review_status IS NULL
+                     OR latest_submission_review.review_status IN ('PENDING', 'APPROVED'))
+                AND <include refid="CurrentPqcReviewSource">
+                        <property name="eventAlias" value="pool_event"/>
+                    </include>
+            </otherwise>
+        </choose>
+        ORDER BY pool_event.server_submit_time, pool_event.id
+    </select>
+
     <select id="selectPqcSubmissionGroupPayloadsByGroupIds"
             resultType="cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO">
         SELECT pool_event.id AS id,

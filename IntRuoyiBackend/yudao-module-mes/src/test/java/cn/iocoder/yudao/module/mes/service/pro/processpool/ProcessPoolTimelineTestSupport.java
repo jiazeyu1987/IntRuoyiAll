@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO.PqcProcessSubmission;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelinePageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackMaterialDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
@@ -11,6 +12,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -161,6 +163,12 @@ final class ProcessPoolTimelineTestSupport {
                     .filter(event -> Objects.equals(event.getId(), id))
                     .findFirst()
                     .orElse(null);
+        }
+
+        @Override
+        public List<PqcProcessSubmission> selectPqcProcessSubmissions(
+                Long eventId, Long activeOrderId, Set<Long> allowedIds, boolean history) {
+            throw new AssertionError("不应查询PQC工序详情");
         }
 
         @Override

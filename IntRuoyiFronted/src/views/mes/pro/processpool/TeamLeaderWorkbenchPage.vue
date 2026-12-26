@@ -578,6 +578,7 @@
       </div>
     </div>
     <UnifiedListTemplate
+      :key="isPqcFormHistoryTab ? 'pqc-history' : 'submissions'"
       table-key="mes.processPool.teamLeader.submissions"
       :query-model="queryParams"
       label-width="88px"
@@ -603,6 +604,7 @@
       @pagination="getSubmissionList"
       server-filter
       :server-filter-query="getSubmissionList"
+      :server-filter-query-version="() => submissionReadGeneration"
       :column-filter-definitions="listColumnFilterDefinitions3"
     >
       <template #after-column-settings>
@@ -775,6 +777,23 @@
                 data-pqc-leader-inspection-items
                 :data-pqc-inspection-item-code="row.pqcLine?.item?.itemCode"
               >{{ row.pqcLine?.item ? row.pqcLine.item.displayItemName : '缺少检验项目明细' }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="activeLeaderTab === 'PQC' && isSubmissionColumnVisible('inspectionTask')"
+            label="检验类型/轮次"
+            prop="inspectionTask"
+            :width="getSubmissionColumnWidthString('inspectionTask')"
+            :min-width="getSubmissionColumnMinWidthString('inspectionTask', 150)"
+          >
+            <template #default="{ row }">
+              <span data-pqc-leader-submission-task>
+                <el-tag
+                  :type="row.inspectionType === 'FIRST' ? 'primary' : row.inspectionType === 'PATROL' ? 'warning' : row.inspectionType === 'FINAL' ? 'success' : 'info'"
+                  effect="light"
+                >{{ resolvePqcInspectionTypeText(row.inspectionType) || '未标明' }}</el-tag>
+                第 {{ row.roundNo || '--' }} 轮
+              </span>
             </template>
           </el-table-column>
           <el-table-column
@@ -1024,20 +1043,6 @@
             <template #default="{ row }">
               <span data-pqc-leader-submission-product>
                 <ProductCodeLink v-if="row.productCode" :code="row.productCode" /><span v-else>{{ row.productName || '--' }}</span>
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="activeLeaderTab === 'PQC' && isSubmissionColumnVisible('inspectionTask')"
-            label="检验类型/轮次"
-            prop="inspectionTask"
-            :width="getSubmissionColumnWidthString('inspectionTask')"
-            :min-width="getSubmissionColumnMinWidthString('inspectionTask', 150)"
-          >
-            <template #default="{ row }">
-              <span data-pqc-leader-submission-task>
-                {{ resolvePqcInspectionTypeText(row.inspectionType) }} / 第
-                {{ row.roundNo || '--' }} 轮
               </span>
             </template>
           </el-table-column>
@@ -1378,7 +1383,7 @@
                   :data-team-leader-detail-event-id="String(row.id)"
                   @click="openDetail(submissionEvent(row))"
                 >
-                  详情
+                  {{ showPqcModuleTabs ? '工序详情' : '详情' }}
                 </el-button>
                 <el-button
                   v-if="!isProductionLeader && canReviewSubmission(row)"
@@ -1469,7 +1474,7 @@
       返回PQC管理
     </el-button>
     <div v-loading="detailLoading" class="team-leader-workbench__detail-tab-body">
-      <el-empty v-if="!detail && !detailLoading" description="请先在 PQC管理 列表点击详情" />
+      <el-empty v-if="!detail && !detailLoading" description="请先在 PQC管理 列表点击工序详情" />
       <template v-else-if="detail">
         <el-descriptions
           :column="1"
@@ -1478,10 +1483,10 @@
           label-width="400px"
           data-team-leader-structured-detail
         >
-          <el-descriptions-item label="服务端提交时间">
+          <el-descriptions-item v-if="!multiplePqcSubmissions" label="服务端提交时间">
             {{ formatDateTime(detail.submittedAt) }}
           </el-descriptions-item>
-          <el-descriptions-item :label="employeeDetailLabel">
+          <el-descriptions-item v-if="!multiplePqcSubmissions" :label="employeeDetailLabel">
             {{ detail.actualEmployeeUserName || '--' }}
           </el-descriptions-item>
           <el-descriptions-item label="工序">
@@ -1492,13 +1497,23 @@
           </el-descriptions-item>
           <el-descriptions-item
             v-if="isPqcSubmissionRow(detail)"
+            label="生产数量"
+            data-pqc-leader-detail-production-quantity
+          >
+            {{ pqcDetailProductionQuantity }}
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="isPqcSubmissionRow(detail) && !multiplePqcSubmissions"
             label="损耗数量"
             data-pqc-leader-detail-loss-quantity
           >
             {{ resolveSubmissionLossQuantity(detail) }}
           </el-descriptions-item>
 
-          <el-descriptions-item v-if="detail.pqcResult || detail.pqcSummary" label="本条记录的检验结论">
+          <el-descriptions-item v-if="multiplePqcSubmissions" label="本工序检验记录">
+            {{ pqcDetailTasks.length }} 条，逐条复核状态见明细
+          </el-descriptions-item>
+          <el-descriptions-item v-else-if="detail.pqcResult || detail.pqcSummary" label="本条记录的检验结论">
             <el-tag :type="resolvePqcTagType(detail.pqcResult)" effect="plain">
               {{ formatPqcJudgement(detail.pqcSummary || detail.pqcResult) }}
             </el-tag>
@@ -1507,6 +1522,12 @@
 
         <div v-if="isPqcSubmissionRow(detail)" class="team-leader-workbench__detail-standard-list">
           <div class="team-leader-workbench__submission-log-title">PQC项目明细</div>
+          <el-alert
+            v-if="missingPqcSubmissions.length"
+            type="error"
+            :closable="false"
+            :title="`检验记录 ${missingPqcSubmissions.join('、')} 缺少正式项目明细，无法完整复核`"
+          />
           <UnifiedListTemplate
             single-line-toolbar
             table-key="mes.processPool.teamLeader.pqcSubmissionDetailItems"
@@ -1518,19 +1539,21 @@
             :show-query-form="true"
             :show-column-settings="false"
             :total="pqcDetailTotal"
-            v-model:page="pqcDetailQuery.pageNo"
-            v-model:limit="pqcDetailQuery.pageSize"
+            :page="1"
+            :limit="Math.max(1, pqcDetailTotal)"
+            page-size-managed-by-parent
+            pagination-layout="total"
             :filter-rows="pqcDetailRows"
           >
             <template #table="{ resolveRows }">
               <el-table stripe
-                :data="resolveRows(pagedPqcDetailRows)"
+                :data="resolveRows(pqcDetailRows)"
                 border
                 size="small"
                 data-pqc-leader-item-snapshot-table
                 empty-text="PQC提交内容缺少正式项目明细"
               >
-                <el-table-column label="检验项目" min-width="120">
+                <el-table-column label="检验项目" min-width="140" fixed="left">
                   <template #default="{ row }">{{ row.displayItemName }}</template>
                 </el-table-column>
                 <el-table-column label="检验类型/轮次" min-width="120">
@@ -1538,15 +1561,29 @@
                     {{ resolvePqcInspectionTypeText(row.inspectionType) }} / 第 {{ row.roundNo || '--' }} 轮
                   </template>
                 </el-table-column>
+                <el-table-column v-if="multiplePqcSubmissions" label="检验员 / 提交时间" min-width="156">
+                  <template #default="{ row }">
+                    <div>{{ row.actualEmployeeUserName || '--' }}</div>
+                    <div>{{ formatDateTime(row.submittedAt) }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column v-if="multiplePqcSubmissions" label="复核状态" min-width="88">
+                  <template #default="{ row }">
+                    {{ row.submissionReviewStatus === 'APPROVED' ? '已复核' : '待复核' }}
+                  </template>
+                </el-table-column>
+                <el-table-column v-if="multiplePqcSubmissions" label="生产数量" min-width="100">
+                  <template #default="{ row }">{{ formatSubmissionQuantity(row.inspectionTotal) }}</template>
+                </el-table-column>
+                <el-table-column label="检验数量" min-width="100">
+                  <template #default="{ row }">{{ formatPqcItemQuantity(row) }}</template>
+                </el-table-column>
                 <el-table-column label="检验设备" min-width="140">
                   <template #default="{ row }">
                     {{ row.selectedEquipmentName || row.selectedEquipmentCode || '--' }}
                   </template>
                 </el-table-column>
                 <el-table-column label="设备编号" prop="selectedEquipmentNumber" min-width="130" />
-                <el-table-column label="检验数量" min-width="100">
-                  <template #default="{ row }">{{ formatPqcItemQuantity(row) }}</template>
-                </el-table-column>
                 <el-table-column label="损耗数量" min-width="100">
                   <template #default="{ row }">
                     <span data-pqc-leader-detail-item-loss-quantity>
@@ -1565,7 +1602,7 @@
                     </span>
                   </template>
                 </el-table-column>
-                <el-table-column label="判定" min-width="100">
+                <el-table-column label="判定" width="84" fixed="right">
                   <template #default="{ row }">{{
                     formatPqcJudgement(row.judgement || row.itemResult)
                   }}</template>
@@ -2763,6 +2800,13 @@
           </el-descriptions-item>
           <el-descriptions-item label="生产订单">
             <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="isPqcSubmissionRow(detail)"
+            label="生产数量"
+            data-pqc-leader-detail-production-quantity
+          >
+            {{ pqcDetailProductionQuantity }}
           </el-descriptions-item>
           <el-descriptions-item
             v-if="isPqcSubmissionRow(detail)"
@@ -4162,6 +4206,7 @@ import {
   getTeamLeaderActiveOrderPage,
   getTeamLeaderActiveOrderRelease,
   getTeamLeaderSubmissionDetail,
+  getTeamLeaderPqcProcessDetail,
   getTeamLeaderSubmissionPage,
   linkPqcFormalEmployee,
   linkFormalTeamEmployee,
@@ -4799,12 +4844,12 @@ const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'employeeUser', label: 'PQC检验员', minWidth: 140 },
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'inspectionItems', label: '检验项目', minWidth: 190 },
+  { key: 'inspectionTask', label: '检验类型/轮次', minWidth: 150, hideable: false },
   { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'completionQuantity', label: '检验数量', minWidth: 130 },
   { key: 'lossQuantity', label: '损耗数量', minWidth: 120 },
   { key: 'pqcResult', label: '检验结果', minWidth: 160 },
   { key: 'product', label: '产品', minWidth: 180 },
-  { key: 'inspectionTask', label: '检验类型/轮次', minWidth: 150 },
   { key: 'operation', label: '操作', width: 360, hideable: false, business: false }
 ]
 const pqcFormHistoryDefaultColumns: UserTableColumnDefinition[] = [
@@ -4831,8 +4876,11 @@ const pqcFormHistoryColumnControl = useUserTableColumns(
   PQC_FORM_HISTORY_TABLE_KEY,
   pqcFormHistoryDefaultColumns
 )
+const pqcDetailSourceTab = ref<'management' | 'history'>()
 const isPqcFormHistoryTab = computed(
-  () => activeLeaderTab.value === 'PQC' && activePqcModuleTab.value === 'history'
+  () => activeLeaderTab.value === 'PQC' &&
+    (activePqcModuleTab.value === 'history' ||
+      (activePqcModuleTab.value === 'detail' && pqcDetailSourceTab.value === 'history'))
 )
 const activeSubmissionColumnControl = computed(() =>
   activeLeaderTab.value === 'PQC'
@@ -4916,7 +4964,6 @@ const showPqcFormHistoryModule = computed(
     showPqcModuleTabs.value &&
     activePqcModuleTab.value === 'history'
 )
-const pqcDetailFromManagement = ref(false)
 const showPqcManagementModule = computed(
   () =>
     showProductionReportModule.value ||
@@ -4925,7 +4972,7 @@ const showPqcManagementModule = computed(
     (activeLeaderTab.value === 'PQC' &&
       (!showPqcModuleTabs.value ||
         activePqcModuleTab.value === 'management' ||
-        pqcDetailFromManagement.value))
+        pqcDetailSourceTab.value !== undefined))
 )
 const showLegacyDailyCloseDashboardModule = computed(
   () => isProductionLeader.value && !showProductionModuleTabs.value
@@ -7833,24 +7880,36 @@ const matchPqcInspectionItems = (details: PqcItemSnapshotDetail[], process: unkn
 }
 
 // 分组提交只读取各成员的原始快照，不重复展示合并快照，也不跨任务按编码去重。
-const resolvePqcInspectionTasks = (row: ProcessPoolTimelineEventVO) => {
+const resolvePqcInspectionTasks = (row: Pick<ProcessPoolTimelineEventVO,
+  'id' | 'submittedAt' | 'actualEmployeeUserName' | 'submissionReviewStatus' | 'inspectionType' |
+  'roundNo' | 'originalPayloadJson' | 'groupedOriginalPayloadJsons'>) => {
   const members = row.groupedOriginalPayloadJsons
   const snapshots = members?.length ? members : [row.originalPayloadJson]
   return snapshots.map((snapshot) => {
     const { details, rootPayload } = resolvePqcEventItems(snapshot)
     return {
       items: matchPqcInspectionItems(details, rootPayload?.selectedProcess),
+      eventId: row.id,
+      submittedAt: row.submittedAt,
+      actualEmployeeUserName: row.actualEmployeeUserName,
+      submissionReviewStatus: row.submissionReviewStatus,
       inspectionType: members?.length ? String(rootPayload?.inspectionType ?? '') : row.inspectionType,
       roundNo: members?.length ? rootPayload?.roundNo as number | undefined : row.roundNo,
+      inspectionTotal: rootPayload?.inspectionTotal,
       lossQuantity: resolvePqcPayloadScrapQuantity(rootPayload)
     }
   })
 }
 
-const resolvePqcInspectionItemItems = (row: ProcessPoolTimelineEventVO) =>
-  resolvePqcInspectionTasks(row).flatMap(({ items, inspectionType, roundNo }) =>
-    items.map((item) => ({ ...item, inspectionType, roundNo }))
+const flattenPqcInspectionItems = (tasks: ReturnType<typeof resolvePqcInspectionTasks>) =>
+  tasks.flatMap(({ items, inspectionType, roundNo, submittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal }) =>
+    items.map((item) => ({
+      ...item, inspectionType, roundNo, submittedAt, actualEmployeeUserName, submissionReviewStatus, inspectionTotal
+    }))
   )
+
+const resolvePqcInspectionItemItems = (row: ProcessPoolTimelineEventVO) =>
+  flattenPqcInspectionItems(resolvePqcInspectionTasks(row))
 
 type SubmissionTableRow = ProcessPoolTimelineEventVO & {
   pqcLine?: {
@@ -7948,13 +8007,21 @@ const submissionTableRows = computed<SubmissionTableRow[]>(() =>
   showPqcItemRows.value ? submissionList.value.flatMap(buildPqcItemRows) : submissionList.value
 )
 
-const pqcDetailRows = computed(() => {
+const pqcDetailTasks = computed(() => {
   const currentDetail = detail.value
   if (!currentDetail || !isPqcSubmissionRow(currentDetail as ProcessPoolTimelineEventVO)) {
     return []
   }
-  return resolvePqcInspectionItemItems(currentDetail as ProcessPoolTimelineEventVO)
+  if (currentDetail.pqcProcessSubmissions) {
+    return currentDetail.pqcProcessSubmissions.flatMap(resolvePqcInspectionTasks)
+  }
+  return resolvePqcInspectionTasks(currentDetail)
 })
+const multiplePqcSubmissions = computed(() => pqcDetailTasks.value.length > 1)
+const missingPqcSubmissions = computed(() =>
+  pqcDetailTasks.value.filter(task => !task.items.length).map(task => task.eventId)
+)
+const pqcDetailRows = computed(() => flattenPqcInspectionItems(pqcDetailTasks.value))
 const pqcDetailTotal = computed(() => pqcDetailRows.value.length)
 const pagedPqcDetailRows = computed(() => {
   const pageNo = Math.max(1, Number(pqcDetailQuery.pageNo) || 1)
@@ -7969,6 +8036,24 @@ const formatSubmissionQuantity = (value: unknown) => {
   }
   return `${displayDecimal(String(value).trim())} 支`
 }
+
+// 抽样依据是各任务提交时的生产数量，合并展示时不能把各轮产量相加。
+const formatPqcProductionQuantity = (tasks: ReturnType<typeof resolvePqcInspectionTasks>) => {
+  const quantities = tasks.map(task => formatSubmissionQuantity(task.inspectionTotal))
+  if (new Set(quantities).size <= 1) return quantities[0] ?? '--'
+  return tasks.map(({ inspectionType, roundNo }, index) =>
+    `${resolvePqcInspectionTypeText(inspectionType)} / 第 ${roundNo ?? '--'} 轮：${quantities[index]}`
+  ).join('；')
+}
+
+const pqcDetailProductionQuantity = computed(() => {
+  const tasks = pqcDetailTasks.value
+  if (detail.value?.pqcProcessSubmissions) {
+    const quantities = new Set(tasks.map(task => formatSubmissionQuantity(task.inspectionTotal)))
+    return [...quantities].join('、')
+  }
+  return formatPqcProductionQuantity(tasks)
+})
 
 const formatPqcItemLossQuantity = (detail: PqcItemSnapshotDetail) =>
   formatSubmissionQuantity(detail.lossQuantity ?? 0)
@@ -8905,17 +8990,22 @@ watch(activePqcModuleTab, async (tab, previousTab) => {
     submissionDetailReadGeneration++
     detailLoading.value = false
   }
-  // 仅从管理列表进入详情时保留原表格。历史表单与管理列表共用数据，不能混用。
-  const resumeManagement = tab === 'management' && pqcDetailFromManagement.value
-  pqcDetailFromManagement.value =
-    tab === 'detail' && previousTab === 'management' && route.query.handoffTaskId === undefined
-  if (pqcDetailFromManagement.value || resumeManagement) return
+  // 详情页隐藏来源表格，返回同一列表时保留筛选条件、页码和表格内容。
+  const resumeSource = tab === pqcDetailSourceTab.value
+  pqcDetailSourceTab.value =
+    tab === 'detail' && (previousTab === 'management' || previousTab === 'history') &&
+    route.query.handoffTaskId === undefined ? previousTab : undefined
+  if (pqcDetailSourceTab.value || resumeSource) return
 
   resetBatchApproval()
   if (tab === 'personnel' && activeLeaderTab.value === 'PQC') {
     await refreshPqcPersonnel()
   }
   if ((tab === 'management' || tab === 'history') && activeLeaderTab.value === 'PQC') {
+    // 切换列表会重建筛选栏，同时清除上一列表的服务端条件和旧行。
+    queryParams.listFilters = undefined
+    submissionList.value = []
+    submissionTotal.value = 0
     queryParams.leaderType = 'PQC'
     queryParams.pageNo = 1
     queryParams.submissionReviewStatus = tab === 'history' ? 'APPROVED' : undefined
@@ -8968,13 +9058,15 @@ const handleLeaderTypeChange = async (value: string | number) => {
   await resetSubmissionMultiFilter()
 }
 
-const loadSubmissionDetail = async (eventId: number) => {
+const loadSubmissionDetail = async (eventId: number, pqcHistory?: boolean) => {
   const generation = ++submissionDetailReadGeneration
   detailLoading.value = true
   detail.value = undefined
   pqcDetailQuery.pageNo = 1
   try {
-    const result = await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
+    const result = pqcHistory === undefined
+      ? await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
+      : await getTeamLeaderPqcProcessDetail(eventId, pqcHistory)
     if (generation === submissionDetailReadGeneration) detail.value = result
   } catch (error) {
     const message = resolveErrorMessage(error, '员工提交详情加载失败')
@@ -8996,14 +9088,10 @@ const backToPqcManagement = () => {
 const openDetail = async (event: ProcessPoolTimelineEventVO) => {
   const eventId = requirePositiveNumber(event.id, '工序池提交事件编号不能为空')
   if (activeLeaderTab.value === 'PQC' && showPqcModuleTabs.value) {
+    const history = isPqcFormHistoryTab.value
     detailVisible.value = false
     activePqcModuleTab.value = 'detail'
-    if ((event.groupedEventIds?.length || 0) > 1) {
-      detail.value = event
-      pqcDetailQuery.pageNo = 1
-      return
-    }
-    await loadSubmissionDetail(eventId)
+    await loadSubmissionDetail(eventId, history)
     return
   }
   detailVisible.value = true
@@ -12275,6 +12363,7 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 }
 
 .team-leader-workbench__detail-standard-list {
+  min-width: 0;
   margin-top: 16px;
 }
 

@@ -9,7 +9,7 @@ function makeRefresh(state, orders, chosen, lastId, errors = []) {
   pqcActiveOrderRefreshPromise:undefined, pqcAutomaticOrderSelectionAttempted:false,
   payloadLoading:{value:false}, pqcActionInProgress:{value:false}, currentLoginUserId:{value:1},
   pqcPatrolRoundCreating:{value:false}, pqcAppendDialog:{value:undefined}, selectedPqcBusinessDate:{value:''},
-  selectInitialPqcTaskScope(){}, isFrontlinePqcProcess:()=>false, readLastSelectedPqcActiveOrderId:()=>lastId,
+  selectInitialPqcTaskScope(){}, applyPqcTaskLocks(){}, isFrontlinePqcProcess:()=>false, readLastSelectedPqcActiveOrderId:()=>lastId,
   loadFrontlinePqcActiveOrders:orders, handleSelectActiveOrder:async o=>{chosen.push(o);state.selectedActiveOrder=o},
   ProFeedbackApi:{getPqcProcesses:async()=>[]}, showFrontlineError:error=>errors.push(error)
  }
@@ -58,7 +58,7 @@ for(const action of ['clear','switch'])test(`Panel process callback stops after 
  let finish;const state={selectedActiveOrder:{activeOrderId:1}},effects=[]
  const process={qaProcessId:1};const ref={value:false}
  const run=panelFunction('handleSelectProcess','handlePickerProcessClick',{deviceState:state,processSelectionRequestId:0,isPqcMode:{value:true},isFrontlinePqcProcess:()=>true,selectedPqcInspectionRuleKey:ref,closePicker:()=>{},persistCurrentPqcTaskDraft:()=>{},clearPqcExecutionSelection:()=>{},selectFrontlinePqcProcess:async(s,p)=>{s.selectedProcess=p;await new Promise(r=>finish=r)},applyProcessToContext:()=>effects.push('context'),getBrowsablePqcTaskOptions:()=>{effects.push('hydrate');return []},applyPqcTaskSnapshotToDraft:()=>effects.push('draft'),isFrontlineProductionProcess:()=>false})
- const pending=run(process);state.selectedActiveOrder=action==='clear'?undefined:{activeOrderId:2};state.selectedProcess=undefined;finish();await pending;assert.deepEqual(effects,[])
+ const pending=run(process,false,undefined,true);state.selectedActiveOrder=action==='clear'?undefined:{activeOrderId:2};state.selectedProcess=undefined;finish();await pending;assert.deepEqual(effects,[])
 })
 for(const action of ['clear','switch'])test(`Panel employee callback stops after order ${action}`,async()=>{
  let finish;const state={selectedActiveOrder:{activeOrderId:1},selectedProcess:{qaProcessId:1},employeeSwitchRequestToken:0},context={},ref={value:false}
@@ -91,14 +91,14 @@ for(const scenario of ['validation failure','stale failure','success'])test(`Pan
 for(const stale of [false,true])test(`Panel process ${stale?'stale':'current'} failure ${stale?'stops':'throws'}`,async()=>{
  let rejectPending;const state={selectedActiveOrder:{activeOrderId:1}},process={qaProcessId:1}
  const run=panelFunction('handleSelectProcess','handlePickerProcessClick',{deviceState:state,processSelectionRequestId:0,isPqcMode:{value:true},isFrontlinePqcProcess:()=>true,selectedPqcInspectionRuleKey:{value:false},closePicker:()=>{},persistCurrentPqcTaskDraft:()=>{},clearPqcExecutionSelection:()=>{},selectFrontlinePqcProcess:async()=>new Promise((resolve,reject)=>rejectPending=reject)})
- const pending=run(process);if(stale)state.selectedActiveOrder=undefined;rejectPending(Error('process failed'))
+ const pending=run(process,false,undefined,true);if(stale)state.selectedActiveOrder=undefined;rejectPending(Error('process failed'))
  if(stale)await pending;else await assert.rejects(pending,/process failed/)
 })
 
 for(const proxyInput of [false,true])test(`Panel initial process accepts ${proxyInput?'proxy':'raw API'} process with Vue reactive state`,async()=>{
  const process={qaProcessId:1},state=reactive({selectedActiveOrder:{activeOrderId:1}}),effects=[]
  const run=panelFunction('handleSelectProcess','handlePickerProcessClick',{deviceState:state,processSelectionRequestId:0,isPqcMode:{value:true},isFrontlinePqcProcess:()=>true,isFrontlineProductionProcess:()=>false,selectedPqcInspectionRuleKey:{value:false},closePicker:()=>{},persistCurrentPqcTaskDraft:()=>{},clearPqcExecutionSelection:()=>{},selectFrontlinePqcProcess:async(s,p)=>{s.selectedProcess=p},applyProcessToContext:()=>effects.push('context'),getBrowsablePqcTaskOptions:()=>[{returnedSubmission:{}}],hydrateReturnedPqcTask:()=>effects.push('hydrate'),applyPqcTaskSnapshotToDraft:()=>effects.push('draft'),employeeTemplateCode:{},payloadPreview:{},pqcSubmitResultUncertain:{},findInitialEmployee:()=>({userId:9}),handleSelectEmployee:async()=>effects.push('employee')})
- await run(proxyInput?reactive(process):process);assert.deepEqual(effects,['context','hydrate','draft','employee'])
+ await run(proxyInput?reactive(process):process,false,undefined,true);assert.deepEqual(effects,['context','hydrate','draft','employee'])
 })
 
 for(const name of ['handleSelectProcess','handleSelectEmployee'])test(`${name} cancelled piece switch preserves selection and performs no request`,async()=>{

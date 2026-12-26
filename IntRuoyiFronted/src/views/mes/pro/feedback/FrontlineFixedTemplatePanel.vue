@@ -2512,6 +2512,10 @@ const pqcSignatureDialogVisible = ref(false)
 const pqcSignaturePassword = ref('')
 const pqcSignatureCredentialType = ref<SignatureCredentialType>()
 const pqcSubmitResultUncertain = ref(false)
+const pqcCheckingProcess = ref<number>()
+let pqcLockReadVersion = 0
+let pqcLockTimer: number | undefined
+let pqcLockPollRunning = false
 
 // 本地数量校验只拦截本次提交，签名、写入和回执错误仍需确认。
 const isProductionSubmitErrorAcknowledgementPending = computed(() =>
@@ -3491,8 +3495,14 @@ const invalidatePqcSubmitContext = (preservePageSelection = false) => {
   }
 }
 watch(pqcSubmitContextKey, () => invalidatePqcSubmitContext(), { flush: 'sync' })
-onBeforeUnmount(() => { invalidatePqcSubmitContext(); ++pqcPostSubmitSyncVersion })
+onBeforeUnmount(() => {
+  window.clearInterval(pqcLockTimer)
+  ++pqcLockReadVersion
+  invalidatePqcSubmitContext()
+  ++pqcPostSubmitSyncVersion
+})
 onDeactivated(() => {
+  ++pqcLockReadVersion
   deactivatedPqcRouteFullPath = pqcRouteContextFullPath.value
   invalidatePqcSubmitContext(!pqcActionInProgress.value)
   ++pqcPostSubmitSyncVersion
@@ -4420,7 +4430,7 @@ const isPqcReceiptAwaitingDetail = (row: PqcRouteInspectionRow) =>
 const selectPqcInspectionRowResult = async (row: PqcRouteInspectionRow, result: PqcChoiceResult) => {
   if (!isPqcInspectionRowEditable(row) || isPqcNavigationUnavailable.value || pqcSubmitResultUncertain.value) return
   await activatePqcInspectionRow(row)
-  if (activePqcTaskOptionId.value !== row.taskOption?.pqcTaskId) return
+  if (activePqcTaskOptionId.value !== row.taskOption?.pqcTaskId || pqcSelectedTaskReadonly.value) return
   applyPqcBulkChoice(row.item.key, result, row.taskOption)
 }
 
@@ -4994,8 +5004,9 @@ const activatePqcInspectionRow = async (row: PqcRouteInspectionRow) => {
     const currentProcess = deviceState.selectedProcess
     if (!isFrontlinePqcProcess(currentProcess)) throw new Error('未能切换到所选检验工序。')
     if (!isSameProcess(currentProcess, process)) return
-    const currentOption = getPqcTaskOptions(currentProcess).find((task) => task.pqcTaskId === option.pqcTaskId)
+    const currentOption = getBrowsablePqcTaskOptions(currentProcess).find((task) => task.pqcTaskId === option.pqcTaskId)
     if (!currentOption) throw new Error('所选检验任务已更新，请刷新订单后重试。')
+    if (currentOption.taskStatus !== 'PENDING') return
     if (activePqcTaskOptionId.value !== currentOption.pqcTaskId) {
       applyPqcTaskOptionToSelectedProcess(currentOption)
       await switchPqcCurrentLoginEmployeeForActiveTask()
@@ -6921,7 +6932,7 @@ const saveDailyInspection = async (request: PqcDailyInspectionRequest) => {
     const target = pqcRouteInspectionRows.value.find(row => isSameProcess(row.process, source) &&
       row.inspectionDay === request.productionDate)
     if (!target) throw new Error('未读取到新日期的检验任务')
-    await handleSelectProcess(target.process, false, target)
+    await handleSelectProcess(target.process, false, target, true)
     await nextTick()
     pqcInspectionTableRef.value?.$el.querySelector(`[data-inspection-day="${inspectionPosition(target)}:${request.productionDate}"]`)
       ?.scrollIntoView({ block: 'center' })
@@ -7006,7 +7017,7 @@ const refreshPqcRoundProcesses = async (preferredRound?: number, ruleKey: Frontl
       const option = getPqcTaskOptions(process)[0]
       selectedPqcPatrolRound.value = option.inspectionType === 'PATROL' ? option.roundNo : undefined
       selectedPqcInspectionRuleKey.value = option.inspectionRuleKey
-      await handleSelectProcess(process)
+      await handleSelectProcess(process, false, undefined, true)
     } else {
       activePqcTaskOptionId.value = undefined
       deviceState.selectedProcess = undefined
@@ -7786,7 +7797,7 @@ const handleSelectActiveOrder = async (
     selectedPqcInspectionRuleKey.value = findFirstPqcInspectionRuleKey(processes)
     deviceState.selectedProcess = undefined
     const initialProcess = findInitialProcess(processes)
-    if (initialProcess) await handleSelectProcess(initialProcess)
+    if (initialProcess) await handleSelectProcess(initialProcess, false, undefined, true)
     try {
       rememberSelectedPqcActiveOrder(selectionUserId, activeOrder.activeOrderId)
     } catch (error) {
@@ -7799,10 +7810,99 @@ const handleSelectActiveOrder = async (
   }
 }
 
+// 保留订单、日期和轮次。已签任务使用正式记录，其他任务保留本机草稿。
+const applyPqcTaskLocks = (orderId: number, latest: Map<number, FrontlinePqcTaskOptionVO>) => {
+  const locked = new Set<number>()
+  const processes = new Set(deviceState.processOptions.filter(isFrontlinePqcProcess))
+  if (isFrontlinePqcProcess(deviceState.selectedProcess)) processes.add(deviceState.selectedProcess)
+  for (const process of processes) {
+    if (process.activeOrderId !== orderId) continue
+    let changed = false
+    const tasks = process.pqcTaskOptions.map(task => {
+      if (task.taskStatus !== 'PENDING') return task
+      const fresh = latest.get(task.pqcTaskId)
+      // 同单签名会推进数量来源。只在数量未变且尚未填写时更新，已填写的任务须由检验员重新核对。
+      if (fresh?.taskStatus === 'PENDING' && !task.returnedSubmission && !fresh.returnedSubmission &&
+          fresh.quantitySourceEventId != null && fresh.quantitySourceEventId !== task.quantitySourceEventId &&
+          !pqcActionInProgress.value && !pqcSignatureDialogVisible.value && !pqcTouchedTaskIds.has(task.pqcTaskId) &&
+          fresh.businessDate === task.businessDate && fresh.dailyProductionQuantity === task.dailyProductionQuantity &&
+          fresh.inspectionTotal === task.inspectionTotal && fresh.plannedInspectionQuantity === task.plannedInspectionQuantity) {
+        task.quantitySourceEventId = fresh.quantitySourceEventId
+      }
+      if (!fresh || (fresh.taskStatus !== 'SUBMITTED' && fresh.taskStatus !== 'CONFIRMED')) return task
+      changed = true
+      locked.add(task.pqcTaskId)
+      return fresh
+    })
+    if (changed) Object.assign(process, withPqcTaskOptions(process, tasks))
+  }
+  if (!locked.size) return locked
+  const detailId = activePqcResultDetail.value?.taskOption?.pqcTaskId
+  if (detailId && locked.has(detailId)) closePqcInspectionRowResultDetail()
+  clearPqcLocalTaskData([...locked])
+  if (pqcSignatureDialogVisible.value || pqcBatchSelectedTaskIds.value.some(id => locked.has(id))) {
+    invalidatePqcSubmitContext()
+  }
+  pqcRowSignatureTaskId.value = undefined
+  showFrontlineError('已有检验任务完成签名，已显示原检验结果和签名。请核对剩余待检项目。')
+  return locked
+}
+
+const refreshPqcTaskLocks = async (stillCurrent: () => boolean) => {
+  const orderId = deviceState.selectedActiveOrder?.activeOrderId
+  const userId = currentLoginUserId.value
+  if (!orderId || !userId) throw new Error('无法核对检验任务，请重新选择订单并确认检验员。')
+  const version = ++pqcLockReadVersion
+  const selection = activeOrderSelectionRequestId
+  const sessionKey = approvalInvalidation.syncSession().key
+  const current = () => version === pqcLockReadVersion && selection === activeOrderSelectionRequestId &&
+    route.path === frontlinePagePath && approvalInvalidation.isCurrent(sessionKey) &&
+    deviceState.selectedActiveOrder?.activeOrderId === orderId && currentLoginUserId.value === userId &&
+    stillCurrent()
+  let processes: FrontlinePqcProcessVO[]
+  try {
+    processes = await ProFeedbackApi.getPqcProcesses(orderId, userId)
+  } catch (error) {
+    if (!current()) return
+    throw new Error('无法核对最新检验记录，请重试。' + resolveErrorMessage(error))
+  }
+  if (!current()) return
+  const latest = new Map<number, FrontlinePqcTaskOptionVO>()
+  for (const process of processes) {
+    if (process.activeOrderId !== orderId) throw new Error('检验工序与当前订单不一致，请重新加载订单。')
+    for (const task of process.pqcTaskOptions) {
+      if (latest.has(task.pqcTaskId)) throw new Error('检验任务编号重复，请联系组长核对。')
+      latest.set(task.pqcTaskId, task)
+    }
+  }
+  const locked = applyPqcTaskLocks(orderId, latest)
+  return { latest, locked }
+}
+
+const checkPqcProcessSelection = async (process: FrontlinePqcProcessVO, selection: number) => {
+  pqcCheckingProcess.value = selection
+  try {
+    const result = await refreshPqcTaskLocks(() => selection === processSelectionRequestId)
+    if (!result) return
+    const current = allSwitchablePqcProcessOptions.value.find(candidate =>
+      candidate.activeOrderId === process.activeOrderId && isSameProcess(process, candidate))
+    if (!current || current.pqcTaskOptions.some(task => task.taskStatus === 'PENDING' &&
+        result.latest.get(task.pqcTaskId)?.taskStatus !== 'PENDING')) {
+      throw new Error('工序检验任务已变化，请重新加载订单。')
+    }
+    return current
+  } catch (error) {
+    showFrontlineError(error)
+  } finally {
+    if (pqcCheckingProcess.value === selection) pqcCheckingProcess.value = undefined
+  }
+}
+
 const handleSelectProcess = async (
   process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO,
   requireRequestedEmployee = false,
-  targetPqcRow?: PqcRouteInspectionRow
+  targetPqcRow?: PqcRouteInspectionRow,
+  tasksJustLoaded = false
 ) => {
   if (isPqcMode.value && !confirmPqcPieceContextSwitch()) return
   const shouldClosePickerImmediately = true
@@ -7810,6 +7910,11 @@ const handleSelectProcess = async (
   if (isPqcMode.value && !isFrontlinePqcProcess(process)) {
     showFrontlineError('PQC只能选择QA规程工序。')
     return
+  }
+  if (isPqcMode.value && !tasksJustLoaded && isFrontlinePqcProcess(process)) {
+    const checked = await checkPqcProcessSelection(process, selectionRequestId)
+    if (!checked || selectionRequestId !== processSelectionRequestId) return
+    process = checked
   }
   if (targetPqcRow?.taskOption && targetPqcRow.ruleKey !== 'FINAL' &&
     targetPqcRow.taskOption.businessDate !== selectedPqcBusinessDate.value) {
@@ -8839,6 +8944,34 @@ const describePqcSubmissionIdentity = (payload: FrontlinePqcInspectionSubmitReqV
   }))
 })
 
+const verifyPendingPqcSubmission = async (
+  payloads: FrontlinePqcInspectionSubmitReqVO[],
+  isCurrent: () => boolean
+) => {
+  const result = await refreshPqcTaskLocks(isCurrent)
+  if (!result || result.locked.size || !isCurrent()) return false
+  const current = new Map(allSwitchablePqcProcessOptions.value.flatMap(process =>
+    process.pqcTaskOptions.map(task => [task.pqcTaskId, task] as const)))
+  for (const payload of payloads) {
+    const task = result.latest.get(payload.pqcTaskId)
+    const local = current.get(payload.pqcTaskId)
+    if (!task || !local || task.taskStatus !== 'PENDING' || local.taskStatus !== 'PENDING' ||
+        task.qaProcessId !== payload.qaProcessId || task.regulationVersionId !== payload.regulationVersionId ||
+        task.businessDate !== payload.businessDate || task.roundNo !== payload.roundNo ||
+        task.inspectionType !== payload.inspectionType || task.shiftCode !== payload.shiftCode ||
+        task.returnedSubmission?.row.rejectedReviewId !== local.returnedSubmission?.row.rejectedReviewId ||
+        task.returnedSubmission?.row.expectedRevisionId !== local.returnedSubmission?.row.expectedRevisionId) {
+      throw new Error('待签检验任务或退回轮次已变化，请重新加载订单后核对。')
+    }
+    // 非按日检验允许手填生产数量，核对来源和按日产量，不要求手填值等于服务器建议值。
+    if (!task.returnedSubmission && (task.quantitySourceEventId !== payload.quantitySourceEventId ||
+        task.dailyProductionQuantity !== local.dailyProductionQuantity)) {
+      throw new Error('订单已有新的检验提交，请重新加载订单并核对生产数量。')
+    }
+  }
+  return true
+}
+
 const handleConfirmPqcSubmit = async () => {
   if (hasReturnNotification.value) {
     showFrontlineError('退回通知仅允许更正原任务，禁止普通PQC提交。')
@@ -8930,7 +9063,10 @@ const handleConfirmPqcSubmit = async () => {
   pqcBatchSignedCount.value = 0
   pqcActionInProgress.value = true
   payloadLoading.value = true
+  let verified = false
   try {
+    verified = await verifyPendingPqcSubmission(submitPayloads, isCurrent)
+    if (!verified || !isCurrent()) return
     const draftKeys = savePendingInspectionDrafts(submitPayloads, methodKeys)
     const submitReceipts: PqcSubmissionReceipt[] = []
     const submittedByName = deviceState.selectedEmployee?.nickname?.trim()
@@ -9012,6 +9148,13 @@ const handleConfirmPqcSubmit = async () => {
           indices.forEach(i => pqcUncertainMethods.add(methodKeys[i]))
         }
         if (!isCurrent()) return
+        // 核对完成后仍可能有人抢先签署。仅在服务器明确拒绝写入时重新读取，不能把对方的签名当成本次回执。
+        const conflict = !uncertain && [1040506108, 1040506109, 1040506113].includes(Number((error as { code?: number })?.code))
+        if (conflict && !submitReceipts.length) {
+          pqcSignatureDialogVisible.value = false
+          const refreshed = await refreshPqcTaskLocks(isCurrent)
+          if (!refreshed || refreshed.locked.size || !isCurrent()) return
+        }
         // 锁冲突已整体回滚，退出签名弹窗以显示退回任务上的提示，保留未提交的表单。
         if (returned && (error as { code?: number })?.code === 1040760423) {
           pqcSignatureDialogVisible.value = false
@@ -9073,7 +9216,10 @@ const handleConfirmPqcSubmit = async () => {
       }
     }
   } catch (error) {
-    if (isCurrent() && !pqcSubmitResultUncertain.value) showFrontlineError(error)
+    if (isCurrent() && !pqcSubmitResultUncertain.value) {
+      if (!verified) pqcSignatureDialogVisible.value = false
+      showFrontlineError(error)
+    }
   } finally {
     methodKeys.forEach((key) => pqcMethodWrites.delete(key))
     if (isCurrent()) {
@@ -10102,6 +10248,7 @@ const nextPqcProcess = computed(() => {
 // Waiting locks the workspace without changing the appearance of unrelated controls.
 // The signature dialog is outside this workspace and remains usable while it is open.
 const isPqcInteractionPending = computed(() =>
+  Boolean(pqcCheckingProcess.value) ||
   frontlineInitializing.value ||
   pqcSamplingPreviewPending.value ||
   pqcPatrolRoundCreating.value ||
@@ -10201,12 +10348,31 @@ const initializeProductionSelection = async () => {
   }
 }
 
-// 切回缓存的填报页时只读复核结果，不重新选单、建任务或清空未签名行的草稿。
+// 两台设备都停在填写页时，切回前台的事件不会触发。后台核对只收紧权限，不自动开启退回修改。
+const pollPqcTaskLocks = async () => {
+  const available = () => isPqcMode.value && route.path === frontlinePagePath &&
+    document.visibilityState === 'visible' && deactivatedPqcRouteFullPath === undefined &&
+    !!deviceState.selectedActiveOrder && !hasReturnNotification.value && !isInitialHandoffBlocked.value &&
+    !pqcActiveOrderRefreshPromise && !isPqcInteractionPending.value && !pqcBatchSignatureValidating.value &&
+    !pqcSubmitResultUncertain.value
+  if (pqcLockPollRunning || !available() || !allSwitchablePqcProcessOptions.value.some(process =>
+    process.pqcTaskOptions.some(task => task.taskStatus === 'PENDING'))) return
+  pqcLockPollRunning = true
+  try {
+    await refreshPqcTaskLocks(available)
+  } catch (error) {
+    showFrontlineError(error)
+  } finally {
+    pqcLockPollRunning = false
+  }
+}
+
+// 切回缓存的填报页时核对提交和复核结果，不重新选单、建任务或清空未签名行的草稿。
 const refreshPqcReviewsOnReturn = async () => {
   const orderId = deviceState.selectedActiveOrder?.activeOrderId
   if (!isPqcMode.value || !orderId || hasReturnNotification.value || payloadLoading.value ||
       !allSwitchablePqcProcessOptions.value.some(process =>
-        process.pqcTaskOptions.some(task => task.taskStatus === 'SUBMITTED'))) return
+        process.pqcTaskOptions.some(task => task.taskStatus === 'SUBMITTED' || task.taskStatus === 'PENDING'))) return
   const version = ++pqcPostSubmitSyncVersion
   const selection = activeOrderSelectionRequestId
   const sessionKey = approvalInvalidation.syncSession().key
@@ -10237,6 +10403,7 @@ const refreshPqcReviewsOnReturn = async () => {
     const selected = deviceState.selectedProcess && refresh(deviceState.selectedProcess)
     deviceState.processOptions = options
     deviceState.selectedProcess = selected
+    applyPqcTaskLocks(orderId, byId)
     for (const task of returned) hydrateReturnedPqcTask(task)
     pqcPostSubmitSyncError.value = ''
   } catch (error) {
@@ -10274,7 +10441,9 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
       const orderId = activeOrder.activeOrderId
       const loaded = await ProFeedbackApi.getPqcProcesses(orderId, currentLoginUserId.value)
       if (!isCurrent() || deviceState.selectedActiveOrder?.activeOrderId !== orderId || deviceState.selectedProcess !== selected ||
-          pqcPatrolRoundCreating.value) return
+          pqcPatrolRoundCreating.value || payloadLoading.value || pqcActionInProgress.value) return
+      applyPqcTaskLocks(orderId, new Map(loaded.flatMap(process =>
+        process.pqcTaskOptions.map(task => [task.pqcTaskId, task] as const))))
       const processes = selectInitialPqcTaskScope(loaded)
       deviceState.processOptions = processes
       if (isFrontlinePqcProcess(selected)) {
@@ -10300,7 +10469,7 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
           })
           if (changed.length) {
             clearPqcLocalTaskData(changed.map(option => option.pqcTaskId))
-            await handleSelectProcess(refreshed)
+            await handleSelectProcess(refreshed, false, undefined, true)
           } else if (refreshed.pqcTaskOptions.length !== selected.pqcTaskOptions.length) {
             deviceState.selectedProcess = refreshed
           }
@@ -10337,24 +10506,31 @@ const initializePqcReturnedSelection = async () => {
   if (!order || order.readBlocked) throw new Error('原退回检验订单不可填写，请重新打开订单。')
   const processes = await ProFeedbackApi.getPqcProcesses(order.activeOrderId, currentLoginUserId.value)
   if (epoch !== initialHandoffEpoch) return
-  const matches = processes.flatMap(process =>
+  const findReturned = (options: FrontlinePqcProcessVO[]) => options.flatMap(process =>
     process.pqcTaskOptions.filter(option => option.returnedSubmission &&
       option.returnedSubmission.row.returnTaskId === route.query.returnTaskId &&
       String(option.returnedSubmission.row.eventId) === String(route.query.eventId) &&
       String(option.returnedSubmission.row.rejectedReviewId) === String(route.query.rejectedReviewId)
     ).map(option => ({ process, option })))
+  const matches = findReturned(processes)
   if (matches.length !== 1) throw new Error('原检验已重新提交或退回轮次已变化，请从检验填报打开订单查看。')
-  const { process, option } = matches[0]
   invalidateFrontlinePqcProcessCacheForActiveOrder(deviceState, order.activeOrderId)
   await handleSelectActiveOrder(order)
   if (epoch !== initialHandoffEpoch) return
+  // 选单会重新读取任务，不能用选单前的退回快照重新开启已签名的表单。
+  const current = findReturned(deviceState.processOptions.filter(isFrontlinePqcProcess))
+  if (current.length !== 1 || current[0].option.pqcTaskId !== matches[0].option.pqcTaskId ||
+      current[0].option.returnedSubmission?.row.expectedRevisionId !== matches[0].option.returnedSubmission?.row.expectedRevisionId) {
+    throw new Error('原检验已重新提交或退回轮次已变化，请从检验填报打开订单查看。')
+  }
+  const { process, option } = current[0]
   if (option.inspectionType !== 'FINAL') {
     selectedPqcBusinessDate.value = option.businessDate
     setPqcDailyProcessSelectionFromTasks(option.businessDate, deviceState.processOptions.filter(isFrontlinePqcProcess))
   }
   selectedPqcInspectionRuleKey.value = option.inspectionRuleKey
   if (option.inspectionType === 'PATROL') selectedPqcPatrolRound.value = option.roundNo
-  await handleSelectProcess(process)
+  await handleSelectProcess(process, false, undefined, true)
   if (epoch !== initialHandoffEpoch) return
   applyPqcTaskOptionToDraft(option)
 }
@@ -10531,6 +10707,7 @@ const handlePqcForegroundRefresh = () => {
 }
 
 onMounted(async () => {
+  if (isPqcMode.value) pqcLockTimer = window.setInterval(pollPqcTaskLocks, 15000)
   if (hasReturnNotification.value) clearFrontlineEntryState()
   let epoch = initialHandoffEpoch
   const isCurrent = () => epoch === initialHandoffEpoch && route.path === frontlinePagePath

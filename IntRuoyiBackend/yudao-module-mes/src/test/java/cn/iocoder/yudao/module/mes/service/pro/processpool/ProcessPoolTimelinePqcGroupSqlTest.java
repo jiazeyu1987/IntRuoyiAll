@@ -648,6 +648,38 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void processDetailReadsEveryAuthorizedSubmissionInTheSameCycleAndInspectionProcess() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            for (int id = 101; id <= 110; id++) event(db, id == 110 ? 2 : 1, id, id < 103 ? "g" : null);
+            linkInitialReviewSources(db);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=81,qa_process_id=41");
+                st.executeUpdate("UPDATE mes_pqc_inspection_task SET active_order_id=11 WHERE id!=104");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET qa_process_id=42 WHERE id=105");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET work_order_id=82 WHERE id=106");
+                st.executeUpdate("UPDATE mes_pqc_inspection_task SET task_status='CANCELLED' WHERE id=107");
+            }
+            review(db, 1, 201, 102, "APPROVED");
+            review(db, 1, 202, 108, "REJECTED");
+            for (boolean history : List.of(false, true)) {
+                var params = Map.<String, Object>of("eventId", 102L, "activeOrderId", 11L, "history", history,
+                        "allowedIds", List.of(101L, 102L, 103L, 104L, 105L, 106L, 107L, 108L, 110L));
+                var sql = configuration().getMappedStatement(NAMESPACE + ".selectPqcProcessSubmissions")
+                        .getBoundSql(params);
+                var ids = new ArrayList<Long>();
+                try (var st = db.prepareStatement(tenantSql(sql))) {
+                    bind(st, sql, params);
+                    try (var rows = st.executeQuery()) {
+                        while (rows.next()) ids.add(rows.getLong("id"));
+                    }
+                }
+                assertEquals(history ? List.of(102L) : List.of(101L, 102L, 103L), ids);
+            }
+        }
+    }
+
+    @Test
     void currentReviewFiltersFormalTaskAndOrderBeforeCountAndLimitButHistoryStillReadsApprovals() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);

@@ -17,7 +17,7 @@ const code = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
 
 function harness() {
   const deps = { pqcPatrolQuantitySavingKeys: reactive(new Set()), activeOrderSelectionLoading: ref(false), pqcPostSubmitRefreshing: ref(false), computed, isPqcMode: ref(true), frontlineInitializing: ref(false),
-    pqcSamplingPreviewPending: ref(false), pqcPatrolRoundCreating: ref(false), payloadLoading: ref(false),
+    pqcCheckingProcess: ref(false), pqcSamplingPreviewPending: ref(false), pqcPatrolRoundCreating: ref(false), payloadLoading: ref(false),
     pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false),
     previousPqcProcess: ref({ id: 1 }), nextPqcProcess: ref({ id: 3 }),
     deviceState: reactive({ loadingActiveOrders: false, loadingProcesses: false,
@@ -25,7 +25,7 @@ function harness() {
   return { ...deps, ...new Function(...Object.keys(deps), code)(...Object.values(deps)) }
 }
 
-for (const flag of ['frontlineInitializing', 'pqcSamplingPreviewPending', 'pqcPatrolRoundCreating', 'payloadLoading',
+for (const flag of ['frontlineInitializing', 'pqcCheckingProcess', 'pqcSamplingPreviewPending', 'pqcPatrolRoundCreating', 'payloadLoading',
   'activeOrderSelectionLoading', 'loadingActiveOrders', 'loadingProcesses', 'loadingEmployees', 'loadingTemplate']) {
   test(`${flag}: blocks navigation during waiting without dimming available arrows`, () => {
     const h = harness()

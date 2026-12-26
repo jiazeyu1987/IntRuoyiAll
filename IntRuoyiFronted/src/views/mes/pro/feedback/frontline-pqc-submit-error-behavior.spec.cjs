@@ -32,7 +32,7 @@ function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [
       observed.returns.push(returned.row.rejectedReviewId)
       throw error
     },
-    pqcSignatureCredentialType: ref('PASSWORD'),
+    pqcSignatureCredentialType: ref('PASSWORD'), pqcFields: { capture: () => ({}) },
     pqcSubmitGuard: { capture: () => () => true },
     approvalInvalidation: {
       syncSession: () => ({ key: 'session' }),
@@ -40,6 +40,7 @@ function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [
       publishEdhrSuccess() {}, isCurrent: () => true
     },
     assertPqcFormalSubmissionReady() {},
+    verifyPendingPqcSubmission: async (tasks, current) => current() && tasks.length > 0,
     cloneDeep: structuredClone,
     pqcMethodKey: (session, payload) => session + '/' + payload.pqcTaskId,
     pqcMethodWrites: new Set(), pqcUncertainMethods: new Set(), pqcMethodReceipts: new Map(),

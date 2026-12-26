@@ -19,8 +19,8 @@ assert.match(
 )
 assert.match(
   component,
-  /<el-tab-pane[\s\S]*label="生产过程损耗报告单"[\s\S]*name="pqcLossReport"[\s\S]*data-active-order-pqc-loss-report-tab/,
-  '详情页必须新增“生产过程损耗报告单”主 tab。'
+  /<el-tab-pane[\s\S]*label="PQC检验损耗记录"[\s\S]*name="pqcLossReport"[\s\S]*data-active-order-pqc-loss-report-tab/,
+  '详情页必须提供“PQC检验损耗记录”页签。'
 )
 assert.match(
   component,
@@ -49,7 +49,7 @@ assert.doesNotMatch(
 )
 assert.match(
   component,
-  /暂无生产过程损耗记录/,
+  /暂无PQC检验损耗记录/,
   '无 PQC 损耗时必须显示明确空态。'
 )
 

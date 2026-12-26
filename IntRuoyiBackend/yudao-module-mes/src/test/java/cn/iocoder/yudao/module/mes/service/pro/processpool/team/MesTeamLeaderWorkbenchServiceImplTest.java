@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamLeaderScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.ProcessPoolTimelineService;
 import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,8 @@ class MesTeamLeaderWorkbenchServiceImplTest {
     private ProcessPoolTimelineService timelineService;
     @Mock
     private MesActiveOrderHandoffService handoffService;
+    @Mock
+    private MesProProcessPoolTimelineReadMapper timelineReadMapper;
 
     @Mock
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper eventMapper;
@@ -79,6 +82,27 @@ class MesTeamLeaderWorkbenchServiceImplTest {
         org.mockito.Mockito.lenient().when(scopeService.listResponsibleEmployeeIds(7001L,"PRODUCTION")).thenReturn(Set.of(8001L));
         service = new MesTeamLeaderWorkbenchServiceImpl(scopeService, routeStartAuthorizationService, timelineService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", handoffService);
+    }
+
+    @Test
+    void processDetailRequiresTheSelectedEventInBothResponsibilityAndVisibleRows() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "timelineReadMapper", timelineReadMapper);
+        var detail = new ProcessPoolTimelineDetailRespVO();
+        detail.setWorkOrderId(81L).setActiveOrderId(11L);
+        when(handoffService.listOwnPqcReviewEventIds(7L, 101L, null)).thenReturn(Set.of(101L));
+        when(timelineService.getTimelineDetail(101L)).thenReturn(detail);
+        var allowed = Set.of(101L, 102L);
+        when(handoffService.listOwnPqcReviewEventIds(7L, null, 81L, null, false))
+                .thenReturn(Set.of(102L)).thenReturn(allowed);
+        assertThrows(ServiceException.class, () -> service.getPqcProcessDetail(7L, 101L, false));
+        org.mockito.Mockito.verifyNoInteractions(timelineReadMapper);
+        var selected = new ProcessPoolTimelineDetailRespVO.PqcProcessSubmission().setId(101L);
+        var other = new ProcessPoolTimelineDetailRespVO.PqcProcessSubmission().setId(102L);
+        when(timelineReadMapper.selectPqcProcessSubmissions(101L, 11L, allowed, false))
+                .thenReturn(java.util.List.of(other)).thenReturn(java.util.List.of(selected, other));
+        assertThrows(ServiceException.class, () -> service.getPqcProcessDetail(7L, 101L, false));
+        assertEquals(java.util.List.of(selected, other),
+                service.getPqcProcessDetail(7L, 101L, false).getPqcProcessSubmissions());
     }
 
     @Test

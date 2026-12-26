@@ -26,6 +26,7 @@ async function render(pqc, payload = {}) {
     detailLoading: false, detail: { id: 327854, actualEmployeeUserName: '真实提交员工', processName: '正式工序', submittedSummary: '生产提交摘要', originalPayloadJson: JSON.stringify(payload), workOrderCode: 'WO-327854' },
     employeeDetailLabel: '员工', isPqcSubmissionRow: () => pqc, formatDateTime: () => '真实提交时间',
     resolveSubmissionCompletionQuantity: () => 17, resolveSubmissionLossQuantity: () => 3,
+    pqcDetailProductionQuantity: '1800 支',
     resolveSubmissionReviewStatusText: () => '待复核', resolveProductionClearanceConfirmationText: confirmation,
     resolveSubmissionEquipmentItems: () => [{ key: 'device', label: '设备', valueText: '设备甲' }],
     resolveSubmissionParameterItems: () => [{ key: 'parameter', label: '温度', valueText: '27℃' }],
@@ -43,6 +44,7 @@ test('production drawer renders submission content and distinguishes missing con
   assert.ok(!html.includes('未分配'))
   assert.ok(!html.includes('已选'))
   assert.ok(!html.includes('生产提交摘要'))
+  assert.ok(!html.includes('1800 支'))
   const confirmed = await render(false, { clearanceConfirmations: [{ key: 'workplace', confirmed: true }, { key: 'material', confirmed: false }] })
   assert.ok(confirmed.includes('已选'))
   assert.ok(confirmed.includes('未选'))
@@ -50,5 +52,6 @@ test('production drawer renders submission content and distinguishes missing con
 test('PQC drawer excludes production summary and completion values', async () => {
   const html = await render(true)
   assert.ok(html.includes('真实提交员工'))
+  assert.match(html, /WO-327854[\s\S]*生产数量[\s\S]*1800 支[\s\S]*损耗数量/)
   for (const value of ['生产提交摘要', '17', '设备甲', '27℃', '未记录']) assert.ok(!html.includes(value), value)
 })

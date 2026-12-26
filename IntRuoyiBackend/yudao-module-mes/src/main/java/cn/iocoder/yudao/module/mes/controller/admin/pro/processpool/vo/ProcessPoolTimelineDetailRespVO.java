@@ -6,6 +6,9 @@ import lombok.EqualsAndHashCode;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
 @Schema(description = "管理后台 - MES 工序池提交事件只读详情 Response VO")
 @Data
 @Accessors(chain = true)
@@ -15,6 +18,21 @@ public class ProcessPoolTimelineDetailRespVO extends ProcessPoolTimelineEventRes
 
     @Schema(description = "只读动作边界")
     private ReadonlyActions readonlyActions;
+
+    @Schema(description = "PQC工序详情中本人有权查看的逐次提交，独立于复核签名分组")
+    private List<PqcProcessSubmission> pqcProcessSubmissions;
+
+    @Data
+    @Accessors(chain = true)
+    public static class PqcProcessSubmission {
+        private Long id;
+        private LocalDateTime submittedAt;
+        private String actualEmployeeUserName;
+        private String inspectionType;
+        private Integer roundNo;
+        private String submissionReviewStatus;
+        private String originalPayloadJson;
+    }
 
     @Schema(description = "管理后台 - MES 工序池时间轴只读动作边界")
     @Data

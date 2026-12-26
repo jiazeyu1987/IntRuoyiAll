@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO.PqcProcessSubmission;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelinePageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackMaterialDO;
 import org.apache.ibatis.annotations.Mapper;
@@ -7,6 +8,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
+import java.util.Set;
 
 @Mapper
 public interface MesProProcessPoolTimelineReadMapper {
@@ -19,6 +21,11 @@ public interface MesProProcessPoolTimelineReadMapper {
 
     List<ProcessPoolTimelineEventReadDO> selectProductionOrderQuantitiesByEventIds(
             @Param("eventIds") List<Long> eventIds);
+
+    List<PqcProcessSubmission> selectPqcProcessSubmissions(@Param("eventId") Long eventId,
+                                                            @Param("activeOrderId") Long activeOrderId,
+                                                            @Param("allowedIds") Set<Long> allowedIds,
+                                                            @Param("history") boolean history);
 
     List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(
             @Param("groupIds") List<String> groupIds, @Param("currentReview") boolean currentReview);
