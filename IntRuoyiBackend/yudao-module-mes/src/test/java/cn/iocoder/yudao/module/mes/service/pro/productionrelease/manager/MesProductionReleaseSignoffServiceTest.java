@@ -72,7 +72,7 @@ class MesProductionReleaseSignoffServiceTest {
         var query = mock(ElectronicSignatureQueryService.class);
         var signature = mock(ElectronicSignatureEvidenceDTO.class);
         String imageHash = "a".repeat(64);
-        String subject = Base64.getUrlEncoder().withoutPadding().encodeToString(("EDHR\nEDHR_WORK_TASK\n3\n3\n\n" + imageHash).getBytes(StandardCharsets.UTF_8));
+        String subject = Base64.getUrlEncoder().withoutPadding().encodeToString(("EDHR\nEDHR_WORK_TASK\n3\n3\n\n" + imageHash + "\n\n").getBytes(StandardCharsets.UTF_8));
         when(query.listBySubject("BPM", "BPM_APPROVAL_TASK", subject)).thenReturn(List.of(signature));
         when(signature.id()).thenReturn(10L);
         when(signature.signedAt()).thenReturn(java.time.LocalDateTime.of(2026,10,4,10,0));

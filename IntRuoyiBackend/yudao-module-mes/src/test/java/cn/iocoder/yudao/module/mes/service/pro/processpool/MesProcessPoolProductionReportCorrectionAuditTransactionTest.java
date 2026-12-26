@@ -235,6 +235,82 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
 
     @Test
     void profileOriginalIdentitySurvivesLeaderSignedCorrectionAndActualAuditWrites() throws Exception {
+        var handoff = returnedProfileOwner();
+        long revisionId=service.correct(command().setExpectedRejectedReviewId(176L));
+        assertEquals(8001L,jdbc.queryForObject("SELECT signature_id FROM "+EVENT+" WHERE id=176",Long.class));
+        assertEquals(2001L,jdbc.queryForObject("SELECT signature_user_id FROM "+EVENT+" WHERE id=176",Long.class));
+        var revisionPayload=JsonUtils.parseTree(jdbc.queryForObject("SELECT after_payload FROM "+REVISION+" WHERE id=?",String.class,revisionId));
+        assertEquals("MES_EMPLOYEE_PROFILE",revisionPayload.path("signatureIdentityDomain").asText());
+        assertEquals(176L,revisionPayload.path("supersededReviewId").asLong());
+        assertEquals(3001L,jdbc.queryForObject("SELECT revision_signature_user_id FROM "+REVISION+" WHERE id=?",Long.class,revisionId));
+        assertEquals(9102L,jdbc.queryForObject("SELECT revision_signature_id FROM "+REVISION+" WHERE id=?",Long.class,revisionId));
+        assertEquals(1,count(SIGNATURE));assertEquals(1,count("gxp_audit_event"));assertTrue(count(DIFF)>0);
+        var persisted = signatures.selectById(9102L);
+        assertEquals("FIELD_CHANGE", persisted.getActionCode());
+        assertEquals(3001L, persisted.getActorId());
+        assertEquals("VALID", signatureQuery.verifyEvidence(9102L).verificationStatus());
+        var formalRevision = session.getMapper(MesProProcessPoolEventRevisionMapper.class).selectById(revisionId);
+        assertEquals(MesCorrectionBaselineGuard.challenge(176L, 0L, formalRevision.getBeforePayload(),
+                        formalRevision.getAfterPayload(), formalRevision.getChangeReason()),
+                JsonUtils.parseTree(persisted.getCanonicalContentJson()).path("signatureChallengeHash").asText());
+        assertEquals(persisted.getContentHash(), jdbc.queryForObject("SELECT signature_content_hash FROM gxp_audit_event", String.class));
+        verify(handoff).completeProfileLeaderCorrection(176L,176L,revisionId,3001L);verifyNoInteractions(scope);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "tenant", "actor", "action", "source", "content", "evidence"})
+    void profileOwnerInvalidStoredSignatureRollsBackWithoutCompletingTheReturn(String defect) throws Exception {
+        var handoff = returnedProfileOwner();
+        String before = jdbc.queryForObject("SELECT raw_payload FROM " + EVENT + " WHERE id=176", String.class);
+        signatureDefect = defect;
+
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.correct(command().setExpectedRejectedReviewId(176L)));
+
+        assertUnchanged();
+        assertEquals(before, jdbc.queryForObject("SELECT raw_payload FROM " + EVENT + " WHERE id=176", String.class));
+        assertEquals(8001L, jdbc.queryForObject("SELECT signature_id FROM " + EVENT + " WHERE id=176", Long.class));
+        assertEquals(2001L, jdbc.queryForObject("SELECT signature_user_id FROM " + EVENT + " WHERE id=176", Long.class));
+        verifyNoInteractions(handoff);
+    }
+
+    @Test
+    void profileOwnerAuditFailureRollsBackSignatureRevisionAndBusinessBeforeCompletingTheReturn() throws Exception {
+        var handoff = returnedProfileOwner();
+        String before = jdbc.queryForObject("SELECT raw_payload FROM " + EVENT + " WHERE id=176", String.class);
+        jdbc.execute("CREATE TRIGGER fail_profile_relation BEFORE INSERT ON gxp_audit_event_relation FOR EACH ROW CALL '"
+                + FailAfterWrites.class.getName() + "'");
+
+        assertThrows(RuntimeException.class, () -> service.correct(command().setExpectedRejectedReviewId(176L)));
+
+        assertTrue(FAILURE_SAW_WRITES.get(), "Failure must follow actual profile correction and signature writes");
+        assertUnchanged();
+        assertEquals(before, jdbc.queryForObject("SELECT raw_payload FROM " + EVENT + " WHERE id=176", String.class));
+        verifyNoInteractions(handoff);
+    }
+
+    @Test
+    void profileOwnerRetryOfTheOldRevisionCannotCreateAnotherSignatureOrCompleteAnotherReturn() throws Exception {
+        var handoff = returnedProfileOwner();
+        var request = command().setExpectedRejectedReviewId(176L);
+        long revisionId = service.correct(request);
+        String originalHash = signatures.selectById(9102L).getContentHash();
+        clearInvocations(handoff);
+
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.correct(request));
+
+        assertEquals(1, count(REVISION));
+        assertEquals(1, count(SIGNATURE));
+        assertEquals(1, count("gxp_audit_event"));
+        assertEquals(revisionId, session.getMapper(MesProProcessPoolEventRevisionMapper.class)
+                .selectListByEventId(176L).get(0).getId());
+        assertEquals(originalHash, signatures.selectById(9102L).getContentHash());
+        verifyNoInteractions(handoff);
+    }
+
+    // Frozen original ownership and next-task processing stay explicit boundary doubles.
+    // Correction signature, revision, summary, audit persistence and rollback use the actual H2/MyBatis chain.
+    private cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService returnedProfileOwner() throws Exception {
         var target=org.springframework.test.util.AopTestUtils.getUltimateTargetObject(service);
         var owners=(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver)ReflectionTestUtils.getField(target,"handoffOwners");
         org.mockito.Mockito.doReturn(new cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver.SubmissionIdentity("MES_EMPLOYEE_PROFILE",2001L,1L)).when(owners).submissionIdentity(any());
@@ -245,17 +321,10 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
         var handoff=mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class);
         ReflectionTestUtils.setField(target,"submissionReviews",reviews);ReflectionTestUtils.setField(target,"handoffService",handoff);
         var original=JsonUtils.parseTree(jdbc.queryForObject("SELECT raw_payload FROM "+EVENT+" WHERE id=176",String.class));
-        ((ObjectNode)original).put("actualEmployeeIdentityDomain","MES_EMPLOYEE_PROFILE").put("activeOrderId",413);
+        ((ObjectNode)original).put("actualEmployeeIdentityDomain","MES_EMPLOYEE_PROFILE")
+                .put("signatureIdentityDomain","MES_EMPLOYEE_PROFILE").put("activeOrderId",413);
         jdbc.update("UPDATE "+EVENT+" SET signature_user_id=2001, raw_payload=? WHERE id=176",original.toString());
-        long revisionId=service.correct(command());
-        assertEquals(8001L,jdbc.queryForObject("SELECT signature_id FROM "+EVENT+" WHERE id=176",Long.class));
-        assertEquals(2001L,jdbc.queryForObject("SELECT signature_user_id FROM "+EVENT+" WHERE id=176",Long.class));
-        var revisionPayload=JsonUtils.parseTree(jdbc.queryForObject("SELECT after_payload FROM "+REVISION+" WHERE id=?",String.class,revisionId));
-        assertEquals("MES_EMPLOYEE_PROFILE",revisionPayload.path("actualEmployeeIdentityDomain").asText());assertEquals(176L,revisionPayload.path("supersededReviewId").asLong());
-        assertEquals(3001L,jdbc.queryForObject("SELECT revision_signature_user_id FROM "+REVISION+" WHERE id=?",Long.class,revisionId));
-        assertEquals(9102L,jdbc.queryForObject("SELECT revision_signature_id FROM "+REVISION+" WHERE id=?",Long.class,revisionId));
-        assertEquals(1,count(SIGNATURE));assertEquals(1,count("gxp_audit_event"));assertTrue(count(DIFF)>0);
-        verify(handoff).completeProfileLeaderCorrection(176L,176L,revisionId,3001L);verifyNoInteractions(scope);
+        return handoff;
     }
 
     @ParameterizedTest
@@ -287,6 +356,7 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
         doReturn(new cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver.SubmissionIdentity(domain,submitter,1L)).when(owners).submissionIdentity(any());
         when(owners.profileProductionLeader(any())).thenReturn(3001L);when(owners.originalActor(any())).thenReturn(3001L);
         var evidence=new MesCorrectionSignatureEvidenceReader(session.getMapper(MesProProcessPoolEventRevisionDiffMapper.class),signatureQuery,session.getMapper(GxpAuditEventMapper.class));
+        ReflectionTestUtils.setField(evidence,"revisions",revisions);
         ReflectionTestUtils.setField(evidence,"verifiedSignatureFacts",new cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService(
                 signatures,(cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationVerificationService)
                         ReflectionTestUtils.getField(signatureQuery,"signatureCreationVerificationService")));
@@ -322,7 +392,8 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
         doAnswer(call->{Long revisionId=call.getArgument(1);handoff.completeReturnAndScheduleReview(176L,rejected,revisionId,3001L);return new MesFrontlineReturnCorrectionService.CorrectionResult(176L,revisionId,List.of());})
                 .when(own).complete(any(),any(),any());
         ReflectionTestUtils.setField(target,"ownReturnService",own);
-        Long revisionId="SYSTEM_USER".equals(domain)?service.correctOwnReturned(command(),413L,rejected,0L).revisionId():service.correct(command());
+        Long revisionId="SYSTEM_USER".equals(domain)?service.correctOwnReturned(command(),413L,rejected,0L).revisionId()
+                :service.correct(command().setExpectedRejectedReviewId(rejected));
         assertEquals(1L,revisions.selectById(revisionId).getTenantId(),"Persisted revision tenant");
         evidence.require(events.selectById(176L),revisions.selectById(revisionId));
         var refreshed=roundTimeline();

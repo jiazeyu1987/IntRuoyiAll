@@ -40,6 +40,10 @@ public class MesProBatchRecordExecutionSignatureRespVO {
 
     private String bpmTaskName;
 
+    private Long fieldAuditRevision;
+
+    private String fieldAuditHeadHash;
+
     private String signatureCellKey;
 
     private Integer signatureRowIndex;

@@ -60,14 +60,35 @@ export const signatureRecordVerificationDisplay = (verification: SignatureGovern
   }
 }
 
-export const signatureRecordSignedAt = (value: string | number | undefined, showZone = true) => {
+type SignatureTime = string | number | readonly number[] | null | undefined
+
+export const signatureRecordSignedAt = (value: SignatureTime, showZone = true) => {
   const zoneLabel = showZone ? '（Asia/Shanghai）' : ''
   if (value == null || value === '') return '未记录'
   // LocalDateTime belongs to the application's business zone; never reinterpret it in the browser zone.
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(value)) {
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    const [year, month, day, hour, minute, second = 0, nanos = 0] = value
+    const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second))
+    if (value.length < 5 || value.length > 7 || !value.every(Number.isInteger) || nanos < 0 || nanos > 999999999
+      || date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day
+      || date.getUTCHours() !== hour || date.getUTCMinutes() !== minute || date.getUTCSeconds() !== second) {
+      return '时间格式无效'
+    }
+    const fraction = nanos ? '.' + String(nanos).padStart(9, '0').replace(/0+$/, '') : ''
+    return date.toISOString().slice(0, 19).replace('T', ' ') + fraction + zoneLabel
+  }
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(value)) {
     return `${value.replace('T', ' ')}${zoneLabel}`
   }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return `${value}（时间格式无效）`
   return `${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date)}${zoneLabel}`
+}
+
+export const signatureTimeLines = (signedAt: SignatureTime, businessOccurredAt: SignatureTime) => {
+  const lines = ['签名时间（北京时间） ' + signatureRecordSignedAt(signedAt, false)]
+  if (businessOccurredAt != null) {
+    lines.push('实际完成时间（北京时间） ' + signatureRecordSignedAt(businessOccurredAt, false))
+  }
+  return lines
 }

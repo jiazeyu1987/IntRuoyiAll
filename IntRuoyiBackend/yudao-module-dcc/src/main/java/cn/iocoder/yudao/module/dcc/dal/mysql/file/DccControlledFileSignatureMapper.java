@@ -32,6 +32,7 @@ public interface DccControlledFileSignatureMapper extends BaseMapperX<DccControl
         LambdaQueryWrapperX<DccControlledFileSignatureDO> queryWrapper = new LambdaQueryWrapperX<>();
         queryWrapper.eqIfPresent(DccControlledFileSignatureDO::getControlledFileId, reqVO.getControlledFileId());
         queryWrapper.inIfPresent(DccControlledFileSignatureDO::getControlledFileId, reqVO.getControlledFileIds());
+        queryWrapper.eqIfPresent(DccControlledFileSignatureDO::getFileNumberSnapshot, StrUtil.trim(reqVO.getFileNumber()));
         queryWrapper.eqIfPresent(DccControlledFileSignatureDO::getRevisionId, reqVO.getRevisionId());
         queryWrapper.eqIfPresent(DccControlledFileSignatureDO::getVersionNo, reqVO.getVersionNo());
         queryWrapper.eqIfPresent(DccControlledFileSignatureDO::getActorId, reqVO.getSignerUserId());

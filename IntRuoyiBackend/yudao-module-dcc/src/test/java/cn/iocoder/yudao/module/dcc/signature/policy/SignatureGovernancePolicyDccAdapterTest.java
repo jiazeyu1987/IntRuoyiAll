@@ -18,6 +18,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SignatureGovernancePolicyDccAdapterTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {" leading", "trailing ", " both "})
+    void execute_preservesCredentialExactlyThroughPolicyAndDccSigning(String credential) {
+        var delegate = new CapturingDccSignatureVerificationService();
+        var adapter = new DccSignatureGovernanceAdapter(delegate);
+        var command = SignatureGovernancePolicyEvaluationCommand.signature(SignatureGovernanceModuleCode.DCC,
+                DccSignatureGovernanceAdapter.ACTION_DOC_CONTROL_REVIEW_APPROVE,
+                SignatureGovernanceOperationMode.PRODUCTION_SIGNING, 7L, 901L, "task-1", credential,
+                "approved in source workflow");
+        adapter.execute(command, confirmedSource());
+        assertEquals(credential, delegate.password);
+        assertEquals(1, delegate.calls);
+    }
+
     @Test
     void execute_wrapsCurrentDccChainWithoutChangingStageActionOrEvidenceSchema() {
         CapturingDccSignatureVerificationService delegate = new CapturingDccSignatureVerificationService();
@@ -89,6 +103,20 @@ class SignatureGovernancePolicyDccAdapterTest {
                 String taskId, String processInstanceId, Integer attributeRound, java.time.LocalDateTime selectedEffectiveTime,
                 String password, String comment) {
             throw new UnsupportedOperationException("This legacy review policy test must not invoke delayed effective confirmation");
+        }
+
+        @Override
+        public DccUnifiedSignatureResult signWorkflowRouting(Long actorId, Long controlledFileId, String taskId,
+                String processInstanceId, String stageCode, String password, String comment,
+                cn.iocoder.yudao.module.dcc.service.file.DccWorkflowRoutingFacts routing) {
+            throw new UnsupportedOperationException("Routing is outside this policy test");
+        }
+
+        @Override
+        public DccUnifiedSignatureResult signAssignment(Long actorId, Long controlledFileId, String taskId,
+                String processInstanceId, String password, String comment,
+                cn.iocoder.yudao.module.dcc.service.file.DccSignoffAssignmentFacts facts) {
+            throw new UnsupportedOperationException("Assignment is outside this policy test");
         }
 
         @Override

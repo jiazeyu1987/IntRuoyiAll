@@ -16,7 +16,6 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileObsoleteAuditDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileStampDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingAssignmentDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTrainingDO;
@@ -35,7 +34,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileObsoleteAuditMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileStampMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingAssignmentMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTrainingMapper;
@@ -103,8 +101,6 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     private DccControlledFileAccessLogMapper accessLogMapper;
     @Resource
     private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
-    @Resource
-    private DccControlledFileSignatureMapper signatureMapper;
     @Resource
     private DccElectronicSignatureFailureAuditMapper signatureFailureAuditMapper;
     @Resource
@@ -618,7 +614,7 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
         trainingProgressMapper.deleteBatch(DccControlledFileTrainingProgressDO::getId, trainingProgressIds);
         trainingMapper.deleteBatch(DccControlledFileTrainingDO::getId, trainingIds);
         routeSnapshotMapper.deleteBatch(DccControlledFileRouteSnapshotDO::getControlledFileId, controlledFileIds);
-        signatureMapper.deleteBatch(DccControlledFileSignatureDO::getControlledFileId, controlledFileIds);
+        // 文件清理不删除统一电子签名及其审计证据。
         signatureFailureAuditMapper.deleteBatch(DccElectronicSignatureFailureAuditDO::getControlledFileId, controlledFileIds);
         stampMapper.deleteBatch(DccControlledFileStampDO::getControlledFileId, controlledFileIds);
         externalFileReviewMapper.deleteBatch(DccExternalFileReviewDO::getControlledFileId, controlledFileIds);

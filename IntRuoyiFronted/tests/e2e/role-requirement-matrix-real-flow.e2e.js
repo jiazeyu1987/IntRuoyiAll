@@ -3437,15 +3437,15 @@ async function signPqcTask(page, regulationEvidence) {
   const row = pqcInspectionRow(page, regulationEvidence.items[0].rowKey)
   await row.locator('[data-pqc-row-signature]').click()
   const dialog = page.locator('[data-pqc-signature-dialog]')
-  const method = await dialog.locator('[data-pqc-signature-method]').innerText()
+  const method = await dialog.locator('[data-signature-method]').getAttribute('data-signature-method')
   const credential = dialog.locator('[data-pqc-signature-password]')
-  if (method.includes('六位 PIN 码')) {
+  if (method === 'PIN') {
     const pin = envValue('RRM_PQC_SIGNATURE_PIN')
     assert.ok(/^\d{6}$/.test(pin), '请为当前检验人提供六位签名 PIN。')
     const inputs = credential.locator('input[inputmode="numeric"]')
     for (let index = 0; index < 6; index++) await inputs.nth(index).fill(pin[index])
   } else {
-    assert.match(method, /登录密码/)
+    assert.equal(method, 'PASSWORD')
     const password = envValue('RRM_PQC_SIGNATURE_PASSWORD')
     assert.ok(password, '缺少实际检验人签名密码。')
     await credential.locator('input[type="password"]').fill(password)

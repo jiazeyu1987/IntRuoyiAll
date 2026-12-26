@@ -137,7 +137,7 @@ public class MesProductionSignatureEvidenceService {
                 && Objects.equals(event.getProcessId(), payload.getLong("processId"))
                 && Objects.equals("SIM-AO-PROD-" + active.getId() + "-" + event.getRouteProcessId()
                 + "-" + event.getProcessId() + "-" + run, event.getEventIdempotencyKey()));
-        var projection = projectionMapper.selectById(event.getSignatureId());
+        var projection = projectionMapper.selectSimulationActivity(event.getSignatureId());
         String sourceName = "Stage1模拟[stage=STAGE1][run=" + run + "]";
         require(projection != null && Objects.equals(projection.getId(), event.getSignatureId())
                 && Objects.equals(projection.getActorId(), event.getActualEmployeeId())

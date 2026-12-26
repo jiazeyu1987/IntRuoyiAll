@@ -687,7 +687,7 @@ class MesProEdhrApprovalTaskAdapterDoneActorProjectionTest extends BaseDbUnitTes
         String imageHash = "a".repeat(64);
         String id = task.getId().toString();
         String subject = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-                ("EDHR\nEDHR_WORK_TASK\n"+id+"\n"+id+"\n\n"+imageHash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                ("EDHR\nEDHR_WORK_TASK\n"+id+"\n"+id+"\n\n"+imageHash + "\n\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String canonical = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(Map.of(
                 "adapter","BPM_APPROVAL","moduleCode","EDHR","sourceTaskType","EDHR_WORK_TASK",
                 "sourceTaskId",id,"businessKey",id,"processInstanceId","","reviewResult","APPROVE",

@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 @Data
 public class SignatureGovernanceRecordRespVO {
 
-    @Schema(description = "全局记录 ID", example = "FILE-1001")
+    @Schema(description = "全局记录 ID", example = "UNIFIED-1001")
     private String globalId;
 
     @Schema(description = "来源编码", example = "FILE")
@@ -18,7 +18,7 @@ public class SignatureGovernanceRecordRespVO {
     @Schema(description = "来源中文", example = "文件")
     private String sourceLabel;
 
-    @Schema(description = "来源表", example = "dcc_controlled_file_signature")
+    @Schema(description = "来源表", example = "system_electronic_signature")
     private String sourceTable;
 
     @Schema(description = "来源记录 ID", example = "1001")

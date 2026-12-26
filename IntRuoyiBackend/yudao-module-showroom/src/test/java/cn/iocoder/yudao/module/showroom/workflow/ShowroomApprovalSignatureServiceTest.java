@@ -6,6 +6,9 @@ import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomApprovalSignatureService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
+import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verifyNoInteractions;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,20 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ShowroomApprovalSignatureServiceTest {
+
+    @Mock private GxpAuditService audit;
+    @Mock private ShowroomChangeRequestSignatureMapper signatureRecords;
+
+    @org.junit.jupiter.api.BeforeEach
+    void attachTenant() {
+        TenantContextHolder.setTenantId(122L);
+        // Mockito constructor injection does not also populate the service's @Resource fields.
+        org.springframework.test.util.ReflectionTestUtils.setField(signatureService, "audit", audit);
+        org.springframework.test.util.ReflectionTestUtils.setField(signatureService, "signatureRecords", signatureRecords);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() { TenantContextHolder.clear(); }
 
     @Mock
     private ElectronicSignatureService signatures;
@@ -66,11 +83,13 @@ class ShowroomApprovalSignatureServiceTest {
     @Test
     void recordDecisionThroughUnifiedSignatureService() {
         when(authorizationService.isElectronicSignatureEnabled(300L)).thenReturn(true);
+        when(signatureRecords.selectDecisionForUpdate(122L, "SHOWROOM|902|PUBLICITY|300")).thenReturn(null);
         when(signatures.sign(any())).thenReturn(new ElectronicSignatureResult(
-                91L, "VALID", java.time.LocalDateTime.now(), "time", "PUBLICITY", "c", "e", "SHA-256", "v1"));
+                91L, "VALID", java.time.LocalDateTime.now(), null, "time", "PUBLICITY", "c", "e", "SHA-256", "v1"));
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
-            signatureService.recordSignedDecision(902L, "PUBLICITY", "APPROVE", 300L, "123456", "企宣通过");
+            org.junit.jupiter.api.Assertions.assertFalse(signatureService.recordSignedDecision(
+                    902L, "PUBLICITY", "APPROVE", 300L, " valid password ", "企宣通过"));
         }
         var captor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
         verify(signatures).sign(captor.capture());
@@ -78,5 +97,39 @@ class ShowroomApprovalSignatureServiceTest {
         assertEquals("PUBLICITY", captor.getValue().expectedSubjectVersion());
         assertEquals("APPROVE", captor.getValue().actionCode());
         assertEquals("企宣通过", captor.getValue().reason());
+        assertEquals(" valid password ", captor.getValue().credential());
+    }
+
+    @Test
+    void committedRetryStillValidatesTheOriginalCommandBeforeReturningTheReceipt() {
+        when(authorizationService.isElectronicSignatureEnabled(300L)).thenReturn(true);
+        when(signatureRecords.selectDecisionForUpdate(122L, "SHOWROOM|902|PUBLICITY|300")).thenReturn(91L);
+        when(signatures.sign(any())).thenReturn(new ElectronicSignatureResult(
+                91L, "VALID", java.time.LocalDateTime.now(), null, "time", "PUBLICITY", "c", "e", "SHA-256", "v1"));
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+            org.junit.jupiter.api.Assertions.assertTrue(signatureService.recordSignedDecision(
+                    902L, "PUBLICITY", "APPROVE", 300L, " valid password ", "企宣通过"));
+        }
+        var order = org.mockito.Mockito.inOrder(audit, authorizationService, signatureRecords, signatures);
+        order.verify(audit).acquireLedgerLock();
+        order.verify(authorizationService).isElectronicSignatureEnabled(300L);
+        order.verify(signatureRecords).selectDecisionForUpdate(122L, "SHOWROOM|902|PUBLICITY|300");
+        order.verify(signatures).sign(any());
+    }
+
+    @Test
+    void changedRetryIsNeverAcceptedMerelyBecauseAReceiptExists() {
+        when(authorizationService.isElectronicSignatureEnabled(300L)).thenReturn(true);
+        when(signatureRecords.selectDecisionForUpdate(122L, "SHOWROOM|902|PUBLICITY|300")).thenReturn(91L);
+        var mismatch = new IllegalArgumentException("request content differs");
+        when(signatures.sign(any())).thenThrow(mismatch);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+            org.junit.jupiter.api.Assertions.assertSame(mismatch, assertThrows(IllegalArgumentException.class,
+                    () -> signatureService.recordSignedDecision(902L, "PUBLICITY", "APPROVE", 300L,
+                            " valid password ", "修改后的意见")));
+        }
+        verify(signatures).sign(any());
     }
 }

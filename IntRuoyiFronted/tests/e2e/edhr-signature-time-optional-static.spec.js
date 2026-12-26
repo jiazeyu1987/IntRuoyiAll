@@ -2,17 +2,23 @@ const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 
-const sourcePath = path.resolve(process.cwd(), 'src/views/mes/pro/edhr/signatureTime.ts')
-const source = fs.readFileSync(sourcePath, 'utf8')
-
-assert(
-  /buildSignatureTimePayload[\s\S]*return undefined/.test(source),
-  '正式电子签名 payload 必须始终省略人工选择时间，由后端系统时间生成。'
-)
-
-assert(
-  !source.includes('normalizeSelectedSignedAt(selectedSignedAt)'),
-  '正式电子签名 payload 不得再携带 selectedSignedAt。'
-)
-
-console.log('PASS: eDHR signature time compliance static contract')
+const read = file => fs.readFileSync(path.resolve(process.cwd(), 'src', file), 'utf8')
+const common = read('components/SignatureCredentialInput/signatureTime.ts')
+assert.match(common, /type SignatureFields = \{ signatureBusinessOccurredAt\?: string \}/)
+assert.match(common, /if \(!value\) return \{\}/)
+for (const [file, sessions] of [
+  ['ExecutionPage', ['changeFields', 'submitFields', 'reviewFields', 'archiveFields']],
+  ['ApprovalDetailPage', ['actionFields', 'archiveFields']]
+]) {
+  const source = read('views/mes/pro/edhr/' + file + '.vue')
+  for (const name of sessions) {
+    assert.ok(source.includes(':signature="' + name + '"'), file + ' ' + name)
+    assert.ok(source.includes('...' + name + '.capture()'), file + ' ' + name)
+  }
+  assert.doesNotMatch(source, /selectedSignedAt|buildSignatureTimePayload/)
+}
+for (const file of ['fieldAudit', 'approval', 'archive', 'batchExecution']) {
+  const source = read('api/mes/pro/edhr/' + file + '.ts')
+  assert.match(source, /extends SignatureFields\b/, file)
+  assert.doesNotMatch(source, /EdhrSignatureTimeReqVO/, file)
+}

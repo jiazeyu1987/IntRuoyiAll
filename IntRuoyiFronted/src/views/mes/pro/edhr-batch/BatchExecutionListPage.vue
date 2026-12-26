@@ -293,8 +293,16 @@
       </UnifiedListTemplate>
     </div>
 
-    <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
-      <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
+    <ElectronicSignatureDialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose"
+      v-model:credential="releaseForm.password"
+      :signature="releaseFields"
+      :confirm-action="submitRelease"
+      :loading="releaseLoading"
+      :blocked="releaseNegativeBusy || releaseNegativeUncertain || releaseContextLoading || !releaseTarget || releaseResultUncertain || !!releaseAccessError"
+      :signing="!!releaseTarget && !releaseContextLoading && !(releaseCompletedReadOnly && releaseContext)"
+      :context-key="marketRehearsal?.productionSignatureId || releasePreview?.prepareId"
+    >
+      <template #header><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
       <dl v-if="releaseTarget" class="edhr-detail-summary" aria-label="上市放行对象">
         <div><dt>工单号</dt><dd>{{ releaseTarget.workOrderCode }}</dd></div>
         <div><dt>批号</dt><dd>{{ releaseTarget.batchCode }}</dd></div>
@@ -398,17 +406,11 @@
         label-width="120px"
         class="mt-12px"
       >
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="releaseFields" v-if="releaseDialogVisible"
-            v-model="releaseForm.password"
-            @keyup.enter="submitRelease"
-          />
-        </el-form-item>
         <el-form-item label="放行意见">
           <el-input v-model="releaseForm.reason" type="textarea" :rows="3" maxlength="4000" placeholder="请输入放行意见" />
         </el-form-item>
       </el-form>
-      <template #footer>
+      <template #footer="{ confirm }">
         <el-button :disabled="releaseLoading || releaseNegativeBusy" @click="releaseDialogVisible = false">取 消</el-button>
         <MarketReleaseReceipt
           v-if="releaseResultUncertain && releaseContext?.releaseTransactionId"
@@ -432,15 +434,20 @@
           type="primary"
           :loading="releaseLoading"
           :disabled="releaseNegativeBusy || releaseNegativeUncertain || releaseContextLoading || !releaseTarget || releaseResultUncertain || !!releaseAccessError"
-          @click="submitRelease"
+          @click="confirm"
         >
           {{ marketRehearsal ? '确认流程签名' : '确认上市放行' }}
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
-    <Dialog class="edhr-detail-surface" title="发起不合格评审" v-model="rejectDialogVisible" width="760px" :fullscreen="false">
-      <template #title><div class="edhr-detail-heading"><h2>发起不合格评审</h2><p>核对批次信息并填写不合格原因</p></div></template>
+    <ElectronicSignatureDialog class="edhr-detail-surface" title="发起不合格评审" v-model="rejectDialogVisible" width="760px" :fullscreen="false"
+      v-model:credential="rejectForm.signaturePassword"
+      :signature="rejectFields"
+      :confirm-action="submitRejectBatchExecution"
+      :loading="rejectLoading"
+    >
+      <template #header><div class="edhr-detail-heading"><h2>发起不合格评审</h2><p>核对批次信息并填写不合格原因</p></div></template>
       <el-alert
         title="提交后将冻结该批次及对应工单，暂停相关生产、检验和放行，并交由所选 QA 责任人评审。后续由 QA 决定让步放行、返工或作废。"
         type="warning"
@@ -499,23 +506,22 @@
             placeholder="请输入发起不合格评审的原因"
           />
         </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="rejectFields" v-if="rejectDialogVisible"
-            v-model="rejectForm.signaturePassword"
-            @keyup.enter="submitRejectBatchExecution"
-          />
-        </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="rejectDialogVisible = false">取 消</el-button>
-        <el-button type="danger" :loading="rejectLoading" @click="submitRejectBatchExecution">
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="rejectDialogVisible = false">取 消</el-button>
+        <el-button type="danger" :loading="rejectLoading" @click="confirm">
           确认发起并冻结
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
-    <Dialog class="edhr-detail-surface" title="作废批次执行" v-model="voidDialogVisible" width="760px" :fullscreen="false">
-      <template #title><div class="edhr-detail-heading"><h2>作废批次执行</h2><p>核对批次信息并提交作废申请</p></div></template>
+    <ElectronicSignatureDialog class="edhr-detail-surface" title="作废批次执行" v-model="voidDialogVisible" width="760px" :fullscreen="false"
+      v-model:credential="voidForm.password"
+      :signature="voidFields"
+      :confirm-action="submitVoidBatchExecution"
+      :loading="voidLoading"
+    >
+      <template #header><div class="edhr-detail-heading"><h2>作废批次执行</h2><p>核对批次信息并提交作废申请</p></div></template>
       <el-alert
         v-if="voidError"
         :title="voidError"
@@ -569,11 +575,6 @@
         <el-form-item label="原因说明" required>
           <el-input v-model="voidForm.reasonText" type="textarea" :rows="3" placeholder="请填写作废原因" />
         </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="voidFields" v-if="voidDialogVisible"
-            v-model="voidForm.password"
-          />
-        </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="voidForm.comment" type="textarea" :rows="2" placeholder="可填写补充说明" />
         </el-form-item>
@@ -589,11 +590,11 @@
           />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="voidDialogVisible = false">取 消</el-button>
-        <el-button type="danger" :loading="voidLoading" @click="submitVoidBatchExecution">提交作废流程</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="voidDialogVisible = false">取 消</el-button>
+        <el-button type="danger" :loading="voidLoading" @click="confirm">提交作废流程</el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
     <Dialog title="eDHR 演练预检" v-model="readinessDialogVisible" width="980px">
       <el-alert
@@ -867,7 +868,7 @@ import { createSecureUuid } from '@/utils/uuid'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { currentMarketRehearsal, signRehearsal, type RehearsalItem } from '@/api/mes/pro/productionRelease/rehearsal'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('MARKET_RELEASE')
@@ -1193,7 +1194,9 @@ const operationHistoryRows = computed(() => {
       subject: record.actorName || (record.actorId ? `用户 ${record.actorId}` : '--'),
       action: record.actionType || '--',
       time: formatTraceTime(record.signedAt),
-      description: record.comment || '签名记录'
+      description: record.businessOccurredAt != null
+        ? `实际完成时间 ${formatTraceTime(record.businessOccurredAt)}，${record.comment || '签名记录'}`
+        : record.comment || '签名记录'
     })),
     ...(timeline?.approvalRecords || []).map((record) => ({
       type: '审批',
@@ -1634,7 +1637,7 @@ const submitRejectBatchExecution = async () => {
   if (rejectLoading.value) return
   const batch = selectedRejectBatch.value ? { ...selectedRejectBatch.value } : null
   const reason = rejectForm.nonconformanceReason.trim()
-  const password = rejectForm.signaturePassword.trim()
+  const password = rejectForm.signaturePassword
   if (!batch?.id) {
     rejectError.value = '当前批次未关联批次执行记录，无法发起不合格评审。'
     return
@@ -1643,7 +1646,7 @@ const submitRejectBatchExecution = async () => {
     rejectError.value = '请选择QA评审责任人。'
     return
   }
-  if (!reason || !password) {
+  if (!reason || !password.trim()) {
     rejectError.value = '不合格原因和电子签名凭据均不能为空。'
     return
   }
@@ -2062,7 +2065,7 @@ const submitRelease = async () => {
     releaseLoading.value = true
     releaseError.value = ''
     try {
-      await signRehearsal('market', rehearsal, releaseForm.password.trim(), releaseForm.reason.trim(), isCurrent, releaseFields.capture())
+      await signRehearsal('market', rehearsal, releaseForm.password, releaseForm.reason.trim(), isCurrent, releaseFields.capture())
     } catch (error) {
       if (isCurrent()) {
         releaseForm.password = ''

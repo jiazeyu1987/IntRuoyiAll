@@ -632,7 +632,17 @@
                     class="frontline-pqc-table-subtext"
                     data-pqc-row-review-signature
                     title="组长电子签名"
-                  >{{ row.approval.previous }}{{ row.approval.signature.reviewSignatureName }}（{{ formatDateTimeValue(row.approval.signature.reviewSignedAt) }}）</small>
+                  >
+                    {{ row.approval.previous }}{{ row.approval.signature.reviewSignatureName }}
+                    <span
+                      v-for="line in signatureTimeLines(
+                        row.approval.signature.reviewSignedAt,
+                        row.approval.signature.reviewBusinessOccurredAt
+                      )"
+                      :key="line"
+                      class="block"
+                    >{{ line }}</span>
+                  </small>
                 </template>
               </template>
             </el-table-column>
@@ -646,16 +656,15 @@
       </main>
       </div>
 
-      <div
-        v-if="pqcSignatureDialogVisible"
-        class="frontline-pqc-signature-modal"
-        data-pqc-signature-dialog
-        role="dialog"
-        aria-modal="true"
-        aria-label="PQC电子签名"
+      <ElectronicSignatureDialog
+        v-if="pqcSignatureDialogVisible" :model-value="true" title="PQC电子签名"
+        data-pqc-signature-dialog :append-to-body="!isPqcFullscreen"
+        v-model:credential="pqcSignaturePassword" :signature="pqcFields"
+        :confirm-action="handleConfirmPqcSubmit" :loading="payloadLoading"
+        :blocked="pqcSubmitResultUncertain" auto-confirm-pin
+        :input-attrs="{ id: 'frontlinePqcSignaturePassword', autofocus: true, 'data-pqc-signature-password': true }"
+        @update:model-value="closePqcSignatureDialog()"
       >
-        <section class="frontline-pqc-signature-dialog">
-          <h3>电子签名</h3>
           <p
             v-if="pqcActionInProgress && pqcBatchSignatureTaskIds.length"
             class="frontline-pqc-signature-progress"
@@ -673,33 +682,13 @@
             本次签名将提交{{ pqcBatchSelectionMode ? '所选工序' : '本工序' }}的 {{ pqcBatchSignatureTaskIds.length }} 个待签检验任务。
           </p>
           <p v-else>确认后将生成本次PQC正式提交签名。</p>
-          <p data-pqc-signature-method>当前签名方式：{{ pqcSignatureCredentialType === 'PIN' ? '六位 PIN 码' : '登录密码' }}。</p>
-          <label for="frontlinePqcSignaturePassword">签名凭据</label>
-          <SignatureCredentialInput :signature="pqcFields"
-            id="frontlinePqcSignaturePassword"
-            autofocus
-            :model-value="pqcSignaturePassword" :credential-type="pqcSignatureCredentialType"
-            :disabled="payloadLoading"
-            data-pqc-signature-password
-            @update:model-value="handlePqcSignatureCredentialUpdate"
-            @keyup.enter="handleConfirmPqcSubmit"
-          />
-          <div>
-            <button type="button" :disabled="payloadLoading" @click="closePqcSignatureDialog">
-              取消
-            </button>
-            <button
-              type="button"
-              :disabled="payloadLoading"
-              data-pqc-submit-confirm-accept
-              @click="handleConfirmPqcSubmit"
-            >
-              <Icon v-if="pqcActionInProgress" icon="ep:loading" class="is-loading" aria-hidden="true" />
-              {{ payloadLoading ? '签名提交中' : pqcBatchSelectionMode ? '确认批量签名并提交' : '确认签名并提交' }}
-            </button>
-          </div>
-        </section>
-      </div>
+        <template #footer="{ confirm, pending }">
+          <el-button :disabled="pending" @click="closePqcSignatureDialog">取消</el-button>
+          <el-button type="primary" :loading="pending" data-pqc-submit-confirm-accept @click="confirm">
+            {{ pqcBatchSelectionMode ? '确认批量签名并提交' : '确认签名并提交' }}
+          </el-button>
+        </template>
+      </ElectronicSignatureDialog>
 
       <section
         v-if="pqcSubmitResultUncertain"
@@ -820,6 +809,14 @@
           </button>
           <span class="frontline-production-header-divider" aria-hidden="true"></span>
           <div class="frontline-return-actions frontline-production-top-actions">
+            <EmployeeSignaturePasswordDialog
+              v-if="employeeSignaturePasswordScope"
+              v-hasPermi="['mes:pro-feedback:query']"
+              :scope="employeeSignaturePasswordScope"
+              :employee-name="selectedEmployeeLabel"
+              :disabled="isProductionEmployeeSwitchLocked || productionProcessLoading || productionReceiptUncertain"
+              :append-to-body="!isProductionFullscreen"
+            />
             <button
               class="frontline-home-button frontline-production-sop-button"
               type="button"
@@ -1525,17 +1522,14 @@
       </section>
     </div>
 
-    <div
-      v-if="submitConfirmationOpen && !isPqcMode"
-      class="frontline-production-submit-confirmation-modal"
-      data-production-submit-confirmation-dialog
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="frontlineProductionSubmitConfirmationTitle"
-      @click.self="cancelProductionFormalSubmitConfirmation"
+    <ElectronicSignatureDialog
+      v-if="submitConfirmationOpen && !isPqcMode" :model-value="true" title="确认正式提交"
+      data-production-submit-confirmation-dialog :append-to-body="!isProductionFullscreen"
+      v-model:credential="productionSignaturePassword" :signature="productionFields"
+      :confirm-action="confirmProductionFormalSubmitConfirmation" :loading="payloadLoading"
+      :input-attrs="{ id: 'frontlineProductionSignaturePassword', autofocus: true, disableAutofill: true, employeeScope: employeeSignaturePasswordScope, frontlineScope: productionSignatureScope, 'data-production-submit-signature-password': true }"
+      auto-confirm-pin @update:model-value="cancelProductionFormalSubmitConfirmation()"
     >
-      <section class="frontline-production-submit-confirmation-dialog">
-        <h3 id="frontlineProductionSubmitConfirmationTitle">确认正式提交</h3>
         <p class="frontline-production-submit-confirmation-employee">{{ selectedEmployeeLabel }}</p>
         <div v-if="manualPickMaterials.length" class="frontline-manual-pick">
           <label v-for="m in manualPickMaterials" :key="m.materialId">{{ m.materialName }} · 手工领料批号
@@ -1547,43 +1541,11 @@
         <p data-production-submit-confirmation-message>
           {{ productionFormalSubmitConfirmationText }}
         </p>
-        <label
-          class="frontline-production-submit-confirmation-signature"
-          for="frontlineProductionSignaturePassword"
-        >
-          <span>签名凭据</span>
-          <SignatureCredentialInput :signature="productionFields"
-            id="frontlineProductionSignaturePassword"
-            autofocus
-            disable-autofill
-            v-model="productionSignaturePassword" :employee-scope="employeeSignaturePasswordScope"
-            :frontline-scope="productionSignatureScope"
-            data-production-submit-signature-password
-            :disabled="payloadLoading"
-            @pin-complete="confirmProductionFormalSubmitConfirmation"
-            @keydown.enter.prevent="confirmProductionFormalSubmitConfirmation"
-          />
-        </label>
-        <div class="frontline-production-submit-confirmation-actions">
-          <button
-            type="button"
-            data-production-submit-confirm-cancel
-            :disabled="payloadLoading"
-            @click="cancelProductionFormalSubmitConfirmation"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            data-production-submit-confirm-accept
-            :disabled="payloadLoading"
-            @click="confirmProductionFormalSubmitConfirmation"
-          >
-            {{ payloadLoading ? '提交中' : '确认提交' }}
-          </button>
-        </div>
-      </section>
-    </div>
+      <template #footer="{ confirm, pending }">
+        <el-button data-production-submit-confirm-cancel :disabled="pending" @click="cancelProductionFormalSubmitConfirmation">取消</el-button>
+        <el-button type="primary" data-production-submit-confirm-accept :loading="pending" @click="confirm">确认提交</el-button>
+      </template>
+    </ElectronicSignatureDialog>
 
     <Teleport to="body" :disabled="isProductionFullscreen">
     <div
@@ -1826,36 +1788,47 @@
       </section>
     </div>
     </div>
+    <ElectronicSignatureDialog
+      v-model="pqcRoundVisible"
+      v-model:credential="pqcRoundCredential"
+      :title="pqcRoundTitle"
+      :append-to-body="!isPqcFullscreen"
+      :signature="pqcRoundFields"
+      :signing="pqcRoundOperation.mode === 'SUBMITTED'"
+      :context-key="pqcRoundContext"
+      :input-disabled="pqcRoundOperation.mode === 'SUBMITTED' && !pqcRoundOperation.targetTaskId"
+      :confirm-action="executePqcRoundOperation"
+      :confirm-label="pqcRoundOperation.mode === 'SUBMITTED' ? '签名并更正' : '确认调整'"
+      :loading="pqcPatrolRoundCreating"
+      auto-confirm-pin
+      data-pqc-round-operation
+    >
+      <div class="pqc-round-operation-dialog">
+        <p v-if="pqcRoundOperation.mode === 'CANCEL'">仅可撤销整轮均未提交的巡检。撤销后可恢复，当前页面草稿保留，后续轮次不改号。</p>
+        <p v-else-if="pqcRoundOperation.mode === 'RESTORE'">恢复后可继续填写本轮工序，保留原轮号和创建时间，其他轮次不变。</p>
+        <template v-else>
+          <label v-if="pqcRoundOperation.mode === 'SUBMITTED'">源工序（第 {{ pqcRoundOperation.roundNo }} 轮）
+            <select
+              v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled="pqcPatrolRoundCreating"
+              @change="pqcRoundOperation.targetTaskId = undefined">
+              <option :value="undefined">请选择工序</option>
+              <option v-for="{ task, process } in pqcRoundCorrectionSources" :key="task.pqcTaskId" :value="task.pqcTaskId">{{ process.qaProcessName }} · {{ task.taskStatus === 'CONFIRMED' ? '已确认' : '已提交' }}</option>
+            </select>
+          </label>
+          <p v-if="pqcRoundOperationSource">{{ pqcRoundOperationSource.process.qaProcessName }} · 第 {{ pqcRoundOperationSource.task.roundNo }} 轮</p>
+          <label>目标轮次
+            <select v-model="pqcRoundOperation.targetTaskId" aria-label="目标巡检轮次" :disabled="pqcPatrolRoundCreating">
+              <option :value="undefined">请选择空白待检轮次</option>
+              <option v-for="{ task } in pqcRoundOperationTargets" :key="task.pqcTaskId" :disabled="pqcTouchedTaskIds.has(task.pqcTaskId)" :value="task.pqcTaskId">第 {{ task.roundNo }} 轮{{ pqcTouchedTaskIds.has(task.pqcTaskId) ? '（已有草稿，不能覆盖）' : '' }}</option>
+            </select>
+          </label>
+          <p>仅调整这道工序，其他工序保持原轮次。目标已有内容时禁止覆盖。</p>
+          <p v-if="pqcRoundOperation.mode === 'SUBMITTED'">实际完成时间可选，仅用于本次更正。原巡检内容和提交时间保持不变。已复核或他人的记录须由有权限的 PQC 组长更正。</p>
+        </template>
+        <p v-if="pqcRoundOperation.error" role="alert" class="pqc-round-operation-error">{{ pqcRoundOperation.error }}</p>
+      </div>
+    </ElectronicSignatureDialog>
   </section>
-  <dialog
-    ref="pqcRoundOperationDialog" class="pqc-round-operation-dialog" aria-labelledby="pqc-round-operation-title"
-    @cancel="pqcPatrolRoundCreating && $event.preventDefault()">
-    <h2 id="pqc-round-operation-title">{{ pqcRoundOperation.mode === 'CANCEL' ? `撤销第 ${pqcRoundOperation.roundNo} 轮` : pqcRoundOperation.mode === 'RESTORE' ? `恢复第 ${pqcRoundOperation.roundNo} 轮` : pqcRoundOperation.mode === 'DRAFT' ? '移动当前工序草稿' : '更正已提交轮次' }}</h2>
-    <p v-if="pqcRoundOperation.mode === 'CANCEL'">仅可撤销整轮均未提交的巡检。撤销后可恢复，当前页面草稿保留，后续轮次不改号。</p>
-    <p v-else-if="pqcRoundOperation.mode === 'RESTORE'">恢复后可继续填写本轮工序，保留原轮号和创建时间，其他轮次不变。</p>
-    <template v-else>
-      <label v-if="pqcRoundOperation.mode === 'SUBMITTED'">源工序（第 {{ pqcRoundOperation.roundNo }} 轮）
-        <select
-v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled="pqcPatrolRoundCreating"
-          @change="pqcRoundOperation.targetTaskId = undefined">
-          <option :value="undefined">请选择工序</option>
-          <option v-for="{ task, process } in pqcRoundCorrectionSources" :key="task.pqcTaskId" :value="task.pqcTaskId">{{ process.qaProcessName }} · {{ task.taskStatus === 'CONFIRMED' ? '已确认' : '已提交' }}</option>
-        </select>
-      </label>
-      <p v-if="pqcRoundOperationSource">{{ pqcRoundOperationSource.process.qaProcessName }} · 第 {{ pqcRoundOperationSource.task.roundNo }} 轮</p>
-      <label>目标轮次
-        <select v-model="pqcRoundOperation.targetTaskId" aria-label="目标巡检轮次" :disabled="pqcPatrolRoundCreating">
-          <option :value="undefined">请选择空白待检轮次</option>
-          <option v-for="{ task } in pqcRoundOperationTargets" :key="task.pqcTaskId" :value="task.pqcTaskId">第 {{ task.roundNo }} 轮{{ pqcTouchedTaskIds.has(task.pqcTaskId) ? '（已有草稿，不能覆盖）' : '' }}</option>
-        </select>
-      </label>
-      <p>仅调整这道工序，其他工序保持原轮次。目标已有内容时禁止覆盖。</p>
-      <p v-if="pqcRoundOperation.mode === 'SUBMITTED'">保留原检测内容和提交时间，并记录本次更正。已经组长复核的记录需由有权限的 PQC 组长确认更正。</p>
-    </template>
-    <p v-if="pqcRoundOperation.error" role="alert" class="pqc-round-operation-error">{{ pqcRoundOperation.error }}</p>
-    <footer><button type="button" :disabled="pqcPatrolRoundCreating" @click="pqcRoundOperationDialog?.close()">取消</button>
-      <button type="button" :disabled="pqcPatrolRoundCreating" @click="executePqcRoundOperation">{{ pqcPatrolRoundCreating ? '处理中…' : '确认调整' }}</button></footer>
-  </dialog>
 </template>
 
 <script setup lang="ts">
@@ -1870,7 +1843,8 @@ import { useTagsView } from '@/hooks/web/useTagsView'
 import { useTagsViewStore } from '@/store/modules/tagsView'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
+import { signatureTimeLines } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { createSignature, type SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 import { ALL_PQC_RANGES } from '@/views/mes/pro/processpool/qaBatchRanges'
@@ -1879,9 +1853,9 @@ import { createFormalActionGuard, createFormalWriteReceiptState } from '@/store/
 import { cloneDeep, isEqual } from 'lodash-es'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import FrontlineReturnCorrectionPanel from './FrontlineReturnCorrectionPanel.vue'
+import EmployeeSignaturePasswordDialog from './EmployeeSignaturePasswordDialog.vue'
 import { listOwnReturns } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import { submitReturnedPqcInspection } from '@/api/mes/pro/feedback/pqcReturnedSubmission'
-import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getPqcProcessFillStatus, getPqcProcessProgress } from './frontlinePqcProgress'
 import { getProductionQuantityStatus, type ProductionQuantityStatus } from './frontlineProductionProgress'
 import type { PqcProcessFillStatus } from './frontlinePqcProgress'
@@ -1982,6 +1956,7 @@ import {
 } from './frontlineDeviceEmployeeContext'
 
 const pqcFields = createSignature()
+const pqcRoundFields = createSignature()
 const productionFields = createSignature()
 
 type PickerType = 'order' | 'process' | 'employee'
@@ -2409,7 +2384,8 @@ const pqcPatrolRoundCreating = ref(false)
 // Lock interactions during sampling without toggling every button's disabled appearance.
 const pqcSamplingPreviewPending = ref(false)
 const pqcTouchedTaskIds = reactive(new Set<number>())
-const pqcRoundOperationDialog = ref<HTMLDialogElement>()
+const pqcRoundVisible = ref(false)
+const pqcRoundCredential = ref('')
 const pqcRoundOperation = reactive({ mode: 'DRAFT' as 'DRAFT' | 'SUBMITTED' | 'CANCEL' | 'RESTORE',
   roundNo: 0, sourceTaskId: undefined as number | undefined, targetTaskId: undefined as number | undefined,
   businessDate: '', error: '' })
@@ -2448,7 +2424,6 @@ const pqcExpandedNumericItemKey = ref<PqcInspectionItemKey>()
 const pqcItemSelections = reactive<Record<string, PqcItemSelection>>({})
 const pqcSignatureDialogVisible = ref(false)
 const pqcSignaturePassword = ref('')
-const pqcSignatureCredentialType = ref<SignatureCredentialType>()
 const pqcSubmitResultUncertain = ref(false)
 
 const isProductionSubmitErrorAcknowledgementPending = computed(() =>
@@ -4566,21 +4541,14 @@ const handlePqcBatchSignatureAction = async (taskIds: number[]) => {
       assertPqcCurrentProcessAllMethodSubmissionReady(taskOption)
       assertPqcCurrentProcessInspectionDisplayFieldsReady(taskOption)
     }
-    payloadLoading.value = true
-    const settings = await getSignatureSettings()
     if (!isCurrent()) return
-    if (settings.credentialType !== 'PIN' && settings.credentialType !== 'PASSWORD') {
-      throw new Error('签名方式缺失或无效，请联系管理员核对签名设置。')
-    }
     pqcBatchSignatureTaskIds.value = selectedTaskIds
     pqcRowSignatureTaskId.value = undefined
     pqcSignaturePassword.value = ''
-    pqcSignatureCredentialType.value = settings.credentialType
     pqcSignatureDialogVisible.value = true
   } catch (error) {
     if (isCurrent()) showFrontlineError(error)
   } finally {
-    if (isCurrent()) payloadLoading.value = false
     pqcBatchSignatureValidating.value = false
   }
 }
@@ -6788,19 +6756,30 @@ const pqcRoundCorrectionSources = computed(() => pqcRoundOperationTasks.value.fi
   task.roundNo === pqcRoundOperation.roundNo && ['SUBMITTED', 'CONFIRMED'].includes(task.taskStatus)))
 const pqcRoundOperationSource = computed(() => pqcRoundOperationTasks.value.find(({ task }) =>
   task.pqcTaskId === pqcRoundOperation.sourceTaskId))
+const pqcRoundTitle = computed(() => {
+  const { mode, roundNo } = pqcRoundOperation
+  if (mode === 'CANCEL') return `撤销第 ${roundNo} 轮`
+  if (mode === 'RESTORE') return `恢复第 ${roundNo} 轮`
+  return mode === 'DRAFT' ? '移动当前工序草稿' : '更正已提交轮次'
+})
+const pqcRoundContext = computed(() => [
+  pqcRoundOperation.sourceTaskId,
+  pqcRoundOperationSource.value?.task.submittedContentHash,
+  pqcRoundOperation.targetTaskId
+].join(':'))
 const pqcRoundOperationTargets = computed(() => {
   const source = pqcRoundOperationSource.value
   if (!source) return []
   return pqcRoundOperationTasks.value.filter(({ task }) => task.taskStatus === 'PENDING' &&
     task.regulationVersionId === source.task.regulationVersionId && task.qaProcessId === source.task.qaProcessId &&
-    task.roundNo !== source.task.roundNo)
+    task.inspectionGroupNo === source.task.inspectionGroupNo && task.roundNo !== source.task.roundNo)
 })
 const openPqcRoundOperation = (mode: 'DRAFT' | 'SUBMITTED' | 'CANCEL' | 'RESTORE', roundNo: number, sourceTaskId?: number) => {
   if (isPqcProcessNavigationBlocked.value) return
   persistCurrentPqcTaskDraft()
   Object.assign(pqcRoundOperation, { mode, roundNo, businessDate: selectedPqcBusinessDate.value,
     sourceTaskId, targetTaskId: undefined, error: '' })
-  pqcRoundOperationDialog.value?.showModal()
+  pqcRoundVisible.value = true
 }
 const openPqcCancelRound = (roundNo: number) => openPqcRoundOperation('CANCEL', roundNo)
 const openPqcRestoreRound = (roundNo: number) => openPqcRoundOperation('RESTORE', roundNo)
@@ -6920,18 +6899,30 @@ const executePqcRoundOperation = async () => {
         await selectPqcInspectionRule('PATROL', target.roundNo)
       } else {
         if (!source.submittedEventId || !source.submittedContentHash) throw new Error('缺少原提交版本，请刷新订单')
+        if (!pqcRoundCredential.value.trim()) throw new Error('请填写本人签名凭据')
+        const signatureFields = pqcRoundFields.capture()
         pqcPatrolRoundCreating.value = true
-        await ProFeedbackApi.correctFrontlinePqcPatrolRound({ sourceTaskId: source.pqcTaskId, targetTaskId: target.pqcTaskId,
-          expectedSubmittedEventId: source.submittedEventId, expectedContentHash: source.submittedContentHash })
+        await ProFeedbackApi.correctFrontlinePqcPatrolRound({
+          sourceTaskId: source.pqcTaskId,
+          targetTaskId: target.pqcTaskId,
+          expectedSubmittedEventId: source.submittedEventId,
+          expectedContentHash: source.submittedContentHash,
+          signaturePassword: pqcRoundCredential.value
+        }, signatureFields)
         committed = true
         clearPqcLocalTaskData([source.pqcTaskId, target.pqcTaskId])
         await refreshPqcRoundProcesses(source.roundNo)
       }
     }
-    pqcRoundOperationDialog.value?.close()
+    pqcRoundVisible.value = false
     message.success('轮次调整已完成')
   } catch (error) {
-    pqcRoundOperation.error = committed ? `调整已保存，请刷新订单后继续：${resolveErrorMessage(error)}` : resolveErrorMessage(error)
+    if (committed) {
+      pqcRoundVisible.value = false
+      showFrontlineError(`调整已保存，请刷新订单后继续：${resolveErrorMessage(error)}`)
+    } else {
+      pqcRoundOperation.error = resolveErrorMessage(error)
+    }
   } finally { pqcPatrolRoundCreating.value = false }
 }
 
@@ -8479,22 +8470,7 @@ const handleValidate = async (targetTask?: PqcTaskOptionSnapshot) => {
   Object.assign(draft.fieldValues, buildPqcFieldValues())
   payloadPreview.value = undefined
   pqcSignaturePassword.value = ''
-  pqcSignatureCredentialType.value = undefined
-  const isCurrent = pqcSubmitGuard.capture()
-  payloadLoading.value = true
-  try {
-    const settings = await getSignatureSettings()
-    if (!isCurrent()) return
-    if (settings.credentialType !== 'PIN' && settings.credentialType !== 'PASSWORD') {
-      throw new Error('签名方式缺失或无效，请联系管理员核对签名设置。')
-    }
-    pqcSignatureCredentialType.value = settings.credentialType
-    pqcSignatureDialogVisible.value = true
-  } catch (error) {
-    if (isCurrent()) showFrontlineError(error)
-  } finally {
-    if (isCurrent()) payloadLoading.value = false
-  }
+  pqcSignatureDialogVisible.value = true
 }
 
 const closePqcSignatureDialog = () => {
@@ -8546,15 +8522,6 @@ const recoverPqcSubmitReceiptAfterUncertainError = async (
     )
   }
   return true
-}
-
-const handlePqcSignatureCredentialUpdate = (value: string) => {
-  if (!pqcSignatureDialogVisible.value || payloadLoading.value) return
-  const previous = pqcSignaturePassword.value
-  pqcSignaturePassword.value = value
-  if (pqcSignatureCredentialType.value === 'PIN' && /^[0-9]{6}$/.test(value) && value !== previous) {
-    return handleConfirmPqcSubmit()
-  }
 }
 
 // 成功回执就是本次写入的正式依据；下一笔仅需新的数量来源编号，不必等明细查询。
@@ -8689,18 +8656,6 @@ const handleConfirmPqcSubmit = async () => {
     return
   }
   if (payloadLoading.value || pqcSubmitResultUncertain.value) return
-  if (!pqcSignatureCredentialType.value) {
-    showFrontlineError('请重新打开电子签名窗口，读取本人的签名方式。')
-    return
-  }
-  if (pqcSignatureCredentialType.value === 'PIN' && !/^[0-9]{6}$/.test(pqcSignaturePassword.value)) {
-    showFrontlineError('当前签名方式为 PIN，请输入本人六位数字 PIN 码。')
-    return
-  }
-  if (!pqcSignaturePassword.value.trim()) {
-    showFrontlineError('请输入所选员工的电子签名凭据。')
-    return
-  }
   const isCurrent = pqcSubmitGuard.capture()
   const sessionKey = approvalInvalidation.syncSession().key
   const submittedProcess = deviceState.selectedProcess
@@ -8993,7 +8948,7 @@ const readFrontlineFormalSubmitContext = (): FrontlineFormalSubmitContext => {
     approveUserId: serverContext?.approveUserId,
     recordbookId: serverContext?.recordbookId,
     signatureEmployeeId: context.actualEmployeeId,
-    signaturePassword: productionSignaturePassword.value.trim(),
+    signaturePassword: productionSignaturePassword.value,
     scheduleOrderId: serverContext?.scheduleOrderId,
     scheduleOrderProcessId: serverContext?.scheduleOrderProcessId,
     scheduledQuantity: serverContext?.scheduledQuantity,
@@ -9110,7 +9065,7 @@ const buildFrontlineFormalSubmitPayload = (
   const formalContext = readFrontlineFormalSubmitContext()
   assertProductionSubmitSnapshotContext(formalContext)
   assertFrontlineFormalSubmitContext(formalContext)
-  const signaturePassword = productionSignaturePassword.value.trim()
+  const signaturePassword = productionSignaturePassword.value
   if (!signaturePassword) {
     throw new Error('请输入所选员工的电子签名凭据。')
   }
@@ -11072,15 +11027,9 @@ onUnmounted(() => {
 <style scoped>
 .pqc-pending-result-summary { align-self: start; margin: 12px 0 0; padding: 16px 20px; border: 1px solid #b8c9be; border-radius: 10px; color: #20352b; font-size: 28px; line-height: 1.6; }
 .frontline-pqc-review-summary { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-bottom: 12px; border: 1px solid #b8c9be; border-radius: 10px; color: #20352b; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
-.pqc-round-operation-dialog { margin: auto; width: min(560px, calc(100% - 32px)); max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box; border: 2px solid #ccd7d0; border-radius: 20px; padding: 24px; color: #20352b; font: inherit; background: white; }
-.pqc-round-operation-dialog::backdrop { background: #14251db3; }
-.pqc-round-operation-dialog h2 { margin: 0 0 20px; font-size: 25px; }
 .pqc-round-operation-dialog p { font-size: 16px; line-height: 1.6; }
 .pqc-round-operation-dialog label { display: block; font-size: 17px; margin: 16px 0; }
-.pqc-round-operation-dialog select, .pqc-round-operation-dialog input, .pqc-round-operation-dialog textarea { display: block; box-sizing: border-box; width: 100%; padding: 12px; margin-top: 8px; border: 1px solid #a9bcb1; border-radius: 8px; font: inherit; }
-.pqc-round-operation-dialog footer { display: flex; justify-content: flex-end; gap: 16px; margin-top: 24px; }
-.pqc-round-operation-dialog button { padding: 12px 20px; border: 1px solid #a9bcb1; border-radius: 12px; font: inherit; cursor: pointer; }
-.pqc-round-operation-dialog button:last-child { background: #22382d; color: white; }
+.pqc-round-operation-dialog select { display: block; box-sizing: border-box; width: 100%; padding: 12px; margin-top: 8px; border: 1px solid #a9bcb1; border-radius: 8px; font: inherit; }
 .pqc-round-operation-error { color: #b42318; }
 .frontline-pqc-daily-record { display: grid; gap: 14px; padding: 16px; border: 1px solid #b8c9be; border-radius: 12px; background: #fff; }
 .frontline-pqc-daily-record__current { margin: 0; color: #20352b; font-size: 15px; font-weight: 700; }

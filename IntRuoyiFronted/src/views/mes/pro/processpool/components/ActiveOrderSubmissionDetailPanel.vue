@@ -637,6 +637,7 @@
                                 type="button"
                                 class="team-leader-workbench__signature-link"
                                 data-active-order-pqc-original-submitter-signature
+                                :disabled="!signature.signatureId"
                                 @click="openActiveOrderSignatureRecord(signature)"
                               >
                                 {{ formatActiveOrderSignatureCellText(signature) }}
@@ -658,6 +659,7 @@
                                 type="button"
                                 class="team-leader-workbench__signature-link"
                                 data-active-order-pqc-original-reviewer-signature
+                                :disabled="!signature.signatureId"
                                 @click="openActiveOrderSignatureRecord(signature)"
                               >
                                 {{ formatActiveOrderSignatureCellText(signature) }}
@@ -2172,7 +2174,7 @@
           <div class="signature-detail__summary">
             <div class="signature-detail__person"><span class="signature-detail__avatar"><Icon icon="ep:user" :size="26" /></span><div><span>签署人</span><strong>{{ signatureEvidenceViewer.state.selected.signerName || '未记录' }}</strong></div></div>
             <div><span>业务动作</span><strong>{{ signatureActionLabel(signatureEvidenceViewer.state.selected.evidence) }}</strong></div>
-            <div><span>签署时间</span><strong>{{ signatureEvidenceViewer.state.selected.evidence.signedAt == null ? '签署时间未记录' : formatDateTime(signatureEvidenceViewer.state.selected.evidence.signedAt) }}</strong></div>
+            <div><span>签署时间</span><strong>{{ signatureEvidenceViewer.state.selected.evidence.signedAt == null ? '签署时间未记录' : signatureRecordSignedAt(signatureEvidenceViewer.state.selected.evidence.signedAt, false) }}</strong></div>
           </div>
           <el-alert
             v-if="!signatureEvidenceViewer.state.selected.evidence.actorDisplayName?.trim()"
@@ -2189,6 +2191,10 @@
               <div><dt>原签时姓名</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.actorDisplayName || '未记录' }}</dd></div>
               <div><dt>签名含义</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.meaningLabel || '未记录' }}</dd></div>
               <div><dt>签署账号编号</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.actorId }}</dd></div>
+              <div v-if="signatureEvidenceViewer.state.selected.evidence.businessOccurredAt != null">
+                <dt>实际完成时间（北京时间）</dt>
+                <dd>{{ signatureRecordSignedAt(signatureEvidenceViewer.state.selected.evidence.businessOccurredAt, false) }}</dd>
+              </div>
               <div><dt>业务时区</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.timeZone || '未记录' }}</dd></div>
               <div><dt>认证方式</dt><dd>{{ signatureAuthenticationLabel(signatureEvidenceViewer.state.selected.evidence.authenticationMethod) }}</dd></div>
               <div><dt>签名编号</dt><dd>{{ signatureEvidenceViewer.state.selected.evidence.id }}</dd></div>
@@ -2286,6 +2292,7 @@ import {
 } from '@/api/mes/pro/edhr/activeOrderSignature'
 import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrderSignature'
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
+import { signatureRecordSignedAt } from '@/views/signature-governance/components/signatureRecordEvidence'
 import { summaryReportReviewLines } from './activeOrderSummaryReportReview'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
@@ -2490,7 +2497,8 @@ const signatureEvidenceViewer = createActiveOrderSignatureEvidenceViewer(
     signatureAuthenticationLabel(result.evidence.authenticationMethod)
     verificationStatusLabel(result.evidence.verificationStatus)
     signatureVerificationDisplay(result.verification)
-    if (result.evidence.signedAt != null) formatDateTime(result.evidence.signedAt)
+    if (result.evidence.signedAt != null) signatureRecordSignedAt(result.evidence.signedAt, false)
+    if (result.evidence.businessOccurredAt != null) signatureRecordSignedAt(result.evidence.businessOccurredAt, false)
   }
 )
 watch(signatureEvidenceContext, () => signatureEvidenceViewer.close())

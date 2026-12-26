@@ -23,7 +23,7 @@ for (const token of [
   'const openExecution = async (row: EdhrSignatureSummaryVO)',
   "path: '/mes/pro/feedback/edhr-execution/form'",
   "viewMode: 'tracking'",
-  'v-if="row.executionId"',
+  "v-if=\"row.executionId && checkPermi(['mes:pro-batch-record-execution:query'])\"",
   'v-else class="edhr-signature-muted"'
 ]) {
   assertIncludes(signaturePage, token, `签名记录必须提供可直达对应表单的执行编号入口：${token}`)

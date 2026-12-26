@@ -134,9 +134,7 @@ public class ShowroomPersistentWorkflowService {
     }
 
     public List<ShowroomApprovalSignatureRecord> getSignatureRecords(Long changeRequestId) {
-        return changeRequestSignatureMapper == null
-                ? List.of()
-                : changeRequestSignatureMapper.selectListByChangeRequestId(changeRequestId).stream()
+        return changeRequestSignatureMapper.selectListByChangeRequestId(changeRequestId).stream()
                 .map(this::toSignatureRecord)
                 .toList();
     }

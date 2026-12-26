@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.bpm.approval.content;
 
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.service.*;
@@ -31,13 +32,13 @@ public class ApprovalCenterReviewExecutor {
     private final ApprovalReviewPrepareService prepares;
     private final ApprovalCenterReceiptService receipts;
     private final BpmApprovalReviewReceiptMapper receiptMapper;
-    private final ElectronicSignatureTransactionExecutor signatures;
+    private final ElectronicSignatureService signatures;
     private final ElectronicSignatureVerifiedFactService verifier;
     private final ApprovalSignatureImageSnapshotProvider images;
     private final AdminUserApi users;
     private final Clock clock;
     @jakarta.annotation.Resource private ApprovalSignatureAuthorizationService signatureAuthorization;
-    public ApprovalCenterReviewExecutor(GxpAuditService audit,ApprovalAuthorityApi authority,List<SignatureAuthenticationApi> identities,ApprovalContentResolverRegistry contents,ApprovalTaskProviderRegistry providers,ApprovalReviewPrepareService prepares,ApprovalCenterReceiptService receipts,BpmApprovalReviewReceiptMapper receiptMapper,ElectronicSignatureTransactionExecutor signatures,ElectronicSignatureVerifiedFactService verifier,ApprovalSignatureImageSnapshotProvider images,AdminUserApi users,Clock clock) { this.audit=audit;this.authority=authority;this.identities=identities;this.contents=contents;this.providers=providers;this.prepares=prepares;this.receipts=receipts;this.receiptMapper=receiptMapper;this.signatures=signatures;this.verifier=verifier;this.images=images;this.users=users;this.clock=clock; }
+    public ApprovalCenterReviewExecutor(GxpAuditService audit,ApprovalAuthorityApi authority,List<SignatureAuthenticationApi> identities,ApprovalContentResolverRegistry contents,ApprovalTaskProviderRegistry providers,ApprovalReviewPrepareService prepares,ApprovalCenterReceiptService receipts,BpmApprovalReviewReceiptMapper receiptMapper,ElectronicSignatureService signatures,ElectronicSignatureVerifiedFactService verifier,ApprovalSignatureImageSnapshotProvider images,AdminUserApi users,Clock clock) { this.audit=audit;this.authority=authority;this.identities=identities;this.contents=contents;this.providers=providers;this.prepares=prepares;this.receipts=receipts;this.receiptMapper=receiptMapper;this.signatures=signatures;this.verifier=verifier;this.images=images;this.users=users;this.clock=clock; }
     @Transactional(rollbackFor = Exception.class)
     @GxpWriteOperation(operationId = "APPROVAL_CENTER_REVIEW_COMMIT")
     public ApprovalDecisionReceipt execute(Long actor,ApprovalTaskReviewCommand command,AuthenticatedSigner signer,String requestHash) {
@@ -86,7 +87,9 @@ public class ApprovalCenterReviewExecutor {
         var signatureCommand=new ElectronicSignatureCommand("BPM",command.getResult().name(),"BPM_APPROVAL_TASK",identity.domainSubjectType()+":"+identity.domainSubjectId(),locked.subjectVersion(),null,command.getReason(),"AC:"+command.getIdempotencyKey()+":CENTER",null,null);
         var subject=new SignatureSubjectSnapshot(signatureCommand.subjectType(),signatureCommand.subjectId(),locked.subjectVersion(),JsonUtils.toJsonString(business),null,null,null,identity.processInstanceId(),identity.sourceTaskId(),null,null);
         diagnostic.stage("CREATE_SIGNATURE");
-        var result=signatures.executeAuthenticated(new AuthenticatedSignatureRequest(signatureCommand,subject,new SignatureActionDefinition("BPM",command.getResult().name(),"BPM_APPROVAL_TASK",command.getResult().name(),"审批确认","approval-content-v1"),ApprovalContentJson.parse(JsonUtils.toJsonString(stable)),user.getNickname(),imageJson),signer);
+        var result = signatures.executeAuthenticated(new AuthenticatedSignatureRequest(signatureCommand, subject,
+                BpmApprovalSignatureSubjectAdapter.centerAction(command.getResult().name()),
+                ApprovalContentJson.parse(JsonUtils.toJsonString(stable)), user.getNickname(), imageJson), signer);
         diagnostic.references(null, null, result.signatureId(), null);
         diagnostic.stage("VERIFY_SIGNATURE");
         var verified=verifier.requireVerifiedFact(result.signatureId()); Long receiptId=IdWorker.getId();

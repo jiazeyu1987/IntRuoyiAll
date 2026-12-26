@@ -45,6 +45,7 @@ class MesActiveOrderSignatureEvidenceServiceTest {
     @InjectMocks MesActiveOrderSignatureEvidenceService service;
 
     @BeforeEach void verifiedPort() {
+        cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.stubInspection(signatureQueryService);
         cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(service, signatureQueryService, 1L);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "nonconformanceReviewService", nonconformanceReviewService);
     }
@@ -56,7 +57,7 @@ class MesActiveOrderSignatureEvidenceServiceTest {
         stubPqc(evidence);
         when(signatureQueryService.verifyEvidence(7701L)).thenReturn(v2PqcVerification(evidence, status));
         var result = service.getTeam(3001L, 8101L, 7701L);
-        assertEquals("VALID".equals(status) ? "VALID" : "MISMATCH", result.verification().verificationStatus());
+        assertEquals("MISSING".equals(status) ? "INCOMPLETE" : status, result.verification().verificationStatus());
         assertEquals("VALID".equals(status) ? "签署时正式姓名" : "签时姓名未核验", result.signerName());
         assertSame(evidence, result.evidence());
         var application = MesTeamLeaderActiveOrderDetailServiceImplTest.pqcApplication();
@@ -83,10 +84,11 @@ class MesActiveOrderSignatureEvidenceServiceTest {
                 cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(original));
         json.put("canonicalContentJson", content.toString());json.put("actorDisplayName", "签署时正式姓名");
         json.put("identitySnapshotStatus", "SNAPSHOT");json.put("keyVersion", "digest-format-v2");
+        json.put("evidenceFormatVersion", "V2");
         return cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(json.toString(), ElectronicSignatureEvidenceDTO.class);
     }
     static ElectronicSignatureVerificationDTO v2PqcVerification(ElectronicSignatureEvidenceDTO evidence, String status) {
-        return new ElectronicSignatureVerificationDTO(evidence.id(), "VALID".equals(status) ? "VALID" : "MISMATCH", evidence.contentHash(), evidence.contentHash(),
+        return new ElectronicSignatureVerificationDTO(evidence.id(), "MISSING".equals(status) ? "INCOMPLETE" : status, evidence.contentHash(), evidence.contentHash(),
                 evidence.evidenceHash(), evidence.evidenceHash(), evidence.algorithm(), evidence.keyVersion(),
                 "LOCAL_DIGEST_TIME_AND_CREATION_AUDIT", "CONSISTENT", "CONSISTENT", "SERVER_CLOCK", "NOT_BOUND",
                 "VALID".equals(status) ? "CONSISTENT" : "MISMATCH".equals(status) ? "MISMATCH" : "MISSING",
@@ -334,7 +336,7 @@ class MesActiveOrderSignatureEvidenceServiceTest {
                 original.keyVersion(), original.policyVersion(), original.verificationStatus(), original.processInstanceId(),
                 original.taskId(), original.nodeCode(), original.nodeOrder(), content.toJSONString(),
                 original.beforeContentJson(), original.afterContentJson(), original.fieldDiffJson(),
-                original.actorDisplayName(), original.timeZone());
+                original.actorDisplayName(), original.timeZone(), original.businessOccurredAt(), original.evidenceFormatVersion());
     }
 
     @ParameterizedTest @NullSource @ValueSource(strings = {"原签复核姓名"})
@@ -515,6 +517,6 @@ class MesActiveOrderSignatureEvidenceServiceTest {
         return new ElectronicSignatureEvidenceDTO(id, "MES", action, "MES_BATCH_RECORD", subject,
                 MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), id == 743L ? 341L : id == 744L ? 344L : 342L, action, "业务签名", "真实原因", LocalDateTime.of(2026, 10, 1, 10, 43, 46),
                 "time", java.util.Set.of("PRODUCTION_SUBMIT", "PQC_SUBMIT").contains(action) ? "SESSION_PLUS_SELECTED_USER_PASSWORD" : "SESSION_PLUS_PASSWORD", "content", "evidence", "SHA-256", "v1", "p1", "VALID",
-                null, null, null, null, content, null, null, null, "当前名称", "Asia/Shanghai");
+                null, null, null, null, content, null, null, null, "当前名称", "Asia/Shanghai", null, "V1");
     }
 }

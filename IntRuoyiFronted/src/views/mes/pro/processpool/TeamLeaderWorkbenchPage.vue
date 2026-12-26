@@ -2198,15 +2198,19 @@
       </template>
     </el-dialog>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       :model-value="!!disposition"
       title="处置工单异常"
       width="540px"
-      destroy-on-close
       :close-on-click-modal="false"
       :close-on-press-escape="!abnormalSubmitting"
       :show-close="!abnormalSubmitting"
       @close="resetDisposition"
+      v-model:credential="closeCredential"
+      :signature="closeFields"
+      :confirm-action="submitDisposition"
+      :loading="abnormalSubmitting"
+      :blocked="!closeRemark.trim() || !closeCredential.trim()"
     >
       <template v-if="disposition">
         <el-descriptions :column="1" border>
@@ -2221,18 +2225,15 @@
           <el-form-item label="处置结论" required>
             <el-input v-model="closeRemark" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="abnormalSubmitting" />
           </el-form-item>
-          <el-form-item label="电子签名" required>
-            <SignatureCredentialInput :signature="closeFields" v-model="closeCredential" :disabled="abnormalSubmitting" />
-          </el-form-item>
         </el-form>
       </template>
-      <template #footer>
+      <template #footer="{ confirm }">
         <el-button :disabled="abnormalSubmitting" @click="resetDisposition">取消</el-button>
-        <el-button type="warning" :disabled="!closeRemark.trim() || !closeCredential.trim()" :loading="abnormalSubmitting" @click="submitDisposition">
+        <el-button type="warning" :disabled="!closeRemark.trim() || !closeCredential.trim()" :loading="abnormalSubmitting" @click="confirm">
           签名并解除异常
         </el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
 
     <el-dialog
       v-model="abnormalDialogVisible"
@@ -3538,12 +3539,19 @@
     @rejected="getSubmissionList"
   />
 
-  <el-dialog
+  <ElectronicSignatureDialog
     v-model="reviewVisible"
     :title="reviewDialogTitle"
     width="min(760px, calc(100vw - 32px))"
     class="team-leader-workbench__review-dialog"
     data-team-leader-review-dialog
+    v-model:credential="reviewForm.reviewSignaturePassword"
+    :signature="reviewFields"
+    :confirm-action="submitReview"
+    :loading="reviewSubmitting"
+    :blocked="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed"
+    :input-attrs="{ 'data-team-leader-review-signature-password': true }"
+    :input-disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
   >
     <template v-if="(reviewDialogMode === 'WITHDRAWAL' || reviewDialogMode === 'CLOSE_WRONG_EMPLOYEE') && reviewEvent">
       <el-descriptions :column="2" border class="mb-12px">
@@ -3597,13 +3605,6 @@
           show-word-limit
         />
       </el-form-item>
-      <el-form-item label="电子签名" required data-team-leader-review-signature>
-        <SignatureCredentialInput :signature="reviewFields" v-if="reviewVisible"
-          v-model="reviewForm.reviewSignaturePassword"
-          :disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
-          data-team-leader-review-signature-password
-        />
-      </el-form-item>
     </el-form>
     <div
       v-if="isProductionLeader && reviewDialogMode === 'APPROVAL'"
@@ -3622,7 +3623,7 @@
       <span>本次报工数量</span>
       <strong>{{ displayDecimal(reviewEvent?.outputQuantity ?? '--') }}</strong>
     </div>
-    <template #footer>
+    <template #footer="{ confirm, pending }">
       <el-checkbox
         v-if="reviewDialogMode === 'APPROVAL'"
         v-model="reviewForm.clearanceConfirmed"
@@ -3630,21 +3631,26 @@
         :disabled="reviewSubmitting"
         data-team-leader-clearance-confirmed
       >已确认清场</el-checkbox>
-      <el-button @click="reviewVisible = false">取消</el-button>
-      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="submitReview">{{
+      <el-button :disabled="pending" @click="reviewVisible = false">取消</el-button>
+      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="confirm">{{
         reviewDialogSubmitText
       }}</el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 
-  <el-dialog
+  <ElectronicSignatureDialog
     v-model="correctionVisible"
     :title="correctionForm.correctionMode === 'PQC' ? '修改PQC表单' : '修改报工内容'"
     width="min(760px, calc(100vw - 24px))"
     class="team-leader-workbench__correction-dialog"
-    destroy-on-close
     data-production-report-correction-dialog
     data-pqc-inspection-correction-dialog
+    v-model:credential="correctionForm.signaturePassword"
+    :signature="correctionFields"
+    :confirm-action="submitCorrection"
+    :loading="correctionSubmitting"
+    :input-attrs="{ 'data-production-report-correction-signature-password': true, credentialType: correctionCredentialType }"
+    :credential-label="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent) ? '原员工电子签名' : '电子签名'"
   >
     <section
       class="team-leader-workbench__correction-section"
@@ -3983,22 +3989,15 @@
           <el-table-column prop="beforeValue" label="修改前" />
           <el-table-column prop="afterValue" label="修改后" />
         </el-table>
-        <el-form-item :label="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent) ? '原员工签名凭据' : '签名凭据'" prop="signaturePassword">
-          <SignatureCredentialInput :signature="correctionFields" v-if="correctionVisible"
-            v-model="correctionForm.signaturePassword"
-            data-production-report-correction-signature-password
-            @keyup.enter="submitCorrection"
-          />
-        </el-form-item>
       </section>
     </el-form>
-    <template #footer>
-      <el-button @click="correctionVisible = false">取消</el-button>
-      <el-button type="primary" :loading="correctionSubmitting" @click="submitCorrection">
+    <template #footer="{ confirm, pending }">
+      <el-button :disabled="pending" @click="correctionVisible = false">取消</el-button>
+      <el-button type="primary" :loading="correctionSubmitting" @click="confirm">
         确认修改
       </el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 
   <ActiveOrderUpdateDialog
     v-if="updateTarget && !handoffReadOnly"
@@ -4105,7 +4104,7 @@ const isOwnedActiveOrder = (row: TeamLeaderActiveOrderRespVO) =>
 const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
   isOwnedActiveOrder(row) ? undefined : '此操作仅限订单所属生产组长办理'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import ActiveOrderUpdateDialog from './components/ActiveOrderUpdateDialog.vue'
@@ -4221,6 +4220,7 @@ import {
   type TeamLeaderResponsibleRouteRespVO,
   type TeamLeaderSubmissionPageReqVO,
   type TeamLeaderType,
+  type TeamLeaderProductionReportApproveReqVO,
   type TeamPqcPersonnelRespVO,
   type TeamDeviceRespVO,
   type DeviceParameterValueType,
@@ -4233,7 +4233,8 @@ import type {
 } from '@/api/mes/pro/processpool'
 import {
   correctProcessPoolPqcInspection,
-  correctProcessPoolProductionReport
+  correctProcessPoolProductionReport,
+  getProductionReportCorrectionSignatureSettings
 } from '@/api/mes/pro/processpool/eventRevision'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import type { DeviceParameterRanges } from '@/api/mes/pro/parameterRanges'
@@ -4564,6 +4565,7 @@ const submissionMaterialNameCache = ref<Record<string, string>>({})
 const detail = ref<ProcessPoolTimelineDetailVO>()
 const reviewEvent = ref<ProcessPoolTimelineEventVO>()
 const correctionEvent = ref<ProcessPoolTimelineEventVO>()
+const correctionCredentialType = ref<'PIN' | 'PASSWORD'>()
 const correctionGuard = createFormalActionGuard(() => JSON.stringify([
   approvalInvalidation.syncSession().key, route.fullPath
 ]))
@@ -5050,6 +5052,15 @@ const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) 
   const payload = parsePqcOriginalPayload(row.originalPayloadJson)
   const raw = payload && isRecord(payload.rawPayload) ? payload.rawPayload : payload
   return raw?.signatureIdentityDomain === 'SYSTEM_USER'
+}
+
+const loadProductionCorrectionCredentialType = async (event: ProcessPoolTimelineEventVO) => {
+  if (!requiresOwnProductionReturnCorrection(event)) return undefined
+  const settings = await getProductionReportCorrectionSignatureSettings(event.id)
+  if (settings.credentialType !== 'PIN' && settings.credentialType !== 'PASSWORD') {
+    throw new Error('原员工电子签名方式无效，请重新打开整改记录')
+  }
+  return settings.credentialType
 }
 
 // 完工只读与最终放行是不同状态；生产报工只有明确未锁定时才允许操作。
@@ -7267,19 +7278,13 @@ const submitProcessConfigParameterRule = async () => {
   }
 }
 
-const productionReportApproveRequestIdentity = (request: {
-  eventId: number
-  leaderType: TeamLeaderType
-  expectedVersion?: number
-  reviewRemark?: string
-}) => JSON.stringify(request)
+type ProductionApprovalIdentity = Pick<
+  TeamLeaderProductionReportApproveReqVO,
+  'eventId' | 'leaderType' | 'expectedVersion' | 'expectedReview' | 'reviewRemark'
+>
+const productionReportApproveRequestIdentity = (request: ProductionApprovalIdentity) => JSON.stringify(request)
 
-const getOrCreateProductionReportApproveIdempotencyKey = (request: {
-  eventId: number
-  leaderType: TeamLeaderType
-  expectedVersion?: number
-  reviewRemark?: string
-}) => {
+const getOrCreateProductionReportApproveIdempotencyKey = (request: ProductionApprovalIdentity) => {
   const requestIdentity = productionReportApproveRequestIdentity(request)
   if (productionReportApproveIdempotencyState.value?.requestIdentity !== requestIdentity) {
     productionReportApproveIdempotencyState.value = {
@@ -7291,8 +7296,8 @@ const getOrCreateProductionReportApproveIdempotencyKey = (request: {
 }
 
 const buildReviewSignaturePayload = () => {
-  const signaturePassword = reviewForm.reviewSignaturePassword.trim()
-  if (!signaturePassword) {
+  const signaturePassword = reviewForm.reviewSignaturePassword
+  if (!signaturePassword.trim()) {
     throw new Error('请输入所选签名方式的六位 PIN 码或密码')
   }
   return { ...reviewFields.capture(), signaturePassword }
@@ -9166,6 +9171,7 @@ const submitReview = async () => {
           eventId,
           leaderType: 'PRODUCTION',
           expectedVersion: expectedReview.allocationVersion,
+          expectedReview,
           reviewRemark
         }),
         reviewRemark,
@@ -9400,6 +9406,7 @@ const openCorrection = async (event: ProcessPoolTimelineEventVO) => {
   if (!requireWritableHandoff()) return
   if (correctionSubmitting.value) return
   correctionVisible.value = false
+  correctionCredentialType.value = undefined
   correctionGuard.invalidate()
   const isCurrent = correctionGuard.capture()
   try {
@@ -9424,6 +9431,9 @@ const openCorrection = async (event: ProcessPoolTimelineEventVO) => {
     const current = await getTeamLeaderSubmissionDetail(eventId, resolveCurrentLeaderType())
     if (!isCurrent()) return
     if (Number(current.id) !== eventId || !canCorrectSubmission(current)) throw new Error('记录已变化，请刷新后核对')
+    const credentialType = await loadProductionCorrectionCredentialType(current)
+    if (!isCurrent()) return
+    correctionCredentialType.value = credentialType
     await openProductionCorrection(current, eventId, isCurrent)
   } catch (error) {
     if (!isCurrent()) return
@@ -9457,7 +9467,7 @@ const requireCorrectionAuditFields = () => {
 
 const buildProductionCorrectionRequest = () => {
   let expectedRejectedReviewId: string | undefined
-  if (correctionEvent.value && requiresOwnProductionReturnCorrection(correctionEvent.value)) {
+  if (correctionEvent.value?.submissionReviewStatus === 'REJECTED') {
     const reviews = correctionEvent.value.expectedReviews?.filter(item =>
       String(item.eventId) === String(correctionEvent.value?.id) && item.reviewStatus === 'REJECTED') || []
     if (reviews.length !== 1) throw new Error('缺少唯一原退回轮次，请刷新后重新打开整改记录')

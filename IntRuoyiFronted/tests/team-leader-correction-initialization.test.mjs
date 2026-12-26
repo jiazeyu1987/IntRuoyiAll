@@ -2,8 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { createRequire } from 'node:module'
 import ts from 'typescript'
 
+const require = createRequire(import.meta.url)
+const bindSignature = require('./helpers/load-signature-session.cjs')
+const { displayDecimal } = require('./helpers/decimalDisplay.cjs')
 const source = readFileSync(new URL('../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue', import.meta.url), 'utf8')
 const guardSource = readFileSync(new URL('../src/store/modules/approvalCenterInvalidationState.ts', import.meta.url), 'utf8')
 const extract = (text, begin, end) => {
@@ -31,6 +35,8 @@ const harness = (checkChanges = false) => {
     watch: (getter, callback) => watchers.push({ getter, callback }), onBeforeUnmount() {}, onDeactivated() {},
     processConfigRows: { value: [] }, correctionForm: {}, correctionEvent: { value: undefined },
     correctionVisible: { value: false }, correctionSubmitting: { value: false },
+    correctionCredentialType: { value: undefined },
+    correctionFields: bindSignature({}), correctionQuantityReduced: { value: false }, displayDecimal,
     computed: getter => ({ get value() { return getter() } }),
     isRecord: v => v !== null && typeof v === "object", normalizeSubmissionArray: v => v || [],
     correctionChangePreview: { value: ['changed'] }, correctionFormRef: { value: { validate: async () => true } },
@@ -53,6 +59,7 @@ const harness = (checkChanges = false) => {
   }
   const code = extract(guardSource, 'export const createFormalActionGuard =', '// A completed write').replace('export ', '') +
     extract(source, 'const correctionGuard =', 'const activeOrderOptions =') +
+    extract(source, 'const loadProductionCorrectionCredentialType =', '// 完工只读') +
     extract(source, 'const normalizeCorrectionOptionValues =', 'const resolveCorrectionMaterialDevices =') +
     extract(source, 'const formatSubmissionText =', 'const readSubmissionPayloadValue =') +
     extract(source, 'const normalizeProductionParameterRules =', 'const resolveProductionParameterItems =') +
@@ -60,7 +67,7 @@ const harness = (checkChanges = false) => {
     extract(source, 'const correctionValueText =', 'const normalizePqcSampleText =') +
     (checkChanges ? extract(source, 'const correctionChangePreview =', 'const abnormalForm =') : '') +
     extract(source, 'const resetCorrectionFormForEvent =', 'const getPqcCorrectionActualQuantity =') +
-    extract(source, 'const submitCorrection =', 'const resetAbnormalForm =') +
+    extract(source, 'const submitCorrection =', 'const disposition =') +
     '\nglobalThis.open = openCorrection; globalThis.build = buildProductionCorrectionRequest;' +
     'globalThis.edit = setCorrectionParameterValue; globalThis.submit = submitCorrection; globalThis.reset = resetCorrectionContext;'
   runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context)

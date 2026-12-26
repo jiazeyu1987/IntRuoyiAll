@@ -36,13 +36,6 @@
               />
             </el-form-item>
           </el-col>
-          <el-col :xs="24" :md="12">
-            <el-form-item label="签名凭据">
-              <SignatureCredentialInput :signature="signatureFields" :key="revisionForm.eventId"
-                v-model="revisionForm.signaturePassword"
-              />
-            </el-form-item>
-          </el-col>
         </el-row>
 
         <el-form-item label="变更原因">
@@ -116,8 +109,14 @@
           </div>
         </el-form-item>
 
+        <ElectronicSignatureDialog v-model="signatureOpen" title="修改并重新签名"
+        v-model:credential="revisionForm.signaturePassword" :signature="signatureFields"
+        :confirm-action="handleSubmit" :loading="submitLoading"
+        :field-error="submitError" :context-key="revisionForm.eventId">
+        <p>{{ revisionForm.changeReason }}</p>
+      </ElectronicSignatureDialog>
         <div class="process-pool-write__actions">
-          <el-button type="primary" :loading="submitLoading" @click="handleSubmit">
+          <el-button type="primary" :loading="submitLoading" @click="signatureOpen = true">
             <Icon icon="ep:check" class="mr-5px" />
             修改并重新签名
           </el-button>
@@ -130,7 +129,7 @@
 <script setup lang="ts">
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import BusinessJsonInput from '@/components/BusinessData/BusinessJsonInput.vue'
 import { ElMessage } from 'element-plus'
@@ -140,6 +139,7 @@ import {
   type ProcessPoolEventRevisionUpdateReqVO
 } from '@/api/mes/pro/processpool/eventRevision'
 
+const signatureOpen = ref(false)
 const signatureFields = createSignature()
 
 defineOptions({ name: 'MesProProcessPoolEventRevision' })
@@ -222,7 +222,7 @@ const buildRequestPayload = (): ProcessPoolEventRevisionUpdateReqVO => {
     eventId: requirePositiveNumber(revisionForm.eventId, '工序提交记录编号'),
     afterPayload: revisionForm.afterPayloadJson.trim(),
     changeReason: revisionForm.changeReason.trim(),
-    ...signatureFields.capture(), signaturePassword: revisionForm.signaturePassword.trim(),
+    ...signatureFields.capture(), signaturePassword: revisionForm.signaturePassword,
     changedFields: changedFields.value.map((item) => ({ ...item }))
   }
 }
@@ -233,6 +233,7 @@ const handleSubmit = async () => {
   resultRevisionId.value = undefined
   try {
     resultRevisionId.value = await updateProcessPoolOriginalRecord(buildRequestPayload())
+    signatureOpen.value = false
     ElMessage.success('原始记录已修改并重新签名')
   } catch (error) {
     submitError.value = resolveErrorMessage(error, '原始记录修改失败')

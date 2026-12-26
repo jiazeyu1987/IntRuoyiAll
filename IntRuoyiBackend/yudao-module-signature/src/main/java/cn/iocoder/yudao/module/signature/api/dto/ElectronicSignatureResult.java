@@ -6,6 +6,7 @@ public record ElectronicSignatureResult(
         Long signatureId,
         String verificationStatus,
         LocalDateTime signedAt,
+        LocalDateTime businessOccurredAt,
         String timeEvidenceId,
         String subjectVersion,
         String contentHash,

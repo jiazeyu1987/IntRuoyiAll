@@ -108,7 +108,8 @@ assert.match(
 )
 
 for (const forbiddenWriteEntrypoint of [
-  'openFieldAuditSignatureDialog',
+  'openChangeSignDialog',
+  'handleSaveFieldAuditChanges',
   'openSubmitDialog',
   'saveEdhrFieldChanges',
   'ProFeedbackApi.submitEdhrExecution',

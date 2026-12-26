@@ -17,12 +17,13 @@ import static org.mockito.Mockito.*;
 class SignatureGovernanceEvidenceDetailTest {
     final SignatureGovernanceRecordMapper mapper = mock(SignatureGovernanceRecordMapper.class);
     final ElectronicSignatureQueryService query = mock(ElectronicSignatureQueryService.class);
-    final SignatureGovernanceRecordServiceImpl service = new SignatureGovernanceRecordServiceImpl(mapper, null, null, query);
+    final SignatureGovernanceRecordServiceImpl service = new SignatureGovernanceRecordServiceImpl(mapper, null, query);
 
     private void record() {
         var row = new SignatureGovernanceRecordRespVO();
         row.setGlobalId("UNIFIED-64344"); row.setSourceRecordId(64344L);
         row.setSourceTable("system_electronic_signature");
+        row.setSignerUserId(101L); row.setEvidenceHash("evidence-hash");
         when(mapper.selectSignatureRecordByGlobalId("UNIFIED-64344")).thenReturn(row);
     }
     private ElectronicSignatureEvidenceDTO evidence(Long id, String contentHash) {
@@ -37,10 +38,9 @@ class SignatureGovernanceEvidenceDetailTest {
     }
     @Test void exactReviewWithNoBusinessPathShowsOriginalEvidenceAndDiagnosticStatuses() {
         record();
-        when(query.getById(64344L)).thenReturn(evidence(64344L, "content-hash"));
         for (String status : List.of("VALID", "INCOMPLETE", "MISMATCH")) {
             var diagnostic = verification(64344L, status);
-            when(query.verifyEvidence(64344L)).thenReturn(diagnostic);
+            when(query.inspect(64344L)).thenReturn(new ElectronicSignatureQueryService.Inspection(evidence(64344L, "content-hash"), diagnostic));
             var result = service.getEvidence("UNIFIED-64344");
             assertEquals(64344L, result.evidence().id()); assertSame(diagnostic, result.verification());
             assertEquals("NOT_BOUND", result.verification().timeTrustStatus());
@@ -53,14 +53,13 @@ class SignatureGovernanceEvidenceDetailTest {
     }
     @Test void rejectsWrongIdentityAndSnapshot() {
         record();
-        when(query.verifyEvidence(64344L)).thenReturn(verification(64344L, "VALID"));
-        when(query.getById(64344L)).thenReturn(evidence(64351L, "content-hash"));
-        assertThrows(ServiceException.class, () -> service.getEvidence("UNIFIED-64344"));
-        when(query.getById(64344L)).thenReturn(evidence(64344L, "changed-hash"));
-        assertThrows(ServiceException.class, () -> service.getEvidence("UNIFIED-64344"));
-        when(query.getById(64344L)).thenReturn(evidence(64344L, "content-hash"));
-        when(query.verifyEvidence(64344L)).thenReturn(verification(64351L, "VALID"));
-        assertThrows(ServiceException.class, () -> service.getEvidence("UNIFIED-64344"));
+        for (var invalid : List.of(
+                new ElectronicSignatureQueryService.Inspection(evidence(64351L, "content-hash"), verification(64344L, "VALID")),
+                new ElectronicSignatureQueryService.Inspection(evidence(64344L, "changed-hash"), verification(64344L, "VALID")),
+                new ElectronicSignatureQueryService.Inspection(evidence(64344L, "content-hash"), verification(64351L, "VALID")))) {
+            when(query.inspect(64344L)).thenReturn(invalid);
+            assertThrows(ServiceException.class, () -> service.getEvidence("UNIFIED-64344"));
+        }
     }
     @Test void malformedAndNonUnifiedIdentitiesAreNotRerouted() {
         for (String id : List.of("UNIFIED-0", "UNIFIED--1", "FILE-64344", "UNIFIED-64344/other"))
@@ -68,9 +67,9 @@ class SignatureGovernanceEvidenceDetailTest {
         verifyNoInteractions(mapper, query);
     }
     @Test void verificationFailureIsPropagated() {
-        record(); when(query.getById(64344L)).thenReturn(evidence(64344L, "content-hash"));
+        record();
         var failure = new IllegalArgumentException("FORMAT_UNSUPPORTED");
-        when(query.verifyEvidence(64344L)).thenThrow(failure);
+        when(query.inspect(64344L)).thenThrow(failure);
         assertSame(failure, assertThrows(IllegalArgumentException.class, () -> service.getEvidence("UNIFIED-64344")));
     }
     @Test void endpointUsesExistingGovernanceQueryPermission() throws Exception {

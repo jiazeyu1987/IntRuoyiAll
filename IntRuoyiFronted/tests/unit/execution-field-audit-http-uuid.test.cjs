@@ -11,7 +11,7 @@ const source = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/edhr/ExecutionPage.vue'), 'utf8')
 const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('execution.ts', script, ts.ScriptTarget.Latest, true)
-const names = ['createFieldAuditIdempotencyKey', 'buildFieldAuditChangeRequest', 'handleSaveFieldAuditChanges']
+const names = ['createFieldAuditIdempotencyKey', 'buildFieldAuditChangeRequest', 'buildPendingAuditChanges', 'handleSaveFieldAuditChanges']
 const selected = ast.statements.filter(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(declaration => names.includes(declaration.name.getText(ast))))
 assert.equal(selected.length, names.length)
@@ -24,8 +24,9 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
   const writes = [], errors = []
   let fail = false
   const state = {
+    captureExecutionContext: () => () => true,
     ...loadUuid(crypto),
-    fieldAuditSaveGateError: { value: '' }, workTaskId: { value: 19 },
+    changeSignVisible: { value: false }, fieldAuditSaveGateError: { value: '' }, workTaskId: { value: 19 },
     fieldAuditIdempotencyKey: { value: '' }, fieldAuditSaveLoading: { value: false },
     fieldAuditSaveError: { value: '' }, fieldAuditLastResult: { value: null },
     execution: { value: { id: 28, cellValuesHash: 'cells-hash', fieldAuditRevision: 4, fieldAuditHeadHash: 'head-hash' } },

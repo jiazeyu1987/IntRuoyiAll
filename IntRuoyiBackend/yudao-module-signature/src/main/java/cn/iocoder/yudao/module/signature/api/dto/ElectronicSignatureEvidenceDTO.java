@@ -35,7 +35,9 @@ public record ElectronicSignatureEvidenceDTO(
         String afterContentJson,
         String fieldDiffJson,
         String actorDisplayName,
-        String timeZone
+        String timeZone,
+        LocalDateTime businessOccurredAt,
+        String evidenceFormatVersion
 ) {
     /** Compare business fields separately, only after verifying the complete signed document. */
     public JsonNode businessContent() {
@@ -44,14 +46,15 @@ public record ElectronicSignatureEvidenceDTO(
         }
         object.remove("signatureIdentity");
         object.remove("signatureImage");
-        if ("V2".equals(object.path("evidenceFormatVersion").asText())) {
+        if ("V2".equals(evidenceFormatVersion)) {
             object.remove(java.util.List.of("evidenceFormatVersion", "commandHashVersion", "signatureTime", "nodePosition"));
         }
         return object;
     }
 
     @JsonProperty("formatVersion")
-    public String formatVersion() { var content=readContent();var version=content==null?null:content.get("evidenceFormatVersion");return version==null?"V1":version.isTextual()?version.textValue():null; }
+    public String formatVersion() { return evidenceFormatVersion; }
+
     @JsonProperty("imageState")
     public String imageState() { var content=readContent();var image=content==null?null:content.get("signatureImage");return image==null?"LEGACY_MISSING":image.path("state").isTextual()?image.path("state").textValue():null; }
     @JsonProperty("nodePosition")
@@ -73,14 +76,6 @@ public record ElectronicSignatureEvidenceDTO(
         return name == null || !name.isTextual() || name.textValue().isBlank() ? "MISSING" : "SNAPSHOT";
     }
 
-    @JsonProperty("evidenceFormatVersion")
-    public String evidenceFormatVersion() {
-        var content = readContent();
-        // Existing V1 storage has no formal version column. Business JSON keys cannot
-        // declare a protocol; this display value does not imply successful verification.
-        return content == null || !content.isObject() ? "UNSUPPORTED" : "V1";
-    }
-
     private JsonNode readContent() {
         if (canonicalContentJson == null || canonicalContentJson.isBlank()) return null;
         try { return new ObjectMapper().readTree(canonicalContentJson); }
@@ -100,6 +95,6 @@ public record ElectronicSignatureEvidenceDTO(
                 meaningLabel, reason, signedAt, timeEvidenceId, authenticationMethod, contentHash, evidenceHash,
                 algorithm, keyVersion, policyVersion, verificationStatus, processInstanceId, taskId, nodeCode,
                 nodeOrder, canonicalContentJson, beforeContentJson, afterContentJson, fieldDiffJson,
-                actorDisplayName, null);
+                actorDisplayName, null, null, null);
     }
 }

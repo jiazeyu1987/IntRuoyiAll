@@ -174,7 +174,7 @@ public class DccRelationRemediationService {
     /** A node stores its complete selection, including an explicitly empty selection. */
     private List<Long> latestSignedMembers(Long tenant,Long file,String round) {
         var heads=store.jdbc().queryForList("SELECT head.id FROM dcc_relation_stage_snapshot head "
-                + "INNER JOIN dcc_controlled_file_signature signature ON signature.id=head.signature_id "
+                + "INNER JOIN dcc_file_signature_fact signature ON signature.id=head.signature_id "
                 + "AND signature.controlled_file_id=head.source_file_id AND signature.process_instance_id=head.process_instance_id "
                 + "AND signature.task_id=head.task_id AND signature.actor_id=head.actor_id AND signature.signed_at=head.signed_at "
                 + "AND signature.action_type=head.action_type AND signature.evidence_status='VALID' AND signature.deleted=0 "
@@ -190,7 +190,7 @@ public class DccRelationRemediationService {
     private String signedAssignmentMemberFrom() {
         return "FROM dcc_relation_stage_member member INNER JOIN dcc_relation_stage_snapshot head "
                 + "ON head.tenant_id=member.tenant_id AND head.id=member.snapshot_id "
-                + "INNER JOIN dcc_controlled_file_signature signature ON signature.id=head.signature_id "
+                + "INNER JOIN dcc_file_signature_fact signature ON signature.id=head.signature_id "
                 + "AND signature.controlled_file_id=head.source_file_id AND signature.process_instance_id=head.process_instance_id "
                 + "AND signature.task_id=head.task_id AND signature.actor_id=head.actor_id AND signature.signed_at=head.signed_at "
                 + "AND signature.action_type='ASSIGN' AND signature.evidence_status='VALID' AND signature.deleted=0 "

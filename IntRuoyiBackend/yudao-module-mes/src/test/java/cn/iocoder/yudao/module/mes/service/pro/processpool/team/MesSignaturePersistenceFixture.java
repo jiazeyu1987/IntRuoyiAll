@@ -27,14 +27,13 @@ import static org.mockito.Mockito.*;
 /** Real signature SQL and real audit writer/verifier over controlled audit mapper facts.
  * Audit mapper copies are not database roundtrips; ledger mocks do not prove physical locks. */
 public final class MesSignaturePersistenceFixture {
-    public final ElectronicSignatureServiceImpl writer = new ElectronicSignatureServiceImpl();
+    public final ElectronicSignatureServiceImpl writer = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
     public final ElectronicSignatureQueryServiceImpl query = new ElectronicSignatureQueryServiceImpl();
     public cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedFacts;
     public final GxpAuditEventMapper auditRows = mock(GxpAuditEventMapper.class);
     public final TransactionTemplate transactions;
     private final GxpAuditServiceImpl audit = new GxpAuditServiceImpl();
     private final SignatureAuthenticationApi provider = mock(SignatureAuthenticationApi.class);
-    private final ElectronicSignatureTransactionExecutor centerWriter;
 
     public MesSignaturePersistenceFixture(ElectronicSignatureRecordMapper records, AdminUserApi users,
                                           PlatformTransactionManager transactionManager) {
@@ -44,7 +43,6 @@ public final class MesSignaturePersistenceFixture {
         ReflectionTestUtils.setField(writer, "adminUserApi", users);
         cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(writer);
         ReflectionTestUtils.setField(writer, "subjectAdapters", adapters);
-        centerWriter = new ElectronicSignatureTransactionExecutor(records, audit, List.of(provider), java.time.Clock.systemUTC());
         when(provider.identityDomain()).thenReturn("SYSTEM_USER");
         when(provider.credentialType(anyLong())).thenReturn("PASSWORD");
         var employeeProvider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
@@ -148,7 +146,7 @@ public final class MesSignaturePersistenceFixture {
                 .put("itemCode", "CENTER").put("previewContentHash", ApprovalContentJson.hash(approval));
         return transactions.execute(status -> {
             audit.acquireLedgerLock();
-            return centerWriter.executeAuthenticated(new AuthenticatedSignatureRequest(command, subject, action,
+            return writer.executeAuthenticated(new AuthenticatedSignatureRequest(command, subject, action,
                     stable, "Manager", image), signer);
         });
     }

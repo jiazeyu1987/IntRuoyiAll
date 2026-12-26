@@ -1112,8 +1112,10 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
     private String decisionPayloadHash(
             String decision, Long applicationId, Long workTaskId, Integer expectedVersion, Long actorUserId,
             String detail) {
-        return MesReleaseFlowIdempotency.payloadHash(decision, String.valueOf(applicationId),
-                String.valueOf(workTaskId), String.valueOf(expectedVersion), String.valueOf(actorUserId), detail);
+        String[] parts = {decision, String.valueOf(applicationId), String.valueOf(workTaskId),
+                String.valueOf(expectedVersion), String.valueOf(actorUserId), detail};
+        return "APPROVE".equals(decision) ? MesReleaseFlowIdempotency.signedPayloadHash(parts)
+                : MesReleaseFlowIdempotency.payloadHash(parts);
     }
 
     private boolean empty(List<?> values) {

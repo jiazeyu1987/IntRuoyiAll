@@ -147,7 +147,7 @@ public class DccLifecycleProjectionRepairService {
                 || !Objects.equals(str(file.getRequesterId()),history.getStartUserId()) || history.getProcessVariables()==null
                 || !Objects.equals(history.getProcessVariables().get("PROCESS_STATUS"),2))throw failure("DCC_REPAIR_APPROVED_BPM_REQUIRED");
         var signed=signatures.selectListByControlledFileId(file.getId());
-        var signatureTenants=jdbc.queryForList("SELECT id FROM dcc_controlled_file_signature WHERE controlled_file_id=? AND tenant_id=?",Long.class,file.getId(),tenant);
+        var signatureTenants=jdbc.queryForList("SELECT id FROM dcc_file_signature_fact WHERE controlled_file_id=? AND tenant_id=?",Long.class,file.getId(),tenant);
         var actualSignatures=signed.stream().filter(row->signatureTenants.contains(row.getId())
                 && Objects.equals(row.getProcessInstanceId(),file.getProcessInstanceId()) && "VALID".equals(row.getEvidenceStatus())
                 && Set.of("APPROVE","ASSIGN").contains(Objects.toString(row.getActionType(),"")))

@@ -1,18 +1,21 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy;
+import cn.iocoder.yudao.module.signature.service.SignatureBusinessTime;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesBatchRecordActivityDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesBatchRecordActivityMapper;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureImageService;
 import cn.iocoder.yudao.module.signature.api.dto.AuthenticatedSignatureRequest;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
-import cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor;
 import cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService;
 import cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner;
 import cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService;
 import java.time.Clock;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
-import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
@@ -25,9 +28,6 @@ import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import cn.iocoder.yudao.module.signature.api.dto.AuthorizedSignatureIdentity;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
-import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
-import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
-import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import cn.iocoder.yudao.module.system.service.dept.PostService;
@@ -40,20 +40,17 @@ import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditStateEnvelope;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING;
@@ -65,6 +62,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 public class MesProBatchRecordExecutionSignatureService {
 
     public static final String ACTION_SUBMIT = "SUBMIT";
+    public static final String ACTION_RECORD_CHANGE_REQUEST = "RECORD_CHANGE_REQUEST";
     public static final String ACTION_APPROVE = "APPROVE";
     public static final String ACTION_REVIEW_APPROVE = "REVIEW_APPROVE";
     public static final String ACTION_REJECT = "REJECT";
@@ -122,6 +120,8 @@ public class MesProBatchRecordExecutionSignatureService {
     @Resource
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
     @Resource
+    private MesBatchRecordActivityMapper activityMapper;
+    @Resource
     private MesProcessPoolTeamEmployeeProfileMapper employeeProfileMapper;
     @Resource
     private PasswordEncoder passwordEncoder;
@@ -140,15 +140,27 @@ public class MesProBatchRecordExecutionSignatureService {
     @Resource
     private DccElectronicSignatureImageService signatureImages;
     @Resource
-    private ElectronicSignatureTransactionExecutor signatureWriter;
-    @Resource
     private ElectronicSignatureVerifiedFactService signatureVerifier;
     @Resource
     private MesBatchRecordSignatureSubjectAdapter subjectAdapter;
 
     @Transactional(rollbackFor = Exception.class)
-    public Long recordSubmitSignature(Long executionId, String password, String comment) {
-        return recordSignature(executionId, password, comment, ACTION_SUBMIT);
+    public Long recordExecutionSignature(MesExecutionSignatureSubject subject, String password, String comment) {
+        return recordExecutionSignature(subject, password, comment, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long recordExecutionSignature(MesExecutionSignatureSubject subject, String password, String comment,
+                                         MesProBatchRecordExecutionSignatureTimeCommand time) {
+        Long actorId = SecurityFrameworkUtils.getLoginUserId();
+        requireSystemSigner(actorId);
+        rejectUserSelectedSignatureTime(time);
+        var result = signFrozenSubject(actorId, password, comment, subject.action(), subject.subjectId(),
+                null, null, null, null);
+        if (result == null || result.signatureId() == null || result.signatureId() <= 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        return result.signatureId();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -172,12 +184,14 @@ public class MesProBatchRecordExecutionSignatureService {
     @Transactional(rollbackFor = Exception.class)
     public ElectronicSignatureResult recordPqcProcessSignature(Long actorId, String password,
                                                                 MesPqcProcessSignatureContext scope) {
-        validatePqcSubmitSignature(actorId, password);
+        if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
+        }
         String reason = "PQC工序" + scope.qaProcessId() + "正式提交，共" + scope.tasks().size() + "个检验任务";
         return signUnifiedSignature(actorId, password, reason, ACTION_PQC_SUBMIT, 0L, null, null, null, null,
                 "PQC_SUBMISSION:" + java.util.UUID.randomUUID(), null, null,
                 MesPqcProcessSignatureContext.SOURCE_TYPE, scope.qaProcessId(), "PQC检验工序", ACTION_PQC_SUBMIT,
-                reason, null, null, scope.digest(), null, null);
+                reason, null, null, scope.digest(), null);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -281,6 +295,25 @@ public class MesProBatchRecordExecutionSignatureService {
                 intent, ACTION_DEVIATION_INITIATION, intent, null, contentHash);
     }
 
+    /** Re-read the immutable signing evidence, including the time when the action actually happened. */
+    public void requireDeviationInitiationReceipt(Long actorId, Long deviationId, Long signatureId, String contentHash) {
+        if (signatureId == null || signatureId <= 0 || deviationId == null || deviationId <= 0
+                || actorId == null || StrUtil.isBlank(contentHash)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
+        }
+        var fact = signatureVerifier.requireVerifiedFact(signatureId);
+        var subject = MesSignatureContentProtocol.parseVerifiedContent(
+                fact, TenantContextHolder.getRequiredTenantId()).subject();
+        if (!ACTION_DEVIATION_INITIATION.equals(fact.actionCode())
+                || !actorId.equals(fact.actorId())
+                || !"EDHR_DEVIATION".equals(subject.reviewSourceType())
+                || !deviationId.toString().equals(subject.reviewSourceId())
+                || !contentHash.equals(subject.cellValuesHash())
+                || !SignatureBusinessTime.matchesStored(fact.businessOccurredAt())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public Long recordDeviationHandlingSignature(Long actorId, Long deviationId, Long handlingId,
                                                  String deviationCode, String node, Integer contentVersion,
@@ -374,7 +407,7 @@ public class MesProBatchRecordExecutionSignatureService {
         if (hash != null) key.put("contentHash", hash);
         var stableKey = JsonUtils.parseTree(JsonUtils.toJsonString(key));
         var request = new AuthenticatedSignatureRequest(command, subject, definition, stableKey, user.getNickname(), captured);
-        var signed = signatureWriter.executeAuthenticated(request, signer);
+        var signed = electronicSignatureService.executeAuthenticated(request, signer);
         MesSignatureContentProtocol.parseVerifiedContent(signatureVerifier.requireVerifiedFact(signed.signatureId()),
                 signer.tenantId());
         signatureImages.markReferencedLocked(actorId, image.getImageId());
@@ -520,23 +553,26 @@ public class MesProBatchRecordExecutionSignatureService {
                 .userAgentSnapshot(actorSnapshot.userAgentSnapshot())
                 .snapshotStatus(actorSnapshot.snapshotStatus())
                 .build();
-        int inserted = signatureMapper.insert(signature);
+        int inserted = insertActivity(signature);
         if (inserted <= 0 || signature.getId() == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
         return signature.getId();
     }
 
+    private int insertActivity(MesProBatchRecordExecutionSignatureDO record) {
+        var activity = new MesBatchRecordActivityDO();
+        org.springframework.beans.BeanUtils.copyProperties(record, activity);
+        activity.setId(com.baomidou.mybatisplus.core.toolkit.IdWorker.getId());
+        int inserted = activityMapper.insert(activity);
+        record.setId(activity.getId());
+        return inserted;
+    }
+
     private boolean isStage1SimulationAction(String actionType) {
         return ACTION_PRODUCTION_SUBMIT.equals(actionType)
                 || ACTION_PQC_SUBMIT.equals(actionType)
                 || ACTION_TEAM_LEADER_REVIEW.equals(actionType);
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public Long recordSubmitSignature(Long executionId, String password, String comment,
-                                      MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand) {
-        return recordSignature(executionId, password, comment, ACTION_SUBMIT, signatureTimeCommand);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -549,9 +585,12 @@ public class MesProBatchRecordExecutionSignatureService {
                 || !StrUtil.equals(ACTION_SUBMIT, signature.getActionType())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
-        int updated = signatureMapper.updateById(new MesProBatchRecordExecutionSignatureDO()
-                .setId(signatureId)
-                .setProcessInstanceId(processInstanceId));
+        if (StrUtil.isNotBlank(signature.getProcessInstanceId())) {
+            if (processInstanceId.equals(signature.getProcessInstanceId())) return;
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        int updated = signatureMapper.bindProcess(TenantContextHolder.getRequiredTenantId(), signatureId,
+                executionId, processInstanceId);
         if (updated <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
@@ -580,17 +619,6 @@ public class MesProBatchRecordExecutionSignatureService {
             return ACTION_REJECT;
         }
         throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public Long recordArchiveSealSignature(Long executionId, String password, String comment) {
-        return recordSignature(executionId, password, comment, ACTION_ARCHIVE_SEAL);
-    }
-
-    @Transactional(rollbackFor = Exception.class)
-    public Long recordArchiveSealSignature(Long executionId, String password, String comment,
-                                           MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand) {
-        return recordSignature(executionId, password, comment, ACTION_ARCHIVE_SEAL, signatureTimeCommand);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -623,37 +651,26 @@ public class MesProBatchRecordExecutionSignatureService {
         if (signature == null || !executionId.equals(signature.getExecutionId())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
-        int updated = signatureMapper.updateById(new MesProBatchRecordExecutionSignatureDO()
-                .setId(signatureId)
-                .setFieldAuditRevision(fieldAuditRevision)
-                .setFieldAuditHeadHash(fieldAuditHeadHash)
-                .setCellValuesHash(cellValuesHash));
+        if (signature.getFieldAuditRevision() != null) {
+            if (Objects.equals(signature.getFieldAuditRevision(), fieldAuditRevision)
+                    && Objects.equals(signature.getFieldAuditHeadHash(), fieldAuditHeadHash)
+                    && Objects.equals(signature.getCellValuesHash(), cellValuesHash)) return;
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        int updated = signatureMapper.bindFieldAudit(TenantContextHolder.getRequiredTenantId(), signatureId,
+                executionId, null, fieldAuditRevision, fieldAuditHeadHash, cellValuesHash);
         if (updated <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
     }
 
-    /** Patrol association changes retain evidence under the current operator's explicit confirmation. */
     @Transactional(rollbackFor = Exception.class)
-    public MesProBatchRecordExecutionFieldAuditSignatureResult recordPqcPatrolRoundConfirmation(String reason, String challenge) {
-        Long actor = SecurityFrameworkUtils.getLoginUserId();
-        if (actor == null || !authorizationService.isElectronicSignatureEnabled(actor)) {
+    public MesProBatchRecordExecutionFieldAuditSignatureResult recordPqcPatrolRoundSignature(
+            String reason, String challenge, String credential) {
+        if (StrUtil.isBlank(reason) || challenge == null || !challenge.matches("[0-9a-f]{64}")) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
         }
-        AdminUserDO user = adminUserService.getUser(actor);
-        if (user == null || StrUtil.isBlank(user.getNickname()) || StrUtil.isBlank(reason)
-                || challenge == null || !challenge.matches("[0-9a-f]{64}")) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
-        }
-        String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, ACTION_PQC_PATROL_ROUND_CORRECTION,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, challenge);
-        var result = electronicSignatureService.confirmSession(new ElectronicSignatureCommand(
-                "MES", ACTION_PQC_PATROL_ROUND_CORRECTION, MesBatchRecordSignatureSubjectAdapter.SUBJECT_TYPE,
-                subject, MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject), null, reason,
-                "MES_CONFIRM|" + actor + "|" + ACTION_PQC_PATROL_ROUND_CORRECTION + "|" + DigestUtil.sha256Hex(subject), null, null));
-        return new MesProBatchRecordExecutionFieldAuditSignatureResult().setSignatureId(result.signatureId())
-                .setActorId(actor).setActorName(user.getNickname()).setSignatureMode("SESSION_CONFIRMATION")
-                .setPasswordVerified(Boolean.FALSE).setSignedAt(result.signedAt()).setSignatureDisplayAt(result.signedAt());
+        return signChange(ACTION_PQC_PATROL_ROUND_CORRECTION, 0L, reason, challenge, credential);
     }
 
     /** The production correction service resolves and authorizes the original signer; callers cannot select one. */
@@ -680,83 +697,43 @@ public class MesProBatchRecordExecutionSignatureService {
         return new MesProBatchRecordExecutionFieldAuditSignatureResult().setSignatureId(signed.signatureId())
                 .setActorId(signerId).setActorName(signer.getNickname()).setSignedAt(signed.signedAt())
                 .setOperatorId(operator).setOperatorName(adminUserService.getUser(operator).getNickname())
-                .setSignatureDisplayAt(signed.signedAt()).setSignatureMode(SIGNATURE_MODE_PASSWORD).setPasswordVerified(true);
+                .setBusinessOccurredAt(signed.businessOccurredAt())
+                .setSignatureDisplayAt(signed.signedAt()).setSignatureTimeMode(SIGNATURE_TIME_MODE_SERVER)
+                .setSignatureMode(SignatureCredentialPolicy.requireType(signer.getSignatureCredentialType()))
+                .setPasswordVerified(true);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordExecutionFieldAuditSignatureResult recordFieldChangeSignature(
             MesProBatchRecordExecutionFieldAuditSignatureCommand command) {
+        rejectUserSelectedSignatureTime(command.getSignatureTimeCommand());
+        return signChange(ACTION_FIELD_CHANGE, command.getExecutionId(), command.getReasonText(),
+                command.getSignatureChallengeHash(), command.getPassword());
+    }
+
+    private MesProBatchRecordExecutionFieldAuditSignatureResult signChange(
+            String action, Long executionId, String reason, String challenge, String credential) {
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
         if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
         }
         AdminUserDO user = adminUserService.getUser(actorId);
-        if (user == null) {
+        if (user == null || StrUtil.isBlank(credential)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID);
         }
-        rejectUserSelectedSignatureTime(command.getSignatureTimeCommand());
-        adminUserApi.reauthenticateForSignature(actorId, command.getPassword());
-        LocalDateTime signedAt = nowAtDatabasePrecision();
-        SignatureTimeEvidence signatureTimeEvidence =
-                buildSignatureTimeEvidence(command.getExecutionId(), ACTION_FIELD_CHANGE, actorId, signedAt,
-                        command.getSignatureTimeCommand());
-        SignatureActorSnapshot actorSnapshot = buildActorSnapshot(user, ACTION_FIELD_CHANGE, null, null);
-        MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
-                .executionId(command.getExecutionId())
-                .actorId(actorId)
-                .actionType(ACTION_FIELD_CHANGE)
-                .signatureMode(SIGNATURE_MODE_PASSWORD)
-                .passwordVerified(Boolean.TRUE)
-                .comment(StrUtil.blankToDefault(StrUtil.trim(command.getReasonText()), null))
-                .signedAt(signedAt)
-                .selectedSignedAt(signatureTimeEvidence.selectedSignedAt())
-                .signatureDisplayAt(signatureTimeEvidence.signatureDisplayAt())
-                .signatureTimeMode(signatureTimeEvidence.signatureTimeMode())
-                .selectedTimeZone(signatureTimeEvidence.selectedTimeZone())
-                .selectedTimeReason(signatureTimeEvidence.selectedTimeReason())
-                .selectedTimePolicyVersion(signatureTimeEvidence.selectedTimePolicyVersion())
-                .selectedTimeAuditHash(signatureTimeEvidence.selectedTimeAuditHash())
-                .reason(command.getReasonText())
-                .actorName(user.getNickname())
-                .actorUsernameSnapshot(actorSnapshot.actorUsernameSnapshot())
-                .actorNicknameSnapshot(actorSnapshot.actorNicknameSnapshot())
-                .actorDeptIdSnapshot(actorSnapshot.actorDeptIdSnapshot())
-                .actorDeptNameSnapshot(actorSnapshot.actorDeptNameSnapshot())
-                .actorPostNamesSnapshot(actorSnapshot.actorPostNamesSnapshot())
-                .actorRoleNamesSnapshot(actorSnapshot.actorRoleNamesSnapshot())
-                .signaturePurpose(actorSnapshot.signaturePurpose())
-                .authorizationBasis(actorSnapshot.authorizationBasis())
-                .authenticationMethod(actorSnapshot.authenticationMethod())
-                .recordVersionSnapshot(actorSnapshot.recordVersionSnapshot())
-                .recordHashSnapshot(actorSnapshot.recordHashSnapshot())
-                .clientIpSnapshot(actorSnapshot.clientIpSnapshot())
-                .userAgentSnapshot(actorSnapshot.userAgentSnapshot())
-                .snapshotStatus(actorSnapshot.snapshotStatus())
-                .reasonCategory(command.getReasonCategory())
-                .signatureChallengeHash(command.getSignatureChallengeHash())
-                .build();
-        ElectronicSignatureResult unifiedSignature = signUnifiedSignature(actorId, command.getPassword(),
-                command.getReasonText(), signature.getActionType(), signature.getExecutionId(),
-                signature.getProcessInstanceId(), signature.getBpmTaskId(), signature.getBpmTaskDefinitionKey(),
-                signature.getBpmTaskName(), signature.getSignatureCellKey(), signature.getSignatureRowIndex(),
-                signature.getSignatureColumnIndex(), signature.getReviewSourceType(), signature.getReviewSourceId(),
-                signature.getReviewSourceName(), signature.getApprovalResult(), signature.getReason(),
-                signature.getFieldAuditRevision(), signature.getFieldAuditHeadHash(), signature.getCellValuesHash(),
-                signature.getSignatureChallengeHash(), signatureTimeEvidence);
+        var unifiedSignature = signUnifiedSignature(actorId, credential, reason,
+                action, executionId, null, null, null, null, null, null, null,
+                null, null, null, null, reason, null, null, null, challenge);
         return new MesProBatchRecordExecutionFieldAuditSignatureResult()
                 .setSignatureId(unifiedSignature.signatureId())
                 .setActorId(actorId)
                 .setActorName(user.getNickname())
-                .setSignatureMode(SIGNATURE_MODE_PASSWORD)
+                .setSignatureMode(SignatureCredentialPolicy.requireType(user.getSignatureCredentialType()))
                 .setPasswordVerified(Boolean.TRUE)
                 .setSignedAt(unifiedSignature.signedAt())
-                .setSelectedSignedAt(signatureTimeEvidence.selectedSignedAt())
+                .setBusinessOccurredAt(unifiedSignature.businessOccurredAt())
                 .setSignatureDisplayAt(unifiedSignature.signedAt())
-                .setSignatureTimeMode(signatureTimeEvidence.signatureTimeMode())
-                .setSelectedTimeZone(signatureTimeEvidence.selectedTimeZone())
-                .setSelectedTimeReason(signatureTimeEvidence.selectedTimeReason())
-                .setSelectedTimePolicyVersion(signatureTimeEvidence.selectedTimePolicyVersion())
-                .setSelectedTimeAuditHash(signatureTimeEvidence.selectedTimeAuditHash());
+                .setSignatureTimeMode(SIGNATURE_TIME_MODE_SERVER);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -811,7 +788,7 @@ public class MesProBatchRecordExecutionSignatureService {
                 .reasonCategory(command.getReasonCategory())
                 .signatureChallengeHash(command.getSignatureChallengeHash())
                 .build();
-        int inserted = signatureMapper.insert(signature);
+        int inserted = insertActivity(signature);
         if (inserted <= 0 || signature.getId() == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
@@ -841,50 +818,38 @@ public class MesProBatchRecordExecutionSignatureService {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
         gxpAuditService.acquireLedgerLock();
-        MesProBatchRecordExecutionSignatureDO signature = signatureMapper.selectOne(
-                new LambdaQueryWrapper<MesProBatchRecordExecutionSignatureDO>()
-                        .eq(MesProBatchRecordExecutionSignatureDO::getId, command.getSignatureId())
-                        .last("FOR UPDATE"));
+        MesProBatchRecordExecutionSignatureDO signature = signatureMapper.selectFieldEvidence(command.getSignatureId());
         if (signature == null || !command.getExecutionId().equals(signature.getExecutionId())
                 || !StrUtil.equals(ACTION_FIELD_CHANGE, signature.getActionType())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
         String beforeJson = JsonUtils.toJsonString(signature);
-        int updated = signatureMapper.updateById(new MesProBatchRecordExecutionSignatureDO()
-                .setId(command.getSignatureId())
-                .setAuditBatchId(command.getAuditBatchId())
-                .setSignatureChallengeHash(command.getSignatureChallengeHash())
-                .setFieldAuditRevision(command.getFieldAuditRevision())
-                .setFieldAuditHeadHash(command.getFieldAuditHeadHash())
-                .setCellValuesHash(command.getCellValuesHash()));
+        if (!Objects.equals(signature.getSignatureChallengeHash(), command.getSignatureChallengeHash())
+                || signature.getAuditBatchId() != null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        int updated;
+        if (SIGNATURE_MODE_DRAFT_SESSION.equals(signature.getSignatureMode()) && Boolean.FALSE.equals(signature.getPasswordVerified())) {
+            var activity = new MesBatchRecordActivityDO();
+            activity.setId(command.getSignatureId()).setAuditBatchId(command.getAuditBatchId())
+                    .setFieldAuditRevision(command.getFieldAuditRevision()).setFieldAuditHeadHash(command.getFieldAuditHeadHash())
+                    .setCellValuesHash(command.getCellValuesHash());
+            updated = activityMapper.update(activity, new LambdaQueryWrapper<MesBatchRecordActivityDO>()
+                    .eq(MesBatchRecordActivityDO::getId, command.getSignatureId())
+                    .eq(MesBatchRecordActivityDO::getSignatureMode, SIGNATURE_MODE_DRAFT_SESSION)
+                    .isNull(MesBatchRecordActivityDO::getAuditBatchId));
+        } else if (Boolean.TRUE.equals(signature.getPasswordVerified())) {
+            updated = signatureMapper.bindFieldAudit(TenantContextHolder.getRequiredTenantId(), command.getSignatureId(),
+                    command.getExecutionId(), command.getAuditBatchId(), command.getFieldAuditRevision(),
+                    command.getFieldAuditHeadHash(), command.getCellValuesHash());
+        } else {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
         if (updated <= 0) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
         appendProjectionAudit("edhr.field-save-evidence.bind", "attachFieldChangeSignature", beforeJson,
                 requirePersistedProjection(command.getSignatureId()), false);
-    }
-
-    private Long recordSignature(Long executionId, String password, String comment, String actionType) {
-        return recordSignature(executionId, password, comment, actionType, null);
-    }
-
-    private Long recordSignature(Long executionId, String password, String comment, String actionType,
-                                 MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand) {
-        return recordSignature(executionId, password, comment, actionType,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                signatureTimeCommand);
-    }
-
-    private Long recordSignature(Long executionId, String password, String comment, String actionType,
-                                 String processInstanceId, String bpmTaskId, String bpmTaskDefinitionKey,
-                                 String bpmTaskName, String signatureCellKey, Integer signatureRowIndex,
-                                 Integer signatureColumnIndex, String reviewSourceType, Long reviewSourceId,
-                                 String reviewSourceName, String approvalResult, String reason,
-                                 Long fieldAuditRevision, String fieldAuditHeadHash, String cellValuesHash) {
-        return recordSignature(executionId, password, comment, actionType, processInstanceId, bpmTaskId,
-                bpmTaskDefinitionKey, bpmTaskName, signatureCellKey, signatureRowIndex, signatureColumnIndex,
-                reviewSourceType, reviewSourceId, reviewSourceName, approvalResult, reason, fieldAuditRevision,
-                fieldAuditHeadHash, cellValuesHash, null);
     }
 
     private Long recordSignature(Long executionId, String password, String comment, String actionType,
@@ -909,14 +874,22 @@ public class MesProBatchRecordExecutionSignatureService {
                                          String approvalResult, String reason, Long fieldAuditRevision,
                                          String fieldAuditHeadHash, String cellValuesHash,
                                          MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand) {
-        if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
-        }
-        AdminUserDO user = adminUserService.getUser(actorId);
+        AdminUserDO user = requireSystemSigner(actorId);
         return recordSignatureForSystemUser(actorId, user, executionId, password, comment, actionType, processInstanceId,
                 bpmTaskId, bpmTaskDefinitionKey, bpmTaskName, signatureCellKey, signatureRowIndex,
                 signatureColumnIndex, reviewSourceType, reviewSourceId, reviewSourceName, approvalResult, reason,
                 fieldAuditRevision, fieldAuditHeadHash, cellValuesHash, signatureTimeCommand);
+    }
+
+    private AdminUserDO requireSystemSigner(Long actorId) {
+        if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
+        }
+        AdminUserDO user = adminUserService.getUser(actorId);
+        if (user == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID);
+        }
+        return user;
     }
 
     private Long recordSignatureForSystemUser(Long actorId, AdminUserDO user, Long executionId, String password,
@@ -932,63 +905,11 @@ public class MesProBatchRecordExecutionSignatureService {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID);
         }
         rejectUserSelectedSignatureTime(signatureTimeCommand);
-        adminUserApi.reauthenticateForSignature(actorId, password);
-        LocalDateTime signedAt = nowAtDatabasePrecision();
-        SignatureTimeEvidence signatureTimeEvidence =
-                buildSignatureTimeEvidence(executionId, actionType, actorId, signedAt, signatureTimeCommand);
-        SignatureActorSnapshot actorSnapshot =
-                buildActorSnapshot(user, actionType, fieldAuditRevision, cellValuesHash);
-        MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
-                .executionId(executionId)
-                .actorId(actorId)
-                .actionType(actionType)
-                .signatureMode(SIGNATURE_MODE_PASSWORD)
-                .passwordVerified(Boolean.TRUE)
-                .comment(StrUtil.blankToDefault(StrUtil.trim(comment), null))
-                .signedAt(signedAt)
-                .selectedSignedAt(signatureTimeEvidence.selectedSignedAt())
-                .signatureDisplayAt(signatureTimeEvidence.signatureDisplayAt())
-                .signatureTimeMode(signatureTimeEvidence.signatureTimeMode())
-                .selectedTimeZone(signatureTimeEvidence.selectedTimeZone())
-                .selectedTimeReason(signatureTimeEvidence.selectedTimeReason())
-                .selectedTimePolicyVersion(signatureTimeEvidence.selectedTimePolicyVersion())
-                .selectedTimeAuditHash(signatureTimeEvidence.selectedTimeAuditHash())
-                .processInstanceId(processInstanceId)
-                .bpmTaskId(bpmTaskId)
-                .bpmTaskDefinitionKey(bpmTaskDefinitionKey)
-                .bpmTaskName(bpmTaskName)
-                .signatureCellKey(signatureCellKey)
-                .signatureRowIndex(signatureRowIndex)
-                .signatureColumnIndex(signatureColumnIndex)
-                .reviewSourceType(reviewSourceType)
-                .reviewSourceId(reviewSourceId)
-                .reviewSourceName(reviewSourceName)
-                .approvalResult(approvalResult)
-                .reason(StrUtil.blankToDefault(StrUtil.trim(reason), null))
-                .actorName(user.getNickname())
-                .actorUsernameSnapshot(actorSnapshot.actorUsernameSnapshot())
-                .actorNicknameSnapshot(actorSnapshot.actorNicknameSnapshot())
-                .actorDeptIdSnapshot(actorSnapshot.actorDeptIdSnapshot())
-                .actorDeptNameSnapshot(actorSnapshot.actorDeptNameSnapshot())
-                .actorPostNamesSnapshot(actorSnapshot.actorPostNamesSnapshot())
-                .actorRoleNamesSnapshot(actorSnapshot.actorRoleNamesSnapshot())
-                .signaturePurpose(actorSnapshot.signaturePurpose())
-                .authorizationBasis(actorSnapshot.authorizationBasis())
-                .authenticationMethod(actorSnapshot.authenticationMethod())
-                .recordVersionSnapshot(actorSnapshot.recordVersionSnapshot())
-                .recordHashSnapshot(actorSnapshot.recordHashSnapshot())
-                .clientIpSnapshot(actorSnapshot.clientIpSnapshot())
-                .userAgentSnapshot(actorSnapshot.userAgentSnapshot())
-                .snapshotStatus(actorSnapshot.snapshotStatus())
-                .fieldAuditRevision(fieldAuditRevision)
-                .fieldAuditHeadHash(fieldAuditHeadHash)
-                .cellValuesHash(cellValuesHash)
-                .build();
         return signUnifiedSignature(actorId, password, StrUtil.blankToDefault(StrUtil.trim(reason), comment), actionType,
                 executionId, processInstanceId, bpmTaskId, bpmTaskDefinitionKey, bpmTaskName, signatureCellKey,
                 signatureRowIndex, signatureColumnIndex, reviewSourceType, reviewSourceId, reviewSourceName,
                 approvalResult, StrUtil.blankToDefault(StrUtil.trim(reason), comment), fieldAuditRevision,
-                fieldAuditHeadHash, cellValuesHash, null, signatureTimeEvidence).signatureId();
+                fieldAuditHeadHash, cellValuesHash, null).signatureId();
     }
 
     private ElectronicSignatureResult signUnifiedSignature(Long actorId, String password, String comment,
@@ -1000,13 +921,20 @@ public class MesProBatchRecordExecutionSignatureService {
                                                            Long reviewSourceId, String reviewSourceName,
                                                            String approvalResult, String reason,
                                                            Long fieldAuditRevision, String fieldAuditHeadHash,
-                                                           String cellValuesHash, String signatureChallengeHash,
-                                                           SignatureTimeEvidence signatureTimeEvidence) {
+                                                           String cellValuesHash, String signatureChallengeHash) {
         String subjectId = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(executionId, actionType,
                 processInstanceId, bpmTaskId, bpmTaskDefinitionKey, bpmTaskName, signatureCellKey,
                 signatureRowIndex, signatureColumnIndex, reviewSourceType, reviewSourceId, reviewSourceName,
                 approvalResult, fieldAuditRevision, fieldAuditHeadHash, cellValuesHash, signatureChallengeHash);
-        boolean hasOpinionSource = ACTION_PQC_RELEASE.equals(actionType) || ACTION_APPROVE.equals(actionType);
+        return signFrozenSubject(actorId, password, comment, actionType, subjectId, reason,
+                reviewSourceType, approvalResult, cellValuesHash);
+    }
+
+    private ElectronicSignatureResult signFrozenSubject(Long actorId, String password, String comment,
+                                                        String actionType, String subjectId, String reason,
+                                                        String reviewSourceType, String approvalResult, String cellValuesHash) {
+        boolean hasOpinionSource = ACTION_PQC_RELEASE.equals(actionType) || ACTION_APPROVE.equals(actionType)
+                || ACTION_REVIEW_APPROVE.equals(actionType);
         String userOpinion = StrUtil.blankToDefault(StrUtil.trim(reason), StrUtil.trim(comment));
         if (hasOpinionSource) {
             subjectId = MesBatchRecordSignatureSubjectAdapter.withOpinionSource(subjectId, userOpinion);
@@ -1022,7 +950,9 @@ public class MesProBatchRecordExecutionSignatureService {
                 hasOpinionSource ? "MES_OPINION_V1|" + actorId + "|" + actionType + "|"
                         + DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
                             java.util.Arrays.asList(subjectId, userOpinion)))
-                : (ACTION_PRODUCTION_SUBMIT.equals(actionType)
+                : (ACTION_SUBMIT.equals(actionType) || ACTION_ARCHIVE_SEAL.equals(actionType)
+                        || ACTION_RECORD_CHANGE_REQUEST.equals(actionType) || ACTION_PRODUCTION_SUBMIT.equals(actionType)
+                        || ACTION_PQC_PATROL_ROUND_CORRECTION.equals(actionType)
                         || (ACTION_PQC_SUBMIT.equals(actionType)
                             && MesPqcProcessSignatureContext.SOURCE_TYPE.equals(reviewSourceType))
                         || (ACTION_TEAM_LEADER_REVIEW.equals(actionType)
@@ -1030,8 +960,7 @@ public class MesProBatchRecordExecutionSignatureService {
                             && approvalResult != null && cellValuesHash != null))
                         ? "MES|" + actorId + "|" + actionType + "|" + DigestUtil.sha256Hex(subjectId)
                         : "MES|" + actorId + "|" + actionType + "|" + subjectId,
-                businessOccurredAt(signatureTimeEvidence),
-                businessTimeZone(signatureTimeEvidence));
+                null, null);
         if (!Set.of(ACTION_PRODUCTION_SUBMIT, ACTION_PQC_SUBMIT, ACTION_TEAM_LEADER_REVIEW).contains(actionType)) {
             return electronicSignatureService.sign(command);
         }
@@ -1041,16 +970,6 @@ public class MesProBatchRecordExecutionSignatureService {
         }
         return electronicSignatureService.signAuthorized(command, new AuthorizedSignatureIdentity(AuthorizedSignatureIdentity.SYSTEM_USER, actorId,
                         signer.getNickname()), null);
-    }
-
-    private String businessOccurredAt(SignatureTimeEvidence signatureTimeEvidence) {
-        return signatureTimeEvidence == null || signatureTimeEvidence.selectedSignedAt() == null
-                ? null : signatureTimeEvidence.selectedSignedAt().toString();
-    }
-
-    private String businessTimeZone(SignatureTimeEvidence signatureTimeEvidence) {
-        return signatureTimeEvidence == null || signatureTimeEvidence.selectedSignedAt() == null
-                ? null : signatureTimeEvidence.selectedTimeZone();
     }
 
     private Long recordProductionSubmitSignatureForEmployeeProfile(Long actorId, String password, String comment,
@@ -1110,7 +1029,7 @@ public class MesProBatchRecordExecutionSignatureService {
     }
 
     private MesProBatchRecordExecutionSignatureDO requirePersistedProjection(Long signatureId) {
-        MesProBatchRecordExecutionSignatureDO persisted = signatureMapper.selectById(signatureId);
+        MesProBatchRecordExecutionSignatureDO persisted = signatureMapper.selectFieldEvidence(signatureId);
         if (persisted == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
@@ -1164,73 +1083,21 @@ public class MesProBatchRecordExecutionSignatureService {
     }
 
     private SignatureActorSnapshot buildActorSnapshot(AdminUserDO user, String actionType,
-                                                      Long fieldAuditRevision, String cellValuesHash) {
+            Long fieldAuditRevision, String cellValuesHash) {
         if (user == null || user.getId() == null || StrUtil.isBlank(user.getUsername())
                 || StrUtil.isBlank(user.getNickname())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
-        Long actorId = user.getId();
-        String postNames = resolvePostNames(user);
-        String roleNames = resolveRoleNames(actorId);
-        String deptName = resolveDeptName(user.getDeptId());
-        boolean partialOrgSnapshot = StrUtil.hasBlank(postNames, roleNames);
-        String recordVersion = fieldAuditRevision == null ? null : String.valueOf(fieldAuditRevision);
-        String recordHash = StrUtil.blankToDefault(StrUtil.trim(cellValuesHash), null);
-        return new SignatureActorSnapshot(
-                user.getUsername(),
-                user.getNickname(),
-                user.getDeptId(),
-                deptName,
-                postNames,
-                roleNames,
+        var personnel = new MesBatchRecordSignatureActorSnapshot(deptService, postService, permissionService, roleService)
+                .capture(user);
+        boolean partialOrgSnapshot = StrUtil.hasBlank(personnel.actorPostNamesSnapshot(), personnel.actorRoleNamesSnapshot());
+        return new SignatureActorSnapshot(user.getUsername(), user.getNickname(), user.getDeptId(),
+                personnel.actorDeptNameSnapshot(), personnel.actorPostNamesSnapshot(), personnel.actorRoleNamesSnapshot(),
                 resolveSignaturePurpose(actionType),
                 partialOrgSnapshot ? AUTHORIZATION_BASIS_PARTIAL_ORG : AUTHORIZATION_BASIS_FULL,
-                SIGNATURE_MODE_PASSWORD,
-                recordVersion,
-                recordHash,
-                resolveClientIpSnapshot(),
-                resolveUserAgentSnapshot(),
-                partialOrgSnapshot ? SNAPSHOT_STATUS_CAPTURED_PARTIAL_ORG : SNAPSHOT_STATUS_CAPTURED);
-    }
-
-    private String resolveDeptName(Long deptId) {
-        if (deptId == null) {
-            return null;
-        }
-        DeptDO dept = deptService.getDept(deptId);
-        return dept == null ? null : StrUtil.blankToDefault(StrUtil.trim(dept.getName()), null);
-    }
-
-    private String resolvePostNames(AdminUserDO user) {
-        Set<Long> postIds = user.getPostIds();
-        if (postIds == null || postIds.isEmpty()) {
-            return null;
-        }
-        List<PostDO> posts = postService.getPostList(postIds);
-        if (posts == null || posts.isEmpty()) {
-            return null;
-        }
-        return posts.stream()
-                .filter(post -> post != null && StrUtil.isNotBlank(post.getName()))
-                .sorted(Comparator.comparing(PostDO::getName))
-                .map(PostDO::getName)
-                .collect(Collectors.joining("、"));
-    }
-
-    private String resolveRoleNames(Long actorId) {
-        Set<Long> roleIds = permissionService.getUserRoleIdListByUserId(actorId);
-        if (roleIds == null || roleIds.isEmpty()) {
-            return null;
-        }
-        List<RoleDO> roles = roleService.getRoleList(roleIds);
-        if (roles == null || roles.isEmpty()) {
-            return null;
-        }
-        return roles.stream()
-                .filter(role -> role != null && StrUtil.isNotBlank(role.getName()))
-                .sorted(Comparator.comparing(RoleDO::getName))
-                .map(RoleDO::getName)
-                .collect(Collectors.joining("、"));
+                SIGNATURE_MODE_PASSWORD, fieldAuditRevision == null ? null : String.valueOf(fieldAuditRevision),
+                StrUtil.blankToDefault(StrUtil.trim(cellValuesHash), null), resolveClientIpSnapshot(),
+                resolveUserAgentSnapshot(), partialOrgSnapshot ? SNAPSHOT_STATUS_CAPTURED_PARTIAL_ORG : SNAPSHOT_STATUS_CAPTURED);
     }
 
     private String resolveSignaturePurpose(String actionType) {
@@ -1303,7 +1170,7 @@ public class MesProBatchRecordExecutionSignatureService {
                 auditHash);
     }
 
-    private void rejectUserSelectedSignatureTime(MesProBatchRecordExecutionSignatureTimeCommand command) {
+    static void rejectUserSelectedSignatureTime(MesProBatchRecordExecutionSignatureTimeCommand command) {
         if (command == null) {
             return;
         }
@@ -1330,6 +1197,7 @@ public class MesProBatchRecordExecutionSignatureService {
                                          String selectedTimePolicyVersion,
                                           String selectedTimeAuditHash) {
     }
+
 
     private record SignatureActorSnapshot(String actorUsernameSnapshot,
                                           String actorNicknameSnapshot,

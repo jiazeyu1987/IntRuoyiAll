@@ -25,7 +25,7 @@ test('approval column shows review status and signatures without a history butto
     <script setup lang="ts">
     import { ElTable, ElTableColumn, ElTag } from 'element-plus'
     import { getPqcRowApproval } from './frontlinePqcReviewDisplay'
-    import { formatDateTimeValue } from '../../../../utils/formatTime'
+    import { signatureTimeLines } from '../../../signature-governance/components/signatureRecordEvidence'
     const rows = ['PENDING', 'APPROVED', 'REJECTED', 'REJECTED'].map((status, index) => {
       const eventId = 701 + index
       const taskOption = {
@@ -34,7 +34,8 @@ test('approval column shows review status and signatures without a history butto
         submittedEventId: eventId, currentReviewStatus: status,
         reviewHistory: status === 'PENDING' ? [] : [{ eventId, reviewStatus: status,
           reviewRemark: ['待复核', '同意', '请更正设备', '请核对检验数量'][index],
-          reviewSignatureName: '复核人员', reviewSignedAt: '2026-11-13T08:30:00' }]
+          reviewSignatureName: '复核人员', reviewSignedAt: '2026-11-13T08:30:00',
+          reviewBusinessOccurredAt: index === 1 ? '2026-11-12T23:59:58' : null }]
       }
       return { taskOption, approval: getPqcRowApproval(taskOption) }
     })
@@ -64,7 +65,9 @@ test('approval column shows review status and signatures without a history butto
     assert.deepEqual(reasons, [undefined, undefined, '驳回原因：请更正设备', '驳回原因：请核对检验数量'])
     const signatures = await page.locator('[data-pqc-row-review-signature]').allTextContents()
     assert.equal(signatures.length, 3)
-    for (const signature of signatures) assert.match(signature, /复核人员.*2026-11-13/)
+    for (const signature of signatures) assert.match(signature, /复核人员.*签名时间（北京时间） 2026-11-13 08:30:00/s)
+    assert.match(signatures[0], /实际完成时间（北京时间） 2026-11-12 23:59:58/)
+    for (const signature of signatures.slice(1)) assert.doesNotMatch(signature, /实际完成时间/)
     assert.equal(await page.locator('[data-pqc-review-history-open]').count(), 0)
     assert.equal(await page.getByText('复核历史', { exact: true }).count(), 0)
     assert.deepEqual(requests, [])

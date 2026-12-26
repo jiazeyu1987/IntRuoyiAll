@@ -32,11 +32,11 @@ assert.match(
   /processPoolContext: \{[\s\S]*deviceId: formalContext\.deviceId,/
 )
 
-const signature = element('frontline-production-submit-confirmation-signature')
-assert.match(
-  signature,
-  /<SignatureCredentialInput[\s\S]*v-model="productionSignaturePassword"[\s\S]*:employee-scope="employeeSignaturePasswordScope"[\s\S]*:frontline-scope="productionSignatureScope"/
-)
+const panel = require('node:fs').readFileSync('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue','utf8')
+const signature = panel.match(/<ElectronicSignatureDialog\s+v-if="submitConfirmationOpen && !isPqcMode"[\s\S]*?<\/ElectronicSignatureDialog>/)[0]
+assert.match(signature, /:append-to-body="!isProductionFullscreen"/)
+assert.match(signature, /v-model:credential="productionSignaturePassword"[\s\S]*employeeScope: employeeSignaturePasswordScope[\s\S]*frontlineScope: productionSignatureScope/)
+assert.match(signature, /:confirm-action="confirmProductionFormalSubmitConfirmation"/)
 assert.match(
   declaration('productionSignatureScope'),
   /const employee = deviceState\.selectedEmployee[\s\S]*actualEmployeeId: employee\.userId/
@@ -45,4 +45,4 @@ assert.match(
   declaration('confirmProductionFormalSubmitConfirmation'),
   /请输入所选员工的电子签名凭据/
 )
-assert.doesNotMatch(element('frontline-production-submit-confirmation-modal'), /当前登录账号/)
+assert.doesNotMatch(signature, /当前登录账号/)

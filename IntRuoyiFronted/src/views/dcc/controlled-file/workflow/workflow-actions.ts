@@ -1,4 +1,5 @@
 export type WorkflowId = string | number
+import type { SignatureFields } from '@/components/SignatureCredentialInput/signatureTime'
 import type { ArrangementCommand } from '../relations/arrangement-form'
 export type { ArrangementCommand } from '../relations/arrangement-form'
 
@@ -27,7 +28,7 @@ export interface PendingWorkflowDistributionFile {
   status: 'ACTIVE' | 'CONTROLLED_PENDING_EFFECTIVE'
 }
 
-export interface SignoffAssignment {
+export interface SignoffAssignment extends SignatureFields {
   taskId: string
   assigneeUserIds: WorkflowId[]
   password: string

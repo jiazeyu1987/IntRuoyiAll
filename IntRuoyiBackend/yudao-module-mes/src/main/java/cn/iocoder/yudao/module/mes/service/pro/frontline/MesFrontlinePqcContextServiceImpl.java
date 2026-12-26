@@ -151,6 +151,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     private cn.iocoder.yudao.module.mes.service.pro.processpool.MesFrontlineReturnCorrectionService ownReturnService;
     @jakarta.annotation.Resource
     private MesFrontlinePqcReviewHistoryReader pqcReviewHistoryReader;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
 
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProProcessPoolEventMapper processPoolEventMapper;
@@ -1666,15 +1668,37 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                                                             MesPqcProcessSignatureContext scope) {
         var task = inspection.task();
         var event = requireUniqueSubmittedEvent(task);
-        if ((scope != null && !scope.equals(MesPqcProcessSignatureContext.fromSnapshot(event.getSignatureSnapshot())))
+        if (!Objects.equals(scope, MesPqcProcessSignatureContext.fromSnapshot(event.getSignatureSnapshot()))
                 || (!Objects.equals(inspection.contentHash(), task.getSubmittedContentHash())
                 && (scope != null || !Objects.equals(CanonicalPqcSubmissionV1.hash(task, inspection.command(),
                     readLegacyNonconformanceDescription(event), inspection.pieceDetails()), task.getSubmittedContentHash())))) {
             throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
         }
         var result = loadPqcSubmitResult(event.getId(), task.getId(), task.getSubmittedContentHash());
+        requireReplaySignature(inspection, event, scope);
         appendPqcSubmitGxpAudit(task, event.getId());
         return result;
+    }
+
+    private void requireReplaySignature(PreparedInspection inspection, MesProProcessPoolEventDO event,
+            MesPqcProcessSignatureContext scope) {
+        var task = inspection.task();
+        var fact = verifiedSignatureFacts.requireVerifiedFact(event.getSignatureId());
+        var content = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol
+                .parseVerifiedContent(fact, task.getTenantId());
+        var subject = content.subject();
+        String sourceType = scope == null ? "MES_PQC_INSPECTION_TASK" : MesPqcProcessSignatureContext.SOURCE_TYPE;
+        Long sourceId = scope == null ? task.getId() : scope.qaProcessId();
+        if (!Objects.equals(event.getSignatureId(), fact.id())
+                || !Objects.equals(inspection.command().getActualEmployeeId(), fact.actorId())
+                || !Objects.equals(event.getSignatureUserId(), fact.actorId())
+                || !MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT.equals(fact.actionCode())
+                || !sourceType.equals(subject.reviewSourceType())
+                || !sourceId.toString().equals(subject.reviewSourceId())
+                || (scope != null && !scope.digest().equals(subject.cellValuesHash()))
+                || !cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.matchesStored(fact.businessOccurredAt())) {
+            throw exception(PRO_FRONTLINE_PQC_SUBMISSION_CONTENT_CONFLICT, task.getId());
+        }
     }
 
     private MesFrontlinePqcSubmitResult persistInspection(Long loginUserId, PreparedInspection inspection,
@@ -1718,6 +1742,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (scope != null) {
             signatureSnapshot.put("pqcProcessScope", scope);
             signatureSnapshot.put("signedAt", signature.signedAt().toString());
+            if (signature.businessOccurredAt() != null) {
+                signatureSnapshot.put("businessOccurredAt", signature.businessOccurredAt().toString());
+            }
         }
         signatureSnapshot.put("performedBy", JsonUtils.parseObject(performedBy, Map.class));
 

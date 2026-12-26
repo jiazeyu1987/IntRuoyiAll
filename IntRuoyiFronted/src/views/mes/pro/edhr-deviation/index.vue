@@ -48,7 +48,12 @@
         </div>
       </template>
     </el-dialog>
-    <el-dialog v-model="createVisible" title="发起偏差" width="680px" destroy-on-close>
+    <ElectronicSignatureDialog v-model="createVisible" title="发起偏差" width="680px"
+      v-model:credential="createForm.signaturePassword"
+      :signature="createFields"
+      :confirm-action="submitCreate"
+      :loading="createLoading"
+    >
       <el-alert v-if="createError" :title="createError" type="error" :closable="false" show-icon class="mb-12px" />
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="110px">
         <el-form-item label="生产订单号" prop="workOrderId"><el-select v-model="createForm.workOrderId" filterable remote clearable :remote-method="loadOrderOptions" :loading="orderLoading" placeholder="搜索并选择生产订单号" style="width: 100%"><el-option v-for="item in orderOptions" :key="item.workOrderId" :label="item.workOrderCode" :value="item.workOrderId"><span>{{ item.workOrderCode }}</span><span class="ml-12px text-gray-400">{{ item.batchCode }}</span></el-option></el-select></el-form-item>
@@ -58,25 +63,28 @@
         <el-form-item label="等级依据" prop="levelBasis"><el-input v-model="createForm.levelBasis" type="textarea" :rows="2" maxlength="4000" show-word-limit /></el-form-item>
         <el-form-item label="发现位置"><el-input v-model="createForm.discoveryLocation" maxlength="255" /></el-form-item>
         <el-form-item label="紧急措施"><el-input v-model="createForm.emergencyAction" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
-        <el-form-item label-width="0" prop="signaturePassword"><SignatureCredentialInput :signature="createFields" v-if="createVisible" v-model="createForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createLoading" @click="submitCreate">签名并发起</el-button></template>
-    </el-dialog>
-    <el-dialog v-model="batchNcrVisible" title="批量发起不合格审批" width="520px" destroy-on-close>
+      <template #footer="{ confirm, pending }"><el-button :disabled="pending" @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createLoading" @click="confirm">签名并发起</el-button></template>
+    </ElectronicSignatureDialog>
+    <ElectronicSignatureDialog v-model="batchNcrVisible" title="批量发起不合格审批" width="520px"
+      v-model:credential="batchNcrForm.signaturePassword"
+      :signature="ncrFields"
+      :confirm-action="submitBatchNcr"
+      :loading="batchNcrLoading"
+    >
       <el-alert type="info" :closable="false" :title="`将关联 ${selectedCritical.length} 条同一批记录的重大偏差`" class="mb-12px" />
       <el-form label-width="110px">
         <el-form-item label="不合格原因" required><el-input v-model="batchNcrForm.nonconformanceReason" type="textarea" :rows="4" maxlength="500" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="batchNcrForm.remark" type="textarea" :rows="2" maxlength="500" /></el-form-item>
         <el-form-item label="QA评审责任人" required><QaReviewerSelect v-model="batchNcrForm.qaReviewerUserId" placeholder="请选择具备QA处置权限的责任人" /></el-form-item>
-        <el-form-item label-width="0" required><SignatureCredentialInput :signature="ncrFields" v-if="batchNcrVisible" v-model="batchNcrForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="batchNcrVisible = false">取消</el-button><el-button type="danger" :loading="batchNcrLoading" @click="submitBatchNcr">签名并发起</el-button></template>
-    </el-dialog>
+      <template #footer="{ confirm, pending }"><el-button :disabled="pending" @click="batchNcrVisible = false">取消</el-button><el-button type="danger" :loading="batchNcrLoading" @click="confirm">签名并发起</el-button></template>
+    </ElectronicSignatureDialog>
   </ContentWrap>
 </template>
 
 <script setup lang="ts">
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { createSecureUuid } from '@/utils/uuid'
 import BatchExecutionCodeLink from '@/components/BatchExecutionCodeLink.vue'
@@ -212,9 +220,9 @@ const openBatchNcr = () => {
 const submitBatchNcr = async () => {
   if (batchNcrLoading.value) return
   const reason = batchNcrForm.nonconformanceReason.trim()
-  const password = batchNcrForm.signaturePassword.trim()
+  const password = batchNcrForm.signaturePassword
   if (!batchNcrForm.qaReviewerUserId) { message.error('请选择QA评审责任人'); return }
-  if (!reason || !password || !selectedCritical.value.length || !selectedCritical.value.every(isCriticalOpen)) return
+  if (!reason || !password.trim() || !selectedCritical.value.length || !selectedCritical.value.every(isCriticalOpen)) return
   const batchExecutionId = selectedCritical.value[0].batchExecutionId
   const activeOrderId = batchExecutionId == null ? selectedCritical.value[0].activeOrderId : undefined
   const payload = {

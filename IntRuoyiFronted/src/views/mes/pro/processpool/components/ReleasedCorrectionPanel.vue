@@ -77,15 +77,20 @@
             min-width="280" /></el-table></el-collapse-item
     ></el-collapse>
   </el-card>
-  <el-dialog
+  <ElectronicSignatureDialog
     v-if="selected"
     v-model="visible"
     :title="selected.label"
-    append-to-body
     width="min(960px, 95vw)"
     :close-on-click-modal="false"
     :show-close="!saving"
     :close-on-press-escape="!saving"
+    v-model:credential="password"
+    :signature="signatureFields"
+    :confirm-action="save"
+    :loading="saving"
+    :blocked="(selected.type === 'file' ? !file : !hasChanges) || !reason.trim() || !password"
+    :signing="editable && !selected.blockedReason"
   >
     <p
       >原始值：{{ displayValue(selected.originalValue, selected) }}　当前值：{{
@@ -213,22 +218,19 @@
       <el-form-item label="更正原因"
         ><el-input v-model="reason" type="textarea" :rows="3" maxlength="512" show-word-limit
       /></el-form-item>
-      <el-form-item label="电子签名"
-        ><SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password" :disabled="saving"
-      /></el-form-item>
     </el-form>
-    <template #footer
+    <template #footer="{ confirm }"
       ><el-button :disabled="saving" @click="visible = false">关闭</el-button
       ><el-button
         v-if="editable && !selected.blockedReason"
         type="primary"
         :loading="saving"
         :disabled="(selected.type === 'file' ? !file : !hasChanges) || !reason.trim() || !password"
-        @click="save"
+        @click="confirm"
         >签名并保存更正</el-button
       ></template
     >
-  </el-dialog>
+  </ElectronicSignatureDialog>
   <el-dialog
     v-model="previewVisible"
     title="更正附件版本预览"
@@ -239,7 +241,7 @@
   /></el-dialog>
 </template>
 <script setup lang="ts">
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch } from 'vue'
 import { formatDate } from '@/utils/formatTime'

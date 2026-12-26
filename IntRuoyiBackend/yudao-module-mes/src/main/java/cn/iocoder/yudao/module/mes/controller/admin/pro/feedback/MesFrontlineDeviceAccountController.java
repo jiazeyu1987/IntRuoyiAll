@@ -266,6 +266,7 @@ public class MesFrontlineDeviceAccountController {
 
     @PostMapping("/pqc/patrol-round/correct")
     @Operation(summary = "签名更正已提交巡检的所属轮次")
+    @cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog(requestEnable = false, sanitizeKeys = {"signaturePassword"})
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<Long> correctPatrolRound(@Valid @RequestBody
             cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCorrectRoundReqVO req) {

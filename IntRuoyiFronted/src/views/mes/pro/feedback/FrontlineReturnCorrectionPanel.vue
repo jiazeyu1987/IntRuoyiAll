@@ -200,12 +200,17 @@
 
         <section class="return-correction-credentials" aria-label="更正签名信息">
           <label>更正原因<textarea v-model="reason" maxlength="500" aria-label="更正原因" placeholder="请说明本次修改内容"></textarea></label>
-          <label>本人签名凭据<SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password" /></label>
+      <ElectronicSignatureDialog v-model="signatureOpen" title="签名并重新提交"
+        v-model:credential="password" :signature="signatureFields"
+        :confirm-action="resubmit" :loading="busy" :blocked="!!materialProgress?.error"
+        :field-error="errorText" >
+        <p>{{ reason }}</p>
+      </ElectronicSignatureDialog>
         </section>
         <footer class="return-correction-footer">
           <div class="return-footer-confirmation"><strong>提交前确认</strong><span>核对原退回记录，填写更正原因并本人签名</span></div>
           <button type="button" :disabled="busy" class="return-reset-button" @click="resetCorrection">撤销修改</button>
-          <button type="button" :disabled="busy || !!materialProgress?.error" class="return-submit-button" @click="resubmit"><span aria-hidden="true">✓</span>{{ busy ? '正在提交' : '重新提交' }}</button>
+          <button type="button" :disabled="busy || !!materialProgress?.error" class="return-submit-button" @click="signatureOpen = true"><span aria-hidden="true">✓</span>{{ busy ? '正在提交' : '重新提交' }}</button>
         </footer>
       </template>
       <p v-else-if="busy" role="status">正在读取上次报工…</p>
@@ -217,7 +222,7 @@
 import { vDecimalDisplay } from '@/directives/decimalDisplay'
 import { displayDecimal } from '@/utils/decimalDisplay'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
@@ -237,6 +242,7 @@ import {
   type OwnReturnPqcItem
 } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import type { ReturnedMaterialProgress } from './productionRejectedReport'
+const signatureOpen = ref(false)
 const signatureFields = createSignature()
 interface ReturnCorrectionContext {
   activeOrderId?: number
@@ -270,6 +276,7 @@ const newLossReasonIds = ref<Record<string, number | string>>({})
 let originalValues = ''
 let contextGeneration = 0
 const resetContext = () => {
+  signatureOpen.value = false
   contextGeneration++
   visible.value = false
   busy.value = false
@@ -566,6 +573,7 @@ const resubmit = async () => {
       result.value = saved
       rows.value = rows.value.filter((row) => row.eventId !== saved.eventId)
     }
+    signatureOpen.value = false
     emit('corrected', saved)
   } catch (error) {
     if (isCurrent()) errorText.value = errorMessage(error)

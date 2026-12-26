@@ -39,7 +39,25 @@ class MesCorrectionSignatureEvidenceReaderTest {
         var f = new Fixture("{\"outputQuantity\":11}", true);
         assertEquals("VALID", f.reader.read(f.event, f.revision).verification().verificationStatus());
     }
-    @Test void patrolConfirmationEvidenceRemainsReadableAndRejectsQualityFieldChanges() {
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void correctionChallengeBindsTheActualPreviousRevision(boolean pqc) {
+        var f = new Fixture("{\"outputQuantity\":11}", pqc);
+        var predecessor = new MesProProcessPoolEventRevisionDO().setId(9L).setEventId(1L);
+        predecessor.setTenantId(1L);
+        when(f.revisions.selectListByEventId(1L)).thenReturn(List.of(f.revision,
+                predecessor));
+        var error = assertThrows(IllegalStateException.class, () -> f.reader.read(f.event, f.revision));
+        assertTrue(error.getMessage().contains("修订签名挑战"));
+    }
+    @Test void laterRevisionDoesNotChangeHistoricalCorrectionBaseline() {
+        var f = new Fixture();
+        var later = new MesProProcessPoolEventRevisionDO().setId(30L).setEventId(1L);
+        later.setTenantId(1L);
+        when(f.revisions.selectListByEventId(1L)).thenReturn(List.of(
+                later, f.revision));
+        assertEquals(11L, f.reader.read(f.event, f.revision).evidence().id());
+    }
+    @Test void patrolSignatureEvidenceRemainsReadableAndRejectsQualityFieldChanges() {
         var f = new Fixture("{\"roundNo\":4,\"pqcTaskId\":31}", true, true);
         assertEquals("PQC_PATROL_ROUND_CORRECTION", f.reader.read(f.event, f.revision).evidence().actionCode());
         f.diff.setFieldCode("inspectionResult");
@@ -116,8 +134,8 @@ class MesCorrectionSignatureEvidenceReaderTest {
         f.revision.setAfterPayload(persisted);
 
         assertEquals("冻结本人", f.reader.read(f.event, f.revision).signerName());
-        assertEquals(f.challenge, MesProBatchRecordExecutionFieldAuditHasher.sha256("1|"
-                + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(persisted) + "|核对记录"));
+        assertEquals(f.challenge, cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
+                1L, 0L, f.revision.getBeforePayload(), persisted, "核对记录"));
         verify(f.signatures, times(3)).verifyEvidence(11L);
     }
 
@@ -166,6 +184,7 @@ class MesCorrectionSignatureEvidenceReaderTest {
         final ElectronicSignatureQueryService signatures = mock(ElectronicSignatureQueryService.class);
         final GxpAuditEventMapper audits = mock(GxpAuditEventMapper.class);
         final MesCorrectionSignatureEvidenceReader reader = new MesCorrectionSignatureEvidenceReader(diffs,signatures,audits);
+        final cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper revisions = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper.class);
         final MesProProcessPoolEventDO event = new MesProProcessPoolEventDO().setId(1L).setPoolId(2L).setWorkOrderId(3L)
                 .setRouteId(4L).setRouteProcessId(5L).setProcessId(6L).setFeedbackSourceId(31L).setEventType("PRODUCTION_SUBMIT");
         final MesProProcessPoolEventRevisionDO revision = new MesProProcessPoolEventRevisionDO().setId(10L).setEventId(1L)
@@ -184,15 +203,17 @@ class MesCorrectionSignatureEvidenceReaderTest {
         Fixture(String afterPayload, boolean pqc) { this(afterPayload, pqc, false); }
         Fixture(String afterPayload, boolean pqc, boolean round) {
             action = round ? "PQC_PATROL_ROUND_CORRECTION" : "FIELD_CHANGE";
-            authentication = round ? "SESSION_CONFIRMATION" : "SESSION_PLUS_PASSWORD";
+            authentication = round ? "SESSION_PLUS_PIN" : "SESSION_PLUS_PASSWORD";
             cn.iocoder.yudao.module.mes.service.pro.MesVerifiedConsumerFixture.wire(reader, signatures, 1L);
+            org.springframework.test.util.ReflectionTestUtils.setField(reader, "revisions", revisions);
+            when(revisions.selectListByEventId(1L)).thenReturn(List.of(revision));
             revision.setAfterPayload(afterPayload);
             var before = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(afterPayload);
             if (round) before.put("roundNo", 3).put("pqcTaskId", 30);
             else before.put("outputQuantity", 10);
             revision.setBeforePayload(before.toString());
-            challenge = MesProBatchRecordExecutionFieldAuditHasher.sha256("1|"
-                    + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(afterPayload) + "|核对记录");
+            challenge = cn.iocoder.yudao.module.mes.service.pro.processpool.MesCorrectionBaselineGuard.challenge(
+                    1L, 0L, revision.getBeforePayload(), afterPayload, "核对记录");
             subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L,action,null,null,null,null,null,null,null,null,null,null,null,null,null,null,challenge);
             TenantContextHolder.setTenantId(1L); event.setTenantId(1L); revision.setTenantId(1L); diff.setTenantId(1L);
             revision.setRevisionSignatureSnapshot(JsonUtils.toJsonString(new MesProBatchRecordExecutionFieldAuditSignatureResult()
@@ -208,7 +229,7 @@ class MesCorrectionSignatureEvidenceReaderTest {
             audit.setReason("核对记录");audit.setReasonSource("USER");audit.setReasonCode("MES_PRODUCTION_REPORT_CORRECT");audit.setResultStatus("SUCCESS");audit.setEventSchemaVersion(2);
             audit.setSourceType("SERVICE_METHOD");audit.setSourceLocator(MesProcessPoolProductionReportCorrectionService.class.getName()+"#correct");
             audit.setEvidenceManifestJson(JsonUtils.toJsonString(List.of(new GxpAuditEvidence("SIGNATURE","11",null,"content","PRODUCTION_REPORT_CORRECTION"),
-                    new GxpAuditEvidence("SIGNATURE_CHALLENGE","11",null,challenge,"SIGNED_CORRECTION_REQUEST"),
+                    new GxpAuditEvidence("SIGNATURE_CHALLENGE","11",null,challenge,"SIGNED_CORRECTION_REQUEST_V3"),
                     new GxpAuditEvidence("REVISION","10",null,MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(revision.getAfterPayload()),"CORRECTED_PAYLOAD"))));
             audit.setRelationManifestJson(JsonUtils.toJsonString(List.of(new GxpAuditRelation("SUBJECT","PROCESS_POOL_EVENT","1",null,null),
                     new GxpAuditRelation("SOURCE","WORK_ORDER","3",null,null),new GxpAuditRelation("SOURCE","FEEDBACK","31",null,null),

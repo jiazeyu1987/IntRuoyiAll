@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcItemEquipmentConfigService;
@@ -60,6 +62,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants.ESIGN_COMMAND_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_PQC_RETURN_LOCK_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_CHANGE_REASON_REQUIRED;
@@ -99,7 +102,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
     @Resource
     private MesPqcProcessInspectionAggregateDetailMapper aggregateDetailMapper;
     @Resource
-    private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService electronicSignatureQueryService;
+    private ElectronicSignatureQueryService electronicSignatureQueryService;
     @Resource
     private MesFrontlineReturnCorrectionService ownReturnService;
     @Resource
@@ -306,7 +309,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
 
         GxpAuditStateEnvelope before = correctionAuditState(event, originalTask, record, existingDetails, previousReview);
         String afterPayloadJson = JsonUtils.toJsonString(afterPayload);
-        String signedChallenge = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), afterPayloadJson, command.getChangeReason());
+        String signedChallenge = MesCorrectionBaselineGuard.challenge(event.getId(), baselineGuard.currentRevisionId(event.getId()), event.getRawPayload(), afterPayloadJson, command.getChangeReason());
         MesProBatchRecordExecutionFieldAuditSignatureResult signature =
                 recordCorrectionSignature(command, event, afterPayloadJson);
         String signatureContentHash = verifyCorrectionSignature(command, event, afterPayloadJson, signature);
@@ -419,9 +422,9 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         afterPayload.remove("supersededReviewId");
         if (previousReview != null) afterPayload.put("supersededReviewId", previousReview.getId());
         String afterJson = JsonUtils.toJsonString(afterPayload);
-        String challenge = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), afterJson, reason);
+        String challenge = MesCorrectionBaselineGuard.challenge(event.getId(), baselineGuard.currentRevisionId(event.getId()), event.getRawPayload(), afterJson, reason);
         MesWorkflowDiagnostics.stage("CREATE_SIGNATURE");
-        var signature = signatureService.recordPqcPatrolRoundConfirmation(reason, challenge);
+        var signature = signatureService.recordPqcPatrolRoundSignature(reason, challenge, req.getSignaturePassword());
         String signatureHash = verifyCorrectionSignature(command, event, afterJson, signature, MesProBatchRecordExecutionSignatureService.ACTION_PQC_PATROL_ROUND_CORRECTION);
         List<MesProcessPoolEventRevisionFieldChangeBO> changes = new ArrayList<>();
         addChange(changes, "PQC.PATROL_ROUND", "巡检轮次（工序）", source.getRoundNo().toString(), target.getRoundNo().toString());
@@ -504,7 +507,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                                 null, signatureContentHash, "PQC_INSPECTION_CORRECTION"),
                         // The challenge binds the signed request; it is not the signature record content hash.
                         new GxpAuditEvidence("SIGNATURE_CHALLENGE", signature.getSignatureId().toString(),
-                                null, challenge, "SIGNED_CORRECTION_REQUEST_V2"),
+                                null, challenge, "SIGNED_CORRECTION_REQUEST_V3"),
                         new GxpAuditEvidence("REVISION", revisionId.toString(), null,
                                 MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(signedPayload), "CORRECTED_PAYLOAD")))
                 .build());
@@ -527,8 +530,17 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                 cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.tenant");
         }
-        var evidence = electronicSignatureQueryService.getById(signature.getSignatureId());
-        String challenge = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), payload, command.getChangeReason());
+        ElectronicSignatureQueryService.Inspection inspection;
+        try {
+            inspection = electronicSignatureQueryService.inspect(signature.getSignatureId());
+        } catch (ServiceException ex) {
+            if (!ESIGN_COMMAND_INVALID.getCode().equals(ex.getCode())) throw ex;
+            var failure = exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.binding");
+            failure.initCause(ex);
+            throw failure;
+        }
+        var evidence = inspection.evidence();
+        String challenge = MesCorrectionBaselineGuard.challenge(event.getId(), baselineGuard.currentRevisionId(event.getId()), event.getRawPayload(), payload, command.getChangeReason());
         String subject = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter
                 .encodeSubjectId(0L, action,
                         null, null, null, null, null, null, null, null, null, null, null, null, null, null, challenge);
@@ -541,7 +553,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                 || StrUtil.isBlank(evidence.contentHash()) || StrUtil.isBlank(evidence.evidenceHash())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.binding");
         }
-        var verified = electronicSignatureQueryService.verifyEvidence(signature.getSignatureId());
+        var verified = inspection.verification();
         var expected = new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesBatchRecordSignatureSubjectAdapter()
                 .loadAndAuthorize(new cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand(
                         command.getActorUserId(), "MES", action, "MES_BATCH_RECORD", subject,
@@ -1004,7 +1016,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
 
     private MesProBatchRecordExecutionFieldAuditSignatureResult recordCorrectionSignature(
             MesProcessPoolPqcInspectionCorrectionCommand command, MesProProcessPoolEventDO event, String afterPayloadJson) {
-        String challengeHash = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), afterPayloadJson, command.getChangeReason());
+        String challengeHash = MesCorrectionBaselineGuard.challenge(event.getId(), baselineGuard.currentRevisionId(event.getId()), event.getRawPayload(), afterPayloadJson, command.getChangeReason());
         MesProBatchRecordExecutionFieldAuditSignatureResult signature =
                 signatureService.recordFieldChangeSignature(
                         new MesProBatchRecordExecutionFieldAuditSignatureCommand()

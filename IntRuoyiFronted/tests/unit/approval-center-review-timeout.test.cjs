@@ -2,6 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm')
 const ts = require('typescript')
+const bindSignature = require('../helpers/load-signature-session.cjs')
 const vue = require('vue')
 const { webcrypto } = require('node:crypto')
 const loadUuid = require('../helpers/load-secure-uuid.cjs')
@@ -12,7 +13,7 @@ const { descriptor, errors } = parse(fs.readFileSync(filename, 'utf8'), { filena
 assert.deepEqual(errors, [])
 compileScript(descriptor, { id: 'approval-center-review-timeout' })
 const ast = ts.createSourceFile('approval.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = new Set(['submitReview', 'resetReviewRequestContext', 'resolveErrorMessage', 'openReviewDialog', 'loadReviewPreview'])
+const names = new Set(['reviewOpinionLimit', 'guardReviewOpinionPaste', 'submitReview', 'resetReviewRequestContext', 'resolveErrorMessage', 'openReviewDialog', 'loadReviewPreview'])
 const source = ast.statements.filter(statement => ts.isVariableStatement(statement)
   && statement.declarationList.declarations.some(declaration => names.has(declaration.name.getText(ast))))
   .map(statement => statement.getText(ast)).join('\n')
@@ -25,7 +26,9 @@ function handler({ write = async () => true, refresh = async () => true, crypto 
   const calls = { writes: 0, refreshes: 0, successes: [], warnings: [], errors: [], publishes: 0 }
   let currentRoute = 'route-29'
   const env = {
-    Error, String, Object, ...state.exports, ...loadUuid(crypto),
+    Error, String, Object, ...state.exports, ...loadUuid(crypto), ...require('../helpers/load-chinese-errors.cjs')(),
+    HTMLTextAreaElement: class {},
+    reviewFields: bindSignature({}),
     reviewGeneration: 0, reviewSubmitting: vue.ref(false), reviewDialogVisible: vue.ref(true),
     reviewTask: vue.ref({ moduleCode: 'BPM', sourceTaskType: 'BPM_TASK_TODO', sourceTaskId: 'task-29',
       processInstanceId: 'process-29', availableActions: ['APPROVE', 'REJECT'] }),
@@ -45,7 +48,7 @@ function handler({ write = async () => true, refresh = async () => true, crypto 
     ElMessage: { error: message => calls.errors.push(message), warning: message => calls.warnings.push(message),
       success: message => calls.successes.push(message) }
   }
-  vm.runInNewContext(ts.transpileModule(source + '\nglobalThis.submit = submitReview; globalThis.reset = resetReviewRequestContext; globalThis.open = openReviewDialog; globalThis.preview = loadReviewPreview',
+  vm.runInNewContext(ts.transpileModule(source + '\nglobalThis.paste = guardReviewOpinionPaste; globalThis.limit = reviewOpinionLimit; globalThis.submit = submitReview; globalThis.reset = resetReviewRequestContext; globalThis.open = openReviewDialog; globalThis.preview = loadReviewPreview',
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, env)
   vue.watch(env.reviewDialogVisible, visible => { if (!visible) env.reset() }, { flush: 'sync' })
   return { env, calls, submit: env.submit, changeRoute: () => { currentRoute = 'another-route' } }
@@ -104,6 +107,50 @@ test('confirmed review still reports success and refreshes once', async () => {
   assert.equal(h.calls.writes, 1)
   assert.equal(h.calls.refreshes, 1)
   assert.equal(h.env.reviewDialogVisible.value, false)
+})
+
+for (const [moduleCode, sourceTaskType, limit] of [
+  ['BPM', 'BPM_TASK_TODO', 1000],
+  ['DCC', 'DCC_PROJECT_PRODUCT_REVIEW', 500],
+  ['DCC', 'DCC_PROJECT_PRODUCT_APPROVAL', 500],
+  ['DCC', 'DCC_CONTROLLED_FILE_TASK', 1000],
+  ['DCC', 'DCC_REGISTRATION_CERTIFICATE_REQUEST', 1000],
+  ['EDHR', 'EDHR_WORK_TASK', 4000]
+]) {
+  test(sourceTaskType + ' checks opinion before sending credentials', async () => {
+    const valid = handler()
+    Object.assign(valid.env.reviewTask.value, { moduleCode, sourceTaskType })
+    assert.equal(valid.env.limit(valid.env.reviewTask.value), limit)
+    valid.env.reviewForm.reason = '字'.repeat(limit)
+    if (moduleCode === 'EDHR') {
+      await valid.env.preview()
+      valid.env.reviewForm.signaturePassword = 'unit-only'
+    }
+    await valid.submit()
+    assert.equal(valid.calls.writes, 1)
+    const tooLong = handler()
+    Object.assign(tooLong.env.reviewTask.value, { moduleCode, sourceTaskType })
+    tooLong.env.reviewForm.reason = '字'.repeat(limit + 1)
+    await tooLong.submit()
+    assert.equal(tooLong.calls.writes, 0)
+    assert.deepEqual(tooLong.calls.errors, ['审批意见不能超过' + limit + '字'])
+    assert.equal(tooLong.env.reviewDialogVisible.value, true)
+  })
+}
+
+test('DCC prevents truncated paste while allowing text to replace a selection', () => {
+  const h = handler()
+  h.env.reviewTask.value.moduleCode = 'DCC'
+  const input = new h.env.HTMLTextAreaElement()
+  Object.assign(input, { value: '旧', selectionStart: 0, selectionEnd: 0 })
+  let prevented = 0
+  const event = { target: input, preventDefault: () => prevented++, clipboardData: { getData: () => '字'.repeat(1000) } }
+  h.env.paste(event)
+  assert.equal(prevented, 1)
+  assert.deepEqual(h.calls.errors, ['审批意见不能超过1000字，未粘贴，请缩短后重试'])
+  input.selectionEnd = 1
+  h.env.paste(event)
+  assert.equal(prevented, 1)
 })
 
 test('a late timeout cannot close or refresh another route', async () => {

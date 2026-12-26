@@ -21,7 +21,23 @@
             <span>来源：{{ entrypoint.sourcePage }}</span>
             <details><summary>所需权限（技术详情）</summary>{{ entrypoint.permission }}</details>
           </div>
+          <span v-if="entrypoint.id === 'dcc-signature-evidence'" class="csv-evidence-entrypoints__meta">
+            {{ dccExportProblem || `受控文件 ${samples.selected?.fileNumber} · 签名编号 ${samples.selected?.id}` }}
+          </span>
+          <template v-if="entrypoint.id === 'edhr-archive-evidence'">
+            <el-input
+              v-model="archiveBatchCode"
+              placeholder="完整批次执行编码"
+              aria-label="完整批次执行编码"
+              :disabled="approvalEvidenceExportingId === entrypoint.id"
+              clearable
+            />
+            <span v-if="archivePermissionError" role="alert">{{ archivePermissionError }}</span>
+          </template>
           <el-button
+            :disabled="(entrypoint.id === 'edhr-archive-evidence' && (!archiveBatchCode.trim() || !!archivePermissionError)) ||
+              (entrypoint.id === 'dcc-signature-evidence' && !!dccExportProblem) ||
+              (!!entrypoint.logSource && !canOpenLog(entrypoint))"
             link
             type="primary"
             :loading="approvalEvidenceExportingId === entrypoint.id"
@@ -53,27 +69,12 @@
       :filter-rows="filteredRows"
     >
       <template #extra-filters>
-        <el-form-item label="签名样本">
-          <el-select
-            v-model="selectedDccSignatureId"
-            class="signature-governance-list-pane__select"
-            filterable
-            clearable
-            :loading="dccSignatureCandidateLoading"
-          >
-            <el-option
-              v-for="candidate in dccSignatureCandidates"
-              :key="candidate.id"
-              :label="formatDccSignatureCandidate(candidate)"
-              :value="candidate.id"
-            />
-          </el-select>
-        </el-form-item>
+        <DccSignatureSamplePicker :samples="samples" />
       </template>
 
       <template #actions>
-        <el-button :loading="dccSignatureCandidateLoading" @click="loadDccSignatureCandidates">刷新</el-button>
-        <el-button type="primary" @click="applySelectedDccSignatureCandidate">应用</el-button>
+        <el-button :loading="samples.loading" @click="samples.loadDccSignatureCandidates()">刷新</el-button>
+        <el-button type="primary" :disabled="!samples.selected" @click="applySelectedDccSignatureCandidate">应用</el-button>
         <el-button :loading="csvSourceLoading" @click="loadCsvSourceCandidates">来源</el-button>
         <el-button
           v-hasPermi="[SIGNATURE_GOVERNANCE_PERMISSIONS.CSV_PACKAGE_MANAGE]"
@@ -150,12 +151,13 @@ import {
   SIGNATURE_GOVERNANCE_PERMISSIONS,
   type SignatureGovernanceBlocker
 } from '@/api/signature-governance/shared'
+import DccSignatureSamplePicker from './DccSignatureSamplePicker.vue'
+import { useDccSignatureSamples } from './useDccSignatureSamples'
 import { useUserStore } from '@/store/modules/user'
-import {
-  downloadDccSignatureEvidenceExport,
-  getDccElectronicSignaturePage,
-  type DccElectronicSignatureVO
-} from '@/api/dcc/controlledFile/signatures'
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
+import { canAccessOperationLogs } from '@/utils/operationLogAccess'
+import { hasPermission } from '@/directives/permission/hasPermi'
+import { downloadDccSignatureEvidenceExport, type DccElectronicSignatureVO } from '@/api/dcc/controlledFile/signatures'
 import * as RuntimeControlApi from '@/api/infra/runtimeControl'
 import { downloadBackupEvidence } from '@/api/system/backupPlan'
 import * as UserApi from '@/api/system/user'
@@ -172,12 +174,8 @@ import {
   getEdhrReleasePage
 } from '@/api/mes/pro/edhr/release'
 import {
-  exportEdhrFieldAudit,
-  getEdhrFieldAuditPage,
-  type EdhrFieldAuditExportRespVO
-} from '@/api/mes/pro/edhr/fieldAudit'
-import {
   downloadEdhrBatchArchive,
+  EDHR_BATCH_ARCHIVE_ARTIFACT_FINAL_PDF,
   EDHR_BATCH_STATUS_ARCHIVED,
   getEdhrBatchExecutionPage,
   getLatestEdhrBatchArchive
@@ -187,15 +185,8 @@ import { downloadByData } from '@/utils/filt'
 
 defineOptions({ name: 'CsvPackageGovernanceListPane' })
 
-const DCC_SIGNATURE_MANAGE_PERMISSION = 'dcc:controlled-file:signature:manage'
-const ALL_PERMISSION = '*:*:*'
 const userStore = useUserStore()
 const router = useRouter()
-const hasDccSignatureManagePermission = computed(
-  () =>
-    userStore.getPermissions.has(ALL_PERMISSION) ||
-    userStore.getPermissions.has(DCC_SIGNATURE_MANAGE_PERMISSION)
-)
 
 type GovernanceRowAction = {
   label: string
@@ -221,6 +212,7 @@ type ApprovalEvidenceEntrypoint = {
   description: string
   sourcePage: string
   routePath: string
+  logSource?: string
   permission: string
   actionType: 'export' | 'view'
 }
@@ -229,7 +221,7 @@ const approvalEvidenceEntrypoints: ApprovalEvidenceEntrypoint[] = [
   {
     id: 'dcc-signature-evidence',
     label: 'DCC签名证据PDF',
-    description: '导出 DCC 受控文件审批/签名记录证据 PDF，包含签名人、时间、含义和证据校验码。',
+    description: '按所选签名定位受控文件，核验并导出该文件的全部签名。单条签名请到签名记录页下载。',
     sourcePage: '电子签名记录',
     routePath: '/signature-governance/signature-records',
     permission: 'dcc:controlled-file:signature:manage',
@@ -271,7 +263,16 @@ const approvalEvidenceEntrypoints: ApprovalEvidenceEntrypoint[] = [
     permission: 'mes:pro-batch-record-execution:signature-query',
     actionType: 'view'
   },
-  
+  {
+    id: 'edhr-field-audit-evidence',
+    label: 'eDHR字段审计证据',
+    description: '在操作日志中按执行记录查看字段变更、修改原因和签名证据。',
+    sourcePage: '操作日志 · eDHR 字段审计',
+    routePath: '/system/log/operate-log',
+    logSource: 'field',
+    permission: 'mes:pro-batch-record-execution:field-audit-query',
+    actionType: 'view'
+  },
   {
     id: 'approval-sequence-evidence',
     label: '审批中心顺序证据',
@@ -284,7 +285,7 @@ const approvalEvidenceEntrypoints: ApprovalEvidenceEntrypoint[] = [
   {
     id: 'edhr-archive-evidence',
     label: 'eDHR批记录归档',
-    description: '进入 eDHR 历史追溯下载已密封批记录归档，用于核对批记录、审批、签名和归档证据。',
+    description: '从历史追溯复制完整批次执行编码，导出该批次最新的已密封归档 PDF。',
     sourcePage: 'eDHR历史追溯',
     routePath: '/mes/pro/feedback/edhr-batch-history',
     permission: 'mes:pro-edhr-batch-execution:query',
@@ -340,9 +341,6 @@ const filterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'blockerImpact', label: '阻断影响', type: 'text', placeholder: '请输入阻断影响' }
 ]
 
-const dccSignatureCandidateLoading = ref(false)
-const dccSignatureCandidates = ref<DccElectronicSignatureVO[]>([])
-const selectedDccSignatureId = ref<number>()
 const candidateAutoFillError = ref('')
 const csvSourceLoading = ref(false)
 const csvLoading = ref(false)
@@ -420,55 +418,38 @@ const requireText = (value: string, label: string) => {
   return trimmed
 }
 
+const samples = useDccSignatureSamples(resolveErrorMessage)
+
 const failFast = (messageText: string, errorRef: { value: string }) => {
   errorRef.value = messageText
   message.error(messageText)
 }
 
+const canOpenLog = (entrypoint: ApprovalEvidenceEntrypoint) =>
+  canAccessOperationLogs(userStore.getRoles) && hasPermission([entrypoint.permission])
+
 const openApprovalEvidenceEntrypoint = async (entrypoint: ApprovalEvidenceEntrypoint) => {
   try {
-    await router.push({ path: entrypoint.routePath })
+    if (entrypoint.logSource && !canOpenLog(entrypoint)) throw new Error('无权查看字段审计日志')
+    const query = entrypoint.logSource ? { logSource: entrypoint.logSource } : undefined
+    const failure = await router.push({ path: entrypoint.routePath, query })
+    if (failure) throw failure
   } catch (error) {
     failFast(resolveErrorMessage(error, '证据导出入口跳转失败'), csvError)
   }
 }
 
-const downloadFieldAuditExportPayload = (exportPayload: EdhrFieldAuditExportRespVO) => {
-  if (!exportPayload.fileName?.trim()) throw new Error('导出的字段审计文件缺少文件名，无法下载。')
-  if (!exportPayload.contentType?.trim()) throw new Error('导出的字段审计文件缺少文件格式信息，无法下载。')
-  const { content } = exportPayload
-  let bytes: Uint8Array
-  if (Array.isArray(content)) {
-    if (!content.length) throw new Error('导出的字段审计文件内容为空，无法下载，请重新导出。')
-    bytes = Uint8Array.from(content)
-  } else if (typeof content === 'string' && content.trim()) {
-    const base64Content = content.includes(',') ? content.slice(content.indexOf(',') + 1) : content
-    let binary: string
-    try {
-      binary = window.atob(base64Content)
-    } catch (error) {
-      console.error('字段审计导出文件内容解码失败', error)
-      throw new Error('字段审计导出文件内容格式错误，无法下载，请重新导出；仍失败时请联系管理员。')
-    }
-    if (!binary.length) throw new Error('导出的字段审计文件内容为空，无法下载，请重新导出。')
-    bytes = new Uint8Array(binary.length)
-    for (let index = 0; index < binary.length; index += 1) {
-      bytes[index] = binary.charCodeAt(index)
-    }
-  } else {
-    throw new Error('导出的字段审计文件缺少文件内容，无法下载。')
-  }
-  downloadByData(new Blob([bytes], { type: exportPayload.contentType }), exportPayload.fileName, exportPayload.contentType)
-}
+const dccExportProblem = computed(() => {
+  const candidate = samples.selected
+  if (!candidate) return '请在下方选择签名样本。'
+  if (!hasPermission(['dcc:controlled-file:query', 'dcc:controlled-file:download']) ||
+      candidate.canReadDetail !== true) return '无权读取该受控文件。'
+  return ''
+})
 
 const exportDccSignatureEvidenceFromCsv = async () => {
-  if (!selectedDccSignatureCandidate.value) {
-    await loadDccSignatureCandidates()
-  }
-  const candidate = selectedDccSignatureCandidate.value
-  if (!candidate?.controlledFileId) {
-    throw new Error('请先在 CSV 质量包选择已关联受控文件的签名样本。')
-  }
+  const candidate = samples.selected
+  if (!candidate || dccExportProblem.value) throw new Error(dccExportProblem.value)
   await downloadDccSignatureEvidenceExport(candidate.controlledFileId)
 }
 
@@ -493,35 +474,47 @@ const exportAccountSecurityEvidenceFromCsv = async () => {
   download.excel(genericAccounts, '通用账户不合规清单.xls')
 }
 
-const exportFieldAuditEvidenceFromCsv = async () => {
-  const page = await getEdhrFieldAuditPage({ pageNo: 1, pageSize: 1 })
-  const firstAudit = (page.list || [])[0]
-  if (!firstAudit?.executionId) {
-    throw new Error('当前没有可导出的 eDHR 字段审计记录。')
+const archiveBatchCode = ref('')
+const archivePermissionError = computed(() => {
+  if (!hasPermission(['mes:pro-edhr-batch-execution:query']) ||
+      !hasPermission(['mes:pro-edhr-batch-execution-archive:query']) ||
+      !hasPermission(['mes:pro-edhr-batch-execution-archive:download'])) {
+    return '导出需要批次查询、归档查询和归档下载权限。'
   }
-  const exportPayload = await exportEdhrFieldAudit({
-    pageNo: 1,
-    pageSize: 1000,
-    executionId: firstAudit.executionId,
-    format: 'XLSX'
-  })
-  downloadFieldAuditExportPayload(exportPayload)
-}
+  return ''
+})
 
 const exportEdhrArchiveEvidenceFromCsv = async () => {
+  const code = archiveBatchCode.value.trim()
+  const checkSelection = () => {
+    if (archivePermissionError.value) throw new Error(archivePermissionError.value)
+    if (!code || archiveBatchCode.value.trim() !== code) throw new Error('请确认完整批次执行编码后重新导出。')
+  }
+  checkSelection()
   const page = await getEdhrBatchExecutionPage({
     pageNo: 1,
-    pageSize: 1,
+    pageSize: 2,
+    batchExecutionCode: code,
     status: EDHR_BATCH_STATUS_ARCHIVED
   })
-  const batch = (page.list || [])[0]
-  if (!batch?.id) {
-    throw new Error('当前没有可导出的已归档 eDHR 批记录。')
+  checkSelection()
+  // 批次列表支持模糊搜索，不能按结果顺序推断要下载哪一批。
+  if (page?.total !== 1 || !Array.isArray(page.list) || page.list.length !== 1) {
+    throw new Error('未找到唯一的已归档批次，请核对完整批次执行编码。')
   }
-  const archive = await getLatestEdhrBatchArchive(batch.id)
-  if (!archive?.id) {
-    throw new Error('当前已归档批记录缺少可下载归档。')
+  const [batch] = page.list
+  if (batch?.batchExecutionCode !== code || batch.status !== EDHR_BATCH_STATUS_ARCHIVED) {
+    throw new Error('批次执行编码或归档状态不符，已停止导出。')
   }
+  const batchId = requireExactJavaLong(batch.id, '批次标识')
+  const archive = await getLatestEdhrBatchArchive(batchId)
+  checkSelection()
+  if (!archive || requireExactJavaLong(archive.batchExecutionId, '归档所属批次标识') !== batchId ||
+      archive.archiveStatus !== 'SEALED' || archive.artifactType !== EDHR_BATCH_ARCHIVE_ARTIFACT_FINAL_PDF ||
+      !archive.fileName?.trim()) {
+    throw new Error('该批次缺少匹配的已密封归档 PDF。')
+  }
+  requireExactJavaLong(archive.id, '归档标识')
   await downloadEdhrBatchArchive(archive.id, archive.fileName, archive.artifactType)
 }
 
@@ -541,9 +534,6 @@ const downloadApprovalEvidenceEntrypoint = async (entrypoint: ApprovalEvidenceEn
         break
       case 'account-security-evidence':
         await exportAccountSecurityEvidenceFromCsv()
-        break
-      case 'edhr-field-audit-evidence':
-        await exportFieldAuditEvidenceFromCsv()
         break
       case 'edhr-archive-evidence':
         await exportEdhrArchiveEvidenceFromCsv()
@@ -567,28 +557,27 @@ const handleApprovalEvidenceEntrypoint = async (entrypoint: ApprovalEvidenceEntr
   await downloadApprovalEvidenceEntrypoint(entrypoint)
 }
 
-const formatDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
-  const fileNumber = candidate.fileNumber || `文件ID ${candidate.controlledFileId}`
-  const signer = candidate.signerName || `用户ID ${candidate.signerUserId}`
-  const action = candidate.taskActionResult || candidate.meaningCode || '签名'
-  const signedAt = candidate.signedAt || '无签名时间'
-  return `${fileNumber} / ${candidate.versionNo || '-'} / ${action} / ${signer} / ${signedAt}`
-}
-
-const selectedDccSignatureCandidate = computed(() =>
-  dccSignatureCandidates.value.find((candidate) => candidate.id === selectedDccSignatureId.value)
-)
-
 const resolveCandidateVersionId = (candidate: DccElectronicSignatureVO) =>
   candidate.controlledCopyVersionId || candidate.sourceVersionId || candidate.versionNo || ''
 
-const resolveCandidateEvidenceHash = (candidate: DccElectronicSignatureVO) =>
-  candidate.evidenceHash || candidate.controlledCopyHash || candidate.sourceFileHash || ''
+const appliedDccSample = ref(false)
+const clearAppliedDccSample = () => {
+  appliedDccSample.value = false
+  csvForm.releaseId = ''
+  csvForm.qualityOwner = ''
+  csvForm.recoveryEvidenceRef = ''
+  Object.assign(csvForm.materials[0], { documentId: '', version: '', owner: '', sourceEvidence: '' })
+  csvForm.traceRelations[0].evidenceRef = ''
+  Object.assign(csvForm.qaApproval, { approvalRef: '', approver: '', signatureEvidenceRef: '' })
+  csvResult.value = undefined
+}
 
 const applyDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
-  const evidenceHash = resolveCandidateEvidenceHash(candidate)
-  const signer = candidate.signerName || ''
-  const fileNumber = candidate.fileNumber || String(candidate.controlledFileId)
+  appliedDccSample.value = true
+  csvResult.value = undefined
+  const evidenceHash = candidate.evidenceHash?.trim() || ''
+  const signer = candidate.actorNicknameSnapshot || ''
+  const fileNumber = candidate.fileNumber
   csvForm.releaseId = fileNumber
   csvForm.qualityOwner = signer
   csvForm.recoveryEvidenceRef = evidenceHash
@@ -603,37 +592,18 @@ const applyDccSignatureCandidate = (candidate: DccElectronicSignatureVO) => {
   candidateAutoFillError.value = evidenceHash ? '' : '当前签名记录缺少可回填的签名证据'
 }
 
-const loadDccSignatureCandidates = async () => {
-  dccSignatureCandidateLoading.value = true
-  candidateAutoFillError.value = ''
-  try {
-    if (!hasDccSignatureManagePermission.value) {
-      dccSignatureCandidates.value = []
-      selectedDccSignatureId.value = undefined
-      candidateAutoFillError.value =
-        '当前账号没有DCC电子签名管理权限，不能自动加载真实文件签名样本。'
-      return
-    }
-    const page = await getDccElectronicSignaturePage({ pageNo: 1, pageSize: 20 })
-    dccSignatureCandidates.value = page.list || []
-    if (dccSignatureCandidates.value.length === 0) {
-      candidateAutoFillError.value = '当前没有可用于自动回填的真实文件签名样本'
-      selectedDccSignatureId.value = undefined
-      return
-    }
-    if (!selectedDccSignatureId.value) {
-      selectedDccSignatureId.value = dccSignatureCandidates.value[0].id
-      applyDccSignatureCandidate(dccSignatureCandidates.value[0])
-    }
-  } catch (error) {
-    candidateAutoFillError.value = resolveErrorMessage(error, '真实文件签名样本加载失败')
-  } finally {
-    dccSignatureCandidateLoading.value = false
-  }
-}
+watch(
+  () => samples.selected,
+  () => {
+    candidateAutoFillError.value = ''
+    if (!appliedDccSample.value) return
+    clearAppliedDccSample()
+  },
+  { flush: 'sync' }
+)
 
 const applySelectedDccSignatureCandidate = () => {
-  const candidate = selectedDccSignatureCandidate.value
+  const candidate = samples.selected
   if (!candidate) {
     failFast('请先选择真实文件签名样本', candidateAutoFillError)
     return
@@ -721,6 +691,7 @@ const loadCsvChangeCandidate = async () => {
 }
 
 const loadCsvSourceCandidates = async () => {
+  if (appliedDccSample.value) clearAppliedDccSample()
   csvSourceLoading.value = true
   csvError.value = ''
   try {
@@ -945,10 +916,8 @@ const quickFilter = useTableQuickFilter(
 watch(rows, () => handlePagination())
 
 onMounted(() => {
-  void loadDccSignatureCandidates()
+  void samples.loadDccSignatureCandidates()
 })
-
-
 </script>
 
 <style scoped>
@@ -1020,10 +989,6 @@ onMounted(() => {
   gap: 2px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
-}
-
-.signature-governance-list-pane__select {
-  width: 320px;
 }
 
 @media (max-width: 1200px) {

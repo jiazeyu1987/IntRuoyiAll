@@ -11,5 +11,6 @@ public class EdhrRecordChangeDecideReqVO {
     @NotNull private Long changeEventId;
     @NotBlank @Pattern(regexp = "REJECTED|RETURNED") private String decision;
     @NotBlank @Size(max = 500) private String reason;
+    private String comment;
     @NotBlank private String password;
 }

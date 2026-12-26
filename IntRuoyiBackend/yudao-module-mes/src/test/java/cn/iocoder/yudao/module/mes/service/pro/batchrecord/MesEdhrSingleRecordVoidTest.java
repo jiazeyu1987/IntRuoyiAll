@@ -58,11 +58,14 @@ class MesEdhrSingleRecordVoidTest {
 
     @Test void requestCreatesSameFormalApprovalTaskAndPreservesConfirmedRecord() {
         source();
-        when(signatureService.recordSubmitSignature(eq(30L), anyString(), nullable(String.class))).thenReturn(61L);
+        when(signatureService.recordExecutionSignature(matchesSubject(30L), anyString(), nullable(String.class))).thenReturn(61L);
         when(eventMapper.insert(any(MesProEdhrRecordChangeEventDO.class))).thenAnswer(call -> {
             ((MesProEdhrRecordChangeEventDO) call.getArgument(0)).setId(50L); return 1;
         });
+        when(eventMapper.updateById(any(MesProEdhrRecordChangeEventDO.class))).thenReturn(1);
         var response = service.requestVoidExecution(request());
+        verify(eventMapper).updateById(argThat((MesProEdhrRecordChangeEventDO row) ->
+                row.getId().equals(50L) && row.getRequestSignatureId().equals(61L)));
         assertEquals("VOID", response.getChangeType());
         assertEquals("EXECUTION", response.getTargetScope());
         assertEquals(40L, response.getBatchExecutionId());
@@ -87,8 +90,14 @@ class MesEdhrSingleRecordVoidTest {
 
     @Test void requestCannotHideMissingSignature() {
         source();
-        assertThrows(IllegalStateException.class, () -> service.requestVoidExecution(request()));
-        verify(eventMapper, never()).insert(any(MesProEdhrRecordChangeEventDO.class));
+        when(eventMapper.insert(any(MesProEdhrRecordChangeEventDO.class))).thenAnswer(call -> {
+            ((MesProEdhrRecordChangeEventDO) call.getArgument(0)).setId(50L); return 1;
+        });
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.requestVoidExecution(request()));
+        verify(signatureService).recordExecutionSignature(matchesSubject(30L), anyString(), nullable(String.class));
+        verify(eventMapper, never()).updateById(any(MesProEdhrRecordChangeEventDO.class));
+        verify(taskService, never()).assign(any(), any());
     }
 
     @Test void approvalRequiresSelectedIndependentReviewerBeforeSigning() {
@@ -214,4 +223,8 @@ class MesEdhrSingleRecordVoidTest {
         }
     }
 
+    private static MesExecutionSignatureSubject matchesSubject(Long executionId) {
+        return argThat(subject -> subject != null && executionId.equals(subject.executionId())
+                && MesProBatchRecordExecutionSignatureService.ACTION_RECORD_CHANGE_REQUEST.equals(subject.action()));
+    }
 }

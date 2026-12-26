@@ -58,7 +58,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionOriginDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchDossierItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrOperationAuditEventDO;
@@ -93,7 +92,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionOriginMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchDossierItemMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrFlowEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperationAuditEventMapper;
@@ -181,6 +179,7 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.UNAUTHORIZED;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_ATTACHMENT_OWNER_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_FORM_TEMPLATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
@@ -273,9 +272,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final Set<Integer> COMPLETED_FORM_EXECUTION_STATUSES = Set.of(3, 4);
     private static final Set<String> REQUIRED_FORM_SIGNATURES = Set.of("SUBMIT");
     private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
-    private static final String SIGNATURE_TIME_MODE_SERVER = "SERVER_TIME";
-    private static final String SIGNATURE_TIME_POLICY_VERSION = "EDHR_SIGNATURE_TIME_V1";
-    private static final String DEFAULT_SIGNATURE_TIME_ZONE = "Asia/Shanghai";
     private static final String ARCHIVE_STATUS_SEALED = "SEALED";
     private static final String ARTIFACT_TYPE_BATCH_FINAL_PDF = "BATCH_FINAL_PDF";
     private static final Set<String> OPEN_RECORD_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
@@ -374,8 +370,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
     @Resource
     private MesProEdhrFlowEventMapper flowEventMapper;
-    @Resource
-    private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
     @Resource
     private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
     @Resource
@@ -2112,9 +2106,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
         }
         if (StrUtil.isBlank(reason) || StrUtil.isBlank(password)) {
-            throw exception(BAD_REQUEST, specialNodeSkip
-                    ? "特殊节点跳过必须填写原因和签名密码"
-                    : "可选表单跳过必须填写原因和签名密码");
+            throw invalidParamException(specialNodeSkip
+                    ? "特殊节点跳过必须填写原因和签名凭据"
+                    : "可选表单跳过必须填写原因和签名凭据");
         }
         MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
         Long actorId = currentUserId();
@@ -2124,34 +2118,39 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         } else {
             optionalWorkTask = validateOptionalRouteFormSkipWorkTask(task, actorId);
         }
-        String signatureAction = specialNodeSkip ? "SPECIAL_NODE_SKIP" : "ROUTE_FORM_OPTIONAL_SKIP";
+        String signatureAction = specialNodeSkip ? MesProBatchRecordExecutionSignatureService.ACTION_SPECIAL_NODE_SKIP
+                : MesProBatchRecordExecutionSignatureService.ACTION_ROUTE_FORM_OPTIONAL_SKIP;
         String actionName = specialNodeSkip ? "跳过 eDHR 特殊工序" : "跳过 eDHR 可选路线表单";
-        validateBatchSignaturePassword(batch, actorId, password, signatureAction,
-                actionName, "mes:pro-edhr-batch-execution:update");
         LocalDateTime operatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         List<MesProBatchRecordExecutionAttachmentDO> persistedAttachments =
                 persistSpecialNodeAttachments(task, attachments, operatedAt);
         String skipReason = StrUtil.trim(reason);
-        String aggregateHash = DigestUtil.sha256Hex(task.getBatchExecutionId() + ":" + task.getId() + ":"
-                + skipReason + ":" + password);
-        Long signatureId = signatureService.recordBatchActionSignature(actorId, task.getBatchExecutionId(), password,
-                skipReason, signatureAction, actionName, aggregateHash);
         JSONObject payload = new JSONObject();
+        payload.put("signatureAction", signatureAction);
+        payload.put("batchExecutionId", batch.getId());
+        payload.put("batchTaskId", task.getId());
         payload.put("skippedBy", actorId);
-        payload.put("skippedAt", operatedAt.toString());
         payload.put("skipReason", skipReason);
-        payload.put("skipSignatureId", signatureId);
-        payload.put("skipSignatureHash", aggregateHash);
         payload.put("skipTaskType", specialNodeSkip ? "SPECIAL_NODE" : "OPTIONAL_ROUTE_FORM");
         if (optionalWorkTask != null) {
             payload.put("workTaskId", optionalWorkTask.getId());
         }
         putSpecialNodePayloadAttachments(payload, task, persistedAttachments);
+        // 仅对签署前的业务事实生成摘要。凭据仅交给统一签名服务，办理时间和签名回执另存。
+        String aggregateHash = DigestUtil.sha256Hex(
+                MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(payload.toJSONString()));
+        Long signatureId = signBatchAction(batch, actorId, password, skipReason, signatureAction, actionName,
+                aggregateHash, "mes:pro-edhr-batch-execution:update");
+        payload.put("skippedAt", operatedAt.toString());
+        payload.put("skipSignatureId", signatureId);
+        payload.put("skipSignatureHash", aggregateHash);
         task.setStatus(TASK_STATUS_SKIPPED)
                 .setSkippedBy(actorId)
                 .setSkippedAt(operatedAt)
                 .setSpecialPayloadJson(payload.toJSONString());
-        batchTaskMapper.updateById(task);
+        if (batchTaskMapper.updateById(task) != 1) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
         if (optionalWorkTask != null) {
             workTaskService.completeOptionalFillTaskBySkip(optionalWorkTask.getId(), skipReason);
         }
@@ -4304,8 +4303,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
         List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(batch.getId());
         batchExecutionVisibilityService.requireVisibleBatch(batch, tasks, currentUserId());
-        List<MesProEdhrBatchExecutionSignatureDO> signatures =
-                batchSignatureMapper.selectListByBatchExecutionId(batch.getId());
+        List<MesProBatchRecordExecutionSignatureDO> signatures =
+                executionSignatureMapper.selectTimelineListByBatchId(batch.getId());
         List<MesProEdhrBatchExecutionArchiveDO> archives =
                 batchArchiveMapper.selectListByBatchExecutionId(batch.getId());
         List<MesProEdhrBatchDossierItemDO> dossierItems =
@@ -4945,7 +4944,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public EdhrBatchExecutionRespVO qualityReject(EdhrBatchExecutionQualityRejectReqVO reqVO) {
-        MesProEdhrBatchExecutionDO batch = validateBatchExists(reqVO.getId());
+        marketReleaseAccess.requireReadable(reqVO.getId());
+        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectByTenantIdAndIdForUpdate(
+                TenantContextHolder.getRequiredTenantId(), reqVO.getId());
+        if (batch == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
+        }
         if (Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)
                 || Objects.equals(batch.getStatus(), BATCH_STATUS_REJECTED)
                 || Objects.equals(batch.getStatus(), BATCH_STATUS_VOIDED)) {
@@ -4953,20 +4957,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         requireBatchActionUnlocked(batch.getId());
         if (StrUtil.isBlank(reqVO.getReason()) || StrUtil.isBlank(reqVO.getPassword())) {
-            throw exception(BAD_REQUEST, "质量终态拒收必须填写原因和签名密码");
+            throw invalidParamException("质量终态拒收必须填写原因和签名凭据");
         }
-        Long actorId = currentUserId();
-        validateBatchSignaturePassword(batch, actorId, reqVO.getPassword(), "QUALITY_REJECT",
-                "质量终态拒收 eDHR 批次", "mes:pro-edhr-batch-execution:quality-reject");
         requireQualityRejectPrecheckStage(batch);
+        rejectSelectedSignatureTime(reqVO.getSignatureTime());
+        Long actorId = currentUserId();
         LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         String reason = StrUtil.trim(reqVO.getReason());
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":QUALITY_REJECT:" + reason);
-        BatchSignatureTimeEvidence signatureTimeEvidence =
-                buildBatchSignatureTimeEvidence(batch.getId(), "QUALITY_REJECT", actorId, now,
-                        reqVO.getSignatureTime());
-        Long signatureId = signatureService.recordBatchActionSignature(actorId, batch.getId(), reqVO.getPassword(),
-                reason, "QUALITY_REJECT", "质量终态拒收 eDHR 批次", aggregateHash);
+        Long signatureId = signBatchAction(batch, actorId, reqVO.getPassword(), reason,
+                MesProBatchRecordExecutionSignatureService.ACTION_QUALITY_REJECT, "质量终态拒收 eDHR 批次",
+                aggregateHash, "mes:pro-edhr-batch-execution:quality-reject");
 
         batch.setStatus(BATCH_STATUS_REJECTED)
                 .setRejectSignatureId(signatureId)
@@ -4974,7 +4975,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRejectedAt(now)
                 .setRejectReason(reason)
                 .setAggregateHash(aggregateHash);
-        batchExecutionMapper.updateById(batch);
+        if (batchExecutionMapper.updateById(batch) != 1) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
         workTaskService.cancelActiveTasksByBatch(batch.getId(), "质量终态拒收：" + reason);
         EdhrBatchExecutionRespVO result = toResp(batch);
         recordOperationAudit("BATCH_EXECUTION", String.valueOf(batch.getId()), "QUALITY_REJECT",
@@ -5001,28 +5004,39 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
     }
 
-    private void validateBatchSignaturePassword(MesProEdhrBatchExecutionDO batch, Long actorId, String password,
-                                                String operationType, String actionName, String permissionCode) {
-        if (StrUtil.isBlank(password)) {
-            recordSignaturePasswordFailure(batch, operationType, actionName, permissionCode,
-                    "签名凭据不能为空");
-            throw exception(BAD_REQUEST, actionName + "必须填写签名密码");
-        }
+    private Long signBatchAction(MesProEdhrBatchExecutionDO batch, Long actorId, String credential, String reason,
+                                 String action, String actionName, String aggregateHash, String permissionCode) {
         try {
-            adminUserApi.reauthenticateForSignature(actorId, password);
+            Long signatureId = signatureService.recordBatchActionSignature(actorId, batch.getId(), credential,
+                    reason, action, actionName, aggregateHash);
+            if (signatureId == null || signatureId <= 0) {
+                throw new IllegalStateException("批次操作未取得有效电子签名编号");
+            }
+            return signatureId;
         } catch (RuntimeException ex) {
-            recordSignaturePasswordFailure(batch, operationType, actionName, permissionCode,
-                    StrUtil.blankToDefault(ex.getMessage(), "签名密码校验失败"));
+            // 不把可能包含请求参数的异常原文写入业务审计。
+            JSONObject failure = new JSONObject();
+            failure.put("failureType", ex.getClass().getSimpleName());
+            if (ex instanceof ServiceException serviceException) {
+                failure.put("errorCode", serviceException.getCode());
+            }
+            try {
+                recordOperationAudit("BATCH_EXECUTION", String.valueOf(batch.getId()), action,
+                        actionName, batch.getId(), null, null, batch.getRouteId(), null,
+                        null, null, permissionCode, "DENY", "FAILED",
+                        batch.getAggregateHash(), null, failure.toJSONString());
+            } catch (RuntimeException auditFailure) {
+                ex.addSuppressed(auditFailure);
+            }
             throw ex;
         }
     }
 
-    private void recordSignaturePasswordFailure(MesProEdhrBatchExecutionDO batch, String operationType,
-                                                String actionName, String permissionCode, String failureReason) {
-        recordOperationAudit("BATCH_EXECUTION", String.valueOf(batch.getId()), operationType,
-                actionName, batch.getId(), null, null, batch.getRouteId(), null,
-                null, null, permissionCode, "DENY", "FAILED",
-                batch.getAggregateHash(), null, JSON.toJSONString(Map.of("failureReason", value(failureReason))));
+    private void rejectSelectedSignatureTime(MesProBatchRecordExecutionSignatureTimeReqVO time) {
+        if (time != null && (time.getSelectedSignedAt() != null || StrUtil.isNotBlank(time.getSelectedTimeZone())
+                || StrUtil.isNotBlank(time.getSelectedTimeReason()))) {
+            throw invalidParamException("正式电子签名时间必须由系统自动生成，不允许人工选择或回填");
+        }
     }
 
     @Override
@@ -8028,24 +8042,29 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord toSignatureRecord(
-            MesProEdhrBatchExecutionSignatureDO signature) {
+            MesProBatchRecordExecutionSignatureDO signature) {
+        // Batch and void actions sign the aggregate in the cellValuesHash slot of MES_BATCH_RECORD.
+        return signedRecord(signature).setAggregateHash(signature.getCellValuesHash());
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord signedRecord(
+            MesProBatchRecordExecutionSignatureDO signature) {
         return new EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord()
                 .setId(signature.getId())
                 .setActorId(signature.getActorId())
                 .setActorName(signature.getActorName())
+                .setActorNicknameSnapshot(signature.getActorNicknameSnapshot())
+                .setActorUsernameSnapshot(signature.getActorUsernameSnapshot())
                 .setActionType(signature.getActionType())
                 .setSignatureMode(signature.getSignatureMode())
                 .setPasswordVerified(signature.getPasswordVerified())
-                .setComment(signature.getComment())
-                .setAggregateHash(signature.getAggregateHash())
+                .setComment(StrUtil.blankToDefault(signature.getComment(), signature.getReason()))
+                .setBusinessOccurredAt(signature.getBusinessOccurredAt())
                 .setSignedAt(signature.getSignedAt())
-                .setSelectedSignedAt(signature.getSelectedSignedAt())
-                .setSignatureDisplayAt(signature.getSignatureDisplayAt())
+                .setSignatureDisplayAt(signature.getSignedAt())
                 .setSignatureTimeMode(signature.getSignatureTimeMode())
-                .setSelectedTimeZone(signature.getSelectedTimeZone())
-                .setSelectedTimeReason(signature.getSelectedTimeReason())
-                .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
-                .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash());
+                .setSignaturePurpose(signature.getSignaturePurpose())
+                .setRecordHashSnapshot(signature.getRecordHashSnapshot());
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.FlowEvent toFlowEvent(MesProEdhrFlowEventDO event) {
@@ -8083,29 +8102,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord toExecutionSignatureRecord(
             MesProBatchRecordExecutionSignatureDO signature, MesProBatchRecordExecutionDO execution) {
-        return new EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord()
-                .setId(signature.getId())
+        return signedRecord(signature)
                 .setExecutionId(execution.getId())
                 .setExecutionCode(execution.getExecutionCode())
-                .setActorId(signature.getActorId())
-                .setActorName(signature.getActorName())
-                .setActorNicknameSnapshot(signature.getActorNicknameSnapshot())
-                .setActorUsernameSnapshot(signature.getActorUsernameSnapshot())
-                .setActionType(signature.getActionType())
-                .setSignatureMode(signature.getSignatureMode())
-                .setPasswordVerified(signature.getPasswordVerified())
-                .setComment(StrUtil.blankToDefault(signature.getComment(), signature.getReason()))
-                .setBusinessOccurredAt(signature.getBusinessOccurredAt())
-                .setSignedAt(signature.getSignedAt())
-                .setSelectedSignedAt(signature.getSelectedSignedAt())
-                .setSignatureDisplayAt(signature.getSignatureDisplayAt())
-                .setSignatureTimeMode(signature.getSignatureTimeMode())
-                .setSelectedTimeZone(signature.getSelectedTimeZone())
-                .setSelectedTimeReason(signature.getSelectedTimeReason())
-                .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
-                .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash())
-                .setSignaturePurpose(signature.getSignaturePurpose())
-                .setRecordHashSnapshot(signature.getRecordHashSnapshot());
+                .setSignatureCellKey(signature.getSignatureCellKey())
+                .setSignatureRowIndex(signature.getSignatureRowIndex())
+                .setSignatureColumnIndex(signature.getSignatureColumnIndex())
+                .setFieldAuditRevision(signature.getFieldAuditRevision())
+                .setFieldAuditHeadHash(signature.getFieldAuditHeadHash());
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview toExecutionReview(
@@ -8153,6 +8157,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                 ? "[]" : execution.getCellValuesJson())
                         .setRemark(Objects.equals(execution.getStatus(), MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_DRAFT)
                                 ? null : execution.getRemark())
+                        .setFieldAuditRevision(execution.getFieldAuditRevision())
+                        .setFieldAuditHeadHash(execution.getFieldAuditHeadHash())
                         .setSignatureCellMarkers(Objects.equals(execution.getStatus(), MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_DRAFT)
                                 ? List.of() : resolveSignatureCellMarkers(execution, task, persistedExecutionOnly)))
                 .setFieldAuditSummary(toFieldAuditSummary(execution, auditBatches))
@@ -8262,6 +8268,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .setColumnIndex(Integer.valueOf(columnKey))
                         .setEnabled(true)
                         .setActionType(signature.getString("actionType"))
+                        .setSignatureCellKey(signature.getString("signatureCellKey"))
                         .setLabel(signature.getString("label"))
                         .setDisplayFormat(StrUtil.blankToDefault(signature.getString("displayFormat"),
                                 DEFAULT_SIGNATURE_DISPLAY_FORMAT)));
@@ -8305,7 +8312,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             MesProBatchRecordApprovalSnapshotDO approvalSnapshot,
             List<MesProBatchRecordExecutionSignatureDO> signatures) {
         EdhrBatchExecutionReviewTimelineRespVO.ApprovalRecord approvedRecord = signatures.stream()
-                .filter(signature -> "APPROVE".equals(signature.getActionType()))
+                .filter(signature -> "APPROVE".equals(signature.getActionType())
+                        && !"RECORD_CHANGE".equals(signature.getReviewSourceType()))
                 .reduce((first, second) -> second)
                 .map(signature -> new EdhrBatchExecutionReviewTimelineRespVO.ApprovalRecord()
                         .setExecutionId(execution.getId())
@@ -8387,6 +8395,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     eventManifest.put("reasonCategory", event.getReasonCategory());
                     eventManifest.put("requestSignatureId", event.getRequestSignatureId());
                     eventManifest.put("approvalSignatureId", event.getApprovalSignatureId());
+                    eventManifest.put("approvalComment", event.getApprovalComment());
                     eventManifest.put("effectiveAt", event.getEffectiveAt());
                     return eventManifest;
                 })
@@ -9044,43 +9053,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return source.substring(0, maxLength) + "...";
     }
 
-    private BatchSignatureTimeEvidence buildBatchSignatureTimeEvidence(
-            Long batchExecutionId,
-            String actionType,
-            Long actorId,
-            LocalDateTime signedAt,
-            MesProBatchRecordExecutionSignatureTimeReqVO signatureTime) {
-        LocalDateTime selectedSignedAt = signatureTime == null ? null : signatureTime.getSelectedSignedAt();
-        String signatureTimeMode = SIGNATURE_TIME_MODE_SERVER;
-        LocalDateTime displayAt = signedAt;
-        String selectedTimeZone = DEFAULT_SIGNATURE_TIME_ZONE;
-        String selectedTimeReason = "";
-        if (selectedSignedAt != null || (signatureTime != null
-                && (StrUtil.isNotBlank(signatureTime.getSelectedTimeZone())
-                || StrUtil.isNotBlank(signatureTime.getSelectedTimeReason())))) {
-            throw exception(BAD_REQUEST, "正式电子签名时间必须由系统自动生成，不允许人工选择或回填");
-        }
-        String auditHash = DigestUtil.sha256Hex(String.join("|",
-                SIGNATURE_TIME_POLICY_VERSION,
-                value(batchExecutionId),
-                value(actionType),
-                value(actorId),
-                value(signedAt),
-                signatureTimeMode,
-                value(displayAt),
-                value(null),
-                value(selectedTimeZone),
-                value(selectedTimeReason)));
-        return new BatchSignatureTimeEvidence(
-                null,
-                displayAt,
-                signatureTimeMode,
-                selectedTimeZone,
-                selectedTimeReason,
-                SIGNATURE_TIME_POLICY_VERSION,
-                auditHash);
-    }
-
     private String value(Object value) {
         return value == null ? "" : String.valueOf(value);
     }
@@ -9561,15 +9533,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                      Long activeWorkTaskId,
                                      String activeWorkTaskType,
                                      String actionUrl) {
-    }
-
-    private record BatchSignatureTimeEvidence(LocalDateTime selectedSignedAt,
-                                              LocalDateTime signatureDisplayAt,
-                                              String signatureTimeMode,
-                                              String selectedTimeZone,
-                                              String selectedTimeReason,
-                                              String selectedTimePolicyVersion,
-                                              String selectedTimeAuditHash) {
     }
 
     private record AssistVisibleScope(String scopeKey, JSONObject fillableScope) {

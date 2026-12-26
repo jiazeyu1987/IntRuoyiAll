@@ -22,7 +22,7 @@
         <span v-if="timeError" class="signature-credential-error" role="alert">{{ timeError }}</span>
         <span v-else>补签时请先选完成时间，再输入 PIN 码或密码。系统会另行记录签署时间。</span>
       </div>
-      <div class="signature-credential-method">{{ resolvedType === 'PIN' ? '签名PIN码（6位）' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
+      <div class="signature-credential-method" :data-signature-method="resolvedType">{{ resolvedType === 'PIN' ? '签名PIN码（6位）' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
       <span v-if="resolvedType === 'PIN' && modelValue && !/^[0-9]{6}$/.test(modelValue)" class="signature-credential-error" role="alert">请输入完整的六位数字 PIN 码</span>
       <div v-if="resolvedType === 'PIN'" class="signature-pin-row" :class="{ 'signature-pin-visible': allowPinVisibility && pinVisible }">
         <PinCodeInput complete-only :model-value="modelValue" :disabled="disabled || !!timeError" @update:model-value="update" />
@@ -97,6 +97,15 @@ const update = (value: string) => {
     emit('pin-complete')
   }
 }
+const validate = () => {
+  if (error.value || !resolvedType.value) throw new Error(error.value || '签名方式尚未就绪')
+  if (timeError.value) throw new Error(timeError.value)
+  if (resolvedType.value === 'PIN' && !/^[0-9]{6}$/.test(props.modelValue)) {
+    throw new Error('请输入完整的六位数字 PIN 码')
+  }
+  if (!props.modelValue?.trim()) throw new Error('请输入签名密码')
+}
+defineExpose({ validate })
 const load = async () => {
   const current = ++generation
   timeError.value = ''

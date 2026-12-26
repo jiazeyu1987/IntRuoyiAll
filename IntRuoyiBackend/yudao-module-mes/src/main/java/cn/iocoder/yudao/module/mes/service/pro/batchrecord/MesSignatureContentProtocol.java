@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Pure MES V1 interpretation of a server-issued, fully verified frozen signature.
+ * Pure MES interpretation of a server-issued, fully verified frozen signature.
  * The projection never replaces the original subject, version, content or hashes.
  * Business authorization and consumer-specific evidence checks remain with callers.
  */
@@ -43,7 +43,7 @@ public final class MesSignatureContentProtocol {
         if (fact == null) throw invalid("MES_SIGNATURE_VERIFIED_FACT_REQUIRED");
         if (!positive(expectedTenantId) || !Objects.equals(expectedTenantId, fact.tenantId()))
             throw invalid("MES_SIGNATURE_TENANT_CONFLICT");
-        boolean v2="V2".equals(fact.verification().evidenceFormatVersion());
+        boolean v2 = "V2".equals(fact.verification().evidenceFormatVersion());
         if (!("V1".equals(fact.verification().evidenceFormatVersion()) || v2)
                 || !"LOCAL_DIGEST_TIME_AND_CREATION_AUDIT".equals(fact.verification().verificationScope())
                 || !MesBatchRecordSignatureSubjectAdapter.MODULE_CODE.equals(fact.moduleCode())
@@ -57,7 +57,8 @@ public final class MesSignatureContentProtocol {
     }
 
     private static ReadMesSignatureContent interpret(ContentFacts fact, Long expectedTenantId) {
-        boolean v2 = "V2".equals(fact.format());        MesBatchRecordSignatureSubjectAdapter.DecodedSubject subject = decodeSubject(fact.subjectId());
+        boolean v2 = "V2".equals(fact.format());
+        MesBatchRecordSignatureSubjectAdapter.DecodedSubject subject = decodeSubject(fact.subjectId());
         if (!ACTION_CODES.contains(fact.actionCode()) || !Objects.equals(subject.actionType(), fact.actionCode()))
             throw invalid("MES_SIGNATURE_ACTION_CONFLICT");
         if (!Objects.equals(MesBatchRecordSignatureSubjectAdapter.subjectVersion(fact.subjectId()), fact.subjectVersion()))
@@ -66,8 +67,8 @@ public final class MesSignatureContentProtocol {
         ObjectNode content = readObject(fact.canonicalContentJson());
         VerifiedSignatureIdentity identity = readIdentity(content.get("signatureIdentity"), fact, expectedTenantId);
         ObjectNode business = content.deepCopy();
-        if(v2) {
-            for(var key:Set.of("evidenceFormatVersion","commandHashVersion","signatureIdentity","signatureTime","signatureImage","nodePosition")) {
+        if (v2) {
+            for (var key : Set.of("evidenceFormatVersion", "commandHashVersion", "signatureIdentity", "signatureTime", "signatureImage", "nodePosition")) {
                 if(!business.has(key)) throw invalid("MES_SIGNATURE_METADATA_MISSING");
                 business.remove(key);
             }
@@ -163,15 +164,14 @@ public final class MesSignatureContentProtocol {
     private static VerifiedSignatureIdentity readIdentity(JsonNode identity, ContentFacts fact,
             Long expectedTenantId) {
         if (identity == null || identity.isNull()) {
-            if ((SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_PASSWORD")
-                    || "SESSION_CONFIRMATION".equals(fact.authenticationMethod())
-                    && MesProBatchRecordExecutionSignatureService.ACTION_PQC_PATROL_ROUND_CORRECTION.equals(fact.actionCode()))
+            if (!"V2".equals(fact.format())
+                    && SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_PASSWORD")
                     && positive(fact.actorId())) return null;
             throw invalid("MES_SIGNATURE_IDENTITY_CONFLICT");
         }
         if (!identity.isObject()) throw invalid("MES_SIGNATURE_IDENTITY_CONFLICT");
         String domain = text(identity, "domain");
-        boolean v2="V2".equals(fact.format());
+        boolean v2 = "V2".equals(fact.format());
         Long tenantId = v2 ? strictTextId(identity.get("tenantId")) : strictId(identity.get("tenantId"));
         Long signerId = v2 ? strictTextId(identity.get("signerId")) : strictId(identity.get("signerId"));
         Long operatorId = v2 ? strictTextId(identity.get("operatorId")) : strictId(identity.get("operatorId"));
@@ -179,7 +179,9 @@ public final class MesSignatureContentProtocol {
                 || !Objects.equals(tenantId, expectedTenantId) || !Objects.equals(tenantId, fact.tenantId())
                 || !Objects.equals(signerId, fact.actorId())
                 || !("SYSTEM_USER".equals(domain)
-                    && (SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD") || SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_PASSWORD") && Objects.equals(signerId,operatorId))
+                    && (SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_SELECTED_USER_PASSWORD")
+                        || Objects.equals(signerId, operatorId)
+                        && SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_PASSWORD"))
                     || "MES_EMPLOYEE_PROFILE".equals(domain)
                     && SignatureCredentialPolicy.matchesMethod(fact.authenticationMethod(), "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD")))
             throw invalid("MES_SIGNATURE_IDENTITY_CONFLICT");
@@ -224,7 +226,7 @@ public final class MesSignatureContentProtocol {
         }
 
         public VerifiedSignatureFact signatureFact() { return signatureFact; }
-        public String formatVersion() { return "V1"; }
+        public String formatVersion() { return signatureFact.verification().evidenceFormatVersion(); }
         public MesBatchRecordSignatureSubjectAdapter.DecodedSubject subject() { return subject; }
         public String businessContentJson() { return businessContentJson; }
         public VerifiedSignatureIdentity identity() { return identity; }

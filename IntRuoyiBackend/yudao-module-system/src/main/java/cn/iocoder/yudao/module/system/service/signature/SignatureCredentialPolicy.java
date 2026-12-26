@@ -12,8 +12,11 @@ public final class SignatureCredentialPolicy {
     // 临时人员独立签名凭据保留原有周期；系统账号使用参数配置中的有效期。
     private static final int TEMPORARY_CREDENTIAL_MAX_AGE_DAYS = 90;
     private SignatureCredentialPolicy() {}
+    public static boolean isSupportedType(String type) {
+        return "PIN".equals(type) || "PASSWORD".equals(type);
+    }
     public static String requireType(String type) {
-        if (!"PIN".equals(type) && !"PASSWORD".equals(type))
+        if (!isSupportedType(type))
             throw new IllegalStateException("签名方式缺失或无效，请核对签名配置");
         return type;
     }

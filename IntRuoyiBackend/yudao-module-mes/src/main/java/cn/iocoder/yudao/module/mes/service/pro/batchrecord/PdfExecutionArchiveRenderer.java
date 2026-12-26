@@ -120,7 +120,9 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
                     + ", PasswordVerified=" + value(signature.getPasswordVerified())
                     + ", SignedAt=" + formatDateTime(signature.getSignedAt())
                     + ", Comment=" + value(signature.getComment()));
-            lines.add("  BusinessOccurredAt=" + formatDateTime(signature.getSelectedSignedAt()));
+            if (signature.getBusinessOccurredAt() != null) {
+                lines.add("  BusinessOccurredAt=" + formatDateTime(signature.getBusinessOccurredAt()));
+            }
             lines.add("  DisplaySignedAt=" + formatSignatureDisplayDateTime(signature));
             lines.add("  SignatureTimeMode=" + value(signature.getSignatureTimeMode()));
             lines.add("  BusinessTimeZone=" + value(signature.getSelectedTimeZone()));

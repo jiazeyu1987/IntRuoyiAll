@@ -114,7 +114,7 @@ class MesTeamLeaderReviewSignatureRoundTest {
         transactions = new DataSourceTransactionManager(dataSource);
         var credentials = mock(AdminUserApi.class);
         audit = mock(GxpAuditService.class);
-        var unified = new ElectronicSignatureServiceImpl();
+        var unified = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         ReflectionTestUtils.setField(unified, "adminUserApi", credentials);
         cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(unified);
         var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);

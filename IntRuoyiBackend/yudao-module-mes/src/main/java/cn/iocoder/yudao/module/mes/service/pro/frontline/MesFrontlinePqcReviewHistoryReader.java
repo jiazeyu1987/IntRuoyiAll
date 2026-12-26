@@ -104,6 +104,7 @@ public class MesFrontlinePqcReviewHistoryReader {
             var signature = reviewSignatures.read(event, review);
             result.setReviewSignatureName(signature.signerName());
             result.setReviewSignedAt(signature.signedAt());
+            result.setReviewBusinessOccurredAt(signature.businessOccurredAt());
             result.setReviewRound(review.getReviewRound());
             result.setRevisionId(review.getSourceRevisionId());
             return result;

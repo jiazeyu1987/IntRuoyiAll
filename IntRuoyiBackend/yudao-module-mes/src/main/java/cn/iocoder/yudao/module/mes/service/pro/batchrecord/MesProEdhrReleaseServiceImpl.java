@@ -10,12 +10,9 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalIdentity;
-import cn.iocoder.yudao.module.bpm.dal.dataobject.signature.BpmApprovalSignatureRecordDO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
-import cn.iocoder.yudao.module.bpm.dal.mysql.signature.BpmApprovalSignatureRecordMapper;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
 import cn.iocoder.yudao.module.bpm.formcenter.model.FormInstanceStatus;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemRespVO;
@@ -209,8 +206,6 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     @Resource
     private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
-    private BpmApprovalSignatureRecordMapper approvalSignatureRecordMapper;
-    @Resource
     private MesProEdhrBatchTraceabilityService batchTraceabilityService;
     @Resource
     private AdminUserApi adminUserApi;
@@ -329,7 +324,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             request.setQaReviewerUserId(command.getQaReviewerUserId());
             request.setNonconformanceReason(command.getDecisionReason());
             request.setRemark("上市放行不予批准；原放行事务:" + transaction.getId());
-            var review = nonconformanceReviewService.create(request);
+            var review = nonconformanceReviewService.createFromMarketReleaseRejection(
+                    request, transaction.getId(), command.getSignatureId());
             if (review == null || review.getId() == null || review.getId() <= 0
                     || !Objects.equals(review.getActiveOrderId(), request.getActiveOrderId())
                     || !Objects.equals(review.getBatchExecutionId(), transaction.getBatchExecutionId())
@@ -1376,38 +1372,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     }
 
     private String requireReleaseSignaturePassword(String rawPassword) {
-        String password = StrUtil.trim(rawPassword);
-        if (StrUtil.isBlank(password)) {
+        if (StrUtil.isBlank(rawPassword)) {
             throw exception(PRO_EDHR_RELEASE_SIGNATURE_PASSWORD_REQUIRED);
         }
-        return password;
-    }
-
-    private void requireApprovalCenterSignoffEvidence(MesProEdhrWorkTaskDO approvalTask,
-                                                       Long actorUserId,
-                                                       String signoffEvidenceHash) {
-        if (approvalTask == null || approvalTask.getId() == null || actorUserId == null) {
-            throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
-        }
-        List<BpmApprovalSignatureRecordDO> records = approvalSignatureRecordMapper.selectList(
-                new LambdaQueryWrapperX<BpmApprovalSignatureRecordDO>()
-                        .eq(BpmApprovalSignatureRecordDO::getModuleCode, MODULE_EDHR)
-                        .eq(BpmApprovalSignatureRecordDO::getSourceTaskType, APPROVAL_SOURCE_TASK_TYPE_EDHR_WORK_TASK)
-                        .eq(BpmApprovalSignatureRecordDO::getSourceTaskId, String.valueOf(approvalTask.getId()))
-                        .eq(BpmApprovalSignatureRecordDO::getSignerUserId, actorUserId)
-                        .eq(BpmApprovalSignatureRecordDO::getReviewResult, APPROVAL_REVIEW_RESULT_APPROVE));
-        boolean evidenceMatched = records.stream().anyMatch(record ->
-                Boolean.TRUE.equals(record.getPasswordVerified())
-                        && matchesSignoffEvidenceHash(record.getSignatureImageFileUrl(), signoffEvidenceHash));
-        if (!evidenceMatched) {
-            throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
-        }
-    }
-
-    private boolean matchesSignoffEvidenceHash(String signatureImageFileUrl, String signoffEvidenceHash) {
-        String normalizedUrl = StrUtil.trim(signatureImageFileUrl);
-        return StrUtil.isNotBlank(normalizedUrl)
-                && Objects.equals(DigestUtil.sha256Hex(normalizedUrl), signoffEvidenceHash);
+        return rawPassword;
     }
 
     private String requireIdempotencyKey(String rawIdempotencyKey) {
@@ -2115,7 +2083,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     }
 
     private String finalizationPayloadHash(MesReleaseFinalizationCommand command) {
-        return MesReleaseFlowIdempotency.payloadHash(
+        String[] parts = {
                 String.valueOf(command.getReleaseTransactionId()),
                 String.valueOf(command.getAction()),
                 String.valueOf(command.getBatchExecutionId()),
@@ -2139,7 +2107,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 command.getDecisionReason(),
                 String.valueOf(command.getQaReviewerUserId()),
                 JSON.toJSONString(command.getIndependentPrerequisiteReceipt()),
-                JSON.toJSONString(command.getMaterialGateReceipt()));
+                JSON.toJSONString(command.getMaterialGateReceipt())};
+        return command.getAction() == MesReleaseFinalizationAction.REJECT
+                ? MesReleaseFlowIdempotency.signedPayloadHash(parts) : MesReleaseFlowIdempotency.payloadHash(parts);
     }
 
     private String finalizationPayloadHash(
@@ -2536,7 +2506,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         if (submissionSignature != null) {
             snapshot.put("signatureId", submissionSignature.signatureId());
-            var completed = SignatureBusinessTime.fromRequest(submissionSignature.signedAt());
+            var completed = submissionSignature.businessOccurredAt();
             if (completed != null) snapshot.put("businessOccurredAt", completed.toString());
         }
         snapshot.put("releaseTransactionId", transaction.getId());

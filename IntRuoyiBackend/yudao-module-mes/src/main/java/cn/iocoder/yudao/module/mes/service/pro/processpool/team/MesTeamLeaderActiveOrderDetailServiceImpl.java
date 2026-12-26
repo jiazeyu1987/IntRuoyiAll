@@ -285,7 +285,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             ProcessAccumulator accumulator = accumulators.computeIfAbsent(identity,
                     ignored -> new ProcessAccumulator(row));
             if (signatureId == null || Objects.equals(signatureId, row.getSubmitterSignatureId())
-                    || Objects.equals(signatureId, row.getReviewerSignatureId())
+                    || (!Boolean.TRUE.equals(row.getReviewerSimulated())
+                        && Objects.equals(signatureId, row.getReviewerSignatureId()))
                     || (revisionEventId != null && Objects.equals(revisionEventId, row.getEventId()))) {
                 accumulator.addSubmission(row, activeOrderId);
             }
@@ -1157,7 +1158,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 if (submittedEventId == null) return false;
                 var party = eventPartiesById.get(submittedEventId);
                 return party != null && (Objects.equals(signatureId, party.getSubmitterSignatureId())
-                        || Objects.equals(signatureId, party.getReviewerSignatureId())
+                        || (!Boolean.TRUE.equals(party.getReviewerSimulated())
+                            && Objects.equals(signatureId, party.getReviewerSignatureId()))
                         || (revisionEventId != null && Objects.equals(revisionEventId, party.getEventId())));
             }).toList();
         }
@@ -1815,21 +1817,26 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 this.submittedItems.addAll(submittedSnapshot.items());
                 submittedInspectionQuantity = submittedSnapshot.inspectionQuantity();
                 submittedScrapQuantity = submittedSnapshot.scrapQuantity();
-                submittedEventIds.add(task.getSubmittedEventId());
                 if (eventParty == null) {
                     throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
                 }
-                originalBusinessIdentities.put(task.getSubmittedEventId(), new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper).read(
-                        task.getSubmittedEventId(), eventParty.getReviewerSignatureId()));
-                submitterNames.add(trimToNull(eventParty.getSubmitterName()));
-                reviewerNames.add(trimToNull(eventParty.getReviewerName()));
-                if (eventParty.getSubmitterSignatureId() != null && submitterSignatures.stream()
-                        .noneMatch(s -> Objects.equals(s.getSignatureId(), eventParty.getSubmitterSignatureId()))) {
-                    submitterSignatures.add(submissionSignatureIdentityReader.read(eventParty.getSubmitterSignatureId(),
-                            task.getSubmittedEventId(), activeOrderId, "PQC_SUBMIT"));
+                // One event can cover several inspection items. Simulation details have no formal signature ID.
+                if (submittedEventIds.add(task.getSubmittedEventId())) {
+                    originalBusinessIdentities.put(task.getSubmittedEventId(),
+                            new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper)
+                                    .read(task.getSubmittedEventId(), eventParty.getReviewerSignatureId()));
+                    submitterNames.add(trimToNull(eventParty.getSubmitterName()));
+                    reviewerNames.add(trimToNull(eventParty.getReviewerName()));
+                    if (eventParty.getSubmitterSignatureId() != null) {
+                        submitterSignatures.add(submissionSignatureIdentityReader.read(eventParty.getSubmitterSignatureId(),
+                                task.getSubmittedEventId(), activeOrderId, "PQC_SUBMIT"));
+                    }
+                    var review = toReviewSignature(eventParty.getReviewerSignatureId(), eventParty.getReviewerName(),
+                            eventParty.getReviewerSignedAt(), eventParty.getReviewerSimulated());
+                    if (review != null) {
+                        reviewerSignatures.add(review);
+                    }
                 }
-                addSignature(reviewerSignatures, eventParty.getReviewerSignatureId(),
-                        eventParty.getReviewerName(), eventParty.getReviewerSignedAt(), "FORM_REVIEW");
                 scrapQuantity = addScrapQuantity(scrapQuantity, eventParty.getScrapQuantity());
                 if (eventParty.getProductionEventId() != null) {
                     productionEventIds.add(eventParty.getProductionEventId());
@@ -1923,29 +1930,19 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         return (current == null ? 0 : current) + next;
     }
 
-    private static void addSignature(List<MesTeamLeaderActiveOrderDetail.SignatureDetail> signatures,
-                                     Long signatureId, String signerName, LocalDateTime signedAt, String role) {
-        if (signatureId == null) {
-            return;
-        }
-        boolean existed = signatures.stream()
-                .anyMatch(signature -> Objects.equals(signature.getSignatureId(), signatureId));
-        if (existed) {
-            return;
-        }
-        signatures.add(toSignatureDetail(signatureId, signerName, signedAt, role));
-    }
-
-    private static MesTeamLeaderActiveOrderDetail.SignatureDetail toSignatureDetail(
-            Long signatureId, String signerName, LocalDateTime signedAt, String role) {
+    private static MesTeamLeaderActiveOrderDetail.SignatureDetail toReviewSignature(
+            Long signatureId, String signerName, LocalDateTime signedAt, Boolean simulated) {
         if (signatureId == null) {
             return null;
+        }
+        if (Boolean.TRUE.equals(simulated)) {
+            return MesSubmissionSignatureIdentityReader.simulationDetail(signerName, signedAt);
         }
         return new MesTeamLeaderActiveOrderDetail.SignatureDetail()
                 .setSignatureId(signatureId)
                 .setSignerName(trimToNull(signerName))
                 .setSignedAt(signedAt)
-                .setRole(role);
+                .setRole("FORM_REVIEW");
     }
 
     private static String joinDistinctTexts(Set<String> values) {
@@ -2002,8 +1999,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setSubmittedAt(row.getSubmittedAt())
                     .setSubmitterSignature(submissionSignatureIdentityReader.read(row.getSubmitterSignatureId(),
                             row.getEventId(), activeOrderId, "PRODUCTION_SUBMIT"))
-                    .setReviewerSignature(toSignatureDetail(row.getReviewerSignatureId(),
-                            row.getReviewerName(), row.getReviewerSignedAt(), "FORM_REVIEW"))
+                    .setReviewerSignature(toReviewSignature(row.getReviewerSignatureId(),
+                            row.getReviewerName(), row.getReviewerSignedAt(), row.getReviewerSimulated()))
                     .setDevices(resolveSubmissionDevices(row, activeOrderId))
                     .setDeviceParameters(resolveSubmissionDeviceParameters(row, activeOrderId))
                     .setClearanceConfirmations(resolveClearanceConfirmations(row, activeOrderId))

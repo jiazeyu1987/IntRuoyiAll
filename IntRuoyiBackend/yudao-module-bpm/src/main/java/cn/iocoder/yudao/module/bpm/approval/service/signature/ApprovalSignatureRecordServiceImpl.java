@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.bpm.approval.service.signature;
 
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalReviewReason;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
@@ -34,7 +35,9 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
         Objects.requireNonNull(context, "APPROVAL_REVIEW_CONTEXT_REQUIRED");
         Objects.requireNonNull(context.getModuleCode(), "APPROVAL_MODULE_REQUIRED");
         Objects.requireNonNull(context.getResult(), "APPROVAL_REVIEW_RESULT_REQUIRED");
-        String reason = ApprovalReviewReason.requireValid(context.getResult(), context.getReason());
+        String reason = context.getModuleCode() == ApprovalModuleCode.BPM
+                ? ApprovalReviewReason.requireBpmValid(context.getResult(), context.getReason())
+                : ApprovalReviewReason.requireValid(context.getResult(), context.getReason());
         if (context.getSourceTaskType() == null || context.getSourceTaskType().isBlank()) {
             throw new NullPointerException("APPROVAL_SOURCE_TASK_TYPE_REQUIRED");
         }
@@ -62,7 +65,7 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
                 SUBJECT_TYPE,
                 subjectId,
                 subjectVersion,
-                context.getSignaturePassword().trim(),
+                context.getSignaturePassword(),
                 reason,
                 idempotencyKey(context, imageSnapshot, reason),
                 null,
@@ -108,7 +111,7 @@ public class ApprovalSignatureRecordServiceImpl implements ApprovalSignatureReco
                 imageSnapshot.getFileId(), requireText(imageSnapshot.getFileUrl(), "APPROVAL_SIGNATURE_IMAGE_URL_REQUIRED"),
                 trimToNull(imageSnapshot.getSha256()), trimToNull(imageSnapshot.getContentType()),
                 imageSnapshot.getFileSize(), trimToNull(imageSnapshot.getImageStatus()),
-                trimToNull(imageSnapshot.getVerifiedStatus())));
+                trimToNull(imageSnapshot.getVerifiedStatus()), context.getDelegationRound(), context.getHandwriting()));
         return "BPM_APPROVAL_REVIEW_V1|" + sha256(material);
     }
 

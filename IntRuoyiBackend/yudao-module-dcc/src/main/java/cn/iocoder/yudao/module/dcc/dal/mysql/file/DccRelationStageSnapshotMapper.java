@@ -31,7 +31,7 @@ public class DccRelationStageSnapshotMapper {
                 HEADER,tenant,process,task,obligation);
     }
     public List<DccRelationStageSnapshotDO> listRound(Long tenant,Long file,String process) {
-        return jdbc.query("SELECT head.* FROM dcc_relation_stage_snapshot head INNER JOIN dcc_controlled_file_signature signature "
+        return jdbc.query("SELECT head.* FROM dcc_relation_stage_snapshot head INNER JOIN dcc_file_signature_fact signature "
                 + "ON signature.id=head.signature_id AND signature.controlled_file_id=head.source_file_id "
                 + "AND signature.process_instance_id=head.process_instance_id AND signature.task_id=head.task_id "
                 + "AND signature.actor_id=head.actor_id AND signature.signed_at=head.signed_at AND signature.action_type=head.action_type "

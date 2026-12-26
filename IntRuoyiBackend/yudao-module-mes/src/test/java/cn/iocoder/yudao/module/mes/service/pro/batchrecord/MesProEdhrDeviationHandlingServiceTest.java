@@ -94,6 +94,59 @@ class MesProEdhrDeviationHandlingServiceTest {
     @AfterEach
     void tearDown() {
         TenantContextHolder.clear();
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(value = {
+            "NULL,NULL,review,review,true",
+            "2026-01-23T12:00:00,2026-01-23T12:00:00,review,' review ',true",
+            "NULL,2026-01-23T12:00:00,review,review,false",
+            "2026-01-23T12:00:00,NULL,review,review,false",
+            "2026-01-23T12:00:00,2026-01-24T12:00:00,review,review,false",
+            "NULL,NULL,review,changed,false",
+            "NULL,NULL,review,NULL,false",
+            "NULL,NULL,DEFAULT,NULL,true",
+            "NULL,NULL,DEFAULT,'   ',true"
+    }, nullValues = "NULL")
+    void signedNodeRetryRequiresOriginalCompletionTimeAndOpinion(String storedTime, String requestedTime,
+            String storedReason, String requestedReason, boolean accepted) {
+        var deviation = openDeviation("NORMAL");
+        var handling = newHandling(7701L, 1, "current-hash")
+                .setInvestigationSubmitted(true).setCorrectiveStatus("VERIFIED");
+        when(deviationMapper.selectByTenantAndIdForUpdate(71L, 901L)).thenReturn(deviation);
+        when(handlingMapper.selectByTenantAndDeviationIdForUpdate(71L, 901L)).thenReturn(handling);
+        String intent = "偏差 " + deviation.getDeviationCode() + " 处理节点 QA";
+        String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, actionFor("QA"),
+                null, null, null, null, null, null, null,
+                MesProEdhrDeviationHandlingServiceImpl.SOURCE_TYPE, 7701L, intent, "QA", 1L,
+                "current-hash", "current-hash", null);
+        var recorded = ElectronicSignatureRecordDO.builder().id(9901L).actorId(201L)
+                .subjectVersion(MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject))
+                .reason("DEFAULT".equals(storedReason) ? intent : storedReason)
+                .businessOccurredAt(storedTime == null ? null : LocalDateTime.parse(storedTime))
+                .verificationStatus("VALID").build();
+        when(signatureRecordMapper.selectOne(any())).thenReturn(recorded);
+        when(signatureRecordMapper.selectById(9901L)).thenReturn(recorded);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        if (requestedTime != null) request.addHeader(
+                cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.HEADER, requestedTime);
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+
+        if (accepted) {
+            assertEquals(9901L, service.sign(201L, 901L, "QA", "password", requestedReason, 1, "current-hash"));
+        } else {
+            var error = assertThrows(ServiceException.class,
+                    () -> service.sign(201L, 901L, "QA", "password", requestedReason, 1, "current-hash"));
+            assertEquals(cn.iocoder.yudao.module.signature.enums.SignatureErrorCodeConstants
+                    .ESIGN_DUPLICATE_IDEMPOTENCY_KEY.getCode(), error.getCode());
+            String completed = storedTime == null ? "未填写" : "为 " + storedTime.replace('T', ' ') + "（北京时间）";
+            assertEquals("此节点已签署，原记录的实际完成时间" + completed
+                    + "。本次时间或意见有变化，原签名未修改。请关闭弹框，刷新后查看签名记录。", error.getMessage());
+        }
+        org.mockito.Mockito.verifyNoInteractions(signatureService, reviewTaskService);
+        verify(signatureRecordMapper, never()).insert(any(ElectronicSignatureRecordDO.class));
     }
 
     @Test
@@ -438,15 +491,23 @@ class MesProEdhrDeviationHandlingServiceTest {
                     String subjectId = invocation.getArgument(2);
                     return List.of(new ElectronicSignatureEvidenceDTO(1000L, "MES", "DEVIATION_HANDLING_PREPARE",
                         "BATCH_EXECUTION", subjectId,
-                        MesBatchRecordSignatureSubjectAdapter.subjectVersion(subjectId), 201L, "PREPARE", "编制", "原因",
+                        MesBatchRecordSignatureSubjectAdapter.subjectVersion(subjectId), 201L, "PREPARE", "编制", "核对完成✅\n保留原始意见",
                         LocalDateTime.of(2026, 9, 25, 4, 0), "SERVER_CLOCK:2026-09-25T04:00", "SESSION_PLUS_PASSWORD",
                         "content-hash", "evidence-hash", "SHA-256", "v1", "policy-v1", "VALID", null, null,
-                        "PREPARER", 1, "{}", null, null, null, "张三"));
+                        "PREPARER", 1, "{}", null, null, null, "张三", "Asia/Shanghai",
+                        LocalDateTime.of(2026, 9, 23, 23, 59, 58), "V2"));
                 });
 
         var result = service.get(901L);
 
-        assertEquals("张三", result.getSignatureEvidence().get(0).getActorDisplayName());
+        var evidence = result.getSignatureEvidence().get(0);
+        assertEquals("张三", evidence.getActorDisplayName());
+        assertEquals("核对完成✅\n保留原始意见", evidence.getReason());
+        assertEquals(LocalDateTime.of(2026, 9, 23, 23, 59, 58), evidence.getBusinessOccurredAt());
+        assertEquals(LocalDateTime.of(2026, 9, 25, 4, 0), evidence.getSignedAt());
+        assertEquals(evidence.getBusinessOccurredAt(), result.getSignatureHistory().get(0).getBusinessOccurredAt());
+        assertEquals(evidence.getReason(), result.getSignatureHistory().get(0).getReason());
+        verify(signatureQueryService, org.mockito.Mockito.times(5)).listBySubject(anyString(), anyString(), anyString());
     }
 
     @Test
@@ -481,10 +542,11 @@ class MesProEdhrDeviationHandlingServiceTest {
         when(signatureQueryService.listBySubject(anyString(), anyString(), anyString()))
                 .thenAnswer(invocation -> {
                     String subjectId = invocation.getArgument(2);
+                    String version = MesBatchRecordSignatureSubjectAdapter.decodeFrozenSubject(subjectId).fieldAuditRevision();
                     return List.of(new ElectronicSignatureEvidenceDTO(1000L, "MES", "DEVIATION_HANDLING_PREPARE",
                             "MES_BATCH_RECORD", subjectId,
                             MesBatchRecordSignatureSubjectAdapter.subjectVersion(subjectId), 201L,
-                            "PREPARE", "偏差处理编制", "原因", LocalDateTime.of(2026, 9, 25, 4, 0),
+                            "PREPARE", "偏差处理编制", "1".equals(version) ? "旧版签署意见" : "新版签署意见", LocalDateTime.of(2026, 9, 25, 4, 0),
                             "SERVER_CLOCK:2026-09-25T04:00", "SESSION_PLUS_PASSWORD", "current-hash",
                             "evidence-hash", "SHA-256", "v1", "policy-v1", "VALID", null, null,
                             "PREPARER", 1, "{}", null, null, null, "张三"));
@@ -501,10 +563,16 @@ class MesProEdhrDeviationHandlingServiceTest {
         assertEquals(201L, revision.getActorUserId());
         assertEquals("previous-audit", revision.getPreviousAuditHash());
         assertEquals("current-audit", revision.getAuditHash());
+        assertEquals(0, result.getSignatureHistory().stream().filter(item -> item.getBusinessOccurredAt() != null).count());
         assertEquals(5, result.getSignatureHistory().stream()
                 .filter(signature -> "SUPERSEDED_INVALID".equals(signature.getValidityStatus())).count());
         assertEquals(5, result.getSignatureHistory().stream()
                 .filter(signature -> "CURRENT_VALID".equals(signature.getValidityStatus())).count());
+        assertEquals(5, result.getSignatureHistory().stream()
+                .filter(signature -> "SUPERSEDED_INVALID".equals(signature.getValidityStatus())
+                        && "旧版签署意见".equals(signature.getReason())).count());
+        assertEquals(5, result.getSignatureEvidence().stream()
+                .filter(signature -> "新版签署意见".equals(signature.getReason())).count());
     }
 
 

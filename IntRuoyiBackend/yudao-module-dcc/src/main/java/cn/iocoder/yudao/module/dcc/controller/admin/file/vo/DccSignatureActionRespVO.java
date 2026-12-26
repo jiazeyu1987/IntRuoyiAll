@@ -39,6 +39,9 @@ public class DccSignatureActionRespVO {
     @Schema(description = "签名时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime signedAt;
 
+    @Schema(description = "实际完成时间（北京时间），签名人可选")
+    private LocalDateTime businessOccurredAt;
+
     @Schema(description = "动作完成后的受控文件状态", requiredMode = Schema.RequiredMode.REQUIRED, example = "PENDING_MATRIX_REVIEW")
     private String nextStatus;
 }

@@ -82,15 +82,18 @@ test('navigation scrolls to the actual section; highlight follows scrolling and 
   assert.match(read('detail/ReviewSectionNavigation.vue'), /border-bottom-color: #008577; color: #008577/)
 })
 
-test('both review stages have the same five live anchors, including an empty relations section', () => {
+test('native approvals keep five live anchors and external reviews omit the hidden relations section', () => {
   const page = parse(read('detail/index.vue')).descriptor
   const ast = ts.createSourceFile('page.ts', page.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = ['reviewOverviewRef', 'reviewBodyRef', 'reviewTaskRef', 'reviewApplicationRef', 'reviewRelationsRef', 'reviewSections']
   const code = ast.statements.filter(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => names.includes(d.name.getText(ast)))).map(s => s.getText(ast)).join('\n')
-  const env = { ref: vue.ref }
+  const env = { ref: vue.ref, computed: vue.computed, isExternalReviewProcess: vue.ref(false) }
   vm.runInNewContext(ts.transpileModule(code + '\nglobalThis.sections = reviewSections; globalThis.refs = [reviewOverviewRef, reviewBodyRef, reviewTaskRef, reviewApplicationRef, reviewRelationsRef]', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, env)
-  assert.deepEqual(Array.from(env.sections, section => section.label), ['文件概览', '正文与附件', '当前任务', '申请与审批', '关联文件'])
-  env.refs.forEach((ref, index) => { ref.value = { anchor: index }; assert.equal(env.sections[index].element().anchor, index) })
+  assert.deepEqual(Array.from(env.sections.value, section => section.label), ['文件概览', '正文与附件', '当前任务', '申请与审批', '关联文件'])
+  env.refs.forEach((ref, index) => { ref.value = { anchor: index }; assert.equal(env.sections.value[index].element().anchor, index) })
+  env.isExternalReviewProcess.value = true
+  assert.deepEqual(Array.from(env.sections.value, section => section.label), ['文件概览', '正文与附件', '当前任务', '申请与审批'])
+  assert.match(page.template.content, /v-if="!isExternalReviewProcess" ref="reviewRelationsRef"/)
   assert.match(page.template.content, /<ReviewSectionNavigation v-if="isApprovalUploadHandlingPage" :sections="reviewSections"/)
   assert.match(page.template.content, /ref="reviewRelationsRef"[\s\S]*?<DetailRelationsPanel[\s\S]*?<ContentWrap v-else-if="isApprovalUploadHandlingPage"/)
   assert.doesNotMatch(page.template.content, /填写指派信息/)

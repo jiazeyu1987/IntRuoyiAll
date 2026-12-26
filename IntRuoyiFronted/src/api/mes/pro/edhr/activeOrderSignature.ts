@@ -18,6 +18,7 @@ export interface ActiveOrderSignatureEvidence {
     meaningLabel?: string
     reason?: string
     signedAt: string | number | null
+    businessOccurredAt?: string | number | null
     timeZone?: string
     authenticationMethod?: string
     timeEvidenceId?: string

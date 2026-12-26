@@ -904,7 +904,7 @@ public interface MesTeamLeaderDataCleanupMapper {
 
     @Delete({
             "<script>",
-            "DELETE FROM mes_pro_batch_record_execution_signature WHERE tenant_id = #{tenantId} AND execution_id IN",
+            "DELETE FROM mes_batch_record_activity WHERE tenant_id = #{tenantId} AND execution_id IN",
             "<foreach collection='executionIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
             "</script>"
     })

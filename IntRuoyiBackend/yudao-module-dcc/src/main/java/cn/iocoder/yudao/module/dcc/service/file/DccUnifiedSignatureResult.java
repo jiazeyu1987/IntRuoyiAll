@@ -26,5 +26,6 @@ public class DccUnifiedSignatureResult {
     String evidenceHash;
 
     LocalDateTime signedAt;
+    LocalDateTime businessOccurredAt;
 
 }

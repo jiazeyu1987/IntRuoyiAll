@@ -1,5 +1,6 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesProEdhrDeviationHandlingServiceImpl.java","kind":"permission","value":"HH:mm:ss","reason":"偏差签署重试按时分秒对比和显示原签名的实际完成时间。HH:mm:ss 仅用于格式化时间，无菜单、角色权限或租户套餐授权变更。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesWorkOrderAbnormalCloseController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:abnormal","reason":"工单异常处置详情和签名解除沿用异常上报权限，同时校验复核权限、租户和当前订单所属组长。无新增菜单、权限、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesWorkOrderAbnormalCloseController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:review","reason":"工单异常处置沿用现有报工复核权限并同时要求异常上报权限，解除还需本人电子签名。无新增菜单、权限、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue","kind":"permission","value":"mes:pro-process-pool-team-leader:abnormal","reason":"班长工作台处置异常按钮复用已有异常上报和复核权限，仅在本人在制异常订单显示。无新增菜单、权限、角色或租户套餐授权。"},
@@ -5417,6 +5418,11 @@
     {"source":"IntRuoyiFronted/src/views/mes/pro/route/components/RouteProcessSopEditor.vue","kind":"permission","value":"mes:pro-route:query","reason":"工序 SOP 编辑区的历史查询入口沿用流程和版本查看权限，不新增菜单、权限标识、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/route/components/RouteProcessSopEditor.vue","kind":"permission","value":"mes:pro-route:version-query","reason":"工序 SOP 编辑区的历史查询入口沿用流程和版本查看权限，不新增菜单、权限标识、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/route/components/RouteSopLibrary.vue","kind":"permission","value":"dcc:controlled-file:download-read-only","reason":"文控工序 SOP 目录的下载按钮沿用受控文件下载权限，不新增菜单、权限标识、角色或租户套餐授权。"},
-    {"source":"IntRuoyiFronted/src/views/mes/pro/route/components/RouteSopLibrary.vue","kind":"permission","value":"dcc:controlled-file:edit","reason":"文控工序 SOP 目录的下载按钮沿用受控文件下载权限，不新增菜单、权限标识、角色或租户套餐授权。"}
+    {"source":"IntRuoyiFronted/src/views/mes/pro/route/components/RouteSopLibrary.vue","kind":"permission","value":"dcc:controlled-file:edit","reason":"文控工序 SOP 目录的下载按钮沿用受控文件下载权限，不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/signature-governance/components/useDccSignatureSamples.ts","kind":"permission","value":"dcc:controlled-file:signature:manage","reason":"长期留存、周期复核和 CSV 质量包的共用样本选择器沿用文控签名列表管理权限。不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/signature-governance/components/CsvPackageGovernanceListPane.vue","kind":"permission","value":"dcc:controlled-file:query","reason":"CSV 质量包导出签名 PDF 时复用文控证据导出接口既有的文件查询权限，与下载权限二选一，仍要求能读取所选文件。不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/signature-governance/components/CsvPackageGovernanceListPane.vue","kind":"permission","value":"dcc:controlled-file:download","reason":"CSV 质量包导出签名 PDF 时复用文控证据导出接口既有的文件下载权限，与查询权限二选一，仍要求能读取所选文件。不新增菜单、权限标识、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/signature-governance/components/CsvPackageGovernanceListPane.vue","kind":"permission","value":"mes:pro-edhr-batch-execution-archive:query","reason":"CSV 质量包按批次执行编码查询该批次最新归档，复用原批记录归档接口要求的权限。未新增菜单、权限、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/signature-governance/components/CsvPackageGovernanceListPane.vue","kind":"permission","value":"mes:pro-edhr-batch-execution-archive:download","reason":"CSV 质量包按批次执行编码下载核对过批次的已密封归档 PDF，复用原批记录归档接口要求的权限。未新增菜单、权限、角色或租户套餐授权。"}
   ]
 }

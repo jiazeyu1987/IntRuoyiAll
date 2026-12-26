@@ -63,6 +63,17 @@ public interface MesProcessPoolSubmissionReviewMapper extends BaseMapperX<MesPro
                 .last("FOR UPDATE"));
     }
 
+    default MesProcessPoolSubmissionReviewDO selectLatestByEventId(Long eventId) {
+        if (eventId == null) {
+            return null;
+        }
+        return selectOne(new LambdaQueryWrapperX<MesProcessPoolSubmissionReviewDO>()
+                .eq(MesProcessPoolSubmissionReviewDO::getEventId, eventId)
+                .orderByDesc(MesProcessPoolSubmissionReviewDO::getReviewedAt)
+                .orderByDesc(MesProcessPoolSubmissionReviewDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default MesProcessPoolSubmissionReviewDO selectLatestByEventIdForUpdate(Long eventId) {
         if (eventId == null) {
             return null;

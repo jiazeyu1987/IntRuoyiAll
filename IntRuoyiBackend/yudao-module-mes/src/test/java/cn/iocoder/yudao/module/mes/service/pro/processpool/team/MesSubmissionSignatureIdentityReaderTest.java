@@ -105,7 +105,7 @@ class MesSubmissionSignatureIdentityReaderTest {
             var projection=MesProBatchRecordExecutionSignatureDO.builder().id(70L).actorId(7L).actionType(action)
                     .signatureMode("SIMULATION_SESSION").passwordVerified(false).reviewSourceType("MES_ACTIVE_ORDER_SIMULATION")
                     .reviewSourceId(100L).signedAt(signedAt).actorName("Simulation B").build();
-            when(simulations.selectById(70L)).thenReturn(projection);
+            when(simulations.selectSimulationActivity(70L)).thenReturn(projection);
             var result=reader.read(70L,11L,100L,action);
             assertEquals("Simulation B（模拟）",result.getSignerName());
             assertEquals("SIMULATION_SESSION",result.getRole()); assertNull(result.getSignatureId());
@@ -113,6 +113,8 @@ class MesSubmissionSignatureIdentityReaderTest {
             assertThrows(IllegalStateException.class,()->reader.read(70L,11L,100L,action));
         }
         verifyNoInteractions(signatures);
+        verify(simulations, times(4)).selectSimulationActivity(70L);
+        verify(simulations, never()).selectById(70L);
     }
 
     private MesProProcessPoolEventDO event(String action) {

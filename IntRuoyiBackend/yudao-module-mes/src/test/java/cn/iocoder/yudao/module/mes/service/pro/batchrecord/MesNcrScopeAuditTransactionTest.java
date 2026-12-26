@@ -806,7 +806,7 @@ public class MesNcrScopeAuditTransactionTest {
             record.setId(signatureId);
             return signatures.insert(record);
         }).when(records).insert(any(ElectronicSignatureRecordDO.class));
-        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
+        var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         inject(kernel, "signatureRecordMapper", records);
         inject(kernel, "adminUserApi", signatureUsers);
         cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(kernel);
@@ -854,8 +854,11 @@ public class MesNcrScopeAuditTransactionTest {
         inject(business, "adminUserApi", signatureUsers);
         inject(business, "gxpAuditService", actualAudit);
         inject(business, "subjectAdapter", new MesBatchRecordSignatureSubjectAdapter());
-        inject(business, "signatureWriter", tx(new cn.iocoder.yudao.module.signature.service.ElectronicSignatureTransactionExecutor(
-                signatures, actualAudit, List.of(signatureAuthentication), clock)));
+        var writer = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(clock);
+        inject(writer, "signatureRecordMapper", signatures);
+        inject(writer, "gxpAuditService", actualAudit);
+        inject(writer, "authenticationProviders", List.of(signatureAuthentication));
+        inject(business, "electronicSignatureService", tx(writer));
         inject(business, "signatureVerifier", verifiedFacts);
         // Use the real provider, PIN, ledger and evidence verification with a fixed authorized image.
         inject(business, "authorizationService", mock(cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService.class));

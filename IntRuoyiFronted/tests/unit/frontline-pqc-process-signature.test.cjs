@@ -26,7 +26,7 @@ function setup() {
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false),
     activePqcTaskOptionId: ref(), deviceState: {}, describePqcTaskIdentity: t => t.pqcTaskId,
     console: { info() {} }, pqcSignatureDialogVisible: ref(false), pqcRowSignatureTaskId: ref(),
-    pqcSignaturePassword: ref(''), pqcSignatureCredentialType: ref(), pqcMissingInspectionCell: ref(),
+    pqcSignaturePassword: ref(''), pqcMissingInspectionCell: ref(),
     pqcSubmitGuard: { capture: () => () => true }, clearFrontlineError() {},
     showFrontlineError: error => errors.push(String(error)),
     allSwitchablePqcProcessOptions: { value: [{ pqcTaskOptions: rows.value.map(r => r.taskOption) }] },
@@ -39,8 +39,7 @@ function setup() {
     assertPqcFormalSubmissionReady() {}, assertPqcSignatureAndQuantityReady() {},
     assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
     findPqcMissingInspectionCell(task) { checked.push(task.pqcTaskId) },
-    focusPqcMissingInspectionCell(cell) { ctx.pqcMissingInspectionCell.value = cell },
-    getSignatureSettings: () => ({ credentialType: 'PIN' })
+    focusPqcMissingInspectionCell(cell) { ctx.pqcMissingInspectionCell.value = cell }
   }
   const api = loadPanelFunctions([
     'isFrontlinePqcProcess', 'isSameProcess', 'pqcSignatureGroups', 'pqcInspectionCellSpanMethod',

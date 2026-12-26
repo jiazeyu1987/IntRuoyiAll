@@ -164,7 +164,8 @@ public class MesActiveOrderSignatureEvidenceService {
             var correction = correctionEvidence.verifyRelated(detail, correctionMatches.get(0));
             return new Result(detail.getActiveOrderId(), correction.signerName(), correction.evidence(), correction.verification());
         }
-        ElectronicSignatureEvidenceDTO evidence = signatureQueryService.getById(signatureId);
+        var inspection = signatureQueryService.inspect(signatureId);
+        ElectronicSignatureEvidenceDTO evidence = inspection.evidence();
         if (evidence != null && Objects.equals(evidence.id(), signatureId) && "BPM".equals(evidence.moduleCode())) {
             return readBpmMarketRelease(detail, related, evidence);
         }
@@ -177,7 +178,7 @@ public class MesActiveOrderSignatureEvidenceService {
                 || evidence.canonicalContentJson() == null || evidence.canonicalContentJson().isBlank()) {
             throw exception(EVIDENCE_INVALID);
         }
-        var diagnostic = signatureQueryService.verifyEvidence(evidence.id());
+        var diagnostic = inspection.verification();
         requireVerification(evidence, diagnostic);
         JSONObject content = JSON.parseObject(diagnosticBusinessContent(evidence, diagnostic));
         String[] subject = new String(Base64.getUrlDecoder().decode(evidence.subjectId()), StandardCharsets.UTF_8)
@@ -455,9 +456,8 @@ public class MesActiveOrderSignatureEvidenceService {
             throw exception(VERIFICATION_INVALID);
         if ("CONSISTENT".equals(verification.timeConsistencyStatus()) && !"SERVER_CLOCK".equals(verification.timeSource()))
             throw exception(VERIFICATION_INVALID);
-        String overall = "V2".equals(verification.evidenceFormatVersion())
-                ? dimensions.stream().allMatch("CONSISTENT"::equals) ? "VALID" : "MISMATCH"
-                : dimensions.contains("MISMATCH") ? "MISMATCH" : dimensions.contains("MISSING") ? "INCOMPLETE" : "VALID";
+        String overall = ElectronicSignatureVerificationDTO.overallStatus(verification.digestStatus(),
+                verification.timeConsistencyStatus(), verification.auditBindingStatus());
         if (!Objects.equals(overall, verification.verificationStatus())) throw exception(VERIFICATION_INVALID);
     }
 
@@ -627,6 +627,9 @@ public class MesActiveOrderSignatureEvidenceService {
                 || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(verifiedContent(evidence.id()).businessContentJson()))) {
             throw exception(EVIDENCE_INVALID);
         }
+        if (!MesCorrectionSignatureEvidenceReader.matchesChallenge(new GxpAuditEvidence("SIGNATURE_CHALLENGE",
+                evidence.id().toString(), null, subject[16], "SIGNED_CORRECTION_REQUEST_V3"), revision,
+                revisionMapper.selectListByEventId(revision.getEventId()))) throw exception(EVIDENCE_INVALID);
         requireCorrectionAudit(evidence, event, review, revision, snapshot.getLong("supersededReviewId"),
                 activeOrderId, payloadHash, subject[16], tenantId);
         String signerName = revisionSignature.getActorName();
@@ -675,8 +678,9 @@ public class MesActiveOrderSignatureEvidenceService {
         var evidences = JsonUtils.parseArray(audit.getEvidenceManifestJson(), GxpAuditEvidence.class);
         if (evidences == null || evidences.size() != 3) throw exception(EVIDENCE_INVALID);
         var challenges = evidences.stream().filter(item -> item != null && "SIGNATURE_CHALLENGE".equals(item.evidenceType())
-                && signatureId.equals(item.sourceId()) && item.sourceVersion() == null && challenge.equals(item.sha256())).toList();
-        if (challenges.size() != 1 || !MesCorrectionSignatureEvidenceReader.matchesChallenge(challenges.get(0), revision))
+                && signatureId.equals(item.sourceId()) && item.sourceVersion() == null && challenge.equals(item.sha256())
+                && "SIGNED_CORRECTION_REQUEST_V3".equals(item.role())).toList();
+        if (challenges.size() != 1)
             throw exception(EVIDENCE_INVALID);
         Set<GxpAuditEvidence> expectedEvidences = Set.of(
                 new GxpAuditEvidence("SIGNATURE", signatureId, null, signature.contentHash(), "PQC_INSPECTION_CORRECTION"),

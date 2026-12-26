@@ -331,3 +331,17 @@ test('same-version application ordinals follow submission time and omit unknown 
   refs[0].value[1].submittedAt = undefined
   assert.equal(ordinal('approved'), undefined)
 })
+
+test('签名时间、实际完成时间和节点处理时间单独保留，缺少签名姓名时不读取当前账号', () => {
+  const { file, evidence } = fixture()
+  evidence.signatures[0].businessOccurredAt = '2026-11-10 18:30:00'
+  evidence.nodeRecords[0].occurredAt = '2026-11-11 10:00:03'
+  const [, row] = api.buildControlledApprovalRows(file, evidence, 'round')
+  assert.equal(row.time, '2026-11-11 10:00:03')
+  assert.equal(row.signedAt, '2026-11-11 10:00:00')
+  assert.equal(row.businessOccurredAt, '2026-11-10 18:30:00')
+  file.signatureSummaries[0].actorNicknameSnapshot = null
+  const [, onlySignature] = api.buildControlledApprovalRows(file, undefined, 'round', new Map([[2, '后改的姓名']]))
+  assert.equal(onlySignature.actor, '签名人未记录')
+  assert.equal(onlySignature.businessOccurredAt, undefined)
+})

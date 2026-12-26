@@ -134,11 +134,14 @@
           <p v-for="line in differences" :key="line">{{ line }}</p>
           <p v-if="!differences.length">报工数据未修改，请核对原记录。</p>
           <label>更正原因<textarea v-model="reason" :disabled="saving" maxlength="500"></textarea></label>
-          <div>{{ employeeSigns ? '原员工签名' : '班长签名' }}
-            <SignatureCredentialInput :signature="signatureFields" v-model="password" :disabled="saving" :frontline-scope="employeeSigns ? signatureScope : undefined" />
-          </div>
+      <ElectronicSignatureDialog v-model="signatureOpen" title="确认重新提交"
+        v-model:credential="password" :signature="signatureFields"
+        :confirm-action="submit" :loading="saving"
+        :field-error="error" :credential-label="employeeSigns ? '原员工签名' : '班长签名'" :input-attrs="{ frontlineScope: employeeSigns ? signatureScope : undefined }">
+        <p>{{ reason }}</p>
+      </ElectronicSignatureDialog>
           <p v-if="error" role="alert" class="invalid">{{ error }}</p>
-          <button type="button" class="submit" :disabled="saving" @click="submit">{{ saving ? '提交中…' : '确认重新提交' }}</button>
+          <button type="button" class="submit" :disabled="saving" @click="signatureOpen = true">{{ saving ? '提交中…' : '确认重新提交' }}</button>
         </template>
       </section>
     </div>
@@ -152,12 +155,13 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { handoffNavigationContext } from '@/api/mes/pro/handoff'
 import { correctProcessPoolProductionReport } from '@/api/mes/pro/processpool/eventRevision'
 import type { ProcessPoolTimelineDeviceParameterReadingVO } from '@/api/mes/pro/processpool'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { formatParameterRanges, inParameterRanges, parameterReadingError } from '../shared/parameterRanges'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import { buildReturnRequest, createReturnDraft, isProductionReturnTask, type ProductionReturn, type ProductionReturnScope, type ReturnedMaterialProgress } from './productionRejectedReport'
+const signatureOpen = ref(false)
 const signatureFields = createSignature()
 
 const props = defineProps<{
@@ -277,6 +281,7 @@ const submit = async () => {
     }
     const revision = await correctProcessPoolProductionReport({ ...request, ...signatureFields.capture() })
     if (!Number.isSafeInteger(revision) || revision <= 0) throw new Error('未收到有效的报工更正结果，请联系班长核对。')
+    signatureOpen.value = false
     approval.publishEdhrSuccess(success)
     if (active && approval.isCurrent(success.session.key)) emit('corrected')
   } catch (cause) {

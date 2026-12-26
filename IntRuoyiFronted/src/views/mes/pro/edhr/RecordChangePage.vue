@@ -219,6 +219,7 @@
         <el-descriptions-item v-if="selectedChange?.newExecutionId" label="补录新修订">{{ selectedChange.newExecutionId }}</el-descriptions-item>
         <el-descriptions-item label="上一申请轮次">{{ selectedChange?.previousChangeEventId || '--' }}</el-descriptions-item>
         <el-descriptions-item label="决定原因" :span="2">{{ selectedChange?.decisionReason || '--' }}</el-descriptions-item>
+        <el-descriptions-item label="审批备注" :span="2">{{ selectedChange?.approvalComment || '--' }}</el-descriptions-item>
         <el-descriptions-item label="指定审批人">{{ selectedChange?.approverUserId || '--' }}</el-descriptions-item>
         <el-descriptions-item label="审批待办">{{ selectedChange?.approvalWorkTaskId || '--' }}</el-descriptions-item>
         <el-descriptions-item label="原因分类">{{ selectedChange?.reasonCategory || '--' }}</el-descriptions-item>
@@ -226,6 +227,7 @@
           {{ formatEdhrDateTime(selectedChange?.requestedAt) }}
         </el-descriptions-item>
         <el-descriptions-item label="原因说明" :span="2">{{ selectedChange?.reasonText || '--' }}</el-descriptions-item>
+        <el-descriptions-item label="申请备注" :span="2">{{ selectedChange?.remark || '--' }}</el-descriptions-item>
       </el-descriptions>
 
       <el-button v-if="selectedChange?.canResubmit" type="primary" @click="openDecision(selectedChange!, 'resubmit')">补正并重新提交</el-button>
@@ -262,7 +264,12 @@
         </el-collapse-item>
       </el-collapse>
     </Dialog>
-    <Dialog :title="actionMode === 'approve' ? '审批记录变更' : actionMode === 'resubmit' ? '补正并重新提交' : actionMode === 'submit' ? '提交补录草稿' : '申请记录变更'" v-model="actionVisible" width="560px">
+    <ElectronicSignatureDialog :title="actionMode === 'approve' ? '审批记录变更' : actionMode === 'resubmit' ? '补正并重新提交' : actionMode === 'submit' ? '提交补录草稿' : '申请记录变更'" v-model="actionVisible" width="560px"
+      v-model:credential="actionForm.password"
+      :signature="actionFields"
+      :confirm-action="() => performAction(false)"
+      :loading="actionLoading"
+    >
       <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon class="mb-12px" />
       <el-form label-width="100px" @submit.prevent>
         <template v-if="actionMode === 'request'">
@@ -301,15 +308,14 @@
         <el-form-item v-if="actionMode !== 'approve'" label="审批人" required>
           <RecordChangeUserSelect v-model="actionForm.approverUserId" :load-user-options="getEdhrRecordChangeApprovers" exclude-current-user placeholder="请选择本次变更审批人" />
         </el-form-item>
-        <el-form-item label="签名凭据" required><SignatureCredentialInput :signature="actionFields" v-if="actionVisible" v-model="actionForm.password" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="actionForm.comment" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item :label="actionMode === 'approve' ? '审批备注' : '申请备注'"><el-input v-model="actionForm.comment" type="textarea" :rows="2" /></el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="actionVisible = false">取消</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="actionVisible = false">取消</el-button>
         <el-button v-if="actionMode === 'request' && actionForm.changeType === 'SUPPLEMENT'" :loading="actionLoading" @click="performAction(true)">保存草稿</el-button>
-        <el-button type="primary" :loading="actionLoading" @click="performAction(false)">{{ actionMode === 'approve' ? '签名确认决定' : '签名提交' }}</el-button>
+        <el-button type="primary" :loading="actionLoading" @click="confirm">{{ actionMode === 'approve' ? '签名确认决定' : '签名提交' }}</el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
   </ContentWrap>
 </template>
 
@@ -317,7 +323,7 @@
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {
   edhrDateTimeFormatter,
@@ -375,7 +381,7 @@ const openDecision = (row: EdhrRecordChangeRespVO, mode: 'submit' | 'approve' | 
 }
 const performAction = async (draft: boolean) => {
   if (actionLoading.value) return
-  if (!actionForm.password.trim()) { actionError.value = '请输入本人签名凭据。'; return }
+  if (!draft && !actionForm.password.trim()) { actionError.value = '请输入本人签名凭据。'; return }
   if (!draft && actionMode.value !== 'approve' && !actionForm.approverUserId) { actionError.value = '请选择本次变更审批人。'; return }
   if (actionMode.value === 'request' && (!parsePositiveRouteQueryId(actionForm.batchExecutionId) || !actionForm.reasonCategory.trim() || !actionForm.reasonText.trim() || (actionForm.targetScope === 'EXECUTION' && !parsePositiveRouteQueryId(actionForm.executionId)))) {
     actionError.value = '请填写完整的变更对象与变更原因。'; return
@@ -384,11 +390,16 @@ const performAction = async (draft: boolean) => {
   if (actionMode.value === 'approve' && decision.value !== 'APPROVE' && !decisionReason.value.trim()) { actionError.value = '请填写决定原因。'; return }
   actionLoading.value = true; actionError.value = ''
   try {
-    if (actionMode.value === 'request') {
-      const payload = { ...(draft ? {} : actionFields.capture()), ...actionForm, approverUserId: actionForm.approverUserId ? actionForm.approverUserId : undefined,
+    if (draft) {
+      if (actionMode.value !== 'request' || actionForm.changeType !== 'SUPPLEMENT') {
+        throw new Error('只有补录申请可以保存草稿。')
+      }
+      const { batchExecutionId, executionId, reasonCategory, reasonText, comment } = actionForm
+      await saveSupplementDraft({ batchExecutionId, executionId, reasonCategory, reasonText, comment })
+    } else if (actionMode.value === 'request') {
+      const payload = { ...actionFields.capture(), ...actionForm, approverUserId: actionForm.approverUserId ? actionForm.approverUserId : undefined,
         executionId: actionForm.targetScope === 'EXECUTION' ? actionForm.executionId : undefined }
-      if (draft) await saveSupplementDraft(payload)
-      else if (actionForm.changeType === 'VOID') await requestVoidExecution(payload)
+      if (actionForm.changeType === 'VOID') await requestVoidExecution(payload)
       else if (actionForm.changeType === 'SUPPLEMENT') await requestSupplement(payload)
       else if (actionForm.targetScope === 'BATCH') await requestReopenBatch(payload)
       else await requestReopenExecution(payload)
@@ -397,7 +408,7 @@ const performAction = async (draft: boolean) => {
       const payload = { changeEventId: actionRecord.value.id, ...actionFields.capture(), password: actionForm.password, comment: actionForm.comment,
         approverUserId: actionForm.approverUserId ? actionForm.approverUserId : undefined }
       if (actionMode.value === 'resubmit') await resubmitEdhrRecordChange({ ...payload, reasonCategory: actionForm.reasonCategory, reasonText: actionForm.reasonText })
-      else if (actionMode.value === 'approve' && decision.value !== 'APPROVE') await decideEdhrRecordChange({ changeEventId: actionRecord.value.id, ...actionFields.capture(), password: actionForm.password, decision: decision.value, reason: decisionReason.value })
+      else if (actionMode.value === 'approve' && decision.value !== 'APPROVE') await decideEdhrRecordChange({ ...payload, decision: decision.value, reason: decisionReason.value })
       else if (actionMode.value === 'submit') await submitSupplement(payload)
       else if (actionRecord.value.changeType === 'VOID' && actionRecord.value.targetScope === 'EXECUTION') await approveVoidExecution(payload)
       else if (actionRecord.value.changeType === 'SUPPLEMENT') await approveSupplement(payload)

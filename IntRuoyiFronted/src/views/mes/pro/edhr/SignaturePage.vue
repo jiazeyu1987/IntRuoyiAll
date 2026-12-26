@@ -175,7 +175,7 @@
           </el-table-column>
           <el-table-column v-if="isSignatureColumnVisible('actorUsernameSnapshot')" label="账号" prop="actorUsernameSnapshot" :min-width="getSignatureColumnMinWidthString('actorUsernameSnapshot', 130)" v-bind="sortColumnAttrs('actorUsernameSnapshot')">
             <template #default="{ row }">
-              {{ row.actorUsernameSnapshot || '旧版证据未记录' }}
+              {{ formatSnapshotValue(row.actorUsernameSnapshot) }}
             </template>
           </el-table-column>
           <el-table-column v-if="isSignatureColumnVisible('actorDeptPost')" label="部门/岗位" prop="actorDeptPost" :min-width="getSignatureColumnMinWidthString('actorDeptPost', 170)" v-bind="sortColumnAttrs('actorDeptPost')">
@@ -270,6 +270,7 @@ const SIGNATURE_ACTION_LABELS: Record<EdhrSignatureActionType, string> = {
   FIELD_CHANGE: '字段变更',
   FORM_REVIEW: '表单复核',
   SUBMIT: '提交审批',
+  RECORD_CHANGE_REQUEST: '变更申请',
   REVIEW_APPROVE: '审核签名',
   APPROVE: '最终批准',
   REJECT: '审批驳回',
@@ -377,9 +378,9 @@ const formatSignatureTimeMode = (signatureTimeMode?: EdhrSignatureSummaryVO['sig
 }
 
 const formatSnapshotValue = (value?: string | number | null) => {
-  if (value === undefined || value === null) return '旧版证据未记录'
+  if (value === undefined || value === null) return '未记录'
   const text = String(value).trim()
-  return text || '旧版证据未记录'
+  return text || '未记录'
 }
 
 const formatSignatureSignedAt = (signedAt?: string | number | Date) => formatEdhrDateTime(signedAt, '')

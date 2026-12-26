@@ -154,11 +154,11 @@
 </template>
 
 <script setup lang="ts">
-import { signatureFieldsOf } from '@/components/SignatureCredentialInput/signatureTime'
 import { ShowroomAdminApi } from '@/api/showroom-admin'
 import { useUserStore } from '@/store/modules/user'
 import { dateTimeValueFormatter, formatDateTimeValue } from '@/utils/formatTime'
 import ShowroomApprovalSignatureDialog from './ShowroomApprovalSignatureDialog.vue'
+import { submitShowroomApproval, type ShowroomApprovalSignaturePayload } from './submitApproval'
 import {
   normalizeApprovalDetail,
   normalizeApprovalPage,
@@ -184,7 +184,6 @@ const activeId = ref<number | null>(null)
 const activeDetail = ref<ShowroomApprovalDetailRecord | null>(null)
 const signatureDialogVisible = ref(false)
 const signatureDialogMode = ref<'approve' | 'reject'>('approve')
-const approvalComment = ref('')
 
 const filters = reactive({
   targetType: '',
@@ -284,12 +283,11 @@ const openSignatureDialog = (mode: 'approve' | 'reject') => {
   if (!activeDetail.value || !currentUserId.value) {
     throw new Error('当前登录用户缺失，无法执行审批动作')
   }
-  approvalComment.value = ''
   signatureDialogMode.value = mode
   signatureDialogVisible.value = true
 }
 
-const handleSignatureConfirm = async (payload: import('@/components/SignatureCredentialInput/signatureTime').SignatureFields & { password: string; comment: string }) => {
+const handleSignatureConfirm = async (payload: ShowroomApprovalSignaturePayload) => {
   if (!activeDetail.value || !currentUserId.value) {
     throw new Error('当前登录用户缺失，无法执行审批动作')
   }
@@ -297,46 +295,16 @@ const handleSignatureConfirm = async (payload: import('@/components/SignatureCre
     message.error('请输入所选签名方式的六位 PIN 码或密码')
     return
   }
-  approvalComment.value = payload.comment
-  if (signatureDialogMode.value === 'reject' && !approvalComment.value) {
+  if (signatureDialogMode.value === 'reject' && !payload.comment) {
     message.error('请输入驳回原因')
     return
   }
   actionLoading.value = true
   try {
-    const data = {
-      id: activeDetail.value.changeRequest.changeRequestId,
-      reviewerUserId: currentUserId.value,
-      ...signatureFieldsOf(payload),
-      password: payload.password
-    }
-    const isPublicityStage = activeDetail.value.changeRequest.status === 'PENDING_GAOXIN_APPROVAL'
-    if (signatureDialogMode.value === 'reject') {
-      if (isPublicityStage) {
-        await ShowroomAdminApi.gaoxinReject({
-          ...data,
-          reason: approvalComment.value
-        })
-      } else {
-        await ShowroomAdminApi.supervisorReject({
-          ...data,
-          reason: approvalComment.value
-        })
-      }
-      message.success('已驳回并退回发起人')
-    } else if (isPublicityStage) {
-      await ShowroomAdminApi.gaoxinApprove({
-        ...data,
-        comment: approvalComment.value || undefined
-      })
-      message.success('企宣审批已完成')
-    } else {
-      await ShowroomAdminApi.supervisorApprove({
-        ...data,
-        comment: approvalComment.value || undefined
-      })
-      message.success('主管审批已完成')
-    }
+    const result = await submitShowroomApproval(
+      activeDetail.value.changeRequest, currentUserId.value, signatureDialogMode.value, payload
+    )
+    message.success(result)
     signatureDialogVisible.value = false
     await refreshAfterAction()
   } finally {

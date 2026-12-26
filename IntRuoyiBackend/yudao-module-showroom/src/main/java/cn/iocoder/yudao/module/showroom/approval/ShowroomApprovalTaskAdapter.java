@@ -294,7 +294,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
                 .comment(signature == null ? null : signature.comment())
                 .status(action)
                 .evidenceType(evidenceType)
-                .domainReferenceId("showroom_change_request_signature:" + (signature == null ? request.changeRequestId() : signature.id()))
+                .domainReferenceId(signature == null ? "showroom_change_request:" + request.changeRequestId() : "system_electronic_signature:" + signature.id())
                 .build();
     }
 

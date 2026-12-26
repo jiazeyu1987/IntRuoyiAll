@@ -976,7 +976,12 @@
       </div>
     </Dialog>
 
-    <Dialog title="申请重开电子批记录批次" v-model="reopenDialogVisible" width="560px">
+    <ElectronicSignatureDialog title="申请重开电子批记录批次" v-model="reopenDialogVisible" width="560px"
+      v-model:credential="reopenForm.password"
+      :signature="reopenFields"
+      :confirm-action="submitReopenBatch"
+      :loading="reopenLoading"
+    >
       <el-alert
         v-if="reopenError"
         :title="reopenError"
@@ -1014,12 +1019,6 @@
         <el-form-item label="审批人" required>
           <RecordChangeUserSelect v-model="reopenApproverUserId" :load-user-options="getEdhrRecordChangeApprovers" exclude-current-user placeholder="请选择本次变更审批人" />
         </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="reopenFields" v-if="reopenDialogVisible"
-            v-model="reopenForm.password"
-            @keyup.enter="submitReopenBatch"
-          />
-        </el-form-item>
         <el-form-item label="备注">
           <el-input
             v-model="reopenForm.comment"
@@ -1029,13 +1028,13 @@
           />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="reopenDialogVisible = false">取 消</el-button>
-        <el-button type="primary" :loading="reopenLoading" @click="submitReopenBatch"
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="reopenDialogVisible = false">取 消</el-button>
+        <el-button type="primary" :loading="reopenLoading" @click="confirm"
           >提交申请</el-button
         >
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
     <Dialog title="重新执行同生产批号" v-model="reexecuteDialogVisible" width="560px">
       <el-alert
@@ -1088,7 +1087,12 @@
       </template>
     </Dialog>
 
-    <Dialog :title="currentSkipDialogTitle" v-model="specialNodeSkipDialogVisible" width="560px">
+    <ElectronicSignatureDialog :title="currentSkipDialogTitle" v-model="specialNodeSkipDialogVisible" width="560px"
+      v-model:credential="specialNodeSkipForm.password"
+      :signature="skipFields"
+      :confirm-action="submitSpecialNodeSkip"
+      :loading="specialNodeSkipLoading"
+    >
       <el-alert
         v-if="specialNodeSkipError"
         :title="specialNodeSkipError"
@@ -1107,12 +1111,6 @@
             type="textarea"
             :rows="3"
             placeholder="请输入跳过原因，便于归档和审计复核"
-          />
-        </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput :signature="skipFields" v-if="specialNodeSkipDialogVisible"
-            v-model="specialNodeSkipForm.password"
-            @keyup.enter="submitSpecialNodeSkip"
           />
         </el-form-item>
         <el-form-item v-if="!currentSkipTaskIsOptional" label="待提交附件">
@@ -1134,13 +1132,13 @@
           </div>
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="specialNodeSkipDialogVisible = false">取 消</el-button>
-        <el-button type="warning" :loading="specialNodeSkipLoading" @click="submitSpecialNodeSkip">
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="specialNodeSkipDialogVisible = false">取 消</el-button>
+        <el-button type="warning" :loading="specialNodeSkipLoading" @click="confirm">
           签名并跳过
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
     <Dialog
       title="完成特殊节点"
@@ -1452,7 +1450,12 @@
       />
     </el-drawer>
 
-    <Dialog title="电子签名确认" v-model="releaseSignatureConfirmVisible" width="460px">
+    <ElectronicSignatureDialog title="电子签名确认" v-model="releaseSignatureConfirmVisible" width="460px"
+      v-model:credential="releaseSignatureForm.password"
+      :signature="releaseFields"
+      :confirm-action="confirmReleaseSignatureSubmit"
+      :loading="releaseSignatureSubmitting"
+    >
       <el-alert
         v-if="releaseSignatureError"
         :title="releaseSignatureError"
@@ -1469,12 +1472,6 @@
         class="edhr-batch-detail__dialog-alert"
       />
       <el-form label-width="110px">
-        <el-form-item label="电子签名" required>
-          <SignatureCredentialInput :signature="releaseFields" v-if="releaseSignatureConfirmVisible"
-            v-model="releaseSignatureForm.password"
-            @keyup.enter="confirmReleaseSignatureSubmit"
-          />
-        </el-form-item>
         <el-form-item label="放行说明">
           <el-input
             v-model="releaseSignatureForm.approvalOpinion"
@@ -1484,17 +1481,17 @@
           />
         </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="releaseSignatureConfirmVisible = false">取 消</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="releaseSignatureConfirmVisible = false">取 消</el-button>
         <el-button
           type="primary"
           :loading="releaseSignatureSubmitting"
-          @click="confirmReleaseSignatureSubmit"
+          @click="confirm"
         >
           确认放行
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
 
     <Dialog title="放行退回" v-model="releaseReturnDialogVisible" width="460px">
       <el-alert
@@ -1552,7 +1549,7 @@ import { preferredOption, readPreference, rememberPreference } from '@/hooks/web
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'
 import { useTestMode } from '@/store/modules/testMode'
@@ -4941,7 +4938,7 @@ const submitReopenBatch = async () => {
       approverUserId: reopenApproverUserId.value,
       reasonCategory: reopenForm.reasonCategory,
       reasonText: reopenForm.reasonText.trim(),
-      ...reopenFields.capture(), password: reopenForm.password.trim(),
+      ...reopenFields.capture(), password: reopenForm.password,
       comment: reopenForm.comment.trim() || undefined
     })
     reopenDialogVisible.value = false
@@ -5210,8 +5207,8 @@ const runReleaseSignatureConfirmAction = async (
 }
 
 const submitReleaseByOwnerSignature = async (releaseTransactionId: string) => {
-  const password = releaseTransactionForm.password.trim()
-  if (!password) {
+  const password = releaseTransactionForm.password
+  if (!password.trim()) {
     throw new Error('负责人电子签名凭据不能为空。')
   }
   return await submitEdhrRelease({
@@ -5550,7 +5547,7 @@ const submitSpecialNodeSkip = async () => {
     await skipEdhrBatchSpecialNode({
       taskId,
       reason: specialNodeSkipForm.reason.trim(),
-      ...skipFields.capture(), password: specialNodeSkipForm.password.trim(),
+      ...skipFields.capture(), password: specialNodeSkipForm.password,
       attachments: currentSkipTaskIsOptional.value ? [] : buildSpecialNodeSubmitAttachments(taskId)
     })
     specialNodeSkipDialogVisible.value = false

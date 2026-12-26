@@ -173,7 +173,7 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
   return {
     ...api, auth, cache, keys, protectedKeys, before, mutations, businessCalls, refreshCalls,
     prompts, location, refreshStarted, refreshGate,
-    request: (name = 'protected') => api.service.get(`/session-fixture/${name}`)
+    request: (name = 'protected', options) => api.service.get(`/session-fixture/${name}`, options)
   }
 }
 
@@ -402,5 +402,100 @@ for (const refreshPayload of [undefined, { code: 401, msg: '刷新令牌已过�
     assert.equal(h.auth.getRefreshToken(), anotherLogin.refreshToken)
     assert.equal(h.businessCalls.length, 1)
     assert.equal(h.location.href, 'https://session-fixture.invalid/dcc/controlled-file/view?id=186')
+  })
+}
+
+test('closing the first page does not cancel renewal for another live request', async () => {
+  const h = session({ holdRefresh: true })
+  let active = true
+  const first = assert.rejects(h.request('first', { isRequestContextCurrent: () => active }),
+    error => error.code === 'REQUEST_CONTEXT_EXPIRED')
+  await h.refreshStarted.promise
+  const second = h.request('second', { isRequestContextCurrent: () => true })
+  await flush()
+  active = false
+  h.refreshGate.resolve()
+  await first
+  assert.equal((await second).data.url, '/session-fixture/second')
+  assert.deepEqual(h.businessCalls.map(call => call.url),
+    ['/session-fixture/first', '/session-fixture/second', '/session-fixture/second'])
+  assert.equal(h.refreshCalls.length, 1)
+  assert.equal(h.businessCalls[2].authorization, 'Bearer unit-new-access')
+  assertNewTokenPair(h)
+  assertPreservedIdentity(h)
+})
+
+for (const [name, changeTenant] of [
+  ['tenant', h => h.auth.setTenantId(2)],
+  ['visited tenant', h => h.auth.setVisitTenantId(3)],
+  ['visited tenant switched back', h => {
+    const initial = h.auth.getVisitTenantId()
+    h.auth.setVisitTenantId(3)
+    h.auth.setVisitTenantId(initial)
+  }]
+]) {
+  for (const refreshPayload of [undefined, { code: 401, msg: '刷新令牌已过期' }]) {
+    test(name + ' change discards late renewal ' + (refreshPayload ? 'failure' : 'success'), async () => {
+      const h = session({ holdRefresh: true, refreshPayload })
+      const request = assert.rejects(h.request(), error => error.code === 'REQUEST_CONTEXT_EXPIRED')
+      await h.refreshStarted.promise
+      changeTenant(h)
+      const mutations = h.mutations.length
+      h.refreshGate.resolve()
+      await request
+      assert.equal(h.mutations.length, mutations)
+      assert.equal(h.businessCalls.length, 1)
+      assert.equal(h.prompts.length, 0)
+      assert.equal(h.location.href, 'https://session-fixture.invalid/dcc/controlled-file/view?id=186')
+    })
+  }
+}
+
+test('a new tenant starts its own renewal while the previous tenant is still waiting', async () => {
+  const h = session({ holdRefresh: true })
+  const old = assert.rejects(h.request('old'), error => error.code === 'REQUEST_CONTEXT_EXPIRED')
+  await h.refreshStarted.promise
+  h.auth.setTenantId(2)
+  const current = h.request('current')
+  await flush()
+  h.refreshGate.resolve()
+  await old
+  assert.equal((await current).data.url, '/session-fixture/current')
+  assert.deepEqual(h.refreshCalls.map(call => String(call.tenant)), ['1', '2'])
+  assert.deepEqual(h.businessCalls.map(call => call.url),
+    ['/session-fixture/old', '/session-fixture/current', '/session-fixture/current'])
+  assert.equal(String(h.businessCalls[2].tenant), '2')
+  assert.equal(h.auth.getAccessToken(), newTokens.accessToken)
+  assert.equal(h.auth.getRefreshToken(), newTokens.refreshToken)
+  assert.deepEqual(h.mutations.map(entry => entry.key), [h.keys.TenantId, 'REFRESH_TOKEN', 'ACCESS_TOKEN'])
+})
+
+for (const change of ['login', 'visit', 'logout']) {
+  test('a delayed 401 cannot replay an old write after ' + change, async () => {
+    const h = session()
+    const started = deferred()
+    const gate = deferred()
+    let attempts = 0
+    const result = Promise.allSettled([h.service.post('/session-fixture/approval', { approval: true }, {
+      adapter: async config => {
+        attempts++
+        started.resolve()
+        await gate.promise
+        return { config, data: { code: attempts === 1 ? 401 : 200 }, headers: {}, status: 200, statusText: 'OK' }
+      }
+    })])
+    await started.promise
+    if (change === 'login') h.auth.setToken({ accessToken: 'other-access', refreshToken: 'other-refresh' })
+    if (change === 'visit') h.auth.setVisitTenantId(8)
+    if (change === 'logout') h.auth.removeToken()
+    const mutations = h.mutations.length
+    gate.resolve()
+    const [settled] = await result
+    assert.equal(attempts, 1)
+    assert.equal(h.refreshCalls.length, 0)
+    assert.equal(h.mutations.length, mutations)
+    assert.equal(h.location.href, 'https://session-fixture.invalid/dcc/controlled-file/view?id=186')
+    assert.equal(settled.status, 'rejected')
+    assert.equal(settled.reason.code, 'REQUEST_CONTEXT_EXPIRED')
   })
 }

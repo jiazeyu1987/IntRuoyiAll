@@ -154,7 +154,7 @@ class MesSignatureContentProtocolTest {
         ReflectionTestUtils.setField(auditWriter, "policyActivationMapper", activations);
         ReflectionTestUtils.setField(auditWriter, "policyOperationMapper", policies);
         ReflectionTestUtils.setField(auditWriter, "eventRelationMapper", relations);
-        writer = new ElectronicSignatureServiceImpl();
+        writer = new ElectronicSignatureServiceImpl(java.time.Clock.systemUTC());
         var systemIdentity=mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         var employeeIdentity=mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
         when(systemIdentity.identityDomain()).thenReturn("SYSTEM_USER"); when(employeeIdentity.identityDomain()).thenReturn("MES_EMPLOYEE_PROFILE");
@@ -202,6 +202,53 @@ class MesSignatureContentProtocolTest {
     }
 
     @Test
+    void personnelAfterStateSurvivesVerifiedReadAndIdempotentRetryWithoutSamplingNewOrganization() {
+        var directory = mock(cn.iocoder.yudao.module.system.service.user.AdminUserService.class);
+        var departments = mock(cn.iocoder.yudao.module.system.service.dept.DeptService.class);
+        var posts = mock(cn.iocoder.yudao.module.system.service.dept.PostService.class);
+        var permissions = mock(cn.iocoder.yudao.module.system.service.permission.PermissionService.class);
+        var roles = mock(cn.iocoder.yudao.module.system.service.permission.RoleService.class);
+        var signer = new AdminUserDO();
+        signer.setId(7L);
+        signer.setUsername("signer-before-transfer");
+        signer.setNickname("签署时姓名");
+        signer.setDeptId(8L);
+        when(directory.getUser(7L)).thenReturn(signer);
+        var dept = new cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO();
+        dept.setName("签署时部门");
+        when(departments.getDept(8L)).thenReturn(dept);
+        var signingAdapter = new MesBatchRecordSignatureSubjectAdapter(directory,
+                new MesBatchRecordSignatureActorSnapshot(departments, posts, permissions, roles));
+        ReflectionTestUtils.setField(writer, "subjectAdapters", List.of(signingAdapter));
+        String subject = realSubject("APPROVE", "审批节点");
+        var command = command(subject, MODULE, TYPE, "APPROVE", sha(subject), "批准");
+
+        var first = writer.sign(command);
+        var verified = verifiedFacts.requireVerifiedFact(first.signatureId());
+        assertEquals("VALID", verified.verification().verificationStatus());
+        assertDoesNotThrow(() -> parse(verified, 1L));
+        String frozen = storedRecord.getAfterContentJson();
+        assertEquals(sha(frozen), storedRecord.getAfterContentHash());
+        var personnel = tree(frozen).path("personnelSnapshot");
+        assertEquals("signer-before-transfer", personnel.path("actorUsernameSnapshot").asText());
+        assertEquals("签署时部门", personnel.path("actorDeptNameSnapshot").asText());
+        assertEquals("CAPTURED_PARTIAL_ORG", personnel.path("snapshotStatus").asText());
+
+        signer.setUsername("current-account");
+        dept.setName("当前部门");
+        when(records.selectOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(storedRecord);
+        clearInvocations(directory, departments, posts, permissions, roles);
+        var retried = writer.sign(command);
+        assertEquals(first.signatureId(), retried.signatureId());
+        assertEquals(frozen, storedRecord.getAfterContentJson());
+        verifyNoInteractions(directory, departments, posts, permissions, roles);
+        var reread = verifiedFacts.requireVerifiedFact(first.signatureId());
+        assertEquals("VALID", reread.verification().verificationStatus());
+        assertDoesNotThrow(() -> parse(reread, 1L));
+        assertEquals(sha(evidenceOracle(storedRecord)), reread.evidenceHash());
+    }
+
+    @Test
     void realProductionZeroAndEmptySlotsKeepOriginalFactsAndIndependentBody() {
         String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(
                 0L, "PRODUCTION_SUBMIT", null, null, null, null, null, null, null,
@@ -213,7 +260,7 @@ class MesSignatureContentProtocolTest {
         var fact = sign(subject, "PRODUCTION_SUBMIT", "生产提交", "ordinary");
         var content = parse(fact, 1L);
         assertSame(fact, content.signatureFact());
-        assertEquals("V1", content.formatVersion());
+        assertEquals("V2", content.formatVersion());
         assertEquals("0", content.subject().executionId());
         assertEquals("", content.subject().signatureChallengeHash());
         assertEquals("签署时姓名", content.identity().displayName());
@@ -225,7 +272,7 @@ class MesSignatureContentProtocolTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"SYSTEM_USER", "MES_EMPLOYEE_PROFILE"})
-    void realSelectedIdentityIsNumericTypedAndFrozenWithoutDirectoryLookup(String domain) {
+    void realSelectedIdentityIsParsedAndFrozenWithoutDirectoryLookup(String domain) {
         var fact = sign(realSubject("APPROVE", "审批节点"), "APPROVE", "批准", domain);
         var content = parse(fact, 1L);
         var identity = content.identity();
@@ -239,7 +286,10 @@ class MesSignatureContentProtocolTest {
                 ? "SESSION_PLUS_EMPLOYEE_PROFILE_PASSWORD" : "SESSION_PLUS_SELECTED_USER_PASSWORD",
                 fact.authenticationMethod());
         var rawIdentity = tree(fact.canonicalContentJson()).get("signatureIdentity");
-        for (String key : List.of("tenantId", "signerId", "operatorId")) assertTrue(rawIdentity.get(key).isIntegralNumber());
+        for (String key : List.of("tenantId", "signerId", "operatorId")) {
+            assertTrue(rawIdentity.get(key).isTextual());
+            assertTrue(rawIdentity.get(key).asText().matches("[1-9][0-9]*"));
+        }
         assertBusiness(content.businessContentJson(), expectedFull("APPROVE", "审批节点", "批准", null), false);
         assertOriginal(fact);
     }
@@ -383,7 +433,7 @@ class MesSignatureContentProtocolTest {
             body.putNull("signatureIdentity");
             return replaceSnapshot(snapshot, TYPE, snapshot.subjectVersion(), body.toString());
         });
-        assertThrows(ServiceException.class, () ->
+        assertThrows(IllegalArgumentException.class, () ->
                 write(realSubject("APPROVE", "审批节点"), MODULE, TYPE, "APPROVE", null, "批准", "ordinary"));
         verify(records, never()).insert(any(ElectronicSignatureRecordDO.class));
     }
@@ -402,7 +452,7 @@ class MesSignatureContentProtocolTest {
             else identity.put("signerId", new java.math.BigInteger("9223372036854775808"));
             return replaceSnapshot(snapshot, TYPE, snapshot.subjectVersion(), body.toString());
         });
-        assertThrows(ServiceException.class, () ->
+        assertThrows(IllegalArgumentException.class, () ->
                 write(realSubject("APPROVE", "审批节点"), MODULE, TYPE, "APPROVE", null, "批准", "ordinary"));
         verify(records, never()).insert(any(ElectronicSignatureRecordDO.class));
         verify(audits, never()).insert(any(GxpAuditEventDO.class));
@@ -603,7 +653,7 @@ class MesSignatureContentProtocolTest {
         assertEquals("CONSISTENT", token.verification().digestStatus());
         assertEquals("CONSISTENT", token.verification().timeConsistencyStatus());
         assertEquals("CONSISTENT", token.verification().auditBindingStatus());
-        assertEquals("V1", token.verification().evidenceFormatVersion());
+        assertEquals("V2", token.verification().evidenceFormatVersion());
         assertEquals(20L, token.auditEventId());
         assertEquals(sha(canonicalOracle(storedRecord.getCanonicalContentJson())), token.contentHash());
         assertEquals(sha(evidenceOracle(storedRecord)), token.evidenceHash());
@@ -756,18 +806,27 @@ class MesSignatureContentProtocolTest {
     }
 
     private static String evidenceOracle(ElectronicSignatureRecordDO r) {
-        // Independent original 23-position V1 pipe protocol, not a V2 14/28-key envelope.
-        String time = r.getTimeEvidenceId().substring("SERVER_CLOCK:".length());
-        return String.join("|", String.valueOf(r.getTenantId()), String.valueOf(r.getActorId()),
-                r.getModuleCode(), r.getActionCode(), r.getSubjectType(), r.getSubjectId(), r.getSubjectVersion(),
-                r.getMeaningCode(), r.getMeaningLabel(), r.getReason(), time, r.getTimeEvidenceId(),
-                r.getAuthenticationMethod(), r.getContentHash(), empty(r.getBeforeContentHash()),
-                empty(r.getAfterContentHash()), empty(canonicalOracle(r.getBeforeContentJson())),
-                empty(canonicalOracle(r.getAfterContentJson())), empty(canonicalOracle(r.getFieldDiffJson())),
-                "SHA-256", r.getKeyVersion(), r.getPolicyVersion(), r.getVerificationStatus());
+        // Independently reconstruct the signed V2 envelope, including the frozen actor and time.
+        var content = tree(r.getCanonicalContentJson());
+        var expected = new java.util.LinkedHashMap<String, Object>();
+        expected.put("evidenceFormatVersion", "V2");
+        expected.put("tenantId", r.getTenantId().toString());
+        expected.put("actorIdentity", content.get("signatureIdentity"));
+        expected.put("signatureTime", content.get("signatureTime"));
+        expected.put("captureStatus", "RECORDED");
+        var values = new org.springframework.beans.BeanWrapperImpl(r);
+        for (var key : List.of("moduleCode", "actionCode", "subjectType", "subjectId", "subjectVersion",
+                "meaningCode", "meaningLabel", "reason", "timeEvidenceId", "authenticationMethod",
+                "contentHash", "beforeContentHash", "afterContentHash", "processInstanceId", "taskId",
+                "nodeCode", "nodeOrder", "algorithm", "keyVersion", "policyVersion")) {
+            expected.put(key, values.getPropertyValue(key));
+        }
+        for (var key : List.of("beforeContentJson", "afterContentJson", "fieldDiffJson")) {
+            String raw = (String) values.getPropertyValue(key);
+            expected.put(key, raw == null ? null : tree(raw));
+        }
+        return canonicalOracle(JsonUtils.toJsonString(expected));
     }
-
-    private static String empty(String value) { return value == null ? "" : value; }
     @ParameterizedTest @ValueSource(strings={"ordinary","SYSTEM_USER","MES_EMPLOYEE_PROFILE"})
     void pinSignaturePassesTheRealProductionContentIdentityBoundary(String domain) {
         var providers=(java.util.List<cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi>)ReflectionTestUtils.getField(writer,"authenticationProviders");

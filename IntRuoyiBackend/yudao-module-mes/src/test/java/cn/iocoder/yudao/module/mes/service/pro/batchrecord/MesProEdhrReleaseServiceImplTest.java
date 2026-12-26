@@ -1050,7 +1050,9 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     void setUpDossierRequirementDefaults() {
         TenantContextHolder.setTenantId(0L);
         when(executionSignatureService.recordReleaseSubmission(any(), any(), any(), any(), any(), any()))
-                .thenReturn(new ElectronicSignatureResult(97001L, "VALID", LocalDateTime.of(2026,12,24,9,35),
+                .thenAnswer(invocation -> new ElectronicSignatureResult(97001L, "VALID", LocalDateTime.of(2026,12,24,9,35),
+                        cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.fromRequest(
+                                LocalDateTime.of(2026, 12, 24, 9, 35)),
                         "SERVER_CLOCK:2026-12-24T09:35:00", "1", "c".repeat(64), "e".repeat(64), "SHA-256", "digest-format-v2"));
         when(permissionApi.hasAnyPermissions(any(), org.mockito.ArgumentMatchers.eq("mes:pro-edhr-release:reject"))).thenReturn(true);
         when(permissionApi.hasAnyPermissions(any(), org.mockito.ArgumentMatchers.eq("mes:pro-edhr-release:withdraw"))).thenReturn(true);
@@ -1663,6 +1665,96 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         verify(workTaskService, never()).completeReleaseApprovalTask(any(), any(), any(), any());
         verify(operationAuditService, never()).record(any());
         verify(upstreamStatePort, never()).closeAfterRelease(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void directInlineApproveForwardsFormalSignatureAndRawCredentialButRequiresSignedDossier(boolean suppliedHash) {
+        var batch = insertReadyToCloseBatch("BATCH-REL-INLINE-DOSSIER-GATE");
+        var precheck = insertPendingApprovalRelease(batch);
+        var task = releaseApprovalTask(precheck.getReleaseTransactionId(), 7991L);
+        String idempotencyKey = "direct-inline-dossier-gate";
+        String expectedHash = DigestUtil.sha256Hex(String.join("|", "MES_MARKET_RELEASE_SIGNATURE",
+                precheck.getReleaseTransactionId().toString(), "10001", idempotencyKey));
+        String rawCredential = "  inline-credential\t ";
+        String rawOpinion = "  已核对上市放行资料\n保留原始意见  ";
+        var request = approvalRequest(precheck, batch, task, idempotencyKey,
+                suppliedHash ? expectedHash : null, rawOpinion)
+                .setPassword(rawCredential).setSignatureId(999999L);
+        Integer originalVersion = request.getExpectedVersion();
+        long originalEventCount = terminalEventMapper.selectCount();
+        clearInvocations(executionSignatureService, adminUserApi, authoritativeContextPort,
+                workTaskService, operationAuditService, upstreamStatePort, gxpAuditService);
+        // The signature writer and upstream evidence owner are external boundaries here.
+        // Keep approve, finalization validation, row locks and release writes real.
+        when(executionSignatureService.recordMarketReleaseSignature(10001L, batch.getId(),
+                precheck.getReleaseTransactionId(), rawCredential, rawOpinion)).thenReturn(97991L);
+
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            var error = assertThrows(IllegalStateException.class, () -> releaseService.approve(request));
+            assertEquals("请在审批中心或上市放行待办中预览资料后签署放行", error.getMessage());
+        }
+
+        verify(executionSignatureService).recordMarketReleaseSignature(10001L, batch.getId(),
+                precheck.getReleaseTransactionId(), rawCredential, rawOpinion);
+        verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
+        var finalization = ArgumentCaptor.forClass(MesReleaseFinalizationCommand.class);
+        verify(authoritativeContextPort).require(finalization.capture());
+        var command = finalization.getValue();
+        assertEquals(MesReleaseFinalizationAction.APPROVE, command.getAction());
+        assertEquals(97991L, command.getSignatureId());
+        assertEquals(expectedHash, command.getSignoffEvidenceHash());
+        assertEquals(10001L, command.getActorUserId());
+        assertEquals(rawOpinion, command.getApprovalOpinion());
+        assertTrue(command.isPasswordReauthenticated());
+        assertNull(command.getApprovalContentPolicyVersion());
+        assertNull(command.getSignedDossierManifestJson());
+        var persisted = releaseTransactionMapper.selectById(precheck.getReleaseTransactionId());
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL, persisted.getReleaseStatus());
+        assertEquals(originalVersion, persisted.getVersion());
+        assertNull(persisted.getApprovalSignatureId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_READY_TO_CLOSE,
+                batchExecutionMapper.selectById(batch.getId()).getStatus());
+        assertEquals(0L, releaseDecisionMapper.selectCount());
+        assertEquals(originalEventCount, terminalEventMapper.selectCount());
+        verify(workTaskService, never()).completeReleaseApprovalTask(any(), any(), any(), any());
+        verify(workTaskService, never()).createArchiveTaskAfterBatchClose(any());
+        verify(upstreamStatePort, never()).closeAfterRelease(any());
+        verify(operationAuditService, never()).recordInCallerTransaction(any());
+        verify(gxpAuditService, never()).append(any());
+    }
+
+    @Test
+    void directInlineApproveStopsAtSignatureAuthenticationFailureBeforeFinalization() {
+        var batch = insertReadyToCloseBatch("BATCH-REL-INLINE-AUTH-FAIL");
+        var precheck = insertPendingApprovalRelease(batch);
+        var task = releaseApprovalTask(precheck.getReleaseTransactionId(), 7992L);
+        String rawCredential = "  rejected-inline-credential\t ";
+        var request = approvalRequest(precheck, batch, task, "direct-inline-auth-fail", null, "上市放行")
+                .setPassword(rawCredential);
+        var rejected = new ServiceException(USER_PASSWORD_FAILED);
+        clearInvocations(executionSignatureService, adminUserApi, authoritativeContextPort,
+                workTaskService, operationAuditService, upstreamStatePort, gxpAuditService);
+        when(executionSignatureService.recordMarketReleaseSignature(10001L, batch.getId(),
+                precheck.getReleaseTransactionId(), rawCredential, "上市放行")).thenThrow(rejected);
+
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            assertEquals(rejected, assertThrows(ServiceException.class, () -> releaseService.approve(request)));
+        }
+
+        verify(executionSignatureService).recordMarketReleaseSignature(10001L, batch.getId(),
+                precheck.getReleaseTransactionId(), rawCredential, "上市放行");
+        verify(adminUserApi, never()).reauthenticateForSignature(any(), any());
+        verify(authoritativeContextPort, never()).require(any());
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL,
+                releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
+        assertEquals(0L, releaseDecisionMapper.selectCount());
+        verify(workTaskService, never()).completeReleaseApprovalTask(any(), any(), any(), any());
+        verify(upstreamStatePort, never()).closeAfterRelease(any());
+        verify(operationAuditService, never()).recordInCallerTransaction(any());
+        verify(gxpAuditService, never()).append(any());
     }
 
     @Test
@@ -2844,14 +2936,15 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         org.mockito.Mockito.doAnswer(inv -> { actualWorkTasks.updateById(new MesProEdhrWorkTaskDO().setId(task.getId()).setStatus("CANCELED")); return null; })
                 .when(workTaskService).cancelReleaseApprovalTask(any(), any());
         when(marketCorrectionService.create(any(), any(), any())).thenReturn(9571L);
-        when(nonconformanceReviewService.create(any())).thenReturn(
+        when(nonconformanceReviewService.createFromMarketReleaseRejection(any(), any(), any())).thenReturn(
                 new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewRespVO()
                         .setId(9671L).setActiveOrderId(application.getActiveOrderId()).setBatchExecutionId(batch.getId())
                         .setWorkOrderId(batch.getWorkOrderId()).setQaReviewerUserId(10002L).setSourceType("ACTIVE_ORDER")
                         .setSourceId(application.getActiveOrderId()).setReviewStatus("pending_review"));
         if (failHandoff) {
             if (withdraw) doThrow(new IllegalStateException("正式补正交接失败")).when(marketCorrectionService).create(any(), any(), any());
-            else doThrow(new IllegalStateException("正式QA交接失败")).when(nonconformanceReviewService).create(any());
+            else doThrow(new IllegalStateException("正式QA交接失败")).when(nonconformanceReviewService)
+                    .createFromMarketReleaseRejection(any(), any(), any());
         }
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
@@ -2869,6 +2962,20 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             else {
                 action.run();
                 action.run();
+                if (!withdraw) {
+                    var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+                    var http = new org.springframework.mock.web.MockHttpServletRequest();
+                    http.addHeader("X-Signature-Business-Time", "2026-01-01T08:00:00");
+                    try {
+                        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                                new org.springframework.web.context.request.ServletRequestAttributes(http));
+                        var conflict = assertThrows(MesReleaseFlowBlockerException.class, action::run);
+                        assertEquals(MesReleaseFlowBlockerType.IDEMPOTENCY_PAYLOAD_CONFLICT,
+                                conflict.getFailure().getBlockers().get(0).getBlockerType());
+                    } finally {
+                        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(attributes);
+                    }
+                }
                 var terminal = releaseTransactionMapper.selectById(transaction.getId());
                 var stale = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                         () -> releaseService.withdraw(new MesProEdhrReleaseWithdrawReqVO()
@@ -2903,11 +3010,16 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         if (withdraw) {
             verify(marketCorrectionService).create(any(), org.mockito.ArgumentMatchers.eq(10001L), org.mockito.ArgumentMatchers.eq("资料需要补正"));
             verify(nonconformanceReviewService, never()).create(any());
+            verify(nonconformanceReviewService, never()).createFromMarketReleaseRejection(any(), any(), any());
             verify(executionSignatureService, never()).recordBatchActionSignature(any(), any(), any(), any(), any(), any(), any());
         } else {
-            verify(nonconformanceReviewService).create(argThat(req -> application.getActiveOrderId().equals(req.getActiveOrderId())
+            verify(nonconformanceReviewService).createFromMarketReleaseRejection(argThat(req -> application.getActiveOrderId().equals(req.getActiveOrderId())
                     && batch.getId().equals(req.getBatchExecutionId()) && Long.valueOf(10002L).equals(req.getQaReviewerUserId())
-                    && req.getRemark().equals("上市放行不予批准；原放行事务:" + transaction.getId())));
+                    && req.getSignaturePassword() == null
+                    && req.getRemark().equals("上市放行不予批准；原放行事务:" + transaction.getId())),
+                    org.mockito.ArgumentMatchers.eq(transaction.getId()), org.mockito.ArgumentMatchers.eq(99671L));
+            verify(nonconformanceReviewService, never()).create(any());
+            verify(executionSignatureService).recordBatchActionSignature(any(), any(), any(), any(), any(), any(), any());
             verify(marketCorrectionService, never()).create(any(), any(), any());
             assertEquals(99671L, JSON.parseObject(decision.getAuditSnapshotJson()).getLong("signatureId"));
             assertEquals(decision.getPayloadHash(), decision.getSignoffEvidenceHash());

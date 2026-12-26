@@ -50,11 +50,12 @@ const frontlineFixture = () => {
     rawPayload: reactive({ method: { field: 'original' } }) }))
   const runtime = evaluate(
     declaration(frontlineFile, 'pqcSubmitContextKey', 'isSubmitBlocked')
-    + declaration(frontlineFile, 'recoverPqcSubmitReceiptAfterUncertainError', 'handlePqcSignatureCredentialUpdate')
+    + declaration(frontlineFile, 'recoverPqcSubmitReceiptAfterUncertainError', 'syncPqcSubmissionReceipts')
     + declaration(frontlineFile, 'handleConfirmPqcSubmit', 'assertFormalPayloadContext')
     + '\nglobalThis.api = { handleConfirmPqcSubmit, recoverPqcSubmitReceiptAfterUncertainError, pqcSubmitContextKey, invalidatePqcSubmitContext, pqcMethodKey, pqcMethodReceipts, pqcUncertainMethods, pqcMethodWrites, pqcSubmitGuard, pqcActionInProgress }', {
       ref: value => ({ value }), createFormalActionGuard, cloneDeep,
-      pqcSignatureCredentialType: { value: 'PASSWORD' }, pqcRouteContextFullPath: { get value() { return route.fullPath } },
+      pqcFields: { capture: () => ({ signatureBusinessOccurredAt: '2026-10-07T12:13:14' }) },
+      pqcRouteContextFullPath: { get value() { return route.fullPath } },
       pqcRowSignatureTaskId: {}, pqcBatchSignatureTaskIds: { value: [] }, pqcBatchSignedCount: { value: 0 },
       pqcBatchSignatureValidating: {}, pqcBatchSelectedTaskIds: {}, pqcBatchSelectedProcessCount: {},
       pqcBatchSelectionMode: {}, pqcInspectionTableRef: {}, nextPqcProcess: {}, isUncertainWrite, batchInterruption,
@@ -80,7 +81,11 @@ const frontlineFixture = () => {
       assertPqcFormalSubmissionReady: () => {}, assertPqcSignatureAndQuantityReady: () => {},
       assertPqcCurrentProcessAllMethodSubmissionReady: () => {}, buildPqcInspectionSubmitPayloads: () => payloads,
       ProFeedbackApi: {
-        submitFrontlinePqcInspection: payload => { writes.push(payload); return writer(payload) },
+        submitFrontlinePqcInspection: (payload, options) => {
+          assert.equal(options.signatureFields.signatureBusinessOccurredAt, '2026-10-07T12:13:14')
+          writes.push(payload)
+          return writer(payload)
+        },
         getFrontlinePqcSubmitReceipt: input => reader(input)
       },
       frontlineErrorMessage: { value: '' },
@@ -314,7 +319,7 @@ const candidateFixture = () => {
       route, ref, reactive, computed, watch, createFormalActionGuard, parsePositiveRouteQueryId,
       onDeactivated: callback => { hooks.deactivate = callback },
       onBeforeUnmount: callback => { hooks.unmount = callback },
-      hasApprovePermission: ref(true), buildSignatureTimePayload: () => ({}),
+      hasApprovePermission: ref(true), actionFields: { capture: () => ({ signatureBusinessOccurredAt: '2026-10-07T12:13:14' }) },
       EDHR_EXECUTION_STATUS: { SUBMITTED: 1 }, EDHR_APPROVAL_ACTION_RESULT_TYPE: { REVIEW_INTERMEDIATE: 'REVIEW_INTERMEDIATE' },
       approvalInvalidation: {
         syncSession: () => ({ key: session.value }), isCurrent: key => session.value === key,
@@ -392,6 +397,7 @@ for (const outcome of ['success', 'failure']) {
     await f.submitAction()
     assert.equal(f.writes.length, 1)
     const { payload, options } = f.writes[0]
+    assert.equal(payload.signatureBusinessOccurredAt, '2026-10-07T12:13:14')
     assert.equal(payload.workTaskId, taskId)
     assert.equal(payload.executionId, f.row.executionId)
     assert.equal(payload.bpmTaskId, f.row.bpmTaskId)

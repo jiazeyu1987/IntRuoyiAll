@@ -122,7 +122,9 @@ export interface DeviationHandlingRespVO {
     actorId?: number
     actorDisplayName?: string
     meaningLabel?: string
+    reason?: string
     signedAt?: string | number
+    businessOccurredAt?: string | number
     timeZone?: string
     timeEvidenceId?: string
     verificationStatus?: string
@@ -138,7 +140,9 @@ export interface DeviationHandlingRespVO {
     actorId?: number
     actorDisplayName?: string
     meaningLabel?: string
+    reason?: string
     signedAt?: string | number
+    businessOccurredAt?: string | number
     timeZone?: string
     timeEvidenceId?: string
     verificationStatus?: string
@@ -195,8 +199,8 @@ export const getDeviationHandling = (deviationId: number, options?: { ignoreErro
 export const saveDeviationHandling = (deviationId: number, data: Record<string, unknown>) =>
   request.post({ url: '/mes/pro/edhr-deviation-handling/save', params: { deviationId }, data })
 
-export const signDeviationHandling = (data: { deviationId: number; node: string; password: string; comment: string; expectedContentVersion: number; expectedContentHash: string }) =>
-  request.post({ url: '/mes/pro/edhr-deviation-handling/sign', data })
+export const signDeviationHandling = (data: { deviationId: number; node: string; password: string; comment: string; expectedContentVersion: number; expectedContentHash: string; signatureBusinessOccurredAt?: string }) =>
+  request.post({ url: '/mes/pro/edhr-deviation-handling/sign', data, ignoreErrorMessage: true })
 
 export const closeDeviationHandling = (deviationId: number, expectedContentVersion: number, expectedContentHash: string) =>
   request.post({ url: '/mes/pro/edhr-deviation-handling/close', data: { deviationId, expectedContentVersion, expectedContentHash } })

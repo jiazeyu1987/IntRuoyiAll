@@ -504,13 +504,18 @@
       </div>
     </el-drawer>
 
-    <el-dialog
+    <ElectronicSignatureDialog
       v-model="reviewDialogVisible"
       title="审核确认"
       width="min(1000px, 95vw)"
-      append-to-body
-      destroy-on-close
       class="approval-center__review-dialog"
+      v-model:credential="reviewForm.signaturePassword"
+      :signature="reviewFields"
+      :confirm-action="submitReview"
+      :loading="reviewSubmitting"
+      :blocked="reviewTask?.moduleCode === 'EDHR' && (!reviewPreview || reviewPreviewLoading)"
+      :input-attrs="{ 'name': 'approval-center-signature-password' }"
+      :signing="!!reviewTask"
     >
       <div v-if="reviewTask" class="approval-center__review-summary-card">
         <div class="approval-center__review-summary-main">
@@ -583,32 +588,27 @@
             v-model="reviewForm.reason"
             type="textarea"
             :rows="3"
-            maxlength="4000"
+            :maxlength="reviewOpinionLimit(reviewTask)"
             show-word-limit
+            @paste="guardReviewOpinionPaste"
             :placeholder="
               reviewForm.result === 'REJECT' ? '请输入审核不通过原因' : '可填写审批意见（选填）'
             "
           />
         </el-form-item>
-        <el-form-item label="电子签名" required>
-          <SignatureCredentialInput :signature="reviewFields" v-if="reviewDialogVisible"
-            v-model="reviewForm.signaturePassword"
-            name="approval-center-signature-password"
-          />
-        </el-form-item>
       </el-form>
-      <template #footer>
-        <el-button @click="reviewDialogVisible = false">取消</el-button>
+      <template #footer="{ confirm, pending }">
+        <el-button :disabled="pending" @click="reviewDialogVisible = false">取消</el-button>
         <el-button
           type="primary"
           :loading="reviewSubmitting"
           :disabled="reviewTask?.moduleCode === 'EDHR' && (!reviewPreview || reviewPreviewLoading)"
-          @click="submitReview"
+          @click="confirm"
         >
           确认审核
         </el-button>
       </template>
-    </el-dialog>
+    </ElectronicSignatureDialog>
   </ContentWrap>
 </template>
 
@@ -616,7 +616,7 @@
 import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { createSecureUuid } from '@/utils/uuid'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import RequestDetailPanel from '@/views/dcc/registration-certificate/approval/RequestDetailPanel.vue'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
@@ -844,6 +844,26 @@ const reviewPreviewError = ref('')
 const reviewIdempotencyKey = ref('')
 const reviewSubmitting = ref(false)
 const reviewTask = ref<ApprovalTaskSummaryVO>()
+const reviewOpinionLimit = (task?: ApprovalTaskSummaryVO) => {
+  // 项目及产品的审核/批准会同步写入项目操作原因，业务服务最多接受 500 字。
+  if (task?.moduleCode === 'DCC' &&
+    (task.sourceTaskType === 'DCC_PROJECT_PRODUCT_REVIEW' ||
+      task.sourceTaskType === 'DCC_PROJECT_PRODUCT_APPROVAL')) return 500
+  return task?.moduleCode === 'BPM' || task?.moduleCode === 'DCC' ? 1000 : 4000
+}
+
+// 原生 maxlength 会截掉超长粘贴的尾部，避免用户签署被静默截断的意见。
+const guardReviewOpinionPaste = (event: ClipboardEvent) => {
+  const input = event.target
+  if (!(input instanceof HTMLTextAreaElement) || !event.clipboardData) return
+  const pasted = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+  const length = input.value.length - (input.selectionEnd - input.selectionStart) + pasted.length
+  const limit = reviewOpinionLimit(reviewTask.value)
+  if (length > limit) {
+    event.preventDefault()
+    ElMessage.error(`审批意见不能超过${limit}字，未粘贴，请缩短后重试`)
+  }
+}
 let approvalModulesLoaded = false
 let approvalLastLoadedRouteStateKey: string | undefined
 const approvalTodoBadgeStore = useApprovalTodoBadgeStore()
@@ -1032,6 +1052,9 @@ const getList = async (refreshBadge = false) => {
     return result === 'loaded'
   } catch (error) {
     if (!isCurrent()) return false
+    // 签署已成功但刷新失败时，旧待办不能继续作为审核入口。
+    list.value = []
+    total.value = 0
     const message = resolveErrorMessage(error)
     loadError.value = message
     ElMessage.error(message)
@@ -1602,6 +1625,11 @@ const submitReview = async () => {
     ElMessage.error('审核不通过必须填写原因')
     return
   }
+  const opinionLimit = reviewOpinionLimit(reviewTask.value)
+  if (reviewForm.reason.length > opinionLimit) {
+    ElMessage.error(`审批意见不能超过${opinionLimit}字`)
+    return
+  }
   if (!reviewForm.signaturePassword.trim()) {
     ElMessage.error('请输入所选签名方式的六位 PIN 码或密码')
     return
@@ -1628,7 +1656,7 @@ const submitReview = async () => {
     processInstanceId: task.processInstanceId,
     result: reviewForm.result,
     reason: reviewForm.reason.trim(),
-    ...reviewFields.capture(), signaturePassword: reviewForm.signaturePassword.trim(),
+    ...reviewFields.capture(), signaturePassword: reviewForm.signaturePassword,
     ...(task.moduleCode === 'EDHR' && reviewPreview.value
       ? {
           prepareId: reviewPreview.value.prepareId,

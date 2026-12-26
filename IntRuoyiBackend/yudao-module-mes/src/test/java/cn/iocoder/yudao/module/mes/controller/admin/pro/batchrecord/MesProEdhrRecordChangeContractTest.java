@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrSupplementDraftReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
@@ -53,7 +54,7 @@ class MesProEdhrRecordChangeContractTest {
                 "/reopen-execution/approve", "mes:pro-edhr-change:approve");
         assertPost("requestSupplement", new Class[]{EdhrRecordChangeRequestReqVO.class},
                 "/supplement/request", "mes:pro-edhr-change:supplement");
-        assertPut("saveSupplementDraft", new Class[]{EdhrRecordChangeRequestReqVO.class},
+        assertPut("saveSupplementDraft", new Class[]{EdhrSupplementDraftReqVO.class},
                 "/supplement/save-draft", "mes:pro-edhr-change:supplement");
         assertPost("submitSupplement", new Class[]{EdhrRecordChangeApproveReqVO.class},
                 "/supplement/submit", "mes:pro-edhr-change:supplement");

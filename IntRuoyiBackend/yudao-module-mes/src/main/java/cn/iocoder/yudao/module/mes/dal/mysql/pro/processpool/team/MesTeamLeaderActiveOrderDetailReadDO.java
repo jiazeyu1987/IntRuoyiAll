@@ -37,6 +37,7 @@ public class MesTeamLeaderActiveOrderDetailReadDO {
     private Long submitterSignatureId;
     private LocalDateTime submitterSignedAt;
     private Long reviewerSignatureId;
+    private Boolean reviewerSimulated;
     private String reviewStatus;
     private LocalDateTime reviewerSignedAt;
     private String originalPayloadJson;

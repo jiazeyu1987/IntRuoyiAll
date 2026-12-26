@@ -22,6 +22,14 @@ public record ElectronicSignatureVerificationDTO(
         LocalDateTime verifiedAt,
         String evidenceFormatVersion
 ) {
+    /** Missing proof is distinct from contradictory proof. Neither permits formal consumption. */
+    public static String overallStatus(String digest, String time, String audit) {
+        if ("MISMATCH".equals(digest) || "MISMATCH".equals(time) || "MISMATCH".equals(audit)) return "MISMATCH";
+        return "CONSISTENT".equals(digest) && "CONSISTENT".equals(time)
+                && cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.auditBindingAccepted(audit)
+                ? "VALID" : "INCOMPLETE";
+    }
+
     public ElectronicSignatureVerificationDTO {
         reasonCodes = List.copyOf(reasonCodes);
     }

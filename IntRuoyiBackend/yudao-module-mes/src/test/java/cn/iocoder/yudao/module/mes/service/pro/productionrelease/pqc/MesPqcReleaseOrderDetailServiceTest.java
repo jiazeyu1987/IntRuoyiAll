@@ -67,7 +67,7 @@ class MesPqcReleaseOrderDetailServiceTest {
                     original.contentHash(), original.evidenceHash(), original.algorithm(), original.keyVersion(), original.policyVersion(),
                     original.verificationStatus(), original.processInstanceId(), original.taskId(), original.nodeCode(), original.nodeOrder(),
                     content.toString(), original.beforeContentJson(), original.afterContentJson(), original.fieldDiffJson(),
-                    "签署时正式姓名", original.timeZone());
+                    "签署时正式姓名", original.timeZone(), original.businessOccurredAt(), original.evidenceFormatVersion());
             fixture.approve(evidence);
             if (directoryState.equals("DELETED")) doReturn(null).when(fixture.users).getUser(77L);
             else if (!directoryState.equals("UNAVAILABLE")) doReturn(new AdminUserDO().setId(77L).setNickname("当前新名")

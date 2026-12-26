@@ -12,7 +12,12 @@ const compiled = ts.transpileModule(helperSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText
 const helperModule = { exports: {} }
-new Function('module', 'exports', compiled)(helperModule, helperModule.exports)
+const exact = {}
+new Function('exports', ts.transpileModule(read('src/utils/exactJavaLong.ts'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+}).outputText)(exact)
+new Function('module', 'exports', 'require', compiled)(helperModule, helperModule.exports,
+  id => { assert.equal(id, '@/utils/exactJavaLong'); return exact })
 
 const { selectLatestSignature } = helperModule.exports
 const apiOrderedRows = [
@@ -33,5 +38,21 @@ for (const relativePath of [
 ]) {
   assert.match(read(relativePath), /selectLatestSignature/, `${relativePath} 必须复用稳定最新签名选择器`)
 }
+
+const { matchesSignatureCell } = helperModule.exports
+const current = { fieldAuditRevision: 2, fieldAuditHeadHash: 'head' }
+const approval = { actionType: 'APPROVE', signatureCellKey: 'qa-1', rowIndex: 1, columnIndex: 2 }
+assert.equal(matchesSignatureCell(approval, { actionType: 'APPROVE', signatureCellKey: 'qa-2' }), false)
+assert.equal(matchesSignatureCell(approval, { actionType: 'APPROVE' }), false)
+assert.equal(matchesSignatureCell(approval, { ...approval, signatureRowIndex: 1, signatureColumnIndex: 3 }), false)
+assert.equal(matchesSignatureCell(approval, { ...approval, signatureRowIndex: 1, signatureColumnIndex: 2 }), true)
+const field = { actionType: 'FIELD_CHANGE' }
+assert.equal(matchesSignatureCell(field, { ...field, ...current }, current), true)
+assert.equal(matchesSignatureCell(field, { ...field, ...current, fieldAuditRevision: 1 }, current), false)
+assert.equal(matchesSignatureCell(field, { ...field, ...current, fieldAuditHeadHash: 'other' }, current), false)
+assert.equal(matchesSignatureCell(field, field, current), false)
+assert.equal(selectLatestSignature([{ id: '9007199254740993' }, { id: '9007199254740994' }], () => 1).id,
+  '9007199254740994')
+assert.throws(() => selectLatestSignature([{ id: 2 ** 55 }], () => 1), /精确标识/)
 
 console.log('PASS: active execution form latest signature selection contract')

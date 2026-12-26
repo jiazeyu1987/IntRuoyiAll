@@ -43,7 +43,12 @@ public interface ShowroomApprovalQueryMapper {
         var fields=new HashMap<String,String>();
         String assignee="CASE c.status WHEN 'PENDING_SUPERVISOR_REVIEW' THEN c.supervisor_user_id WHEN 'PENDING_GAOXIN_APPROVAL' THEN c.gaoxin_user_id ELSE NULL END";
         String node="CASE c.status WHEN 'PENDING_SUPERVISOR_REVIEW' THEN '主管审核' WHEN 'PENDING_GAOXIN_APPROVAL' THEN '企宣审批' WHEN 'PUBLISHED' THEN '已发布' WHEN 'REJECTED' THEN '已驳回' ELSE CASE WHEN c.status REGEXP '[A-Za-z]' THEN '未配置中文节点' ELSE COALESCE(c.status,'--') END END";
-        String remark="CASE WHEN c.status='REJECTED' THEN (SELECT NULLIF(TRIM(s.comment),'') FROM showroom_change_request_signature s WHERE s.tenant_id=c.tenant_id AND s.deleted=0 AND s.change_request_id=c.id AND UPPER(s.action_type)='REJECT' AND NULLIF(TRIM(s.comment),'') IS NOT NULL ORDER BY s.id ASC LIMIT 1) ELSE NULL END";
+        String remark = "CASE WHEN c.status='REJECTED' THEN (SELECT NULLIF(TRIM(s.reason),'') "
+                + "FROM system_electronic_signature s WHERE s.tenant_id=c.tenant_id AND s.deleted=0 "
+                + "AND s.verification_status='VALID' AND s.module_code='SHOWROOM' "
+                + "AND s.subject_type='SHOWROOM_CHANGE_REQUEST' AND s.subject_id=CONCAT('', c.id) "
+                + "AND s.action_code='REJECT' AND NULLIF(TRIM(s.reason),'') IS NOT NULL "
+                + "ORDER BY s.signed_at DESC, s.id DESC LIMIT 1) ELSE NULL END";
         fields.put("moduleLabel","'展厅审批'"); fields.put("sourceLabel","'未配置中文任务来源'");
         fields.put("title","CONCAT('展厅内容变更 #',c.id)");
         fields.put("identifier","CONCAT('业务编号：',c.target_type,'-',c.target_id)");

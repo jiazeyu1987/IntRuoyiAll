@@ -106,6 +106,7 @@ public class MesFrontlinePqcProcessRespVO {
         private String reviewerName;
         private String reviewSignatureName;
         private LocalDateTime reviewSignedAt;
+        private LocalDateTime reviewBusinessOccurredAt;
         private Integer reviewRound;
         private Long revisionId;
     }

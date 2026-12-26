@@ -39,6 +39,9 @@ import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayContro
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomFieldAssignmentDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomFieldAssignmentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
+import cn.iocoder.yudao.module.signature.api.ElectronicSignatureService;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
+import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestSignatureMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.version.ShowroomVersionBundleMapper;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.release.ShowroomPublicSiteBindingDO;
@@ -251,6 +254,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private ShowroomProductNarrationCodexService productNarrationCodexService;
     @MockBean
     private ShowroomNativeImageGenerationService nativeImageGenerationService;
+    @org.junit.jupiter.api.io.TempDir
+    private Path coverImageDirectory;
     @MockBean
     private ShowroomHallConfigPackageService hallConfigPackageService;
     @MockBean
@@ -259,6 +264,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     private DccElectronicSignatureAuthorizationService electronicSignatureAuthorizationService;
     @MockBean
     private ShowroomChangeRequestSignatureMapper changeRequestSignatureMapper;
+    @MockBean
+    private ElectronicSignatureService electronicSignatures;
+    @MockBean
+    private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService signatureAudit;
 
     @Resource
     private AdminUserMapper adminUserMapper;
@@ -271,6 +280,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
     @BeforeEach
     void setUpApprovalSignatureMocks() {
+        when(changeRequestSignatureMapper.selectDecisionForUpdate(
+                org.mockito.ArgumentMatchers.anyLong(), anyString())).thenReturn(null);
         configStore.clear();
         configIdSequence.set(1L);
         if (imagePromptVersionService.history(ShowroomImagePromptVersionService.SCENE_PRODUCT_COVER).isEmpty()) {
@@ -327,9 +338,18 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 });
         when(adminUserService.isPasswordMatch(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> "111111".equals(invocation.getArgument(0)));
-        when(changeRequestSignatureMapper.insert(
-                org.mockito.ArgumentMatchers.<cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestSignatureDO>any()))
-                .thenReturn(1);
+        var ids = new java.util.concurrent.atomic.AtomicLong();
+        when(electronicSignatures.sign(org.mockito.ArgumentMatchers.any(ElectronicSignatureCommand.class)))
+                .thenAnswer(invocation -> {
+                    ElectronicSignatureCommand command = invocation.getArgument(0);
+                    Long userId = SecurityFrameworkUtils.getLoginUserId();
+                    var actor = adminUserService.getUser(userId);
+                    if (actor == null || !adminUserService.isPasswordMatch(command.credential(), actor.getPassword())) {
+                        throw new IllegalArgumentException("Invalid signature credential");
+                    }
+                    return new ElectronicSignatureResult(ids.incrementAndGet(), "VALID", java.time.LocalDateTime.now(), null,
+                            "time", command.expectedSubjectVersion(), "content", "evidence", "SHA-256", "V2");
+                });
     }
     @Resource
     private NotifyTemplateMapper notifyTemplateMapper;
@@ -1227,9 +1247,6 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                         ShowroomAssignmentService.PRODUCT_WHOLE_ASSIGNMENT_FIELD_CODE, 700L, 300L)))
                 .getCheckedData();
 
-        mockProductNarrationAudioGeneration(liveRevision.productId(), "当前 live 中文讲解",
-                "Current live English narration", 98211L, 98212L);
-
         var published = withLoginUser(300L, () -> adminController.publishProduct(
                 new ShowroomAdminController.ProductPublishReqVO(
                         liveRevision.productId(), "YT-GW-001", "企宣直发产品 V2", "Introducer Sheath Set",
@@ -1280,8 +1297,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(published.revisionId(), enNarration.sourceRevisionId());
         assertEquals("当前 live 中文讲解", zhNarration.scriptText());
         assertEquals("Current live English narration", enNarration.scriptText());
-        assertEquals(98211L, zhNarration.audioFileId());
-        assertEquals(98212L, enNarration.audioFileId());
+        assertEquals(98101L, zhNarration.audioFileId());
+        assertEquals(98102L, enNarration.audioFileId());
+        assertEquals(60, zhNarration.audioDurationSeconds());
+        assertEquals(60, enNarration.audioDurationSeconds());
+        assertEquals("ruoxi", zhNarration.voice());
+        assertEquals("ruoxi", enNarration.voice());
+        org.mockito.Mockito.verifyNoInteractions(aliyunNlsTtsSynthesizer);
 
         var livePreview = previewAssetService.live(new ShowroomPreviewAssetKey(
                 ShowroomPreviewAssetTargetType.PRODUCT, liveRevision.productId())).orElseThrow();
@@ -1616,8 +1638,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals("导管鞘组 Notify", String.valueOf(supervisorNotify.getTemplateParams().get("targetName")));
         assertEquals("list", String.valueOf(supervisorNotify.getTemplateParams().get("notifyOpen")));
 
-        adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                submitted.changeRequestId(), 200L, "111111", "主管签名通过"));
+        withLoginUser(200L, () -> adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管签名通过")));
 
         NotifyMessageDO publicityNotify = latestNotifyMessageForUser(300L, PENDING_APPROVAL_TEMPLATE_CODE);
         assertEquals("企宣审批", String.valueOf(publicityNotify.getTemplateParams().get("approvalStage")));
@@ -1626,8 +1648,8 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(liveRevision.productId(), asLong(publicityNotify.getTemplateParams().get("targetId")));
         assertEquals("list", String.valueOf(publicityNotify.getTemplateParams().get("notifyOpen")));
 
-        adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                submitted.changeRequestId(), 300L, "111111", "企宣签名通过"));
+        withLoginUser(300L, () -> adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 300L, "111111", "企宣签名通过")));
 
         NotifyMessageDO submitterNotify = latestNotifyMessageForUser(100L, PUBLISHED_APPROVAL_TEMPLATE_CODE);
         assertEquals("已发布", String.valueOf(submitterNotify.getTemplateParams().get("approvalStage")));
@@ -1950,13 +1972,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(adminUserService.getUser(300L)).thenReturn(publicity);
         when(adminUserService.isPasswordMatch("111111", "encoded-supervisor-password")).thenReturn(true);
         when(adminUserService.isPasswordMatch("111111", "encoded-publicity-password")).thenReturn(true);
-        when(changeRequestSignatureMapper.insert(org.mockito.ArgumentMatchers.<cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestSignatureDO>any()))
-                .thenReturn(1);
 
-        adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                submitted.changeRequestId(), 200L, "111111", "主管签名通过"));
-        adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
-                submitted.changeRequestId(), 300L, "111111", "企宣签名通过"));
+        withLoginUser(200L, () -> adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管签名通过")));
+        withLoginUser(300L, () -> adminController.gaoxinApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 300L, "111111", "企宣签名通过")));
 
         var publishedPage = withLoginUser(700L, () -> adminController.getProductPage(
                 new ShowroomAdminController.PageQueryReqVO(null, 1, 20, null, null, null, null, null)))
@@ -3119,7 +3139,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     void productCoverImageShouldGenerateAndUploadAiCoverForApprovedProduct() {
         var liveRevision = publishBaselineProduct();
         var snapshot = contentService.getProduct(liveRevision.productId());
-        mockCoverCodexCli();
+        mockCoverNativeImageGeneration();
         when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-" + snapshot.productCode()),
                 org.mockito.ArgumentMatchers.eq("showroom/product/cover"),
@@ -3264,7 +3284,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         publishNarration(ShowroomNarrationTargetType.PRODUCT, successRevision.productId(), successRevision.revisionId(),
                 ShowroomNarrationLanguage.EN, "Batch cover success product narration", 99263L, "ruoxi");
 
-        mockCoverCodexCli();
+        mockCoverNativeImageGeneration();
         when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-BATCH-COVER-OK"),
                 org.mockito.ArgumentMatchers.eq("showroom/product/cover"),
@@ -3835,46 +3855,22 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         }
     }
 
-    private void mockCoverCodexCli() {
+    private void mockCoverNativeImageGeneration() {
         try {
-            Path tempDir = Files.createTempDirectory("showroom-cover-codex-");
-            Path generatedImage = tempDir.resolve("generated-cover.png");
+            Path generatedImage = coverImageDirectory.resolve("generated-cover.png");
             Files.write(generatedImage, ONE_PIXEL_PNG_BYTES);
-            Path command = tempDir.resolve("fake-codex-cover.cmd");
-            String script = """
-                    @echo off
-                    setlocal EnableDelayedExpansion
-                    set "OUT="
-                    :parse
-                    if "%~1"=="" goto afterArgs
-                    if "%~1"=="-o" (
-                      set "OUT=%~2"
-                      shift
-                    )
-                    if "%~1"=="--output-last-message" (
-                      set "OUT=%~2"
-                      shift
-                    )
-                    shift
-                    goto parse
-                    :afterArgs
-                    if "%OUT%"=="" exit /b 9
-                    set "STDIN_FILE=%OUT%.stdin.txt"
-                    more > "%STDIN_FILE%"
-                    findstr /C:"BATCH-COVER-FAIL" "%STDIN_FILE%" >nul
-                    if not errorlevel 1 (
-                      echo SHOWROOM_COVER_GENERATION_FAILED: mock cover generation failure
-                      exit /b 7
-                    )
-                    > "%OUT%" echo __IMAGE_PATH__
-                    exit /b 0
-                    """.replace("__IMAGE_PATH__", generatedImage.toString());
-            Files.writeString(command, script, StandardCharsets.UTF_8);
-            YudaoAiProperties.CodexCli codexCli = new YudaoAiProperties.CodexCli();
-            codexCli.setCommand(command.toString());
-            codexCli.setTimeoutMs(5000L);
-            codexCli.setWorkingDirectory("yudao-module-showroom");
-            when(yudaoAiProperties.getCodexCli()).thenReturn(codexCli);
+            when(nativeImageGenerationService.generatePng(
+                    org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.eq("SHOWROOM_COVER_GENERATION_FAILED"),
+                    org.mockito.ArgumentMatchers.eq("product cover")))
+                    .thenAnswer(invocation -> {
+                        String prompt = invocation.getArgument(0);
+                        if (prompt.contains("批量封面失败产品")) {
+                            throw new IllegalStateException("SHOWROOM_COVER_GENERATION_FAILED: mock cover generation failure");
+                        }
+                        return generatedImage;
+                    });
+            when(nativeImageGenerationService.resolveBatchParallelism()).thenReturn(2);
         } catch (IOException exception) {
             throw new RuntimeException(exception);
         }

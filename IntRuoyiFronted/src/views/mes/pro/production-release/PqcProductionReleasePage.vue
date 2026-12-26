@@ -161,12 +161,19 @@
 
     </div>
 
-    <Dialog
+    <ElectronicSignatureDialog
       v-model="releaseDialogVisible"
       data-pqc-production-release-dialog
       title="确认生产放行"
       width="540px"
       :before-close="beforeReleaseDialogClose"
+      v-model:credential="releaseForm.signaturePassword"
+      :signature="releaseFields"
+      :confirm-action="submitRelease"
+      :loading="releaseSubmitting"
+      :blocked="releaseOutcomeUncertain"
+      :input-attrs="{ 'data-pqc-production-release-signature-password': true }"
+      :signing="!!selectedRow && !releaseResult && !releaseOutcomeUncertain"
     >
       <div v-if="selectedRow" class="pqc-release-dialog">
         <el-descriptions :column="1" border>
@@ -198,13 +205,6 @@
         </el-result>
 
         <el-form v-else label-width="118px" class="pqc-release-dialog__form">
-          <el-form-item label="签名凭据" required>
-            <SignatureCredentialInput :signature="releaseFields" v-if="releaseDialogVisible"
-              v-model="releaseForm.signaturePassword"
-              data-pqc-production-release-signature-password
-              @keyup.enter="submitRelease"
-            />
-          </el-form-item>
           <el-form-item label="放行意见">
             <el-input
               v-model="releaseForm.approvalOpinion"
@@ -217,7 +217,7 @@
           </el-form-item>
         </el-form>
       </div>
-      <template #footer>
+      <template #footer="{ confirm }">
         <el-button :disabled="releaseSubmitting" @click="releaseDialogVisible = false">{{
           releaseResult ? '关闭' : '取消'
         }}</el-button>
@@ -227,12 +227,12 @@
           :loading="releaseSubmitting"
           :disabled="releaseOutcomeUncertain"
           data-pqc-production-release-confirm
-          @click="submitRelease"
+          @click="confirm"
         >
           {{ selectedRow?.signatureFlow ? '确认流程签名' : '确认放行' }}
         </el-button>
       </template>
-    </Dialog>
+    </ElectronicSignatureDialog>
   </ContentWrap>
 </template>
 
@@ -243,7 +243,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import { productionRehearsal, signRehearsal } from '@/api/mes/pro/productionRelease/rehearsal'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('PQC_RELEASE')
@@ -830,6 +830,11 @@ const pqcReleasePayloadHash = async (parts: ReadonlyArray<string | null>) => {
   return CryptoJS.SHA256(CryptoJS.lib.WordArray.create(bytes)).toString(CryptoJS.enc.Hex)
 }
 
+const signedDecisionHash = (request: ReturnType<typeof freezeReleaseRequest>, completedAt?: string) =>
+  pqcReleasePayloadHash(['APPROVE', request.applicationId, request.pqcReleaseWorkTaskId,
+    String(request.expectedVersion), request.actorId, request.approvalOpinion ?? null,
+    ...(completedAt === undefined ? [] : [completedAt, 'Asia/Shanghai'])])
+
 const freezeReleaseRequest = (row: MesPqcProductionReleasePageItemRespVO) => {
   const session = approvalInvalidation.syncSession()
   if (!isExactPositiveId(row.applicationId) || !isExactPositiveId(row.pqcReleaseWorkTaskId) ||
@@ -841,7 +846,7 @@ const freezeReleaseRequest = (row: MesPqcProductionReleasePageItemRespVO) => {
     applicationId: String(row.applicationId), pqcReleaseWorkTaskId: String(row.pqcReleaseWorkTaskId),
     expectedVersion: row.version, actorId: session.loginUserId, scopeKey, session,
     idempotencyKey: getOrCreateReleaseIdempotencyKey(scopeKey, row.applicationId),
-    signaturePassword: releaseForm.signaturePassword.trim(),
+    signaturePassword: releaseForm.signaturePassword,
     approvalOpinion: releaseForm.approvalOpinion.trim() || undefined,
     event: approvalInvalidation.captureEdhrSuccess({ sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(row.pqcReleaseWorkTaskId) })
   })
@@ -908,10 +913,11 @@ const applyReleaseSuccess = async (
   activeView.value = PQC_RELEASE_VIEW_COMPLETED
   queryParams.pageNo = 1
   recovered ? message.warning('正式回执已确认本次生产放行完成') : message.success('生产放行完成')
-  await getList(isCurrent)
-  if (!isCurrent()) return
-  if (loadError.value) {
-    releaseError.value = `生产放行已成功，列表刷新失败：${loadError.value}`
+  try {
+    await getList(isCurrent)
+  } catch (error) {
+    if (!isCurrent()) return
+    releaseError.value = `生产放行已成功，列表刷新失败：${resolveErrorMessage(error, '请刷新查看最新放行结果。')}`
     message.warning(releaseError.value.split('\n诊断信息：')[0])
   }
 }
@@ -934,6 +940,7 @@ const recoverUncertainRelease = async (
     return receipt
   } catch (receiptError) {
     if (!isCurrent()) return
+    releaseForm.signaturePassword = ''
     releaseOutcomeUncertain.value = true
     releaseError.value = `暂时无法确认生产放行结果，请勿重复提交。请刷新查看放行结果；仍无法确认时，请联系管理员核查。\n诊断信息：` +
       `提交请求：${resolveErrorMessage(writeError, '响应异常')}\n结果查询：${resolveErrorMessage(receiptError, '查询失败')}`
@@ -946,7 +953,7 @@ const submitRelease = async () => {
   if (!row || !releaseDialogVisible.value || releaseSubmitting.value || releaseOutcomeUncertain.value ||
     releaseRequestStates.has(releaseRequestScopeKey(row))) return
   const isCurrent = captureReleaseContext()
-  const signaturePassword = releaseForm.signaturePassword.trim()
+  const signaturePassword = releaseForm.signaturePassword
   if (!signaturePassword) {
     releaseError.value = '电子签名凭据不能为空。'
     return
@@ -976,7 +983,11 @@ const submitRelease = async () => {
   const scopeKey = releaseRequestScopeKey(row)
   releaseRequestStates.set(scopeKey, 'WRITING')
   let frozen: ReturnType<typeof freezeReleaseRequest>
-  try { frozen = freezeReleaseRequest(row) }
+  let fields: ReturnType<typeof releaseFields.capture>
+  try {
+    fields = releaseFields.capture()
+    frozen = freezeReleaseRequest(row)
+  }
   catch (error) {
     releaseRequestStates.delete(scopeKey)
     if (isCurrent()) releaseError.value = resolveErrorMessage(error, '正式来源身份无效。')
@@ -984,11 +995,9 @@ const submitRelease = async () => {
   }
   releaseSubmitting.value = true
   releaseError.value = ''
-  const fields = releaseFields.capture()
   let request: FrozenPqcReleaseRequest
   try {
-    const payloadHash = await pqcReleasePayloadHash(['APPROVE', frozen.applicationId, frozen.pqcReleaseWorkTaskId,
-      String(frozen.expectedVersion), frozen.actorId, frozen.approvalOpinion ?? null])
+    const payloadHash = await signedDecisionHash(frozen, fields.signatureBusinessOccurredAt)
     if (!isCurrent()) { releaseRequestStates.delete(frozen.scopeKey); return }
     request = Object.freeze({ ...frozen, payloadHash })
     // Preserve receipt identity across remounts without retaining the signature password.
@@ -1042,11 +1051,6 @@ const submitRelease = async () => {
   }
   try {
     await applyReleaseSuccess(row, result, request, recovered, isCurrent)
-  } catch (error) {
-    if (!isCurrent()) return
-    releaseOutcomeUncertain.value = true
-    releaseError.value = `生产放行已提交，但放行结果或列表未能加载。请勿重复提交，请刷新查看结果；仍无法查看时，请联系管理员。\n诊断信息：${resolveErrorMessage(error, '回执或读取失败。')}`
-    message.warning(releaseError.value.split('\n诊断信息：')[0])
   } finally {
     if (isCurrent()) releaseSubmitting.value = false
   }

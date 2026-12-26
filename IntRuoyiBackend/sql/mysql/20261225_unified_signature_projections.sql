@@ -1,0 +1,215 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261224_signature_business_time; type=schema; riskLevel=medium; requiresTargetPreflight=true
+-- 只增加业务关联和只读查询视图。旧签名不复制、不更新、不清理。
+-- 流程实例与字段审计头在签署之后才产生，按租户、签名及用途绑定一次。
+CREATE TABLE IF NOT EXISTS mes_signature_link (
+    tenant_id BIGINT NOT NULL,
+    signature_id BIGINT NOT NULL,
+    execution_id BIGINT NOT NULL,
+    link_type VARCHAR(16) NOT NULL,
+    process_instance_id VARCHAR(128) NULL,
+    audit_batch_id BIGINT NULL,
+    field_audit_revision BIGINT NULL,
+    field_audit_head_hash VARCHAR(128) NULL,
+    cell_values_hash VARCHAR(128) NULL,
+    create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (tenant_id, signature_id, link_type),
+    CONSTRAINT chk_mes_signature_link_type CHECK (
+        (link_type = 'PROCESS' AND process_instance_id IS NOT NULL AND audit_batch_id IS NULL
+         AND field_audit_revision IS NULL AND field_audit_head_hash IS NULL AND cell_values_hash IS NULL)
+        OR (link_type = 'FIELD_AUDIT' AND process_instance_id IS NULL AND field_audit_revision IS NOT NULL
+            AND field_audit_head_hash IS NOT NULL AND cell_values_hash IS NOT NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 草稿和模拟属于操作日志，不能用作正式签名。
+CREATE TABLE IF NOT EXISTS mes_batch_record_activity (
+    `id` bigint NOT NULL,
+    `execution_id` bigint NOT NULL,
+    `actor_id` bigint NOT NULL,
+    `action_type` varchar(32) NOT NULL,
+    `signature_mode` varchar(32) NOT NULL,
+    `password_verified` bit(1) NOT NULL,
+    `comment` varchar(500) NULL,
+    `signed_at` datetime NULL,
+    `business_occurred_at` datetime NULL,
+    `selected_signed_at` datetime NULL,
+    `signature_display_at` datetime NULL,
+    `signature_time_mode` varchar(32) NULL,
+    `selected_time_zone` varchar(64) NULL,
+    `selected_time_reason` varchar(500) NULL,
+    `selected_time_policy_version` varchar(64) NULL,
+    `selected_time_audit_hash` char(64) NULL,
+    `process_instance_id` varchar(64) NULL,
+    `bpm_task_id` varchar(64) NULL,
+    `bpm_task_definition_key` varchar(128) NULL,
+    `bpm_task_name` varchar(255) NULL,
+    `signature_cell_key` varchar(128) NULL,
+    `signature_row_index` int NULL,
+    `signature_column_index` int NULL,
+    `review_source_type` varchar(64) NULL,
+    `review_source_id` bigint NULL,
+    `review_source_name` varchar(128) NULL,
+    `approval_result` varchar(32) NULL,
+    `reason` varchar(500) NULL,
+    `actor_name` varchar(64) NULL,
+    `actor_username_snapshot` varchar(64) NULL,
+    `actor_nickname_snapshot` varchar(64) NULL,
+    `actor_dept_id_snapshot` bigint NULL,
+    `actor_dept_name_snapshot` varchar(128) NULL,
+    `actor_post_names_snapshot` varchar(512) NULL,
+    `actor_role_names_snapshot` varchar(512) NULL,
+    `signature_purpose` varchar(128) NULL,
+    `authorization_basis` varchar(500) NULL,
+    `authentication_method` varchar(64) NULL,
+    `record_version_snapshot` varchar(64) NULL,
+    `record_hash_snapshot` varchar(128) NULL,
+    `client_ip_snapshot` varchar(64) NULL,
+    `user_agent_snapshot` varchar(512) NULL,
+    `snapshot_status` varchar(32) NULL,
+    `reason_category` varchar(64) NULL,
+    `audit_batch_id` bigint NULL,
+    `signature_challenge_hash` char(64) NULL,
+    `field_audit_revision` bigint NULL,
+    `field_audit_head_hash` char(64) NULL,
+    `cell_values_hash` char(64) NULL,
+    `creator` varchar(64) NULL,
+    `create_time` datetime NULL,
+    `updater` varchar(64) NULL,
+    `update_time` datetime NULL,
+    `deleted` bit(1) NOT NULL DEFAULT b'0',
+    `tenant_id` bigint NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_activity_execution (tenant_id, execution_id),
+    CONSTRAINT chk_mes_batch_activity CHECK (signature_mode IN ('DRAFT_SESSION','SIMULATION_SESSION') AND password_verified = 0 AND business_occurred_at IS NULL)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE OR REPLACE ALGORITHM=TEMPTABLE SQL SECURITY INVOKER VIEW dcc_file_signature_fact AS
+SELECT
+    s.id AS `id`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.controlledFileId')), 'null') AS UNSIGNED) AS `controlled_file_id`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.revisionId')), 'null') AS UNSIGNED) AS `revision_id`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.versionNo')), 'null') AS `version_no`,
+    s.task_id AS `task_id`,
+    s.process_instance_id AS `process_instance_id`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.fileNumberSnapshot')), 'null') AS `file_number_snapshot`,
+    s.actor_id AS `actor_id`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signerUsername')), 'null') AS `actor_username_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signerNickname')), 'null') AS `actor_nickname_snapshot`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signerDeptId')), 'null') AS UNSIGNED) AS `actor_dept_id_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signerDeptName')), 'null') AS `actor_dept_name_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signerPostNames')), 'null') AS `actor_post_names_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signerRoleNames')), 'null') AS `actor_role_names_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.signaturePurpose')), 'null') AS `signature_purpose`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.authorizationBasis')), 'null') AS `authorization_basis`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.authenticationMethod')), 'null') AS `authentication_method`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.recordVersionSnapshot')), 'null') AS `record_version_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.recordHashSnapshot')), 'null') AS `record_hash_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.clientIpSnapshot')), 'null') AS `client_ip_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.userAgentSnapshot')), 'null') AS `user_agent_snapshot`,
+    'CAPTURED' AS `snapshot_status`,
+    s.action_code AS `action_type`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.meaningCode')), 'null') AS `meaning_code`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.meaningLabel')), 'null') AS `meaning_label`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.authenticationMethod')), 'null') AS `signature_mode`,
+    1 AS `password_verified`,
+    s.reason AS `comment`,
+    s.signed_at AS `signed_at`,
+    s.business_occurred_at AS business_occurred_at,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.assignment.assignmentPayloadHash')), 'null') AS assignment_payload_hash,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.assignment.relationPayloadHash')), 'null') AS relation_payload_hash,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fileSigner.selectedEffectiveTime')), 'null') AS DATETIME) AS `selected_effective_time`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.attributeRound')), 'null') AS UNSIGNED) AS `attribute_round`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.sourceFileId')), 'null') AS UNSIGNED) AS `source_file_id`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.sourceFileHash')), 'null') AS `source_file_hash`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.sourceFileHashAlgorithm')), 'null') AS `source_file_hash_algorithm`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.sourceFileHashStatus')), 'null') AS `source_file_hash_status`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.controlledCopyFileId')), 'null') AS UNSIGNED) AS `controlled_copy_file_id`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.controlledCopyHash')), 'null') AS `controlled_copy_hash`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.controlledCopyHashAlgorithm')), 'null') AS `controlled_copy_hash_algorithm`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.controlledCopyHashStatus')), 'null') AS `controlled_copy_hash_status`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageId')), 'null') AS UNSIGNED) AS `signature_image_id`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageVersionNo')), 'null') AS UNSIGNED) AS `signature_image_version_no`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageFileId')), 'null') AS UNSIGNED) AS `signature_image_file_id`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageFileUrl')), 'null') AS `signature_image_file_url`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageSha256')), 'null') AS `signature_image_sha256`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageContentType')), 'null') AS `signature_image_content_type`,
+    CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageFileSize')), 'null') AS UNSIGNED) AS `signature_image_file_size`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageStatusSnapshot')), 'null') AS `signature_image_status_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.signatureImageVerifiedStatus')), 'null') AS `signature_image_verified_status`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.evidencePayloadVersion')), 'null') AS `evidence_payload_version`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.evidenceKeyVersion')), 'null') AS `evidence_key_version`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.evidenceHash')), 'null') AS `evidence_hash`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.evidenceHashAlgorithm')), 'null') AS `evidence_hash_algorithm`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence.evidenceStatus')), 'null') AS `evidence_status`,
+    s.creator, s.create_time, s.updater, s.update_time, s.deleted, s.tenant_id
+FROM system_electronic_signature s
+WHERE s.deleted = 0 AND s.module_code = 'DCC' AND s.subject_type = 'DCC_CONTROLLED_FILE'
+  AND JSON_EXTRACT(s.canonical_content_json, '$.derivedSignatureEvidence') IS NOT NULL;
+
+-- 工序事件与表单的编号不互通。只有表单动作才能建立正式 execution_id 关系。
+CREATE OR REPLACE ALGORITHM=TEMPTABLE SQL SECURITY INVOKER VIEW mes_batch_signature_fact AS
+SELECT
+    s.id AS `id`,
+    CASE WHEN s.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL') THEN e.id ELSE 0 END AS `execution_id`,
+    s.actor_id AS `actor_id`,
+    s.action_code AS `action_type`,
+    CASE WHEN s.authentication_method LIKE '%PIN' THEN 'PIN' WHEN s.authentication_method LIKE '%PASSWORD' THEN 'PASSWORD' ELSE s.authentication_method END AS `signature_mode`,
+    s.authentication_method <> 'SESSION_CONFIRMATION' AS `password_verified`,
+    s.reason AS `comment`,
+    s.signed_at AS `signed_at`,
+    s.business_occurred_at AS `business_occurred_at`,
+    NULL AS `selected_signed_at`,
+    s.signed_at AS `signature_display_at`,
+    'SERVER_TIME' COLLATE utf8mb4_unicode_ci AS `signature_time_mode`,
+    NULL AS `selected_time_zone`,
+    NULL AS `selected_time_reason`,
+    NULL AS `selected_time_policy_version`,
+    NULL AS `selected_time_audit_hash`,
+    CASE WHEN p.signature_id IS NOT NULL THEN p.process_instance_id ELSE NULLIF(s.process_instance_id, '') END COLLATE utf8mb4_unicode_ci AS `process_instance_id`,
+    NULLIF(s.task_id, '') AS `bpm_task_id`,
+    NULLIF(s.node_code, '') AS `bpm_task_definition_key`,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.bpmTaskName')), 'null'), '') COLLATE utf8mb4_unicode_ci AS `bpm_task_name`,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureCellKey')), 'null'), '') COLLATE utf8mb4_unicode_ci AS `signature_cell_key`,
+    CAST(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureRowIndex')), 'null'), '') AS UNSIGNED) AS `signature_row_index`,
+    CAST(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureColumnIndex')), 'null'), '') AS UNSIGNED) AS `signature_column_index`,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.reviewSourceType')), 'null'), '') COLLATE utf8mb4_unicode_ci AS `review_source_type`,
+    CAST(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.reviewSourceId')), 'null'), '') AS UNSIGNED) AS `review_source_id`,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.reviewSourceName')), 'null'), '') COLLATE utf8mb4_unicode_ci AS `review_source_name`,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.approvalResult')), 'null'), '') COLLATE utf8mb4_unicode_ci AS `approval_result`,
+    s.reason AS `reason`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureIdentity.displayName')), 'null') COLLATE utf8mb4_unicode_ci AS `actor_name`,
+    NULL AS `actor_username_snapshot`,
+    NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureIdentity.displayName')), 'null') COLLATE utf8mb4_unicode_ci AS `actor_nickname_snapshot`,
+    NULL AS `actor_dept_id_snapshot`,
+    NULL AS `actor_dept_name_snapshot`,
+    NULL AS `actor_post_names_snapshot`,
+    NULL AS `actor_role_names_snapshot`,
+    s.meaning_label AS `signature_purpose`,
+    NULL AS `authorization_basis`,
+    s.authentication_method AS `authentication_method`,
+    NULL AS `record_version_snapshot`,
+    NULL AS `record_hash_snapshot`,
+    NULL AS `client_ip_snapshot`,
+    NULL AS `user_agent_snapshot`,
+    'CAPTURED' COLLATE utf8mb4_unicode_ci AS `snapshot_status`,
+    b.reason_category AS `reason_category`,
+    a.audit_batch_id AS `audit_batch_id`,
+    NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.signatureChallengeHash')), 'null'), '') COLLATE utf8mb4_unicode_ci AS `signature_challenge_hash`,
+    CASE WHEN a.signature_id IS NOT NULL THEN a.field_audit_revision ELSE CAST(NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fieldAuditRevision')), 'null'), '') AS UNSIGNED) END AS `field_audit_revision`,
+    CASE WHEN a.signature_id IS NOT NULL THEN a.field_audit_head_hash ELSE NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.fieldAuditHeadHash')), 'null'), '') END COLLATE utf8mb4_unicode_ci AS `field_audit_head_hash`,
+    CASE WHEN a.signature_id IS NOT NULL THEN a.cell_values_hash ELSE NULLIF(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.cellValuesHash')), 'null'), '') END COLLATE utf8mb4_unicode_ci AS `cell_values_hash`,
+    s.creator, s.create_time, s.updater, s.update_time, s.deleted, s.tenant_id
+FROM system_electronic_signature s
+LEFT JOIN mes_pro_batch_record_execution e ON e.tenant_id = s.tenant_id AND e.deleted = 0
+    AND s.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL')
+    AND CAST(e.id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.executionId'))
+LEFT JOIN mes_signature_link p ON p.tenant_id = s.tenant_id AND p.signature_id = s.id
+    AND p.link_type = 'PROCESS' AND p.execution_id = e.id AND s.action_code = 'SUBMIT'
+LEFT JOIN mes_signature_link a ON a.tenant_id = s.tenant_id AND a.signature_id = s.id
+    AND a.link_type = 'FIELD_AUDIT' AND a.execution_id = e.id
+LEFT JOIN mes_pro_batch_record_execution_field_audit_batch b ON b.tenant_id = s.tenant_id
+    AND b.id = a.audit_batch_id AND b.execution_id = e.id AND b.signature_id = s.id AND b.deleted = 0
+WHERE s.deleted = 0 AND s.verification_status = 'VALID'
+    AND s.module_code = 'MES' AND s.subject_type = 'MES_BATCH_RECORD'
+    AND JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.adapter')) = 'MES_BATCH_RECORD'
+    AND JSON_UNQUOTE(JSON_EXTRACT(s.canonical_content_json, '$.actionType')) = s.action_code
+    AND (NOT (s.action_code IN ('SUBMIT','FORM_REVIEW','FIELD_CHANGE','REVIEW_APPROVE','APPROVE','REJECT','ARCHIVE_SEAL')) OR e.id IS NOT NULL);

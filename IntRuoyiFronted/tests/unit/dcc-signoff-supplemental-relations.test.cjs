@@ -3,18 +3,22 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm')
 const ts = require('typescript'), vue = require('vue')
 const { parse, compileScript } = require('vue/compiler-sfc')
+const browserEnvironment = require('../helpers/signature-browser-environment.cjs')()
 const root = path.resolve(__dirname, '../..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 const plain = value => JSON.parse(JSON.stringify(value))
 function moduleFrom(source, dependencies = {}) {
-  const context = { exports: {}, Error, String, Number, BigInt, JSON, Array, Object, Set, Map, Promise,
+  const context = { exports: {}, Error, String, Number, BigInt, JSON, Array, Object, Set, Map, Promise, ...browserEnvironment,
     require: id => id === '@/store/modules/user' ? { useUserStore: () => ({ getUser: { id: '99' } }) } : id === 'vue' ? vue : Object.hasOwn(dependencies, id) ? dependencies[id] : (() => { throw Error('Unmapped test dependency: ' + id) })() }
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return context.exports
 }
 function component(file, dependencies) {
   const compiled = compileScript(parse(read(file)).descriptor, { id: file, inlineTemplate: true })
-  return moduleFrom(compiled.content, { ...dependencies, '@/components/SignatureCredentialInput/SignatureCredentialInput.vue': { default: { props: ['modelValue', 'disabled'], emits: ['update:modelValue'], setup: (props, { emit }) => () => vue.h('input', { placeholder: '请输入所选签名方式的六位 PIN 码或密码', disabled: props.disabled, value: props.modelValue, onInput: value => emit('update:modelValue', value) }) } }, '@/views/system/user/components/UserSelectV2.vue': { default: control('select', ['modelValue', 'placeholder', 'disabled']) } }).default
+  return moduleFrom(compiled.content, {
+    '@/views/system/user/components/UserSelectV2.vue': { default: control('select', ['modelValue', 'placeholder', 'disabled']) },
+    ...dependencies
+  }).default
 }
 const actions = moduleFrom(read('src/views/dcc/controlled-file/workflow/workflow-actions.ts'))
 const { FileSelectorState } = moduleFrom(read('src/views/dcc/controlled-file/relations/selector-state.ts'))
@@ -49,6 +53,17 @@ const control = (tag, props) => ({ inheritAttrs: false, props,
     return () => vue.h(tag, { ...attrs, placeholder: value.placeholder, disabled: value.disabled, type: value.type, value: value.modelValue,
       onInput: next => emit('update:modelValue', next), onChange: next => emit('update:modelValue', next) }, slots.default?.())
   } })
+const signatureDialog = component('src/components/SignatureCredentialInput/ElectronicSignatureDialog.vue', {
+  './SignatureCredentialInput.vue': { default: {
+    props: ['modelValue', 'disabled', 'signature'], emits: ['update:modelValue'],
+    setup(props, { emit, expose }) {
+      vue.onBeforeUnmount(props.signature.bind(() => ({})))
+      expose({ validate() { assert.ok(props.modelValue) } })
+      return () => vue.h('input', { placeholder: '请输入所选签名方式的六位 PIN 码或密码',
+        disabled: props.disabled, value: props.modelValue, onInput: value => emit('update:modelValue', value) })
+    }
+  } }
+})
 
 function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError, saveWait, displayNames = {}) {
   const writes = [], selectorQueries = [], selectorErrors = [], selectors = [], history = [rel1]
@@ -87,7 +102,11 @@ function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError,
         vue.h('button', { onClick: () => emit('update:modelValue', false) }, 'unit:取消候选')
       ]) : null
     } }
-  const Signing = component('src/views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue', { './workflow-actions': actions, '@/views/system/user/components/UserSelectV2.vue': { default: control('select', ['modelValue', 'placeholder', 'disabled']) } })
+  const Signing = component('src/views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue', {
+    './workflow-actions': actions,
+    '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue': { default: signatureDialog },
+    '@/components/SignatureCredentialInput/signatureTime': moduleFrom(read('src/components/SignatureCredentialInput/signatureTime.ts'))
+  })
   const Arrangements = component('src/views/dcc/controlled-file/detail/DetailRelationArrangements.vue', {
     '../shared/version-display': { getDccVersionDisplayText: value => value }, '../workflow/workflow-actions': actions })
   const lifecycle = moduleFrom(read('src/api/dcc/controlledFile/workflowLifecycle.ts'), {
@@ -119,6 +138,8 @@ function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError,
   const app = renderer(host).createApp({ setup: () => () => vue.h(Detail,
     { fileId: MAIN, processInstanceId: ROUND, taskId: TASK, blocked: blocked.value, ...displayNames },
     { actions: ({ disabled }) => vue.h('button', { disabled, onClick: () => { blocked.value = true } }, '驳回') }) })
+  app.component('ElDialog', { props: ['modelValue'], setup: (props, { slots }) =>
+    () => props.modelValue ? vue.h('dialog', [slots.default?.(), slots.footer?.()]) : null })
   app.directive('loading', {})
   app.component('ContentWrap', { setup: (props, { slots }) => () => vue.h('section', slots.default?.()) })
   app.component('ElButton', { inheritAttrs: false, props: ['disabled', 'loading'], setup: (props, { attrs, slots }) =>
@@ -142,8 +163,9 @@ function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError,
   const sign = async () => {
     await input('选择一名或多名会签人，可包含本人', [ASSIGNEE])
     await input('请输入指派意见', 'DCC241016C22 本人签名指派')
-    await input('请输入所选签名方式的六位 PIN 码或密码', 'unit-only')
     await click('确认指派并签名')
+    await input('请输入所选签名方式的六位 PIN 码或密码', 'unit-only')
+    await click('确认签名')
   }
   return { app, host, writes, selectorQueries, selectorErrors, selectors, history, context, click, open, sign, input, one, blocked,
     choose: row => { choice = row }, async selectRel2() { await open(); await click('unit:选择候选'); await click('unit:确认候选') } }
@@ -258,8 +280,9 @@ test('real assignment footer disables reject and duplicate signing while pending
     await drain(); await h.selectRel2()
     await h.input('选择一名或多名会签人，可包含本人', [ASSIGNEE])
     await h.input('请输入指派意见', '本次指派意见')
+    await h.click('确认指派并签名')
     await h.input('请输入所选签名方式的六位 PIN 码或密码', 'unit-only')
-    const confirm = () => h.one(n => n.type === 'button' && text(n) === '确认指派并签名')
+    const confirm = () => h.one(n => n.type === 'button' && text(n) === '确认签名')
     const rejection = () => h.one(n => n.type === 'button' && text(n) === '驳回')
     assert.equal(Boolean(rejection().props.disabled), false)
     const submit = confirm().props.onClick

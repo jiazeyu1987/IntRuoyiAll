@@ -1096,7 +1096,7 @@ class MesFrontlinePqcContextServiceTest {
         var time = first.getClientSubmitTime();
         when(signatureService.recordPqcProcessSignature(eq(3002L), eq(first.getSignaturePassword()), any()))
                 .thenReturn(new cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult(
-                        9301L, "VALID", time, null, null, null, null, null, null));
+                        9301L, "VALID", time, time.minusDays(1), null, null, null, null, null, null));
         when(eventService.createPqcInspectionEvent(any())).thenReturn(9401L, 9402L);
         when(pqcTaskMapper.updateSubmittedEventId(9102L, 9402L)).thenReturn(1);
         var details = pieceDetailMapper.selectListByTaskId(9101L);
@@ -1112,6 +1112,13 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(List.of(9401L, 9402L), results.stream().map(MesFrontlinePqcSubmitResult::pqcEventId).toList());
         assertEquals(List.of(9301L, 9301L), results.stream().map(MesFrontlinePqcSubmitResult::signatureId).toList());
         verify(signatureService).recordPqcProcessSignature(eq(3002L), eq(first.getSignaturePassword()), any());
+        var events = org.mockito.ArgumentCaptor.forClass(MesProcessPoolCreatePqcInspectionReqDTO.class);
+        verify(eventService, org.mockito.Mockito.times(2)).createPqcInspectionEvent(events.capture());
+        for (var event : events.getAllValues()) {
+            var snapshot = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(event.getSignatureSnapshot());
+            assertEquals(time.toString(), snapshot.path("signedAt").asText());
+            assertEquals(time.minusDays(1).toString(), snapshot.path("businessOccurredAt").asText());
+        }
         verify(signatureService, never()).recordPqcSubmitSignature(any(), any(), any(), any());
         verify(gxpAuditService, org.mockito.Mockito.times(2)).append(any());
     }

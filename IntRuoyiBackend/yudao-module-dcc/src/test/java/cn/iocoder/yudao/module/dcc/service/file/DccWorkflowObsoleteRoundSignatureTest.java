@@ -113,7 +113,7 @@ class DccWorkflowObsoleteRoundSignatureTest {
             var result = (DccControlledFileSignatureEvidence) call.callRealMethod(); signedEvidence.set(result); return result;
         }).when(evidence).createEvidence(any());
         var users = mock(AdminUserService.class);
-        when(users.getUser(99L)).thenReturn(AdminUserDO.builder().id(99L).username("leader").nickname("负责人").postIds(Set.of(1L)).build());
+        when(users.getUser(99L)).thenReturn(AdminUserDO.builder().id(99L).username("leader").signatureCredentialType("PASSWORD").nickname("负责人").postIds(Set.of(1L)).build());
         var posts = mock(PostService.class);
         var post = new PostDO(); post.setId(1L); post.setName("QA");
         when(posts.getPostList(Set.of(1L))).thenReturn(List.of(post));
@@ -127,14 +127,43 @@ class DccWorkflowObsoleteRoundSignatureTest {
                 .fileId(101L).sha256("image-hash").contentType("image/png").fileSize(10L).imageStatus("ACTIVE").verifiedStatus("VALID").build());
         when(images.requireSigningSnapshot(99L)).thenAnswer(c -> images.requireActiveSnapshot(99L));
         var unified = mock(ElectronicSignatureService.class);
-        when(unified.sign(any(ElectronicSignatureCommand.class))).thenReturn(new ElectronicSignatureResult(1L, "VALID",
-                LocalDateTime.now(), "test-clock", "test-version", "content-hash", "unified-hash", "SHA-256", "test-key"));
-        when(signatures.insert(any(DccControlledFileSignatureDO.class))).thenAnswer(call -> {
-            var projection=call.<DccControlledFileSignatureDO>getArgument(0);
-            projection.setId(77L); signedProjection.set(projection); return 1;
+        var query = mock(cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService.class);
+        var intent = new AtomicReference<DccControlledFileSignatureEvidenceCreateReq>();
+        doAnswer(call -> {
+            intent.set(call.getArgument(0));
+            return call.callRealMethod();
+        }).when(evidence).prepareSigningIntent(any());
+        when(unified.sign(any(ElectronicSignatureCommand.class))).thenAnswer(call -> {
+            var result = new ElectronicSignatureResult(77L, "VALID", LocalDateTime.now().withNano(0), null,
+                    "test-clock", "test-version", "content-hash", "unified-hash", "SHA-256", "test-key");
+            var request = intent.get();
+            request.setSignedAt(result.signedAt());
+            var proof = evidence.createEvidence(request);
+            var projection = new DccControlledFileSignatureDO();
+            org.springframework.beans.BeanUtils.copyProperties(proof, projection);
+            projection.setId(result.signatureId());
+            projection.setControlledFileId(request.getControlledFileId());
+            projection.setActorId(request.getSignerUserId());
+            projection.setTaskId(request.getTaskId());
+            projection.setActionType("ASSIGN");
+            projection.setMeaningCode(request.getMeaningCode());
+            projection.setActorUsernameSnapshot(request.getSignerUsername());
+            projection.setActorNicknameSnapshot(request.getSignerNickname());
+            projection.setActorPostNamesSnapshot(request.getSignerPostNames());
+            projection.setActorRoleNamesSnapshot(request.getSignerRoleNames());
+            projection.setSignaturePurpose(request.getSignaturePurpose());
+            projection.setAuthorizationBasis(request.getAuthorizationBasis());
+            projection.setAuthenticationMethod(request.getAuthenticationMethod());
+            projection.setPasswordVerified(true);
+            projection.setSignedAt(result.signedAt());
+            projection.setComment(request.getReasonText());
+            signedProjection.set(projection);
+            when(query.getById(77L)).thenReturn(DccSignatureInspectionFixture.readback(call.getArgument(0), result, request, proof));
+            when(query.inspect(77L)).thenReturn(DccSignatureInspectionFixture.inspection(projection,"VALID"));
+            return result;
         });
         wire(signing, "adminUserService", users, "postService", posts, "permissionService", permissions, "roleService", roles,
-                "signatureImageService", images, "signatureEvidenceService", evidence, "signatureMapper", signatures,
+                "signatureImageService", images, "signatureEvidenceService", evidence, "signatureQueryService", query,
                 "electronicSignatureAuthorizationService", mock(DccElectronicSignatureAuthorizationService.class), "electronicSignatureService", unified);
         var copyBindings=mock(DccControlledFileSignatureBindingMapper.class);
         var savedBindings=new java.util.HashMap<Long,DccControlledFileSignatureBindingDO>();
@@ -153,6 +182,12 @@ class DccWorkflowObsoleteRoundSignatureTest {
         try {
             assignment.assign(99L, 10L, request);
             assertEquals("obsolete-round-2", JsonUtils.parseObject(signedEvidence.get().getCanonicalPayload(), Map.class).get("processInstanceId"));
+            assertEquals(new DccSignoffAssignmentFacts.Assignee(99L, 51L), intent.get().getAssignment().assignees().get(0));
+            assertEquals(51L, intent.get().getAssignment().departmentId());
+            assertEquals("b".repeat(64), intent.get().getAssignment().relationPayloadHash());
+            var readback = JsonUtils.parseTree(query.getById(77L).canonicalContentJson());
+            assertEquals(intent.get().getAssignment(), JsonUtils.parseObject(
+                    readback.path("assignment").toString(), DccSignoffAssignmentFacts.class));
             assertEquals("original-upload-round", file.getProcessInstanceId(), "cannot overwrite the historical file workflow to repair evidence");
             assertEquals("obsolete-round-2",signedProjection.get().getProcessInstanceId());
             assertEquals("SOP-001",signedProjection.get().getFileNumberSnapshot());
@@ -161,7 +196,7 @@ class DccWorkflowObsoleteRoundSignatureTest {
             when(images.verifySignatureSnapshot(any(DccControlledFileSignatureDO.class)))
                     .thenReturn(DccElectronicSignatureImageSnapshot.builder().content(new byte[]{1}).build());
             var management=new DccElectronicSignatureManagementServiceImpl();
-            wire(management,"signatureMapper",signatures,"controlledFileMapper",files,"signatureEvidenceProperties",properties,
+            wire(management,"signatureQueryService",query,"signatureMapper",signatures,"controlledFileMapper",files,"signatureEvidenceProperties",properties,
                     "fileService",storage,"signatureImageService",images,"signatureBindingService",bindings);
             assertEquals("VALID",management.verifySignatureEvidence(77L).getVerificationStatus());
             file.setFileNumber("changed-current-metadata"); file.setProcessInstanceId(null);

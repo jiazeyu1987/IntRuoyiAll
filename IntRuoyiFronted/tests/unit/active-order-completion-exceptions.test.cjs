@@ -23,7 +23,7 @@ function component(filename, deps) {
   return load(compileScript(descriptor, { id: filename, inlineTemplate: true }).content, deps).default
 }
 const api = get => load(read('api/mes/pro/processpool/teamLeader.ts'), {
-  '@/config/axios': { get }
+  '@/config/axios': { get }, '@/utils/exactJavaLong': load(read('utils/exactJavaLong.ts'))
 }).getTeamLeaderActiveOrderCompletionExceptions
 const formatter = load(read('views/mes/pro/processpool/components/formatCompletionException.ts'))
 const Display = component('ActiveOrderCompletionExceptions', { './formatCompletionException': formatter })
@@ -206,6 +206,7 @@ test('损耗待核实与签名错误同时存在时，只展示阻止提交的�
 })
 
 const FormalLoss = component('ActiveOrderFormalLossSummary', {
+  '@/utils/decimalDisplay': load(read('utils/decimalDisplay.ts')),
   '@/components/UnifiedListTemplate/index.vue': {
     props: ['tableKey', 'showQueryForm', 'showColumnSettings'],
     setup(props, { slots }) {

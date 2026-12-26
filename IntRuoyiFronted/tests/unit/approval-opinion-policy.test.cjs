@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const { createRequire } = require('node:module')
 const ts = require('typescript')
+const bindSignature = require('../helpers/load-signature-session.cjs')
 const { parse } = require('vue/compiler-sfc')
 const { computed, reactive, ref } = require('vue')
 const Schema = createRequire(require.resolve('element-plus'))('async-validator').default
@@ -69,6 +70,10 @@ test('BPM opinion rules ignore old node requirement and reject whitespace while 
     await assert.rejects(new Schema({ reason: rules.rejectReasonRule.value.reason }).validate({ reason }))
   }
   await new Schema({ reason: rules.rejectReasonRule.value.reason }).validate({ reason: ' 拒绝说明 ' })
+  for (const name of ['approveReasonRule', 'rejectReasonRule']) {
+    await new Schema({ reason: rules[name].value.reason }).validate({ reason: '字'.repeat(1000) })
+    await assert.rejects(new Schema({ reason: rules[name].value.reason }).validate({ reason: '字'.repeat(1001) }))
+  }
 })
 
 for (const [moduleCode, sourceTaskType] of [
@@ -78,9 +83,10 @@ for (const [moduleCode, sourceTaskType] of [
 ]) test(`approval center ${sourceTaskType} submits empty APPROVE and blocks empty REJECT before transport`, async () => {
   for (const result of ['APPROVE', 'REJECT']) for (const reason of [...blankReasons, ' 有效说明 ']) {
     const sent = [], errors = []
-    const h = declarations('approval-center/index.vue', ['submitReview'], {
+    const h = declarations('approval-center/index.vue', ['reviewOpinionLimit', 'submitReview'], {
+      reviewFields: bindSignature({ signatureBusinessOccurredAt: '2026-12-23T12:34:56' }),
       reviewSubmitting: ref(false), reviewTask: ref({ moduleCode, sourceTaskType, sourceTaskId: 'task', availableActions: ['APPROVE', 'REJECT'] }),
-      canReview: () => true, reviewForm: { result, reason, signaturePassword: 'secret' },
+      canReview: () => true, reviewForm: { result, reason, signaturePassword: ' unit-only ' },
       ElMessage: { error: text => errors.push(text), success() {}, warning() {} },
       approvalInvalidation: { syncSession: () => ({ key: 'session' }), isCurrent: () => true },
       buildApprovalCenterRouteStateKey: () => 'route', reviewGeneration: 0, approvalTaskIdentityKey: () => 'task',
@@ -91,6 +97,8 @@ for (const [moduleCode, sourceTaskType] of [
     assert.equal(sent.length, result === 'REJECT' && !reason.trim() ? 0 : 1)
     if (sent.length) {
       assert.equal(sent[0].reason, reason.trim())
+      assert.equal(sent[0].signaturePassword, ' unit-only ')
+      assert.equal(sent[0].signatureBusinessOccurredAt, '2026-12-23T12:34:56')
       assert.equal(sent[0].moduleCode, moduleCode)
       assert.equal(sent[0].sourceTaskType, sourceTaskType)
     }
@@ -119,4 +127,45 @@ for (const [file, name, field] of [
   const h = declarations(file, [name])
   for (const reason of blankReasons) await assert.rejects(new Schema({ [field]: h[name][field] }).validate({ [field]: reason }))
   await new Schema({ [field]: h[name][field] }).validate({ [field]: '拒绝说明' })
+})
+
+test('policy switch signs only on confirmation, keeps the target after denial and never writes on cancel', async () => {
+  const writes = [], successes = []
+  let reloads = 0
+  const policySwitch = ref(), switchingPolicyId = ref()
+  const credential = ref('unit-first')
+  const h = declarations('bpm/businessApprovalPolicy/index.vue',
+    ['handlePolicyModeSwitch', 'cancelPolicySwitch', 'confirmPolicySwitch'], {
+      policySwitch, switchingPolicyId, policyCredential: credential,
+      policySignature: bindSignature({ signatureBusinessOccurredAt: '2026-12-24T07:11:29' }),
+      formatPolicyObjectType: x => x, formatPolicyActionCode: x => x,
+      getList: async () => { reloads++ }, message: { success: msg => successes.push(msg) },
+      resolveBusinessApprovalPolicyErrorMessage: e => e.message,
+      BusinessApprovalPolicyApi: {
+        async switchPolicyMode(id, data) {
+          writes.push({ id, data })
+          if (writes.length === 1) throw new Error('签署未成功')
+          return { id, policyMode: data.policyMode }
+        }
+      }
+    })
+  const row = { id: 33, objectType: '工单', actionCode: '提交', policyMode: 'DIRECT' }
+  h.handlePolicyModeSwitch(row, true)
+  await h.cancelPolicySwitch(false)
+  assert.equal(policySwitch.value, undefined)
+  assert.equal(writes.length, 0)
+  h.handlePolicyModeSwitch(row, true)
+  await assert.rejects(h.confirmPolicySwitch(), /签署未成功/)
+  assert.equal(policySwitch.value.id, 33)
+  assert.equal(switchingPolicyId.value, undefined)
+  assert.deepEqual(successes, [])
+  credential.value = ' unit-retry '
+  await h.confirmPolicySwitch()
+  assert.equal(writes.length, 2)
+  assert.ok(writes.every(w => w.id === 33 && w.data.policyMode === 'BPM_REQUIRED'))
+  assert.equal(writes[1].data.signaturePassword, credential.value)
+  assert.equal(writes[1].data.signatureBusinessOccurredAt, '2026-12-24T07:11:29')
+  assert.equal(policySwitch.value, undefined)
+  assert.equal(reloads, 3)
+  assert.deepEqual(successes, ['审批流程已开启'])
 })

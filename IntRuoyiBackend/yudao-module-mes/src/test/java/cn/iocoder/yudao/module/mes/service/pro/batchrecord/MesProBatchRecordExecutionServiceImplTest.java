@@ -770,7 +770,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         attachDefaultApprovalContext(executionId);
         attachReviewSignatureSnapshot(executionId);
         Task task = mockTask("task-submit", "process-submit", "approveNode", "审批");
-        when(executionSignatureService.recordSubmitSignature(executionId, "secret", "submit note")).thenReturn(1001L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(executionId), eq("secret"), eq("submit note"))).thenReturn(1001L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit", null, "approveNode")).thenReturn(List.of(task));
@@ -781,7 +781,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         } finally {
             TenantContextHolder.clear();
         }
-        verify(executionSignatureService).recordSubmitSignature(executionId, "secret", "submit note");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(executionId), eq("secret"), eq("submit note"));
         verify(executionSignatureService)
                 .bindSignatureFieldAuditEvidence(1001L, executionId,
                         0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -805,7 +805,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-BPM", "BATCH-SUBMIT-BPM"));
         Task task = mockTask("task-submit-bpm", "process-submit-bpm", "approveNode", "审批");
-        when(executionSignatureService.recordSubmitSignature(eq(execution.getId()), eq("secret"), eq("提交审批"),
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"),
                 any(MesProBatchRecordExecutionSignatureTimeCommand.class))).thenReturn(1101L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-bpm");
@@ -834,7 +834,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
         ArgumentCaptor<MesProBatchRecordExecutionSignatureTimeCommand> timeCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureTimeCommand.class);
-        verify(executionSignatureService).recordSubmitSignature(eq(execution.getId()), eq("secret"),
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"),
                 eq("提交审批"), timeCaptor.capture());
         assertEquals(selectedSignedAt, timeCaptor.getValue().getSelectedSignedAt());
         assertEquals("Asia/Shanghai", timeCaptor.getValue().getSelectedTimeZone());
@@ -900,7 +900,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     void submitBatchRecordExecution_submitsThroughBusinessApprovalOrchestratorWithDomainVariables() {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-PLATFORM", "BATCH-SUBMIT-PLATFORM"));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批")))
                 .thenReturn(1301L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("legacy-direct-process");
@@ -966,7 +966,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
     }
@@ -985,7 +985,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(adminUserApi.getUserList(any())).thenReturn(List.of(
                 enabledReviewUser(88L, "审核人A"),
                 enabledReviewUser(89L, "审核人B")));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1201L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1201L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-users");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-users", null, "approveNode"))
@@ -1057,7 +1057,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
     }
@@ -1093,7 +1093,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
     }
@@ -1133,7 +1133,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
     }
@@ -1157,7 +1157,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(secondTask.getTaskLocalVariables()).thenReturn(Map.of("approveNode_assignee", 89L));
         Task flowableCandidateTask = mockTask("task-submit-role-t5-candidate", "process-submit-role-t5",
                 "approveNode", "审批", null);
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1301L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-role-t5");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-role-t5", null, "approveNode"))
@@ -1228,7 +1228,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 enabledReviewUser(189L, "配置审批人B")));
         Task task = mockTask("task-submit-permission-rule", "process-submit-permission-rule",
                 "approveNode", "审批", "189");
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1351L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1351L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-permission-rule");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-permission-rule", null, "approveNode"))
@@ -1280,7 +1280,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 enabledReviewUser(88L, "审核人A"),
                 enabledReviewUser(89L, "审核人B")));
         Task task = mockTask("task-submit-dept-t5", "process-submit-dept-t5", "approveNode", "审批", "89");
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1302L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1302L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-dept-t5");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-dept-t5", null, "approveNode"))
@@ -1327,7 +1327,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(adminUserApi.getUserListByDeptIds(any())).thenReturn(List.of(
                 enabledReviewUser(188L, "部门审核人A"),
                 enabledReviewUser(189L, "部门审核人B")));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1301L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-dept");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-dept", null, "approveNode"))
@@ -1390,7 +1390,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         MesProBatchRecordExecutionDO draft = executionMapper.selectById(execution.getId());
         assertEquals(0, draft.getStatus());
@@ -1417,7 +1417,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                         .setAssigneeUserId(188L));
         when(workTaskService.completeFillAndCreateNextFillAfterGoldenFingerSubmit(8001L, execution.getId()))
                 .thenReturn(new MesProEdhrWorkTaskDO().setId(8001L));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "金手指提交"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("金手指提交")))
                 .thenReturn(9701L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1470,7 +1470,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(operationAuditService, never()).record(any());
     }
 
@@ -1485,7 +1485,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setExecutionSnapshotJson(requiredFieldOrdinaryExecutionSnapshotJson())
                 .setCellValuesJson(cellValuesJson)
                 .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写")))
                 .thenReturn(1401L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1500,7 +1500,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写"));
         verify(executionSignatureService)
                 .bindSignatureFieldAuditEvidence(1401L, execution.getId(),
                         0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -1536,7 +1536,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setClosedAt(LocalDateTime.of(2026, 7, 20, 8, 35)));
         insertPreReleaseBatchTask(execution, 91001L, 92001L,
                 MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_IN_PROGRESS);
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "重新提交填写"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("重新提交填写")))
                 .thenReturn(1501L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1551,7 +1551,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "重新提交填写");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("重新提交填写"));
         verify(executionSignatureService)
                 .bindSignatureFieldAuditEvidence(1501L, execution.getId(),
                         0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -1589,7 +1589,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setBatchExecutionId(batchExecutionId)
                 .setReleaseCode("REL-LOCK")
                 .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "审批中修改"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("审批中修改")))
                 .thenReturn(9301L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1604,7 +1604,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "审批中修改");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("审批中修改"));
         verify(executionSignatureService)
                 .bindSignatureFieldAuditEvidence(9301L, execution.getId(),
                         0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
@@ -1639,7 +1639,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setReleaseCode("REL-GF-LOCK")
                 .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL));
         grantGoldenFingerPermission(99L);
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "金手指审批中修改"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("金手指审批中修改")))
                 .thenReturn(9501L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1655,7 +1655,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "金手指审批中修改");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("金手指审批中修改"));
         verify(workTaskService, never()).completeFillAndCreateNextFillAfterGoldenFingerSubmit(anyLong(), anyLong());
         MesProBatchRecordExecutionDO updated = executionMapper.selectById(execution.getId());
         assertEquals(4, updated.getStatus());
@@ -1685,7 +1685,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                         "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
                                 && String.valueOf(execution.getId()).equals(command.getObjectId())
                                 && "SIGN".equals(command.getAbility())));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写")))
                 .thenReturn(1404L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1701,7 +1701,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         }
 
         verify(workTaskService).validateWritableFillTaskForExecution(8001L, execution.getId());
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写"));
         verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
         MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
         assertEquals(4, completed.getStatus());
@@ -1720,7 +1720,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setValidationProfile("CONTROLLED_BATCH")
                 .setRouteBindingId(91001L)
                 .setRouteBindingSnapshotHash("slot-direct-route-binding-hash"));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写")))
                 .thenReturn(1403L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1735,7 +1735,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写"));
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
         verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
@@ -1757,7 +1757,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setExecutionSnapshotJson(releaseApprovalSignatureExecutionSnapshotJson())
                 .setRecordCategory("INTERNAL_RECORD")
                 .setValidationProfile("INTERNAL_TRACE"));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写")))
                 .thenReturn(1402L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1772,7 +1772,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写"));
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
         verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
@@ -1797,7 +1797,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setExecutionSnapshotJson(reviewExecutionSnapshotJson())
                 .setRecordCategory("BATCH_RECORD")
                 .setValidationProfile("CONTROLLED_BATCH"));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写")))
                 .thenReturn(1403L);
 
         TenantContextHolder.setTenantId(122L);
@@ -1812,7 +1812,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交填写"));
         verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
         verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
         verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
@@ -1840,7 +1840,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setCellValuesJson(cellValuesJson)
                 .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
         Task task = mockTask("task-submit-required-ok", "process-submit-required-ok", "approveNode", "审批");
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1301L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-required-ok");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-ok", null, "approveNode"))
@@ -1861,7 +1861,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.clear();
         }
 
-        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交审批");
+        verify(executionSignatureService).recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"));
         verify(processInstanceApi).createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class));
         MesProBatchRecordExecutionDO submitted = executionMapper.selectById(execution.getId());
         assertEquals(1, submitted.getStatus());
@@ -1881,7 +1881,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setCellValuesJson(cellValuesJson)
                 .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
         Task task = mockTask("task-submit-required-zero", "process-submit-required-zero", "approveNode", "审批");
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1302L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1302L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-required-zero");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-zero", null, "approveNode"))
@@ -1912,7 +1912,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-COMPENSATE", "BATCH-SUBMIT-COMPENSATE"));
         Task task = mockTask("task-submit-compensate", "process-submit-compensate", "approveNode", "审批");
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1201L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1201L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-compensate");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-compensate", null, "approveNode"))
@@ -1949,7 +1949,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     void submitBatchRecordExecution_afterBpmCreatedCurrentTaskMissing_cancelsBpmAndKeepsLocalDraft() {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-NO-TASK", "BATCH-SUBMIT-NO-TASK"));
-        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1202L);
+        when(executionSignatureService.recordExecutionSignature(matchesSubject(execution.getId()), eq("secret"), eq("提交审批"))).thenReturn(1202L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-no-task");
         when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-no-task", null, "approveNode"))
@@ -1998,7 +1998,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING);
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(any(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(any(), any());
     }
 
@@ -2019,7 +2019,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING);
         }
 
-        verify(executionSignatureService, never()).recordSubmitSignature(any(), any(), any());
+        verify(executionSignatureService, never()).recordExecutionSignature(any(MesExecutionSignatureSubject.class), any(), any());
         verify(processInstanceApi, never()).createProcessInstance(any(), any());
     }
 
@@ -2229,6 +2229,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(execution.getRouteProcessId(), currentBatchTask.getRouteProcessId());
         assertEquals(currentBatchTask.getRouteProcessId(), nextBatchTask.getRouteProcessId());
         var actualWorkTasks = spy(new MesProEdhrWorkTaskServiceImpl());
+        ReflectionTestUtils.setField(actualWorkTasks, "marketReleaseAccess", mock(MesMarketReleaseAccess.class));
         ReflectionTestUtils.setField(actualWorkTasks, "workTaskMapper", workTaskMapper);
         ReflectionTestUtils.setField(actualWorkTasks, "batchTaskMapper", edhrBatchExecutionTaskMapper);
         ReflectionTestUtils.setField(actualWorkTasks, "batchExecutionMapper", edhrBatchExecutionMapper);
@@ -3524,6 +3525,33 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("放行阶段审核/批准证据", timeline.get(1).getEvidenceCategoryName());
         assertEquals("task-track", timeline.get(1).getBpmTaskId());
         assertEquals(approvedAt, timeline.get(1).getOccurredAt());
+    }
+
+    @Test
+    void recordChangeRequest_isSearchableAndNeverBecomesARejectionReason() {
+        var execution = insertExecution(3, "BRE-CHG-766", "BATCH-CHG-766");
+        var signedAt = LocalDateTime.of(2026, 12, 26, 9, 10);
+        var request = new MesProBatchRecordExecutionSignatureDO()
+                .setExecutionId(execution.getId()).setActorId(12L).setActorName("申请人")
+                .setActionType("RECORD_CHANGE_REQUEST").setReviewSourceType("RECORD_CHANGE")
+                .setReviewSourceId(766L).setSignatureMode("PIN").setPasswordVerified(true)
+                .setComment("申请备注").setReason("申请备注").setSignedAt(signedAt);
+        signatureMapper.insert(request);
+        var query = new MesProBatchRecordExecutionSignaturePageReqVO();
+        query.setExecutionId(execution.getId());
+        query.setActionType("RECORD_CHANGE_REQUEST");
+        var signatures = executionService.getSignaturePage(query);
+        assertEquals(1L, signatures.getTotal());
+        assertEquals("变更申请", signatures.getList().get(0).getMeaningText());
+        assertEquals(request.getId(), signatures.getList().get(0).getId());
+        var events = executionService.getTrackingTimeline(execution.getId());
+        assertEquals(1, events.size());
+        var event = events.get(0);
+        assertEquals("RECORD_CHANGE_REQUEST", event.getEventType());
+        assertEquals("批记录变更申请证据", event.getEvidenceCategoryName());
+        assertEquals("申请备注", event.getComment());
+        assertNull(event.getRejectReason());
+        assertEquals(signedAt, event.getOccurredAt());
     }
 
     @Test
@@ -5933,10 +5961,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 }).when(actualTasks).completeReviewAndCreateRework(anyLong(), anyLong(), anyLong(),
                         org.mockito.ArgumentMatchers.anyString());
             }
-            var signature = new RejectTimeSignatureFixture();
+            LocalDateTime signatureSecond = LocalDateTime.of(2026, 10, 9, 12, 1, 2);
+            var signature = new RejectTimeSignatureFixture(signatureSecond);
             when(bpmTaskService.validateTask(any(), eq(engine.taskId)))
                     .thenAnswer(call -> engine.bpm.validateTask(call.getArgument(0), call.getArgument(1)));
-            LocalDateTime signatureSecond = LocalDateTime.of(2026, 10, 9, 12, 1, 2);
             LocalDateTime bpmSecond = signatureSecond.plusSeconds(2);
             var clock = new java.util.concurrent.atomic.AtomicReference<>(signatureSecond);
             String reason = "原始驳回意见：批记录填写不完整";
@@ -6095,7 +6123,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     var selection = mock(MesProEdhrWorkTaskService.class);
                     var display = cn.iocoder.yudao.framework.common.util.object.BeanUtils.toBean(done,
                             cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO.class);
-                    when(selection.getApprovalCenterAuthorizedPrefix(any(), eq(false), eq(true), anyLong()))
+                    when(selection.getApprovalCenterAuthorizedWindow(any(), eq(false), eq(true), eq(0L), anyLong()))
                             .thenReturn(new PageResult<>(List.of(new cn.iocoder.yudao.module.mes.approval.MesEdhrAuthorizedTaskProjection(done, display)), 1L));
                     when(selection.getApprovalCenterTimelineTasks(review.getId(), execution.getId(), false))
                             .thenReturn(List.of(done));
@@ -6103,7 +6131,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                             mock(MesProEdhrReleaseService.class), mock(cn.iocoder.yudao.module.mes.approval.MesManagerReleaseCompletedActorResolver.class));
                     ReflectionTestUtils.setField(center, "outcomeReader", outcomes);
                     var handoffs = mock(cn.iocoder.yudao.module.mes.approval.MesActiveOrderHandoffApprovalProjection.class);
-                    when(handoffs.prefix(any(), anyLong())).thenReturn(new PageResult<>(List.of(), 0L));
+                    when(handoffs.window(any(), any())).thenReturn(new PageResult<>(List.of(), 0L));
                     ReflectionTestUtils.setField(center, "handoffProjection", handoffs);
                     var navigation = mock(PermissionApi.class);
                     when(navigation.hasAnyPermissions(eq(88L), any(String[].class))).thenReturn(true);
@@ -6193,6 +6221,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
     private MesProEdhrWorkTaskServiceImpl realRejectTimeWorkTasks(MesProBatchRecordExecutionDO execution) {
         var tasks = new MesProEdhrWorkTaskServiceImpl();
+        ReflectionTestUtils.setField(tasks, "marketReleaseAccess", mock(MesMarketReleaseAccess.class));
         ReflectionTestUtils.setField(tasks, "workTaskMapper", workTaskMapper);
         ReflectionTestUtils.setField(tasks, "batchTaskMapper", edhrBatchExecutionTaskMapper);
         ReflectionTestUtils.setField(tasks, "batchExecutionMapper", edhrBatchExecutionMapper);
@@ -6228,8 +6257,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
     /** Capture-only signature/audit mapper boundary; all canonicalization, hashes and creation verification are real. */
     private static final class RejectTimeSignatureFixture {
-        final cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl kernel =
-                new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
+        final cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl kernel;
         final cn.iocoder.yudao.module.signature.service.ElectronicSignatureQueryServiceImpl queries =
                 new cn.iocoder.yudao.module.signature.service.ElectronicSignatureQueryServiceImpl();
         final MesProBatchRecordExecutionSignatureService producer = new MesProBatchRecordExecutionSignatureService();
@@ -6270,7 +6298,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             assertTrue(capturedRelations.isEmpty(), "Capture-only boundary must match the real empty canonical manifest");
         }
 
-        RejectTimeSignatureFixture() {
+        RejectTimeSignatureFixture(LocalDateTime signedAt) {
+            var zone = java.time.ZoneId.of("Asia/Shanghai");
+            kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl(
+                    java.time.Clock.fixed(signedAt.atZone(zone).toInstant(), zone));
             user.setTenantId(1L); user.setDeleted(false);
             login.setId(88L); login.setTenantId(1L); login.setUserType(2);
             login.setInfo(Map.of("username", "reject-time-reviewer",
@@ -6280,6 +6311,15 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             var authorization = mock(cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService.class);
             when(authorization.isElectronicSignatureEnabled(88L)).thenReturn(true);
             var credentials = mock(AdminUserApi.class);
+            var signer = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+            signer.setId(88L);
+            signer.setNickname(user.getNickname());
+            when(credentials.getUser(88L)).thenReturn(signer);
+            var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
+            when(provider.identityDomain()).thenReturn("SYSTEM_USER");
+            when(provider.credentialType(88L)).thenReturn("PASSWORD");
+            ReflectionTestUtils.setField(kernel, "authenticationProviders", List.of(provider));
+            cn.iocoder.yudao.module.mes.service.pro.processpool.team.SignatureImageFixture.install(kernel);
             ReflectionTestUtils.setField(producer, "adminUserService", directory);
             ReflectionTestUtils.setField(producer, "authorizationService", authorization);
             ReflectionTestUtils.setField(producer, "adminUserApi", credentials);
@@ -6326,6 +6366,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .thenAnswer(call -> { auditInsertCount++; createdAudit = call.getArgument(0); createdAudit.setId(901L); return 1; });
             when(auditRows.selectSignatureCreationEvents(1L, "2301"))
                     .thenAnswer(call -> createdAudit == null ? List.of() : List.of(createdAudit));
+            var auditUsers = mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
+            when(auditUsers.selectGxpAuditActor(1L, 88L)).thenReturn(user);
+            ReflectionTestUtils.setField(actualAudit, "adminUserMapper", auditUsers);
             ReflectionTestUtils.setField(actualAudit, "auditEventMapper", auditRows);
             ReflectionTestUtils.setField(actualAudit, "ledgerSequenceMapper", sequenceRows);
             ReflectionTestUtils.setField(actualAudit, "policyOperationMapper", policyRows);
@@ -6336,5 +6379,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
             ReflectionTestUtils.setField(creationVerifier, "auditEventMapper", auditRows);
             ReflectionTestUtils.setField(queries, "signatureCreationVerificationService", creationVerifier);
         }
+    }
+
+    private static MesExecutionSignatureSubject matchesSubject(Long executionId) {
+        return argThat(subject -> subject != null && executionId.equals(subject.executionId())
+                && MesProBatchRecordExecutionSignatureService.ACTION_SUBMIT.equals(subject.action()));
     }
 }

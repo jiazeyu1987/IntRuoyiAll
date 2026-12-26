@@ -1,17 +1,27 @@
 <template>
-  <el-dialog
+  <ElectronicSignatureDialog
     v-model="visible"
     :title="isWithdrawal ? '批量撤回批准' : isRejection ? '批量驳回' : '批量批准'"
     width="min(960px, calc(100vw - 32px))"
     :close-on-click-modal="!submitting"
     :close-on-press-escape="!submitting"
     :show-close="!submitting"
-    destroy-on-close
     data-team-leader-batch-approval-dialog
+    v-model:credential="signaturePassword"
+    :signature="signatureFields"
+    :confirm-action="submit"
+    :loading="submitting"
+    :blocked="!pendingRows.length || !signaturePassword.trim() || !allClearanceConfirmed || missingReason"
+    :input-attrs="{ 'data-team-leader-batch-approval-signature': true }"
+    :input-disabled="submitting || !allClearanceConfirmed"
   >
     <el-alert v-if="isWithdrawal" type="warning" :closable="false" show-icon class="mb-12px">
       将逐条撤回以下 {{ pendingRows.length }} 条报工，扣回对应的生产进度，保留原批准记录。
       一线生产需分别修改并签名重提，再由你审批。遇到失败时停止，已完成的撤回不会自动取消。
+    </el-alert>
+    <el-alert v-if="uncertainProductionEventId != null" type="warning" :closable="false" show-icon class="mb-12px">
+      当前报工的批准结果尚未确认，后续报工尚未发送。重新签名将先核对当前报工的原请求，确认后继续处理剩余报工。
+      请保留本次实际完成时间，以便核对原签名。
     </el-alert>
     <p v-if="leaderType === 'PQC' && hasPqcRanges">
       检验范围：{{ allPqcRanges ? '全部' : pendingRows[0].batchRangeName }}（{{ pendingRows.length }} 条提交）
@@ -58,33 +68,25 @@
           data-team-leader-batch-reject-reason
         />
       </el-form-item>
-      <el-form-item label="电子签名" required>
-        <SignatureCredentialInput :signature="signatureFields"
-          v-if="visible"
-          v-model="signaturePassword"
-          :disabled="submitting || !allClearanceConfirmed"
-          data-team-leader-batch-approval-signature
-        />
-      </el-form-item>
     </el-form>
-    <template #footer>
+    <template #footer="{ confirm }">
       <el-button :disabled="submitting" @click="visible = false">取消</el-button>
       <el-button
         :type="isRejection || isWithdrawal ? 'danger' : 'success'"
         :loading="submitting"
         :disabled="!pendingRows.length || !signaturePassword.trim() || !allClearanceConfirmed || missingReason"
         data-team-leader-batch-approval-submit
-        @click="submit"
+        @click="confirm"
       >{{ isWithdrawal ? '签名并撤回批准' : isRejection ? '签名并驳回' : '签名并批准' }}</el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import type { ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
 import {
@@ -129,6 +131,8 @@ const reviewRemark = ref('')
 const missingReason = computed(() => (isRejection.value || isWithdrawal.value) && !reviewRemark.value.trim())
 const signaturePassword = ref('')
 const submitting = ref(false)
+const productionApprovalKeys = new Map<number, string>()
+const uncertainProductionEventId = ref<number>()
 const guard = createFormalActionGuard(() => JSON.stringify([
   route.fullPath, invalidation.syncSession().key, props.leaderType, props.reviewStatus
 ]))
@@ -136,6 +140,8 @@ const reset = () => {
   guard.invalidate()
   reviewRemark.value = ''
   signaturePassword.value = ''
+  productionApprovalKeys.clear()
+  uncertainProductionEventId.value = undefined
 }
 watch(visible, value => {
   reset()
@@ -169,9 +175,10 @@ const submit = async () => {
   const recordLabel = leaderType === 'PQC' ? '检验记录' : '报工'
   const remark = reviewStatus === 'APPROVED' ? undefined : reviewRemark.value.trim()
   const rows = [...pendingRows.value]
-  const credential = signaturePassword.value.trim()
+  const credential = signaturePassword.value
   const fields = signatureFields.capture()
   let completedCount = 0
+  let productionAttemptedEventId: number | undefined
   submitting.value = true
   try {
     if (leaderType === 'PQC' && !props.allPqcRanges && hasPqcRanges.value && rows.some(row =>
@@ -197,9 +204,10 @@ const submit = async () => {
           }
           continue
         }
+        if (!productionApprovalKeys.has(row.id)) productionApprovalKeys.set(row.id, createSecureUuid())
         approvals.set(row.id, {
           eventId: row.id, leaderType, expectedReview: context,
-          expectedVersion: context.allocationVersion, idempotencyKey: createSecureUuid(),
+          expectedVersion: context.allocationVersion, idempotencyKey: productionApprovalKeys.get(row.id)!,
           ...fields, signaturePassword: credential
         })
       }
@@ -210,13 +218,15 @@ const submit = async () => {
       const success = invalidation.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', row.id)
       if (reviewStatus === 'WITHDRAWAL') {
         // 与单条撤回一致，每条报工只使用自身的原批准版本和签名凭据。
-        const reviewId = await reviewTeamLeaderSubmission({
+        await reviewTeamLeaderSubmission({
           eventId: row.id, leaderType, reviewStatus: 'REJECTED', reviewRemark: remark,
           expectedReview: row.expectedReviews![0], ...fields, signaturePassword: credential
         }, { ignoreErrorMessage: true })
-        if (!(reviewId > 0)) throw new Error('未确认撤回结果，请刷新报工历史核对')
       } else if (leaderType === 'PRODUCTION') {
+        productionAttemptedEventId = row.id
         await approveTeamLeaderProductionReport(approvals.get(row.id)!)
+        productionAttemptedEventId = undefined
+        if (isCurrent()) uncertainProductionEventId.value = undefined
       } else {
         await reviewTeamLeaderSubmission({
           eventId: row.id, leaderType, reviewStatus, reviewRemark: remark,
@@ -237,7 +247,10 @@ const submit = async () => {
       const message = isNonconformanceReview
         ? '该活跃订单正在不合格评审中'
         : error instanceof Error ? error.message : String(error)
-      ElMessage.error(isNonconformanceReview && completedCount === 0
+      if (productionAttemptedEventId != null) {
+        uncertainProductionEventId.value = productionAttemptedEventId
+        ElMessage.error(`已确认批准 ${completedCount} 条，当前报工结果未确认，后续未发送：${message}`)
+      } else ElMessage.error(isNonconformanceReview && completedCount === 0
         ? message
         : `已${action} ${completedCount} 条，其余未${action}：${message}`)
     }

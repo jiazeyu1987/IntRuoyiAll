@@ -2,8 +2,15 @@
   <el-button v-if="editable || history.length" link type="primary" @click="open">
     {{ editable ? '更正参数' : '查看更正历史' }}
   </el-button>
-  <el-dialog v-if="visible" v-model="visible" :title="title" append-to-body width="min(720px, 95vw)"
-    :show-close="!saving" :close-on-click-modal="false" :close-on-press-escape="!saving">
+  <ElectronicSignatureDialog v-if="visible" v-model="visible" :title="title" width="min(720px, 95vw)"
+    :show-close="!saving" :close-on-click-modal="false" :close-on-press-escape="!saving"
+    v-model:credential="password"
+    :signature="signatureFields"
+    :confirm-action="save"
+    :loading="saving"
+    :blocked="!value.trim() || value.trim() === current || !reason.trim() || !password"
+    :signing="editable"
+  >
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <p>放行时：{{ original }}　当前：{{ current }} {{ parameter.unit }}</p>
     <el-table :data="history" empty-text="尚无更正记录" max-height="260">
@@ -18,18 +25,17 @@
     <el-form v-if="editable" label-position="top" :disabled="saving" class="mt-12px">
       <el-form-item label="新参数值"><el-input v-model="value" maxlength="512" /></el-form-item>
       <el-form-item label="更正原因"><el-input v-model="reason" type="textarea" maxlength="512" /></el-form-item>
-      <el-form-item label="电子签名"><SignatureCredentialInput :signature="signatureFields" v-if="visible" v-model="password" :disabled="saving" /></el-form-item>
     </el-form>
-    <template #footer>
+    <template #footer="{ confirm }">
       <el-button :disabled="saving" @click="close">关闭</el-button>
       <el-button v-if="editable" type="primary" :loading="saving"
-        :disabled="!value.trim() || value.trim() === current || !reason.trim() || !password" @click="save">签名并保存</el-button>
+        :disabled="!value.trim() || value.trim() === current || !reason.trim() || !password" @click="confirm">签名并保存</el-button>
     </template>
-  </el-dialog>
+  </ElectronicSignatureDialog>
 </template>
 
 <script setup lang="ts">
-import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import ElectronicSignatureDialog from '@/components/SignatureCredentialInput/ElectronicSignatureDialog.vue'
 import { createSignature } from '@/components/SignatureCredentialInput/signatureTime'
 import { computed, ref, watch } from 'vue'
 import dayjs from 'dayjs'

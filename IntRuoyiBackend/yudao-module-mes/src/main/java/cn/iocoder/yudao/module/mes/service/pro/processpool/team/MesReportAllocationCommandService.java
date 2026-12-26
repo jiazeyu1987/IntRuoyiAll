@@ -97,6 +97,8 @@ public class MesReportAllocationCommandService {
     @Resource
     private MesProBatchRecordExecutionSignatureService signatureService;
     @Resource
+    private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQueryService;
+    @Resource
     private AdminUserApi adminUserApi;
     @Resource
     private GxpAuditService gxpAuditService;
@@ -604,16 +606,24 @@ public class MesReportAllocationCommandService {
         LocalDateTime allocationSignedAt = review.getReviewedAt();
         if (!current.isEmpty() && hasApprovedReviewEvidence(latestReview)) {
             // An old approval remains evidence for the original submission, not authorization for a new allocation.
+            // Direct approval carries no lines. Sign exactly the validated allocation that will be written.
+            Map<String, Object> evidence = new LinkedHashMap<>();
+            evidence.put("eventId", event.getId());
+            evidence.put("previousReviewId", latestReview.getId());
+            evidence.put("reviewId", reviewId);
+            evidence.put("allocationVersion", newVersion);
+            evidence.put("before", beforeAllocationSnapshot);
+            evidence.put("after", new java.util.TreeMap<>(desired));
+            evidence.put("reason", command.getReason().trim());
             var challenge = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher.sha256(
-                    JsonUtils.toJsonString(Map.of("eventId", event.getId(), "allocationVersion", newVersion,
-                            "before", beforeAllocationSnapshot, "requested", command.getAllocations(),
-                            "reason", command.getReason().trim())));
+                    JsonUtils.toJsonString(evidence));
             var signed = signatureService.recordFieldChangeSignature(
                     new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSignatureCommand()
                             .setExecutionId(0L).setPassword(command.getSignaturePassword())
                             .setReasonCategory("PRODUCTION_ALLOCATION_CORRECTION").setReasonText(command.getReason().trim())
                             .setSignatureChallengeHash(challenge));
-            if (signed == null || signed.getSignatureId() == null || signed.getSignedAt() == null
+            if (signed == null || signed.getSignatureId() == null || signed.getSignatureId() <= 0
+                    || signed.getSignedAt() == null
                     || !Boolean.TRUE.equals(signed.getPasswordVerified())
                     || !Objects.equals(signed.getActorId(), command.getLeaderUserId())) {
                 throw new IllegalStateException("重新分配签名身份或凭据校验未通过");
@@ -714,6 +724,7 @@ public class MesReportAllocationCommandService {
                 if (expectedReview == null || !signed.equals(JsonUtils.parseTree(JsonUtils.toJsonString(expectedReview)))) {
                     throw new IllegalStateException("生产退回重放上下文不一致");
                 }
+                requireOriginalReviewTime(existingReview);
                 return existingReview.getId();
             }
             if (!sameRejectedRequest) {
@@ -1453,6 +1464,21 @@ public class MesReportAllocationCommandService {
                 && Objects.equals(normalizeReason(review.getReviewRemark()), normalizeReason(rejectReason));
     }
 
+    private void requireOriginalReviewTime(MesProcessPoolSubmissionReviewDO review) {
+        Long signatureId = review.getReviewSignatureId();
+        if (signatureId == null || signatureId <= 0) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "生产签名缺失");
+        }
+        var evidence = signatureQueryService.getById(signatureId);
+        if (evidence == null || !Objects.equals(signatureId, evidence.id())
+                || !"MES".equals(evidence.moduleCode()) || !"TEAM_LEADER_REVIEW".equals(evidence.actionCode())
+                || !Objects.equals(review.getLeaderUserId(), evidence.actorId())
+                || !cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.matchesStored(evidence.businessOccurredAt())
+                || (evidence.businessOccurredAt() != null && !"Asia/Shanghai".equals(evidence.timeZone()))) {
+            throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED, "原签名实际完成时间或时区不一致");
+        }
+    }
+
     private String normalizeReason(String reason) {
         return StrUtil.isBlank(reason) ? null : StrUtil.trim(reason);
     }
@@ -1638,13 +1664,18 @@ public class MesReportAllocationCommandService {
     }
 
     private String requestHash(MesReportAllocationSaveCommand command) {
-        String canonical = command.getAllocationMode() + "\n" + Objects.toString(command.getReason(), "") + "\n"
+        Map<String, Object> signatureTime = new LinkedHashMap<>();
+        cn.iocoder.yudao.module.signature.service.SignatureBusinessTime.bindRequest(signatureTime);
+        String canonical = command.getEventId() + "\n" + command.getLeaderUserId() + "\n"
+                + command.getLeaderType() + "\n" + command.getExpectedVersion() + "\n"
+                + command.getAllocationMode() + "\n" + Objects.toString(command.getReason(), "") + "\n"
                 + JsonUtils.toJsonString(command.getExpectedReview()) + "\n"
                 + (command.getAllocations() == null ? List.<MesReportAllocationSaveLine>of() : command.getAllocations())
                 .stream().sorted(Comparator.comparing(MesReportAllocationSaveLine::getActiveOrderId,
                                 Comparator.nullsFirst(Long::compareTo)))
                 .map(line -> line.getActiveOrderId() + ":" + quantityText(line.getAllocatedQuantity()))
                 .collect(Collectors.joining("|"));
+        if (!signatureTime.isEmpty()) canonical += "\n" + JsonUtils.toJsonString(signatureTime);
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
             StringBuilder result = new StringBuilder(bytes.length * 2);
