@@ -75,7 +75,7 @@ assert.strictEqual(
   1,
   'one confirmation must continue to invoke the transactional endpoint exactly once.'
 )
-const submitRequestIndex = submitHandler.indexOf('await ProFeedbackApi.frontlineSubmit(formalPayload, { isRequestContextCurrent: isCurrent')
+const submitRequestIndex = submitHandler.search(/await ProFeedbackApi\.frontlineSubmit\(formalPayload,\s*\{[^}]*isRequestContextCurrent: isCurrent/)
 const resetDraftIndex = submitHandler.indexOf('resetProductionSubmissionDraft()')
 assert.ok(submitRequestIndex >= 0, 'the formal endpoint must be awaited before starting another session.')
 assert.ok(
@@ -118,13 +118,13 @@ assert.match(selectionHeader, /data-frontline-production-employee-card\s+:disabl
 assert.match(panel, /const isProductionSelectionSwitchLocked = computed\(\(\) =>\s*isProductionEmployeeSwitchLocked\.value \|\| returnReadMode\.value === 'blocking'/)
 assert.match(
   panel,
-  /const isProductionSubmitErrorAcknowledgementPending\s*=\s*computed\(\(\)\s*=>\s*!isPqcMode\.value\s*&&\s*Boolean\(frontlineErrorMessage\.value\)\s*\)/,
-  'production submit failures must reuse the inline error acknowledgement state instead of a separate dialog.'
+  /const isProductionSubmitErrorAcknowledgementPending\s*=\s*computed\(\(\)\s*=>\s*!isPqcMode\.value\s*&&\s*Boolean\(frontlineErrorMessage\.value\)\s*&&\s*!isProductionQuantityInputError\.value\s*\)/,
+  'local quantity errors must not require acknowledgement before changing the production selection.'
 )
 assert.match(
   panel,
   /const isProductionEmployeeSwitchLocked\s*=\s*computed\(\(\)\s*=>[\s\S]*payloadLoading\.value[\s\S]*submitConfirmationOpen\.value[\s\S]*productionSubmitSuccessOpen\.value[\s\S]*isProductionSubmitErrorAcknowledgementPending\.value[\s\S]*\)/,
-  'production order and employee cards must stay locked while the inline failure remains unacknowledged.'
+  'production order and employee cards must stay locked for errors requiring acknowledgement.'
 )
 assert.match(
   panel,

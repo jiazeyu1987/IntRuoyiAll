@@ -75,6 +75,15 @@ class MesPqcInitialTaskScopeTest {
                         .map(MesPqcProcessInspectionAggregateDetailDO::getPqcTaskId).toList());
             }
             assertEquals(3, details.selectListByActiveOrderId(1L).size());
+            sql.execute("UPDATE mes_pqc_inspection_task SET daily_production_quantity=5000,inspection_type='PATROL' WHERE id=47");
+            sql.execute("UPDATE mes_pqc_inspection_task SET daily_production_quantity=5000,inspection_type='FIRST' WHERE id=48");
+            sql.execute("UPDATE mes_pqc_inspection_task SET daily_production_quantity=5000,inspection_type='FINAL' WHERE id=49");
+            session.clearCache();
+            assertEquals(48, mapper.selectEffectiveListByActiveOrderId(1L).size());
+            assertEquals(5000L, mapper.selectInitialByIdForUpdate(48L).getDailyProductionQuantity());
+            assertNull(mapper.selectInitialByIdForUpdate(49L));
+            assertEquals(List.of(1L, 47L, 999L), details.selectInitialDetails(1L, true).stream()
+                    .map(MesPqcProcessInspectionAggregateDetailDO::getPqcTaskId).toList());
             sql.execute("CREATE TABLE mes_pro_active_order_dirty (tenant_id BIGINT, active_order_id BIGINT, "
                     + "writer BIGINT, PRIMARY KEY (tenant_id, active_order_id))");
             String migration = java.nio.file.Files.readString(java.nio.file.Path.of(
@@ -287,7 +296,7 @@ class MesPqcInitialTaskScopeTest {
     private static String columns(Class<?> type) {
         return TableInfoHelper.getTableInfo(type).getFieldList().stream()
                 .map(field -> field.getColumn() + switch (field.getColumn()) {
-                    case "pqc_task_id", "active_order_id", "tenant_id", "round_no", "inspection_group_no", "deleted" -> " BIGINT";
+                    case "daily_production_quantity", "pqc_task_id", "active_order_id", "tenant_id", "round_no", "inspection_group_no", "deleted" -> " BIGINT";
                     case "superseded" -> " INT NOT NULL DEFAULT 0";
                     case "plan_route_version_id", "plan_regulation_version_id", "plan_qa_process_id",
                          "route_version_id", "regulation_version_id", "qa_process_id" -> " BIGINT";

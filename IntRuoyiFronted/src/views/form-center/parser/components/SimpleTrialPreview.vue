@@ -36,10 +36,10 @@
               :min="0"
               :precision="0"
               controls-position="right"
-            /><b>件</b></div
+            /><b>支</b></div
           >
           <div class="form-parser-quantity-row form-parser-quantity-row--readonly"
-            ><span>损耗数量</span><strong>0</strong><b>件</b></div
+            ><span>损耗数量</span><strong>0</strong><b>支</b></div
           >
           <div
             v-for="direction in directions"

@@ -98,6 +98,31 @@ test('signed first row leaves only remaining tasks actionable, retaining names a
   assert.equal(signers.get(2).at.getTime(), 123)
 })
 
+test('a report warning changes only the relevant signature color, never signing eligibility', async () => {
+  const { api, rows, ctx } = setup()
+  rows[1].taskOption.productionTimeWarning = true
+  rows[4].taskOption.productionTimeWarning = true
+  const groups = api.pqcSignatureGroups.value
+  assert.equal(groups.get(rows[0].rowKey).pendingTimeWarning, true)
+  assert.equal(groups.get(rows[4].rowKey).signers.get(1).timeWarning, true)
+  assert.ok(!groups.get(rows[4].rowKey).pendingTimeWarning)
+  assert.equal(groups.get(rows[6].rowKey).signers.get(1).timeWarning, false)
+  assert.equal(api.isPqcBatchRowSelectable(rows[0]), true)
+  await api.signPqcInspectionRow(rows[0])
+  assert.equal(ctx.pqcSignatureDialogVisible.value, true)
+})
+
+test('daily report warnings do not cross dates or disappear behind a later signature', () => {
+  const { api, rows } = setup()
+  rows.slice(0, 4).forEach((row, i) => {
+    row.inspectionDay = i < 2 ? '2026-12-23' : '2026-12-24'
+    Object.assign(row.taskOption, { taskStatus: 'SUBMITTED', submittedAt: 123 + i, productionTimeWarning: i === 0 })
+  })
+  const groups = api.pqcSignatureGroups.value
+  assert.equal(groups.get(rows[0].rowKey).signers.get(1).timeWarning, true)
+  assert.equal(groups.get(rows[2].rowKey).signers.get(1).timeWarning, false)
+})
+
 test('historical rows show only the latest time per inspector even out of order', () => {
   const { api, rows } = setup()
   rows.slice(0, 4).forEach((row, i) => Object.assign(row.taskOption, {

@@ -29,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateFileDeliveryService.ZipItem;
@@ -44,6 +45,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Local H2 business records and real in-memory multi-page PDFs. No external storage or service. */
+// Keep the archive-only system_users schema out of the shared project and approval tests.
+@TestPropertySource(properties =
+        "spring.datasource.url=jdbc:h2:mem:dcc_archive_delivery;MODE=MYSQL;DATABASE_TO_UPPER=false;NON_KEYWORDS=value;")
 @Import({ DccRegistrationCertificateFileDeliveryServiceImpl.class,
         DccRegistrationCertificateAccessPolicyService.class, DccRegistrationCertificateBusinessClock.class,
         DccRegistrationCertificateFileDeliveryServiceTest.DbTestConfiguration.class })

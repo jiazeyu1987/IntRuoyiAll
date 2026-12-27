@@ -16,7 +16,7 @@
           :data-pqc-inspection-rule-tab="tab.ruleKey"
           :class="{ active: selectedRuleKey === tab.ruleKey }"
           :aria-pressed="selectedRuleKey === tab.ruleKey"
-          :title="`${tab.type === 'PATROL' ? `巡检第 ${displayedPatrolRound} 轮` : tab.label}：当天已提交工序数／适用工序总数；本轮应检数量按件计算，两者含义不同。`"
+          :title="`${tab.type === 'PATROL' ? `巡检第 ${displayedPatrolRound} 轮` : tab.label}：当天已提交工序数／适用工序总数；本轮应检数量按支计算，两者含义不同。`"
           :disabled="disabled"
           @click="selectType(tab.ruleKey)"
         >

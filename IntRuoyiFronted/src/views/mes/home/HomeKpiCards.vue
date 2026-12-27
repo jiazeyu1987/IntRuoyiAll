@@ -2,7 +2,7 @@
   HomeKpiCards - 首页核心 KPI 汇总卡片
   以 4 列卡片形式展示关键生产指标：
   1. 生产订单 —— 进行中数量 / 待排产 / 已完成
-  2. 今日产量 —— 今日产出件数，对比昨日
+  2. 今日产量 —— 今日产量（支），对比昨日
   3. 质量合格率 —— 合格品 / 不良品计算百分比
   4. 设备状态 —— 运行中 / 停机 / 维护中
 -->
@@ -61,10 +61,10 @@
                 :duration="1500"
                 class="text-28px font-700 leading-[1.2] color-[#67c23a]"
               />
-              <span class="text-13px color-[var(--el-text-color-secondary)]">件</span>
+              <span class="text-13px color-[var(--el-text-color-secondary)]">支</span>
             </div>
             <div class="text-12px color-[var(--el-text-color-placeholder)] mt-4px">
-              <span>昨日 {{ summary.yesterdayOutput }} 件</span>
+              <span>昨日 {{ summary.yesterdayOutput }} 支</span>
             </div>
           </div>
         </div>

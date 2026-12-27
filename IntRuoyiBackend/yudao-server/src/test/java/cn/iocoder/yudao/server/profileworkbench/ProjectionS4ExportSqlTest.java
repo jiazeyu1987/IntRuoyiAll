@@ -80,7 +80,7 @@ public class ProjectionS4ExportSqlTest {
                 st.execute("INSERT INTO mes_pro_process_pool_event VALUES(176,2,0,80,'PQC_INSPECTION','MES_PQC_INSPECTION_TASK',33)");
                 for(String type:java.util.List.of("PRODUCTION_HANDOFF","PRODUCTION_REVIEW","PRODUCTION_RETURN","PQC_HANDOFF","PQC_REVIEW","QA_DECISION_HANDOFF","QA_REVIEW")) {
                     st.execute("UPDATE mes_active_order_handoff_task SET task_type='"+type+"'");
-                    assertEquals(java.util.Set.of("PRODUCTION_REVIEW","PQC_REVIEW","PQC_HANDOFF").contains(type) ? 0 : 1,handoffRows(db,sql),type);
+                    assertEquals(java.util.Set.of("PRODUCTION_HANDOFF","PRODUCTION_REVIEW","PQC_REVIEW","PQC_HANDOFF").contains(type) ? 0 : 1,handoffRows(db,sql),type);
                 }
                 st.execute("UPDATE mes_active_order_handoff_task SET task_type='PQC_RETURN', source_type='PROCESS_POOL_EVENT',source_id=176");
                 st.execute("UPDATE mes_pqc_inspection_task SET submitted_event_id=176,task_status='SUBMITTED'");
@@ -94,7 +94,7 @@ public class ProjectionS4ExportSqlTest {
                 st.execute("UPDATE mes_active_order_handoff_task SET source_type='PQC_INSPECTION_TASK',source_id=33");
                 for(String type:java.util.List.of("PQC_HANDOFF","PRODUCTION_HANDOFF")) {
                     st.execute("UPDATE mes_active_order_handoff_task SET task_type='"+type+"', responsibility_snapshot_json='{\"activeOrderJoin\":true,\"pqcTaskId\":33}'");
-                    assertEquals(type.equals("PRODUCTION_HANDOFF") ? 1 : 0,handoffRows(db,sql),type);
+                    assertEquals(0,handoffRows(db,sql),type);
                 }
                 st.execute("UPDATE mes_pro_process_pool_active_order SET business_status='COMPLETED'");
                 assertEquals(0,handoffRows(db,sql));

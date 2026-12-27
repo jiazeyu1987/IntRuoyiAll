@@ -7,6 +7,11 @@ const { webcrypto } = require('node:crypto')
 const loadUuid = require('../helpers/load-secure-uuid.cjs')
 const { toChineseErrorMessage } = require('../helpers/load-chinese-errors.cjs')()
 const { parse, compileScript } = require('vue/compiler-sfc')
+const signatureTime = {}
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,
+  '../../src/components/SignatureCredentialInput/signatureTime.ts'), 'utf8'),
+{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+{ exports: signatureTime })
 
 const filename = path.join(__dirname, '../../src/views/approval-center/index.vue')
 const { descriptor, errors } = parse(fs.readFileSync(filename, 'utf8'), { filename })
@@ -25,7 +30,11 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,
 function handler({ write = async () => true, refresh = async () => true, crypto = { getRandomValues: values => webcrypto.getRandomValues(values) } } = {}) {
   const calls = { writes: 0, refreshes: 0, successes: [], warnings: [], errors: [], publishes: 0 }
   let currentRoute = 'route-29'
+  const reviewFields = signatureTime.createSignature()
+  reviewFields.bind(() => signatureTime.signatureTimeFields(
+    { value: '', validity: { valid: true } }, signatureTime.beijingNow()))
   const env = {
+    reviewFields,
     Error, String, Object, toChineseErrorMessage, ...state.exports, ...loadUuid(crypto),
     reviewGeneration: 0, reviewSubmitting: vue.ref(false), reviewDialogVisible: vue.ref(true),
     reviewTask: vue.ref({ moduleCode: 'BPM', sourceTaskType: 'BPM_TASK_TODO', sourceTaskId: 'task-29',
@@ -125,7 +134,8 @@ test('a refresh failure after navigation does not report against the new page', 
   const h = handler({ write: async () => { throw { code: 'ECONNABORTED' } },
     refresh: () => new Promise((_, reject) => { failRead = reject }) })
   const pending = h.submit()
-  while (!failRead) await Promise.resolve()
+  await new Promise(setImmediate)
+  assert.equal(typeof failRead, 'function', 'the list refresh must have started')
   h.changeRoute()
   failRead(new Error('旧页面查询失败'))
   await pending
@@ -143,7 +153,8 @@ test('HTTP review keys are UUID v4 and the same request key survives a denied re
   h.env.open({ moduleCode: 'EDHR', sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: 'http-task', availableActions: ['APPROVE'] })
   const openingKey = h.env.reviewIdempotencyKey.value
   assert.match(openingKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-  while (h.env.reviewPreviewLoading.value) await Promise.resolve()
+  await new Promise(setImmediate)
+  assert.equal(h.env.reviewPreviewLoading.value, false)
   const preparedKey = h.env.reviewIdempotencyKey.value
   assert.match(preparedKey, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   assert.notEqual(preparedKey, openingKey)

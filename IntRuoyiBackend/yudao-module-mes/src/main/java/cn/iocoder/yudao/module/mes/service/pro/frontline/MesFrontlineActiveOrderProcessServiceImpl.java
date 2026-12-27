@@ -62,7 +62,20 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
 
     @Override
     public List<MesFrontlineActiveOrderProcess> listProcesses(Long leaderUserId, Long activeOrderId) {
-        MesProcessPoolActiveOrderDO activeOrder = requireActiveOrder(leaderUserId, activeOrderId);
+        return listProcesses(requireActiveOrder(leaderUserId, activeOrderId));
+    }
+
+    @Override
+    public List<MesFrontlineActiveOrderProcess> listPqcProductionProgress(Long activeOrderId) {
+        var order = activeOrderMapper.selectById(activeOrderId);
+        if (order == null || !MesFrontlineExecutionStateGuard.isOpenActiveOrder(order)) {
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, activeOrderId);
+        }
+        return listProcesses(order);
+    }
+
+    private List<MesFrontlineActiveOrderProcess> listProcesses(MesProcessPoolActiveOrderDO activeOrder) {
+        Long activeOrderId = activeOrder.getId();
         MesProRouteVersionDO routeVersion = requireLockedRouteVersion(activeOrder);
         JSONObject routeSnapshot = parseRouteSnapshot(activeOrder, routeVersion);
         Map<ProcessIdentity, JSONObject> nodes = parseProcessNodes(activeOrder, routeSnapshot);

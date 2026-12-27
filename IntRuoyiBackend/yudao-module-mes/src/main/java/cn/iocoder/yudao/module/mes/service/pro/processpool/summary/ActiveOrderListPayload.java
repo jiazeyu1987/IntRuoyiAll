@@ -19,6 +19,7 @@ public final class ActiveOrderListPayload {
         respVO.setProductId(candidate.productId());
         respVO.setProductCode(candidate.productCode());
         respVO.setProductName(candidate.productName());
+        respVO.setProductSpecification(candidate.productSpecification());
         respVO.setBatchCode(candidate.batchCode());
         respVO.setQuantity(candidate.quantity());
         respVO.setInspectionProgressPercent(candidate.inspectionProgressPercent());

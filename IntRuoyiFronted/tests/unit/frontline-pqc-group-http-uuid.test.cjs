@@ -74,6 +74,9 @@ function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(by
       publishEdhrSuccess() {}, isCurrent: () => true
     },
     assertPqcSignatureAndQuantityReady() {},
+    verifyPendingPqcSubmission: async (payloads, current) => current() &&
+      payloads.every(p => context.allSwitchablePqcProcessOptions.value.some(process =>
+        process.pqcTaskOptions.some(task => task.pqcTaskId === p.pqcTaskId && task.taskStatus === 'PENDING'))),
     assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
     cloneDeep: plain, deviceState: { selectedEmployee: { userId: 9 }, selectedActiveOrder: { activeOrderId: 1 } },
     pqcActionInProgress: { value: false }, pqcSignatureDialogVisible: { value: true },
@@ -158,6 +161,17 @@ test('one process sends one request while keeping tasks independent for review',
   await row.handleConfirmPqcSubmit()
   assert.deepEqual(row.errors, [])
   assert.deepEqual(row.writes, [batch.writes[0][0]])
+})
+
+test('each production day of one process is signed in a separate request', async () => {
+  const h = setup()
+  h.batchIds.value = [11, 12]
+  h.payloads[0].businessDate = '2026-12-19'
+  h.payloads[1].businessDate = '2026-12-20'
+  await h.handleConfirmPqcSubmit()
+  assert.deepEqual(h.errors, [])
+  assert.deepEqual(h.writes.map(p => p.pqcTaskId), [11, 12])
+  assert.equal(h.context.pqcBatchSignedCount.value, 2)
 })
 
 test('batch progress counts confirmed tasks only and reuses their receipts on retry', async () => {

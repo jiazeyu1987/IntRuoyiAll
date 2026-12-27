@@ -496,7 +496,7 @@ public class MesStage4DossierUploadSimulationServiceImpl
                 .setMaterialNumber("STAGE4-SIM-MATERIAL")
                 .setMaterialName("Stage4 simulated material")
                 .setMaterialSpecification("Independent fixture material")
-                .setUnitName("件")
+                .setUnitName("支")
                 .setRequestedQuantity(BigDecimal.ONE)
                 .setActualQuantity(BigDecimal.ONE)
                 .setBaseActualQuantity(BigDecimal.ONE)

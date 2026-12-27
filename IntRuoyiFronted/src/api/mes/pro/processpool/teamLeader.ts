@@ -1165,6 +1165,18 @@ export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPa
   })
 }
 
+export const getTeamLeaderPqcProcessDetail = async (id: number, history: boolean) => {
+  const result = await request.get<ProcessPoolTimelineDetailVO>({
+    url: '/mes/pro/process-pool/team-leader/submission/pqc-process-detail',
+    params: { id, history }
+  })
+  if (String(result.id) !== String(id) ||
+      !result.pqcProcessSubmissions?.some(row => String(row.id) === String(id))) {
+    throw new Error('工序详情缺少所选检验记录，请刷新列表后重试')
+  }
+  return result
+}
+
 export const getTeamLeaderSubmissionDetail = async (id: number, leaderType: TeamLeaderType) => {
   return await request.get<ProcessPoolTimelineDetailVO>({
     url: '/mes/pro/process-pool/team-leader/submission/detail',

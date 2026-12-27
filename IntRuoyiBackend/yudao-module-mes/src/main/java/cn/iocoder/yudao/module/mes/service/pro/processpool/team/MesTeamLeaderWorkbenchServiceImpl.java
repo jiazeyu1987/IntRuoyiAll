@@ -7,15 +7,18 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPo
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamLeaderScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.ProcessPoolTimelineService;
 import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_TEAM_SCOPE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_TEAM_TARGET_SCOPE_DENIED;
 
@@ -53,6 +56,9 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
 
     @Resource
     private MesPqcReviewBatchRanges reviewBatchRanges;
+
+    @Resource
+    private MesProProcessPoolTimelineReadMapper timelineReadMapper;
 
     public MesTeamLeaderWorkbenchServiceImpl(MesTeamLeaderScopeService scopeService,
                                              MesRouteStartProductionLeaderAuthorizationService routeStartAuthorizationService,
@@ -133,6 +139,25 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
             scopeService.assertCanAccessEmployee(leaderUserId, leaderType, detail.getActualEmployeeUserId());
         }
         return detail;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProcessPoolTimelineDetailRespVO getPqcProcessDetail(Long leaderUserId, Long eventId, boolean history) {
+        var detail = getSubmissionDetail(leaderUserId, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC, eventId);
+        if (detail.getWorkOrderId() == null || detail.getActiveOrderId() == null) {
+            throw invalidParamException("检验提交缺少生产订单或活跃订单，无法查看工序详情");
+        }
+        var allowed = handoffService.listOwnPqcReviewEventIds(leaderUserId, null, detail.getWorkOrderId(), null, history);
+        if (!allowed.contains(eventId)) {
+            throw exception(PRO_PROCESS_POOL_TEAM_TARGET_SCOPE_DENIED, "PQC工序详情");
+        }
+        var submissions = timelineReadMapper.selectPqcProcessSubmissions(
+                eventId, detail.getActiveOrderId(), allowed, history);
+        if (submissions.stream().noneMatch(row -> eventId.equals(row.getId()))) {
+            throw invalidParamException("检验工序或复核状态已变化，请刷新列表后重试");
+        }
+        return detail.setPqcProcessSubmissions(submissions);
     }
 
     private static void validateLeaderContext(Long leaderUserId, String leaderType) {

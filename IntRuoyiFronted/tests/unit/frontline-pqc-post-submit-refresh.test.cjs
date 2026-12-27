@@ -15,7 +15,7 @@ function load(names, deps, prefix = '') {
 }
 function harness({ returned = false, count = 1, next = false, navigationError } = {}) {
   const errors = [], logs = [], success = [], routes = [], reads = [], writes = [], navigated = []
-  const task = id => ({ pqcTaskId: id, taskStatus: 'PENDING', inspectionRuleKey: 'FIRST', quantitySourceEventId: 2 })
+  const task = id => ({ pqcTaskId: id, taskStatus: 'PENDING', inspectionRuleKey: 'FIRST', quantitySourceEventId: 2, regulationVersionId: 3, qaProcessId: 4 })
   const state = reactive({ selectedActiveOrder: { activeOrderId: 1 }, selectedProcess: {
     activeOrderId: 1, regulationVersionId: 3, qaProcessId: 4, pqcTaskOptions: [task(7), task(9)]
   }, processOptions: [] })
@@ -35,7 +35,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     approvalInvalidation: { syncSession: () => ({ key: 's' }), isCurrent: key => key === d.approvalInvalidation.syncSession().key,
       captureHandoffSourceSuccess: () => ({ session: { key: 's' } }), publishEdhrSuccess: noop },
     assertPqcFormalSubmissionReady: noop, assertPqcSignatureAndQuantityReady: noop, assertPqcCurrentProcessAllMethodSubmissionReady: noop,
-    cloneDeep: structuredClone, buildPqcInspectionSubmitPayloads: () => Array.from({ length: count }, (_, i) => ({ pqcTaskId: 7 + i * 2, activeOrderId: 1, quantitySourceEventId: 2 })),
+    cloneDeep: structuredClone, buildPqcInspectionSubmitPayloads: () => Array.from({ length: count }, (_, i) => ({ pqcTaskId: 7 + i * 2, activeOrderId: 1, quantitySourceEventId: 2, regulationVersionId: 3, qaProcessId: 4 })),
     pqcMethodKey: (_, p) => String(p.pqcTaskId), pqcMethodWrites: new Set(), pqcMethodReceipts: new Map(), pqcUncertainMethods: new Set(),
     deviceState: state, isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, currentLoginUserId: ref(2), clearFrontlineError: noop,
     showFrontlineError: e => errors.push(String(e)), resolveErrorMessage: e => e.message,
@@ -66,7 +66,22 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
   const createGuard = new Function(ts.transpileModule(guardStmt.getText(guardAst).replace(/^export /, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + ';return createFormalActionGuard')()
   const key = load(['pqcSubmitContextKey'], d).pqcSubmitContextKey
   d.pqcSubmitGuard = createGuard(key)
-  watch(key, () => d.pqcSubmitGuard.invalidate(), { flush: 'sync' })
+  d.activeOrderSelectionRequestId = 1
+  d.pqcTouchedTaskIds = new Set()
+  d.activePqcResultDetail = ref()
+  d.pqcBatchSelectedTaskIds = ref([])
+  d.clearPqcLocalTaskData = ids => { d.cleared = ids }
+  d.closePqcInspectionRowResultDetail = () => { d.activePqcResultDetail.value = undefined }
+  d.invalidatePqcSubmitContext = () => {
+    d.pqcSignatureDialogVisible.value = d.payloadLoading.value = d.pqcActionInProgress.value = false
+    d.pqcSignaturePassword.value = ''
+    d.pqcSubmitGuard.invalidate()
+  }
+  d.latestProcesses = async () => state.processOptions
+  Object.assign(d, load(['withPqcTaskOptions', 'applyPqcTaskLocks', 'refreshPqcTaskLocks', 'verifyPendingPqcSubmission'],
+    { ...d, ProFeedbackApi: { getPqcProcesses: (...args) => d.latestProcesses(...args) } },
+    'let pqcLockReadVersion = 0;\n'))
+  watch(key, () => d.invalidatePqcSubmitContext(), { flush: 'sync' })
   const update = load(['withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess'], {}).updatePqcSubmittedTasksInProcess
   d.resetPqcSubmissionDrafts = ids => { state.selectedProcess = update(state.selectedProcess, new Set(ids)) }
   const functions = load(['syncPqcSubmissionReceipts', 'syncPqcSubmittedInspectionInBackground'], d, 'let pqcPostSubmitSyncVersion = 0;\n')
@@ -77,8 +92,178 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
   const formal = (id = 7, event = 8) => ({ activeOrderId: 1, regulationVersionId: 3, qaProcessId: 4, pqcTaskOptions: [{
     pqcTaskId: id, submittedEventId: event, taskStatus: 'SUBMITTED', submittedInspection: { items: ['formal'] }, submittedContentHash: 'hash'
   }] })
-  return { run, errors, logs, success, routes, reads, writes, navigated, state, route, deps: d, formal, background: () => background }
+  const reopenSignature = () => {
+    d.pqcSignatureDialogVisible.value = true
+    d.pqcSignaturePassword.value = '123456'
+  }
+  return { run, reopenSignature, errors, logs, success, routes, reads, writes, navigated, state, route, deps: d, formal, background: () => background }
 }
+
+for (const taskStatus of ['SUBMITTED', 'CONFIRMED']) test(taskStatus + ' by another inspector locks both snapshots and stops the entire signature', async () => {
+  const h = harness({ count: 2 })
+  h.state.selectedProcess = structuredClone(toRaw(h.state.processOptions[0]))
+  const record = h.formal()
+  Object.assign(record.pqcTaskOptions[0], {
+    taskStatus, submittedByName: '检验员甲', submittedById: 18, submittedAt: 1234,
+    submittedInspection: { actualInspectionQuantity: 2, scrapQuantity: 0, items: [{ itemCode: 'A', sampleValues: ['合格', '不合格'] }] }
+  })
+  h.deps.latestProcesses = async () => [record, h.state.processOptions[1]]
+  h.deps.activePqcResultDetail.value = { taskOption: h.state.selectedProcess.pqcTaskOptions[0] }
+  await h.run()
+  assert.equal(h.writes.length, 0)
+  assert.equal(h.deps.pqcSignatureDialogVisible.value, false)
+  assert.equal(h.deps.activePqcResultDetail.value, undefined)
+  assert.equal(h.deps.payloadLoading.value, false)
+  assert.deepEqual(h.deps.cleared, [7])
+  assert.match(h.errors[0], /已显示原检验结果和签名/)
+  for (const process of [h.state.selectedProcess, h.state.processOptions[0]]) {
+    const [signed, pending] = process.pqcTaskOptions
+    assert.equal(signed.taskStatus, taskStatus)
+    assert.equal(process.taskSummary.pendingCount, 1)
+    const rows = [signed, pending].map((taskOption, i) => ({ rowKey: String(i), item: { key: 'A', type: 'choice' }, process, taskOption }))
+    const view = load(['isPqcInspectionRowEditable', 'isPqcEquipmentSelectionReadonly', 'getPqcDisplayedPieceValues', 'pqcSignatureGroups'], {
+      computed: require('vue').computed, pqcRouteInspectionRows: ref(rows), isSameProcess: (a, b) => a === b,
+      toDateTimeValue: value => new Date(value)
+    })
+    assert.equal(view.isPqcInspectionRowEditable(rows[0]), false)
+    assert.equal(view.isPqcEquipmentSelectionReadonly(rows[0]), true)
+    assert.equal(view.isPqcInspectionRowEditable(rows[1]), true)
+    assert.deepEqual(view.getPqcDisplayedPieceValues(rows[0].item, signed), ['合格', '不合格'])
+    const group = view.pqcSignatureGroups.value.get('0')
+    assert.deepEqual([...group.pendingTasks.keys()], [9])
+    assert.equal(group.signers.get(18).name, '检验员甲')
+    assert.equal(group.signers.get(18).at.getTime(), 1234)
+  }
+})
+
+test('switching to a completed process opens its signed record and releases navigation', async () => {
+  const h = harness()
+  const checking = ref()
+  const { checkPqcProcessSelection } = load(['checkPqcProcessSelection'], {
+    ...h.deps, pqcCheckingProcess: checking, processSelectionRequestId: 5,
+    isSameProcess: (a, b) => a.qaProcessId === b.qaProcessId
+  })
+  const process = h.state.processOptions[1]
+  const latest = h.formal(10)
+  latest.qaProcessId = process.qaProcessId
+  h.deps.latestProcesses = async () => [latest]
+  const pending = checkPqcProcessSelection(process, 5)
+  assert.equal(checking.value, 5)
+  const result = await pending
+  assert.equal(result.taskSummary.pendingCount, 0)
+  assert.equal(result.pqcTaskOptions[0].submittedEventId, 8)
+  assert.equal(checking.value, undefined)
+  assert.equal(h.writes.length, 0)
+})
+
+test('visible-page polling locks a signed task, skips hidden and busy pages and never overlaps', async () => {
+  const h = harness()
+  const doc = { visibilityState: 'hidden' }
+  const busy = ref(false)
+  const { pollPqcTaskLocks } = load(['pollPqcTaskLocks'], {
+    ...h.deps, document: doc, deactivatedPqcRouteFullPath: undefined, pqcActiveOrderRefreshPromise: undefined,
+    isPqcInteractionPending: busy, pqcBatchSignatureValidating: ref(false)
+  }, 'let pqcLockPollRunning = false;')
+  const requests = []
+  h.deps.latestProcesses = () => new Promise(resolve => requests.push(resolve))
+  await pollPqcTaskLocks()
+  doc.visibilityState = 'visible'
+  busy.value = true
+  await pollPqcTaskLocks()
+  assert.equal(requests.length, 0)
+  busy.value = false
+  const pending = pollPqcTaskLocks()
+  await pollPqcTaskLocks()
+  assert.equal(requests.length, 1)
+  requests[0]([h.formal()])
+  await pending
+  assert.equal(h.state.selectedProcess.pqcTaskOptions[0].taskStatus, 'SUBMITTED')
+  assert.equal(h.deps.pqcSignatureDialogVisible.value, false)
+  assert.equal(h.writes.length, 0)
+})
+
+test('a failed status read blocks the signature without clearing any pending data', async () => {
+  const h = harness()
+  h.deps.latestProcesses = async () => { throw new Error('读取失败') }
+  await h.run()
+  assert.match(h.errors[0], /无法核对最新检验记录.*读取失败/)
+  assert.equal(h.deps.pqcSignatureDialogVisible.value, false)
+  assert.equal(h.deps.cleared, undefined)
+  assert.equal(h.writes.length, 0)
+  assert.equal(h.deps.pqcMethodWrites.size, 0)
+})
+
+test('late status response after switching orders is discarded', async () => {
+  const h = harness()
+  let finish
+  h.deps.latestProcesses = () => new Promise(resolve => { finish = resolve })
+  const pending = h.run()
+  h.state.selectedActiveOrder = { activeOrderId: 2 }
+  finish([h.formal()])
+  await pending
+  assert.equal(h.state.selectedProcess.pqcTaskOptions[0].taskStatus, 'PENDING')
+  assert.equal(h.writes.length, 0)
+  assert.deepEqual(h.errors, [])
+})
+
+test('a concurrent signature after the precheck refreshes immediately without crediting this inspector', async () => {
+  const h = harness()
+  let checked = 0
+  h.deps.latestProcesses = async () => ++checked === 1 ? h.state.processOptions : [h.formal()]
+  h.deps.ProFeedbackApi.submitFrontlinePqcInspection = async () => { throw Object.assign(new Error('已提交'), { code: 1040506109 }) }
+  h.deps.recoverPqcSubmitReceiptAfterUncertainError = async () => false
+  await load(['handleConfirmPqcSubmit'], h.deps).handleConfirmPqcSubmit()
+  assert.equal(checked, 2)
+  assert.equal(h.state.selectedProcess.pqcTaskOptions[0].submittedEventId, 8)
+  assert.equal(h.deps.pqcMethodReceipts.size, 0)
+  assert.equal(h.deps.payloadLoading.value, false)
+  assert.equal(h.navigated.length, 0)
+})
+
+test('unmodified pending quantities can advance while edited and changed quantities require confirmation', async () => {
+  const h = harness()
+  h.deps.pqcSignatureDialogVisible.value = false
+  h.deps.pqcTouchedTaskIds.add(9)
+  const tasks = h.state.processOptions.flatMap(p => p.pqcTaskOptions)
+  const latest = tasks.map(task => ({ ...task, quantitySourceEventId: 8 }))
+  latest[2].inspectionTotal = 99
+  h.deps.applyPqcTaskLocks(1, new Map(latest.map(task => [task.pqcTaskId, task])))
+  assert.deepEqual(tasks.map(t => t.quantitySourceEventId), [8, 2, 2])
+  h.reopenSignature()
+  await h.run()
+  assert.equal(h.writes.length, 0)
+  assert.match(h.errors[0], /核对生产数量/)
+})
+
+test('a manually entered production total remains valid when its source is unchanged', async () => {
+  const h = harness()
+  const payload = { ...h.deps.buildPqcInspectionSubmitPayloads()[0], inspectionTotal: 40 }
+  h.state.selectedProcess.pqcTaskOptions[0].inspectionTotal = 40
+  const latest = h.state.processOptions.map(process => structuredClone(toRaw(process)))
+  latest[0].pqcTaskOptions[0].inspectionTotal = 30
+  h.deps.latestProcesses = async () => latest
+  assert.equal(await h.deps.verifyPendingPqcSubmission([payload], () => true), true)
+  latest[0].pqcTaskOptions[0].dailyProductionQuantity = 20
+  await assert.rejects(h.deps.verifyPendingPqcSubmission([payload], () => true), /核对生产数量/)
+})
+
+for (const changed of [true, false]) test('a returned task requires its original revision, changed=' + changed, async () => {
+  const h = harness()
+  const task = h.state.selectedProcess.pqcTaskOptions[0]
+  task.returnedSubmission = { row: { rejectedReviewId: 77, expectedRevisionId: 5 } }
+  h.reopenSignature()
+  h.deps.latestProcesses = async () => [{ activeOrderId: 1, pqcTaskOptions: [
+    { ...task, returnedSubmission: { row: { rejectedReviewId: 77, expectedRevisionId: changed ? 6 : 5 } } }
+  ] }]
+  h.deps.submitReturnedPqcInspection = async returned => { h.writes.push(returned.row); return { eventId: 8 } }
+  await load(['handleConfirmPqcSubmit'], h.deps).handleConfirmPqcSubmit()
+  assert.equal(h.writes.length, changed ? 0 : 1)
+  if (changed) assert.match(h.errors[0], /退回轮次已变化/)
+  else {
+    assert.equal(h.writes[0].rejectedReviewId, 77)
+    h.reads[0].resolve([h.formal()]); await h.background()
+  }
+})
 
 test('submission completes and releases locks before background details; no success popup', async () => {
   const h = harness(); await h.run()
@@ -199,9 +384,10 @@ test('a second pending task submits while the first background request is unreso
   const h = harness(); await h.run()
   const first = h.background()
   h.deps.activePqcTaskOptionId.value = 9
+  h.reopenSignature()
   h.deps.buildPqcInspectionSubmitPayloads = () => {
     const task = h.state.selectedProcess.pqcTaskOptions.find(task => task.pqcTaskId === 9)
-    return [{ activeOrderId: 1, pqcTaskId: 9, quantitySourceEventId: task.quantitySourceEventId }]
+    return [{ activeOrderId: 1, pqcTaskId: 9, regulationVersionId: 3, qaProcessId: 4, quantitySourceEventId: task.quantitySourceEventId }]
   }
   await load(['handleConfirmPqcSubmit'], h.deps).handleConfirmPqcSubmit()
   assert.equal(h.writes.length, 2)

@@ -28,7 +28,7 @@ public class MesWmOutsourceReceiptLineRespVO {
     @Schema(description = "规格型号", example = "10mm*100mm")
     private String specification;
 
-    @Schema(description = "计量单位名称", example = "件")
+    @Schema(description = "计量单位名称", example = "支")
     private String unitMeasureName;
 
     @Schema(description = "入库数量", example = "500.00")

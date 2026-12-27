@@ -6,6 +6,8 @@ public interface MesFrontlineActiveOrderProcessService {
 
     List<MesFrontlineActiveOrderProcess> listProcesses(Long leaderUserId, Long activeOrderId);
 
+    List<MesFrontlineActiveOrderProcess> listPqcProductionProgress(Long activeOrderId);
+
     MesFrontlineActiveOrderProcess requireProcess(Long leaderUserId, Long activeOrderId, Long routeId,
                                                   Long routeProcessId, Long processId);
 

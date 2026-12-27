@@ -16,8 +16,17 @@ const ast = ts.createSourceFile(
   true
 )
 const names = [
+  'frontlineErrorMessage',
+  'isProductionQuantityInputError',
+  'showFrontlineError',
+  'clearFrontlineError',
+  'isProductionSubmitErrorAcknowledgementPending',
+  'isProductionEmployeeSwitchLocked',
+  'isProductionSelectionSwitchLocked',
+  'isProductionProcessNavigationBlocked',
   'productionScrapQuantity',
   'normalizeProductionQuantity',
+  'ProductionQuantityInputError',
   'assertProductionWholeQuantity',
   'productionMaterialOutputQuantity',
   'tryResolveProductionProgressQuantity',
@@ -52,7 +61,15 @@ const code = ts.transpileModule(selected.map((d) => `const ${d.getText(ast)}`).j
 
 function harness(materials = false, output = 10, loss = 2, missingParameters = []) {
   const deps = {
+    ref,
     computed,
+    isPqcMode: ref(false),
+    returnDialogLocked: ref(false),
+    returnReadMode: ref('idle'),
+    payloadLoading: ref(false),
+    activeOrderSelectionLoading: ref(false),
+    submitConfirmationOpen: ref(false),
+    productionSubmitSuccessOpen: ref(false),
     configuredProductionMaterials: ref(
       materials ? [{ key: '100', materialId: 100, materialName: '正式输出物料', quantityFactor: 1 }] : []
     ),
@@ -60,7 +77,8 @@ function harness(materials = false, output = 10, loss = 2, missingParameters = [
     submittedProductionQuantity: ref(output),
     reportAnyOutput: ref(false),
     switchProductionMaterial() {},
-    showFrontlineError: message => deps.errors.push(message),
+    resolveErrorMessage: error => error.message ?? error,
+    workflowLog: { blocked: message => deps.errors.push(message) },
     errors: [],
     productionDefectDraft: reactive({ 7: loss }),
     productionMaterialDrafts: reactive({
@@ -100,6 +118,7 @@ function harness(materials = false, output = 10, loss = 2, missingParameters = [
     firstRouteQueryText: () => '',
     draft: { fieldValues: {} },
     deviceState: {
+      loadingProcesses: false,
       runtimeConfig: {
         frontlineSessionSnapshotId: 'frozen-id',
         frontlineSessionSnapshotHash: 'frozen-hash'
@@ -125,6 +144,36 @@ function harness(materials = false, output = 10, loss = 2, missingParameters = [
   )(...Object.values(deps))
   return { panel, deps }
 }
+
+test('本次报工数量不合法时拦截提交，但允许换人、换订单和切工序', () => {
+  for (const [materials, output] of [[false, undefined], [false, 0], [false, 1.5], [true, -1], [true, 0]]) {
+    const { panel, deps } = harness(materials, output)
+    deps.submittedProductionQuantity.value = output
+    deps.reportAnyOutput.value = materials
+    const assertLocked = expected => {
+      assert.equal(panel.isProductionEmployeeSwitchLocked.value, expected)
+      assert.equal(panel.isProductionSelectionSwitchLocked.value, expected)
+      assert.equal(panel.isProductionProcessNavigationBlocked.value, expected)
+    }
+    assert.throws(() => panel.assertProductionSubmissionReady(), error => {
+      panel.showFrontlineError(error)
+      return error instanceof panel.ProductionQuantityInputError
+    })
+    assert.match(panel.frontlineErrorMessage.value, /数量/)
+    assert.deepEqual(deps.errors, [panel.frontlineErrorMessage.value])
+    assertLocked(false)
+    for (const flag of [deps.payloadLoading, deps.submitConfirmationOpen, deps.productionSubmitSuccessOpen]) {
+      flag.value = true
+      assertLocked(true)
+      flag.value = false
+    }
+    // 即使服务端返回相同文案，也不能当作本地输入错误。
+    panel.showFrontlineError(new Error(panel.frontlineErrorMessage.value))
+    assertLocked(true)
+    panel.clearFrontlineError()
+    assertLocked(false)
+  }
+})
 
 for (const materials of [false, true]) {
   for (const [output, loss] of [

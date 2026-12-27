@@ -327,7 +327,7 @@ test('direct reporting uses the shared four columns and keeps its own quantity c
   const renderRow = () => renderToString(createSSRApp({ render: () => (tree = list()) }))
   await renderRow()
   const [heading, row, materials] = tree.children.slice(-3)
-  assert.deepEqual(heading.children.map(cell => cell.children), ['报工项目', '累计 / 目标', '上次', '本次报工（件）'])
+  assert.deepEqual(heading.children.map(cell => cell.children), ['报工项目', '累计 / 目标', '上次', '本次报工（支）'])
   assert.equal(row.props.class, 'frontline-production-material-row is-current')
   assert.deepEqual(row.children[0].children.map(cell => cell.children), ['生产数量', '47 / 100', '10'])
   assert.equal(materials.children.length, 0)
@@ -367,7 +367,7 @@ test('six output rows accept independent quantities, including zero, and keep lo
   const list = renderQuantityList(r)
   const [heading, direct, body] = list().children.slice(-3)
   assert.equal(direct.type, Symbol.for('v-cmt'))
-  assert.deepEqual(heading.children.map(cell => cell.children), ['物料名称', '累计 / 目标', '上次', '本次报工（件）'])
+  assert.deepEqual(heading.children.map(cell => cell.children), ['物料名称', '累计 / 目标', '上次', '本次报工（支）'])
   assert.deepEqual(body.children[0].children[0].children.map(cell => cell.children), ['物料1', '0 / 100', '12'])
   const rows = () => list().children.at(-1).children
   const controls = row => row.children[1].children

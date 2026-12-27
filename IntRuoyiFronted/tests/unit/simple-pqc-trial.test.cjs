@@ -105,20 +105,20 @@ test('PQC trial isolates results by item/type and leaves the publication draft u
   const state = ctx.exports.default.setup(props, { expose() {}, emit() {} })
   assert.equal(state.quantity.value, 5)
   state.bulk('合格')
-  assert.match(state.resultSummary.value, /合格 5 件/)
+  assert.match(state.resultSummary.value, /合格 5 支/)
   state.samplingRows.value = [{ minQuantity: 91, maxQuantity: 150, samples: { I: { sampleCode: 'E', nominalSampleSize: 13 } } }]
   state.selectRule('PATROL_AM')
   await nextTick()
   assert.equal(state.quantity.value, 32)
-  assert.match(state.resultSummary.value, /未填写 32 件/)
+  assert.match(state.resultSummary.value, /未填写 32 支/)
   state.bulk('不合格')
   state.selectRule('FIRST')
   await nextTick()
-  assert.match(state.resultSummary.value, /合格 5 件/)
+  assert.match(state.resultSummary.value, /合格 5 支/)
   state.selectedCode.value = 'I2'
   await nextTick()
   state.state.value.values = [10, 21]
-  assert.match(state.resultSummary.value, /合格 1 件 · 不合格 1 件/)
+  assert.match(state.resultSummary.value, /合格 1 支 · 不合格 1 支/)
   state.state.value.values = [10, undefined]
   state.submitTrial()
   assert.match(state.trialMessage.value, /请完成/)
@@ -131,7 +131,7 @@ test('PQC trial isolates results by item/type and leaves the publication draft u
   state.reset()
   assert.equal(state.trialMessage.value, '')
   state.state.value.values = [undefined, undefined]
-  assert.match(state.resultSummary.value, /未填写 2 件/)
+  assert.match(state.resultSummary.value, /未填写 2 支/)
   state.selectRule('FINAL')
   await nextTick()
   assert.equal(state.quantity.value, 2)
